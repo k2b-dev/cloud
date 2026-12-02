@@ -923,45 +923,56 @@ for (const part of ["rail-hints.tsx", "rail-base.ts"])
     }
   });
 
-test("a rail whose module failed to load gets it with its next use: the focus is handed on and the state is saved", async () => {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 800 } });
-  page.setDefaultTimeout(4000);
-  const errors = pageErrors(page);
-  const built = await splitBuild("frame", "rail-base.ts");
-  let blocked = true;
-  try {
-    await page.route("https://k2.test/**", async (route) => {
-      const name = new URL(route.request().url()).pathname.slice(1);
-      if (name === "")
-        return route.fulfill({
-          contentType: "text/html",
-          body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body data-k2-host-navigation><button class="host" style="position:fixed;left:8px;top:8px;z-index:9">Auftrag</button>${rail}<span hidden data-k2-workspace-layout data-navigation=".host" data-cookie="ws"></span><script type="module" src="/${built.entry}"></script></body></html>`,
-        });
-      if (blocked && name === built.liveChunk) return route.abort();
-      return route.fulfill({ contentType: "text/javascript", body: readFileSync(join(built.directory, name), "utf8") });
-    });
-    const cookie = () => page.evaluate(() => document.cookie);
-    await page.goto("https://k2.test/");
-    await page.waitForFunction(() => window.__mounted === true);
-    await settled(page);
-    // while the module is missing the sidebar narrows all the same, and nothing is saved yet
-    await page.keyboard.press("Control+Alt+KeyS");
-    await becomes(page, ".k2-ws-side", 56);
-    expect(await cookie()).toBe("");
-    blocked = false;
-    // the next use (a focus in the sidebar) loads it and saves the change made before
-    await page.locator(".k2-ws-side a.k2-ni", { hasText: "Eingang" }).focus();
-    await page.waitForFunction(() => decodeURIComponent(document.cookie).includes('"sidebarCollapsed":true'));
-    // and the focus the rail holds is handed on again
-    await page.setViewportSize({ width: 390, height: 800 });
-    await page.waitForFunction(() => document.activeElement?.matches(".host") === true);
-    // the refused chunk is the page's own report
-    expect(errors.filter((error) => !error.includes(built.liveChunk))).toEqual([]);
-  } finally {
-    await page.close();
-    rmSync(built.directory, { recursive: true, force: true });
-  }
-});
+for (const next of ["retry", "page"] as const)
+  test(`a rail whose module failed to load keeps its state at once and says so; ${next === "retry" ? "Retry brings the module, which hands the focus on" : "the next page comes as it was left"}`, async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 800 } });
+    page.setDefaultTimeout(4000);
+    const errors = pageErrors(page);
+    const built = await splitBuild("frame", "rail-base.ts");
+    let blocked = true;
+    const sent: string[] = [];
+    try {
+      await page.route("https://k2.test/**", async (route) => {
+        const name = new URL(route.request().url()).pathname.slice(1);
+        if (name === "") {
+          sent.push(decodeURIComponent((await route.request().allHeaders()).cookie ?? ""));
+          return route.fulfill({
+            contentType: "text/html",
+            body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body data-k2-host-navigation><button class="host" style="position:fixed;left:8px;top:8px;z-index:9">Auftrag</button>${rail}<span hidden data-k2-workspace-layout data-navigation=".host" data-cookie="ws"></span><script type="module" src="/${built.entry}"></script></body></html>`,
+          });
+        }
+        if (blocked && name === built.liveChunk) return route.abort();
+        return route.fulfill({ contentType: "text/javascript", body: readFileSync(join(built.directory, name), "utf8") });
+      });
+      await page.goto("https://k2.test/");
+      await page.waitForFunction(() => window.__mounted === true);
+      await settled(page);
+      // the module is missing: the sidebar narrows all the same, the change is kept at once, and the page says what failed
+      await page.keyboard.press("Control+Alt+KeyS");
+      await becomes(page, ".k2-ws-side", 56);
+      expect(decodeURIComponent(await page.evaluate(() => document.cookie))).toContain('"sidebarCollapsed":true');
+      const notice = page.getByRole("alert").filter({ hasText: "Dieser Teil der Seite konnte nicht geladen werden." });
+      await notice.waitFor({ state: "visible" });
+      if (next === "retry") {
+        blocked = false;
+        await notice.getByRole("button", { name: "Erneut versuchen" }).click();
+        await notice.waitFor({ state: "detached" });
+        // the module is there: the focus the rail holds is handed on to the host as the phone takes the rail
+        await page.locator(".k2-ws-side a.k2-ni", { hasText: "Eingang" }).focus();
+        await page.setViewportSize({ width: 390, height: 800 });
+        await page.waitForFunction(() => document.activeElement?.matches(".host") === true);
+      } else {
+        await page.reload();
+        await page.waitForFunction(() => window.__mounted === true);
+        expect(sent.at(-1)).toContain('"sidebarCollapsed":true');
+      }
+      // the refused chunk is the page's own report
+      expect(errors.filter((error) => !error.includes(built.liveChunk))).toEqual([]);
+    } finally {
+      await page.close();
+      rmSync(built.directory, { recursive: true, force: true });
+    }
+  });
 
 test("an entry's title follows its name, and a new entry has its own, also without the chunk of the hints", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 800 } });
