@@ -4168,8 +4168,16 @@
   display: inline-block;
   background: var(--k2-n300);
 }
+/* OK standing on its own is normal and quiet; a new thing (an unread row, a place with something new) is a signal. */
 .k2-ui .k2-dot[data-status="ok"] {
   background: var(--k2-n400);
+}
+.k2-ui .k2-dot[data-status="new"] {
+  background: var(--k2-ok-dot);
+}
+/* inside its own green ground the dot is green too, so a chip is one mark */
+.k2-ui .k2-chip[data-status="ok"]:not([data-quiet]) > .k2-dot {
+  background: var(--k2-ok-dot);
 }
 .k2-ui .k2-dot[data-status="warn"] {
   background: var(--k2-warn-dot);
