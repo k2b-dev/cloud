@@ -1,13 +1,35 @@
 import { expect, mock, test } from "bun:test";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, watch, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { install } from "./ci-install";
+import { imageInstallLimit, install } from "./ci-install";
+
+test("image bounds require an explicit positive build argument", () => {
+  expect(imageInstallLimit("")).toBeNull();
+  expect(imageInstallLimit("120")).toBe(120_000);
+  expect(imageInstallLimit("2147483")).toBe(2_147_483_000);
+  for (const value of ["0", "-1", "1.5", "abc", "Infinity", "2147484", "9007199254740991"])
+    expect(() => imageInstallLimit(value)).toThrow("INSTALL_LIMIT_SECONDS");
+});
+
+test("an unbounded image install schedules no deadline or kill timer", async () => {
+  const schedule = mock(() => {
+    throw new Error("unbounded install started a timer");
+  });
+  const result = await install({
+    command: [process.execPath, "-e", "process.exit(0)"],
+    limitMs: imageInstallLimit(""),
+    schedule,
+    log: () => {},
+  });
+  expect(result.code).toBe(0);
+  expect(schedule).not.toHaveBeenCalled();
+});
 
 test("succeeds on the first attempt without cleaning or retrying", async () => {
   const clean = mock(async () => {});
-  const log = mock(() => {});
-  expect(await install({ command: ["bun", "-e", "process.exit(0)"], clean, log })).toBe(0);
+  const log = mock((_message: string) => {});
+  expect((await install({ command: ["bun", "-e", "process.exit(0)"], clean, log })).code).toBe(0);
   expect(clean).not.toHaveBeenCalled();
   expect(log.mock.calls).toHaveLength(1);
   expect(log.mock.calls[0]).toEqual([expect.stringContaining("attempt 1 finished after")]);
@@ -15,8 +37,8 @@ test("succeeds on the first attempt without cleaning or retrying", async () => {
 
 test("returns a non-stall failure's exit code without cleaning or retrying", async () => {
   const clean = mock(async () => {});
-  const log = mock(() => {});
-  expect(await install({ command: ["bun", "-e", "process.exit(3)"], clean, log })).toBe(3);
+  const log = mock((_message: string) => {});
+  expect((await install({ command: ["bun", "-e", "process.exit(3)"], clean, log })).code).toBe(3);
   expect(clean).not.toHaveBeenCalled();
   expect(log.mock.calls).toEqual([
     [expect.stringContaining("attempt 1 finished after")],
@@ -24,31 +46,110 @@ test("returns a non-stall failure's exit code without cleaning or retrying", asy
   ]);
 });
 
+for (const exitCode of [0, 3]) {
+  test(`a standalone image install forwards frozen production/filter flags and returns ${exitCode} without retry`, async () => {
+    const root = await mkdtemp(join(tmpdir(), "cloud-image-install-"));
+    try {
+      await mkdir(join(root, "scripts"));
+      await writeFile(join(root, "scripts/ci-install.ts"), await Bun.file(new URL("./ci-install.ts", import.meta.url)).text());
+      // The copied installer has no repository imports or CI tools available.
+      await writeFile(join(root, "package.json"), JSON.stringify({ workspaces: { packages: [] } }));
+      await writeFile(
+        join(root, "no-timers.ts"),
+        'globalThis.setTimeout = () => { throw new Error("image without opt-in started a timer"); };',
+      );
+      await writeFile(join(root, "bun"), `#!/bin/sh\nprintf '%s\\n' "$@"\nexit ${exitCode}\n`, { mode: 0o755 });
+      const child = Bun.spawn(
+        [
+          process.execPath,
+          "--preload",
+          join(root, "no-timers.ts"),
+          join(root, "scripts/ci-install.ts"),
+          "--image",
+          "--ignore-scripts",
+          "--production",
+          "--filter",
+          "@k2b/cloud-docs",
+        ],
+        {
+          cwd: root,
+          env: { ...process.env, PATH: root, CI: "true", INSTALL_LIMIT_SECONDS: "" },
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      const [code, output, error] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+      expect({ code, error }).toEqual({ code: exitCode, error: "" });
+      expect(output).toStartWith("install\n--frozen-lockfile\n--ignore-scripts\n--production\n--filter\n@k2b/cloud-docs\n");
+      expect(output).toContain("bun install attempt 1 finished after");
+      expect(output).not.toContain("attempt 2");
+      if (exitCode !== 0) expect(output).toContain("::error title=bun install failed::bun install exited with 3");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+}
+
 /** A counter records actual process starts, including attempts stopped by the bound. */
 const stalledInstall = async (bothStall: boolean, ignoreTerm = false) => {
   const dir = await mkdtemp(join(tmpdir(), "cloud-ci-install-"));
   const counter = join(dir, "attempts");
   const clean = mock(async () => {});
-  const log = mock(() => {});
+  const log = mock((_message: string) => {});
+  const controller = new AbortController();
+  const deadlines = new Map<number, { callback: () => void; ms: number }>();
+  let timerId = 0;
+  let monitor: Promise<void> | undefined;
   try {
-    const code = await install({
+    const events = watch(dir, { signal: controller.signal });
+    monitor = (async () => {
+      const seen = new Set<string>();
+      try {
+        for await (const event of events) {
+          const name = event.filename ?? "";
+          if (!/^(?:ready|term)-\d+$/.test(name) || seen.has(name)) continue;
+          seen.add(name);
+          const ms = name.startsWith("ready-") ? 120_000 : 10_000;
+          const timer = [...deadlines.values()].find((timer) => timer.ms === ms);
+          if (!timer) throw new Error(`child ${name} has no scheduled timer`);
+          timer.callback();
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) throw error;
+      }
+    })();
+    const { code } = await install({
       command: [
-        "bun",
+        process.execPath,
         "-e",
         `const file = Bun.file(process.argv[1]);
          const attempt = await file.exists() ? Number(await file.text()) + 1 : 1;
          await Bun.write(file, String(attempt));
-         if (${ignoreTerm}) process.on("SIGTERM", () => {});
-         if (attempt === 1 || ${bothStall}) await Bun.sleep(60_000);`,
+         if (${ignoreTerm}) process.on("SIGTERM", () => { void Bun.write(process.argv[2] + "/term-" + attempt, "ready"); });
+         if (attempt === 1 || ${bothStall}) {
+           await Bun.write(process.argv[2] + "/ready-" + attempt, "ready");
+           await Bun.sleep(60_000);
+         }`,
         counter,
+        dir,
       ],
-      limitMs: 1500,
-      killAfterMs: 100,
       clean,
       log,
+      // Only advance time after the child has started (and acknowledged TERM
+      // for escalation). Slow Bun startup cannot be mistaken for an install stall.
+      schedule: (callback, ms) => {
+        const id = ++timerId;
+        deadlines.set(id, { callback, ms });
+        return () => {
+          deadlines.delete(id);
+        };
+      },
     });
+    expect(deadlines.size).toBe(0);
     return { code, attempts: Number(await readFile(counter, "utf8")), clean, log };
   } finally {
+    controller.abort();
+    await monitor;
     await rm(dir, { recursive: true, force: true });
   }
 };
