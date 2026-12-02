@@ -101,69 +101,49 @@ export const followBookReadingPosition = (article: HTMLElement, scroller: HTMLEl
   };
 };
 
-/** What a person does to move the text, whatever the browser does with it (a scrollbar is pressed, a link is followed). */
-const READER_INTENT = ["wheel", "touchmove", "pointerdown", "keydown", "hashchange", "popstate"] as const;
-
-/** How long the port takes no anchoring: the swap period of CSS's `font-display: fallback`. */
-const FONT_WAIT_MS = 3000;
-
 /**
  * Puts a saved position back. It counts in the page's own fonts: where they arrive after it, the text above rewraps,
  * and the browser's scroll anchoring would hold on to the fallback font's line and move the port, a little further with
- * every reload. So the port takes no anchoring until the fonts are there and their layout is done, at most for three
- * seconds. Plex swaps in later too (`font-display: swap`): then the position is put back once more, unless the reader
- * acted (wheel, touch, keys, a press, a followed heading), the port moved further than the text changed, or the article
- * changed meanwhile. Returns the stop, which gives the anchoring back at once and forgets the position.
+ * every reload. So the port takes no anchoring while it waits for them, however long they take: the browser itself then
+ * never moves it, and once their layout is done the position is put back (a fallback font's page may have been too short
+ * for it). Every other scroll is the reader's, or a focus's or a screen reader's, and ends the wait; only an article that
+ * got shorter moves the port too, back to exactly its end. Returns the stop, which gives the anchoring back at once.
  */
 export const restoreBookPosition = (scroller: HTMLElement, saved: { left: number; top: number }): (() => void) => {
   const loading = document.fonts?.status === "loading";
   if (loading) scroller.style.setProperty("overflow-anchor", "none");
   scroller.scrollTo(saved.left, saved.top);
   if (!loading) return () => {};
-  const top = scroller.scrollTop;
+  let at = scroller.scrollTop;
   let frame = 0;
   let over = false;
-  let late = false;
-  let own = true;
-  let height = 0;
-  let at = top;
   const stop = () => {
     over = true;
-    clearTimeout(timer);
     cancelAnimationFrame(frame);
     scroller.removeEventListener("scroll", onScroll);
-    window.removeEventListener(BOOK_CONTENT_EVENT, lose);
-    for (const type of READER_INTENT) window.removeEventListener(type, lose, { capture: true });
+    window.removeEventListener(BOOK_CONTENT_EVENT, stop);
     scroller.style.removeProperty("overflow-anchor");
   };
-  // the position is no longer the one put back: another article, or the reader moved on
-  const lose = () => {
-    if (late) stop();
-    else own = false;
-  };
-  // a scroll without such an act (a screen reader, the browser's search): the anchoring moves the port by no more than
-  // the text's height changed
   const onScroll = () => {
-    const next = scroller.scrollHeight;
-    if (Math.abs(scroller.scrollTop - at) > Math.abs(next - height) + 1) stop();
-    height = next;
-    at = scroller.scrollTop;
+    const now = scroller.scrollTop;
+    const end = scroller.scrollHeight - scroller.clientHeight;
+    // the sizes are whole pixels, the position need not be
+    const shortened = now < at && Math.abs(now - end) < 1;
+    if (Math.abs(now - at) >= 1 && !shortened) return stop();
+    at = now;
   };
-  const timer = setTimeout(() => {
-    scroller.style.removeProperty("overflow-anchor");
-    if (!own || scroller.scrollTop !== top) return stop();
-    late = true;
-    height = scroller.scrollHeight;
-    scroller.addEventListener("scroll", onScroll, { passive: true });
-  }, FONT_WAIT_MS);
-  window.addEventListener(BOOK_CONTENT_EVENT, lose);
-  for (const type of READER_INTENT) window.addEventListener(type, lose, { capture: true, passive: true });
+  scroller.addEventListener("scroll", onScroll, { passive: true });
+  // another note, or a live change that put its own scroll back
+  window.addEventListener(BOOK_CONTENT_EVENT, stop);
   void document.fonts.ready.then(() => {
     if (over) return;
     frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => {
+        // a scroll whose event is still to come counts as well
+        onScroll();
+        if (over) return;
+        scroller.scrollTo(saved.left, saved.top);
         stop();
-        if (late) scroller.scrollTop = top;
       });
     });
   });

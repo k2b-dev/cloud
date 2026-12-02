@@ -134,8 +134,8 @@
 
 /* Tasks, as the mockup draws them in a note (`.task`, `.cb`): the box stands on the text edge instead of a bullet, the
    words on the bullets' words. A finished task's own words are grey and struck, also its paragraphs where the list is
-   loose (the box then stands in the first one); what is nested below it keeps its own state (an inline block takes no
-   strike from the text around it). */
+   loose (the box then stands in the first one); every other block in it keeps its own state: a nested list, a quote with
+   tasks of its own (an inline block takes no strike from the text around it). */
 .nb-book .notebook-book-content li:has(> input[type="checkbox"]),
 .nb-book .notebook-book-content li:has(> p:first-child > input[type="checkbox"]:first-child) {
   position: relative;
@@ -166,27 +166,27 @@
 .nb-book .notebook-book-content li > p {
   color: inherit;
 }
-.nb-book .notebook-book-content li > input[type="checkbox"]:checked ~ :is(ul, ol),
-.nb-book .notebook-book-content li > p:first-child ~ :is(ul, ol) {
+.nb-book .notebook-book-content li > input[type="checkbox"]:checked ~ :is(ul, ol, blockquote, pre, div, figure, table),
+.nb-book .notebook-book-content li > p:first-child ~ :not(p) {
   display: inline-block;
   width: 100%;
   vertical-align: top;
 }
 /* in a loose list the entries stand a paragraph apart, also after what is nested in one */
-.nb-book .notebook-book-content li > p:first-child ~ :is(ul, ol) {
+.nb-book .notebook-book-content li > p:first-child ~ :not(p) {
   margin-block: 0 14px;
 }
 
 /* A reference moves to the next line as one and wraps inside its fill only when it is wider than the line, so its sign
    never stands alone: the sign has its own place at the start, beside the first word. */
-.k2b-ui .nb-book .k2b-reference {
+.k2b-ui .nb-book .notebook-book-content .k2b-reference {
   position: relative;
   display: inline-block;
   max-width: 100%;
   padding-inline-start: 1.675em;
   line-height: 1.3;
 }
-.k2b-ui .nb-book .k2b-reference__icon {
+.k2b-ui .nb-book .notebook-book-content .k2b-reference__icon {
   position: absolute;
   inset-block-start: 0.275em;
   inset-inline-start: 0.375em;

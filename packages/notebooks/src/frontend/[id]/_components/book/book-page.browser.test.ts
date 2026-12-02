@@ -171,6 +171,7 @@ const SAMPLES: Record<string, Sample> = {
       "#### Vier",
       "- [ ] Offen\n- [x] Erledigt\n- [x] Mit Unterpunkten\n  - [ ] Darin offen\n  - [x] Darin erledigt",
       "1. Anders\n\n- [x] Locker erledigt\n\n  Ein Absatz dazu.\n\n  - [ ] Locker darin offen\n\n- [ ] Locker offen\n\n  Noch ein Absatz.",
+      "1. Anders\n\n- [x] Mit Zitat\n  > - [ ] Im Zitat offen\n\n2. Wieder anders\n\n- [x] Lockeres Zitat\n\n  > - [ ] Im lockeren Zitat offen",
       ":::info\nEin Satz.\n\n- Punkt\n- [x] Im Kasten erledigt\n- [ ] Im Kasten offen\n:::",
       `${"Langer Satz ".repeat(5)}mit [Wareneingang und Prüfung](note://note02) ${"und ".repeat(4)}[Ablauf der Kühlkette](note://note03#ablauf) sowie [Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft](note://note02).`,
       "```ts\nexport const a = 1; // zwei\n```",
@@ -651,12 +652,29 @@ for (const width of [1440, 390])
         ["Locker erledigt", ...done],
         ["Locker darin offen", ...opened],
         ["Locker offen", ...opened],
+        ["Mit Zitat", ...done],
+        ["Im Zitat offen", ...opened],
+        ["Lockeres Zitat", ...done],
+        ["Im lockeren Zitat offen", ...opened],
         ["Im Kasten erledigt", ...done],
         ["Im Kasten offen", ...opened],
       ]);
       // three entries of the box, one column
       expect(measured.columns).toHaveLength(3);
       expect(new Set(measured.columns).size).toBe(1);
+      // a strike is painted, not computed, by the entries around it: what is open paints the same without any strike
+      const paint = async (words: string) => {
+        const entry = page.locator("#notebook-book-content li", { hasText: new RegExp(`^\\s*${words}\\s*$`) });
+        const struck = await entry.screenshot();
+        const off = await page.addStyleTag({ content: "#notebook-book-content * { text-decoration-line: none !important; }" });
+        const plain = await entry.screenshot();
+        await off.evaluate((tag) => (tag as Element).remove());
+        return struck.equals(plain) ? "plain" : "struck";
+      };
+      for (const words of ["Darin offen", "Locker darin offen", "Im Zitat offen", "Im lockeren Zitat offen", "Im Kasten offen"])
+        expect([words, await paint(words)]).toEqual([words, "plain"]);
+      for (const words of ["Erledigt", "Darin erledigt", "Im Kasten erledigt"])
+        expect([words, await paint(words)]).toEqual([words, "struck"]);
       expect(measured.references).toEqual(Array(3).fill({ pieces: 1, beside: true, inLine: true }));
       expect(measured.code).toBe(true);
     } finally {
@@ -799,17 +817,42 @@ test("a reload returns to where the reader was", async () => {
     expect(await page.locator(main).evaluate((port) => port.scrollTop)).toBe(1200);
     // and the browser's anchoring is back for what loads later
     await page.waitForFunction((port) => document.querySelector<HTMLElement>(port)?.style.overflowAnchor === "", main);
-    // and when a font arrives only after the port took its anchoring back (it still swaps in), the place is put back once
+    // a scroll while the font is still away stays where it went, whatever loaded meanwhile: 800 px below, then a focus on
+    // a control out of sight
     const late = Promise.withResolvers<void>();
     fontsHeld = late.promise;
     await page.reload({ waitUntil: "commit" });
     await page.waitForFunction(() => (window as BookWindow).bookReady === true);
     await page.waitForFunction((port) => document.querySelector(port)?.scrollTop === 1200, main);
-    await page.waitForFunction((port) => document.querySelector<HTMLElement>(port)?.style.overflowAnchor === "", main);
+    // the font is slow, not just late: a wait that gave up after a while (it once did, after three seconds) is over
+    const started = await page.evaluate(() => performance.now());
+    await page.waitForFunction((since) => performance.now() - since > 3300, started);
+    const control = page.locator("#notebook-book-content button");
+    await page.evaluate((port) => {
+      const scroller = document.querySelector<HTMLElement>(port)!;
+      const article = document.getElementById("notebook-book-content")!;
+      const below = document.createElement("div");
+      below.style.height = "800px";
+      article.append(below);
+      const edge = scroller.getBoundingClientRect().bottom;
+      const step = [...article.querySelectorAll("p")].find((paragraph) => paragraph.getBoundingClientRect().top > edge + 100)!;
+      const button = document.createElement("button");
+      button.textContent = "Außer Sicht";
+      step.before(button);
+      button.focus();
+    }, main);
+    await page.waitForFunction((port) => (document.querySelector(port)?.scrollTop ?? 0) > 1201, main);
+    // the scroll is reported (not `settled`, which waits for the font)
+    await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    const reached = await page.locator(main).evaluate((port) => port.scrollTop);
+    const before = await offset(control);
     expect(await page.evaluate(() => document.fonts.status)).toBe("loading");
     late.resolve();
     await ready(page);
-    expect(await page.locator(main).evaluate((port) => port.scrollTop)).toBe(1200);
+    // the port keeps the control where the focus put it (the anchoring is back, so a line may move by its own height)
+    expect(Math.abs((await offset(control)) - before)).toBeLessThanOrEqual(30);
+    expect(await page.locator(main).evaluate((port) => port.scrollTop)).toBeGreaterThan(1200);
+    expect(Math.abs((await page.locator(main).evaluate((port) => port.scrollTop)) - reached)).toBeLessThanOrEqual(30);
   } finally {
     fontsHeld = undefined;
     await close(page);
