@@ -82,38 +82,38 @@ function GraphView(props: Omit<GraphFrameProps, "graph"> & { graph: NoteGraph })
     { value: "linked" as const, label: t().graphLinksLinked, icon: "affiliate" },
     { value: "unlinked" as const, label: t().graphLinksUnlinked, icon: "circle-dashed" },
   ];
-  /** The link of a row in a list that draws only the rows in view: it scrolls there first where the row is not drawn. */
-  const focusRow = (list: HTMLElement | null | undefined, index: number, link: () => HTMLElement | undefined) => {
-    // a table scrolls in its own box, its phone form and a list in the pane
-    const port = [list?.closest<HTMLElement>(".k2-table-scroll"), list?.closest<HTMLElement>(".k2-scroll")].find(
-      (element) => element && element.scrollHeight > element.clientHeight,
-    );
-    const row = list?.querySelector<HTMLElement>('[data-k2-part="Row"], tbody tr');
+  /**
+   * Focuses the link of a row in a list that draws only the rows in view: the list scrolls to the row first where it is
+   * not drawn. Without `href` it is the list's first row.
+   */
+  const focusRow = (index: number, href?: string) => {
+    const links = () =>
+      [
+        ...(workspace()?.querySelectorAll<HTMLAnchorElement>('[data-k2-part="Pane"] :is(tbody tr, [data-k2-part="Row"]) a[href]') ?? []),
+      ].filter((link) => link.getClientRects().length > 0);
+    const link = () => (href ? links().find((item) => item.getAttribute("href") === href) : links()[0]);
+    const row = links()[0]?.closest<HTMLElement>('tr, [data-k2-part="Row"]');
+    let port = row?.parentElement;
+    while (port && !(port.scrollHeight > port.clientHeight && /^(auto|scroll)$/.test(getComputedStyle(port).overflowY)))
+      port = port.parentElement;
     const drawn = link();
-    if (!list || !row || !port) return drawn?.focus();
-    if (drawn && (index > 0 || port.scrollTop === 0)) return drawn.focus();
-    const top = list.getBoundingClientRect().top - port.getBoundingClientRect().top + port.scrollTop;
-    port.scrollTop = index === 0 ? 0 : top + index * row.getBoundingClientRect().height - port.clientHeight / 2;
+    if (!row || !port || (drawn && (href || port.scrollTop === 0))) return drawn?.focus();
+    const list = row.closest<HTMLElement>('[data-k2-part="VirtualList"]');
+    const top = list ? list.getBoundingClientRect().top - port.getBoundingClientRect().top + port.scrollTop : 0;
+    port.scrollTop = href ? top + index * row.getBoundingClientRect().height - port.clientHeight / 2 : 0;
     requestAnimationFrame(() => requestAnimationFrame(() => link()?.focus()));
   };
   // Enter jumps to the first match: in the list to its row, without links to the note, else into the display.
   const jump = () => {
     const first = g.hits()[0];
     if (!first && (g.state().list || !g.hasLinks)) return;
-    if (g.state().list) {
-      const table = [...(workspace()?.querySelectorAll<HTMLElement>('[data-k2-part="Table"], .k2-table-phone') ?? [])].find(
-        (form) => form.getClientRects().length > 0,
-      );
-      focusRow(table, 0, () => table?.querySelector<HTMLElement>("a, button") ?? undefined);
-    } else if (!g.hasLinks) {
-      const list = workspace()?.querySelector<HTMLElement>('[data-k2-part="VirtualList"]');
-      const href = g.noteHref(first!.id);
+    if (g.state().list) focusRow(0);
+    else if (!g.hasLinks)
       focusRow(
-        list,
         g.model.notes.findIndex((note) => note.id === first!.id),
-        () => [...(list?.querySelectorAll<HTMLElement>("a[href]") ?? [])].find((link) => link.getAttribute("href") === href),
+        g.noteHref(first!.id),
       );
-    } else if (g.display() === "timeline") g.focusNote();
+    else if (g.display() === "timeline") g.focusNote();
     else g.focusNote(first?.id);
   };
   // A large notebook's graph holds the pages around one page: its count says of how many. The list counts its rows
