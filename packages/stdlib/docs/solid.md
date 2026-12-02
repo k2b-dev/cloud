@@ -62,6 +62,13 @@ matter which of them started the call.
 Signals and `status()` are updated before `onSuccess`, `onError`, `onAbort`, and `onFinally`
 run, so a hook may start the next call.
 
+When a browser restores the page from its back/forward cache (`pageshow` with
+`persisted: true`), calls still pending or loading end through `abort()`.
+Their promises resolve `"aborted"`, `settledAt()` updates, and `onAbort` and
+`onFinally` run without `onError`. This also releases a mutation waiting forever
+after starting a document navigation. Completed calls and form input stay intact;
+ordinary page loads are unaffected. No browser listener is installed during SSR.
+
 ### The outcome of a call
 
 `mutate()`, `retry()`, and `run.retry()` resolve with how this call ended:
