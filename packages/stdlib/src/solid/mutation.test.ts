@@ -1740,3 +1740,171 @@ it("always finalizes a failed onBefore even when its onError hook throws", async
   expect(onFinally).toHaveBeenCalledTimes(1);
   expect(await m.retry()).toBe("dropped");
 });
+
+describe("the owner a mutation was created in", () => {
+  const started = (options: { abortOnCleanup?: boolean } = {}) => {
+    const work = deferred<string>();
+    const calls: string[] = [];
+    let signal: AbortSignal | undefined;
+    const { result: m, dispose } = testRoot(() =>
+      mutation.create({
+        ...options,
+        mutation: async (_: string, { abortSignal }) => {
+          signal = abortSignal;
+          return work.promise;
+        },
+        onSuccess: () => calls.push("success"),
+        onError: () => calls.push("error"),
+        onAbort: () => calls.push("abort"),
+        onFinally: () => calls.push("finally"),
+      }),
+    );
+    return { m, dispose, work, calls, signal: () => signal };
+  };
+
+  it("ends a running call's hooks and state, but not its request", async () => {
+    const { m, dispose, work, calls, signal } = started();
+    const outcome = m.mutate("A");
+    await flush();
+    expect(m.status()).toBe("loading");
+    dispose();
+    expect(signal()!.aborted).toBe(false);
+    work.resolve("saved");
+    expect(await outcome).toBe("success");
+    expect(calls).toEqual(["finally"]);
+    expect(m.data()).toBeNull();
+    expect(m.status()).toBe("loading");
+  });
+
+  it("ends a failure the same way and offers no retry", async () => {
+    const { m, dispose, work, calls } = started();
+    const outcome = m.mutate("A");
+    await flush();
+    dispose();
+    work.reject(new Error("refused"));
+    expect(await outcome).toBe("error");
+    expect(calls).toEqual(["finally"]);
+    expect(m.error()).toBeNull();
+    expect(m.failure()).toBeNull();
+    expect(await m.retry()).toBe("dropped");
+  });
+
+  it("aborts the request with abortOnCleanup, without hooks except onFinally", async () => {
+    const { m, dispose, calls, signal } = started({ abortOnCleanup: true });
+    const outcome = m.mutate("A");
+    await flush();
+    dispose();
+    expect(signal()!.aborted).toBe(true);
+    expect(await outcome).toBe("aborted");
+    expect(calls).toEqual(["finally"]);
+  });
+
+  it("ends a call that still waits in onBefore", async () => {
+    const before = deferred<{ ok: true }>();
+    const calls: string[] = [];
+    const { result: m, dispose } = testRoot(() =>
+      mutation.create({
+        onBefore: () => before.promise,
+        mutation: async () => 1,
+        onSuccess: () => calls.push("success"),
+        onFinally: () => calls.push("finally"),
+      }),
+    );
+    const outcome = m.mutate(undefined);
+    await flush();
+    expect(m.status()).toBe("pending");
+    dispose();
+    before.resolve({ ok: true });
+    expect(await outcome).toBe("success");
+    expect(calls).toEqual(["finally"]);
+    expect(m.status()).toBe("pending");
+  });
+
+  it("runs nothing after the owner is gone", async () => {
+    const { m, dispose, calls } = started();
+    dispose();
+    let ran = 0;
+    const idle = mutation.create({ mutation: async (_: void) => ran++ });
+    expect(await m.mutate("A")).toBe("dropped");
+    expect(calls).toEqual([]);
+    expect(await idle.mutate()).toBe("success");
+    expect(ran).toBe(1);
+  });
+
+  it("holds a failed run's retry to its owner", async () => {
+    let failing = true;
+    let retry: (() => Promise<string>) | undefined;
+    const { result: m, dispose } = testRoot(() =>
+      mutation.create({
+        mutation: async (_: void) => {
+          if (failing) throw new Error("refused");
+        },
+        onError: (_error, _context, run) => {
+          retry = run.retry;
+        },
+      }),
+    );
+    expect(await m.mutate()).toBe("error");
+    failing = false;
+    dispose();
+    expect(await retry!()).toBe("dropped");
+  });
+});
+
+describe("mutation.keyed", () => {
+  it("creates one mutation per key, under the owner keyed() was called in", async () => {
+    const calls: string[] = [];
+    const { result: removals, dispose } = testRoot(() =>
+      mutation.keyed((id: string) => ({
+        mutation: async (_: void) => void calls.push(id),
+        onSuccess: () => calls.push(`${id} done`),
+      })),
+    );
+    // the first use happens in a row of its own, which is drawn again by a refresh
+    const row = testRoot(() => removals("a"));
+    expect(removals("a")).toBe(row.result);
+    row.dispose();
+    expect(await removals("a").mutate()).toBe("success");
+    expect(calls).toEqual(["a", "a done"]);
+    expect(removals("b")).not.toBe(removals("a"));
+    dispose();
+    expect(await removals("a").mutate()).toBe("dropped");
+  });
+
+  it("lets go of a key whose rows are gone once its call has ended", async () => {
+    const work = deferred<void>();
+    const { result: removals, dispose } = testRoot(() => mutation.keyed((_id: string) => ({ mutation: async (_: void) => work.promise })));
+    // a row that is gone and ran nothing is let go
+    const idle = testRoot(() => removals("a"));
+    idle.dispose();
+    await flush();
+    expect(removals("a")).not.toBe(idle.result);
+    // a row that is gone while its call runs keeps it until the call ended
+    const row = testRoot(() => removals("b"));
+    const running = row.result.mutate();
+    row.dispose();
+    await flush();
+    expect(removals("b")).toBe(row.result);
+    work.resolve();
+    expect(await running).toBe("success");
+    await flush();
+    expect(removals("b")).not.toBe(row.result);
+    dispose();
+  });
+
+  it("keeps a running call of a row that is drawn again", async () => {
+    const work = deferred<void>();
+    const { result: removals, dispose } = testRoot(() => mutation.keyed((_id: string) => ({ mutation: async (_: void) => work.promise })));
+    const first = testRoot(() => removals("a"));
+    const running = first.result.mutate();
+    await flush();
+    first.dispose();
+    const second = testRoot(() => removals("a"));
+    expect(second.result.loading()).toBe(true);
+    work.resolve();
+    expect(await running).toBe("success");
+    expect(second.result.status()).toBe("success");
+    second.dispose();
+    dispose();
+  });
+});

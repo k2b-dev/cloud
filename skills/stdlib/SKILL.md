@@ -32,7 +32,9 @@ Expanded `ServiceError` HTTP error statuses (including 413, 422, 429, 502,
 `@k2b/stdlib >= 0.35.0`. The existing numeric shape check in `isServiceError()`
 and error pass-through in `tryCatch()` are unchanged.
 
-Solid mutation `failure()` requires `@k2b/stdlib >= 0.38.0`.
+Solid mutation `failure()`, `abortOnCleanup`, `mutation.keyed()` and ending with its owner require
+`@k2b/stdlib >= 0.38.0`; since then a mutation created inside a component runs no `onSuccess`,
+`onError` or `onAbort` after that component is disposed.
 
 Solid mutation `status()`, `settledAt()`, `concurrency`, `cancel()` in `onBefore`, and
 `run.retry()` in `onError` require `@k2b/stdlib >= 0.34.0`; since then a second

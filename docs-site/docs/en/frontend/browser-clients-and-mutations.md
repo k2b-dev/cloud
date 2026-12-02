@@ -152,6 +152,27 @@ A deed that asked first does not ask again on Retry: it repeats exactly the
 confirmed target. What must happen after a success, also after a retry, belongs in
 the mutation function or `onSuccess`, not behind `await mutate()`.
 
+A mutation created inside a component ends with it. When the component is
+disposed, a running request still finishes, but no signal changes and neither
+`onSuccess`, `onError` nor `onAbort` runs (`onFinally` does); new calls resolve
+`"dropped"`. With `abortOnCleanup: true` the request is aborted too. So put
+follow-up work, such as a confirming read, a toast or a navigation, into
+`onSuccess`: it stops with the page. Code after an `await` in the mutation
+function still runs.
+
+A deed that each row of a list runs on its own belongs to the list, not to the
+row: create it in the list's component with `mutation.keyed`, which gives one
+mutation per key and keeps a running call when the row is drawn again:
+
+```ts
+const removals = mutation.keyed((id: string) => ({
+  mutation: (_: void, { abortSignal }) => remove(id, abortSignal),
+  onError: (error, _context, run) => toast(error.message, { retry: () => void run.retry() }),
+}));
+// in the row
+<Button mutation={removals(row.id)} action={() => removals(row.id).mutate()}>Delete</Button>;
+```
+
 A second call while one is `pending` or `loading` is dropped: it runs nothing,
 changes no state, runs no hook (also not `onFinally`), and its Promise resolves
 `"dropped"`. This guards double clicks, the Enter key in a form, and hotkeys

@@ -17,7 +17,7 @@ import { mutation, optimistic, query, timed, hotkeys, dnd, detailPanel, localSto
 ## mutation
 
 Async mutation controller with reactive loading/error/data signals, abort, and retry. Follows a pattern similar to React Query's `useMutation`.
-Unlike lifecycle-bound Solid primitives, `mutation.create()` does not require a reactive owner.
+`mutation.create()` does not require a reactive owner. Inside one, it ends with it (since 0.38.0, see Gotchas).
 
 When a browser restores the page from its back/forward cache (`pageshow` with
 `persisted: true`), calls still pending or loading end through `abort()`.
@@ -38,6 +38,7 @@ mutation.create<T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
 |---|---|---|
 | `mutation` | `(vars: V, ctx: C & { abortSignal: AbortSignal }) => Promise<T>` | The async mutation function. Always receives an `abortSignal` in the context. |
 | `initialData?` | `T` | Initial value for the data signal. |
+| `abortOnCleanup?` | `boolean` | Default `false`: when the owner is disposed, a running request finishes on the server and nothing of it reaches the page. `true` also aborts it. Since 0.38.0. |
 | `concurrency?` | `"drop" \| "replace"` | Default `"drop"`: a call while another is pending or loading is ignored. `"replace"`: the newest call wins (autosave, search as you type). |
 | `now?` | `() => number` | Clock for `settledAt` in ms. Default `Date.now`. |
 | `onBefore?` | `(vars: V, control: { cancel: () => never; signal: AbortSignal }) => C \| Promise<C>` | Hook before mutation starts. Returns base context. NOT re-executed on `retry()`. `cancel()` calls the mutation off (ends `aborted`). `signal` fires when `abort()` ends the call; check it after every `await`. |
@@ -104,7 +105,8 @@ return (
 ```
 
 **Gotchas:**
-- **Reactive owner**: `mutation.create()` can be used outside a component or `createRoot`; it registers no owner-bound cleanup.
+- **Reactive owner (since 0.38.0)**: created inside a component or `createRoot`, the mutation ends with that owner. A running call's request finishes (or aborts with `abortOnCleanup: true`), but no signal changes and neither `onSuccess`, `onError` nor `onAbort` runs; `onFinally` still runs, and `mutate()` still resolves. New calls, `retry()` and a held `run.retry()` resolve `"dropped"`; `failure()` is `null`. Put follow-up work in `onSuccess`, not in the mutation function after the request, so it stops with the page. Outside an owner nothing ends it.
+- **Rows**: `mutation.keyed((key) => options)` creates one mutation per key under the owner it was called in, at the key's first use. Use it in the list's component, so a row that is drawn again (a refresh brings new objects) keeps its call.
 - **Concurrent calls (since 0.34.0)**: by default a `mutate()`, `retry()`, or `run.retry()` while another call is `pending` or `loading` is dropped: nothing runs, no state changes, the Promise resolves. Autosave, search as you type, and other "newest wins" flows need `concurrency: "replace"`, or their last call is lost. With `"replace"`, the older run resolves `"superseded"` when its work finishes after the newer call reached its mutation function; its result is discarded, its work keeps running, and its `onFinally` still runs.
 - **Status and hooks**: `status()`, `loading()`, `error()`, `data()`, and `settledAt()` are updated before `onSuccess`, `onError`, `onAbort`, and `onFinally` run, so a hook may start the next call. A throw in `onSuccess` keeps `status()` at `success`.
 - **Read the outcome, not the signals**: after `await m.mutate(x)`, check the resolved outcome (`=== "success"`), not `m.error()` or `m.data()`. A dropped call leaves both untouched, so `if (!m.error()) close()` would close while another call still runs.
