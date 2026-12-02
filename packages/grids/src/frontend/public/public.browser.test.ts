@@ -309,7 +309,8 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
 
   test("the document's paper and its lines are light in dark too, and a wrapped fact starts on the column's edge", async () => {
     for (const theme of ["light", "dark"] as const) {
-      const { context, tab } = await open(views[2]!, "/share/grids/documents/gdl_test", theme);
+      // narrow enough that the last fact wraps with every engine's text widths (at 390 px it fits in WebKit)
+      const { context, tab } = await open({ ...views[2]!, width: 340 }, "/share/grids/documents/gdl_test", theme);
       try {
         const found = await tab.evaluate(() => {
           const background = (selector: string) => getComputedStyle(document.querySelector(selector)!).backgroundColor;
