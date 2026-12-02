@@ -26,7 +26,7 @@ afterAll(async () => {
 });
 
 const withPage = async (
-  kind: "chat" | "list" | "bare" | "detail" | "nofab" | "twin" | "quiet",
+  kind: "chat" | "list" | "bare" | "detail" | "nofab" | "twin" | "quiet" | "linked",
   width: number,
   run: (page: Page) => Promise<void>,
 ) => {
@@ -102,6 +102,16 @@ test("390: a head with only a quiet line and its search gives way, and the host 
     await page.keyboard.type("Büro");
     await page.keyboard.press("Enter");
     expect(await page.evaluate(() => window.__k2Searched)).toBe("Büro");
+  });
+}, 30_000);
+
+test("390: a head whose quiet line is a link keeps its row, and the link answers a press", async () => {
+  await withPage("linked", 390, async (page) => {
+    expect(await headHeight(page)).toBeGreaterThan(40);
+    const link = page.getByRole("link", { name: "12 Gruppen", exact: true });
+    await link.waitFor({ state: "visible" });
+    await link.click();
+    await page.waitForFunction(() => location.hash === "#gruppen");
   });
 }, 30_000);
 
