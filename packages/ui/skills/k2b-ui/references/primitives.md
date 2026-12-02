@@ -245,8 +245,12 @@ without the page around it and without a script, such as a legal text.
 
 ### Cells and Cells.Cell
 
-2–4 equal cells with a line between; stacked on the phone. A cell:
-`icon`, `color` (data colour of its area), `label`, `value`, `meta`,
+2–4 equal cells with a line between; stacked on the phone. Keep only the
+four key statements here; put any further figures in a named `Section`
+with `Facts`, rather than squeezing more cells into the strip. A cell:
+`icon`, `color` (data colour of its area), `label`, `count` (a short number
+beside the label, with its own room before the chevron), `current` (app
+tint and `aria-current`, with or without a link), `value`, `meta`,
 `href` (adds a chevron), `trend` (a `Spark` at the end of the value, such
 as orders per day this week), `loading` (a bar lies on value and `meta`;
 what is there keeps its room unseen under it, a value not there yet is one
@@ -720,14 +724,15 @@ hours (`from`, `to`, `now` from the server, `spans` with `start`, `end`,
   "in Arbeit"), `tag` (+ `color`), `amount` (`out` or `in`), `ai`, or
   plain; `icon`; `onClick` or `href` makes it a control, `pressed` marks an
   active filter. Never a colour without a word. `status` is `ok`, `warn`
-  or `bad` where the state asks for something, else one of three that ask
+  or `bad`: `ok` is normal, with a quiet grey dot; a problem uses amber or red.
+  Three other states ask
   for nothing: `neutral` (a grey dot: it is so, "Online", "Entwurf"),
   `open` (a hollow ring: not yet or closed now, "Öffnet Sa. um 10:00"),
   `running` (a blue ring that turns, still for less motion: "Läuft").
   Colour stays for state only; "Pausiert" is `warn` or `open`.
   `amount="in"` uses text on the surface; `"out"` uses secondary text on n100, both with a control border and direction arrow; supply the sign in the text. The host may set `--k2-amount-in` / `--k2-amount-out` as readable inks per theme (4.5:1 on their tint and surface); the badge derives a 10% tint from the one ink. `variant="mark"` keeps the arrow in a circle and the number without a badge ground. Table amounts default to plain tabular numbers; in an app with an approved money-direction language both may stand in rows, where they inherit the row's type and weight; the arrow names its direction in the inherited locale.
-  With `status`, `quiet` drops the tinted round: the dot in the colour of
-  the state and its word, on the chip's height. A state that asks for
+  With `status`, `quiet` drops the tinted round: a grey dot for `ok`,
+  a coloured dot for `warn` or `bad`, and its word on the chip's height. A state that asks for
   nothing keeps its word in the ink of the text ("● Aktiv"); `warn` and
   `bad` colour their word too, keeping the row's weight ("● Dringend"). Colour and mark carry the state. Use it for a column of states in a dense table or list, where a
   chip on every line is too loud.
@@ -1198,7 +1203,10 @@ screens. Compact buttons keep 28 px.
   framed in its tone, rounded; such as "Kurz gesagt" or an internal note
   above a conversation; `icon={false}` drops the sign, its words then start
   at the inner edge, as the internal note). Use it for errors with a way out instead of
-  "try again" buttons of your own.
+  "try again" buttons of your own. Without a title its sign and adjacent
+  deeds centre on the first text line, even when the message wraps. A
+  phone deed under the text leaves the sign at that first line; a short
+  band stays vertically centred.
 - `Digest`: the newest few without lines: `items: { icon, color?, date,
   title, state: { icon, label, tone? }, text, href? }[]`, or `activity`:
   who did what, `{ person, text, time, place?, href?, onNavigate? }[]`
@@ -1288,11 +1296,10 @@ screens. Compact buttons keep 28 px.
   with rounded corners), never both. When the head has no room, the ids give
   way first (always on the phone), then the name is cut with "…"; the
   head's actions keep their place. On the phone the head is one row of
-  57 px, and kinds without room beside the name leave it. With `wrap` (a
-  page whose name is its whole identity, such as a place's visitor page) a
-  name too long for one line takes a second line on the phone before it is
-  cut; the head grows from 57 to 73 px, so a rename from one line to two
-  moves the content below by 16 px.
+  57 px, and kinds without room beside the name leave it. With `wrap`, the full name stays visible on desktop and phone,
+  breaking between words and inside a token only when it cannot fit. The
+  head grows with the name before hydration; mounting keeps the same
+  height. Renaming to a longer name can move the content below.
 
 ### SplitButton
 

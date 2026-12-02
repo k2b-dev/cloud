@@ -9,7 +9,7 @@
 // It stops when a font did not load and warns
 // when lines have no rhythm, row type drifts, nav names repeat, table rows have amount chips, phone heads stack,
 // threads open away from their newest entry, a floating primary covers an open surface, links nest in linked rows,
-// or overview chevrons point at content on the same page. Writes
+// overview chevrons point at content on the same page, or later-load geometry differs. Writes
 // <name>-<state>-<theme>-<width>.png (or <label>-<theme>-<width>.png), the naming a review gallery groups by theme and
 // width.
 import { mkdirSync } from "node:fs";
@@ -96,6 +96,7 @@ try {
     for (const width of widths) {
       const page = await browser.newPage({ viewport: { width, height: width === 390 ? 844 : 900 } });
       const layouts = new Map();
+      const geometryLayouts = new Map();
       for (const entry of states) {
         const [label, state] = entry.includes("=") ? entry.split("=") : [`${name}-${entry}`, entry];
         // a fresh page per state: a state that changed the page must not leak into the next one
@@ -566,9 +567,74 @@ try {
           if (loading.length)
             console.warn(`${label} ${width}: real content in loading pane: ${loading.join("; ")}; show blank placeholders only`);
         }
-        // Compare explicitly marked downstream anchors, never guessed list heights. Match default/loading in
-        // either order, within the same width, theme and phone detail mode. Held, hidden layout still has a box.
+        // Compare marked later-load shapes and downstream anchors in either state order, within the same width,
+        // theme and phone detail mode. Held, hidden layout still reserves a measurable box.
         if (stateWords.every((word) => ["default", "loading", "detail"].includes(word))) {
+          const geometry = await page.evaluate(() => {
+            const roles = {
+              row: ["Row"],
+              column: ["Table.Column"],
+              lead: ["Mark", "Avatar", "Loading.Lead"],
+              band: ["Band", "Section", "ListGroup", "RecordHead"],
+            };
+            return {
+              later: !!document.querySelector('[data-v2-load="later"]'),
+              panes: [...document.querySelectorAll('[data-v2^="Pane"]')].map((pane) => {
+                const frame = pane.getBoundingClientRect();
+                return Object.fromEntries(
+                  Object.entries(roles).map(([role, marks]) => [
+                    role,
+                    [...pane.querySelectorAll("[data-v2]")].flatMap((element) => {
+                      // Hidden held content still reserves space; display:none (including phone panes) does not.
+                      if (element.closest('[data-v2^="Pane"]') !== pane || !marks.includes(element.dataset.v2.split(" ")[0])) return [];
+                      const rect = element.getBoundingClientRect();
+                      if (!rect.width || !rect.height) return [];
+                      return [
+                        {
+                          x: rect.left - frame.left + pane.scrollLeft,
+                          y: rect.top - frame.top + pane.scrollTop,
+                          width: rect.width,
+                          height: rect.height,
+                        },
+                      ];
+                    }),
+                  ]),
+                );
+              }),
+            };
+          });
+          const mode = stateWords.includes("detail") ? "detail" : "list";
+          const kind = stateWords.includes("loading") ? "loading" : "default";
+          geometryLayouts.set(`${mode}-${kind}`, geometry);
+          if (kind === "loading" && !geometry.later)
+            console.warn(`${label} ${width}: later-load geometry: mark the loading scene data-v2-load="later"; first paint comes from SSR`);
+          const loaded = geometryLayouts.get(`${mode}-default`);
+          const pending = geometryLayouts.get(`${mode}-loading`);
+          if (loaded && pending?.later) {
+            const differences = [];
+            const dimensions = { row: ["height"], column: ["x", "width"], lead: ["x", "width", "height"], band: ["y", "height"] };
+            if (loaded.panes.length !== pending.panes.length)
+              differences.push(`pane count: ${pending.panes.length} loading / ${loaded.panes.length} loaded`);
+            loaded.panes.forEach((pane, paneIndex) => {
+              const other = pending.panes[paneIndex];
+              if (!other) return;
+              for (const [role, fields] of Object.entries(dimensions)) {
+                if (pane[role].length !== other[role].length)
+                  differences.push(`${role} count in pane ${paneIndex + 1}: ${other[role].length} loading / ${pane[role].length} loaded`);
+                pane[role].forEach((box, index) => {
+                  const before = other[role][index];
+                  if (!before) return;
+                  for (const field of fields) {
+                    const delta = Math.abs(box[field] - before[field]);
+                    if (delta > 1)
+                      differences.push(`${role} ${index + 1} ${field} in pane ${paneIndex + 1} differs ${delta.toFixed(1)} px`);
+                  }
+                });
+              }
+            });
+            // Report the first differences without drowning the other advisory checks in a cascading layout shift.
+            for (const difference of differences.slice(0, 5)) console.warn(`${label} ${width}: later-load geometry: ${difference}`);
+          }
           const anchors = await page.evaluate(() =>
             Object.fromEntries(
               [...document.querySelectorAll("[data-v2-anchor]")].flatMap((element) => {
@@ -578,8 +644,6 @@ try {
               }),
             ),
           );
-          const mode = stateWords.includes("detail") ? "detail" : "list";
-          const kind = stateWords.includes("loading") ? "loading" : "default";
           layouts.set(`${mode}-${kind}`, anchors);
           const other = layouts.get(`${mode}-${kind === "loading" ? "default" : "loading"}`);
           if (other)

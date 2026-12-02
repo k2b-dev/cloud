@@ -9,8 +9,7 @@ import { measureV2Layout } from "./testing";
 
 // A record's head on the phone (W8, Weather at 390 px with a long place name; W7, the Kundenakte with four symbols):
 // avatar, name and the head's actions stand in one row, as the approved mockup's 57 px head, and a long name is cut
-// with "…". With `wrap` (G7, the visitor head's mockup) a name too long for one line takes a second, and the head grows
-// to 73 px; after it the name is cut. The name comes before the kinds: it keeps at least 8ch; a kind without room
+// with "…". Complete wrapped names and their server geometry are covered by record-wrap.browser.test.ts. The name comes before the kinds: it keeps at least 8ch; a kind without room
 // beside it leaves the head, it never takes a row of its own. Before #4373, avatar, name and "…" took a row each
 // (about 140 px), then the name shrank to 40 px beside the kinds. A place leads with its square mark instead of the
 // round avatar. The fixture is test/v2-record-head.client.tsx.
@@ -102,7 +101,7 @@ const aligned = (found: Awaited<ReturnType<typeof shape>>) =>
 
 // The default (as the approved record and deliveries mockups): one line, cut with "…", 57 px. With `wrap` (the visitor
 // head's mockup): two lines, 73 px, then cut. A short name stands the same in both.
-for (const wrap of [false, true]) {
+for (const wrap of [false]) {
   const form = wrap ? "wrap" : "default";
   const [height, lines] = wrap ? [73, 2] : [57, 1];
 
@@ -224,3 +223,20 @@ test("390 px: the line gives way to the name, and the head keeps its one row of 
     },
   );
 });
+
+for (const width of [1440, 1024, 390])
+  test(`wrap with meta keeps the whole name at ${width}px`, async () => {
+    await withPage({ kinds: true, width, name: unbroken, mark: true, wrap: true, meta: "Ort · Berlin" }, async (page) => {
+      const found = await shape(page);
+      expect(found.cut).toBe(false);
+      expect(found.overflows).toBe(false);
+      expect(found.inside).toBe(true);
+      const title = await page.locator(".k2-record-title").evaluate((name) => ({
+        cut: name.scrollWidth > name.clientWidth + 1 || name.scrollHeight > name.clientHeight + 1,
+        bottom: name.getBoundingClientRect().bottom,
+        head: name.closest(".k2-bar")!.getBoundingClientRect().bottom,
+      }));
+      expect(title.cut).toBe(false);
+      expect(title.bottom).toBeLessThanOrEqual(title.head);
+    });
+  });
