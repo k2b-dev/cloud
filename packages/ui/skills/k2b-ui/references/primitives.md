@@ -108,7 +108,7 @@ The working surface of an app: one per screen.
   hears the Workspaces islands render, which start from the mark
   `WorkspaceLayout` writes; with its `sidebarCookies` a change is kept at
   once, also before the frame has loaded; on the phone a focus the rail held
-  goes to the host's `[data-k2-host-navigation]`; it has no effect while the `Nav` holds something
+  goes to the host's `navigation` (a selector of its buttons); it has no effect while the `Nav` holds something
   without a symbol: a fold or a deed without `icon`, a `tree`, a `list`, a
   `switcher`, a `search`; a
   fold's menu in the rail needs an island; switch it on only where the symbols

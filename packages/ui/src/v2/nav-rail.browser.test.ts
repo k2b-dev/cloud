@@ -401,10 +401,14 @@ test("the phone takes the rail with the focus it held: the host's way to the pla
   await withPage(async (page) => {
     await page.evaluate(() => {
       const button = document.createElement("button");
-      button.dataset.k2HostNavigation = "";
+      button.className = "host-menu";
       button.textContent = "Auftrag";
       button.style.cssText = "position: fixed; left: 8px; top: 8px";
-      document.body.append(button);
+      const mark = document.createElement("span");
+      mark.hidden = true;
+      mark.dataset.k2WorkspaceLayout = "";
+      mark.dataset.navigation = ".host-menu";
+      document.body.append(button, mark);
     });
     const fold = page.getByRole("button", { name: "Rechnungsausgang" });
     await fold.click();
@@ -414,6 +418,6 @@ test("the phone takes the rail with the focus it held: the host's way to the pla
     await settled(page);
     expect(await fold.evaluate((button) => button === document.activeElement)).toBe(true);
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.waitForFunction(() => document.activeElement?.hasAttribute("data-k2-host-navigation") === true);
+    await page.waitForFunction(() => document.activeElement?.matches(".host-menu") === true);
   });
 });

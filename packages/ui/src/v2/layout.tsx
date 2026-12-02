@@ -254,6 +254,11 @@ export type WorkspaceLayoutProps = {
    * keeps a change at once, also one made before its frame has loaded; the server reads them back as `sidebarCollapsed`.
    */
   sidebarCookies?: { open: string; collapsed: string };
+  /**
+   * The host's own buttons to the places, as a selector: on the phone the sidebar leaves, and a focus it held goes to the
+   * first of them that shows.
+   */
+  navigation?: string;
   children: JSX.Element;
 };
 const LayoutContext = createContext<{ sidebarCollapsed?: boolean }>({});
@@ -278,6 +283,7 @@ export const WorkspaceLayout = (props: WorkspaceLayoutProps) => (
       data-sidebar-collapsed={props.sidebarCollapsed ? "" : undefined}
       data-wide={props.sidebarCookies?.open}
       data-narrow={props.sidebarCookies?.collapsed}
+      data-navigation={props.navigation}
     />
   </LayoutContext.Provider>
 );

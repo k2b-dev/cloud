@@ -120,7 +120,8 @@ export const mountRail = (aside: HTMLElement, seam: HTMLElement, host: HTMLEleme
     if (!from || shown(from)) return;
     held = null;
     const places = aside.querySelectorAll<HTMLElement>('[aria-current="page"], a[href], button:not([disabled])');
-    const target = [seam, ...places, ...document.querySelectorAll<HTMLElement>("[data-k2-host-navigation]")].find(shown);
+    const host = document.querySelector<HTMLElement>("[data-k2-workspace-layout]")?.dataset.navigation;
+    const target = [seam, ...places, ...(host ? document.querySelectorAll<HTMLElement>(host) : [])].find(shown);
     const hand = () => {
       const now = document.activeElement ?? document.body;
       if (now === document.body || now === from) target?.focus();

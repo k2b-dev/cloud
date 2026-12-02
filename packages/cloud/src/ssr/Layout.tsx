@@ -225,7 +225,11 @@ export default function Layout(props: LayoutProps) {
   // A v2 page's Workspace renders on the server with the sidebar as the person left it; one frame entry attaches it.
   const pageContent = () =>
     props.ui === "v2" ? (
-      <WorkspaceLayout sidebarCollapsed={workspaceLayout?.sidebarCollapsed} sidebarCookies={sidebarCookies()}>
+      <WorkspaceLayout
+        sidebarCollapsed={workspaceLayout?.sidebarCollapsed}
+        sidebarCookies={sidebarCookies()}
+        navigation=".layout-header-title-menu, .cloud-launchpad-news button"
+      >
         {props.children}
         <WorkspaceFrame appId={currentApp?.id} />
       </WorkspaceLayout>
