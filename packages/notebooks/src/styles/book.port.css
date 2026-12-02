@@ -133,8 +133,9 @@
 }
 
 /* Tasks, as the mockup draws them in a note (`.task`, `.cb`): the box stands on the text edge instead of a bullet, the
-   words on the bullets' words. A finished task's own words are grey and struck; what is nested below it keeps its own
-   state (an inline block takes no strike from the text around it). */
+   words on the bullets' words. A finished task's own words are grey and struck, also its paragraphs where the list is
+   loose (the box then stands in the first one); what is nested below it keeps its own state (an inline block takes no
+   strike from the text around it). */
 .nb-book .notebook-book-content li:has(> input[type="checkbox"]),
 .nb-book .notebook-book-content li:has(> p:first-child > input[type="checkbox"]:first-child) {
   position: relative;
@@ -158,14 +159,22 @@
   background: var(--k2-blue);
 }
 .nb-book .notebook-book-content li:has(> input[type="checkbox"]:checked),
-.nb-book .notebook-book-content li > p:first-child:has(> input[type="checkbox"]:checked) {
+.nb-book .notebook-book-content li:has(> p:first-child > input[type="checkbox"]:checked) {
   color: var(--k2-n500);
   text-decoration: line-through;
 }
-.nb-book .notebook-book-content li > input[type="checkbox"]:checked ~ :is(ul, ol) {
+.nb-book .notebook-book-content li > p {
+  color: inherit;
+}
+.nb-book .notebook-book-content li > input[type="checkbox"]:checked ~ :is(ul, ol),
+.nb-book .notebook-book-content li > p:first-child ~ :is(ul, ol) {
   display: inline-block;
   width: 100%;
   vertical-align: top;
+}
+/* in a loose list the entries stand a paragraph apart, also after what is nested in one */
+.nb-book .notebook-book-content li > p:first-child ~ :is(ul, ol) {
+  margin-block: 0 14px;
 }
 
 /* A reference moves to the next line as one and wraps inside its fill only when it is wider than the line, so its sign

@@ -170,6 +170,7 @@ const SAMPLES: Record<string, Sample> = {
       "### Drei",
       "#### Vier",
       "- [ ] Offen\n- [x] Erledigt\n- [x] Mit Unterpunkten\n  - [ ] Darin offen\n  - [x] Darin erledigt",
+      "1. Anders\n\n- [x] Locker erledigt\n\n  Ein Absatz dazu.\n\n  - [ ] Locker darin offen\n\n- [ ] Locker offen\n\n  Noch ein Absatz.",
       ":::info\nEin Satz.\n\n- Punkt\n- [x] Im Kasten erledigt\n- [ ] Im Kasten offen\n:::",
       `${"Langer Satz ".repeat(5)}mit [Wareneingang und Prüfung](note://note02) ${"und ".repeat(4)}[Ablauf der Kühlkette](note://note03#ablauf) sowie [Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft](note://note02).`,
       "```ts\nexport const a = 1; // zwei\n```",
@@ -568,7 +569,10 @@ for (const width of [1440, 390])
         probe.style.color = "var(--k2-n500)";
         const quiet = getComputedStyle(probe).color;
         probe.remove();
-        const ownWords = (entry: HTMLElement) => [...entry.childNodes].find((node) => node.nodeType === 3 && node.textContent!.trim())!;
+        const ownWords = (entry: HTMLElement) =>
+          [...(entry.querySelector(":scope > p:first-child") ?? entry).childNodes].find(
+            (node) => node.nodeType === 3 && node.textContent!.trim(),
+          )!;
         const boxAt = (index: number) => article.querySelectorAll<HTMLElement>("li")[index]!;
         return {
           boxes,
@@ -579,14 +583,18 @@ for (const width of [1440, 390])
           task: [boxAt(0).querySelector("input")!.getBoundingClientRect().left - edge, getComputedStyle(boxAt(0)).listStyleType],
           // each entry's own words: struck and quiet by its own state, never by the entry above it
           states: [...article.querySelectorAll<HTMLElement>("li")]
-            .filter((entry) => entry.querySelector(":scope > input"))
+            .filter((entry) => entry.querySelector(":scope > input, :scope > p:first-child > input"))
             .map((entry) => {
               const list = entry.parentElement!;
               const inherits = list.parentElement!.matches("li") && getComputedStyle(list).display !== "inline-block";
               return [
                 ownWords(entry).textContent!.trim(),
                 getComputedStyle(entry).textDecorationLine,
-                getComputedStyle(entry).color === quiet ? "quiet" : "text",
+                // every paragraph of its own, too
+                new Set([entry, ...entry.querySelectorAll<HTMLElement>(":scope > p")].map((part) => getComputedStyle(part).color)).size ===
+                  1 && getComputedStyle(entry).color === quiet
+                  ? "quiet"
+                  : "text",
                 inherits,
               ];
             }),
@@ -640,6 +648,9 @@ for (const width of [1440, 390])
         ["Mit Unterpunkten", ...done],
         ["Darin offen", ...opened],
         ["Darin erledigt", ...done],
+        ["Locker erledigt", ...done],
+        ["Locker darin offen", ...opened],
+        ["Locker offen", ...opened],
         ["Im Kasten erledigt", ...done],
         ["Im Kasten offen", ...opened],
       ]);

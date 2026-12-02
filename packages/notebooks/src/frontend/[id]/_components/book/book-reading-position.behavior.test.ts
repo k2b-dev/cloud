@@ -127,6 +127,38 @@ describe("Book's port while the page's fonts load", () => {
       expect(port.scrollTop).toBe(700);
     });
 
+  // something below the screen loads and makes the article taller without a scroll; then the reader moves
+  for (const type of ["wheel", "touchmove", "pointerdown", "keydown", "hashchange"] as const)
+    test(`a late swap leaves the port where the reader went (${type}) after something below loaded`, async () => {
+      fonts("loading");
+      restore();
+      jest.advanceTimersByTime(3000);
+      Object.defineProperty(port, "scrollHeight", { configurable: true, value: 5400 });
+      window.dispatchEvent(new Event(type));
+      scroll(1500, 5400);
+      await arrived();
+      expect(port.scrollTop).toBe(1500);
+    });
+
+  test("an act before the limit counts, also when the port comes back to the place", async () => {
+    fonts("loading");
+    restore();
+    window.dispatchEvent(new Event("wheel"));
+    jest.advanceTimersByTime(3000);
+    scroll(1195, 4995);
+    await arrived();
+    expect(port.scrollTop).toBe(1195);
+  });
+
+  test("a scroll without an act, further than the text changed, leaves the port too", async () => {
+    fonts("loading");
+    restore();
+    jest.advanceTimersByTime(3000);
+    scroll(2400, 5400);
+    await arrived();
+    expect(port.scrollTop).toBe(2400);
+  });
+
   test("leaving the page gives it back at once and leaves nothing behind", async () => {
     fonts("loading");
     const stop = restore();
