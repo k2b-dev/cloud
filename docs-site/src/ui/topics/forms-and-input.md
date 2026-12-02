@@ -98,6 +98,8 @@ A text field of one line or several (`multiline`), a number, an address or a sea
 
 Use `align="end"` for an amount with tabular figures at the end of the field, and `end="€"` for a quiet unit beside it; a unit or symbol at the end keeps the field's own room there, a button reaches into it; ordinary inputs keep their usual alignment.
 
+Fields and choices in a `<fieldset disabled>` look disabled like fields that are `disabled` themselves. Use it while a whole form is locked, not for a short save: there `busy` on the button is enough.
+
 <Props of="Input" />
 
 ### Select

@@ -708,10 +708,13 @@ send, a note counts the fields that still need an answer, and each field keeps
 its own error. Single choices with up to four options appear as radio buttons
 when required or given an initial choice. Optional choices without an initial
 choice and longer option lists use a dropdown. Optional dropdowns can be cleared.
+When the server refuses the answers, its reason stands beside the send button and
+the fields stay open. When the server fails or the connection is lost, the fields
+are locked and **Try again** sends the same answers once more.
 
 After a successful send, the confirmation shows **Your answers**, including the
 choice labels, formatted dates and amounts, and linked record titles. Empty
-answers and values applied by the form author are omitted. This receipt lasts
+answers, required checkboxes and values applied by the form author are omitted. This receipt lasts
 only until the visitor reloads the page or starts another answer. A configured
 success message replaces the sent-time line; a configured redirect still opens
 its destination.
