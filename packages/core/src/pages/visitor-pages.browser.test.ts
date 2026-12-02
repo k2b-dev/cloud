@@ -10,8 +10,8 @@ import { measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
 import type { Browser } from "playwright";
-import { receptionContrast } from "../../../cloud/test/reception-contrast";
 import { launchBrowser, settled } from "../../../ui/test/browser";
+import { paintedContrast } from "../../../ui/test/painted-contrast";
 import { plexPreloads } from "../../../ui/test/plex-preloads";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import { authMessages } from "./auth/messages";
@@ -209,7 +209,7 @@ const measure = async (name: Name, width: number, locale: Locale, theme: "light"
       .evaluateAll((marks) => marks.forEach((mark, index) => mark.setAttribute("data-contrast-index", String(index))));
     const ratios =
       name === "consent"
-        ? await receptionContrast(tab, [
+        ? await paintedContrast(tab, [
             ...(!changed
               ? [{ name: "separator", selector: ".cv-row", property: "borderBottomColor" as const, ground: ".cv-row", outside: true }]
               : [

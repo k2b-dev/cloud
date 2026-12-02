@@ -8,8 +8,8 @@ type Sample = {
   outside?: boolean;
 };
 
-/** Contrast against the actual painted ground, including the reception gradient and theme. */
-export const receptionContrast = async (page: Page, samples: Sample[]): Promise<Record<string, number>> => {
+/** Contrast against the actual painted ground, including a gradient behind it and the theme. */
+export const paintedContrast = async (page: Page, samples: Sample[]): Promise<Record<string, number>> => {
   const png = (await page.screenshot()).toString("base64");
   return page.evaluate(
     async ({ png, samples }) => {

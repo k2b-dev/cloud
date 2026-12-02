@@ -7,8 +7,8 @@ import { withCoreStylesheet } from "@k2b/cloud/ssr/testing";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import { createComponent, type JSX } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { receptionContrast } from "../../../../../cloud/test/reception-contrast";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../ui/test/browser";
+import { paintedContrast } from "../../../../../ui/test/painted-contrast";
 import "../../ssr-test-plugin";
 import { app } from "../../../config";
 import type { PublicStatus } from "../../../contracts";
@@ -775,7 +775,7 @@ describe("Venue guest pages: the venue's column, colour and plate", () => {
         try {
           await shoot(tab, `venue-${name}-${theme}-${view.width}`);
           if (view === desktop) {
-            const ratios = await receptionContrast(tab, [
+            const ratios = await paintedContrast(tab, [
               { name: "statusEdge", selector: ".vg-status", property: "borderTopColor", ground: ".vg-status", outside: true },
               { name: "todayEdge", selector: ".vg-today", property: "borderTopColor", ground: ".vg-today", outside: true },
               { name: "statusFill", selector: ".vg-status", property: "backgroundColor", ground: ".vg-status", outside: true },
