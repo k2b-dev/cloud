@@ -60,6 +60,57 @@ test("shoot rejects an unsupported browser with its usage", async () => {
   expect(output).toContain("--browser chromium|webkit");
 });
 
+const longWord = "Wartungsprotokollnummernverzeichnisübersichtsdokumentationsablage";
+
+test("the starter wraps a word wider than its line inside titles and table names", async () => {
+  const browser = await launchBrowser();
+  try {
+    for (const [hash, title, name] of [
+      ["", '.row [data-v2="Row.Title"]', undefined],
+      ["#detail", undefined, ".positions .part"],
+    ] as const) {
+      const selector = title ?? name;
+      const page = await browser.newPage({ viewport: { width: 390, height: 900 } });
+      await page.route("http://mockup.test/**", (route) => {
+        const path = new URL(route.request().url()).pathname;
+        return path.startsWith("/dist/")
+          ? route.fulfill({ path: resolve(import.meta.dir, "../dist", path.slice(6)) })
+          : route.fulfill({
+              contentType: "text/html",
+              body: starter
+                .replaceAll(assets.url.href, "/dist/")
+                .replaceAll("Heizung im Lager 3 fällt nachts aus", longWord)
+                .replaceAll(">Dichtung<", `>${longWord}<`),
+            });
+      });
+      await page.goto(`http://mockup.test/${hash}`);
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await settled(page);
+      const found = await page.locator(selector).evaluateAll((elements, word) => {
+        const element = elements.find((element) => element.textContent?.includes(word) && element.checkVisibility());
+        if (!element) return undefined;
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const box = (element.closest("td") ?? element).getBoundingClientRect();
+        const lines = new Set([...range.getClientRects()].filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top)));
+        return {
+          over: Math.max(...[...range.getClientRects()].map((rect) => rect.right)) - box.right,
+          lines: lines.size,
+          whole: element.textContent,
+        };
+      }, longWord);
+      expect(found, selector).toBeDefined();
+      expect(found!.over, selector).toBeLessThanOrEqual(0.5);
+      expect(found!.lines, selector).toBeGreaterThan(1);
+      // never cut: the whole word stands there
+      expect(found!.whole, selector).toContain(longWord);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+}, 120_000);
+
 test("shoot warns on a row title that breaks inside a word, not on its number of lines", async () => {
   const title = (text: string, css: string) =>
     `<div data-v2="Row"><span data-v2="Row.Title" style="display:block;width:90px;font:var(--k2-t-row);${css}">${text}</span></div>`;
@@ -67,8 +118,13 @@ test("shoot warns on a row title that breaks inside a word, not on its number of
   expect(await shoot("title-tall", title("Ein langer Titel mit vielen ganzen Worten", ""))).not.toContain("row title:");
   // both words fit on a line of their own
   expect(await shoot("title-word", title("Eine Wartung", "width:60px;word-break:break-all"))).toContain("row title: breaks inside a word");
-  // one word wider than the whole line may wrap inside
-  expect(await shoot("title-wide-word", title("Wartungsprotokollnummer", "overflow-wrap:anywhere"))).not.toContain("row title:");
+  // one word wider than the whole line may wrap inside: the starter's own row, its CSS and its fitting
+  expect(
+    await shoot(
+      "title-wide-word",
+      `<div class="row" data-v2="Row" style="width:200px"><span class="l"><span data-v2="Row.Title"><a class="t" href="/a">${longWord}</a></span></span></div>`,
+    ),
+  ).not.toContain("row title:");
   expect(await shoot("title-whole", title("Kurzer Titel", ""))).not.toContain("row title:");
 }, 120_000);
 
@@ -121,6 +177,26 @@ test("shoot measures aligned and shifted text baselines in flex rows", async () 
   expect(await shoot("baseline-aligned", row)).not.toContain("text baselines differ");
   const shifted = row.replace('style="font:var(--k2-t-meta)"', 'style="font:var(--k2-t-meta);position:relative;top:1px"');
   expect(await shoot("baseline-shifted", shifted)).toContain("text baselines differ");
+}, 120_000);
+
+test("shoot compares a row across its marked parts", async () => {
+  const row = (amount: string, meta = "") =>
+    `<div data-v2="Row" style="position:fixed;top:100px;display:flex;align-items:baseline;gap:12px;font:var(--k2-t-row)">
+      <span data-v2="Row.Title">Vorgang</span><span data-v2="Row.Amount" style="${amount}">12,00 €</span>${meta}</div>`;
+  expect(await shoot("parts-aligned", row(""))).not.toContain("row type:");
+  expect(await shoot("parts-shifted", row("position:relative;top:2px"))).toContain("text baselines differ");
+  expect(
+    await shoot("parts-styles", row("font-weight:600", '<span data-v2="Row.Action" style="font:var(--k2-t-meta)">Beleg</span>')),
+  ).toContain("3 type styles");
+}, 120_000);
+
+test("shoot allows the marked create and menu labels in a loading pane, not other content", async () => {
+  const pane = (content: string) => `<div data-v2="Pane" style="position:fixed;top:0;left:0"><div class="tools">${content}</div></div>`;
+  const chrome = '<button data-v2="Nav.Toggle"><span>Menü</span></button><button data-v2="Nav.Primary"><span>Neue Anfrage</span></button>';
+  expect(await shoot("loading-chrome", pane(chrome), "loading")).not.toContain("real content in loading pane");
+  expect(await shoot("loading-content", pane(`${chrome}<span>Offene Anfragen</span>`), "loading")).toContain(
+    "real content in loading pane",
+  );
 }, 120_000);
 
 test("shoot warns on a thread at its oldest entry", async () => {

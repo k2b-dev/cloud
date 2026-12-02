@@ -266,7 +266,8 @@
     .next li:first-child { border-top: 0; }
     .next time { font-variant-numeric: tabular-nums; color: var(--k2-text-2); }
     .next b { min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; }
-    [data-one-word] { white-space: normal !important; overflow-wrap: anywhere; }
+    /* the fitting's answer to a word wider than its line wins over the row's and the table's own wrapping */
+    [data-one-word], [data-one-word] a { white-space: normal !important; overflow-wrap: anywhere !important; }
     .next li > span:last-child { font: var(--k2-t-meta); color: var(--k2-subtle); }
     /* Empty/failed data changes the frame's contents; loading keeps default geometry under blank placeholders. */
     body:is([data-state~="empty"], [data-state~="failed"]) .exc { display: none; }

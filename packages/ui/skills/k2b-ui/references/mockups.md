@@ -112,9 +112,9 @@ A mockup ports mechanically when it already speaks the library's language.
   type and weight, never larger. Silence this warning only for that exception with
   `data-v2="Chip amount=out direction-language"` (also `in`) on the chip,
   or `data-v2="Table direction-language"` on its enclosing table. The
-  mockup sets `--k2-amount-in` / `--k2-amount-out` and draws out as a mark.
-  Porting these tokens and out `variant="mark"` is a gap until #5059
-  item 20 lands: they are absent from the current `Chip` API. A mark records approval; it does not grant
+  mockup sets `--k2-amount-in` / `--k2-amount-out` and draws out as a mark;
+  a port sets the same tokens and uses `Chip amount variant="mark"`. The
+  opt-in records approval; it does not grant
   it or check the colours, size or weight. At phone widths it warns
   on stacked head `Bar`s or two full-width 44 px rows before the content
   panes. These are `console.warn` diagnostics, like rhythm and row type;

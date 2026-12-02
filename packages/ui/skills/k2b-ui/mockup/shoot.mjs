@@ -9,8 +9,8 @@
 // It stops when a font did not load and warns
 // when lines have no rhythm, row type drifts, nav names repeat, table rows have amount chips, phone heads stack,
 // threads open away from their newest entry, a floating primary covers an open surface, links nest in linked rows,
-// overview chevrons point at content on the same page, later-load geometry differs, row titles split or exceed two
-// lines, record names clip, row columns stack, or marked drawer/standalone frames lose create or navigation. Writes
+// overview chevrons point at content on the same page, later-load geometry differs, row titles split a word that
+// fits, record names clip, row columns stack, or marked drawer/standalone frames lose create or navigation. Writes
 // <name>-<state>-<theme>-<width>.png (or <label>-<theme>-<width>.png), the naming a review gallery groups by theme and
 // width.
 import { mkdirSync } from "node:fs";
@@ -412,7 +412,7 @@ try {
                 };
               });
             const heads = read('[data-v2^="ListGroup"]');
-            const rows = read('[data-v2^="Row"]');
+            const rows = read(':is([data-v2="Row"], [data-v2^="Row "])');
             if (!heads.length || !rows.length) continue;
             const name = list.id || list.className || list.tagName.toLowerCase();
             const headWeight = Math.min(...heads.map((h) => h.weight).filter((w) => w !== null));
@@ -464,7 +464,9 @@ try {
         // that wrap get one probe per physical line; separate lines are compared within their overlapping bands.
         const rowType = await page.evaluate(() => {
           const findings = [];
-          for (const row of document.querySelectorAll('[data-v2^="Row"], table tr')) {
+          // A row's dotted parts (Row.Title, Row.Amount) belong to it: they are no rows of their own.
+          const rowMark = '[data-v2="Row"], [data-v2^="Row "]';
+          for (const row of document.querySelectorAll(`${rowMark}, table tr`)) {
             if (!row.checkVisibility({ visibilityProperty: true }) || row.closest("thead, tfoot")) continue;
             const runs = [];
             const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
@@ -480,7 +482,7 @@ try {
                 continue;
               // A control's label is the control's (centred on the row, its own type), not the row's text.
               // Nested rows belong to themselves, never to an outer row as well.
-              if (parent.closest('[data-v2^="Row"], tr') !== row) continue;
+              if (parent.closest(`${rowMark}, tr`) !== row) continue;
               const range = document.createRange();
               range.selectNodeContents(node);
               const rects = [...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0);
@@ -577,7 +579,7 @@ try {
           }
           for (const chip of document.querySelectorAll('[data-v2^="Chip"]')) {
             if (!/(?:^|\s)amount(?:[=\s]|$)/.test(chip.dataset.v2) && chip.dataset.kind !== "amount") continue;
-            const row = chip.closest('tr, [data-v2^="Row"]');
+            const row = chip.closest('tr, [data-v2="Row"], [data-v2^="Row "]');
             const table = row?.closest('table, [data-v2^="Table"]');
             const directionLanguage = [chip, table].some((element) => /(?:^|\s)direction-language(?:\s|$)/.test(element?.dataset.v2 ?? ""));
             if (table && !directionLanguage)
@@ -726,8 +728,9 @@ try {
               while (walker.nextNode()) {
                 const node = walker.currentNode;
                 const parent = node.parentElement;
-                if (!node.textContent.trim() || !visible(parent) || parent.closest('svg, .ti, .sr, [data-v2="Nav"], [data-v2^="Nav "]'))
-                  continue;
+                // app and nav chrome, with the head's marked menu and create controls, stays outside the placeholders
+                const chrome = 'svg, .ti, .sr, [data-v2="Nav"], [data-v2^="Nav "], [data-v2="Nav.Toggle"], [data-v2="Nav.Primary"]';
+                if (!node.textContent.trim() || !visible(parent) || parent.closest(chrome)) continue;
                 const colour = getComputedStyle(parent).color;
                 if (colour === "transparent" || (colour.startsWith("rgba(") && /,\s*0\)$/.test(colour)) || /\/\s*0\)$/.test(colour))
                   continue;
