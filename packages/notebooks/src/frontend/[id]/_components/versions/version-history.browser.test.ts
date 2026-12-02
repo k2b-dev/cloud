@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
-import type { Browser, BrowserContextOptions, Page } from "playwright";
+import type { Browser, BrowserContextOptions, Locator, Page } from "playwright";
 import { hoverInPlace, launchBrowser, pageErrors, settled } from "../../../../../../ui/test/browser";
 import type { VersionSample } from "./version-history.browser-harness";
 
@@ -140,20 +140,78 @@ for (const width of [1440, 390])
       const strip = await notice.elementHandle();
       const height = (await notice.boundingBox())!.height;
       expect(await page.locator(".nb-vr").count()).toBe(3);
-      if (process.env.QM_SCREENSHOTS === "1") await page.screenshot({ path: `notebooks-validation/versions-failed-light-${width}.png` });
       const retry = notice.getByRole("button", { name: "Erneut versuchen" });
       await retry.focus();
       await retry.press("Enter");
-      await page.locator('[data-k2-part="Loading"]').waitFor();
+      await page.locator(".nb-vmore").waitFor();
       expect(await retry.isEnabled()).toBe(true);
       expect(await retry.evaluate((button) => button === document.activeElement)).toBe(true);
       expect(await strip!.evaluate((element) => element.isConnected)).toBe(true);
       expect((await notice.boundingBox())!.height).toBe(height);
       expect(await page.locator('[data-k2-part="Failed"]').count()).toBe(0);
       expect(await page.getByRole("button", { name: "Mehr laden" }).count()).toBe(0);
-      if (process.env.QM_SCREENSHOTS === "1") await page.screenshot({ path: `notebooks-validation/versions-retry-light-${width}.png` });
       release();
       await notice.waitFor({ state: "detached" });
+    } finally {
+      release();
+      await page.context().close();
+    }
+  }, 60_000);
+
+const versionRowShapes = (rows: Locator) =>
+  rows.evaluateAll((elements) =>
+    elements.map((row) => {
+      const bounds = row.getBoundingClientRect();
+      const face = row.querySelector('[data-k2-part="Avatar"], .nb-vface')!.getBoundingClientRect();
+      const time = row.querySelector(".nb-vt")!.getBoundingClientRect();
+      const name = row.querySelector(".nb-vm")!.getBoundingClientRect();
+      return {
+        height: bounds.height,
+        borderTop: getComputedStyle(row).borderTopWidth,
+        face: { x: face.x - bounds.x, y: face.y - bounds.y, width: face.width, height: face.height },
+        time: { x: time.x - bounds.x, y: time.y - bounds.y, width: time.width, height: time.height },
+        name: { x: name.x - bounds.x, y: name.y - bounds.y, height: name.height },
+      };
+    }),
+  );
+
+for (const width of [1440, 390])
+  test(`${width}: older versions load in the port's exact row shape`, async () => {
+    const page = await open(
+      { viewport: { width, height: width < 600 ? 844 : 900 }, colorScheme: "light", isMobile: width < 600, hasTouch: width < 600 },
+      "de",
+      false,
+      null,
+      "huge",
+    );
+    let release = () => {};
+    const gate = new Promise<void>((done) => {
+      release = done;
+    });
+    try {
+      await page.route("**/api/notebooks/Book01/notes/Note01/versions?*", async (route) => {
+        await gate;
+        if (!page.isClosed())
+          await route.fulfill({ json: { data: [], pagination: { page: 2, per_page: 20, total: 20, total_pages: 1, has_next: false } } });
+      });
+      const loaded = page.locator(".nb-versions a.nb-vr");
+      const reference = (await versionRowShapes(loaded.nth(1)))[0]!;
+      expect(reference.height).toBe(46);
+      expect(reference.face.width).toBe(24);
+      expect(reference.face.height).toBe(24);
+      expect(reference.borderTop).toBe("1px");
+      const kept = await loaded.first().elementHandle();
+      await page.getByRole("button", { name: "Mehr laden" }).click();
+      const pending = page.locator(".nb-vmore [aria-hidden=true] .nb-vr");
+      await pending.first().waitFor();
+      expect(await pending.count()).toBe(20);
+      for (const shape of await versionRowShapes(pending)) expect(shape).toEqual(reference);
+      expect(await page.locator(".nb-vmore [role=status]").count()).toBe(1);
+      expect(await page.locator(".nb-vmore a, .nb-vmore button").count()).toBe(0);
+      expect(await kept!.evaluate((element) => element.isConnected)).toBe(true);
+      expect(await page.getByRole("button", { name: "Mehr laden" }).count()).toBe(0);
+      release();
+      await page.locator(".nb-vmore").waitFor({ state: "detached" });
     } finally {
       release();
       await page.context().close();

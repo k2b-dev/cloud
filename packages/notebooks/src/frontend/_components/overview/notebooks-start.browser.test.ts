@@ -21,8 +21,6 @@ for (const width of [1440, 390])
       await dialog.getByText("Ein Notizbuch mit diesem Namen gibt es schon.").waitFor();
       await settled(page);
       expect(await dialog.getByRole("button", { name: "Anlegen" }).isEnabled()).toBe(true);
-      if (process.env.QM_SCREENSHOTS === "1")
-        await page.screenshot({ path: `notebooks-validation/notebook-create-failed-light-${width}.png` });
     } finally {
       await page.close();
     }

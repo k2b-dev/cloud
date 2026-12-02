@@ -327,6 +327,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
       return () => window.removeEventListener(WORKSPACE_EVENT, onWorkspaceEvent);
     },
   });
+  const activityLoaded = () => noteActivity.pages()[0]?.noteId === noteId();
   // Creation is always the last row and comes from the note itself, so it is not repeated from the log.
   const activityItems = createMemo(() =>
     noteActivity
@@ -635,6 +636,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
       setActiveHeading(null);
       setTasks(detail.taskProgress);
       setBacklinksSnapshot({ noteId: detail.noteId, data: detail.backlinks, total: detail.backlinksTotal });
+      activityRead = "fresh";
       setActivitySnapshot({ noteId: detail.noteId, page: detail.initialActivity ?? null, retry: 0 });
       setRelations(detail.relations);
       setActivityExpanded(false);
@@ -846,16 +848,16 @@ export default function NoteDetails(props: NoteDetailsProps) {
   };
 
   /** Every entry is loaded and shown, so the timeline reaches its start: the note's creation. */
-  const activityFailed = () =>
-    !!noteActivity.error() || (activitySnapshot().page === null && activitySnapshot().retry === 0) || noteActivity.pages()[0] === null;
+  const activityFailed = () => !!noteActivity.error() || !activityLoaded();
   const activityRefreshFailed = createMemo<boolean>(
     (failed) => activityFailed() || ((noteActivity.loadingMore() || noteActivity.refreshing()) && failed),
     false,
   );
-  const activityComplete = () => !activityFailed() && !noteActivity.hasMore() && (activityExpanded() || hiddenActivity() === 0);
+  const activityComplete = () =>
+    activityLoaded() && !activityFailed() && !noteActivity.hasMore() && (activityExpanded() || hiddenActivity() === 0);
   const retryActivity = () => {
     if (activityRead === "older") void noteActivity.loadMore();
-    else if (activitySnapshot().page === null) setActivitySnapshot((snapshot) => ({ ...snapshot, retry: snapshot.retry + 1 }));
+    else if (!activityLoaded()) setActivitySnapshot((snapshot) => ({ ...snapshot, retry: snapshot.retry + 1 }));
     else void noteActivity.refresh();
   };
 
@@ -1386,6 +1388,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
           level={3}
           title={t().activity}
           more={
+            activityLoaded() &&
             !activityRefreshFailed() &&
             !noteActivity.loadingMore() &&
             noteActivity.hasMore() &&
@@ -1411,7 +1414,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
             <Failed text={t().activityLoadShort} onRetry={retryActivity} />
           </Show>
           <Show
-            when={!noteActivity.loading() && !(noteActivity.refreshing() && activityFailed() && activityItems().length === 0)}
+            when={!noteActivity.loading() && !(noteActivity.refreshing() && !activityLoaded())}
             fallback={<Loading rows={Math.max(1, visibleActivity().length)} lines={2} lead="avatar" time />}
           >
             <Index each={visibleActivity()}>

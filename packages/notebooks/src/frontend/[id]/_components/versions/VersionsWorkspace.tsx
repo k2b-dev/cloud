@@ -482,16 +482,35 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
                       </section>
                     )}
                   </For>
+                  <Show when={versionPages.loadingMore()}>
+                    <div class="nb-vmore">
+                      <span class="sr-only" role="status" aria-live="polite">
+                        {t().loadingMore}
+                      </span>
+                      <div aria-hidden="true">
+                        <For
+                          each={Array.from({
+                            length: Math.max(1, Math.min(versionPages.pages().at(-1)?.data.length ?? 1, total() - versions().length)),
+                          })}
+                        >
+                          {() => (
+                            <div class="nb-vr nb-vr-loading">
+                              <span class="nb-vface" />
+                              <span class="nb-vt">
+                                <span class="nb-vbar">00:00</span>
+                              </span>
+                              <span class="nb-vm">
+                                <span class="nb-vbar" />
+                              </span>
+                            </div>
+                          )}
+                        </For>
+                      </div>
+                    </div>
+                  </Show>
                 </div>
               </Canvas>
               {/* An older page that failed keeps the loaded versions and says so after them, with the retry. */}
-              <Show when={versionPages.loadingMore()}>
-                <Loading
-                  rows={Math.max(1, Math.min(versionPages.pages().at(-1)?.data.length ?? 1, total() - versions().length))}
-                  lines={1}
-                  lead="avatar"
-                />
-              </Show>
               <Show when={olderVersionsFailed()}>
                 <Notice
                   tone="bad"

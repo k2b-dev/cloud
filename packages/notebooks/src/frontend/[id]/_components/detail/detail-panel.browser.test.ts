@@ -94,7 +94,6 @@ for (const width of [1440, 390]) {
         expect(shape.borderTop).toBe("0px");
         expect(shape.borderBottom).toBe("0px");
       }
-      if (process.env.QM_SCREENSHOTS === "1") await page.screenshot({ path: `notebooks-validation/backlinks-loaded-light-${width}.png` });
     } finally {
       release();
       await page.close();
@@ -170,17 +169,6 @@ for (const width of [1440, 390]) {
         .locator(".nb-backlinks-loading .nb-link-bar")
         .evaluateAll((bars) => bars.map((bar) => bar.getBoundingClientRect().width)))
         expect(barWidth).toBeGreaterThan(0);
-      console.info("exact backlinks shapes", width, { real: real[0], pending: pending[0] });
-      console.info(
-        "backlinks row geometry",
-        width,
-        await links.evaluate((element) => ({
-          row: element.querySelector(".nb-lrows > .nb-lrow")!.getBoundingClientRect().height,
-          loading: [...element.querySelectorAll(".nb-backlinks-loading .nb-lrow")].map((row) => row.getBoundingClientRect().height),
-          lineWidths: [...element.querySelectorAll(".nb-backlinks-loading .nb-link-bar")].map((line) => line.getBoundingClientRect().width),
-        })),
-      );
-      if (process.env.QM_SCREENSHOTS === "1") await page.screenshot({ path: `notebooks-validation/backlinks-loading-light-${width}.png` });
     } finally {
       release();
       await page.close();
@@ -207,7 +195,6 @@ for (const width of [1440, 390]) {
       expect(Math.abs((await notice.boundingBox())!.x - (await links.locator("h3").boundingBox())!.x)).toBeLessThanOrEqual(0.5);
       const strip = await notice.elementHandle();
       const height = (await notice.boundingBox())!.height;
-      if (process.env.QM_SCREENSHOTS === "1") await page.screenshot({ path: `notebooks-validation/backlinks-failed-light-${width}.png` });
       const retry = notice.getByRole("button", { name: "Erneut versuchen" });
       await retry.focus();
       await retry.press("Enter");
@@ -218,7 +205,6 @@ for (const width of [1440, 390]) {
       expect((await notice.boundingBox())!.height).toBe(height);
       expect(await links.locator('[data-k2-part="Failed"]').count()).toBe(0);
       expect(await visibleCount(links.locator(".nb-backlinks-loading .nb-lrow"))).toBe(4);
-      if (process.env.QM_SCREENSHOTS === "1") await page.screenshot({ path: `notebooks-validation/backlinks-retry-light-${width}.png` });
       release();
       await notice.waitFor({ state: "detached" });
     } finally {
@@ -252,17 +238,14 @@ for (const width of [1440, 390]) {
           (line) => line.getBoundingClientRect().width,
         ),
       }));
-      console.info("activity row geometry", width, geometry);
       const real = await rowShapes(activity.locator(":scope > .k2-row"));
       const pending = await rowShapes(loading.locator(".k2-row"));
       for (const shape of pending) expect(shape).toEqual(real[0]!);
       for (const barWidth of geometry.firstLineWidths) expect(barWidth).toBeGreaterThan(0);
-      console.info("exact activity shapes", width, { real: real[0], pending: pending[0] });
       expect(geometry.rows.length).toBeGreaterThan(0);
       expect(geometry.loading.every((height) => height === geometry.rows[0])).toBe(true);
       expect(await activity.getByRole("button", { name: "Ältere laden" }).count()).toBe(0);
       await loading.scrollIntoViewIfNeeded();
-      if (process.env.QM_SCREENSHOTS === "1") await page.screenshot({ path: `notebooks-validation/activity-loading-light-${width}.png` });
     } finally {
       release();
       await page.close();
@@ -643,10 +626,6 @@ test("server activity is visible without a hydration request, including an expli
       const log = page.locator(section("Aktivität"));
       expect(requests).toEqual([]);
       expect(await log.locator("[data-k2-part=Loading]").count()).toBe(0);
-      if (activity === "error" && process.env.QM_SCREENSHOTS === "1") {
-        await log.scrollIntoViewIfNeeded();
-        await page.screenshot({ path: "notebooks-validation/notebooks-activity-failure-light-1440.png" });
-      }
       if (activity === "error") await log.getByRole("button", { name: "Erneut versuchen" }).waitFor();
       else await log.getByText("Jana Berger").first().waitFor();
     } finally {
@@ -671,13 +650,6 @@ test("later backlinks append a full page of loading rows when enough links remai
     await (await moreBacklinks(page)).click();
     await links.locator(".nb-backlinks-loading").waitFor();
     expect(await visibleCount(links.locator(".nb-lrows > .nb-lrow"))).toBe(100);
-    const heights = await links.evaluate((element) => ({
-      result: element.querySelector(".nb-lrows > .nb-lrow")?.getBoundingClientRect().height,
-      loading: element.querySelector(".nb-backlinks-loading")?.getBoundingClientRect().height,
-    }));
-    console.info("backlink loading geometry (100 rows)", heights);
-    if (process.env.QM_SCREENSHOTS === "1")
-      await page.screenshot({ path: "notebooks-validation/notebooks-backlinks-loading-light-1440.png" });
     expect(await visibleCount(links.getByRole("button"))).toBe(0);
     expect(await first?.evaluate((element) => element.isConnected)).toBe(true);
     release();

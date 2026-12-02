@@ -442,6 +442,76 @@ describe("the note details on v2: recovery and pagination", () => {
     }
   });
 
+  for (const nextCursor of [null, "still-older"])
+    test(`soft navigation retries the next note's failed server activity after older pages (${nextCursor ?? "complete"})`, async () => {
+      const { NOTE_SOFT_NAVIGATED_EVENT } = await import("./events");
+      let release = () => {};
+      const gate = new Promise<void>((done) => {
+        release = done;
+      });
+      answer = async (url) => {
+        if (url.searchParams.get("note") === "Note02") {
+          await gate;
+          return Response.json({ data: [activity(20)], nextCursor: null });
+        }
+        return url.searchParams.has("cursor")
+          ? Response.json({ data: [activity(5)], nextCursor })
+          : Response.json({ data: Array.from({ length: 5 }, (_, i) => activity(i)), nextCursor: "older" });
+      };
+      const dispose = await renderPanel();
+      try {
+        button("1 weitere anzeigen")!.click();
+        button("Ältere laden")!.click();
+        await until(() => authors().length === 6);
+        window.dispatchEvent(
+          new CustomEvent(NOTE_SOFT_NAVIGATED_EVENT, {
+            detail: {
+              initialActivity: null,
+              noteId: "Note02",
+              noteTitle: "Lager",
+              contentMd: "# Lager",
+              historyIncomplete: false,
+              createdAt: "2026-10-12T10:00:00.000Z",
+              updatedAt: "2026-10-15T10:00:00.000Z",
+              lockedAt: null,
+              isLocked: false,
+              noteAuthors: { createdBy: null, lastEditedBy: null },
+              tocItems: [],
+              taskProgress: { done: 0, total: 0 },
+              backlinks: [],
+              backlinksTotal: 0,
+              relations: { outgoing: [], tags: [] },
+              attachments: [],
+              namedBlocks: [],
+            },
+          }),
+        );
+        await until(() => Boolean(button("Erneut versuchen")));
+        expect(authors()).toEqual([]);
+        expect(created()).toBeNull();
+        expect(Boolean(button("Ältere laden"))).toBe(false);
+        const readsBeforeRetry = requests.length;
+        button("Erneut versuchen")!.click();
+        await Bun.sleep(0);
+        expect(requests.slice(readsBeforeRetry).map((url) => [url.searchParams.get("note"), url.searchParams.get("cursor")])).toEqual([
+          ["Note02", null],
+        ]);
+        expect(section("Aktivität")!.querySelectorAll('[data-k2-part="Loading"] .k2-row').length).toBeGreaterThan(0);
+        expect(section("Aktivität")!.querySelector('[data-k2-part="Failed"]')?.textContent ?? null).toBeNull();
+        expect(authors()).toEqual([]);
+        expect(created()).toBeNull();
+        expect(Boolean(button("Ältere laden"))).toBe(false);
+        release();
+        await until(() => authors().includes("Author 20"));
+        expect(authors()).toEqual(["Author 20"]);
+        expect(created()).not.toBeNull();
+        expect(requests).toHaveLength(readsBeforeRetry + 1);
+      } finally {
+        release();
+        dispose();
+      }
+    });
+
   test("a failed older activity page keeps loaded rows and retries the same cursor", async () => {
     let olderAttempts = 0;
     answer = (url) => {
