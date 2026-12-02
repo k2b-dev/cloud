@@ -236,3 +236,4 @@ export { fontWeights, gripTolerance, hairline, heights, radii, type TypeRole, te
 export type { Action, OnNavigate, Person, State, Status, TwoActions, Width } from "./types";
 export { UnsavedBar, type UnsavedBarProps, type UnsavedChanges } from "./unsaved-bar";
 export { VirtualList, type VirtualListProps } from "./virtual-list";
+export { readWidthCookie, type WidthPersistence } from "./width-cookie";

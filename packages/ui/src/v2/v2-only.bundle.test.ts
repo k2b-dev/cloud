@@ -127,8 +127,8 @@ test("an island with a Workspace, a Nav and a Menu loads no tree and no menu pan
     ),
   ).toEqual([]);
   expect(total).toBeLessThanOrEqual(leanBudget);
-  // Main 6cbf5f3b5e, Bun 1.4.4: nav descriptions grew main; virtualization still costs this island zero bytes.
-  expect(total).toBeLessThanOrEqual(67_673);
+  // Main bc3ac00b27, Bun 1.4.4: width persistence grew main; virtualization still costs this island zero bytes.
+  expect(total).toBeLessThanOrEqual(69_616);
 }, 60_000);
 
 // A page's own accent (its contrast work: the primary's ink, the colour as text, a bar's quiet tone, the primary's
@@ -203,7 +203,7 @@ test("a List of Rows that can be dragged loads no drop of a sidebar place", asyn
   const modules = await islandModules(`import { List, Row } from ${v2Index};\nconsole.log(List, Row);\n`);
   const total = Object.values(modules).reduce((sum, bytes) => sum + bytes, 0);
   console.info(`List and Row: ${total} bytes of packages/ui/src`);
-  // Main 6cbf5f3b5e, Bun 1.4.4: tint selection grew main; ordinary lists still pay no virtualization cost.
+  // Main bc3ac00b27, Bun 1.4.4: ordinary lists still pay no virtualization cost.
   expect(total).toBeLessThanOrEqual(40_061);
   expect(modules["v2/behavior/virtual.ts"]).toBeUndefined();
   expect(modules["v2/virtual-list.tsx"]).toBeUndefined();

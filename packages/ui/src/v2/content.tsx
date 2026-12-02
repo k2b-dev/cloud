@@ -37,6 +37,7 @@ import type { TypeRole } from "./tokens";
 import { useTreeMessages } from "./tree-messages";
 import { type Action, type ColumnWidth, columnPx, draggable, type OnNavigate, type Person, type Status } from "./types";
 import { useVirtualMessages } from "./virtual-messages";
+import { retainedWidth, type WidthPersistence, widthCookieAttrs, writeWidthCookie } from "./width-cookie";
 
 // ── Text ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -841,6 +842,8 @@ export type OpenTarget =
   | { href?: undefined; onNavigate?: undefined; onOpen: () => void };
 
 type TableBase<T> = {
+  /** Stable cookie key, server-read widths, and the largest retained width. Omit for transient widths. */
+  persist?: WidthPersistence;
   /** The columns, in order; see `Column`. */
   columns: readonly Column<T>[];
   /** The rows. */
@@ -944,7 +947,13 @@ const SortArrow = (props: { sorted?: "ascending" | "descending" }) => (
  * The grip at the start of a column head: it moves the width of the column before it (`useGrip`). A column is at
  * most as wide as the table's visible width; the table scrolls sideways when its columns need more.
  */
-const ColumnGrip = (props: { label: string; width: { min: number; default: number }; value: number; onChange: (px: number) => void }) => {
+const ColumnGrip = (props: {
+  label: string;
+  width: { min: number; default: number };
+  value: number;
+  onChange: (px: number) => void;
+  max?: number;
+}) => {
   const grip = useGrip({
     label: () => props.label,
     value: () => props.value,
@@ -957,7 +966,7 @@ const ColumnGrip = (props: { label: string; width: { min: number; default: numbe
       const scroller = element.closest(".k2-table-scroll");
       const now = head?.getBoundingClientRect().width;
       if (!now || !scroller) return undefined;
-      return { now, max: scroller.clientWidth };
+      return { now, max: Math.min(scroller.clientWidth, props.max ?? Infinity) };
     },
     // the table's visible width and every column head
     observe: (element) => {
@@ -1597,7 +1606,7 @@ export const Table = <T,>(props: TableProps<T>) => {
   const [sizes, setSizes] = createSignal<Readonly<Record<number, number>>>({});
   const columnWidth = (index: number) => {
     const width = props.columns[index]?.width;
-    return sizes()[index] ?? (width ? columnPx(width) : undefined);
+    return sizes()[index] ?? retainedWidth(props.persist, index, dragWidth(index)) ?? (width ? columnPx(width) : undefined);
   };
   const sizeOf = (px: number | undefined) => (px === undefined ? undefined : { width: `${px}px` });
   // with a column that takes the rest (the one marked `rest`, else the last one of a small table): every width together,
@@ -1684,6 +1693,7 @@ export const Table = <T,>(props: TableProps<T>) => {
               <For each={props.columns}>
                 {(column, index) => (
                   <col
+                    {...(dragWidth(index()) ? widthCookieAttrs(props.persist, index()) : {})}
                     style={
                       index() === restIndex()
                         ? undefined
@@ -1746,8 +1756,14 @@ export const Table = <T,>(props: TableProps<T>) => {
                         <ColumnGrip
                           label={props.columns[index() - 1]?.title ?? ""}
                           width={width()}
+                          max={props.persist?.max}
                           value={columnWidth(index() - 1) ?? width().default}
-                          onChange={(px) => setSizes((sizes) => ({ ...sizes, [index() - 1]: px }))}
+                          onChange={(px) => {
+                            const indexOf = index() - 1;
+                            const next = retainedWidth(props.persist && { ...props.persist, widths: [px] }, 0, width()) ?? px;
+                            setSizes((sizes) => ({ ...sizes, [indexOf]: next }));
+                            if (props.persist) writeWidthCookie(props.persist.key, indexOf, next);
+                          }}
                         />
                       )}
                     </Show>
