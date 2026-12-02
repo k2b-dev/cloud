@@ -287,10 +287,10 @@ export default function LogScreen(props: LogScreenProps) {
             <Show when={loadingMore()}>
               <Loading rows={SEND_LOG_PAGE_SIZE} lines={1} />
             </Show>
-            <Show when={currentSource() && page().nextCursor}>
+            <Show when={page().nextCursor}>
               <Bar
                 end={
-                  <Button busy={loadingMore()} onClick={() => void loadMore()}>
+                  <Button disabled={loading()} busy={loadingMore()} onClick={() => void loadMore()}>
                     {t().loadMore}
                   </Button>
                 }

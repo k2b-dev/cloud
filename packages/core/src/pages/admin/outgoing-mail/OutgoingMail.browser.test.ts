@@ -116,6 +116,53 @@ test("the send log keeps rows, strip height and keyboard focus while a failed re
   }
 });
 
+test("a held mail filter keeps status, table and pager geometry until it fails", async () => {
+  for (const width of [1440, 390]) {
+    await goto("/admin/outgoing-mail/log?app=invoices&more=1", width);
+    const status = page.locator('[data-k2-part="StatusRow"]');
+    const table = page.locator('[data-k2-part="Table"]');
+    const more = button("Load more");
+    const bar = page.locator('[data-k2-part="Bar"]').filter({ has: more });
+    const regions = [status, table, bar];
+    await more.waitFor();
+    await settled(page);
+    const before = await Promise.all(regions.map((region) => region.boundingBox()));
+    let release = async () => {};
+    let started = () => {};
+    const requested = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    await page.route("**/api/admin/core/outgoing-mail/messages?*", (route) => {
+      release = () => route.fulfill({ status: 503, json: { message: "Synthetic filter failure." } });
+      started();
+    });
+    try {
+      await page.evaluate(() => {
+        history.replaceState(history.state, "", "?app=core&locale=en");
+        dispatchEvent(new PopStateEvent("popstate"));
+      });
+      await requested;
+      await page.locator('table[aria-busy="true"]').waitFor();
+      await settled(page);
+      const during = await Promise.all(regions.map((region) => region.boundingBox()));
+      console.info("mail-held-filter", { width, before, during });
+      for (let index = 0; index < regions.length; index++)
+        for (const key of ["x", "y", "width", "height"] as const)
+          expect(Math.abs(during[index]![key] - before[index]![key])).toBeLessThanOrEqual(1);
+      expect(await more.isDisabled()).toBe(true);
+      await release();
+      release = async () => {};
+      await page.locator('[data-k2-part="Failed"]').waitFor();
+      expect(await table.count()).toBe(0);
+      expect(await bar.count()).toBe(0);
+    } finally {
+      await release();
+      await page.unroute("**/api/admin/core/outgoing-mail/messages?*");
+    }
+  }
+  expect(errors).toEqual([]);
+}, 60_000);
+
 test("a failed send log filter read replaces the previous source until retry succeeds", async () => {
   await goto("/admin/outgoing-mail/log?more=1");
   const retained = await page.locator("table tbody tr").first().elementHandle();

@@ -229,7 +229,7 @@ export function LinuxStatus(props: { linux: Linux }) {
         query={linux.query()}
         state={linux.state()}
         onChange={(next) => linux.show(next)}
-        results={linux.currentSource() ? t().visibleAccounts({ count: rows().length }) : undefined}
+        results={linux.sourceError() ? undefined : t().visibleAccounts({ count: rows().length })}
       />
       <StatusRow
         lead={linux.currentSource() ? t().visibleAccounts({ count: rows().length }) : "—"}
@@ -456,18 +456,18 @@ export function LinuxContent(props: { linux: Linux }) {
                 { title: t().homePreview, drop: true, cell: home },
               ]}
             />
-            <Show when={linux.currentSource() && !linux.busy() && !linux.dirty() && (linux.after() || linux.overview().nextCursor)}>
+            <Show when={!linux.saving() && !linux.preparing() && !linux.dirty() && (linux.after() || linux.overview().nextCursor)}>
               <Bar
                 end={
                   <>
                     <Show when={linux.after()}>
-                      <Button icon="chevrons-left" href={linuxHref(linux.query(), linux.state())}>
+                      <Button disabled={linux.loading()} icon="chevrons-left" href={linuxHref(linux.query(), linux.state())}>
                         {t().first}
                       </Button>
                     </Show>
                     <Show when={linux.overview().nextCursor}>
                       {(cursor) => (
-                        <Button forward href={linuxHref(linux.query(), linux.state(), cursor())}>
+                        <Button disabled={linux.loading()} forward href={linuxHref(linux.query(), linux.state(), cursor())}>
                           {t().next}
                         </Button>
                       )}
