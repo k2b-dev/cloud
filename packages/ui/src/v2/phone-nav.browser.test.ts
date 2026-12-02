@@ -39,7 +39,7 @@ for (const { scope, marker } of scopes)
           return path === "/"
             ? route.fulfill({
                 contentType: "text/html",
-                body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>body{margin:0}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui" ${innerHost ? "" : marker}><div id="root" ${scope === "nested" || innerHost ? 'class="k2-ui"' : ""} ${innerHost ? marker : ""}>${markup}</div></body></html>`,
+                body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>body{margin:0}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui" ${innerHost ? "" : marker}><div id="root" ${scope === "nested" || innerHost ? 'class="k2-ui"' : ""} ${innerHost ? marker : ""}>${markup}</div></body></html>`,
               })
             : route.fulfill({ path: resolve(dist, `.${path}`) });
         });
@@ -136,7 +136,7 @@ for (const state of ["collapsible", "collapsed"] as const)
           return path === "/"
             ? route.fulfill({
                 contentType: "text/html",
-                body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>body{margin:0}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root">${sentMarkup}</div></body></html>`,
+                body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>body{margin:0}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root">${sentMarkup}</div></body></html>`,
               })
             : route.fulfill({ path: resolve(dist, `.${path}`) });
         });
