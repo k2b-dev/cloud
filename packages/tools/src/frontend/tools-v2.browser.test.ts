@@ -172,6 +172,7 @@ const check = async (page: Page, name: string, width: number, errors: readonly s
     );
     throw cause;
   }
+  await settled(page);
   const loaders = await page.locator('[data-k2-part="Loading"], [aria-busy="true"]').count();
   const outline = await describeV2Page(page);
   const layout = await measureV2Layout(page);
