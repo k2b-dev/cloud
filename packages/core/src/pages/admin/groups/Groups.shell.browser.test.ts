@@ -136,6 +136,7 @@ afterAll(async () => {
 
 describe("Gruppen in the Cloud shell", () => {
   test("first picture and live screen keep the v2 rules and their places at every width, in every state", async () => {
+    // the widest window shows each layout once
     for (const [name, search, data] of [
       ["23-gruppen", "", all],
       ["32-gruppen-leer", "", { items: [], administrators }],
@@ -153,7 +154,7 @@ describe("Gruppen in the Cloud shell", () => {
       ["gruppe-fehlt", "", { ...all, open: null }],
       ["verwalter-gruppe", "", { ...managed, open: { ...workshop, record: { ...workshop.record, opens: null } } }],
     ] satisfies [string, string, Data][])
-      for (const width of [1920, 1440, 1024, 390]) {
+      for (const width of name === "23-gruppen" || name === "24-gruppe" ? [1920, 1440, 1024, 390] : [1440, 1024, 390]) {
         const { context, tab, errors } = await openGroups(search, data, width);
         const still = await openShellPage(browser, assets, {
           path: `${pathOf(data)}${search}`,

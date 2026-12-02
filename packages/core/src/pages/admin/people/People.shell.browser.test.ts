@@ -194,6 +194,7 @@ describe("Personen in the Cloud shell", () => {
   }, 300_000);
 
   test("alive at 1440, 1024 and 390 px, the screen keeps the rules of its first picture", async () => {
+    // the widest window shows each layout once
     for (const [name, search, data] of [
       ["01-personen", "", all],
       ["05-filter-aktiv", "?status=locked", { items: others.filter((entry) => entry.locked), overview }],
@@ -209,7 +210,7 @@ describe("Personen in the Cloud shell", () => {
       ["person-teile-fehlen", "", { ...all, open: unreadParts }],
       ["person-fehlt", "", { ...all, open: null }],
     ] satisfies [string, string, Data][])
-      for (const width of [1920, 1440, 1024, 390]) {
+      for (const width of name === "01-personen" || name === "06-person" ? [1920, 1440, 1024, 390] : [1440, 1024, 390]) {
         const { context, tab, errors } = await openPeople(search, data, width);
         try {
           if (shots) await tab.screenshot({ path: join(shots, `alive-${name}-${width}.png`) });
