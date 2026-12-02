@@ -347,33 +347,59 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
   // it comes alive then, so its name and values follow the sidebar
   let wakeSeam: (() => void) | undefined;
   if (element.hasAttribute("data-collapsible") && aside && seam) {
-    const set = (collapsed: boolean) => {
-      if (element.hasAttribute("data-collapsed") === collapsed) return;
-      // a menu of the sidebar stands beside a place that moves: it closes first, and counts as its button
+    // The sidebar is its rail, by its seam or where the columns leave it no more room, or it is not. A change closes an open
+    // menu of the sidebar, whose place moves, and a focus on what this state does not show (a fold, a symbol's menu) goes
+    // to the seam, or where the seam is away to the open place, so it is never lost.
+    let held: Element | undefined;
+    const shown = (part: Element) => part.getClientRects().length > 0;
+    listen(aside, "focusin", (event) => {
+      held = event.target instanceof Element ? event.target : undefined;
+    });
+    listen(aside, "focusout", (event) => {
+      // the browser lets go of what is hidden now: that focus is still to be handed on
+      if (event.target instanceof Element && shown(event.target)) held = undefined;
+    });
+    const settle = () => {
       const menu = aside.querySelector<HTMLElement>('[data-slot$="-trigger"][aria-haspopup][aria-expanded="true"]');
       menu?.click();
-      const held = menu ?? (aside.contains(document.activeElement) ? document.activeElement : null);
+      const lost = menu ?? held;
+      if (!lost || shown(lost)) return;
+      held = undefined;
+      const places = [...aside.querySelectorAll<HTMLElement>('[aria-current="page"], a[href], button:not([disabled])')];
+      const target = shown(seam) ? seam : places.find(shown);
+      const hand = () => {
+        const now = document.activeElement ?? document.body;
+        if (now === document.body || now === lost) target?.focus();
+      };
+      if (menu) target?.focus();
+      else hand();
+      // a menu gives its focus back once it has closed, to a button that is gone by now
+      requestAnimationFrame(hand);
+    };
+    const set = (collapsed: boolean) => {
+      if (element.hasAttribute("data-collapsed") === collapsed) return;
       element.toggleAttribute("data-collapsed", collapsed);
-      // the focus on what this state does not show (a fold, a symbol's menu, a deed) moves to the seam, so it is never lost
-      if (held && !held.getClientRects().length) {
-        seam.focus();
-        // a menu gives its focus back once it has closed, to a button that is gone by now
-        if (menu)
-          requestAnimationFrame(() => {
-            if ((document.activeElement ?? document.body) === document.body) seam.focus();
-          });
-      }
+      settle();
       wakeSeam?.();
       // the page's mark follows, so a Workspace an island renders later starts the same way (`WorkspaceLayout`)
       document.querySelector("[data-k2-workspace-layout]")?.toggleAttribute("data-sidebar-collapsed", collapsed);
       (options.onSidebarCollapsedChange ?? pageOptions()?.onSidebarCollapsedChange)?.(collapsed);
     };
     // the rail's hints load with it, so the first symbol under the pointer already says its name
+    let narrow: boolean | undefined;
     const rail = new ResizeObserver(() => {
-      if (aside.clientWidth > 0 && aside.clientWidth <= 56) void load().catch(() => {});
+      if (!aside.clientWidth) return;
+      const now = aside.clientWidth <= 56;
+      if (now) void load().catch(() => {});
+      if (narrow !== undefined && now !== narrow) settle();
+      narrow = now;
     });
     rail.observe(aside);
-    stops.push(() => rail.disconnect());
+    stops.push(() => {
+      rail.disconnect();
+      // a sidebar that stays without its rail (its Nav holds something without a symbol now) lets go of the rail's menu too
+      if (aside.isConnected) settle();
+    });
     Reflect.set(element, collapseKey, set);
     stops.push(() => Reflect.deleteProperty(element, collapseKey));
     // Mod+Alt+S and `toggleWorkspaceSidebar`; where the columns leave it no more room than its rail, nothing to toggle

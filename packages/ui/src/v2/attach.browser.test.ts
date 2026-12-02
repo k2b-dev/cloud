@@ -776,6 +776,11 @@ test("an island's sidebar that becomes collapsible collapses by its seam: the Wo
     await becomes(page, ".k2-ws-side", 200);
     await drag(page, -200);
     await becomes(page, ".k2-ws-side", 56);
+    // the first Nav of the sidebar goes: the one that stays can be the rail as well
+    await page.evaluate(() => window.__first(false));
+    await settled(page);
+    expect(await page.locator(".k2-ws").getAttribute("data-collapsible")).toBe("");
+    await becomes(page, ".k2-ws-side", 56);
     expect(errors).toEqual([]);
   } finally {
     await page.close();

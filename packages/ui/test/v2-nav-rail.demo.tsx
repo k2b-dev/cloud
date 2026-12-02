@@ -1,4 +1,14 @@
+import { createSignal } from "solid-js";
 import { Bar, type MenuEntry, Nav, navRail, Pane, Text, Workspace } from "../src/v2";
+
+declare global {
+  interface Window {
+    /** Gives the sidebar a search field, or takes it: a field has no symbol, so the sidebar cannot be a rail. */
+    __railSearch?: (shown: boolean) => void;
+    /** Gives the fold "Rechnungsausgang" another name. */
+    __railRename?: (name: string) => void;
+  }
+}
 
 // The rail of a sidebar that collapses (Valentin 02.12.: the sidebar never disappears): the compact mockup's places with
 // a symbol each, its folds with one too. `?worst` brings names that never fit, four-digit counts and a state beside one.
@@ -8,6 +18,12 @@ const many = (count: number) => (worst() ? count * 1000 + 234 : count);
 const choices: readonly MenuEntry[] = [{ label: "Umbenennen" }];
 
 export function Demo() {
+  const [search, setSearch] = createSignal(false);
+  const [name, setName] = createSignal("Rechnungsausgang");
+  if (typeof window !== "undefined") {
+    window.__railSearch = setSearch;
+    window.__railRename = setName;
+  }
   return (
     <Workspace
       collapsible={navRail}
@@ -17,6 +33,7 @@ export function Demo() {
         <Nav
           title="Auftrag"
           icon="briefcase"
+          search={search() ? { label: "Suchen", value: "", onInput: () => {} } : undefined}
           actions={[{ label: "Im Auftrag suchen", icon: "search", onClick: () => {} }]}
           primary={{ label: "Neue Rechnung", icon: "plus", onClick: () => {} }}
           groups={[
@@ -33,7 +50,7 @@ export function Demo() {
               items: [
                 { label: long("Alle Belege"), icon: "files", href: "#alle" },
                 {
-                  label: long("Rechnungsausgang"),
+                  label: long(name()),
                   icon: "file-export",
                   hint: "Belege, die wir schreiben",
                   items: [

@@ -244,3 +244,49 @@ test("the phone shows neither the sidebar nor its rail", async () => {
     { width: 390, open: true },
   );
 });
+
+test("a Nav that gets something without a symbol is the open sidebar again, and the rail once it is gone", async () => {
+  await withPage(async (page) => {
+    await page.evaluate(() => window.__railSearch?.(true));
+    await width(page, 248);
+    expect(await page.locator(".k2-ws").getAttribute("data-collapsed")).toBeNull();
+    await page.getByRole("searchbox", { name: "Suchen" }).waitFor({ state: "visible" });
+    await page.evaluate(() => window.__railSearch?.(false));
+    await width(page, 56);
+  });
+});
+
+test("a symbol that gets another name shows only its hint, and the open sidebar shows the latest name", async () => {
+  await withPage(async (page) => {
+    await page.evaluate(() => window.__railRename?.("Ausgang"));
+    const fold = page.locator(".k2-nav-rail > .k2-btn").first();
+    await page.waitForFunction(() => document.querySelector(".k2-nav-rail > .k2-btn")?.getAttribute("aria-label") === "Ausgang");
+    await settled(page);
+    expect(await fold.getAttribute("title")).toBeNull();
+    await page.keyboard.press("Control+Alt+KeyS");
+    await width(page, 248);
+    await page.locator('.k2-nav-rail > .k2-btn[title="Ausgang"]').waitFor({ state: "attached" });
+  });
+});
+
+test("more room for a narrow workspace closes the rail's menu; less room hands the focus of a fold on", async () => {
+  await withPage(
+    async (page) => {
+      await page.getByRole("button", { name: "Rechnungsausgang" }).click();
+      await page.getByRole("menu").waitFor({ state: "visible" });
+      await page.addStyleTag({ content: "#root { right: 0 !important; }" });
+      await width(page, 248);
+      await page.getByRole("menu").waitFor({ state: "detached" });
+      await page.waitForFunction((selector) => document.activeElement === document.querySelector(selector), SEAM);
+      // a fold of the open sidebar has the focus as the room goes: the rail hides it, and its seam is away
+      await page.locator(".k2-ni[data-fold]").first().focus();
+      await page.addStyleTag({ content: "#root { right: 424px !important; }" });
+      await width(page, 56);
+      await page.waitForFunction(() => {
+        const now = document.activeElement;
+        return now?.closest(".k2-ws-side") !== null && (now?.getClientRects().length ?? 0) > 0;
+      });
+    },
+    { width: 1024, style: "#root { right: 424px; }", open: true },
+  );
+});

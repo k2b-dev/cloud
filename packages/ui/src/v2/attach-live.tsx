@@ -88,7 +88,7 @@ const Parts = (props: {
   // symbol's own already, so the hint only shows it). The open sidebar says its names itself and has none.
   const [hint, setHint] = createSignal("");
   const [rtl, setRtl] = createSignal(false);
-  const hinted = new Map<HTMLElement, () => void>();
+  const hinted = new Map<HTMLElement, { title: string | null; letGo: () => void }>();
   const places = new Map<string, HTMLElement>();
   let made = 0;
   const say = (place: HTMLElement | undefined) => {
@@ -104,10 +104,16 @@ const Parts = (props: {
         ? aside?.querySelectorAll<HTMLElement>(".k2-ni:not([data-fold]), :is(.k2-nav-primary, .k2-nav-rail) > .k2-btn")
         : [],
     );
-    for (const [place, letGo] of hinted) {
+    for (const [place, hint] of hinted) {
+      // a name that changes meanwhile comes with a title of its own: the latest one is what the open sidebar shows
+      if (symbols.has(place) && place.hasAttribute("title")) {
+        hint.title = place.getAttribute("title");
+        place.removeAttribute("title");
+      }
       if (symbols.has(place)) continue;
-      letGo();
+      hint.letGo();
       hinted.delete(place);
+      if (hint.title !== null) place.setAttribute("title", hint.title);
     }
     for (const place of symbols) {
       if (hinted.has(place)) continue;
@@ -118,10 +124,12 @@ const Parts = (props: {
       const title = place.getAttribute("title");
       place.removeAttribute("title");
       const unbind = tip.bindTrigger(place, key);
-      hinted.set(place, () => {
-        unbind();
-        places.delete(key);
-        if (title !== null) place.setAttribute("title", title);
+      hinted.set(place, {
+        title,
+        letGo: () => {
+          unbind();
+          places.delete(key);
+        },
       });
     }
     if (aside) setRtl(getComputedStyle(aside).direction === "rtl");
@@ -130,11 +138,14 @@ const Parts = (props: {
     const narrowed = new ResizeObserver(hintAll);
     narrowed.observe(aside);
     const changed = new MutationObserver(hintAll);
-    changed.observe(aside, { childList: true, subtree: true });
+    changed.observe(aside, { childList: true, subtree: true, attributes: true, attributeFilter: ["title"] });
     onCleanup(() => {
       narrowed.disconnect();
       changed.disconnect();
-      for (const letGo of hinted.values()) letGo();
+      for (const [place, hint] of hinted) {
+        hint.letGo();
+        if (hint.title !== null) place.setAttribute("title", hint.title);
+      }
     });
   }
 

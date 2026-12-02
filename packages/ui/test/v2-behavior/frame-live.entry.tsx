@@ -7,6 +7,8 @@ declare global {
   interface Window {
     /** Shows or hides the second Nav inside the sidebar (`Show`), while the sidebar stays. */
     __more: (visible: boolean) => void;
+    /** Shows or hides the first Nav inside the sidebar, while the second stays. */
+    __first: (visible: boolean) => void;
     /** Shows or hides the whole sidebar: its column and its drawer's button come and go. */
     __sidebar: (visible: boolean) => void;
     /** Makes the sidebar collapsible, or not: its seam then shuts it, or only moves its width. */
@@ -20,10 +22,12 @@ declare global {
 // A Workspace an island renders (here mounted at once): it attaches itself, and its sidebar stays reactive while the
 // drawer holds it.
 const [more, setMore] = createSignal(true);
+const [first, setFirst] = createSignal(true);
 const [sidebar, setSidebar] = createSignal(true);
 const [collapsible, setCollapsible] = createSignal(false);
 window.__collapsible = setCollapsible;
 window.__more = setMore;
+window.__first = setFirst;
 window.__sidebar = setSidebar;
 window.__pageCollapsed = [];
 // loaded when called, so the frame's own chunk stays apart (the test that holds it back)
@@ -41,11 +45,13 @@ render(
         collapsible={collapsible() && navRail}
         sidebar={
           <Show when={sidebar()}>
-            <Nav
-              title="Auftrag"
-              icon="briefcase"
-              groups={[{ items: [{ label: "Eingang", icon: "inbox", href: "#eingang", current: true }] }]}
-            />
+            <Show when={first()}>
+              <Nav
+                title="Auftrag"
+                icon="briefcase"
+                groups={[{ items: [{ label: "Eingang", icon: "inbox", href: "#eingang", current: true }] }]}
+              />
+            </Show>
             <Show when={more()}>
               <Nav title="Mehr" icon="dots" groups={[{ items: [{ label: "Archiv", icon: "archive", href: "#archiv" }] }]} />
             </Show>

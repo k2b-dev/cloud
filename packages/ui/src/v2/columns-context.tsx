@@ -42,6 +42,6 @@ export type RailLook = {
   /** A fold's symbol with its menu. */
   fold: (props: RailFold) => JSX.Element;
 };
-/** The first Nav of a sidebar tells its Workspace what it holds, and learns the rail the Workspace asks for. */
-export type Rail = { look: Accessor<RailLook | undefined>; claim: (nav: NavProps, list: Accessor<unknown>) => (() => void) | undefined };
+/** Each Nav of a sidebar tells its Workspace what it holds, and learns the rail the Workspace asks for. */
+export type Rail = { look: Accessor<RailLook | undefined>; claim: (nav: NavProps, list: Accessor<unknown>) => () => void };
 export const RailContext = createContext<Rail>();

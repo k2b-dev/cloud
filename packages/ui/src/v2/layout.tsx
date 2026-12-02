@@ -324,14 +324,14 @@ export const Workspace = (props: WorkspaceProps) => {
   // A part passed as JSX is made once, here, and read from here: reading the prop again would make it again (the
   // server's `Show` reads `when` more than once), and the browser would look for nodes the server never sent.
   const id = createUniqueId();
-  // what the sidebar's first Nav holds, so the Workspace knows whether its rail can show it all
-  const [nav, setNav] = createSignal<() => boolean>();
+  // what each Nav of the sidebar holds, so the Workspace knows whether its rail can show it all
+  const [navs, setNavs] = createSignal<readonly ((look: RailLook) => boolean)[]>([]);
   const rail: Rail = {
     look: () => props.collapsible || undefined,
-    claim: (held, list) => {
-      if (untrack(nav)) return;
-      setNav(() => () => !!props.collapsible && props.collapsible.fits(held, !!list()));
-      return () => setNav();
+    claim: (nav, list) => {
+      const fits = (look: RailLook) => look.fits(nav, !!list());
+      setNavs((all) => [...all, fits]);
+      return () => setNavs((all) => all.filter((each) => each !== fits));
     },
   };
   const sidebar = resolveChildren(() => <RailContext.Provider value={rail}>{props.sidebar}</RailContext.Provider>);
@@ -367,12 +367,14 @@ export const Workspace = (props: WorkspaceProps) => {
     const panes = list.length + (detail ? 1 : 0);
     return width().default + 1 + list.reduce((sum, column) => sum + column.need, 0) + detail + Math.max(0, panes - 1);
   };
-  const collapsible = () => !!sidebar() && !!nav()?.();
+  const collapsible = () => {
+    const look = rail.look();
+    return !!look && !!sidebar() && navs().length > 0 && navs().every((fits) => fits(look));
+  };
   // without the provider (an island in the browser) from the page's mark, read once
   const page = layout.sidebarCollapsed === undefined ? pageLayout() : {};
-  const collapsed = () => collapsible() && (props.sidebarCollapsed ?? layout.sidebarCollapsed ?? page.sidebarCollapsed ?? false);
   // whether the sidebar is shut now: the server's state, then every change `attachWorkspace` makes (its seam, Mod+Alt+S)
-  const [shut, setShut] = createSignal(untrack(collapsed));
+  const [shut, setShut] = createSignal(props.sidebarCollapsed ?? layout.sidebarCollapsed ?? page.sidebarCollapsed ?? false);
   const accent = () => props.accent?.vars;
   // Below that room (from 768 px on; the phone has its own pages) the sidebar is a drawer: one container query on
   // this workspace's width. It is the one rule here that is made per workspace, since the room is the workspace's own.
@@ -424,7 +426,7 @@ export const Workspace = (props: WorkspaceProps) => {
   onMount(() => {
     if (element) {
       const target = element;
-      const follow = new MutationObserver(() => setShut(target.hasAttribute("data-collapsed")));
+      const follow = new MutationObserver(() => collapsible() && setShut(target.hasAttribute("data-collapsed")));
       follow.observe(target, { attributes: true, attributeFilter: ["data-collapsed"] });
       onCleanup(() => follow.disconnect());
     }
@@ -447,7 +449,7 @@ export const Workspace = (props: WorkspaceProps) => {
       data-k2-part="Workspace"
       data-k2-ws={id}
       data-collapsible={collapsible() ? "" : undefined}
-      data-collapsed={collapsed() ? "" : undefined}
+      data-collapsed={collapsible() && shut() ? "" : undefined}
       // the room its sidebar's grip leaves the columns, for the grip of a server's workspace (`attachWorkspace`)
       data-k2-room={sidebar() ? room() : undefined}
       data-k2-accent={accent() ? "" : undefined}
