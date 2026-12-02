@@ -73,6 +73,12 @@ const validateInlineCreateBounds = (inlineCreates: FormSubmission["inlineCreates
   return ok(undefined);
 };
 
+/** Whether an answer ticks a checkbox, in every encoding the boolean type takes from API and CLI clients. */
+const ticks = (value: unknown): boolean => {
+  const answer = getRecordWritableFieldType("boolean")?.validate(value, {}, true);
+  return answer?.ok === true && answer.value === true;
+};
+
 export const submitForm = async (params: {
   form: Form;
   submission: FormSubmission;
@@ -170,7 +176,7 @@ export const submitForm = async (params: {
       (entry.required || field.required) &&
       !Object.prototype.hasOwnProperty.call(params.fixedValues ?? {}, entry.fieldId);
     const value = payload[entry.fieldId];
-    if ((requiresTick && value !== true) || (entry.required && (value === undefined || value === null || value === ""))) {
+    if ((requiresTick && !ticks(value)) || (entry.required && (value === undefined || value === null || value === ""))) {
       return fail(err.badInput(t.fieldRequired({ field: fieldName(entry.fieldId) })));
     }
   }
@@ -362,7 +368,7 @@ export const submitForm = async (params: {
             if (
               (inlineEntry.required || targetField.required) &&
               (targetField.type === "boolean"
-                ? draftPayload[inlineEntry.fieldId] !== true
+                ? !ticks(draftPayload[inlineEntry.fieldId])
                 : draftPayload[inlineEntry.fieldId] === undefined ||
                   draftPayload[inlineEntry.fieldId] === null ||
                   draftPayload[inlineEntry.fieldId] === "")

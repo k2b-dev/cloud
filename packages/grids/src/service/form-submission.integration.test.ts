@@ -155,6 +155,21 @@ describe("form submission integration", () => {
           { data: Record<string, unknown> }[]
         >`SELECT data FROM grids.records WHERE table_id = ${item.sourceTableId}::uuid`;
         expect(stored?.data[consentId]).toBe(true);
+        // API and CLI clients may send a tick, or none, in the boolean type's other encodings
+        for (const [value, ok] of [
+          ["true", true],
+          [1, true],
+          ["false", false],
+          [0, false],
+        ] as const) {
+          const encoded = await submitForm({
+            form,
+            actorId: null,
+            dateConfig: { locale: "en" },
+            submission: { data: { [item.sourceNameFieldId]: "ORDER", [consentId]: value }, inlineCreates: {} },
+          });
+          expect({ value, ok: encoded.ok }).toEqual({ value, ok });
+        }
       } finally {
         await cleanup(item);
       }

@@ -1040,7 +1040,7 @@ Targets must be same-table formula fields; their full dependency chain must end 
 
 ### Form submission contract
 
-Required checkbox inputs need JSON `true`, whether required by the Form entry or the table field, including inline inputs; a default of `false` does not satisfy this requirement. Optional checkbox inputs, object-list boolean columns, and server-applied values can still be `false`.
+Required checkbox inputs need a tick (JSON `true`), whether required by the Form entry or the table field, including inline inputs; a default of `false` does not satisfy this requirement. Optional checkbox inputs, object-list boolean columns, and server-applied values can still be `false`.
 
 Create accepts field values directly or `{data,inlineCreates?,idempotencyKey?}`. Prefer the envelope with a stable key for retryable operations. Each `inlineCreates` key is a relation Field ID and its value is `[{tempId,data}]`; include those temporary IDs in the root relation values. Only configured `inlineCreate.fields` are writable. Parent and children commit together.
 
