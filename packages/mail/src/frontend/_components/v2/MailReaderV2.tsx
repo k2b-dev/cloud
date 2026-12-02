@@ -1,8 +1,8 @@
 import { importOnDemand } from "@k2b/cloud/browser/reload";
 import type { DateContext } from "@k2b/stdlib";
 import { toast, useLocale } from "@k2b/ui";
-import { Avatar, Button, Canvas, Chip, Dialog, Input, Menu, Notice, Pane, Text, useToast } from "@k2b/ui/v2";
-import { type ComponentProps, createMemo, createSignal, For, lazy, on, onCleanup, onMount, Show } from "solid-js";
+import { Avatar, Button, Canvas, Chip, Dialog, Input, Loading, Menu, Notice, Pane, Text, useToast } from "@k2b/ui/v2";
+import { type ComponentProps, createMemo, createSignal, For, lazy, on, onCleanup, onMount, Show, Suspense } from "solid-js";
 import type { DraftDerivationKind, SenderIdentity } from "../../../contracts";
 import type { ConversationComment } from "../../../service/collaboration";
 import type { MailWorkspaceMessage } from "../../../service/workspace";
@@ -17,6 +17,7 @@ import { createMailConversationNotes } from "../mail-conversation-notes";
 import { buildMailConversationTimeline } from "../mail-conversation-timeline";
 import { mailConversationUiMessages } from "../mail-conversation-ui-messages";
 import { createMailMessageDerive } from "../mail-derive-message";
+import { mailMailboxViewMessages } from "../mail-mailbox-view-messages";
 import { mailMessageMessages } from "../mail-message-messages";
 import { normalizeContentId, referencedContentIds, resolveMessageBodyFormat, resolveMessageColors } from "../mail-message-presentation";
 import { buildMailListHref, mailRouteUrl } from "../mail-navigation";
@@ -714,18 +715,33 @@ export default function MailReaderV2(props: {
       </Show>
       <Show when={menus.linkExisting.target()} keyed>
         {(target) => (
-          <MailLinkItemDialogV2
-            search={async (query, signal) =>
-              (await menus.linkExisting.search(target, query, signal)).map((item) => ({
-                value: item.ref.id,
-                label: item.title,
-                ...(item.metadata?.[0]?.value ? { meta: item.metadata[0].value } : {}),
-              }))
+          // A menu entry is no place to wait on: chosen while its code still loads, the dialog stands at once with its
+          // title and placeholders, and Abbrechen closes it; the search takes its place when the code has come.
+          <Suspense
+            fallback={
+              <Dialog
+                title={mailMailboxViewMessages.resolve([locale()]).t.linkSpaceItem}
+                open
+                onOpenChange={(open) => !open && menus.linkExisting.close()}
+                foot={<Button onClick={() => menus.linkExisting.close()}>{mailConversationUiMessages.resolve([locale()]).t.cancel}</Button>}
+              >
+                <Loading rows={3} />
+              </Dialog>
             }
-            link={(itemId, signal) => menus.linkExisting.link(target, itemId, signal)}
-            onLinked={menus.linkExisting.linked}
-            onClose={menus.linkExisting.close}
-          />
+          >
+            <MailLinkItemDialogV2
+              search={async (query, signal) =>
+                (await menus.linkExisting.search(target, query, signal)).map((item) => ({
+                  value: item.ref.id,
+                  label: item.title,
+                  ...(item.metadata?.[0]?.value ? { meta: item.metadata[0].value } : {}),
+                }))
+              }
+              link={(itemId, signal) => menus.linkExisting.link(target, itemId, signal)}
+              onLinked={menus.linkExisting.linked}
+              onClose={menus.linkExisting.close}
+            />
+          </Suspense>
         )}
       </Show>
     </Pane>

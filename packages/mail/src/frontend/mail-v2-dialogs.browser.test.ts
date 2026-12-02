@@ -450,4 +450,44 @@ describe("Mail v2: the reader's dialogs are v2 dialogs", () => {
       await page.close();
     }
   }, 60_000);
+
+  // Review of #4213: chosen from the menu while its code is still cold, "Vorhandenes verknüpfen …" opens its dialog at
+  // once with its title and placeholders; Abbrechen closes it, and once the code has come the search takes its place.
+  test("Vorhandenes verknüpfen opens its dialog at once on a cold load, can be cancelled, and then searches", async () => {
+    let release = () => {};
+    const released = new Promise<void>((done) => {
+      release = done;
+    });
+    const { page, errors } = await open("", async (page) => {
+      await page.addInitScript(() => {
+        window.requestIdleCallback = () => 0;
+      });
+    });
+    try {
+      // the page stands with its own code; what loads now is the dialog's code, held until the test lets it come
+      await page.route("**/_ssr/chunk-*", async (route) => {
+        await released;
+        await route.fallback();
+      });
+      const chooseLink = async () => {
+        await reader(page).locator(':scope > [data-slot="head"]').getByRole("button", { name: "Weitere Aktionen" }).click();
+        await page.getByRole("menuitem", { name: "Vorhandenes verknüpfen …" }).click();
+      };
+      await chooseLink();
+      await dialog(page).getByRole("heading", { name: "Space-Element verknüpfen" }).waitFor();
+      expect(await dialog(page).locator('[data-k2-part="Lookup"]').count()).toBe(0);
+      await dialog(page).getByRole("button", { name: "Abbrechen" }).click();
+      await dialog(page).waitFor({ state: "detached" });
+      await chooseLink();
+      await dialog(page).getByRole("heading", { name: "Space-Element verknüpfen" }).waitFor();
+      release();
+      await dialog(page).locator('[data-k2-part="Lookup"]').waitFor();
+      await settled(page);
+      expect(await dialog(page).count()).toBe(1);
+      expect(errors).toEqual([]);
+    } finally {
+      release();
+      await page.close();
+    }
+  }, 60_000);
 });
