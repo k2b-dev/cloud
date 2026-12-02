@@ -253,10 +253,10 @@ for (const width of [1440, 390])
         expect(await primary.evaluate((element) => element === document.activeElement)).toBe(true);
         await primary.press("Enter");
         await settled(page);
-        expect(await measure()).toEqual(first);
+        expect(await measure()).toEqual(reached);
         await page.evaluate(() => window.noticeRow("terminal"));
         await settled(page);
-        if (width === 390) expect((await measure()).card.height).toBeLessThan(first.card.height);
+        if (width === 390) expect((await measure()).card.height).toBeLessThan(reached.card.height);
       } finally {
         await page.close();
       }

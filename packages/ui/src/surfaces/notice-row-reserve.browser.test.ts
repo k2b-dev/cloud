@@ -164,7 +164,12 @@ for (const width of [390, 320])
 
 test("a row that starts by loading keeps room for its unknown content and moves nothing when it arrives", async () => {
   for (const eyebrow of [false, true]) {
-    const { page, errors, sent } = await open(390, "light", { label: "Enable", eyebrow, sentence: "Version 1 is ready.", start: "loading" });
+    const { page, errors, sent } = await open(390, "light", {
+      label: "Enable",
+      eyebrow,
+      sentence: "Version 1 is ready.",
+      start: "loading",
+    });
     try {
       expect(sent.card[3]).toBe(eyebrow ? UNKNOWN.eyebrow : UNKNOWN.plain);
       expect(await geometry(page)).toEqual(sent);

@@ -171,7 +171,11 @@ describe("v10 approval card in Chromium", () => {
             await setState(h.page, state);
             const measured = await boxes(h.page);
             const noActions = width === 390 && state === "denied";
-            if (noActions) expect(measured.card.height).toBeLessThan(first.card.height);
+            // A card without a reserve gives up what it held; the next state measures itself anew.
+            if (noActions) {
+              expect(measured.card.height).toBeLessThan(reached.card.height);
+              reached = measured;
+            }
             else if (width === 1440)
               expect({ state, card: measured.card, next: measured.next }).toEqual({ state, card: first.card, next: first.next });
             else {
