@@ -2,8 +2,8 @@ import { cloudAvatarSource } from "@k2b/cloud/account/ui";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { announce, MarkdownEditor } from "@k2b/ui";
-import { Avatar, Button, confirm, Dialog, Failed, Field, Input, Loading, Menu, Prose, useToast } from "@k2b/ui/v2";
-import { createSignal, For, Show } from "solid-js";
+import { Avatar, Button, confirm, Dialog, Failed, Field, Input, Loading, Menu, Notice, Prose, useToast } from "@k2b/ui/v2";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { SpaceComment } from "@/contracts";
 import { createRetryToasts } from "../../../lib/feedback";
@@ -19,6 +19,9 @@ type Props = {
   loading: boolean;
   hasMore: boolean;
   loadingMore: boolean;
+  refreshing: boolean;
+  loadingRows: number;
+  loaded: boolean;
   loadError?: string;
   onLoadMore: () => void | Promise<void>;
   onRetry: () => void | Promise<void>;
@@ -111,6 +114,10 @@ export default function CommentsSection(props: Props) {
       void deleteCommentMutation.mutate(id);
   };
   const sortedComments = () => [...props.comments].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+  const readFailed = createMemo<boolean>(
+    (failed) => Boolean(props.loadError) || ((props.refreshing || props.loadingMore) && failed),
+    false,
+  );
 
   // Ported from the approved mockup v6 (frame "task", styles in item.port.css): the section's head counts the comments and
   // loads earlier ones; each comment its face, its writer, its time and its words; the composer with its foot (the hint
@@ -128,7 +135,19 @@ export default function CommentsSection(props: Props) {
           </span>
         </Show>
       </h3>
-      <Show when={props.loadError}>{(error) => <Failed text={error()} onRetry={() => void props.onRetry()} />}</Show>
+      <Show when={props.loaded && readFailed()}>
+        <div class="it-read-notice">
+          <Notice inset tone="bad" actions={[{ label: t.retry, icon: "refresh", onClick: () => void props.onRetry() }]}>
+            {t.commentsRefreshFailed}
+          </Notice>
+        </div>
+      </Show>
+      <Show when={!props.loaded && !props.loading && props.loadError}>
+        {(error) => <Failed text={error()} onRetry={() => void props.onRetry()} />}
+      </Show>
+      <Show when={props.loadingMore}>
+        <Loading rows={Math.max(1, props.loadingRows)} lines={2} lead="avatar" />
+      </Show>
       <Show when={!(props.loading && sortedComments().length === 0)} fallback={<Loading rows={2} lines={2} />}>
         <For each={sortedComments()}>
           {(comment) => (
