@@ -1,5 +1,5 @@
 import { render } from "solid-js/web";
-import { List, Pane, Row, Table, VirtualList, Workspace } from "../src/v2";
+import { Group, List, Pane, Row, Table, VirtualList, Workspace } from "../src/v2";
 
 declare global {
   interface Window {
@@ -31,6 +31,17 @@ render(
             <List label="Symbole">
               <Row icon="box" lines={["Symbol"]} time="09:14" />
             </List>
+            <Group title="Gruppe">
+              <List label="In der Gruppe">
+                <Row mark={mark} lines={["Marke"]} href="#mark" />
+                <Row avatar={{ name: "Ada Renz" }} lines={["Person"]} href="#person" />
+              </List>
+            </Group>
+            <Group title="Personen">
+              <List label="Nur Personen">
+                <Row avatar={{ name: "Ada Renz" }} lines={["Person"]} href="#person" />
+              </List>
+            </Group>
           </>
         ) : form === "list" ? (
           <VirtualList label="Notizen" items={items(Number(count))} rowKey={(row) => row.id} restoreKey={`lead-${count}`} marked>

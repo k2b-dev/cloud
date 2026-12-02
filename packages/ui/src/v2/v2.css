@@ -2515,6 +2515,10 @@
   min-height: 0;
   padding-block: 0;
 }
+/* without padding a one-line row stands on its face, which gives the line no height of its own (below) */
+.k2-ui .k2-group .k2-row[data-avatar][data-lines="1"] {
+  min-height: var(--k2-lead, 24px);
+}
 .k2-ui .k2-group .k2-table th {
   height: 20px;
 }
@@ -9979,6 +9983,9 @@
   }
   .k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-mark]) > .k2-row[data-avatar] > .k2-row-lead > .k2-av {
     height: 40px;
+  }
+  .k2-ui .k2-group :is(.k2-list, .k2-sec):has(> .k2-row[data-mark]) > .k2-row[data-avatar][data-lines="1"] {
+    min-height: 40px;
   }
 }
 
