@@ -34,7 +34,9 @@ export default function AssistantPanelFrameV2(frame: { w: AssistantWorkspacePart
   w.setContextHead(false);
   w.setTabsBackToChat(false);
   w.setV2Tabs(true);
-  const focused = () => w.artifactWorkspace.mobile() === "workspace";
+  const codeOpen = () => w.mainView() === "code" && !w.codeDetailShown();
+  // A view stands in front of the tabs; its way back shows what was in front before it.
+  const focused = () => w.mainView() !== "approvals" && !codeOpen() && w.artifactWorkspace.mobile() === "workspace";
   const tabsOpen = () => w.artifactWorkspace.state().tabs.length > 0;
   // The panel has no sidebar, so a view that takes the chat's place leads back to it.
   const backToChat = (): Action => {
@@ -74,71 +76,76 @@ export default function AssistantPanelFrameV2(frame: { w: AssistantWorkspacePart
       }),
     );
   });
-  const Chat = () => (
-    <Pane.Split>
-      {/* One pane at a time in the panel, as in v1: the pane in front is the detail, and v2 hides the other one (still
-            mounted, so a run or an editor in a tab keeps its state). */}
-      <Pane label={v2().chatPane} detail={tabsOpen() && !focused()}>
-        <Canvas label={v2().chatPane} height="fill">
-          {/* The chat's own layout reads its width from this container (`assistant-chat`). */}
-          <div class="assistant-chat-pane" style={drawing}>
-            <w.MainContent />
-          </div>
-        </Canvas>
-      </Pane>
-      <Show when={tabsOpen()}>
-        <Pane
-          label={v2().tabsPane}
-          detail={focused()}
-          back={
-            focused()
-              ? {
-                  label: w.activeConversation()?.title ?? w.artifactCopy().chat,
-                  onClick: () => {
-                    w.artifactWorkspace.setMobile("chat");
-                    w.focusComposer();
-                  },
-                }
-              : undefined
-          }
-          width={{ min: 320, default: 680 }}
-        >
-          <Canvas label={v2().tabsPane} height="fill">
-            <div style={drawing}>
-              <w.TabsContent />
-            </div>
-          </Canvas>
-        </Pane>
-      </Show>
-    </Pane.Split>
-  );
+  // "Waiting for you" and Code take the chat's place beside the tabs, which stay mounted behind them: a run, or an
+  // edited file that is not saved yet, is there again on the way back.
   return (
     <Workspace>
-      <Switch fallback={<Chat />}>
-        <Match when={w.mainView() === "approvals"}>
-          <AssistantWaitingV2
-            back={backToChat()}
-            end={chatLinks()}
-            initial={w.approvalsRendered() ? w.props.approvals.page : undefined}
-            questions={() => w.waiting().entries}
-            questionsPage={w.openQuestions}
-            onJump={(question) => void w.jumpToQuestion(question)}
-            initialAutomations={w.approvalsRendered() ? w.props.initialAutomations : undefined}
-            timeZone={w.props.timeZone}
-            total={() => w.waiting().total}
-          />
-        </Match>
-        <Match when={w.mainView() === "code" && !w.codeDetailShown()}>
-          <AssistantAppsV2
-            back={backToChat()}
-            end={chatLinks()}
-            onCreateInChat={(prompt) => void w.createFromCodeView(prompt)}
-            userId={w.props.userId}
-            timeZone={w.props.timeZone}
-            initial={w.codeRendered() ? w.props.code?.page : undefined}
-          />
-        </Match>
-      </Switch>
+      <Pane.Split>
+        {/* One pane at a time in the panel, as in v1: the pane in front is the detail, and v2 hides the other one (still
+            mounted, so a run or an editor in a tab keeps its state). */}
+        <Switch
+          fallback={
+            <Pane label={v2().chatPane} detail={tabsOpen() && !focused()}>
+              <Canvas label={v2().chatPane} height="fill">
+                {/* The chat's own layout reads its width from this container (`assistant-chat`). */}
+                <div class="assistant-chat-pane" style={drawing}>
+                  <w.MainContent />
+                </div>
+              </Canvas>
+            </Pane>
+          }
+        >
+          <Match when={w.mainView() === "approvals"}>
+            <AssistantWaitingV2
+              detail={tabsOpen()}
+              back={backToChat()}
+              end={chatLinks()}
+              initial={w.approvalsRendered() ? w.props.approvals.page : undefined}
+              questions={() => w.waiting().entries}
+              questionsPage={w.openQuestions}
+              onJump={(question) => void w.jumpToQuestion(question)}
+              initialAutomations={w.approvalsRendered() ? w.props.initialAutomations : undefined}
+              timeZone={w.props.timeZone}
+              total={() => w.waiting().total}
+            />
+          </Match>
+          <Match when={codeOpen()}>
+            <AssistantAppsV2
+              detail={tabsOpen()}
+              back={backToChat()}
+              end={chatLinks()}
+              onCreateInChat={(prompt) => void w.createFromCodeView(prompt)}
+              userId={w.props.userId}
+              timeZone={w.props.timeZone}
+              initial={w.codeRendered() ? w.props.code?.page : undefined}
+            />
+          </Match>
+        </Switch>
+        <Show when={tabsOpen()}>
+          <Pane
+            label={v2().tabsPane}
+            detail={focused()}
+            back={
+              focused()
+                ? {
+                    label: w.activeConversation()?.title ?? w.artifactCopy().chat,
+                    onClick: () => {
+                      w.artifactWorkspace.setMobile("chat");
+                      w.focusComposer();
+                    },
+                  }
+                : undefined
+            }
+            width={{ min: 320, default: 680 }}
+          >
+            <Canvas label={v2().tabsPane} height="fill">
+              <div style={drawing}>
+                <w.TabsContent />
+              </div>
+            </Canvas>
+          </Pane>
+        </Show>
+      </Pane.Split>
     </Workspace>
   );
 }

@@ -660,9 +660,8 @@ test("a loaded version moving onto the first page keeps one row and its focus", 
   server.questions = questionPage(server.allQuestions);
   server.approvals = [];
   await h.changed("Wart42");
-  // The live read settles: the snapshot's sidebar load, then the page's own reconciliation.
-  await waitFor(() => h.sidebarLoads.length > 0);
-  await Bun.sleep(50);
+  // The live read settles with the snapshot: the page says how much waits now.
+  await waitFor(() => h.sidebarLoads.length > 0 && h.root.querySelector(WAITING)?.textContent?.includes("1 offen") === true);
   expect(h.root.querySelectorAll(`[data-waiting-question="${version.id}"]`)).toHaveLength(1);
   expect(versionRow(h) === row).toBe(true);
   expect(h.document.activeElement).toBe(action);

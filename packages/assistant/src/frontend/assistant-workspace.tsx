@@ -1526,6 +1526,15 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     }
   };
 
+  // A Skill's Cloud link (`?skill=<id>`) opens that Skill once, on the page and in the panel; the address forgets it.
+  onMount(() => {
+    const url = new URL(window.location.href);
+    const skillId = url.searchParams.get("skill");
+    if (!skillId) return;
+    url.searchParams.delete("skill");
+    window.history.replaceState(window.history.state, "", url);
+    void openAssistantPrefsModal("skills", { skillId });
+  });
   onMount(() => {
     onCleanup(() => {
       revealRequest++;

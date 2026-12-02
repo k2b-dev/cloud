@@ -29,6 +29,8 @@ export default function AssistantWaitingV2(
     total: () => number;
     /** The way back to the chat where no sidebar leads there (the side panel). */
     back?: Action;
+    /** Stands in front of the panel's tabs, which stay mounted behind it. */
+    detail?: boolean;
     /** The side panel's row of "New chat" and "All chats" under the view, as under the chat. */
     end?: JSX.Element;
   },
@@ -96,6 +98,7 @@ export default function AssistantWaitingV2(
   return (
     <Pane
       label={t().waitingForYou}
+      detail={props.detail}
       back={props.back}
       wideBack={Boolean(props.back)}
       // The statement only stands when it is true: not while the page loads, not beside a failed read.

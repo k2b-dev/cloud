@@ -29,6 +29,8 @@ export default function AssistantAppsV2(
   props: CodeOverviewProps & {
     /** The way back to the chat where no sidebar leads there (the side panel). */
     back?: Action;
+    /** Stands in front of the panel's tabs, which stay mounted behind it. */
+    detail?: boolean;
     /** The side panel's row of "New chat" and "All chats" under the view, as under the chat. */
     end?: JSX.Element;
   },
@@ -59,7 +61,7 @@ export default function AssistantAppsV2(
     </Button>
   );
   return (
-    <Pane label={t().myCode} back={props.back} wideBack={Boolean(props.back)}>
+    <Pane label={t().myCode} detail={props.detail} back={props.back} wideBack={Boolean(props.back)}>
       <Canvas label={t().myCode} height="fill">
         <div class="cp">
           <Show

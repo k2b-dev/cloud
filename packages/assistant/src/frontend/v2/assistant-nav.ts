@@ -14,7 +14,6 @@ import { assistantProjectSearchOptions, assistantProjectsSearchOptions, assistan
 import { type ConversationAgeGroup, groupConversationsByAge, isConversationBusy } from "../conversation-view";
 import { assistantMessages } from "../messages";
 import { placeMessages } from "../place-messages";
-import { openAssistantPrefsModal } from "../rare-dialogs";
 import { useAssistantText } from "../ui-copy";
 import { assistantV2Messages } from "./assistant-v2-messages";
 
@@ -106,16 +105,6 @@ export function createAssistantNav(options: AssistantNavOptions) {
     setNow(new Date().toISOString());
     const timer = window.setInterval(() => setNow(new Date().toISOString()), 60_000);
     onCleanup(() => window.clearInterval(timer));
-  });
-
-  // The skill editor opened by a link (`?skill=<id>`), as v1's sidebar did; the address forgets it once open.
-  onMount(() => {
-    const url = new URL(window.location.href);
-    const skillId = url.searchParams.get("skill");
-    if (!skillId) return;
-    url.searchParams.delete("skill");
-    window.history.replaceState(window.history.state, "", url);
-    void openAssistantPrefsModal("skills", { skillId });
   });
 
   const activeProject = () => options.projects().find((project) => project.id === options.activeProjectId());

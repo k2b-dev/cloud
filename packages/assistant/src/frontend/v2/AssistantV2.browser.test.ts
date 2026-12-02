@@ -267,7 +267,7 @@ type Scene = {
   state?: AssistantV2FixtureState;
   open?: boolean;
   waiting?: boolean;
-  tabs?: boolean;
+  tabs?: true | "file";
   archived?: boolean;
   /** The chats at places could not be listed (null), until the test lets them come back. */
   placesFailed?: boolean;
@@ -329,15 +329,19 @@ const FIXTURE_QUEUE = [
     retrying: false,
   },
 ];
-/** A web page the person left open beside the chat, as the server stores the chat's tabs. */
-const storedTabs = (chatId: string) => ({
+/** What the person left open beside the chat, as the server stores the chat's tabs: a web page, or a file. */
+const storedTabs = (chatId: string, tabs: true | "file") => ({
   chatId,
   snapshot: {
     revision: 1,
     state: {
-      tabs: [{ id: "web-1", key: JSON.stringify(["web", chatId, "https://lieferant.example.org/katalog"]), title: "Lieferant" }],
+      tabs: [
+        tabs === "file"
+          ? { id: "file-1", key: JSON.stringify(["file", chatId, "/notiz.txt"]), title: "notiz.txt" }
+          : { id: "web-1", key: JSON.stringify(["web", chatId, "https://lieferant.example.org/katalog"]), title: "Lieferant" },
+      ],
       layout: null,
-      front: "web-1",
+      front: tabs === "file" ? "file-1" : "web-1",
     },
   },
 });
@@ -439,7 +443,8 @@ const propsOf = (scene: Scene, url: URL) => {
   const state = scene.state ?? "usual";
   const conversations = fixtureConversations(state);
   const openId =
-    scene.open === false || url.searchParams.has("approvals") || url.searchParams.has("project")
+    // As the server does: a view or a Project in the address has no chat beside it.
+    scene.open === false || url.searchParams.has("approvals") || url.searchParams.has("project") || url.searchParams.has("code")
       ? null
       : (url.searchParams.get("conversation") ?? (state === "usual" ? FIXTURE_OPEN_ID : state === "worst" ? "Wst001" : null));
   const open = openId ? conversations.find((conversation) => conversation.id === openId) : undefined;
@@ -495,7 +500,7 @@ const propsOf = (scene: Scene, url: URL) => {
       : null,
     initialContext: open ? contextOf(open.id, scene.results, scene.alarms) : null,
     ...(scene.panel ? { initialChatPanel: scene.panel } : {}),
-    initialTabs: open && scene.tabs ? storedTabs(open.id) : null,
+    initialTabs: open && scene.tabs ? storedTabs(open.id, scene.tabs) : null,
     // As the server does: the opened Project stands in the list even where the sidebar has none yet.
     projects: ((opened) => [
       ...fixtureProjects(state),
@@ -1306,6 +1311,86 @@ describe("Assistant on v2", () => {
         expect(new URL(page.url()).searchParams.has("approvals")).toBe(false);
         expect(errors).toEqual([]);
         expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  // The views take the chat's place beside the tabs, and leave the panel's history as the page's: Back and forward and
+  // a reload show the same. A file edited in a tab keeps its draft through all of it.
+  for (const view of panelViews)
+    test(`${view.name}: an edited file keeps its draft while Waiting for you and Code are open, and the way back shows it`, async () => {
+      const { context, page, errors } = await open(view, "/app/assistant/panel", { tabs: "file", waiting: true });
+      try {
+        const tabs = page.locator('[data-k2-part="Pane"][aria-label="Offene Tabs des Chats"]');
+        const editor = tabs.locator(".k2b-content-file-view__editor textarea");
+        await editor.waitFor({ state: "attached" });
+        await editor.evaluate((field: HTMLTextAreaElement) => {
+          field.value = "Noch nicht gespeichert";
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        const draft = async () => editor.inputValue();
+        expect(await draft()).toBe("Noch nicht gespeichert");
+        const toView = async (search: string, pane: string) => {
+          await page.evaluate((query) => {
+            history.pushState(null, "", `/app/assistant/panel${query}`);
+            dispatchEvent(new PopStateEvent("popstate"));
+          }, search);
+          await page.locator(`[data-k2-part="Pane"][aria-label="${pane}"]`).waitFor();
+          expect(await draft()).toBe("Noch nicht gespeichert");
+          // The view is in front; the tabs give way but stay.
+          await tabs.waitFor({ state: "hidden" });
+        };
+        await toView("?approvals=1", "Wartet auf dich");
+        await page.goBack();
+        await page.locator(".k2b-chat-composer").waitFor();
+        expect(await draft()).toBe("Noch nicht gespeichert");
+        await toView("?code=1", "Code");
+        await page.locator('[data-k2-part="Back"]').getByRole("link").click();
+        await page.locator(".k2b-chat-composer").waitFor();
+        expect(await draft()).toBe("Noch nicht gespeichert");
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  for (const view of panelViews)
+    test(`${view.name}: the panel's views stand on a reload, and Back and forward move between them and the chat`, async () => {
+      const { context, page, errors } = await open(view, "/app/assistant/panel", { waiting: true });
+      try {
+        const chat = page.locator(".k2b-chat-composer");
+        const pane = (name: string) => page.locator(`[data-k2-part="Pane"][aria-label="${name}"]`);
+        await chat.waitFor();
+        await page.goto(`${ORIGIN}/app/assistant/panel?code=1`);
+        await pane("Code").waitFor();
+        await page.goto(`${ORIGIN}/app/assistant/panel?approvals=1`);
+        await pane("Wartet auf dich").waitFor();
+        await page.reload();
+        await pane("Wartet auf dich").waitFor();
+        await page.goBack();
+        await pane("Code").waitFor();
+        await page.reload();
+        await pane("Code").waitFor();
+        await page.goForward();
+        await pane("Wartet auf dich").waitFor();
+        await page.goBack();
+        await page.goBack();
+        await chat.waitFor();
+        expect(await pane("Code").count()).toBe(0);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  for (const [view, path] of [
+    [wide, "/app/assistant"],
+    [panelViews[1]!, "/app/assistant/panel"],
+  ] as const)
+    test(`${view.name}: a Skill's link opens that Skill's editor once, and the address forgets it`, async () => {
+      const { context, page, errors } = await open(view, `${path}?skill=skill-0`, {});
+      try {
+        await page.getByRole("dialog").first().waitFor();
+        expect(new URL(page.url()).searchParams.has("skill")).toBe(false);
+        expect(errors).toEqual([]);
       } finally {
         await context.close();
       }
