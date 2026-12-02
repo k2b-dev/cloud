@@ -252,6 +252,14 @@ as orders per day this week), `loading` (a bar lies on value and `meta`;
 what is there keeps its room unseen under it, a value not there yet is one
 line; symbol and label stay, a `trend` keeps its place unseen). Use for the
 key statements of a record or the home of a place.
+For overview numbers with a target elsewhere, use `href`: it stretches
+the label link over the cell and draws the quiet chevron at its end, not
+after the number. That placement is a gap for a mockup needing “›” right
+after its value. Keep the cell plain if its target is already shown here;
+never add a `Text href` inside a linked cell. Link each target once per
+screen ([content links](look.md#content-links)).
+State values keep their `Chip` or dot and word in their tone; they are
+never links. Put the destination on `Cells.Cell href`, not on its state.
 
 ### Figures
 
@@ -265,8 +273,19 @@ pane under 600 px the rest share equal columns under the main figure). Only wher
 the page's question, once per screen, at the top; never decoration.
 `Figures.List` (`figures`, `label`) is the figures alone, for a statement
 a ported screen draws in its `Canvas`: put it at the end of that row.
+The main `Figures` value has no `href`. A secondary `Figure.link` is
+`{ label, href, onNavigate? }`: quiet meta words followed by “›” beside
+the value; the number itself is not a link. Name the missing main-number
+link and secondary-number link gaps rather than invent props. Omit a
+secondary link when its target is visible here or linked elsewhere on the
+screen. Draw an overview number link with quiet “›” in a mockup/approved
+port only when the target is elsewhere ([content links](look.md#content-links)).
 
 ### Tiles
+
+`TileStat` has no `href` or chevron prop: its counts stay inside the card's
+one link. Name that overview-number gap when the count needs a separate
+target or its own “›”; never add a nested link to imitate it.
 
 Like things to press, such as attachments: `items: { icon, title, meta?,
 href?, onNavigate?, color?, copy?, menu? }[]`, `more` (an action after them), `label`.
@@ -365,6 +384,11 @@ loads and when it fails. No `src`: no cover, never an empty band.
 
 ### Section
 
+For a fuller list elsewhere, give `more` its `href`. Link that
+list here or from its overview number, once per screen; omit `more` when
+the complete target already stands on this page. Its default “›” is not
+a way to content already visible ([content links](look.md#content-links)).
+
 A titled part: `icon`, `color` (icon on a tinted tile), `title`, `count`,
 `meta` (a quiet note after the count, such as the day of a day list:
 "Today 5 Mon 30 Nov"; cut with "…" before the deeds where the line has no
@@ -421,7 +445,11 @@ head is 38 px, with 12 px top padding and no border. It has no fixed-height
 prop. `action` is one quiet text action after the name and count, on their
 baseline, sized by the place like a text action in `Tools`. Mockups keep
 heads at 43 px and measure text-edge ratios (look rule 6); name the height gap.
-Parts read on their own are `Section`s. A `Row`:
+Parts read on their own are `Section`s. A linked `Row href` owns its one
+destination: no links or navigation buttons inside its lines, meta, marks
+or end. Keep those values plain; a menu or an in-place deed may remain.
+The implementation permits separate controls beside its stretched title
+link; this content rule deliberately uses only the row's link. A `Row`:
 
 - `lines`: 1–3 texts. 1 line 40 px, 2 lines 52 px (second quiet), 3 lines
   72 px (mail: sender, subject, preview).
@@ -628,6 +656,15 @@ out a little), `muted`, `tone` (`ok`, `warn`, `bad`, `ai`, `draft`, and
 (underlined words that lead somewhere; blue is only for the main action),
 `newTab` (with `href`: opens in a new tab, so a form beside the words keeps
 what was filled in, such as terms to accept).
+Every value that refers to a person, place, document or other destination
+uses `Text href`: it renders an `a`, keeps the surrounding ink and draws
+an underline with a 3 px offset. Do not add a blue tone. A leading `Mark`
+suppresses the underline until hover/focus: keep a value link to words
+when it must stay underlined. No `Text href` inside a linked `Row` or
+`Cells.Cell`; each thing is linked once per screen. Overview numbers use
+a quiet “›” only for a target elsewhere ([content links](look.md#content-links)).
+A state word, `Chip` or count with a state tone is not a reference: keep
+its dot and word in their tone, without `Text href`; the tile/head links.
 Without `type`, text takes the role of its place.
 `title` gives text its full words as a tooltip where its place may cut it:
 the title of an open entry in its detail's head takes two lines, then "…".
@@ -688,7 +725,7 @@ hours (`from`, `to`, `now` from the server, `spans` with `start`, `end`,
   `open` (a hollow ring: not yet or closed now, "Öffnet Sa. um 10:00"),
   `running` (a blue ring that turns, still for less motion: "Läuft").
   Colour stays for state only; "Pausiert" is `warn` or `open`.
-  `amount="in"` uses text on the surface; `"out"` uses secondary text on n100, both with a control border and direction arrow; supply the sign in the text. The host may set `--k2-amount-in` / `--k2-amount-out` as readable inks per theme (4.5:1 on their tint and surface); the badge derives a 10% tint from the one ink. `variant="mark"` keeps the arrow in a circle and the number without a badge ground. Both may stand in rows, where they inherit the row's type; the arrow names its direction in the inherited locale.
+  `amount="in"` uses text on the surface; `"out"` uses secondary text on n100, both with a control border and direction arrow; supply the sign in the text. The host may set `--k2-amount-in` / `--k2-amount-out` as readable inks per theme (4.5:1 on their tint and surface); the badge derives a 10% tint from the one ink. `variant="mark"` keeps the arrow in a circle and the number without a badge ground. Table amounts default to plain tabular numbers; in an app with an approved money-direction language both may stand in rows, where they inherit the row's type and weight; the arrow names its direction in the inherited locale.
   With `status`, `quiet` drops the tinted round: the dot in the colour of
   the state and its word, on the chip's height. A state that asks for
   nothing keeps its word in the ink of the text ("● Aktiv"); `warn` and

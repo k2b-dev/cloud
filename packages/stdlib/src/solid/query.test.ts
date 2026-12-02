@@ -1,6 +1,7 @@
-import { describe, expect, it, mock } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, it, mock, spyOn } from "bun:test";
 import { createComputed, createRoot, createSignal } from "solid-js";
 import { testRoot } from "../_test-helpers";
+import * as pageRestore from "./page-restore";
 import { type QueryCause, type QueryResult, query } from "./query";
 
 const deferred = <T>() => {
@@ -29,6 +30,388 @@ const expectAbort = async (promise: Promise<unknown>) => {
 };
 
 const defineBrowserQueryTests = () => {
+  describe("query back/forward cache restore", () => {
+    const target = new EventTarget();
+    const addEventListener = mock(target.addEventListener.bind(target));
+    const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+    const cleanups: Array<() => void> = [];
+    class PageTransitionEvent extends Event {
+      readonly persisted: boolean;
+      constructor(type: string, options: { persisted: boolean }) {
+        super(type);
+        this.persisted = options.persisted;
+      }
+    }
+    const restore = (persisted = true) => target.dispatchEvent(new PageTransitionEvent("pageshow", { persisted }));
+    const root: typeof testRoot = (fn) => {
+      const owner = testRoot(fn);
+      cleanups.push(owner.dispose);
+      return owner;
+    };
+    beforeAll(() => Object.defineProperty(globalThis, "window", { configurable: true, value: { addEventListener } }));
+    afterEach(() => {
+      for (const dispose of cleanups.splice(0)) dispose();
+    });
+    afterAll(() => {
+      if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
+      else Reflect.deleteProperty(globalThis, "window");
+    });
+
+    it("aborts a never-settling first load and restarts with the same cause", async () => {
+      const calls: Array<{ abortSignal: AbortSignal; cause: QueryCause<void> }> = [];
+      const second = deferred<string>();
+      const { result } = root(() =>
+        query.create({
+          source: () => "/items",
+          load: (_source, context) => {
+            calls.push(context);
+            return calls.length === 1 ? new Promise<string>(() => {}) : second.promise;
+          },
+        }),
+      );
+      await flush();
+      restore();
+      expect(calls).toHaveLength(2);
+      expect(addEventListener).toHaveBeenCalledTimes(1);
+      expect(calls[0]!.abortSignal.aborted).toBe(true);
+      expect(calls[1]!.cause).toEqual({ type: "source", invalidations: [] });
+      expect(result.loading()).toBe(true);
+      second.resolve("restored");
+      await flush();
+      expect(result.data()).toBe("restored");
+      expect(result.loading()).toBe(false);
+    });
+
+    it("keeps refresh state continuous and its promise attached to the restarted load", async () => {
+      const loads = [deferred<string>(), deferred<string>()];
+      let calls = 0;
+      const states: Array<[boolean, boolean]> = [];
+      const { result } = root(() => {
+        const current = query.create({
+          source: () => "/items",
+          initial: { source: "/items", data: "last good" },
+          load: (_source, { cause }) => {
+            expect(cause.type).toBe("refresh");
+            return loads[calls++]!.promise;
+          },
+        });
+        createComputed(() => states.push([current.loading(), current.refreshing()]));
+        return current;
+      });
+      let settled = false;
+      const refresh = result.refresh().then(() => {
+        settled = true;
+      });
+      states.length = 0;
+      restore();
+      expect(calls).toBe(2);
+      expect(result.data()).toBe("last good");
+      expect(result.refreshing()).toBe(true);
+      expect(states.every(([loading, refreshing]) => !loading && refreshing)).toBe(true);
+      loads[0]!.resolve("late");
+      await flush();
+      expect(settled).toBe(false);
+      expect(result.data()).toBe("last good");
+      loads[1]!.resolve("restored");
+      await refresh;
+      expect(result.data()).toBe("restored");
+      expect(result.refreshing()).toBe(false);
+    });
+
+    it.each([false, true])("carries pending invalidations into the restart (failure: %s)", async (fails) => {
+      const loads = [deferred<string>(), deferred<string>()];
+      const causes: QueryCause<string>[] = [];
+      const { result } = root(() =>
+        query.create<string, string, string>({
+          source: () => "/items",
+          initial: { source: "/items", data: "last good" },
+          load: (_source, { cause }) => {
+            causes.push(cause);
+            return loads[causes.length - 1]!.promise;
+          },
+        }),
+      );
+      const first = result.invalidate("first");
+      await flush();
+      const second = result.invalidate("second");
+      let outcome: unknown = "pending";
+      const invalidations = Promise.all([first, second]).then(
+        () => {
+          outcome = result.data();
+        },
+        (error: unknown) => {
+          outcome = error;
+        },
+      );
+      restore();
+      expect(causes).toEqual([
+        { type: "invalidate", invalidations: ["first"] },
+        { type: "invalidate", invalidations: ["first", "second"] },
+      ]);
+      await flush();
+      expect(outcome).toBe("pending");
+      const failure = new Error("restored load failed");
+      if (fails) loads[1]!.reject(failure);
+      else loads[1]!.resolve("restored snapshot");
+      await invalidations;
+      expect(outcome).toBe(fails ? failure : "restored snapshot");
+      // The restarted snapshot already covers the queued invalidation.
+      await flush();
+      expect(causes).toHaveLength(2);
+    });
+
+    it("cancels loadMore without restarting it, retains pages, and accepts a later loadMore", async () => {
+      const loads = [deferred<{ next: string | null }>(), deferred<{ next: string | null }>()];
+      const signals: AbortSignal[] = [];
+      const initialPage = { next: "next" };
+      const { result } = root(() =>
+        query.createInfinite<string, { next: string | null }, string>({
+          source: () => "/items",
+          initial: { source: "/items", pages: [initialPage] },
+          loadPage: (_source, { abortSignal }) => {
+            signals.push(abortSignal);
+            return loads[signals.length - 1]!.promise;
+          },
+          getNextCursor: (page) => page.next,
+        }),
+      );
+      const more = result.loadMore();
+      restore();
+      expect(signals[0]!.aborted).toBe(true);
+      expect(result.loadingMore()).toBe(false);
+      await more;
+      expect(signals).toHaveLength(1);
+      expect(result.pages()).toEqual([initialPage]);
+      loads[0]!.resolve({ next: "late" });
+      await flush();
+      expect(result.pages()).toEqual([initialPage]);
+      const next = result.loadMore();
+      loads[1]!.resolve({ next: null });
+      await next;
+      expect(result.pages()).toEqual([initialPage, { next: null }]);
+    });
+
+    it("restarts an infinite canonical rebuild and commits the complete page chain", async () => {
+      const old = deferred<{ next: string | null }>();
+      const signals: AbortSignal[] = [];
+      const cursors: Array<string | undefined> = [];
+      const { result } = root(() =>
+        query.createInfinite<string, { next: string | null }, string>({
+          source: () => "/items",
+          initial: { source: "/items", pages: [{ next: "old" }, { next: null }] },
+          loadPage: (_source, { cursor, abortSignal }) => {
+            signals.push(abortSignal);
+            cursors.push(cursor);
+            return signals.length === 1 ? old.promise : Promise.resolve({ next: cursor ? null : "new" });
+          },
+          getNextCursor: (page) => page.next,
+        }),
+      );
+      const refresh = result.refresh();
+      restore();
+      expect(signals[0]!.aborted).toBe(true);
+      expect(result.refreshing()).toBe(true);
+      await refresh;
+      expect(cursors).toEqual([undefined, undefined, "new"]);
+      expect(result.pages()).toEqual([{ next: "new" }, { next: null }]);
+      expect(addEventListener).toHaveBeenCalledTimes(1);
+    });
+
+    it("restores every owner even when one consumer throws", async () => {
+      const failure = new Error("consumer failed on restore");
+      let throwOnRead = false;
+      const first = mock(() => new Promise<string>(() => {}));
+      const second = mock(() => new Promise<string>(() => {}));
+      root(() => {
+        const current = query.create({ source: () => "/first", load: first });
+        createComputed(() => {
+          current.loading();
+          if (throwOnRead) throw failure;
+        });
+      });
+      root(() => query.create({ source: () => "/second", load: second }));
+      await flush();
+      const report = spyOn(globalThis, "reportError").mockImplementation(() => {});
+      try {
+        throwOnRead = true;
+        restore();
+        expect(first).toHaveBeenCalledTimes(2);
+        expect(second).toHaveBeenCalledTimes(2);
+        expect(report).toHaveBeenCalledWith(failure);
+      } finally {
+        report.mockRestore();
+      }
+    });
+
+    it("preserves a refresh started by the old signal's abort listener", async () => {
+      let nextRefresh: Promise<void> | undefined;
+      const loads = [deferred<string>(), deferred<string>()];
+      let calls = 0;
+      const { result } = root(() =>
+        query.create({
+          source: () => "/items",
+          load: (_source, { abortSignal }) => {
+            const index = calls++;
+            if (index === 0)
+              abortSignal.addEventListener(
+                "abort",
+                () => {
+                  nextRefresh = result.refresh();
+                },
+                { once: true },
+              );
+            return loads[index]!.promise;
+          },
+        }),
+      );
+      await flush();
+      restore();
+      expect(calls).toBe(2);
+      expect(result.loading()).toBe(true);
+      expect(nextRefresh).toBeDefined();
+      loads[1]!.resolve("new refresh");
+      await nextRefresh;
+      expect(result.data()).toBe("new refresh");
+    });
+
+    it("does not start a load after an abort listener disposes its owner", async () => {
+      const load = mock((_source: string, { abortSignal }: { abortSignal: AbortSignal }) => {
+        abortSignal.addEventListener("abort", () => dispose(), { once: true });
+        return new Promise<string>(() => {});
+      });
+      const { dispose } = root(() => query.create({ source: () => "/items", load }));
+      await flush();
+      restore();
+      expect(load).toHaveBeenCalledTimes(1);
+    });
+
+    it("honors an explicit abort from the old signal's abort listener", async () => {
+      const load = mock((_source: string, { abortSignal }: { abortSignal: AbortSignal }) => {
+        abortSignal.addEventListener("abort", () => result.abort(), { once: true });
+        return new Promise<string>(() => {});
+      });
+      const { result } = root(() => query.create({ source: () => "/items", load }));
+      await flush();
+      restore();
+      expect(load).toHaveBeenCalledTimes(1);
+      expect(result.loading()).toBe(false);
+    });
+
+    it.each(["refresh", "loadMore"] as const)("keeps %s work started during another owner's restore", async (operation) => {
+      let startLater = () => {};
+      root(() =>
+        query.create({
+          source: () => "/first",
+          load: (_source, { abortSignal }) => {
+            abortSignal.addEventListener("abort", () => startLater(), { once: true });
+            return new Promise<string>(() => {});
+          },
+        }),
+      );
+      const signals: AbortSignal[] = [];
+      const { result: later } = root(() =>
+        query.createInfinite<string, { next: string | null }, string>({
+          source: () => "/later",
+          initial: { source: "/later", pages: [{ next: "next" }] },
+          loadPage: (_source, { abortSignal }) => {
+            signals.push(abortSignal);
+            return new Promise<{ next: string | null }>(() => {});
+          },
+          getNextCursor: (page) => page.next,
+        }),
+      );
+      await flush();
+      startLater = () => {
+        void later[operation]();
+      };
+      restore();
+      expect(signals).toHaveLength(1);
+      expect(signals[0]!.aborted).toBe(false);
+      expect(operation === "refresh" ? later.refreshing() : later.loadingMore()).toBe(true);
+      startLater = () => {};
+    });
+
+    it("unregisters its restore callback on owner cleanup", () => {
+      const register = pageRestore.onPageRestore;
+      const remove = mock(() => {});
+      const spy = spyOn(pageRestore, "onPageRestore").mockImplementation((callback) => {
+        const cleanup = register(callback);
+        return () => {
+          cleanup();
+          remove();
+        };
+      });
+      try {
+        const { dispose } = root(() => query.create({ source: () => "/items", load: async () => "loaded" }));
+        expect(spy).toHaveBeenCalledTimes(1);
+        dispose();
+        expect(remove).toHaveBeenCalledTimes(1);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it("keeps a paused in-flight query paused on restore, then resumes once enabled", async () => {
+      const [enabled, setEnabled] = createSignal(true);
+      const load = mock(() => new Promise<string>(() => {}));
+      root(() => query.create({ source: () => "/items", enabled, load }));
+      await flush();
+      setEnabled(false);
+      restore();
+      await flush();
+      expect(load).toHaveBeenCalledTimes(1);
+      setEnabled(true);
+      await flush();
+      expect(load).toHaveBeenCalledTimes(2);
+    });
+
+    it("ignores AbortError from the old request while the restarted refresh is pending", async () => {
+      const loads = [deferred<string>(), deferred<string>()];
+      let calls = 0;
+      const { result } = root(() =>
+        query.create({
+          source: () => "/items",
+          initial: { source: "/items", data: "last good" },
+          load: (_source, { abortSignal }) => {
+            const load = loads[calls++]!;
+            abortSignal.addEventListener("abort", () => load.reject(new DOMException("Aborted", "AbortError")), { once: true });
+            return load.promise;
+          },
+        }),
+      );
+      let settled = false;
+      const refresh = result.refresh().then(() => {
+        settled = true;
+      });
+      restore();
+      await flush();
+      expect(result.error()).toBeNull();
+      expect(result.refreshing()).toBe(true);
+      expect(settled).toBe(false);
+      loads[1]!.resolve("restored");
+      await refresh;
+      expect(result.data()).toBe("restored");
+    });
+
+    it.each(["idle", "paused", "disposed", "ordinary"] as const)("does nothing for query/event state %s", async (kind) => {
+      const load = mock(() => new Promise<string>(() => {}));
+      const { result, dispose } = root(() =>
+        query.create({
+          source: () => "/items",
+          enabled: () => kind !== "paused",
+          initial: kind === "idle" ? { source: "/items", data: "initial" } : undefined,
+          load,
+        }),
+      );
+      await flush();
+      if (kind === "disposed") dispose();
+      const before = load.mock.calls.length;
+      restore(kind !== "ordinary");
+      await flush();
+      expect(load).toHaveBeenCalledTimes(before);
+      if (kind === "ordinary") expect(result.loading()).toBe(true);
+    });
+  });
   describe("query.create", () => {
     it("requires a reactive owner", () => {
       expect(() =>

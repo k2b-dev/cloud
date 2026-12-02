@@ -1,24 +1,31 @@
 // Screenshot a v2 mockup at every width and state, after its fonts have loaded.
 // Usage: node shoot.mjs <mockup.html> <out-dir> [--states default,empty,loading,failed,worst,detail] [--widths 390,1440]
-//        [--dark] [--name screen]
+//        [--dark] [--name screen] [--browser chromium|webkit] [--endpoint ws-url]
 // Each state is the page's #hash (such as #detail or #worst-detail). A state written as
 // label=hash (`01-list=default`) names its images by the label, for numbered frames in a review gallery.
 // Needs Playwright with Chromium, pinned so every agent sees the same rendering
-// (`npm i -D playwright@1.65.1 && npx playwright install chromium`). It stops when a font did not load and warns
+// (`npm i -D playwright@1.65.1 && npx playwright install chromium`).
+// Test infrastructure can select WebKit and connect to a Playwright server; files are served over loopback HTTP.
+// It stops when a font did not load and warns
 // when lines have no rhythm, row type drifts, nav names repeat, table rows have amount chips, phone heads stack,
-// threads open away from their newest entry or a floating primary covers an open sheet/dialog or composer. Writes
+// threads open away from their newest entry, a floating primary covers an open surface, links nest in linked rows,
+// or overview chevrons point at content on the same page. Writes
 // <name>-<state>-<theme>-<width>.png (or <label>-<theme>-<width>.png), the naming a review gallery groups by theme and
 // width.
 import { mkdirSync } from "node:fs";
-import { basename, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
-import { chromium } from "playwright";
+import { readFile, realpath, stat } from "node:fs/promises";
+import { createServer } from "node:http";
+import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from "node:path";
+import { chromium, webkit } from "playwright";
 
 const [file, out, ...rest] = process.argv.slice(2);
-if (!file || !out) {
-  console.error("usage: node shoot.mjs <mockup.html> <out-dir> [--states a,b] [--dark] [--name screen]");
+const usage = () => {
+  console.error(
+    "usage: node shoot.mjs <mockup.html> <out-dir> [--states a,b] [--widths 390,1440] [--dark] [--name screen] [--browser chromium|webkit] [--endpoint ws-url]",
+  );
   process.exit(2);
-}
+};
+if (!file || !out) usage();
 const option = (name) => {
   const index = rest.indexOf(name);
   return index === -1 ? undefined : rest[index + 1];
@@ -27,11 +34,64 @@ const states = (option("--states") ?? "default").split(",");
 const themes = rest.includes("--dark") ? ["light", "dark"] : ["light"];
 const name = option("--name") ?? basename(file, ".html");
 const widths = (option("--widths") ?? "390,1024,1440,1920").split(",").map(Number);
+const browserName = option("--browser") ?? "chromium";
+if ((rest.includes("--browser") && !option("--browser")) || !["chromium", "webkit"].includes(browserName)) usage();
+const endpoint = option("--endpoint");
+if (rest.includes("--endpoint") && (!endpoint || endpoint.startsWith("--"))) usage();
 mkdirSync(out, { recursive: true });
 
+const root = await realpath(dirname(resolve(file)));
+const insideRoot = (path) => {
+  const part = relative(root, path);
+  return part !== ".." && !part.startsWith(`..${sep}`) && !isAbsolute(part);
+};
+const contentTypes = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".woff2": "font/woff2",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+};
+const server = createServer(async (request, response) => {
+  if (!["GET", "HEAD"].includes(request.method)) {
+    response.writeHead(405, { Allow: "GET, HEAD" }).end();
+    return;
+  }
+  try {
+    const pathname = decodeURIComponent(new URL(request.url, "http://127.0.0.1").pathname);
+    const path = resolve(root, `.${pathname}`);
+    if (!insideRoot(path)) {
+      response.writeHead(403).end();
+      return;
+    }
+    const target = await realpath(path);
+    if (!insideRoot(target)) {
+      response.writeHead(403).end();
+      return;
+    }
+    if (!(await stat(target)).isFile()) {
+      response.writeHead(404).end();
+      return;
+    }
+    const body = await readFile(target);
+    response.writeHead(200, { "Content-Type": contentTypes[extname(target)] ?? "application/octet-stream" });
+    response.end(request.method === "HEAD" ? undefined : body);
+  } catch (error) {
+    response.writeHead(error instanceof URIError ? 400 : 404).end();
+  }
+});
 let failed = false;
-const browser = await chromium.launch();
+let browser;
 try {
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const url = `http://127.0.0.1:${server.address().port}/${encodeURIComponent(basename(file))}`;
+  const engine = browserName === "webkit" ? webkit : chromium;
+  browser = endpoint ? await engine.connect(endpoint) : await engine.launch();
   for (const theme of themes)
     for (const width of widths) {
       const page = await browser.newPage({ viewport: { width, height: width === 390 ? 844 : 900 } });
@@ -40,7 +100,7 @@ try {
         const [label, state] = entry.includes("=") ? entry.split("=") : [`${name}-${entry}`, entry];
         // a fresh page per state: a state that changed the page must not leak into the next one
         await page.goto("about:blank");
-        await page.goto(`${pathToFileURL(resolve(file)).href}#${state}`);
+        await page.goto(`${url}#${state}`);
         await page.evaluate(async (dark) => {
           if (dark) document.body.dataset.theme = "dark";
           await document.fonts.ready;
@@ -126,6 +186,72 @@ try {
           return findings;
         });
         for (const finding of threadAndOverlays) console.warn(`${label} ${width}: ${finding}`);
+        // Content links (look.md): one destination per linked row, and no overview chevron to content already here.
+        const links = await page.evaluate(() => {
+          const findings = [];
+          const visible = (element) =>
+            element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !element.closest('[aria-hidden="true"]');
+          const rowMark = '[data-v2="Row"], [data-v2^="Row "]';
+          const destination = (element) => element.getAttribute("href") ?? element.dataset.href;
+          const navigation = (element) =>
+            element.matches('a[href], [role="link"]') ||
+            (element.matches('button, [role="button"]') &&
+              (destination(element) ||
+                /(?:^|\s)href=/.test(element.dataset.v2 ?? "") ||
+                /(?:location\s*(?:\.|=)|window\.open\s*\()/.test(element.getAttribute("onclick") ?? "")));
+          const stretched = (element, row) => {
+            if (element.matches('.k2-row-open, [data-v2="Row.Link"], [data-v2^="Row.Link "]')) return true;
+            const frame = row.getBoundingClientRect();
+            const rect = element.getBoundingClientRect();
+            const covers =
+              getComputedStyle(element).position === "absolute" &&
+              rect.left <= frame.left + 1 &&
+              rect.right >= frame.right - 1 &&
+              rect.top <= frame.top + 1 &&
+              rect.bottom >= frame.bottom - 1;
+            return (
+              covers ||
+              ["::before", "::after"].some((pseudo) => {
+                const style = getComputedStyle(element, pseudo);
+                return (
+                  !["none", "normal"].includes(style.content) &&
+                  style.position === "absolute" &&
+                  [style.top, style.right, style.bottom, style.left].every((edge) => edge === "0px")
+                );
+              })
+            );
+          };
+          for (const row of document.querySelectorAll(rowMark)) {
+            if (!visible(row)) continue;
+            const controls = [...row.querySelectorAll('a[href], [role="link"], button, [role="button"]')].filter(
+              (element) => element.closest(rowMark) === row && visible(element) && navigation(element),
+            );
+            const ancestor = row.closest('a[href], [role="link"]');
+            const whole = controls.find((element) => stretched(element, row));
+            if (!ancestor && !whole && !destination(row) && !/(?:^|\s)href=/.test(row.dataset.v2)) continue;
+            for (const control of controls) {
+              if (control === whole) continue;
+              findings.push(`link inside a linked row: "${control.textContent.trim().replace(/\s+/g, " ")}"; the row is the link`);
+            }
+          }
+          for (const link of document.querySelectorAll('a[href], [role="link"][href], [role="link"][data-href]')) {
+            if (!visible(link)) continue;
+            const text = link.textContent.trim();
+            if (!text.endsWith("›") && !(link.closest('[data-v2*="Figure"]') && text.includes("›"))) continue;
+            const href = destination(link);
+            if (!href?.startsWith("#") || href.length < 2) continue;
+            let id;
+            try {
+              id = decodeURIComponent(href.slice(1));
+            } catch {
+              continue;
+            }
+            if (document.getElementById(id))
+              findings.push(`overview chevron points to a same-page target: "${href}"; leave the number plain while its content is here`);
+          }
+          return findings;
+        });
+        for (const finding of links) console.warn(`${label} ${width}: links: ${finding}`);
         // rhythm (references/gold.md, point 6): in a list, the group heads (marked data-v2="ListGroup") must part with a
         // visibly stronger line than its rows (data-v2="Row"), text-edge ratios and equal head heights. Colours go through a
         // canvas, composited on the list's surface, so oklab(), color() and alpha count as they are seen.
@@ -360,8 +486,12 @@ try {
           for (const chip of document.querySelectorAll('[data-v2^="Chip"]')) {
             if (!/(?:^|\s)amount(?:[=\s]|$)/.test(chip.dataset.v2) && chip.dataset.kind !== "amount") continue;
             const row = chip.closest('tr, [data-v2^="Row"]');
-            if (row?.closest('table, [data-v2^="Table"]'))
-              findings.push("amount chip in a table row; use a plain tabular number in the row font, with sign and colour OR weight");
+            const table = row?.closest('table, [data-v2^="Table"]');
+            const directionLanguage = [chip, table].some((element) => /(?:^|\s)direction-language(?:\s|$)/.test(element?.dataset.v2 ?? ""));
+            if (table && !directionLanguage)
+              findings.push(
+                'amount chip in a table row; default to a plain tabular number with sign, in the row font; approved money-direction language uses row type/weight and data-v2="Chip amount=out direction-language" or "Table direction-language"',
+              );
           }
           if (innerWidth < 768)
             for (const workspace of document.querySelectorAll('[data-v2="Workspace"], [data-v2^="Workspace "]')) {
@@ -465,6 +595,11 @@ try {
       await page.close();
     }
 } finally {
-  await browser.close();
+  try {
+    await browser?.close();
+  } finally {
+    server.closeAllConnections();
+    if (server.listening) await new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+  }
 }
 if (failed) process.exit(1);

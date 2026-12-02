@@ -1,7 +1,9 @@
-import { describe, expect, mock, setSystemTime, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, mock, setSystemTime, spyOn, test } from "bun:test";
+import { initializeTestPlatform } from "../../../../../scripts/fixtures/platform";
 import { bindResourceAppAccess } from "../../_internal/app-access-resources";
 import { person } from "../../_internal/define-app.test-fixture";
 import { appAccess } from "../../contracts/app-access";
+import { closePlatformClients } from "../../runtime/clients";
 import type { RequestAuthority } from "../../server/middleware/auth";
 import type { AccessSubject } from "../../server/services/access";
 import * as accountCategory from "../account-category-policy";
@@ -10,6 +12,9 @@ import * as appAccessMetrics from "../app-access-metrics";
 import * as userService from "../session/user";
 import type { CloudInvocationClaims, InvocationAuthority } from "./invocation-token";
 import { issueInvocationToken, prepareFanoutIssuance, resolveIssuanceAuthority } from "./issue-invocation";
+
+beforeAll(() => initializeTestPlatform());
+afterAll(() => closePlatformClients());
 
 const params = {
   targetAppId: "demo",
