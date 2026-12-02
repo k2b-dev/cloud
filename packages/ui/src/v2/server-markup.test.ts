@@ -13,7 +13,7 @@ import type { ButtonMutation } from "./index";
 const root = mkdtempSync(resolve(tmpdir(), "k2-v2-server-markup-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
-const { Pane, Tiles, Workspace } = await import("./layout");
+const { Cells, Pane, Tiles, Workspace } = await import("./layout");
 const { Check, Choice, Field, Input, Select } = await import("./controls");
 const { List, Row, Table, Text } = await import("./content");
 const { CodeFigure, Nav, Tabs } = await import("./components");
@@ -26,6 +26,19 @@ const { SectionLevel } = await import("./section-level");
 const { Reactions } = await import("./reactions");
 const { checkReactionMessages } = await import("./reaction-messages");
 const { Demo: FieldOverflowDemo, MarkedLabel, longLabel } = await import("../../test/v2-field-overflow.demo");
+
+test("a current cell sends its state, link and zero count before JavaScript", () => {
+  const markup = renderToString(() =>
+    createComponent(Cells.Cell, { icon: "inbox", label: "Open", value: "0 €", count: 0, current: true, href: "/invoices" }),
+  );
+  expect(markup).toContain('aria-current="true"');
+  expect(markup).toContain('data-current=""');
+  expect(markup).toContain('href="/invoices"');
+  expect(markup).toContain('class="k2-cell-count">0</span>');
+  const other = renderToString(() => createComponent(Cells.Cell, { icon: "check", label: "Paid", value: 12, current: false }));
+  expect(other).not.toContain("aria-current");
+  expect(other).not.toContain("data-current");
+});
 
 test("a real mutation result binds without a cast and renders loading on the server", async () => {
   const result = Promise.withResolvers<{ name: string }>();
