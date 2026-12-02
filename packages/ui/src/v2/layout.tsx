@@ -1200,6 +1200,10 @@ export type CellProps = {
   color?: string;
   /** What the cell is about, such as "Geld heute". */
   label: string;
+  /** A short count beside the label; it keeps its own room before the link's chevron. */
+  count?: string | number;
+  /** The cell names the current view: app tint and `aria-current`, also without a link. */
+  current?: boolean;
   /** The key statement: words, a number or a `Chip`. */
   value: JSX.Element;
   /** A quiet line under the value. */
@@ -1235,12 +1239,17 @@ Cells.Cell = (props: CellProps) => {
       class="k2-cell"
       data-k2-part="Cells.Cell"
       data-open={props.href !== undefined ? "" : undefined}
+      data-current={props.current ? "" : undefined}
+      aria-current={props.current ? "true" : undefined}
       aria-busy={props.loading ? "true" : undefined}
       style={custom({ "--k2-c": props.color })}
     >
       <Icon name={props.icon} />
       <span class="k2-cell-label">
         <RowOpen href={props.href}>{props.label}</RowOpen>
+        <Show when={props.count !== undefined}>
+          <span class="k2-cell-count">{props.count}</span>
+        </Show>
       </span>
       <Show when={props.href} fallback={<span />}>
         <i class="ti ti-chevron-right k2-icon k2-cell-go" aria-hidden="true" />

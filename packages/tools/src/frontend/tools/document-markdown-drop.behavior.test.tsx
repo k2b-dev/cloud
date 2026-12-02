@@ -18,7 +18,7 @@ describe("Document to Markdown drops", () => {
     return;
   }
 
-  const mount = async (props: { initialBusy?: boolean }) => {
+  const mount = async () => {
     const dom = createDomTestHarness();
     const native = globalThis.fetch;
     // the conversion never answers, so the page stays converting
@@ -30,7 +30,7 @@ describe("Document to Markdown drops", () => {
         createComponent(LocaleProvider, {
           locale: "en",
           get children() {
-            return createComponent(DocumentMarkdownView, props);
+            return createComponent(DocumentMarkdownView, {});
           },
         }),
       dom.root,
@@ -48,8 +48,12 @@ describe("Document to Markdown drops", () => {
   };
 
   test("a document dropped while another converts is refused out loud", async () => {
-    const page = await mount({ initialBusy: true });
+    const page = await mount();
     try {
+      drop([file("first.pdf")]);
+      await settle();
+      expect(page.text()).toContain("Converting first.pdf");
+      expect(page.text()).toContain("Cancel");
       drop([file("later.pdf")]);
       await settle();
       expect(page.text()).toContain("later.pdf was not converted");
@@ -60,7 +64,7 @@ describe("Document to Markdown drops", () => {
   });
 
   test("of several dropped documents the first converts and the page says the others did not", async () => {
-    const page = await mount({});
+    const page = await mount();
     try {
       drop([file("first.pdf"), file("second.pdf"), file("third.pdf")]);
       await settle();

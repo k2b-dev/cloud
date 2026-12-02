@@ -5,7 +5,7 @@ section: Frontend
 order: 840
 description: Add browser interactivity to server-rendered pages without turning the whole page into a client application.
 tags: [islands, hydration, solidjs]
-updated: 2026-11-25
+updated: 2026-12-02
 ---
 
 # Islands
@@ -248,12 +248,41 @@ repository, the `cloud-side-effects` rule keeps the list exact.
 
 ## Preserve the server result
 
-Render the initial answer on the server. The island starts from serialized
-state and enhances it.
+The server fills every initial table, list and record with authorized data.
+There is no client-side first load and no loading state on first paint. The
+island starts from that serialized snapshot and renders the same result.
 
 When the island must reload that answer, pass both the snapshot and its exact
 source through the query's `initial` option. A matching source avoids a
 second request for the same data when the island mounts. See
+[Server-backed state](/en/docs/frontend/server-backed-island-state).
+
+Every later load shows placeholders in the exact shape of the result. This
+includes a filter change, next page, refetch, opening a detail inside an
+island, and retry. Keep the same row count, row heights, columns, lead slots
+and reserved bands: when the data arrives, nothing moves. Reserve the
+result's space before starting the request. If the result's shape is unknown,
+name that limitation rather than presenting a smaller skeleton as a match.
+
+For v2 screens, `Loading rows lines` supplies list placeholders and
+`Table loading={{ rows, lines }}` keeps the column head and column layout.
+`Facts loading` and `Cells.Cell loading` keep existing values unseen under
+bars so wrapping and value height stay reserved. Keep those values supplied
+while refreshing. These primitives retain labels and heads; they do not
+blank an entire data area. `Loading lead="mark"` or `"avatar"` reserves the
+lead of the rows that will arrive; table placeholders have no per-cell lead
+shape prop. Compose reserved bands where needed; do not invent props to hide
+those gaps.
+`StatusRow loading` only reserves a busy indicator in chrome; it does not
+replace placeholders in the result area.
+
+`query.create()` and `query.createInfinite()` from `@k2b/stdlib/solid` accept
+the SSR snapshot through `initial` and retain previous data during later
+loads. Use `loading()` or `refreshing()` to show the matching placeholders,
+and `loadingMore()` for additional pages. Retained data can preserve the
+shape; it must not appear as fresh results for a different source. Queries
+do not reserve UI space or predict the next row count. The supported query
+options and source guards are in
 [Server-backed state](/en/docs/frontend/server-backed-island-state).
 
 Do not make the entire page one island to avoid designing the boundary.

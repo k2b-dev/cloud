@@ -190,7 +190,8 @@ describe("Tabelle", () => {
         .first()
         .click();
       await tab.waitForFunction(() => new URL(location.href).searchParams.get("zustand") === "entwurf");
-      await settled(tab);
+      // Navigation commits the address before the new document's module has rendered its filtered rows.
+      await tab.waitForFunction(() => document.querySelectorAll("table.gv-tbl tbody tr").length === 3);
       expect(await table(tab).locator("tbody tr").count()).toBe(3);
       await tab.getByRole("checkbox", { name: "Mia Lindqvist · Mo., 30.11. auswählen" }).check();
       await tab.locator(".gv-count").filter({ hasText: "1 ausgewählt" }).waitFor({ state: "visible" });
