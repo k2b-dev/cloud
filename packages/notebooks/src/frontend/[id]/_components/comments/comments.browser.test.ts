@@ -406,7 +406,7 @@ describe("inline comments", () => {
     }
   }, 60_000);
 
-  test("Enter sends a reply, Shift+Enter starts a line, and a card's menu keeps the card open", async () => {
+  test("Enter sends a reply, Shift+Enter starts a line, an input method's Enter sends nothing, and a card's menu keeps the card open", async () => {
     const page = await open("s=base");
     try {
       await page.locator(".cm-editor .cm-annotation").first().click();
@@ -424,6 +424,20 @@ describe("inline comments", () => {
       await page.keyboard.type("zweite Zeile");
       expect(await reply.inputValue()).toBe("Erste Zeile\nzweite Zeile");
       expect(server.calls.filter((call) => call.path.endsWith("/replies"))).toHaveLength(0);
+      // An Enter that confirms an input method's composition sends nothing: as Chromium and Firefox report it
+      // (isComposing), and as Safari does (keyCode 229, isComposing false).
+      for (const composing of [
+        { isComposing: true, keyCode: 13 },
+        { isComposing: false, keyCode: 229 },
+      ])
+        await reply.evaluate((field, form) => {
+          const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, isComposing: form.isComposing });
+          Object.defineProperty(event, "keyCode", { get: () => form.keyCode });
+          field.dispatchEvent(event);
+        }, composing);
+      await settle(page);
+      expect(server.calls.filter((call) => call.path.endsWith("/replies"))).toHaveLength(0);
+      expect(await reply.inputValue()).toBe("Erste Zeile\nzweite Zeile");
       await page.keyboard.press("Enter");
       await settle(page);
       await settle(page);

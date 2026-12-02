@@ -133,8 +133,9 @@ const ReplyBox = (props: { ui: CommentsUi; item: Annotation }) => {
           setFailed(false);
         }}
         onKeyDown={(event) => {
-          // Enter sends, Shift+Enter starts a new line; while an input method composes, Enter is its own.
-          if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+          // Enter sends, Shift+Enter starts a new line; while an input method composes, Enter is its own. Safari reports
+          // the Enter that confirms a composition with `isComposing` false but `keyCode` 229.
+          if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
           event.preventDefault();
           void send();
         }}
