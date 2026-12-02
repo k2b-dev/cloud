@@ -1,5 +1,5 @@
 import { describe, expect, it, mock } from "bun:test";
-import { createComputed, createSignal } from "solid-js";
+import { createComputed, createRoot, createSignal } from "solid-js";
 import { testRoot } from "../_test-helpers";
 import { type QueryCause, query } from "./query";
 
@@ -581,6 +581,58 @@ const defineBrowserQueryTests = () => {
 
       expect(result.pages()).toEqual([{ items: ["first"], nextCursor: null }]);
       expect(result.loading()).toBe(false);
+      dispose();
+    });
+
+    it("reads its initial pages without subscribing a surrounding computation", async () => {
+      const [initialPages, setInitialPages] = createSignal<Page[]>([{ items: ["first"], nextCursor: null }]);
+      let outerRuns = 0;
+      const dispose = createRoot((disposeRoot) => {
+        createComputed(() => {
+          outerRuns++;
+          query.createInfinite<string, Page, string>({
+            source: () => "/items",
+            initial: {
+              source: "/items",
+              get pages() {
+                return initialPages();
+              },
+            },
+            loadPage: async () => ({ items: ["loaded"], nextCursor: null }),
+            getNextCursor: (page) => page.nextCursor,
+          });
+        });
+        return disposeRoot;
+      });
+      await flush();
+
+      setInitialPages([]);
+      await flush();
+
+      expect(outerRuns).toBe(1);
+      dispose();
+    });
+
+    it("loads the first page when the initial data has no pages", async () => {
+      const cursors: Array<string | undefined> = [];
+      const { result, dispose } = testRoot(() =>
+        query.createInfinite<string, Page, string>({
+          source: () => "/items",
+          initial: { source: "/items", pages: [] },
+          loadPage: async (_source, { cursor }) => {
+            cursors.push(cursor);
+            return { items: ["first"], nextCursor: "cursor-2" };
+          },
+          getNextCursor: (page) => page.nextCursor,
+        }),
+      );
+
+      expect(result.loading()).toBe(true);
+      await flush();
+
+      expect(cursors).toEqual([undefined]);
+      expect(result.pages()).toEqual([{ items: ["first"], nextCursor: "cursor-2" }]);
+      expect(result.hasMore()).toBe(true);
       dispose();
     });
 
