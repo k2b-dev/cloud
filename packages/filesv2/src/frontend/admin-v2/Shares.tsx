@@ -32,28 +32,35 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
   const href = (patch: Partial<AdminLocation>) => adminHref(location(), patch);
   const uploadsTab = () => location().tab === "uploads";
   const open = () => (location().open ? props.shares.items.find((share) => share.id === location().open) : undefined);
-  const revocation = mutation.create({
-    mutation: async (share: ShareView, { abortSignal }) => {
-      await read(
-        await apiClient.admin.shares[":id"].revoke.$post({ param: { id: share.id } }, { init: { signal: abortSignal } }),
-        t().failed,
-      );
-      toast(t().revoked, { status: "ok" });
-      refreshCurrentPath();
-    },
-  });
-  const revoke = async (share: ShareView) => {
-    if (revocation.loading()) return;
-    if (
-      !(await confirm({
-        title: t().revokeQuestion({ name: share.title }),
-        description: t().revokeText,
-        confirm: t().revoke,
-        cancel: t().cancel,
-      }))
-    )
-      return;
-    await revocation.mutate(share);
+  const RevocationButton = (button: { share: ShareView; detail?: boolean }) => {
+    const revocation = mutation.create({
+      mutation: async (share: ShareView, { abortSignal }) => {
+        await read(
+          await apiClient.admin.shares[":id"].revoke.$post({ param: { id: share.id } }, { init: { signal: abortSignal } }),
+          t().failed,
+        );
+        toast(t().revoked, { status: "ok" });
+        refreshCurrentPath();
+      },
+    });
+    const revoke = async () => {
+      const share = button.share;
+      if (
+        !(await confirm({
+          title: t().revokeQuestion({ name: share.title }),
+          description: t().revokeText,
+          confirm: t().revoke,
+          cancel: t().cancel,
+        }))
+      )
+        return;
+      await revocation.mutate(share);
+    };
+    return (
+      <Button variant={button.detail ? undefined : "ghost"} mutation={revocation} failed={(error) => error.message} action={revoke}>
+        {button.detail ? t().revokeLink : t().revoke}
+      </Button>
+    );
   };
   const kindWord = (share: ShareView) => (share.kind === "inbox" ? t().uploadLink : t().downloadLink);
   const expiry = (share: ShareView) =>
@@ -183,14 +190,7 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
                                   <td data-end="">
                                     <Show when={share.state === "active"}>
                                       <span class="fa-ra">
-                                        <Button
-                                          variant="ghost"
-                                          mutation={revocation}
-                                          failed={(error) => error.message}
-                                          action={() => void revoke(share)}
-                                        >
-                                          {t().revoke}
-                                        </Button>
+                                        <RevocationButton share={share} />
                                       </span>
                                     </Show>
                                   </td>
@@ -258,9 +258,7 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
                               </div>
                               <Show when={share().state === "active"}>
                                 <div class="fa-acts">
-                                  <Button mutation={revocation} failed={(error) => error.message} action={() => void revoke(share())}>
-                                    {t().revokeLink}
-                                  </Button>
+                                  <RevocationButton share={share()} detail />
                                 </div>
                               </Show>
                             </div>

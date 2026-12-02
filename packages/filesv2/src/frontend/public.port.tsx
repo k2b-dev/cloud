@@ -1,4 +1,3 @@
-import { Loading } from "@k2b/ui/v2";
 import { children, For, type JSX, Show } from "solid-js";
 
 /**
@@ -189,11 +188,7 @@ export function PublicHint(props: { text: string }) {
 }
 
 /** Pending entries retain the current row count and reserve the same file mark. */
-export const PublicRowsLoading = (props: { rows: number; lines: 1 | 2 }) => (
-  <li>
-    <Loading rows={props.rows} lines={props.lines} lead="mark" />
-  </li>
-);
+export const PublicRowsLoading = (props: { children: JSX.Element }) => <li>{props.children}</li>;
 
 /** A titled list of names under a line, with "load more" under it while there is more. */
 export function PublicNames(props: {
@@ -202,14 +197,14 @@ export function PublicNames(props: {
   icon: string;
   hasMore?: boolean;
   more?: JSX.Element;
-  loadingMore?: boolean;
-  loading?: boolean;
+  loadingMore?: JSX.Element;
+  loading?: JSX.Element;
 }) {
   return (
     <section class="fp-names" aria-label={props.title}>
       <h2>{props.title}</h2>
       <ul class="fp-rows">
-        <Show when={!props.loading || props.names.length === 0} fallback={<PublicRowsLoading rows={props.names.length} lines={1} />}>
+        <Show when={!props.loading} fallback={<PublicRowsLoading>{props.loading}</PublicRowsLoading>}>
           <For each={props.names}>
             {(name) => (
               <li class="fp-row">
@@ -225,8 +220,8 @@ export function PublicNames(props: {
             )}
           </For>
         </Show>
-        <Show when={props.loadingMore && props.names.length > 0}>
-          <PublicRowsLoading rows={props.names.length} lines={1} />
+        <Show when={props.loadingMore}>
+          <PublicRowsLoading>{props.loadingMore}</PublicRowsLoading>
         </Show>
       </ul>
       <Show when={props.hasMore}>

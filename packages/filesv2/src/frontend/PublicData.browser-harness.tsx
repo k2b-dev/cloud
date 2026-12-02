@@ -21,6 +21,7 @@ const share: PublicShare = {
   items: [
     { path: "Docs", name: "Docs", directory: true, size: 0 },
     { path: "Report.txt", name: "Report.txt", directory: false, size: 1200 },
+    ...(state === "parallel" ? [{ path: "Invoice.txt", name: "Invoice.txt", directory: false, size: 500 }] : []),
   ],
 };
 

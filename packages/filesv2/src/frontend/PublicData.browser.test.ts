@@ -137,7 +137,7 @@ test.each([1440, 390])(
       const height = await page.locator(".fp-rows").evaluate((node) => node.getBoundingClientRect().height);
       await page.getByRole("button", { name: "Docs Folder" }).click();
       await page.locator('[data-k2-part="Loading"]').waitFor();
-      expect(await page.locator('[data-k2-part="Loading"] .k2-row').count()).toBe(2);
+      expect(await page.locator('[data-k2-part="Loading"] .k2-row:visible').count()).toBe(2);
       const pendingHeight = await page.locator(".fp-rows").evaluate((node) => node.getBoundingClientRect().height);
       console.info(`public share geometry ${width}: loaded=${height}px placeholder=${pendingHeight}px gap=${pendingHeight - height}px`);
       await shot(page, "share-folder-placeholders", width);
@@ -146,11 +146,17 @@ test.each([1440, 390])(
       await page.getByRole("button", { name: "Load more" }).click();
       await page.locator('[data-k2-part="Loading"]').waitFor();
       expect(await page.getByText("a.txt", { exact: true }).count()).toBe(1);
-      expect(await page.locator('[data-k2-part="Loading"] .k2-row').count()).toBe(1);
-      reply = { path: "Docs", items: [{ path: "Docs/b.txt", name: "b.txt", size: 2, directory: false }], next: null };
+      expect(await page.locator('[data-k2-part="Loading"] .k2-row:visible').count()).toBe(1);
+      reply = { path: "Docs", items: [{ path: "Docs/b.txt", name: "b.txt", size: 2, directory: false }], next: "next-2" };
       release();
       await page.getByText("b.txt", { exact: true }).waitFor();
       expect(new URL(requests[1]!).searchParams.get("after")).toBe("next");
+      await page.getByRole("button", { name: "Load more" }).click();
+      await page.locator('[data-k2-part="Loading"]').waitFor();
+      expect(await page.locator('[data-k2-part="Loading"] .k2-row:visible').count()).toBe(1);
+      reply = { path: "Docs", items: [{ path: "Docs/c.txt", name: "c.txt", size: 3, directory: false }], next: null };
+      release();
+      await page.getByText("c.txt", { exact: true }).waitFor();
       expect(errors).toEqual([]);
     } finally {
       await page.close();
@@ -183,6 +189,32 @@ test("a failed folder read retains the rows and reopening it retries without usi
       expect(new URL(request).searchParams.has("after")).toBe(false);
     }
   } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("two file downloads prepare their own leases concurrently", async () => {
+  const page = await open("parallel");
+  let release = () => {};
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    const paths: string[] = [];
+    await page.route("**/share/filesv2/s/test-token/api/download", async (route) => {
+      paths.push(route.request().postDataJSON().path);
+      await pending;
+      await route.fulfill({ status: 503, json: { code: "unavailable", message: "Offline" } });
+    });
+    await page.getByRole("button", { name: "Download Report.txt" }).click();
+    await page.getByRole("button", { name: "Download Invoice.txt" }).click();
+    expect(paths).toEqual(["Report.txt", "Invoice.txt"]);
+    expect(await page.getByRole("button", { name: "Download Report.txt" }).getAttribute("aria-busy")).toBe("true");
+    expect(await page.getByRole("button", { name: "Download Invoice.txt" }).getAttribute("aria-busy")).toBe("true");
+    release();
+    await page.getByText("The download could not be prepared.", { exact: true }).first().waitFor();
+  } finally {
+    release();
     await page.close();
   }
 }, 60_000);
@@ -235,9 +267,9 @@ test("inbox names keep their initial snapshot, append placeholders and show a fa
         release = resolve;
       });
       await route.fulfill(
-        calls === 1
+        calls === 2
           ? { status: 503, json: { code: "unavailable", message: "Names offline" } }
-          : { json: { uploadedNames: ["Recovered.pdf"], next: null } },
+          : { json: { uploadedNames: [calls === 1 ? "Second.pdf" : "Recovered.pdf"], next: "more" } },
       );
     });
     expect(hydrationReads.get(page)).toEqual([]);
@@ -246,7 +278,12 @@ test("inbox names keep their initial snapshot, append placeholders and show a fa
     await page.getByRole("button", { name: "Load more" }).click();
     await names.locator('[data-k2-part="Loading"]').waitFor();
     expect(await names.getByText("Receipt.pdf", { exact: true }).count()).toBe(1);
-    expect(await names.locator('[data-k2-part="Loading"] .k2-row').count()).toBe(2);
+    expect(await names.locator('[data-k2-part="Loading"] .k2-row:visible').count()).toBe(2);
+    release();
+    await names.getByText("Second.pdf", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Load more" }).click();
+    await names.locator('[data-k2-part="Loading"]').waitFor();
+    expect(await names.locator('[data-k2-part="Loading"] .k2-row:visible').count()).toBe(1);
     release();
     await page.locator('[data-k2-part="Failed"]').waitFor();
     const retried = page.waitForRequest("**/share/filesv2/inbox/test-token/api?*");
@@ -254,6 +291,7 @@ test("inbox names keep their initial snapshot, append placeholders and show a fa
     await retried;
     release();
     await names.getByText("Recovered.pdf", { exact: true }).waitFor();
+    expect(calls).toBe(3);
     expect(await page.locator('[data-k2-part="Failed"]').count()).toBe(0);
   } finally {
     await page.close();

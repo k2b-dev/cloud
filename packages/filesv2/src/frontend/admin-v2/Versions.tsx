@@ -1,5 +1,5 @@
 import { mutation, query } from "@k2b/stdlib/solid";
-import { Button, Canvas, Dialog, Facts, Failed, Icon, Input, Table, Text, useLocale, useToast } from "@k2b/ui/v2";
+import { Button, Canvas, Dialog, Failed, Icon, Input, Table, Text, useLocale, useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { AdminBrowseResult, FileEntry, FileVersion } from "../../contracts";
@@ -46,16 +46,14 @@ export default function Versions(props: {
   const removal = mutation.create({
     mutation: async (input: ReturnType<typeof locator> & { id: string; confirmPath: string }, { abortSignal }) => {
       await read(await apiClient.admin.versions.$delete({ json: input }, { init: { signal: abortSignal } }), t().failed);
+      setDeleteTarget(undefined);
+      toast(t().done, { status: "ok" });
+      await versions.refresh();
     },
   });
   const remove = async (version: FileVersion) => {
     if (!props.entry) return;
-    const outcome = await removal.mutate({ ...locator(props.browse, props.entry), id: version.id, confirmPath: path() });
-    if (outcome === "success") {
-      setDeleteTarget(undefined);
-      toast(t().done, { status: "ok" });
-      void versions.refresh();
-    }
+    await removal.mutate({ ...locator(props.browse, props.entry), id: version.id, confirmPath: path() });
   };
   return (
     <Dialog
@@ -94,15 +92,13 @@ export default function Versions(props: {
           </div>
           <p class="fa-hint fa-small">{t().versionsLead}</p>
           <Show when={versions.error()}>{(error) => <Failed text={error().message} onRetry={() => void retry()} />}</Show>
-          <Show when={foreground() && !versions.data()?.items.length}>
-            {/* No version count is known on first opening: reserve the selected file, not a guessed page. */}
-            <Facts loading items={[{ label: t().versions, value: props.entry?.name ?? "" }]} />
-          </Show>
-          <Show when={currentVersions()?.length || (foreground() && versions.data()?.items.length)}>
+          <Show when={currentVersions()?.length || foreground()}>
             <Table
               label={t().versions}
               rows={currentVersions() ?? []}
-              loading={foreground() ? { rows: versions.data()?.items.length, lines: 1 } : false}
+              rowKey={(version) => version.id}
+              current={deleteTarget()?.id}
+              loading={foreground() ? { rows: Math.max(versions.data()?.items.length ?? 0, 1), lines: 1 } : false}
               columns={[
                 {
                   title: t().saved,
@@ -118,12 +114,20 @@ export default function Versions(props: {
                   rest: true,
                   cell: (version) => (
                     <>
-                      {version.comment || "—"} <span class="fa-muted fa-small">{version.author}</span>
+                      {version.comment || <span class="fa-muted">—</span>}
+                      <Show when={version.author}>
+                        {(author) => (
+                          <>
+                            {" "}
+                            <span class="fa-muted fa-small">{author()}</span>
+                          </>
+                        )}
+                      </Show>
                     </>
                   ),
                 },
                 {
-                  title: t().actions,
+                  title: "",
                   align: "end",
                   cell: (version) => (
                     <Button

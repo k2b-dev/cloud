@@ -1,6 +1,6 @@
 import { query } from "@k2b/stdlib/solid";
-import { Button, Failed, Notice } from "@k2b/ui/v2";
-import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { Button, Failed, Loading, Notice } from "@k2b/ui/v2";
+import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { PublicShare, UploadSession } from "../contracts";
 import {
   transferUpload,
@@ -35,9 +35,11 @@ export default function PublicInbox(props: { token: string; share: PublicShare; 
   const param = { token: props.token };
   const [nameRevision, setNameRevision] = createSignal(0);
   const [uploadRevision, setUploadRevision] = createSignal(0);
+  const [retryRevision, setRetryRevision] = createSignal(0);
+  const nameSource = createMemo(() => ({ batch: nameRevision(), retry: retryRevision() }));
   const names = query.createInfinite({
-    source: nameRevision,
-    initial: { source: 0, pages: [props.share] },
+    source: nameSource,
+    initial: { source: nameSource(), pages: [props.share] },
     enabled: () => props.share.showUploadNames,
     loadPage: async (_, { cursor, abortSignal }) => {
       const response = await publicClient.inbox[":token"].api.$get(
@@ -56,11 +58,13 @@ export default function PublicInbox(props: { token: string; share: PublicShare; 
   });
   const received = () => names.pages().flatMap((page) => page.uploadedNames);
   const [readPresentation, setReadPresentation] = createSignal<"explicit" | "quiet">("quiet");
-  const retryNames = async () => {
+  const retryNames = () => {
     setReadPresentation("explicit");
-    await names.refresh();
-    setReadPresentation("quiet");
+    setRetryRevision((value) => value + 1);
   };
+  createEffect(() => {
+    if (!names.loading() && !names.refreshing()) setReadPresentation("quiet");
+  });
   const [uploaded, setUploaded] = createSignal<string[]>([]);
   // The same queue as in the workspace: one batch, byte-weighted progress, failed files retried in place.
   const uploads = createUploadQueue<null>({
@@ -229,8 +233,16 @@ export default function PublicInbox(props: { token: string; share: PublicShare; 
         <PublicNames
           title={b().publicUploadNames}
           names={received()}
-          loadingMore={names.loadingMore()}
-          loading={readPresentation() === "explicit" && (names.loading() || names.refreshing())}
+          loadingMore={
+            names.loadingMore() ? (
+              <Loading rows={Math.max(names.pages().at(-1)?.uploadedNames.length ?? 0, 1)} lines={1} lead="mark" />
+            ) : undefined
+          }
+          loading={
+            readPresentation() === "explicit" && (names.loading() || names.refreshing()) && received().length > 0 ? (
+              <Loading rows={received().length} lines={1} lead="mark" />
+            ) : undefined
+          }
           icon="file"
           hasMore={names.hasMore()}
           more={

@@ -337,6 +337,8 @@ describe("Files administration on UI v2", () => {
     const { dom } = await versions();
     const locator = { area: "cloud", kind: "users", name: "alice", path: "report.txt" };
     expect(requests[0]!.input).toEqual({ query: locator });
+    expect(lastDialog(dom).querySelector('table[aria-busy="true"]')).not.toBeNull();
+    expect(lastDialog(dom).querySelector('[data-k2-part="Facts"]')).toBeNull();
     requests[0]!.resolve(
       Response.json([{ id: "v1", created: "2026-09-19T12:00:00Z", size: 42, pinned: false, comment: "Old draft", author: "Alice" }]),
     );
@@ -345,6 +347,7 @@ describe("Files administration on UI v2", () => {
     expect(dialog.textContent).toContain("Old draft");
     dialog.querySelector<HTMLButtonElement>('button[aria-label^="Delete the version of"]')!.click();
     await flush();
+    expect(dialog.querySelector('tbody tr[aria-current="true"]')).not.toBeNull();
     const primary = () => buttonNamed(dialog, "Delete for good")!;
     const typed = [...dialog.querySelectorAll<HTMLInputElement>("input")].at(-1)!;
     typed.value = "report.txt";
@@ -399,11 +402,13 @@ describe("Files administration on UI v2", () => {
     await settle();
     expect(dialog.querySelector("table")).toBe(table);
     expect(dialog.querySelector('[data-k2-part="Loading"]')).toBeNull();
+    expect(dialog.querySelector<HTMLButtonElement>('button[aria-label^="Delete the version of"]')!.disabled).toBe(true);
     requests[2]!.resolve(Response.json({ code: "unavailable", message: "private detail" }, { status: 503 }));
     await settle();
     expect(dialog.textContent).toContain("Old draft");
     expect(dialog.querySelector('[data-k2-part="Failed"]')).not.toBeNull();
     expect(dialog.textContent).not.toContain("private detail");
+    expect(dialog.querySelector<HTMLButtonElement>('button[aria-label^="Delete the version of"]')!.disabled).toBe(false);
     buttonNamed(dialog, "Retry")!.click();
     await flush();
     expect(dialog.querySelector('table[aria-busy="true"]')).not.toBeNull();

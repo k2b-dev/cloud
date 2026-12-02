@@ -1,7 +1,7 @@
 import { downloadArchive } from "@k2b/filegate/utils";
 import { fileIcons, text } from "@k2b/stdlib";
 import { mutation, query } from "@k2b/stdlib/solid";
-import { Button, Icon, Notice, useLocale } from "@k2b/ui/v2";
+import { Button, Icon, Loading, Notice, useLocale } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { ErrorSchema, type PublicShare } from "../contracts";
 import { entryPictureKind } from "../entry-picture";
@@ -99,27 +99,29 @@ export default function PublicShareList(props: { token: string; share: PublicSha
       setRevision((value) => value + 1);
     }
   };
-  const download = mutation.create({
-    mutation: async (path: string | null, { abortSignal }) => {
-      const options = { init: { signal: abortSignal } };
-      if (path === null) {
-        const response = await publicClient.s[":token"].api.archive.$post({ param }, options);
-        if (!response.ok) await apiFailure(response, t().downloadFailed);
-        downloadArchive(await response.json());
-      } else {
-        const response = await publicClient.s[":token"].api.download.$post({ param, json: { path } }, options);
-        if (!response.ok) await apiFailure(response, t().downloadFailed);
-        const lease = await response.json();
-        const link = document.createElement("a");
-        link.href = lease.url;
-        link.download = path.split("/").at(-1)!;
-        link.rel = "noreferrer";
-        document.body.append(link);
-        link.click();
-        link.remove();
-      }
-    },
-  });
+  const createDownload = () =>
+    mutation.create({
+      mutation: async (path: string | null, { abortSignal }) => {
+        const options = { init: { signal: abortSignal } };
+        if (path === null) {
+          const response = await publicClient.s[":token"].api.archive.$post({ param }, options);
+          if (!response.ok) await apiFailure(response, t().downloadFailed);
+          downloadArchive(await response.json());
+        } else {
+          const response = await publicClient.s[":token"].api.download.$post({ param, json: { path } }, options);
+          if (!response.ok) await apiFailure(response, t().downloadFailed);
+          const lease = await response.json();
+          const link = document.createElement("a");
+          link.href = lease.url;
+          link.download = path.split("/").at(-1)!;
+          link.rel = "noreferrer";
+          document.body.append(link);
+          link.click();
+          link.remove();
+        }
+      },
+    });
+  const download = createDownload();
   const picture = (size: "small" | "large", path: string) =>
     `/share/filesv2/s/${encodeURIComponent(props.token)}/api/preview?size=${size}&path=${encodeURIComponent(path)}`;
   const file = singleFile(props.share);
@@ -189,8 +191,9 @@ export default function PublicShareList(props: { token: string; share: PublicSha
                   when={loading() && page().items.length > 0}
                   fallback={
                     <For each={page().items}>
-                      {(item) =>
-                        item.directory ? (
+                      {(item) => {
+                        const download = createDownload();
+                        return item.directory ? (
                           <PublicRow
                             sign={markOf(item)}
                             name={item.name}
@@ -216,15 +219,19 @@ export default function PublicShareList(props: { token: string; share: PublicSha
                               />
                             }
                           />
-                        )
-                      }
+                        );
+                      }}
                     </For>
                   }
                 >
-                  <PublicRowsLoading rows={page().items.length} lines={2} />
+                  <PublicRowsLoading>
+                    <Loading rows={page().items.length} lines={2} lead="mark" />
+                  </PublicRowsLoading>
                 </Show>
                 <Show when={pages.loadingMore() && page().items.length > 0}>
-                  <PublicRowsLoading rows={page().items.length} lines={2} />
+                  <PublicRowsLoading>
+                    <Loading rows={Math.max(pages.pages().at(-1)?.items.length ?? 0, 1)} lines={2} lead="mark" />
+                  </PublicRowsLoading>
                 </Show>
               </>
             }

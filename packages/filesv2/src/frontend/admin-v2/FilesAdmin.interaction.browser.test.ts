@@ -87,18 +87,33 @@ const posted = (path: string) => sent.filter((request) => request.method !== "GE
 
 test("a failed server activity read waits for Retry and reports a failed retry in place", async () => {
   const page = await open("aktivitaet-fehler");
+  let release = () => {};
   try {
     expect(sent).toEqual([]);
     await page.locator('[data-k2-part="Failed"]').waitFor();
-    await page.route("**/api/filesv2/activity*", (route) =>
-      route.fulfill({ status: 503, json: { code: "unavailable", message: "Offline" } }),
-    );
+    await page.route("**/api/filesv2/activity*", async (route) => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await route.fulfill({ status: 503, json: { code: "unavailable", message: "Offline" } });
+    });
     const request = page.waitForRequest("**/api/filesv2/activity*");
     await page.getByRole("button", { name: "Erneut versuchen" }).click();
     await request;
+    await page.locator('table[aria-busy="true"]').waitFor();
+    expect(await page.locator('[data-k2-part="Failed"]').count()).toBe(0);
+    release();
     await page.locator('[data-k2-part="Failed"]').waitFor();
+    const filterRequest = page.waitForRequest("**/api/filesv2/activity*");
+    await page.getByRole("searchbox").fill("Another folder");
+    await page.getByRole("searchbox").press("Enter");
+    await filterRequest;
+    await page.locator('table[aria-busy="true"]').waitFor();
+    expect(await page.getByText("Noch keine Aktivität", { exact: true }).count()).toBe(0);
+    release();
     expect(await page.getByRole("searchbox").count()).toBe(1);
   } finally {
+    release();
     await page.close();
   }
 }, 60_000);
@@ -112,10 +127,13 @@ test.each([1440, 390])(
       await page.setViewportSize({ width, height: 900 });
       await settled(page);
       expect(sent).toEqual([]);
-      const selector = width === 1440 ? ".fa-t tbody tr:not([data-day])" : ".fa-prow";
+      const selector = width === 1440 ? "table tbody tr:not([data-group]):visible" : ".k2-table-phone .k2-row:visible";
       const count = await page.locator(selector).count();
-      const list = page.locator(width === 1440 ? ".fa-t" : ".fa");
+      const list = page.locator(width === 1440 ? "table" : ".k2-table-phone");
       const height = await list.evaluate((node) => node.getBoundingClientRect().height);
+      const rowHeight = await page
+        .locator(selector)
+        .evaluateAll((nodes) => nodes.reduce((sum, node) => sum + node.getBoundingClientRect().height, 0));
       await page.route("**/api/filesv2/activity*", async (route) => {
         await new Promise<void>((resolve) => {
           release = resolve;
@@ -134,14 +152,31 @@ test.each([1440, 390])(
       });
       await page.getByRole("searchbox").fill("Missing file");
       await page.getByRole("searchbox").press("Enter");
-      const placeholders = list.locator(
-        width === 1440 ? 'tbody [data-k2-part="Loading"] .k2-row' : '.fa-prow [data-k2-part="Loading"] .k2-row',
-      );
+      const placeholders = list.locator(width === 1440 ? "tbody tr[data-loading]:visible" : '[data-k2-part="Loading"] .k2-row:visible');
       await placeholders.first().waitFor();
       expect(await placeholders.count()).toBe(count);
+      expect(
+        await page
+          .locator(width === 1440 ? '[data-k2-part="Table"]' : ".k2-table-phone")
+          .getByRole("status")
+          .count(),
+      ).toBe(1);
       if (width === 1440) expect(await page.getByRole("columnheader").count()).toBe(6);
+      if (width === 1440) {
+        expect(
+          await list
+            .locator("tbody tr[data-loading] td .k2-skel")
+            .first()
+            .evaluate((node) => node.getBoundingClientRect().width),
+        ).toBeGreaterThan(1);
+      }
       const pending = await list.evaluate((node) => node.getBoundingClientRect().height);
+      const pendingRows = await placeholders.evaluateAll((nodes) =>
+        nodes.reduce((sum, node) => sum + node.getBoundingClientRect().height, 0),
+      );
+      expect(Math.abs(pendingRows - rowHeight)).toBeLessThanOrEqual(1);
       console.info(`activity geometry ${width}: loaded=${height}px placeholder=${pending}px gap=${pending - height}px`);
+      console.info(`activity row geometry ${width}: loaded=${rowHeight}px loading=${pendingRows}px`);
       if (process.env.FILESV2_DATA_SHOTS) {
         mkdirSync(process.env.FILESV2_DATA_SHOTS, { recursive: true });
         await page.screenshot({
@@ -151,7 +186,7 @@ test.each([1440, 390])(
       }
       release();
       await page.getByText("Nichts gefunden", { exact: true }).waitFor();
-      expect(await list.locator('[data-k2-part="Loading"]').count()).toBe(0);
+      expect(await page.locator('tr[data-loading]:visible, [data-k2-part="Loading"]:visible').count()).toBe(0);
     } finally {
       release();
       await page.close();
@@ -223,6 +258,38 @@ test("revoking a link asks first and sends only after yes", async () => {
       expect.stringMatching(/^\/api\/filesv2\/admin\/shares\/[0-9a-f-]+\/revoke$/),
     ]);
   } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("two link revocations send independently after their confirmations", async () => {
+  const page = await open("freigaben");
+  const paths: string[] = [];
+  let release = () => {};
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    await page.route("**/api/filesv2/admin/shares/*/revoke", async (route) => {
+      paths.push(new URL(route.request().url()).pathname);
+      await pending;
+      await route.fulfill({ status: 503, json: { code: "unavailable", message: "Offline" } });
+    });
+    const buttons = page.locator("table").getByRole("button", { name: "Widerrufen", exact: true, includeHidden: true });
+    for (const index of [0, 1]) {
+      await buttons.nth(index).locator("xpath=ancestor::tr").hover();
+      await buttons.nth(index).click();
+      const request = page.waitForRequest("**/api/filesv2/admin/shares/*/revoke");
+      await page.getByRole("alertdialog").getByRole("button", { name: "Widerrufen", exact: true }).click();
+      await request;
+    }
+    expect(paths).toHaveLength(2);
+    expect(new Set(paths).size).toBe(2);
+    expect(await buttons.nth(0).getAttribute("aria-busy")).toBe("true");
+    expect(await buttons.nth(1).getAttribute("aria-busy")).toBe("true");
+    release();
+  } finally {
+    release();
     await page.close();
   }
 }, 60_000);

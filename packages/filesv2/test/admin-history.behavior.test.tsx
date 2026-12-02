@@ -225,6 +225,7 @@ describe("Files administration history", () => {
     await history({
       locale,
       filters: { baseId: "freeipa:users:10000000-0000-4000-8000-000000000001" },
+      baseLabels: null,
       loadBases: async () => {
         metadata++;
         throw new Error("POSIX labels must not be queried");
@@ -326,7 +327,7 @@ describe("Files administration history", () => {
       for (const hidden of copy.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
       return copy.textContent?.trim();
     };
-    const rows = [...table.querySelectorAll("tbody tr:not([data-day])")].map((row) => [...row.querySelectorAll("td")].map(spoken));
+    const rows = [...table.querySelectorAll("tbody tr:not([data-group])")].map((row) => [...row.querySelectorAll("td")].map(spoken));
     expect(rows[0]).toEqual(["20.10. 14:12", "Lukas Pohl", "LäuftVerschoben", "Messe 2026", "Team Vertrieb", "Web"]);
     expect(rows[1]).toEqual(["20.10. 09:12", "Ohne Eintrag in Cloud", "Weicht ab", "Preisliste_2026.xlsx", "Team Vertrieb", "bemerkt"]);
     expect(rows[2]?.slice(2, 3)).toEqual(["Endgültig gelöscht"]);
@@ -339,13 +340,9 @@ describe("Files administration history", () => {
       "Agent",
     ]);
     expect(rows[4]?.[2]).toBe("Ausgang unklarVerschoben");
-    // The phone list is the same list as Activity, from the same loaded pages.
-    const days = [...dom.root.querySelectorAll(".fa-pday")];
-    const list = [...dom.root.querySelectorAll(".fa-prow")];
+    // Both Table presentations use these same day groups; browser tests cover the phone viewport.
+    const days = [...table.querySelectorAll("tbody tr[data-group]")];
     expect(days[0]?.textContent).toContain("Heute");
-    expect(list).toHaveLength(5);
-    expect(list[0]?.textContent).toContain("Läuft");
-    expect(list[4]?.textContent).toContain("Ausgang unklar");
   });
 
   test("loads, fails and retries in place with its filters, offers a reset when empty, and recovers an older page", async () => {
@@ -355,6 +352,8 @@ describe("Files administration history", () => {
     expect(dom.root.querySelector('[data-k2-part="Failed"]')).not.toBeNull();
     buttonNamed(dom.root, "Erneut versuchen")!.click();
     await flush();
+    expect(dom.root.querySelector('table[aria-busy="true"]')).not.toBeNull();
+    expect(dom.root.querySelector('[data-k2-part="Failed"]')).toBeNull();
     expect(loads[0]!.request).toEqual({ from: "2026-09-20T12:30:00.000Z" });
     loads[0]!.reply.reject(new Error("offline"));
     await flush();
@@ -397,6 +396,31 @@ describe("Files administration history", () => {
     expect(text()).not.toContain("Ältere Einträge konnten nicht geladen werden.");
   });
 
+  test("load more reserves only the last page's visible rows", async () => {
+    const loads: Load[] = [];
+    await history({
+      loads,
+      initial: page(
+        [
+          entry({ action: "item.trash", before: side("groups/vertrieb/first.pdf", false) }),
+          entry({ action: "item.trash", before: side("groups/vertrieb/second.pdf", false) }),
+        ],
+        "older",
+      ),
+    });
+    buttonNamed(dom.root, "Ältere Einträge laden")!.click();
+    await flush();
+    expect(dom.root.querySelectorAll('[data-k2-part="Loading"] .k2-row')).toHaveLength(2);
+    loads[0]!.reply.resolve(page([entry({ action: "item.trash", before: side("groups/vertrieb/third.pdf", false) })], "oldest"));
+    await flush();
+    buttonNamed(dom.root, "Ältere Einträge laden")!.click();
+    await flush();
+    expect(dom.root.querySelectorAll('[data-k2-part="Loading"] .k2-row')).toHaveLength(1);
+    expect(dom.root.querySelectorAll("table tbody tr:not([data-group])")).toHaveLength(3);
+    loads[1]!.reply.resolve(page([]));
+    await flush();
+  });
+
   test("visible rows request missing binding metadata directly, without walking the remaining base pages", async () => {
     const later = { ...vertrieb, bindingId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", displayName: "Current historical team" };
     const archivedSide = side("archive/old-team/report.pdf", false);
@@ -431,6 +455,48 @@ describe("Files administration history", () => {
     expect(dom.root.querySelector("table")?.textContent).toContain("Current historical team");
     expect(text()).not.toContain("Storage names could not be loaded.");
     expect(requests).toHaveLength(2);
+  });
+
+  test.each(["load more", "filter change"])("new activity pages resolve their missing labels after %s", async (trigger) => {
+    const later = { ...vertrieb, bindingId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", displayName: "Later storage" };
+    const target = side("archive/old-team/report.pdf", false);
+    if (target.visibility !== "full") throw new Error("fixture");
+    target.baseId = later.bindingId;
+    const requests: unknown[] = [];
+    const loads: Load[] = [];
+    activityLoads = loads;
+    basesLoader = async (input) => {
+      requests.push(input);
+      return { items: [later], next: null };
+    };
+    const Activity = await screen();
+    const initialFilters: AdminActivityFilters = { when: "30" };
+    const [filters, setFilters] = createSignal(initialFilters);
+    await mount(() => (
+      <Activity
+        nav={nav}
+        filters={filters()}
+        now={env.now}
+        timeZone={env.timeZone}
+        retentionDays={365}
+        bases={{ items: [vertrieb], next: null }}
+        baseLabels={[vertrieb]}
+        initial={{
+          filters: initialFilters,
+          page: page([entry({ action: "item.trash", before: side("groups/vertrieb/first.pdf", false) })], "older"),
+        }}
+      />
+    ));
+    await flush();
+    expect(requests).toEqual([]);
+    if (trigger === "load more") buttonNamed(dom.root, "Ältere Einträge laden")!.click();
+    else setFilters({ when: "30", q: "report" });
+    await flush();
+    expect(loads).toHaveLength(1);
+    loads[0]!.reply.resolve(page([entry({ action: "item.trash", before: target })]));
+    await flush();
+    expect(requests).toEqual([{ bindingIds: later.bindingId }]);
+    expect(dom.root.querySelector("table")?.textContent).toContain("Later storage");
   });
 
   test.each(["en", "de"])(
