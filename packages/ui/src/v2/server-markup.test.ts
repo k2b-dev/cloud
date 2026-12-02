@@ -58,6 +58,24 @@ test("number targets arrive once with readable names before JavaScript", () => {
   expect(markup).not.toContain('href="/active"');
 });
 
+test("numbers without targets retain bare values and empty targets retain their chevrons", () => {
+  const render = (href?: string) =>
+    renderToString(() => [
+      createComponent(Figures, { value: 1, label: "Accounts", href, figures: [{ value: 2, label: "Documents", href }] }),
+      createComponent(StatusRow, { lead: "3 unread", href, facts: [{ value: 4, href }] }),
+      createComponent(Tiles, { variant: "card", items: [{ title: "Inventory", icon: "table", stats: [{ label: "5 tables", href }] }] }),
+    ]).replace(/<!--.*?-->/g, "");
+  const plain = render();
+  expect(plain).not.toContain("k2-number-link");
+  expect(plain).toContain(">2</b>");
+  expect(plain).toContain(">3 unread</span>");
+  expect(plain).toContain(">4</b>");
+  expect(plain).toContain(">5 tables</span>");
+  const linked = render("");
+  expect(linked.match(/href=""/g)).toHaveLength(5);
+  expect(linked.match(/aria-hidden="true">›/g)).toHaveLength(5);
+});
+
 test("a real mutation result binds without a cast and renders loading on the server", async () => {
   const result = Promise.withResolvers<{ name: string }>();
   const save = mutation.create({

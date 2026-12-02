@@ -150,3 +150,5 @@ Reorder by dragging. Until it ships, use the nearest part and write `// k2b-ui g
 ## Next
 
 [Filter, sort, group](/en/ui/v2/filter-sort-group)
+
+A linked status lead shortens its words with an ellipsis before its quiet chevron. Its full statement remains available on hover and to screen readers; the filters and the row keep their size.

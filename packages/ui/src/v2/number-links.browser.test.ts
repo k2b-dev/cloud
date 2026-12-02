@@ -51,13 +51,34 @@ for (const width of [1440, 390])
           await settled(page);
         }
         const links = await page.locator(".k2-number-link[href]").evaluateAll((links) =>
-          links.map((link) => ({
-            arrow: link.querySelector('[aria-hidden="true"]')?.textContent,
-            ink: getComputedStyle(link).color === getComputedStyle(link.parentElement!).color,
-            underline: getComputedStyle(link).textDecorationLine,
-          })),
+          links.map((link) => {
+            const box = link.getBoundingClientRect();
+            let top = box.top,
+              bottom = box.bottom;
+            for (let parent = link.parentElement; parent; parent = parent.parentElement) {
+              if (["hidden", "clip", "auto", "scroll"].includes(getComputedStyle(parent).overflowY)) {
+                const clip = parent.getBoundingClientRect();
+                top = Math.max(top, clip.top);
+                bottom = Math.min(bottom, clip.bottom);
+              }
+            }
+            return {
+              arrow: link.querySelector("[aria-hidden=true]")?.textContent,
+              ink: getComputedStyle(link).color === getComputedStyle(link.parentElement!).color,
+              underline: getComputedStyle(link).textDecorationLine,
+              width: box.width,
+              height: box.height,
+              visibleHeight: Math.max(0, bottom - top),
+            };
+          }),
         );
         expect(links).toHaveLength(6);
+        if (width === 390)
+          for (const link of links) {
+            expect(link.width).toBeGreaterThanOrEqual(24);
+            expect(link.height).toBeGreaterThanOrEqual(24);
+            if (link.visibleHeight > 0) expect(link.visibleHeight).toBeGreaterThanOrEqual(24);
+          }
         expect(links.every((link) => link.arrow === "›" && link.ink && link.underline === "none")).toBe(true);
       }
       const clipped = await page.locator(".k2-status-facts > .k2-fact").evaluateAll((facts) =>
@@ -72,6 +93,78 @@ for (const width of [1440, 390])
       await page.keyboard.press("Enter");
       expect(new URL(page.url()).hash).toBe("#accounts");
       expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+for (const width of [1440, 390])
+  test(`${width}: long number links clip words before the chevron and keep touch targets without taller rows`, async () => {
+    const [longMarkup, longClient] = await Promise.all([serverMarkup("../v2-number-links-long"), demoBundle("../v2-number-links-long")]);
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    try {
+      await page.route("http://number-links-long.test/**", (route) => {
+        const path = new URL(route.request().url()).pathname;
+        return path !== "/"
+          ? route.fulfill({ path: resolve(import.meta.dir, "../../dist", `.${path}`) })
+          : route.fulfill({
+              contentType: "text/html",
+              body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root">${longMarkup}</div></body></html>`,
+            });
+      });
+      await page.goto("http://number-links-long.test/");
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+      });
+      const read = () =>
+        page.locator(".k2-status-lead > a, .k2-figure b > a, .k2-tile-stat > a").evaluateAll((links) =>
+          links.map((link) => {
+            const box = link.getBoundingClientRect();
+            const parent = link.parentElement!.getBoundingClientRect();
+            const value = link.querySelector(".k2-number-link-value");
+            const arrow = link.querySelector("[aria-hidden]")?.getBoundingClientRect();
+            return {
+              width: box.width,
+              height: box.height,
+              parentWidth: parent.width,
+              textWidth: value?.clientWidth ?? 0,
+              textFull: value?.scrollWidth ?? 0,
+              ellipsis: value ? getComputedStyle(value).textOverflow : "none",
+              arrowVisible: !!arrow && arrow.right <= parent.right + 1 && arrow.left >= parent.left,
+            };
+          }),
+        );
+      let serverBoxes: Awaited<ReturnType<typeof read>> | undefined;
+      for (const mounted of [false, true]) {
+        if (mounted) {
+          await page.locator("#root").evaluate((root) => {
+            root.replaceChildren();
+          });
+          await page.addScriptTag({ content: longClient });
+          await page.waitForFunction(() => window.__mounted === true);
+          await settled(page);
+        }
+        const boxes = await read();
+        console.info("number-link boxes", width, JSON.stringify(boxes));
+        if (serverBoxes) expect(boxes).toEqual(serverBoxes);
+        else serverBoxes = boxes;
+        expect(boxes).toHaveLength(3);
+        for (const box of boxes) {
+          expect(box.width).toBeLessThanOrEqual(width);
+          expect(box.textWidth).toBeGreaterThan(24);
+          expect(box.ellipsis).toBe("ellipsis");
+          expect(box.arrowVisible).toBe(true);
+          expect(box.height).toBeGreaterThanOrEqual(24);
+        }
+        expect(boxes[0]!.textFull).toBeGreaterThan(boxes[0]!.textWidth);
+        if (width === 390) for (const box of boxes) expect(box.textFull).toBeGreaterThan(box.textWidth);
+        const heights = await page
+          .locator("[data-k2-part=StatusRow], .k2-tile-stat")
+          .evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
+        expect(heights[0]).toBe(52);
+        expect(heights[1]).toBe(52);
+        expect(heights[2]).toBe(heights[3]);
+      }
     } finally {
       await page.close();
     }

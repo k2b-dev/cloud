@@ -267,6 +267,8 @@ the page's question, once per screen, at the top; never decoration.
 “›” target. A side figure with `status` stays plain. A number's `href` takes
 precedence over its older separate `link`, so a target appears only once.
 Omit `href` when the target already stands on this page.
+Linked words shorten with an ellipsis before the chevron; the full value stays in the accessible name. Number targets have at least 24 × 24 px of touch area without growing their row. Values without a target retain their plain markup; an empty `href` still names a target.
+
 `Figures.List` (`figures`, `label`) is the figures alone, for a statement
 a ported screen draws in its `Canvas`: put it at the end of that row.
 

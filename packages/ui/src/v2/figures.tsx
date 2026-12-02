@@ -43,18 +43,18 @@ const FigureList = (props: FigureListProps) => (
           <dt>{figure.label}</dt>
           <dd data-status={figure.status}>
             <b>
-              <Dynamic
-                component={linkOr(figure.status ? undefined : figure.href, "span")}
-                class="k2-number-link"
-                href={figure.status ? undefined : figure.href}
-                onNavigate={figure.onNavigate}
-                aria-label={figure.href !== undefined && !figure.status ? `${figure.label}: ${figure.value}` : undefined}
-              >
-                {figure.value}
-                <Show when={figure.href !== undefined && !figure.status}>
+              <Show when={figure.href !== undefined && !figure.status} fallback={figure.value}>
+                <Dynamic
+                  component={linkOr(figure.href, "span")}
+                  class="k2-number-link"
+                  href={figure.href}
+                  onNavigate={figure.onNavigate}
+                  aria-label={`${figure.label}: ${figure.value}`}
+                >
+                  <span class="k2-number-link-value">{figure.value}</span>
                   <span aria-hidden="true">›</span>
-                </Show>
-              </Dynamic>
+                </Dynamic>
+              </Show>
             </b>
             <Show when={figure.unit}>
               <span class="k2-figure-unit">{figure.unit}</span>
@@ -106,18 +106,18 @@ const FiguresBand = (props: FiguresProps) => (
     <div class="k2-figures-main">
       <span class="k2-figures-words">
         <span class="k2-figures-value k2-t-figure" data-tone={props.tone}>
-          <Dynamic
-            component={linkOr(props.href, "span")}
-            class="k2-number-link"
-            href={props.href}
-            onNavigate={props.onNavigate}
-            aria-label={props.href !== undefined ? `${props.label}: ${props.value}` : undefined}
-          >
-            {props.value}
-            <Show when={props.href !== undefined}>
+          <Show when={props.href !== undefined} fallback={props.value}>
+            <Dynamic
+              component={linkOr(props.href, "span")}
+              class="k2-number-link"
+              href={props.href}
+              onNavigate={props.onNavigate}
+              aria-label={`${props.label}: ${props.value}`}
+            >
+              <span class="k2-number-link-value">{props.value}</span>
               <span aria-hidden="true">›</span>
-            </Show>
-          </Dynamic>
+            </Dynamic>
+          </Show>
         </span>
         <span class="k2-figures-label">{props.label}</span>
         <Show when={props.meta}>

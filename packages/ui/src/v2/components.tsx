@@ -1003,17 +1003,12 @@ export const StatusRow = (props: StatusRowProps) => {
               </Show>
               {/* where the lead is cut with "…", its whole statement stays as a hint on hover */}
               <span class="k2-status-lead" title={props.lead}>
-                <Dynamic
-                  component={linkOr(props.status ? undefined : props.href, "span")}
-                  class="k2-number-link"
-                  href={props.status ? undefined : props.href}
-                  onNavigate={props.onNavigate}
-                >
-                  {props.lead}
-                  <Show when={props.href && !props.status}>
+                <Show when={props.href !== undefined && !props.status} fallback={props.lead}>
+                  <Dynamic component={linkOr(props.href, "span")} class="k2-number-link" href={props.href} onNavigate={props.onNavigate}>
+                    <span class="k2-number-link-value">{props.lead}</span>
                     <span aria-hidden="true">›</span>
-                  </Show>
-                </Dynamic>
+                  </Dynamic>
+                </Show>
               </span>
               {/* the place of the loading mark is there while the row can refresh, so the mark moves nothing */}
               <Show when={props.loading !== undefined}>
@@ -1035,7 +1030,7 @@ export const StatusRow = (props: StatusRowProps) => {
                         class="k2-fact"
                         ref={(element) => {
                           onMount(() => {
-                            if (!fact.href) return;
+                            if (fact.href === undefined) return;
                             const parent = element.parentElement!;
                             let frame = 0;
                             const measure = () => {
@@ -1062,20 +1057,18 @@ export const StatusRow = (props: StatusRowProps) => {
                         {fact.before && fact.value !== undefined ? " " : ""}
                         <Show when={fact.value !== undefined}>
                           <b>
-                            <Dynamic
-                              component={linkOr(fact.href, "span")}
-                              class="k2-number-link"
-                              href={fact.href}
-                              onNavigate={fact.onNavigate}
-                              aria-label={
-                                fact.href ? [fact.before, fact.value, fact.after].filter((word) => word !== undefined).join(" ") : undefined
-                              }
-                            >
-                              {fact.value}
-                              <Show when={fact.href}>
+                            <Show when={fact.href !== undefined} fallback={fact.value}>
+                              <Dynamic
+                                component={linkOr(fact.href, "span")}
+                                class="k2-number-link"
+                                href={fact.href}
+                                onNavigate={fact.onNavigate}
+                                aria-label={[fact.before, fact.value, fact.after].filter((word) => word !== undefined).join(" ")}
+                              >
+                                <span class="k2-number-link-value">{fact.value}</span>
                                 <span aria-hidden="true">›</span>
-                              </Show>
-                            </Dynamic>
+                              </Dynamic>
+                            </Show>
                           </b>
                         </Show>
                         {fact.after ? ` ${fact.after}` : ""}

@@ -1514,10 +1514,37 @@
   display: inline-flex;
   align-items: baseline;
   gap: 4px;
+  min-width: 24px;
+  max-width: 100%;
+  padding: 4px;
+  margin: -4px;
 }
-.k2-ui .k2-number-link > span {
+/* A linked fact keeps a full 24 px target inside the viewport that clips later facts. */
+.k2-ui .k2-status-facts:has(.k2-number-link[href]) {
+  line-height: 24px;
+}
+.k2-ui .k2-status-facts .k2-number-link {
+  padding-block: 0;
+  margin-block: 0;
+}
+.k2-ui .k2-number-link-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The target grows into the surrounding air, leaving the approved line boxes unchanged. */
+.k2-ui .k2-figure > dd > b:has(> .k2-number-link),
+.k2-ui .k2-tile-stat:has(> .k2-number-link) {
+  min-width: 0;
+  max-width: 100%;
+}
+.k2-ui .k2-number-link > [aria-hidden] {
   color: var(--k2-subtle);
-  font: var(--k2-t-body);
+  flex: none;
+  font-size: 14px;
+  line-height: 1;
+  font-weight: 400;
 }
 .k2-ui .k2-number-link[href]:is(:hover, :focus-visible) {
   text-decoration: underline;
