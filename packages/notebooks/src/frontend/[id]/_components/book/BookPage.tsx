@@ -29,8 +29,8 @@ export type BookPageProps = BookNavigatorProps & {
 /**
  * Book on v2, rendered on the server: the frame, its sidebar column and the note's article are markup that the reader
  * reads before any script runs, and a reload or an anchor lands on the article at once. Only the navigation, the head
- * and the reading surface's live parts (moving between notes, diagrams, charts) are islands. The sidebar can be
- * hidden on a wide screen, and the page keeps that for the next one (the app's workspace cookie).
+ * and the reading surface's live parts (moving between notes, diagrams, charts) are islands. The sidebar always
+ * stands: a page tree has no symbols a rail could show.
  */
 export default function BookPage(props: BookPageProps) {
   const locale = useLocale();
@@ -64,7 +64,6 @@ export default function BookPage(props: BookPageProps) {
   };
   return (
     <Workspace
-      collapsible
       // k2b-ui gap: Nav tree (link + fold, lazy levels) – Book's v1 navigation body stands in the slot.
       sidebar={<BookSidebar {...navigator} />}
       head={<BookHead notebookId={props.notebookId} fullWidth={props.fullWidth} initial={initial} now={props.now} />}
