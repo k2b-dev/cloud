@@ -556,7 +556,7 @@ describe("Waiting for you", () => {
         const tabs = page.locator('[data-k2-part="Pane"][aria-label="Offene Tabs des Chats"]');
         await chat.waitFor();
         await tabs.waitFor({ state: "attached" });
-        expect(await tabs.isVisible()).toBe(view === desktop);
+        await tabs.waitFor({ state: view === desktop ? "visible" : "hidden" });
         const composer = await page.locator(".assistant-chat-composer").boundingBox();
         expect(composer !== null && composer.y + composer.height <= view.height).toBe(true);
         expect(errors).toEqual([]);

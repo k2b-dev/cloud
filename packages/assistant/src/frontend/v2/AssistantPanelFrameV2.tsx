@@ -36,13 +36,13 @@ export default function AssistantPanelFrameV2(frame: { w: AssistantWorkspacePart
   const focused = () => w.artifactWorkspace.mobile() === "workspace";
   const tabsOpen = () => w.artifactWorkspace.state().tabs.length > 0;
   // The panel has no sidebar, so a view that takes the chat's place leads back to it.
-  const backToChat = (): Action => ({
-    label: w.activeConversation()?.title ?? w.t().newChat,
-    onClick: () => {
-      const open = w.chat.activeConversationId();
-      void (open ? w.openAndFocusConversation(open) : w.createAndFocusConversation());
-    },
-  });
+  const backToChat = (): Action => {
+    const open = w.chat.activeConversationId();
+    // Without an open chat the panel's own start is the chat: going back creates none.
+    return open
+      ? { label: w.activeConversation()?.title ?? w.artifactCopy().chat, onClick: () => void w.openAndFocusConversation(open) }
+      : { label: w.artifactCopy().chat, href: w.basePath };
+  };
   // The search of every chat on mod+shift+k while no chat is open, as v1's panel sidebar registered it; an open chat
   // registers the search of that chat on the same keys.
   createEffect(() => {
