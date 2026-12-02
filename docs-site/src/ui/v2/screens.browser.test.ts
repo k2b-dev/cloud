@@ -190,6 +190,9 @@ describe("v2 demo screens keep the mockup", () => {
         test(`${name} at ${width} px, DPR ${scale}`, async () => {
           const page = await show(name, width, scale);
           try {
+            // This frame already supplies the Cloud phone bar; the Workspace must not add another trigger.
+            expect(await page.locator(".ui-v2-screen[data-k2-host-navigation]").count()).toBe(1);
+            if (width < 768) await page.locator(".k2-ws-toggle").waitFor({ state: "hidden" });
             const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
             expect(layout.problems).toEqual([]);
             const boxes = await page.evaluate((parts) => {
