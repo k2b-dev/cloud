@@ -8,7 +8,7 @@ export type ListGroupProps = {
   label: string;
   /** How many rows it holds: a number in the page's language and in full (1.284), words such as "99+" as given. */
   count?: number | string;
-  /** One quiet text action after the name and count; the group head owns its size. */
+  /** One quiet text action at the end of the head's line; the group head owns its size. */
   action?: Action;
 };
 
