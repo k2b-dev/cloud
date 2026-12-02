@@ -85,7 +85,7 @@ const page = (sample: string, permission: string) =>
   `<!doctype html><html lang="de" class="light" data-sample="${sample}" data-permission="${permission}"><head><meta charset="utf-8">` +
   `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="${origin}/tabler-icons.css">` +
   `<style>${css}</style><style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
-  `<body class="k2b-ui"><main class="k2-ui" id="root"></main><script src="/harness.js"></script></body></html>`;
+  `<body class="k2b-ui"><main class="k2-ui" data-k2-host-navigation id="root"></main><script src="/harness.js"></script></body></html>`;
 
 const open = async (view: View, address: string, options: { sample?: string; permission?: "read" | "write" } = {}) => {
   const context: BrowserContext = await browser.newContext({
