@@ -281,6 +281,11 @@
   font-size: 18px;
 }
 
+/* the sign takes the card's own ground, white in light and the blue tint in dark */
+.core-visit .cv-changed .cv-mark {
+  background: color-mix(in srgb, currentColor 16%, transparent);
+}
+
 .core-visit .cv-changed-when {
   font-weight: 500;
   color: var(--k2-blue-ink);
