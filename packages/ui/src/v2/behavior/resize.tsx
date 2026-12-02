@@ -23,6 +23,11 @@ export type GripOptions = {
   /** The width Enter puts the column back to: its default. */
   reset: Accessor<number>;
   /**
+   * A column whose own width is no one number (a pane's `narrow`): whether it stands at it, and putting it back there,
+   * in place of `reset` and of the width an Escape brings back.
+   */
+  rest?: { on: () => boolean; back: () => void };
+  /**
    * 1: the column stands before the grip (left of it, right of it in a right-to-left page) and grows as the grip moves
    * away from it; -1: it stands after the grip.
    */
@@ -79,6 +84,8 @@ export function useGrip(options: GripOptions) {
     onCleanup(() => stop?.());
   }
 
+  const reset = (most: number) => (options.rest ? options.rest.back() : options.onChange(clamp(options.reset(), most)));
+
   const keydown = (event: KeyboardEvent) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     const now = read();
@@ -89,8 +96,10 @@ export function useGrip(options: GripOptions) {
     else if (event.key === "ArrowRight") next = start(now.now) + step;
     else if (event.key === "Home") next = options.min();
     else if (event.key === "End") next = now.max;
-    else if (event.key === "Enter") next = options.reset();
-    else return;
+    else if (event.key === "Enter") {
+      event.preventDefault();
+      return reset(now.max);
+    } else return;
     event.preventDefault();
     options.onChange(clamp(next, now.max));
   };
@@ -100,7 +109,7 @@ export function useGrip(options: GripOptions) {
     const now = read();
     if (!now) return;
     event.preventDefault();
-    options.onChange(clamp(options.reset(), now.max));
+    reset(now.max);
   };
 
   const pointerdown = (event: PointerEvent) => {
@@ -112,6 +121,7 @@ export function useGrip(options: GripOptions) {
     grip.focus({ preventScroll: true });
     const element = grip;
     const before = options.value();
+    const rest = options.rest?.on() ? options.rest : undefined;
     const from = start(now.now);
     const x = event.clientX;
     const way = sign();
@@ -132,7 +142,7 @@ export function useGrip(options: GripOptions) {
       onMove: (sample) => options.onChange(clamp(from + (sample.x - x) * way, now.max)),
       onEnd: (_, canceled) => {
         done();
-        if (canceled) options.onChange(before);
+        if (canceled) rest ? rest.back() : options.onChange(before);
       },
     });
     element.addEventListener("lostpointercapture", lost);

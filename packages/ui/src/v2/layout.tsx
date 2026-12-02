@@ -35,7 +35,7 @@ import { BarFold, Menu, type MenuEntry, type MenuItem } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
 import { Empty, PlaceholderValue } from "./states";
 import { type StatusToolbar, StatusToolbarContext } from "./status-toolbar";
-import { type Action, type ColumnWidth, columnPx, draggable, type OnNavigate, type Person, type Status, type Width } from "./types";
+import { type Action, columnPx, draggable, type OnNavigate, type PaneWidth, type Person, type Status, type Width } from "./types";
 import { retainedWidth, type WidthPersistence, widthCookieAttrs, writeWidthCookie } from "./width-cookie";
 import { useWorkspaceMessages } from "./workspace-messages";
 
@@ -77,6 +77,7 @@ const SeamGrip = (props: { grip: SeamGrip }) => {
     onChange: (px) => props.grip.onChange(px),
     min: () => props.grip.width.min,
     reset: () => props.grip.width.default,
+    rest: props.grip.rest,
     direction: () => props.grip.direction(),
     measure: (element) => props.grip.measure(element),
     // the row of columns around the seam and every column in it
@@ -509,7 +510,7 @@ export const Workspace = (props: WorkspaceProps) => {
 // ── Pane and Pane.Split ──────────────────────────────────────────────────────────────────────────────────────────
 
 type SplitEntry = {
-  readonly width?: ColumnWidth;
+  readonly width?: PaneWidth;
   readonly label?: string;
   readonly persistIndex?: number;
   /** A context column (`side`): the split lets it give way to the end of the main column where it lacks the room. */
@@ -521,7 +522,8 @@ type SplitEntry = {
   element?: HTMLElement;
   /** The pane's width in px while its grip has moved it. */
   size?: Accessor<number | undefined>;
-  resize?: (px: number) => void;
+  /** Gives the pane a width; `undefined`: it stands at its own again. */
+  resize?: (px: number | undefined) => void;
   persistence?: ReturnType<typeof widthCookieAttrs>;
 };
 /** The place of a declared detail while none is open: a pane without a width, which needs no room of its own. */
@@ -541,8 +543,12 @@ export type PaneProps = {
    * joins the head's row.
    */
   status?: JSX.Element;
-  /** A column that can be dragged wider: its minimum and default width; `{ fixed }`: one width, no grip. Only inside `Pane.Split`. */
-  width?: ColumnWidth;
+  /**
+   * A column that can be dragged wider: its minimum and default width; `narrow`: the default in a split narrower than
+   * 1080 px, such as a list of 432 px that gives an open record more room at 340; `{ fixed }`: one width, no grip. Only
+   * inside `Pane.Split`.
+   */
+  width?: PaneWidth;
   /** Stable cookie slot (0–63) inside a persistent split. Omit to keep this pane transient; never reuse a slot. */
   persistIndex?: number;
   /** The name of the column and of its grip, such as "List". */
@@ -643,6 +649,7 @@ export const Pane = (props: PaneProps) => {
   // a fixed column needs its one width; one that can be dragged, its minimum
   const own = () => (props.width === undefined ? flexibleMin : draggable(props.width) ? props.width.min : columnPx(props.width));
   const need = () => Math.max(own(), ...inner().map((each) => each()));
+  const narrow = () => (draggable(props.width) ? props.width.narrow : undefined);
   const entry: SplitEntry = {
     get width() {
       return props.width;
@@ -758,6 +765,7 @@ export const Pane = (props: PaneProps) => {
       data-k2-column=""
       aria-label={props.label}
       data-width={props.width ? "" : undefined}
+      data-narrow={narrow() !== undefined && size() === undefined ? "" : undefined}
       data-k2-width-key={entry.persistence?.["data-k2-width-key"]}
       data-k2-width-index={entry.persistence?.["data-k2-width-index"]}
       data-k2-width-max={entry.persistence?.["data-k2-width-max"]}
@@ -771,6 +779,7 @@ export const Pane = (props: PaneProps) => {
       style={custom({
         "--k2-pane-w": props.width ? `${size() ?? columnPx(props.width)}px` : undefined,
         "--k2-pane-min": props.width ? `${draggable(props.width) ? props.width.min : columnPx(props.width)}px` : undefined,
+        "--k2-pane-narrow": narrow() === undefined ? undefined : `${narrow()}px`,
       })}
     >
       {/* the way back shows on the phone (with `wideBack` everywhere), above the head; a public part, so a shell can find it */}
@@ -838,9 +847,9 @@ Pane.Split = (props: {
       const resize = entry.resize;
       const width = entry.width;
       entry.resize = (px) => {
-        const next = retainedWidth({ ...persist, widths: [px] }, 0, width) ?? px;
+        const next = px === undefined ? undefined : (retainedWidth({ ...persist, widths: [px] }, 0, width) ?? px);
         resize?.(next);
-        writeWidthCookie(persist.key, index, next);
+        writeWidthCookie(persist.key, index, next ?? null);
       };
     }
     setEntries((list) => [...list, entry]);
@@ -911,6 +920,7 @@ const SplitBody = (props: {
       width,
       value: () => moving.size?.() ?? width.default,
       onChange: (px) => moving.resize?.(px),
+      rest: width.narrow === undefined ? undefined : { on: () => moving.size?.() === undefined, back: () => moving.resize?.(undefined) },
       direction: () => (moving === right ? -1 : 1),
       measure: () => {
         const pane = moving.element;

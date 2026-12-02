@@ -19,11 +19,18 @@ export type Width = { min: number; default: number };
  */
 export type ColumnWidth = Width | { fixed: number };
 
+/**
+ * The width of a pane: a column's, and with `narrow` a second default for a narrow split (below 1080 px of the split),
+ * between its minimum and its default, until a grip moves the pane.
+ */
+export type PaneWidth = (Width & { narrow?: number }) | { fixed: number };
+
 /** The width a column stands at: its default, or its fixed width. */
 export const columnPx = (width: ColumnWidth): number => ("fixed" in width ? width.fixed : width.default);
 
 /** A width with a grip: the column can be dragged. */
-export const draggable = (width: ColumnWidth | undefined): width is Width => width !== undefined && !("fixed" in width);
+export const draggable = <W extends ColumnWidth | PaneWidth>(width: W | undefined): width is Exclude<W, { fixed: number }> =>
+  width !== undefined && !("fixed" in width);
 
 /**
  * An action as data. The primitive decides whether it becomes a button, an icon button or a text button, so the

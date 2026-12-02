@@ -130,6 +130,9 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   limits, Enter or a double click back to the default) move the width; a reload starts at the
   default again. The sidebar's grip works the same. A grip shows only under the
   pointer, on keyboard focus and while dragged (on touch screens it stays).
+  `width={{ min, default, narrow }}` stands at `narrow` in a split narrower
+  than 1080 px, until the grip moves it; Enter, a double click and Escape go
+  back there: a list of 432 px beside an open record stands at 340 at 1024.
   `width={{ fixed }}` keeps one width without a grip, for a page to read
   rather than to arrange (a visitor page, a wall screen).
 - `detail`: the reader beside a list. What is open belongs in the address:

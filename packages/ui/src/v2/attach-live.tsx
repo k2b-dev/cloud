@@ -116,7 +116,7 @@ const Parts = (props: {
  * measures beside the others. The same as the grips of an island (`Seam` in layout.tsx, the column grip in
  * content.tsx), read from the page instead of from props.
  */
-type GripPlace = Pick<GripOptions, "measure" | "observe"> & {
+type GripPlace = Pick<GripOptions, "measure" | "observe" | "rest"> & {
   value: () => number;
   write: (px: number) => void;
   direction: 1 | -1;
@@ -177,8 +177,23 @@ const placeOf = (grip: HTMLElement): GripPlace | undefined => {
   // a seam of a split: the pane on its right moves it if it has a width, else the pane on its left
   const moving = after?.matches(".k2-pane[data-width]") ? after : before?.matches(".k2-pane[data-width]") ? before : undefined;
   if (!(moving instanceof HTMLElement)) return undefined;
+  const width = property(moving, "--k2-pane-w");
+  const narrow = moving.style.getPropertyValue("--k2-pane-narrow") !== "";
   return {
-    ...property(moving, "--k2-pane-w"),
+    value: width.value,
+    write: (px) => {
+      moving.removeAttribute("data-narrow");
+      width.write(px);
+    },
+    rest: narrow
+      ? {
+          on: () => moving.hasAttribute("data-narrow"),
+          back: () => {
+            width.write(pixels(grip.dataset.reset));
+            moving.setAttribute("data-narrow", "");
+          },
+        }
+      : undefined,
     retained: moving,
     direction: moving === after ? -1 : 1,
     measure: () => {
@@ -215,6 +230,15 @@ const bindGrip = (grip: HTMLElement): GripHandle | undefined => {
       },
       min: () => pixels(grip.getAttribute("aria-valuemin")),
       reset: () => pixels(grip.dataset.reset),
+      rest: place.rest && {
+        on: place.rest.on,
+        back: () => {
+          place.rest?.back();
+          setValue(place.value());
+          const key = place.retained?.dataset.k2WidthKey;
+          if (key) writeWidthCookie(key, Number(place.retained?.dataset.k2WidthIndex), null);
+        },
+      },
       direction: () => place.direction,
       measure: (element) => {
         const measured = place.measure(element);
