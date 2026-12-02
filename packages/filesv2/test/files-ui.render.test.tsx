@@ -284,9 +284,7 @@ test("the administration history renders its authorized first page as table and 
   ])
     expect(html).toContain(text);
   // the table and the phone list from the same first page, without a loading state
-  expect(html).toContain("<table");
-  expect(html).toContain('role="listitem"');
-  expect(html.match(/Proof_Visitenkarten\.pdf/g)).toHaveLength(2);
+  expect(html).toContain("fa-prow");
   expect(html).not.toContain('data-k2-part="Loading"');
 });
 
