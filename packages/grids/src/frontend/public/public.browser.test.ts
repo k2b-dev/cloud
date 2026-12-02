@@ -135,7 +135,8 @@ const serve = async (route: Route, theme: "light" | "dark") => {
   }
   return route.fulfill({ status: 404, json: { message: "Not found" } });
 };
-const open = async (view: View, address: string, theme: "light" | "dark" = "light") => {
+/** `clock: false` leaves the page its own time: a frozen clock also takes away how the page was reached. */
+const open = async (view: View, address: string, theme: "light" | "dark" = "light", clock = true) => {
   const context = await browser.newContext({
     viewport: { width: view.width, height: view.height },
     deviceScaleFactor: 1,
@@ -146,7 +147,7 @@ const open = async (view: View, address: string, theme: "light" | "dark" = "ligh
   });
   const tab = await context.newPage();
   tab.setDefaultTimeout(10_000);
-  await tab.clock.install({ time: new Date(fixtureNow) });
+  if (clock) await tab.clock.install({ time: new Date(fixtureNow) });
   const errors = pageErrors(tab);
   await tab.route(`${origin}/**`, (route) => serve(route, theme));
   await tab.goto(`${origin}${address}`);
@@ -273,7 +274,7 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
                 release = resolve;
               });
               const onPage = async () => {
-                const box = (await tab.locator(".gp-pub-foot button").boundingBox())!;
+                const box = (await tab.locator(".gp-pub-foot button[type=submit]").boundingBox())!;
                 return { ...box, y: box.y + (await tab.evaluate(() => window.scrollY)) };
               };
               const before = await onPage();
@@ -303,7 +304,7 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
               // the card is never lower than the action beside it
               expect((await notice.boundingBox())!.height).toBeGreaterThanOrEqual(36);
               // the action stays where it was pressed (its scroll may have brought it into view first)
-              const action = tab.locator(".gp-pub-foot button");
+              const action = tab.locator(".gp-pub-foot button[type=submit]");
               const after = (await action.boundingBox())!;
               expect(after.y + (await tab.evaluate(() => window.scrollY))).toBe(before.y + scrolled);
               expect(after.x + after.width).toBe(before.x + before.width);
@@ -587,13 +588,15 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
     }
   }, 60_000);
 
+  /** The form's own retry; a lookup that failed has one too. */
+  const retry = (tab: Page) => tab.locator(".gp-pub-foot button[type=submit]", { hasText: "Erneut versuchen" });
   /** Sends the form and gets no confirmation: the server fails after the request arrived. */
   const unconfirmed = async (tab: Page) => {
     tab.on("dialog", (dialog) => void dialog.accept());
     submitAnswer = { status: 500, json: { message: "Internal Server Error" } };
     await tab.getByRole("textbox", { name: "Name", exact: true }).fill("Ada Renz");
     await tab.getByRole("button", { name: "Absenden", exact: true }).click();
-    await tab.getByRole("button", { name: "Erneut versuchen" }).waitFor();
+    await retry(tab).waitFor();
   };
   const name = (tab: Page) => tab.getByRole("textbox", { name: "Name", exact: true });
   const stored = (tab: Page) => tab.evaluate(() => Object.keys(sessionStorage).filter((key) => key.startsWith("grids.form-attempt:")));
@@ -609,18 +612,18 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
   test("19-nach-neuladen: an unconfirmed send survives a reload, locked, light/dark, 1440/1024/390", async () => {
     for (const view of views)
       for (const theme of ["light", "dark"] as const) {
-        const { context, tab } = await open(view, "/share/grids/forms/frm_test", theme);
+        const { context, tab } = await open(view, "/share/grids/forms/frm_test", theme, false);
         try {
           await unconfirmed(tab);
           await tab.reload();
-          await tab.getByRole("button", { name: "Erneut versuchen" }).waitFor();
+          await retry(tab).waitFor();
           await tab.evaluate(() => document.fonts.ready);
           await settled(tab);
           expect(await name(tab).inputValue()).toBe("Ada Renz");
           expect(await tab.locator(".gp-pub-fields:disabled").count()).toBe(1);
           const notice = tab.locator(".gp-pub-foot [data-k2-part=Notice]");
           expect(await notice.innerText()).toBe("Ob das Formular angekommen ist, ist nicht bestätigt.\nVerwerfen");
-          await tab.getByRole("button", { name: "Erneut versuchen" }).scrollIntoViewIfNeeded();
+          await retry(tab).scrollIntoViewIfNeeded();
           if (view.width < 768) await tab.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
           await shoot(tab, `19-nach-neuladen-${theme}-${view.name}`);
           expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(view.width);
@@ -634,17 +637,17 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
 
   test("the retry after a reload sends the same answers under the same key and then keeps nothing", async () => {
     submissions.length = 0;
-    const { context, tab } = await open(views[0]!, "/share/grids/forms/frm_test?linked");
+    const { context, tab } = await open(views[0]!, "/share/grids/forms/frm_test?linked", "light", false);
     try {
       await unconfirmed(tab);
       await tab.reload();
       const answered = tab.waitForResponse((response) => response.url().endsWith("/submit"));
-      await tab.getByRole("button", { name: "Erneut versuchen" }).click();
+      await retry(tab).click();
       await answered;
       await tab.locator(".gp-pub-fields:not([inert])").waitFor();
       expect(submissions).toHaveLength(2);
       submitAnswer = { status: 201, json: { recordId: "REC009" } };
-      await tab.getByRole("button", { name: "Erneut versuchen" }).click();
+      await retry(tab).click();
       await tab.getByRole("button", { name: "Noch eine Antwort senden" }).waitFor();
       expect(submissions).toHaveLength(3);
       expect(submissions[1]).toEqual(submissions[0]);
@@ -663,7 +666,7 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
 
   test("a reload while a send is under way keeps that send; a refused first send keeps nothing", async () => {
     submissions.length = 0;
-    const { context, tab } = await open(views[0]!, "/share/grids/forms/frm_test");
+    const { context, tab } = await open(views[0]!, "/share/grids/forms/frm_test", "light", false);
     let release = () => {};
     try {
       tab.on("dialog", (dialog) => void dialog.accept());
@@ -698,7 +701,7 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
   }, 60_000);
 
   test("an unconfirmed send shows to nobody else: not when the form is opened anew, to another visitor, or in a copied tab", async () => {
-    const { context, tab } = await open(views[0]!, "/share/grids/forms/frm_test?visitor=ada");
+    const { context, tab } = await open(views[0]!, "/share/grids/forms/frm_test?visitor=ada", "light", false);
     try {
       await unconfirmed(tab);
       const copy = await tab.evaluate(() => Object.entries(sessionStorage));
