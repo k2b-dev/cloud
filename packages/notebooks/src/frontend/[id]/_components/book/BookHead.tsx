@@ -1,6 +1,6 @@
 import { dates } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { Avatar, Bar, Button, type Person, Tabs, Text } from "@k2b/ui/v2";
+import { Avatar, Bar, Button, Menu, type Person, Tabs, Text } from "@k2b/ui/v2";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { NotebookActivityActor } from "../../../../lib/activity-actions";
 import { withPresentationMode } from "../../../../lib/presentation-url";
@@ -66,19 +66,32 @@ export default function BookHead(props: BookHeadProps) {
 
   // Who changed the note last, with their face, and when (rule: people are visible); the words are cut first.
   // k2b-ui gap: Avatar.Stack in a narrow Bar paints its "+n" over the words after it (DP), so the head shows the one
-  // face of the last change instead of the authors' stack.
+  // face of the last change instead of the authors' stack. The face stands in a wrapper in both heads: the small round
+  // beside a line of words (not the 32 px of a record's identity at a head's start), and no part the head's fold takes away.
   const changedBy = () => (
     <>
-      <Show when={editor()}>{(one) => <Avatar {...person(one())} decorative />}</Show>
+      <Show when={editor()}>
+        {(one) => (
+          <span data-nb-book-face="">
+            <Avatar {...person(one())} decorative />
+          </span>
+        )}
+      </Show>
       <Show when={lastChanged()}>{(line) => <Text type="meta">{line()}</Text>}</Show>
     </>
   );
   // A writer's head gives its row to the views: the last change is its face, named on hover and to assistive technology,
-  // which gives way with the buttons where the row is short (the bar's fold) and is never cut. Where the head is wide
-  // (book.port.css, from 80rem), its words stand beside it as the mockup shows them.
+  // which stays where the row is short (the views give way into "Mehr" first). Where the head is wide (book.port.css,
+  // from 80rem), its words stand beside it as the mockup shows them.
   const changedFace = () => (
     <>
-      <Show when={editor()}>{(one) => <Avatar {...person(one())} />}</Show>
+      <Show when={editor()}>
+        {(one) => (
+          <span data-nb-book-face="">
+            <Avatar {...person(one())} />
+          </span>
+        )}
+      </Show>
       <Show when={lastChanged()}>
         {(line) => (
           <span data-nb-book-changed="">
@@ -87,6 +100,11 @@ export default function BookHead(props: BookHeadProps) {
         )}
       </Show>
     </>
+  );
+  const commentsButton = () => (
+    <Button icon="message-circle" label={entry()} title={entry()} href={commentsHref(shown().href)} keep>
+      {String(openComments())}
+    </Button>
   );
   return (
     <Bar
@@ -118,8 +136,8 @@ export default function BookHead(props: BookHeadProps) {
       }
       end={
         <>
-          {/* a writer's head leads with the views, so who changed the note last stands at the end as a face, which gives
-              way to them on the phone */}
+          {/* a writer's head leads with the views, so who changed the note last stands at the end as a face, also on the
+              phone */}
           <Show when={shown().canWrite}>{changedFace()}</Show>
           <NoteViewMenu
             mode="read"
@@ -127,11 +145,15 @@ export default function BookHead(props: BookHeadProps) {
             initialRich
             host={() => document.querySelector(".notebook-book-document")}
           />
-          {/* the note's open comments: their sign and number, named in words; Read opens at the first of them */}
+          {/* the note's open comments: their sign and number, named in words; Read opens at the first of them. On the
+              phone a writer's row belongs to the views, so they stand in "…" (book.port.css shows the one or the other) */}
           <Show when={openComments() > 0}>
-            <Button icon="message-circle" label={entry()} title={entry()} href={commentsHref(shown().href)} keep>
-              {String(openComments())}
-            </Button>
+            <Show when={shown().canWrite} fallback={commentsButton()}>
+              <span data-nb-book-comments="row">{commentsButton()}</span>
+              <span data-nb-book-comments="menu">
+                <Menu label={t().moreActions} items={[{ label: entry(), icon: "message-circle", href: commentsHref(shown().href) }]} />
+              </span>
+            </Show>
           </Show>
         </>
       }

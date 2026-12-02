@@ -442,9 +442,15 @@ for (const width of [1440, 390]) {
       if (width > 600) await comments.waitFor({ state: "visible" });
       else {
         // on the phone a writer's views take the row: the comments wait in the head's "…", one press away, and lead to
-        // the same place
-        expect(await comments.getAttribute("data-k2-folded")).not.toBeNull();
-        await page.locator('[data-k2-workspace] [data-slot="head"] .k2-bar-fold .k2-btn').click();
+        // the same place; the face of the last change stays beside the view menu
+        await comments.waitFor({ state: "hidden" });
+        const face = (await page.locator('[data-k2-workspace] [data-slot="head"] [data-k2-part="Avatar"]').boundingBox())!;
+        const more = page.locator("[data-nb-book-comments=menu] button");
+        const dots = (await more.boundingBox())!;
+        expect([face.width, face.height]).toEqual([24, 24]);
+        expect(face.x + face.width).toBeLessThanOrEqual(dots.x);
+        expect(dots.x + dots.width).toBeLessThanOrEqual(width);
+        await more.click();
         const entry = page.locator('[role="menuitem"][href="/app/notebooks/book01/notes/note02?mode=readonly&annotation=first"]');
         await entry.waitFor();
         await entry.waitFor({ state: "visible" });
@@ -471,6 +477,8 @@ for (const width of [1440, 390]) {
       expect(await head.textContent()).not.toContain("Handbuch Lager");
       const row = await head.locator('[data-k2-part="Bar"]').first().boundingBox();
       const named = await head.locator('[data-k2-part="Avatar"]').boundingBox();
+      // the small face of the mockup's line of words, not a record's 32 px identity
+      expect([named!.width, named!.height]).toEqual([24, 24]);
       const count = await head.locator('a[title="2 offene Kommentare"]').boundingBox();
       expect(Math.abs(named!.y + named!.height / 2 - (count!.y + count!.height / 2))).toBeLessThanOrEqual(2);
       expect(count!.y + count!.height).toBeLessThanOrEqual(row!.y + row!.height);

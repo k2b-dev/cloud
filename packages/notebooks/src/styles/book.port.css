@@ -127,6 +127,25 @@
   }
 }
 
+/* The head's face and a writer's comments are parts of the head's row, as wide as what they hold. On the phone the
+   comments stand in "…" (the mockup's row: the views, the face, the view menu, "…"). */
+[data-nb-book-face],
+[data-nb-book-comments] {
+  display: inline-flex;
+  flex: none;
+}
+[data-nb-book-comments="menu"] {
+  display: none;
+}
+@container k2b-app-area (max-width: 47.99rem) {
+  [data-nb-book-comments="row"] {
+    display: none;
+  }
+  [data-nb-book-comments="menu"] {
+    display: inline-flex;
+  }
+}
+
 @media print {
   .nb-book .nb-book-crumb,
   .nb-book .nb-book-pn {
