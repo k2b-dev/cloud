@@ -134,6 +134,7 @@ for (const width of [1440, 390])
       // The keyboard reaches the reason on the row and on its box, which stays what it was; Escape hides it.
       const boxes = () =>
         page.locator(".k2-row, tbody tr").evaluateAll((rows) => rows.map((row) => Math.round(row.getBoundingClientRect().top)));
+      await settled(page);
       const before = await boxes();
       await tip.getByText(reason, { exact: true }).waitFor();
       expect(await lockedRow.getAttribute("aria-describedby")).toBe(
@@ -145,6 +146,7 @@ for (const width of [1440, 390])
       const lockedBox = page.getByRole("checkbox", { name: "List Stadtwerke Auental", exact: true });
       expect(await lockedBox.evaluate((input) => input === document.activeElement)).toBe(true);
       await tip.getByText(reason, { exact: true }).waitFor();
+      await settled(page);
       expect(await boxes()).toEqual(before);
       await page.keyboard.press("Space");
       expect(await lockedBox.isChecked()).toBe(false);
