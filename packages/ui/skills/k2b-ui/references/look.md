@@ -98,11 +98,10 @@ exceptions. It is the only figure of its size on the screen.
 - Below, after a quiet line: the exceptions, each as "● number word ·
   who" (a state dot, the number bold, the word, the meta). Only real
   exceptions; never their own rows or cards.
-- Mockup hero: 16 px above, 12 px below, 20 px edge; 14 px between its rows and
-  32 px between figure and chart. On the phone figure, chart and
-  exceptions stand one under the other. This is a mockup rule: the current
-  `Band` primitive uses 12/12 padding; `Figures` uses 16/16. Report that
-  port gap rather than claim either primitive supplies 16/12.
+- The hero has its primitive's padding, 20 px edge: `Band` 12 px above and
+  below, `Figures` 16 px; 14 px between its rows and 32 px between figure
+  and chart. On the phone figure, chart and exceptions stand one under the
+  other.
 
 Pick the figure from the brief: the count or amount a person acts on, not
 the size of the table.
@@ -137,12 +136,13 @@ counts with a quiet “›” after it. These limits apply to both rules:
 
 Use the real APIs: `Cells.Cell href` stretches its label's link across
 the cell and draws a quiet chevron at the end; put no reference links
-inside it. A secondary `Figure.link` (`label`, `href`, `onNavigate?`)
-draws quiet words followed by “›” beside the value; the value itself is
-plain. `Figures`' main value has no `href`, and `StatusRow` has no link
-prop for its lead or numeric facts. Name those gaps where a target is needed;
-do not invent props. In a mockup or an approved `Canvas` port, draw the
-number link and its quiet “›” without changing its type or reserved room.
+inside it. `href` and `onNavigate` make the number of `Figures`, of a side
+figure, of a `StatusRow` lead or fact and of a `TileStat` a quiet “›”
+target; a `status` (or `yours`) keeps it plain, since a state is no
+reference. A secondary `Figure.link` (`label`, `href`, `onNavigate?`) draws
+quiet words followed by “›” beside the value; a number's own `href` comes
+before it. In a mockup or an approved `Canvas` port, draw the number link
+and its quiet “›” without changing its type or reserved room.
 `Section more` is the one way to a fuller list elsewhere, with its `href`;
 omit it when all of the target is already shown here.
 
@@ -223,31 +223,33 @@ Mockups opt in with the [direction-language mark](mockups.md).
 
 Codes and names stay whole: never `EP-20…`. For a long table name, use
 free width first (`Table` column `rest`), then drop a secondary column,
-then wrap at word boundaries to at most two lines. This exception takes
-precedence over the normal one-line table row; never cut mid-word.
-If the full name still exceeds two lines, show a whole-word preview with
-"…" and keep the full name available in the detail (the starter's title
-keeps it available in the static mockup). Do not use a mid-word line clamp.
+then wrap between words. This exception takes precedence over the normal
+one-line table row. Two lines are the aim; a longer name wraps and is
+never cut. One word wider than the whole line may wrap inside.
 The starter measures its names after fonts load and on resize, and drops
 the code column before a name would be cut. In a port mark that lesser
 `Table` column `drop` (the primitive's phone rule); data-dependent hiding
 chooses the columns from the data in the owning screen, without table CSS.
-`Table wrap` currently allows three lines, with no two-line limit prop:
-name this gap when porting a mockup that needs the two-line exception.
-If an unbreakable name cannot fit whole, keep it available in the detail
-and name the layout gap; do not split the word to pretend it fits.
-A two-line row with a time or amount keeps its action in its own column
-at every width. Three-line rows also reserve that column without a time,
-so marks and text never overlap. One-line rows and two-line rows without
-a time keep their deed under the text on the phone.
-
+`Table wrap` stops at three lines: name that gap when a port's names need
+more.
 A number is never cut. A two-line list row uses its two styles for its two lines (the name,
 then `--k2-t-meta`, 12px/16px), so a state in it is colour only. `Row`
 has 8 px padding above and below, a 20 px name line (`--k2-t-row`), and a
 52 px minimum for two lines (`--k2-h-row2`); its content and hairline can
-make it taller. The starter keeps a 56 px minimum on the phone and lets
-a single over-long word in a list wrap instead of cutting it; table names
-keep word boundaries.
+make it taller. The starter keeps a 56 px minimum on the phone. List titles
+follow the same rule: they wrap between words, two lines are the aim, a
+longer title wraps and is never cut. `Row` does that with one and two
+`lines`; a row of three `lines` keeps its 72 px, a virtual row its fixed
+slot, and both cut the title to one line (the full text still names the
+row), so choose fewer lines or no virtualization where it must stay whole.
+
+In multi-line rows an amount (`time`) and its action keep separate aligned
+columns, beside the title on desktop and phone; neither stacks under the
+other. Reserve their widths from the largest real values. `Row` does that:
+a two-line row with a time or amount keeps its action in its own column
+at every width, and three-line rows also reserve that column without a time,
+so marks and text never overlap. One-line rows and two-line rows without
+a time keep their deed under the text on the phone.
 
 A row chosen for pairing uses `Row select={{ selected, onChange }}`:
 `selected: true` gives the whole row `--k2-blue-tint`, with no added border
@@ -328,6 +330,12 @@ hydration. Break between words; break a token only when it cannot fit.
 
 The object a person opened gets a head in the owner tint:
 
+Its complete name wraps on desktop and phone; no ellipsis or line cap.
+In a head `Bar`, `RecordHead wrap` draws that. **Record name port gap
+(#5059 item 37):** the block form (a pane's `head`) still cuts its name to
+one line and takes no `wrap`. Report the gap and keep the full name
+readable in the detail until the block supports the mockup.
+
 - `RecordHead`: 20 px above, 18 px below, `--k2-edge` at both sides;
   on the phone 14 px above and below;
 - its sign as a 40 px mark (radius 6 px), the name in 600 18px/24px and
@@ -372,8 +380,9 @@ The primitives draw two lines. Do not add your own.
   Example with 44 px centred-text table rows and 17 px text boxes: row
   gap 27 px, before-head gap 41 px (1.52 ×), after-head gap 18 px
   (0.67 ×): both pass. The same padding does not give the same ratio.
-- Keep mockup group heads **43 px high**, the normal one-line `ListGroup`
-  box (16 + 20 + 6 + 1 px). Place the text within that fixed box to meet
+- Keep a list's group heads **43 px high**, the normal one-line `ListGroup`
+  box (16 + 20 + 6 + 1 px). Table group heads keep their own measure
+  (36 px in the large table of Grids, 34 px in the app mockups). Place the text within that fixed box to meet
   the ratios; taller rows may need more space before the box. Its title
   uses row type in 600, its count quiet beside it. An action is a quiet
   text link on the same baseline; no button or hint line inside the head.
@@ -417,12 +426,11 @@ Numbers use tabular figures. A count is meta text, never a heading.
   head (28 px) with no vertical inset and row type in 600. Facts as a
   grid with a 116 px label column (104 px on the phone), 8 px between
   rows, 16 px between label and value; feed entries 7 px above and below.
-- The requested uniform section head is 13/600 in a 52 px row in main
-  and context columns. The primitives differ: main is 14/600 with a 52 px
+- Section heads have the size of their column: main is 14/600 with a 52 px
   minimum and 8 px top inset; context is 13/600 with a 28 px minimum,
   no head inset and 12/4 section padding. The starter follows these
-  primitive values; report the uniform-head gap when porting. Long titles
-  grow primitive heads; the fixed 43 px rule above is for list group heads.
+  primitive values. Long titles grow the heads; the fixed 43 px rule above
+  is for list group heads.
 - Text edge 20 px, 16 px on the phone.
 - More information per screen than a classic admin page, but each fact
   once.
@@ -444,9 +452,13 @@ stacked one under the other.
   `Bar` with location and `Tabs` in an `Inline` in `start`, controls in
   `end`; do not add a separate `Pane head` for views. Current port gap:
   `Workspace head` makes that `Bar` 56 px, with no 44 px prop, and its
-  drawer trigger is tablet-only. A host's phone bar must own the single
-  row and navigation menu; a standalone port must report this gap rather
-  than claim the frame supplies a 44 px phone menu bar.
+  drawer trigger is tablet-only. A standalone mockup without the Cloud
+  shell draws the menu button and its navigation sheet in that one row
+  (`#menu` in the starter). **Standalone navigation port gap (#5059 item
+  39):** v2 `Workspace` supplies neither on the phone. Until it does, the
+  host owns the menu and sheet; report the missing standalone frame support
+  rather than claim `Workspace` provides it. The 44 px height gap is
+  separate (#5059 item 5).
   While a detail is open, its back/location takes the same bar and the
   list's views give way (`Pane back`), as the starter's `#detail` shows.
 - The main action floats at the bottom right (48 px high); the end of
@@ -455,6 +467,14 @@ stacked one under the other.
 - The hero stands as figure, chart, exceptions; the object head keeps its
   tint, its facts follow rule 5.
 - An open object is the page, with its way back.
+
+Between 768 and 1280 px, while navigation is a drawer or collapsed, creating
+stays reachable in the existing head row; draw the `Nav primary` there,
+without a second toolbar. **Drawer create port gap (#5059 item 38):**
+`Nav primary` stays inside the hidden sidebar and `Workspace primary`
+floats only below 768 px. Mirror the same create action in a head `Bar end`
+while the sidebar is unavailable, and name this temporary composition;
+never add CSS to the primitive or leave creating behind the drawer.
 
 ### Long navigation
 

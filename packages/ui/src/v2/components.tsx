@@ -1170,37 +1170,51 @@ export type NoticeProps = NoticeBase &
 const toneIcon = { note: "note", ai: "sparkles", bad: "alert-circle", warn: "alert-triangle" } as const;
 
 /** A band with a sign, a sentence and its consequence, and at most two deeds. The tint is its edge. */
-export const Notice = (props: NoticeProps) => (
-  <div
-    class="k2-notice"
-    data-k2-part="Notice"
-    data-tone={props.tone}
-    data-title={props.title ? "" : undefined}
-    data-inset={props.inset ? "" : undefined}
-    data-bare={props.icon === false ? "" : undefined}
-    role={props.tone === "bad" ? "alert" : "note"}
-  >
-    <Show when={props.icon !== false}>
-      <Icon name={props.icon || toneIcon[props.tone]} />
-    </Show>
-    <Show when={props.title}>
-      <span class="k2-notice-title">
-        {props.title}
-        <Show when={props.meta}>
-          {" "}
-          <span class="k2-notice-meta">· {props.meta}</span>
-        </Show>
-      </span>
-    </Show>
-    <span class="k2-notice-text">{props.children}</span>
-    <Show when={props.actions?.length || props.primary}>
-      <span class="k2-notice-end">
-        <For each={props.actions}>{(action) => <ActionButton action={action} variant="text" />}</For>
-        <Show when={props.primary}>{(primary) => <ActionButton action={primary()} variant="secondary" />}</Show>
-      </span>
-    </Show>
-  </div>
-);
+export const Notice = (props: NoticeProps) => {
+  // Read the caller's getter in one owning computation; a child must not re-read cleared failure state during disposal.
+  const actions = createMemo(() => props.actions ?? []);
+  return (
+    <div
+      class="k2-notice"
+      data-k2-part="Notice"
+      data-tone={props.tone}
+      data-title={props.title ? "" : undefined}
+      data-inset={props.inset ? "" : undefined}
+      data-bare={props.icon === false ? "" : undefined}
+      role={props.tone === "bad" ? "alert" : "note"}
+    >
+      <Show when={props.icon !== false}>
+        <Icon name={props.icon || toneIcon[props.tone]} />
+      </Show>
+      <Show when={props.title}>
+        <span class="k2-notice-title">
+          {props.title}
+          <Show when={props.meta}>
+            {" "}
+            <span class="k2-notice-meta">· {props.meta}</span>
+          </Show>
+        </span>
+      </Show>
+      <span class="k2-notice-text">{props.children}</span>
+      <Show when={actions().length || props.primary}>
+        <span class="k2-notice-end">
+          {/* A deed keeps its words while busy: key those, so rebuilt action data keeps focus and a reorder cannot give it to another deed. */}
+          <For each={actions().map((action) => action.label)}>
+            {(_, index) => {
+              // A shrinking list keeps this deed's last value until For disposes it, never another read of the caller.
+              const action = createMemo<Action>(
+                (previous) => actions()[index()] ?? previous,
+                untrack(() => actions()[index()]!),
+              );
+              return <ActionButton action={action()} variant="text" />;
+            }}
+          </For>
+          <Show when={props.primary}>{(primary) => <ActionButton action={primary()} variant="secondary" />}</Show>
+        </span>
+      </Show>
+    </div>
+  );
+};
 
 // ── Digest ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
