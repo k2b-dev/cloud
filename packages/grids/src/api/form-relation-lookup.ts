@@ -8,8 +8,8 @@ import { customAppFormRelationScope } from "../service/custom-app-form-relations
 import { listByTable } from "../service/fields";
 import type { Form } from "../service/forms";
 import { projectPublicIds, resolvePublicIds } from "../service/public-resources";
-import { type ExpansionViewer, resolveReadableTableIds } from "../service/relation-access";
-import { lookupRecords } from "../service/relation-labels";
+import type { ExpansionViewer } from "../service/relation-access";
+import { buildRelationLabelCacheForIds, lookupRecords } from "../service/relation-labels";
 import type { Field } from "../service/types";
 import { apiMessages } from "./messages";
 
@@ -63,12 +63,19 @@ export const lookupFilteredFormRelation = async (context: Context<AuthContext>, 
   return context.json({ items: result.items.map((item) => ({ id: ids.get(item.id)!, label: item.label })) });
 };
 
+/** One title query reads at most this many records; `lookupRecords` takes no more than 50. */
+const LABEL_BATCH = 500;
+const LOOKUP_BATCH = 50;
+const batches = <T>(items: T[], size: number): T[][] =>
+  Array.from({ length: Math.ceil(items.length / size) }, (_, index) => items.slice(index * size, (index + 1) * size));
+
 const RECORD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * The titles of the linked records a Form starts with, by public record ID, so an answer nobody looked up still has a
  * name. They follow the Form's own picker: a filtered relation names only records inside its filter, any other only
- * with read access to the linked table.
+ * with read access to the linked table. The unfiltered ones share their queries; a filtered one has a query of its own
+ * (its filter), and these run one after another, since a Form may have any number of them and its page is public.
  */
 export const initialFormRelationLabels = async (params: {
   form: Pick<Form, "config" | "tableId">;
@@ -87,30 +94,38 @@ export const initialFormRelationLabels = async (params: {
       : [];
   });
   if (relations.length === 0) return {};
-  const scope = relations.some((relation) => relation.filtered) ? await customAppFormRelationScope(params.form, params.fields, []) : null;
-  const readable = await resolveReadableTableIds(
-    relations.filter((relation) => !relation.filtered).map((relation) => relation.tableId),
-    params.viewer,
-  );
-  const found = await Promise.all(
-    relations.map(async ({ field, tableId, recordIds, filtered }) => {
-      const target = filtered ? scope?.targets.find((target) => target.field.id === field.id && target.filter) : undefined;
-      if (filtered ? !target : !readable.has(tableId)) return [];
+  const labels = new Map<string, string>();
+  const open = relations.filter((relation) => !relation.filtered);
+  const openIds = open.flatMap(({ tableId, recordIds }) => recordIds.map((id) => ({ tableId, id })));
+  for (const batch of batches(openIds, LABEL_BATCH)) {
+    const idsByTable = new Map<string, Set<string>>();
+    for (const { tableId, id } of batch) idsByTable.set(tableId, (idsByTable.get(tableId) ?? new Set()).add(id));
+    const found = await buildRelationLabelCacheForIds(idsByTable, params.viewer, undefined, undefined, params.untitledLabel);
+    for (const [id, label] of Object.entries(found)) labels.set(id, label);
+  }
+  const filtered = relations.filter((relation) => relation.filtered);
+  const scope = filtered.length ? await customAppFormRelationScope(params.form, params.fields, []) : null;
+  for (const { field, recordIds } of filtered) {
+    const target = scope?.targets.find((target) => target.field.id === field.id && target.filter);
+    if (!target) continue;
+    for (const batch of batches(recordIds, LOOKUP_BATCH)) {
       const { items } = await lookupRecords({
-        targetTableId: tableId,
-        recordIds,
-        limit: recordIds.length,
-        filter: target?.filter,
+        targetTableId: target.tableId,
+        recordIds: batch,
+        limit: batch.length,
+        filter: target.filter,
         timeZone: params.timeZone,
+        labelSnapshot: {
+          fields: target.targetFields,
+          presentable: target.labels,
+          tableKind: target.tableKind,
+          recordSource: target.recordSource,
+        },
         untitledLabel: params.untitledLabel,
       });
-      return items;
-    }),
-  );
-  const items = found.flat();
-  const ids = await projectPublicIds(
-    "record",
-    items.map((item) => item.id),
-  );
-  return Object.fromEntries(items.map((item) => [ids.get(item.id)!, item.label]));
+      for (const item of items) labels.set(item.id, item.label);
+    }
+  }
+  const ids = await projectPublicIds("record", [...labels.keys()]);
+  return Object.fromEntries([...labels].map(([id, label]) => [ids.get(id)!, label]));
 };
