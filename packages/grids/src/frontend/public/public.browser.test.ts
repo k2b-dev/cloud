@@ -620,7 +620,8 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
         const send = tab.getByRole("button", { name: "Absenden" });
         await name.press("Enter");
         await tab.locator('button[aria-busy="true"]').waitFor();
-        expect(await name.isDisabled()).toBe(true);
+        expect(await tab.locator(".gp-pub-fields[inert]").count()).toBe(1);
+        expect(await name.isDisabled()).toBe(false);
         await tab.locator("form").evaluate((form: HTMLFormElement) => form.requestSubmit());
         await send.scrollIntoViewIfNeeded();
         await shoot(tab, `grids-data-public-busy-light-${view.name}`);

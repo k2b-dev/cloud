@@ -158,10 +158,7 @@ export default function PublicForm(props: PublicFormProps) {
         setValues((current) => ({ ...current, ...filledIn() }));
         setAttempted(true);
         const invalid = entries.find((entry) => errors()[entry.fieldId]);
-        if (invalid) {
-          focusFormField(formRef, invalid.fieldId, sections);
-          return;
-        }
+        if (invalid) return invalid.fieldId;
       }
       let refused = false;
       try {
@@ -223,6 +220,10 @@ export default function PublicForm(props: PublicFormProps) {
         }
         throw failure;
       }
+    },
+    onSuccess: (invalidField) => {
+      // Validation finishes before focus moves: sending makes the fieldset inert.
+      if (invalidField) focusFormField(formRef, invalidField, sections);
     },
   });
   const submit = (event: SubmitEvent) => {
