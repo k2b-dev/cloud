@@ -243,6 +243,47 @@ const box = async (page: Page, selector: string) => {
 };
 
 describe("calendar of all Spaces and apps", () => {
+  for (const view of [desktop, phone])
+    test(`${view.width}: a source failure keeps its strip and calendar entries during a held retry`, async () => {
+      const priorRequests = requests.length;
+      const failing = new Set(["absence"]);
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const { page, errors, close } = await open(view, "/app/spaces/calendar?view=week&date=2026-10-27", { locale: "en", failing, gate });
+      try {
+        const notice = page.locator(NOTICE);
+        await notice.waitFor();
+        const event = page.locator("[data-calendar-event]").first();
+        await event.evaluate((element) => {
+          element.dataset.retained = "true";
+        });
+        await shoot(page, `07-cloud-calendar-light-${view.width}`);
+        const before = await notice.boundingBox();
+        await notice.evaluate((element) => {
+          element.dataset.retained = "true";
+        });
+        const entryBefore = await event.boundingBox();
+        await notice.getByRole("button", { name: "Try again", exact: true }).click();
+        await settled(page);
+        expect(await notice.boundingBox()).toEqual(before);
+        expect(await notice.getAttribute("data-retained")).toBe("true");
+        expect(await event.getAttribute("data-retained")).toBe("true");
+        expect(await event.boundingBox()).toEqual(entryBefore);
+        expect(await page.locator('[data-k2-part="Loading"]').count()).toBe(0);
+        console.info("cloud calendar retry strip", view.width, before);
+        failing.clear();
+        release();
+        await notice.waitFor({ state: "detached" });
+        expect(errors).toEqual([]);
+      } finally {
+        release();
+        await close();
+        requests.splice(priorRequests);
+      }
+    }, 60_000);
+
   for (const view of ["week", "month"])
     test(`${view}: decoding the compact snapshot keeps the server's entries and layout on mount`, async () => {
       const { page, errors, close } = await open(desktop, `/app/spaces/calendar?view=${view}&date=2026-10-27`, {

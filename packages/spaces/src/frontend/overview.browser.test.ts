@@ -507,7 +507,7 @@ test("a quiet refresh keeps the focused row mounted and a failed refresh says so
     expect(await tab.locator(".xp-lpane [data-k2-part=Loading]").count()).toBe(0);
     refuse = true;
     await refresh();
-    await tab.getByText("Could not load work: Refresh refused", { exact: true }).waitFor();
+    await tab.getByText("Could not load work", { exact: true }).waitFor();
     expect(await tab.locator(".xp-lpane .xp-t").count()).toBe(overviewWorkFor("mine").items.length);
     expect(errors).toEqual([]);
   } finally {

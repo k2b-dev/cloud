@@ -1469,9 +1469,12 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
               loading={comments.query.loading()}
               hasMore={comments.page().hasNext}
               loadingMore={comments.query.loadingMore()}
+              refreshing={comments.query.refreshing()}
+              loadingRows={comments.query.pages().at(-1)?.items.length ?? 1}
+              loaded={comments.query.pages().length > 0}
               loadError={comments.query.error()?.message}
               onLoadMore={() => comments.query.loadMore()}
-              onRetry={() => comments.query.refresh()}
+              onRetry={comments.retry}
               currentUserId={props.currentUserId}
               onUpdate={comments.refresh}
               dateConfig={props.dateConfig}

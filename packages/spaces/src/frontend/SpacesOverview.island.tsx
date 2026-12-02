@@ -2,8 +2,24 @@ import { listenPopState, navigate } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { mutation, query as queries } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Avatar, Bar, Button, Canvas, confirm, Empty, Failed, Icon, Loading, Menu, Pane, Tabs, useToast, Workspace } from "@k2b/ui/v2";
-import { createRenderEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import {
+  Avatar,
+  Bar,
+  Button,
+  Canvas,
+  confirm,
+  Empty,
+  Failed,
+  Icon,
+  Loading,
+  Menu,
+  Notice,
+  Pane,
+  Tabs,
+  useToast,
+  Workspace,
+} from "@k2b/ui/v2";
+import { createMemo, createRenderEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { apiClient } from "@/api/client";
 import { MY_WORK_ACTIVITY_PAGE, type OverviewView } from "../overview-contracts";
@@ -95,6 +111,11 @@ export default function SpacesOverview(props: Props) {
   });
   const firstPage = () => work.pages()[0];
   const retryWork = () => {
+    if (firstPage()?.view === view()) {
+      setWorkReadIntent("confirm");
+      void work.refresh();
+      return;
+    }
     setWorkReadIntent("replace");
     setWorkRetry((round) => round + 1);
   };
@@ -144,6 +165,8 @@ export default function SpacesOverview(props: Props) {
     const failed = work.error();
     return failed && failed === failedWorkPage() ? failed.message : null;
   };
+  const workReadFailed = createMemo<boolean>((failed) => Boolean(work.error() && !workPageError()) || (work.refreshing() && failed), false);
+  const workPageFailed = createMemo<boolean>((failed) => Boolean(workPageError()) || (work.loadingMore() && failed), false);
   const nav = useSpacesNav({
     spaces: props.spaces,
     pinnedSpaceIds: props.initialPinnedSpaceIds,
@@ -158,9 +181,10 @@ export default function SpacesOverview(props: Props) {
 
   const [activityReadIntent, setActivityReadIntent] = createSignal<"confirm" | "replace">("confirm");
   const [activityRetry, setActivityRetry] = createSignal(0);
+  const initialActivityPage = { data: props.initialActivity.items, nextCursor: props.initialActivity.nextCursor };
   const activity = queries.createInfinite<string, ActivityPage, string>({
     source: () => `spaces:${activityRetry()}`,
-    initial: { source: "spaces:0", pages: [{ data: props.initialActivity.items, nextCursor: props.initialActivity.nextCursor }] },
+    initial: { source: "spaces:0", pages: [initialActivityPage] },
     loadPage: async (_source, { cursor, abortSignal }) => {
       const response = await apiClient.overview.activity.$get(
         { query: { limit: String(MY_WORK_ACTIVITY_PAGE), ...(cursor ? { cursor } : {}) } },
@@ -175,6 +199,7 @@ export default function SpacesOverview(props: Props) {
   const [activityProjection, setActivityProjection] = createStore({ items: props.initialActivity.items });
   createRenderEffect(() => setActivityProjection(reconcile({ items: activity.pages().flatMap((page) => page.data) })));
   const activityItems = () => activityProjection.items;
+  const activityLoaded = () => props.initialActivityError === null || activity.pages().some((page) => page !== initialActivityPage);
   const [failedPage, setFailedPage] = createSignal<Error | null>(null);
   const loadMoreActivity = async () => {
     const before = activity.error();
@@ -187,7 +212,14 @@ export default function SpacesOverview(props: Props) {
     return failed && failed === failedPage() ? failed.message : null;
   };
   const activityError = () => (pageError() ? null : (activity.error()?.message ?? initialActivityError()));
+  const activityReadFailed = createMemo<boolean>((failed) => Boolean(activityError()) || (activity.refreshing() && failed), false);
+  const activityPageFailed = createMemo<boolean>((failed) => Boolean(pageError()) || (activity.loadingMore() && failed), false);
   const reloadActivity = () => {
+    if (activityLoaded()) {
+      setActivityReadIntent("confirm");
+      void activity.refresh();
+      return;
+    }
     setInitialActivityError(null);
     setActivityReadIntent("replace");
     setActivityRetry((round) => round + 1);
@@ -451,8 +483,10 @@ export default function SpacesOverview(props: Props) {
                     </Show>
                   }
                 >
-                  <Show when={!workPageError() && !work.refreshing() && work.error()}>
-                    {(error) => <Failed text={`${t().workLoadFailed}: ${error().message}`} onRetry={retryWork} />}
+                  <Show when={workReadFailed()}>
+                    <Notice tone="bad" title={t().workLoadFailed} actions={[{ label: t().retry, icon: "refresh", onClick: retryWork }]}>
+                      {null}
+                    </Notice>
                   </Show>
                   <Show when={groups().length > 0} fallback={<Empty icon="circle-check" text={`${emptyText()}. ${t().allCaughtUp}`} />}>
                     <For each={groups()}>
@@ -596,11 +630,17 @@ export default function SpacesOverview(props: Props) {
                       )}
                     </For>
                     {/* the work's end: how much of the count it shows, and the next page */}
+                    <Show when={workPageFailed()}>
+                      <Notice
+                        tone="bad"
+                        title={t().workLoadFailed}
+                        actions={[{ label: t().retry, icon: "refresh", onClick: () => void loadMoreWork() }]}
+                      >
+                        {null}
+                      </Notice>
+                    </Show>
                     <Show when={work.loadingMore()}>
                       <LoadingWork rows={workLoadingRows()} />
-                    </Show>
-                    <Show when={!work.loadingMore() && workPageError()}>
-                      {(message) => <Failed text={message()} onRetry={() => void loadMoreWork()} />}
                     </Show>
                   </Show>
                 </Show>
@@ -632,7 +672,7 @@ export default function SpacesOverview(props: Props) {
                     <span class="xp-scope">{t().allSpaces}</span>
                   </h3>
                   <Show
-                    when={activityItems().length > 0 && !(activityReadIntent() === "replace" && activity.refreshing())}
+                    when={activityLoaded() && !(activityReadIntent() === "replace" && activity.refreshing())}
                     fallback={
                       <Show
                         when={!activity.loading() && !activity.refreshing() && activityError()}
@@ -642,8 +682,14 @@ export default function SpacesOverview(props: Props) {
                       </Show>
                     }
                   >
-                    <Show when={!activity.refreshing() && activityError()}>
-                      {(message) => <Failed text={`${t().couldNotLoadActivity}: ${message()}`} onRetry={reloadActivity} />}
+                    <Show when={activityReadFailed()}>
+                      <Notice
+                        tone="bad"
+                        title={t().couldNotLoadActivity}
+                        actions={[{ label: t().retry, icon: "refresh", onClick: reloadActivity }]}
+                      >
+                        {null}
+                      </Notice>
                     </Show>
                     <ol class="xp-tl">
                       <For each={activityItems()}>
@@ -691,11 +737,17 @@ export default function SpacesOverview(props: Props) {
                         )}
                       </For>
                     </ol>
+                    <Show when={activityPageFailed()}>
+                      <Notice
+                        tone="bad"
+                        title={t().couldNotLoadActivity}
+                        actions={[{ label: t().retry, icon: "refresh", onClick: () => void loadMoreActivity() }]}
+                      >
+                        {null}
+                      </Notice>
+                    </Show>
                     <Show when={activity.loadingMore()}>
                       <Loading rows={Math.max(1, activity.pages().at(-1)?.data.length ?? 1)} lines={2} lead="avatar" />
-                    </Show>
-                    <Show when={!activity.loadingMore() && pageError()}>
-                      {(message) => <Failed text={message()} onRetry={() => void loadMoreActivity()} />}
                     </Show>
                   </Show>
                   <Show when={activity.hasMore()}>

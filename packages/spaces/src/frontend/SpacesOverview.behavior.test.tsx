@@ -279,7 +279,7 @@ test.skipIf(isServer)("a failed older page keeps its rows and pager and offers o
   try {
     const button = (label: string) =>
       Array.from(activity()?.querySelectorAll("button") ?? []).find((entry) => entry.textContent?.trim() === label);
-    const failed = () => activity()?.querySelectorAll('[data-k2-part="Failed"]') ?? [];
+    const failed = () => activity()?.querySelectorAll('[data-k2-part="Notice"][data-tone="bad"]') ?? [];
     // The rows wait for the reader instead of loading by themselves.
     await Bun.sleep(30);
     expect(pages).toEqual([]);
@@ -291,7 +291,7 @@ test.skipIf(isServer)("a failed older page keeps its rows and pager and offers o
     expect(limits).toEqual(["7"]);
     // The failure stands beside the mounted pager, once; the loaded rows stay.
     expect(failed()).toHaveLength(1);
-    expect(failed()[0]!.textContent).toContain("Older activity is unavailable");
+    expect(failed()[0]!.textContent).toContain("Could not load activity");
     expect(button("Show more") === pager).toBe(true);
     expect(activity()?.textContent).toContain("newer task");
 

@@ -109,6 +109,7 @@ export function WormholesSection(props: {
     subscribe: ({ invalidate }) => subscribeToSpacesDataInvalidation(["wormholes"], invalidate),
   });
   const wormholes = () => optimisticOrder() ?? wormholesQuery.data() ?? props.initialWormholes;
+  const readFailed = createMemo<boolean>((failed) => Boolean(wormholesQuery.error()) || (wormholesQuery.refreshing() && failed), false);
   const refreshWormholes = () =>
     void wormholesQuery.invalidate({ cursor: null }).catch(() => toast(m.refreshWormholesFailed, { status: "bad" }));
 
@@ -128,6 +129,10 @@ export function WormholesSection(props: {
     },
     subscribe: ({ invalidate }) => subscribeToSpacesDataInvalidation(["wormholes"], invalidate),
   });
+  const destinationsReadFailed = createMemo<boolean>(
+    (failed) => Boolean(destinationsQuery.error()) || (destinationsQuery.refreshing() && failed),
+    false,
+  );
 
   const createMutation = mutations.create<SpaceWormhole, FormValue>({
     mutation: async (value, { abortSignal }) => {
@@ -263,16 +268,27 @@ export function WormholesSection(props: {
         </Button>
       }
     >
-      <Show when={wormholesQuery.error()}>
-        {(error) => <Failed text={`${m.wormholesUnavailable}: ${error().message}`} onRetry={() => void wormholesQuery.refresh()} />}
+      <Show when={readFailed()}>
+        <Notice
+          tone="bad"
+          title={m.wormholesUnavailable}
+          actions={[{ label: m.retry, icon: "refresh", onClick: () => void wormholesQuery.refresh() }]}
+        >
+          {null}
+        </Notice>
       </Show>
       <Show when={destinationsQuery.loading()}>
         <Loading rows={1} lines={2} />
       </Show>
-      <Show when={!destinationsQuery.loading() && destinationsFailed()}>
+      <Show when={destinationsQuery.data() !== undefined && destinationsReadFailed()}>
+        <Notice tone="bad" title={m.destinationsUnavailable} actions={[{ label: m.retry, icon: "refresh", onClick: retryDestinations }]}>
+          {null}
+        </Notice>
+      </Show>
+      <Show when={destinationsQuery.data() === undefined && !destinationsQuery.loading() && destinationsFailed()}>
         <Failed text={`${m.destinationsUnavailable}. ${m.destinationsUnavailableDescription}`} onRetry={retryDestinations} />
       </Show>
-      <Show when={!destinationsQuery.loading() && !destinationsFailed() && destinations().length === 0}>
+      <Show when={!destinationsQuery.loading() && destinationsQuery.data() !== undefined && destinations().length === 0}>
         <Notice tone="note">{m.noWormholeDestination}</Notice>
       </Show>
       <Show when={wormholes().length > 0} fallback={<Empty icon="arrow-bounce" text={m.noWormholes} />}>

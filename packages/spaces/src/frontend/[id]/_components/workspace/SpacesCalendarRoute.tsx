@@ -1,7 +1,7 @@
 import type { DateContext } from "@k2b/stdlib";
 import { dates as calendar } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { Canvas, Failed, Pane, pageAccent } from "@k2b/ui/v2";
+import { Canvas, Notice, Pane, pageAccent } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import type { CalendarItem, SpaceColumn, SpaceItemTemplate, SpaceTag } from "@/contracts";
 import { subscribeToDetailSelection } from "../../../lib/detail";
@@ -103,6 +103,7 @@ export default function SpacesCalendarRoute(props: Props) {
     },
   });
   const state = navigation.current;
+  const readFailed = createMemo<boolean>((failed) => Boolean(navigation.error()) || (navigation.pending() && failed), false);
 
   // A refresh of the same days merges into the loaded ones; another view, filter, or date replaces them.
   createEffect(
@@ -266,7 +267,15 @@ export default function SpacesCalendarRoute(props: Props) {
 
   return (
     <Pane label={t.calendar}>
-      <Show when={navigation.error()}>{(error) => <Failed text={error().message} onRetry={() => void navigation.refresh()} />}</Show>
+      <Show when={readFailed()}>
+        <Notice
+          tone="bad"
+          title={t.workspaceRefreshFailed}
+          actions={[{ label: t.retry, icon: "refresh", onClick: () => void navigation.refresh() }]}
+        >
+          {null}
+        </Notice>
+      </Show>
       {/* The calendar draws its days, drags and resizes entries, creates in place and keeps its tray below the day. */}
       <Canvas label={t.calendar} height="fill">
         {/* the calendar takes the drawing's whole height: its days scroll inside it; the look is the port of the approved

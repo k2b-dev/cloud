@@ -1,7 +1,7 @@
 import { type DateContext, dates } from "@k2b/stdlib";
 import { query } from "@k2b/stdlib/solid";
-import { Button, Failed, Loading } from "@k2b/ui/v2";
-import { createSignal, For, Show } from "solid-js";
+import { Button, Failed, Loading, Notice } from "@k2b/ui/v2";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { readResponseError } from "../../../lib/response";
 import { useSpaceMessages } from "../../messages";
@@ -52,6 +52,12 @@ export default function ItemHistorySection(props: Props) {
       }),
   });
   const rows = () => history.pages().flatMap((page) => page.rows);
+  const readFailed = createMemo<boolean>(
+    (failed) => Boolean(history.error()) || ((history.refreshing() || history.loadingMore()) && failed),
+    false,
+  );
+  const failedPage = createMemo<boolean>((page) => history.loadingMore() || (Boolean(history.error()) && page), false);
+  const retry = () => (failedPage() ? history.loadMore() : history.refresh());
   const visible = () => (expanded() ? rows() : rows().slice(0, COLLAPSED));
   const more = () => (!expanded() ? rows().length > COLLAPSED || history.hasMore() : history.hasMore());
   const showOlder = () => {
@@ -101,11 +107,19 @@ export default function ItemHistorySection(props: Props) {
               </div>
             )}
           </For>
-          <Show when={history.error()}>
+          <Show when={history.pages().length > 0 && readFailed()}>
+            <Notice tone="bad" title={t.historyFailed} actions={[{ label: t.retry, icon: "refresh", onClick: () => void retry() }]}>
+              {null}
+            </Notice>
+          </Show>
+          <Show when={history.loadingMore()}>
+            <Loading rows={Math.max(1, history.pages().at(-1)?.rows.length ?? 1)} lines={2} />
+          </Show>
+          <Show when={history.pages().length === 0 && !history.loading() && history.error()}>
             <Failed text={t.historyFailed} onRetry={() => void history.refresh()} />
           </Show>
-          <Show when={(history.pages().length || !history.loading()) && more() && !history.error()}>
-            <button type="button" class="it-more" disabled={history.loadingMore()} onClick={showOlder}>
+          <Show when={(history.pages().length || !history.loading()) && more()}>
+            <button type="button" class="it-more" disabled={history.loadingMore() || history.refreshing()} onClick={showOlder}>
               {t.historyOlder}
             </button>
           </Show>

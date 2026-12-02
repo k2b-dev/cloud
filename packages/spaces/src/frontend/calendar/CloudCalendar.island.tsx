@@ -344,6 +344,10 @@ export default function CloudCalendar(props: CloudCalendarProps) {
       : t.nothingLaterToday;
   };
   const loading = () => status()?.kind === "loading";
+  const readProblem = createMemo<ReturnType<typeof status>>((failed) => {
+    const current = status();
+    return current?.kind === "failed" || current?.kind === "truncated" ? current : loading() ? failed : null;
+  }, null);
   const empty = (): "sources" | "selection" | "events" | null => {
     // Without any calendar the page says why: none exist yet, or the status line names the apps that failed.
     if (!sources().some((source) => source.calendars.length > 0))
@@ -447,10 +451,14 @@ export default function CloudCalendar(props: CloudCalendarProps) {
           when={!catalogFailed()}
           fallback={<Failed text={`${t.catalogFailed} ${t.catalogFailedBody}`} onRetry={() => void retryCatalog()} />}
         >
-          <Show when={status()?.kind === "failed" || status()?.kind === "truncated" ? status() : undefined}>
+          <Show when={readProblem()}>
             {(current) => (
-              <Notice tone="warn" icon="alert-triangle" actions={[{ label: t.retry, icon: "refresh", onClick: () => void retry() }]}>
-                {problem(current())}
+              <Notice
+                tone={current().kind === "failed" ? "bad" : "warn"}
+                title={problem(current())}
+                actions={[{ label: t.retry, icon: "refresh", onClick: () => void retry() }]}
+              >
+                {null}
               </Notice>
             )}
           </Show>
