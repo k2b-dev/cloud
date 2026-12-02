@@ -8,9 +8,9 @@ import type {} from "../../test/notice-row-island.client";
 import type { NoticeRowScene, NoticeRowState } from "../../test/notice-row-island.fixture";
 import { bundleV2Entry } from "../../test/v2-bundle";
 
-// A row with a reserve keeps its height through its states, also when its actions are taller than the reserve (an action
-// of several lines): from what the server sent, through the island's first render, to the running answer, the load and
-// the receipt.
+// A row with a reserve is as high as its own text and controls, and keeps that height through its states, also when its
+// actions stack: from what the server sent, through the island's first render, to the running answer, the load and the
+// receipt.
 const css = readFileSync(resolve(import.meta.dir, "../../dist/styles.css"), "utf8");
 const temp = mkdtempSync(resolve(tmpdir(), "k2b-ui-notice-row-"));
 let browser: Browser;
@@ -29,8 +29,8 @@ afterAll(async () => {
 
 const SENTENCE = "Send the question about invoice 2026-118 from the heating company to Mrs Berger in accounting";
 const WORD = "Rechnungskorrekturbestaetigungsversandfreigabeverfahrensanweisungsentwurfsvorlage";
-/** The reserve alone, as a row with one-line actions has it. */
-const RESERVE = { plain: 156, eyebrow: 174 };
+/** What a row keeps that starts by loading: two lines of each text and one line of actions. */
+const UNKNOWN = { plain: 156, eyebrow: 174 };
 
 /** The row, the buttons in it and what stands below it. */
 const geometry = async (page: Page) => {
@@ -42,6 +42,7 @@ const geometry = async (page: Page) => {
     };
     return {
       card: box(document.querySelector("#root .k2b-notice-card")!),
+      quiet: box(document.querySelector("#root .k2b-notice-card__description")!),
       buttons: [...document.querySelectorAll("#root .k2b-button")].map(box),
       below: box(document.getElementById("following")!),
       page: document.documentElement.scrollWidth,
@@ -73,6 +74,12 @@ const open = async (width: number, theme: "light" | "dark", scene: NoticeRowScen
   );
   return { page, errors, sent };
 };
+/** The empty space between the text and the first control, and between the last one and the row's end. */
+const spaces = (look: Awaited<ReturnType<typeof geometry>>) => {
+  const first = look.buttons[0]!;
+  const last = look.buttons.at(-1)!;
+  return [first[1]! - look.quiet[1]! - look.quiet[3]!, look.card[1]! + look.card[3]! - last[1]! - last[3]!].map(Math.round);
+};
 const set = (page: Page, state: NoticeRowState) => page.evaluate((value) => window.setNoticeRow!(value), state);
 
 for (const [label, text] of [
@@ -91,7 +98,7 @@ for (const [label, text] of [
             expect(decline[1]! + decline[3]!).toBeCloseTo(confirm[1]! - 8, 0);
             expect(confirm[2]).toBe(decline[2]!);
             expect([decline[3], confirm[3]]).toEqual([40, 58]);
-            expect(sent.card[3]).toBeGreaterThan(eyebrow ? RESERVE.eyebrow : RESERVE.plain);
+            expect(spaces(sent)).toEqual([12, 11]);
             expect(sent.page).toBe(width);
             const live = await geometry(page);
             expect(live).toEqual(sent);
@@ -116,22 +123,67 @@ test("a font that arrives late takes back what the row held for its wider fallba
   try {
     const held = await geometry(page);
     expect(held.card).toEqual(sent.card);
-    expect(held.card[3]).toBeGreaterThan(RESERVE.plain);
+    expect(spaces(held)).toEqual([12, 11]);
     // The arriving font is narrower: the labels now fit their halves. The browser says so with `loadingdone`.
     await page.addStyleTag({ content: "#root .k2b-button { font-size: 3px !important; }" });
     expect((await geometry(page)).card[3]).toBe(held.card[3]!);
     await page.evaluate(() => document.fonts.dispatchEvent(new Event("loadingdone")));
-    expect((await geometry(page)).card[3]).toBe(RESERVE.plain);
+    const arrived = await geometry(page);
+    expect(arrived.card[3]).toBeLessThan(held.card[3]!);
+    expect(spaces(arrived)).toEqual([12, 11]);
     expect(errors).toEqual([]);
   } finally {
     await page.close();
   }
 }, 60_000);
 
-test("a one-line action keeps exactly the reserve, and a new width measures the row anew", async () => {
+for (const width of [390, 320])
+  for (const [label, sentence] of [
+    ["one line", "Version 1 is ready."],
+    ["two lines", "Jana Probe from the accounting team has approved version 1 for you."],
+  ] as const)
+    test(`at ${width}px a row with a sentence of ${label} is as high as its content, in every state`, async () => {
+      for (const eyebrow of [false, true]) {
+        const { page, errors, sent } = await open(width, "light", { label: "Enable", eyebrow, sentence });
+        try {
+          // No empty band between the text and the controls: 12 px, and 11 px to the row's end.
+          expect(spaces(sent)).toEqual([12, 11]);
+          const live = await geometry(page);
+          expect(live).toEqual(sent);
+          for (const state of ["busy", "loading", "receipt", "open"] as const) {
+            await set(page, state);
+            const next = await geometry(page);
+            expect([state, next.card, next.below]).toEqual([state, live.card, live.below]);
+          }
+          expect(errors).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }
+    }, 60_000);
+
+test("a row that starts by loading keeps room for its unknown content and moves nothing when it arrives", async () => {
+  for (const eyebrow of [false, true]) {
+    const { page, errors, sent } = await open(390, "light", { label: "Enable", eyebrow, sentence: "Version 1 is ready.", start: "loading" });
+    try {
+      expect(sent.card[3]).toBe(eyebrow ? UNKNOWN.eyebrow : UNKNOWN.plain);
+      expect(await geometry(page)).toEqual(sent);
+      for (const state of ["open", "busy", "receipt"] as const) {
+        await set(page, state);
+        const next = await geometry(page);
+        expect([state, next.card, next.below]).toEqual([state, sent.card, sent.below]);
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }
+}, 60_000);
+
+test("a one-line action keeps its row's height, and a new width measures the row anew", async () => {
   const { page, errors, sent } = await open(390, "light", { label: "Send", eyebrow: false });
   try {
-    expect(sent.card[3]).toBe(RESERVE.plain);
+    expect(spaces(sent)).toEqual([12, 11]);
     // Side by side in equal halves, 8 px apart, 40 px high.
     const [decline, confirm] = sent.buttons as [number[], number[]];
     expect([decline[1], decline[2], decline[3], confirm[3]]).toEqual([confirm[1], confirm[2], 40, 40]);

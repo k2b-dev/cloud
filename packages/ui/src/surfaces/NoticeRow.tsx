@@ -24,8 +24,8 @@ export type NoticeRowProps = Omit<JSX.HTMLAttributes<HTMLElement>, "children" | 
   /** A quiet text action that remains visible when the detail is truncated. */
   detailAction?: JSX.Element;
   /**
-   * Keep room for two title lines, two quiet lines and phone controls through transitions. Controls that stack,
-   * because a label needs more than half the row, grow it; it then keeps that height through its next states.
+   * Keep the height the row's text and controls reached, through its next states. Only a row that starts by loading
+   * (`aria-busy`, no controls yet) keeps room for two title lines, two quiet lines and phone controls.
    */
   reserve?: boolean;
   detailLines?: 1 | 2;

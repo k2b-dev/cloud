@@ -775,6 +775,11 @@ describe("Approval scenes", () => {
         const looks = await frames.evaluateAll((nodes) =>
           nodes.map((node) => ({
             height: node.getBoundingClientRect().height,
+            // The space between the text and the highest button.
+            space:
+              Math.min(
+                ...[...node.querySelectorAll(".k2b-notice-card__actions .k2b-button")].map((button) => button.getBoundingClientRect().top),
+              ) - node.querySelector(".k2b-notice-card__description")!.getBoundingClientRect().bottom,
             // How far the lowest button stands above the card's end, and the lines of the tallest one.
             inset:
               node.getBoundingClientRect().bottom -
@@ -797,11 +802,11 @@ describe("Approval scenes", () => {
         );
         for (const look of looks) {
           expect(look).toMatchObject({ radius: "12px", shadow: "none", sentence: "14px", boxes: 0 });
-          // On the phone the reserved height holds one line of actions; stacked actions grow the card and are never cut.
-          if (width === 1440 || look.stacked < 2) expect(look.height).toBe(width === 390 ? 156 : 64);
+          // On the phone the card is as high as its content: the actions stand right below the text and are never cut.
+          if (width === 1440) expect(look.height).toBe(64);
           else {
-            expect(look.height).toBeGreaterThan(156);
-            expect(look.inset).toBeCloseTo(11, 0);
+            if (look.actions) expect(look.space).toBeCloseTo(12, 0);
+            if (look.actions) expect(look.inset).toBeCloseTo(11, 0);
           }
           expect(look.actions).toBeLessThanOrEqual(2);
         }

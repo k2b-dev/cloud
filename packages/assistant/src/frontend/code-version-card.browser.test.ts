@@ -155,6 +155,8 @@ describe("v10 approval card in Chromium", () => {
         const h = await open(width, theme);
         try {
           const first = await boxes(h.page);
+          // On the phone a longer text grows the card. No state shrinks it, and what is below moves only by that.
+          let reached = first;
           for (const state of [
             ...approvalStates,
             "on-single-page",
@@ -170,7 +172,13 @@ describe("v10 approval card in Chromium", () => {
             const measured = await boxes(h.page);
             const noActions = width === 390 && state === "denied";
             if (noActions) expect(measured.card.height).toBeLessThan(first.card.height);
-            else expect({ state, card: measured.card, next: measured.next }).toEqual({ state, card: first.card, next: first.next });
+            else if (width === 1440)
+              expect({ state, card: measured.card, next: measured.next }).toEqual({ state, card: first.card, next: first.next });
+            else {
+              expect(measured.card.height).toBeGreaterThanOrEqual(reached.card.height);
+              expect(measured.next.y - reached.next.y).toBeCloseTo(measured.card.height - reached.card.height, 1);
+              reached = measured;
+            }
             expect(measured.quiet.y - measured.main.y - measured.main.height).toBeLessThanOrEqual(4);
             expect(measured.quiet.y - measured.main.y - measured.main.height).toBeGreaterThanOrEqual(0);
             if (width === 1440) expect(measured.card.height).toBe(64);

@@ -133,6 +133,7 @@ for (const theme of ["light", "dark"])
                 return {
                   height: node.getBoundingClientRect().height,
                   reserve: node.hasAttribute("data-reserve"),
+                  space: actions.length ? actions[0]!.getBoundingClientRect().top - detail.getBoundingClientRect().bottom : 12,
                   gap: detail.getBoundingClientRect().top - title.getBoundingClientRect().bottom,
                   icons: node.querySelectorAll(".k2b-notice-card__icon").length,
                   // Cloud's ApprovalCard heads itself with "Freigabe · App"; a Code version keeps the pause row's form
@@ -154,11 +155,9 @@ for (const theme of ["light", "dark"])
               // not fit its half stacks them, in their order, and the card grows by that.
               const [first, main] = geometry.actions;
               const stacked = width === 390 && Boolean(first && main && main.top > first.top);
-              if (stacked && geometry.reserve) expect(geometry.height).toBeGreaterThanOrEqual(156 + geometry.head);
-              else
-                expect(geometry.height).toBe(
-                  width === 1440 ? 64 + geometry.head : geometry.reserve ? 156 + geometry.head : geometry.height,
-                );
+              if (width === 1440) expect(geometry.height).toBe(64 + geometry.head);
+              // On the phone the card is as high as its content: no empty band between its text and its actions.
+              else if (geometry.reserve) expect(geometry.space).toBeCloseTo(12, 0);
               if (width === 390) expect(geometry.actions.at(-1)?.inset ?? 11).toBeCloseTo(11, 0);
               if (width === 390 && !stacked) for (const action of geometry.actions) expect(action.inset).toBeCloseTo(11, 0);
               if (width === 390 && first && main) {

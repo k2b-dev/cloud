@@ -222,11 +222,18 @@ for (const width of [1440, 390])
             return { card: box("#summary .k2b-notice-card"), next: box("#following") };
           });
         const first = await measure();
-        expect(first.card.height).toBe(width === 390 ? 156 : 64);
+        if (width === 1440) expect(first.card.height).toBe(64);
+        // On the phone a longer sentence grows the row; no state ever shrinks it, and what is below moves only by that.
+        let reached = first;
         for (const state of ["failed", "loading", "ready", "long", "single"]) {
           await page.evaluate((value) => window.noticeRow(value), state);
           await settled(page);
-          expect(await measure()).toEqual(first);
+          const now = await measure();
+          if (width === 1440) expect(now).toEqual(first);
+          expect(now.card.height).toBeGreaterThanOrEqual(reached.card.height);
+          if (state !== "long") expect(now).toEqual(reached);
+          expect(now.next.y - reached.next.y).toBeCloseTo(now.card.height - reached.card.height, 1);
+          reached = now;
           if (state === "loading") continue;
           const actions = card.locator(".k2b-notice-card__actions");
           const controls = actions.locator(":scope > *");
