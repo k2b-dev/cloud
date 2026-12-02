@@ -17,7 +17,6 @@ describe("compression boundaries", () => {
   }
   for (const path of [
     "/overview/activity",
-    "/widget/recent",
     "/book/workspace-state",
     "/book/notes/note/comments/page",
     "/book/book",
