@@ -1423,11 +1423,10 @@ export default function NoteDetails(props: NoteDetailsProps) {
                       {t().retry}
                     </Button>
                   </Show>
-                  <span class="nb-plink">
-                    <Button variant="text" icon="link" onClick={copyNoteLink}>
-                      {t().copyNoteLink}
-                    </Button>
-                  </span>
+                  <button type="button" class="nb-lnk nb-plink" onClick={copyNoteLink}>
+                    <i class="ti ti-link" aria-hidden="true" />
+                    {t().copyNoteLink}
+                  </button>
                 </div>
               </div>
             </Show>
@@ -1600,7 +1599,9 @@ export default function NoteDetails(props: NoteDetailsProps) {
                         <p class="nb-quiet nb-none">{t().noBacklinkMatches}</p>
                       </Show>
                       <Show when={!backlinksLoaded() && backlinksFailed()}>
-                        <Failed text={t().backlinksSearchFailed} onRetry={() => setBacklinksSnapshot((snapshot) => ({ ...snapshot }))} />
+                        <div class="nb-notice-frame">
+                          <Failed text={t().backlinksSearchFailed} onRetry={() => setBacklinksSnapshot((snapshot) => ({ ...snapshot }))} />
+                        </div>
                       </Show>
                       <Show when={backlinksLoading()}>
                         <LinkRowsLoading
