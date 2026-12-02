@@ -108,7 +108,7 @@ beforeAll(async () => {
       }
       const asset = assets.get(url.pathname.slice(1));
       if (asset) return new Response(asset, { headers: { "Content-Type": "application/javascript" } });
-      // the shell's fonts (plex.css) and logo; its other assets are not part of these pictures
+      // the shell's fonts (onest.css) and logo; its other assets are not part of these pictures
       if (url.pathname.startsWith("/ui/")) return new Response(Bun.file(resolve(ui, "dist", url.pathname.slice(4))));
       if (url.pathname === "/branding/logo") return new Response(Bun.file(resolve(ui, "../cloud/public/logo.svg")));
       if (/\.[a-z0-9]+$/.test(url.pathname)) return new Response(null, { status: 404 });
@@ -126,7 +126,7 @@ beforeAll(async () => {
           page
             .replace(
               "</head>",
-              '<link rel="stylesheet" href="/ui/plex.css"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/tabler-icons.css"></head>',
+              '<link rel="stylesheet" href="/ui/onest.css"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/tabler-icons.css"></head>',
             )
             .replace(
               "</body>",
@@ -290,6 +290,38 @@ for (const name of Object.keys(weatherScreenFixtures))
       }
     }
   }, 60_000);
+
+// The week's and the hours' numbers stand in columns. Onest's own figures differ in width, so each cell asks for tabular
+// ones, also where it takes a type role of its own on the phone.
+for (const width of [1440, 390])
+  test(`every number cell of the week and the hours sets equal figures at ${width} px`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    try {
+      await page.goto(`${server.url.href}?screen=record`);
+      await page.locator('[data-k2-part="Workspace"]').waitFor();
+      await page.addStyleTag({ url: "/ui/onest.css" });
+      await page.evaluate(() => Promise.all(["400", "600"].map((weight) => document.fonts.load(`${weight} 14px Onest`))));
+      await settled(page);
+      const cells = await page.locator(".wxp-wk > :is(.lo, .hi, .rn), .wxp-hr > :is(.tm, .dg, .rn)").evaluateAll((cells) =>
+        cells.map((cell) => {
+          const widths = ["11 %", "88 %"].map((text) => {
+            const probe = document.createElement("span");
+            probe.style.cssText = "position:absolute;white-space:nowrap";
+            probe.textContent = text;
+            cell.append(probe);
+            const width = probe.getBoundingClientRect().width;
+            probe.remove();
+            return width;
+          });
+          return { cell: `${cell.parentElement!.className} ${cell.className}`, difference: Math.abs(widths[0]! - widths[1]!) };
+        }),
+      );
+      expect(cells.length).toBeGreaterThan(30);
+      expect(cells.filter((cell) => cell.difference > 0.1)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
 
 // The deeds of an open place, through its menu: the wall display up to the new window, the Cloud ID to the clipboard,
 // and removing it after the question. Both clipboard and window are recorded in the page, the same in every engine.

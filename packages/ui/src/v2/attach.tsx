@@ -12,7 +12,7 @@ import { resolveWorkspaceMessages } from "./workspace-messages";
 
 export type AttachOptions = {
   /**
-   * The person collapsed or expanded the sidebar (its button or Mod+Alt+S): keep it, such as in a cookie, so the next
+   * The person collapsed or expanded the sidebar (its seam or Mod+Alt+S): keep it, such as in a cookie, so the next
    * page renders it the same way from the server (`Workspace` `sidebarCollapsed`).
    */
   onSidebarCollapsedChange?: (collapsed: boolean) => void;
@@ -22,6 +22,12 @@ const attached = Symbol.for("k2b.ui.v2.workspace.attached");
 // the keys under which the page finds its asking and toasting functions (`Dialog.confirm`, `useToast`)
 const confirmKey = Symbol.for("k2b.ui.v2.confirm");
 const sidebarKey = Symbol.for("k2b.ui.v2.toggleSidebar");
+// the way the sidebar's seam shuts and opens the sidebar (also in layout.tsx)
+const collapseKey = Symbol.for("k2b.ui.v2.collapseSidebar");
+// the options of the page's frame entry (`attachWorkspaces`), which a Workspace that attaches itself (an island) uses too
+const pageKey = Symbol.for("k2b.ui.v2.pageOptions");
+// … or, before the page's frame entry is there, the last change of a sidebar it has not heard of
+const pageOptions = (): AttachOptions | boolean | undefined => Reflect.get(document, pageKey);
 const toasterKey = Symbol.for("k2b.ui.v2.toaster");
 const island = "solid-island, solid-client";
 
@@ -260,10 +266,7 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
   element.append(host);
   const head = element.querySelector<HTMLElement>(':scope > .k2-ws-main > [data-slot="head"]');
   const toggle = head?.querySelector<HTMLElement>(":scope > .k2-ws-toggle");
-  const collapse = head?.querySelector<HTMLElement>(":scope > .k2-ws-collapse");
   const aside = element.querySelector<HTMLElement>(":scope > .k2-ws-side");
-  const t = resolveUiMessages();
-  const words = resolveWorkspaceMessages();
 
   // The live parts load once; a load that fails is tried again by the next use, and a use that was waiting for it
   // says so at the bottom of the page with "Retry", which runs it again. Nothing waits in silence.
@@ -345,43 +348,59 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
     listen(toggle, "focus", prefetch);
   }
 
-  // The collapse of the sidebar on a wide screen: its button, Mod+Alt+S, and the state kept by the caller.
-  if (collapse && aside) {
-    // the button speaks the language of the page, as the server rendered it
-    const set = (collapsed: boolean) => {
-      element.toggleAttribute("data-collapsed", collapsed);
-      collapse.setAttribute("aria-expanded", String(!collapsed));
-      collapse.setAttribute("aria-label", collapsed ? t.showSidebar : words.hideSidebar);
-      collapse.setAttribute("title", collapsed ? t.showSidebar : words.hideSidebar);
-      options.onSidebarCollapsedChange?.(collapsed);
+  // The sidebar that narrows to a rail of symbols: its seam (`useGrip` `collapse`), Mod+Alt+S, and the state kept by the
+  // caller. The rail stays, so the sidebar never leaves the page.
+  const seam = element.querySelector<HTMLElement>(":scope > .k2-ws-side + .k2-seam > .k2-grip");
+  // a seam of the server's markup comes alive with its first use; shut or opened by Mod+Alt+S or a command before that,
+  // it comes alive then, so its name and values follow the sidebar
+  let wakeSeam: (() => void) | undefined;
+  if (element.hasAttribute("data-collapsible") && aside && seam) {
+    const focus = document.activeElement;
+    let gone = false;
+    const rail = import("./rail-base").then(
+      (base) => (gone ? undefined : { keep: base.keepSidebar, ...base.mountRail(aside, seam, host, focus) }),
+      () => undefined,
+    );
+    stops.push(() => {
+      gone = true;
+      void rail.then((parts) => parts?.stop());
+    });
+    const tell = (collapsed: boolean) => {
+      const page = () => {
+        const now = pageOptions();
+        return typeof now === "object" ? now : undefined;
+      };
+      const told = options.onSidebarCollapsedChange ?? page()?.onSidebarCollapsedChange;
+      told?.(collapsed);
+      void rail.then((parts) => {
+        // the mark's cookie keeps it; else the page's frame entry hears it, also one that came meanwhile or still comes
+        if (parts?.keep(collapsed) || told) return;
+        const entry = page();
+        if (entry) entry.onSidebarCollapsedChange?.(collapsed);
+        else Reflect.set(document, pageKey, collapsed);
+      });
     };
-    // Mod+Alt+S and `toggleWorkspaceSidebar`: in a narrow window the sidebar is a drawer, and they open and close it
-    // The Nav's own button (`Workspace collapsible` with a Nav) puts the sidebar away from the end of its title row; the
-    // head's button then brings it back. The focus goes with each to the button that now stands, so it is never lost.
-    const away = aside.querySelector<HTMLElement>(".k2-nav-away");
+    const set = (collapsed: boolean) => {
+      if (element.hasAttribute("data-collapsed") === collapsed) return;
+      const held = document.activeElement;
+      element.toggleAttribute("data-collapsed", collapsed);
+      void rail.then((parts) => parts?.settle(held));
+      wakeSeam?.();
+      tell(collapsed);
+    };
+    // what the seam did before the frame was there: the frame does it again, so the page hears it
+    const early: unknown = Reflect.get(element, collapseKey);
+    Reflect.set(element, collapseKey, set);
+    if (typeof early === "boolean") tell(early);
+    stops.push(() => Reflect.deleteProperty(element, collapseKey));
+    // Mod+Alt+S and `toggleWorkspaceSidebar`; where the columns leave it no more room than its rail, nothing to toggle
     const toggleSidebar = (): boolean => {
-      if (toggle && toggle.getClientRects().length > 0) void withLive((parts) => parts.toggleDrawer()).catch(() => {});
-      else if (collapse.getClientRects().length > 0 || (away && away.getClientRects().length > 0)) {
-        const collapsed = !element.hasAttribute("data-collapsed");
-        // the focus in the sidebar that goes away moves to the button that brings it back
-        const inside = collapsed && aside.contains(document.activeElement);
-        set(collapsed);
-        if (inside) collapse.focus();
-      } else return false;
+      if (!seam.getClientRects().length) return false;
+      set(!element.hasAttribute("data-collapsed"));
       return true;
     };
     Reflect.set(element, sidebarKey, toggleSidebar);
     stops.push(() => Reflect.deleteProperty(element, sidebarKey));
-    listen(collapse, "click", () => {
-      const collapsed = !element.hasAttribute("data-collapsed");
-      set(collapsed);
-      if (!collapsed && away) away.focus();
-    });
-    if (away)
-      listen(away, "click", () => {
-        set(true);
-        collapse.focus();
-      });
     listen(document, "keydown", (event) => {
       if (!(event instanceof KeyboardEvent)) return;
       if (event.defaultPrevented || !event.altKey || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.code !== "KeyS") return;
@@ -406,6 +425,7 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
     let held: PointerEvent | undefined;
     const bind = (parts: Live) => (handle ??= parts.bindGrip(grip));
     const ahead = () => void load().then(bind, () => {});
+    if (grip === seam) wakeSeam = ahead;
     listen(grip, "pointerenter", ahead);
     listen(grip, "focus", ahead);
     listen(grip, "pointerdown", (event) => {
@@ -469,10 +489,10 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
 };
 
 /**
- * Hides or shows the sidebar of the page's first workspace that has the collapse (`collapsible`), as its button and
- * Mod+Alt+S do: on a wide screen it collapses or expands it, and `onSidebarCollapsedChange` hears the change; where
- * the sidebar is a drawer, it opens or closes the drawer. For a command of the page, such as "Hide navigation" in a
- * search. Returns false when no attached workspace has the collapse or its sidebar shows neither way (the phone).
+ * Narrows the sidebar of the page's first workspace that has the rail (`collapsible`) to its symbols, or opens it again,
+ * as its seam and Mod+Alt+S do; `onSidebarCollapsedChange` hears the change. For a command of the page, such as "Narrow
+ * navigation" in a search. Returns false when no attached workspace has the rail, or its columns leave the sidebar no
+ * more room than it, or it does not stand (the phone).
  */
 export const toggleWorkspaceSidebar = (root?: ParentNode): boolean => {
   if (typeof document === "undefined") return false;
@@ -486,13 +506,19 @@ export const toggleWorkspaceSidebar = (root?: ParentNode): boolean => {
 /**
  * Attaches every Workspace of the page that is not inside an island (those attach themselves). The frame entry of a
  * page calls it once, after the page is there: in Cloud the `ui: "v2"` layout does; a standalone app writes a
- * `.client.tsx` with `onMount(() => onCleanup(attachWorkspaces()))` and renders it once on the page.
+ * `.client.tsx` with `onMount(() => onCleanup(attachWorkspaces()))` and renders it once on the page. Its options also
+ * reach the Workspaces that islands render, such as `onSidebarCollapsedChange` for their collapsed sidebar.
  */
 export const attachWorkspaces = (options: AttachOptions = {}, root: ParentNode = document): (() => void) => {
   const stops = [...root.querySelectorAll<HTMLElement>("[data-k2-workspace]")]
     .filter((element) => !element.closest(island))
     .map((element) => attachWorkspace(element, options));
+  // a Workspace in an island attaches itself, and hands its changes to the same options
+  const untold = pageOptions();
+  Reflect.set(document, pageKey, options);
+  if (typeof untold === "boolean") options.onSidebarCollapsedChange?.(untold);
   return () => {
     for (const stop of stops) stop();
+    if (pageOptions() === options) Reflect.deleteProperty(document, pageKey);
   };
 };

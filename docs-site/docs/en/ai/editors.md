@@ -174,6 +174,12 @@ Temporary connection, maintenance and token-refresh failures keep reconnecting.
 Older cld hosts without a distinct sign-in error also keep retrying; use Stop
 if the connection cannot recover.
 
+A downloaded file appears at its chosen local path only after the download
+finishes. A failed download leaves no partial file there, and a file created at
+that path during the download is preserved.
+If the folder does not support hard links, saving a new file fails and asks
+you to choose another folder.
+
 A local step such as a file write or a Bash command runs once. When its result
 does not reach Cloud, for example because the connection drops, the next
 message in this chat sends the same result again instead of running the step
