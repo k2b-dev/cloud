@@ -1941,8 +1941,11 @@ type CapabilityResult<T> = {
     href: string;
     title?: string;
   }>;
+  widget?: { title?: string; note?: string };
 };
 ```
+
+`widget` is for a [dashboard tile](/en/docs/platform/dashboard-widgets) alone.
 
 Every result reference contains the stable identity fields `type` and `id`.
 When the provider already knows a useful current label, it may add `title`, a

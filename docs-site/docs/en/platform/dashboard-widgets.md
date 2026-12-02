@@ -5,7 +5,7 @@ section: Platform services
 order: 570
 description: Show a capability Query's answer view on the shared Cloud dashboard.
 tags: [dashboard, widgets, capabilities, authorization]
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 
 # Dashboard widgets
@@ -110,6 +110,22 @@ The dashboard binds the view to the result's `data`, checks it for the
 `widget` place, and renders only that bound view. Raw `data` never reaches
 the tile. The trimmed `summary`, capped at 80 characters, supplies the
 headline under the dashboard greeting.
+
+The result may also carry `widget: { title?, note? }`, for the tile alone:
+`title` (at most 80 characters) replaces the Query's title in the tile's head,
+and `note` (at most 120) stands as one quiet line above the view. The tile
+opens the result's first `open` link, otherwise the application. Return
+`widget` whenever the Query is called; every caller but a tile gets the result
+without it.
+
+```ts
+return ok({
+  data: { count },
+  widget: { note: "2 warehouses" },
+  links: [{ rel: "open", href: "/app/inventory/low" }],
+  view: { version: 1, blocks: [{ kind: "Text", text: "3 items need attention" }] },
+});
+```
 
 | Size | Nodes in the whole view | Rows in the whole view | Table columns | Form fields |
 | --- | --- | --- | --- | --- |

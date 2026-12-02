@@ -137,4 +137,11 @@ test("a capability widget renders its bound view through WidgetBlockTree in SSR 
   expect(html).toContain("A capability answer");
   expect(html).toContain("Three tasks due");
   expect(render(JSON.parse(JSON.stringify(input)))).toBe(html);
+  // an answer that names its tile stands in the head, with its note above the view and its link behind the title
+  const answer = input.answered["spaces/today"];
+  const own = { ...answer, widget: { ...answer.widget, title: "Studio", meta: "2 of 9", href: "/app/spaces/studio" } };
+  const ownInput = { ...input, answered: { "spaces/today": own } };
+  const named = render(ownInput);
+  for (const text of ["Studio", "2 of 9", "/app/spaces/studio"]) expect(named).toContain(text);
+  expect(named.indexOf("2 of 9")).toBeLessThan(named.indexOf("A capability answer"));
 });
