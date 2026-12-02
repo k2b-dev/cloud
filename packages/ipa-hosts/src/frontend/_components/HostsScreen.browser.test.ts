@@ -381,9 +381,13 @@ describe("Hosts on v2", () => {
       expect(reads).toBe(0);
       await tab.getByRole("button", { name: "alle 5 Minuten" }).click();
       const dialog = tab.getByRole("dialog");
-      await dialog.locator("[data-k2-part=Loading]").waitFor();
+      const input = dialog.getByRole("textbox", { name: "Zeitplan (Cron)" });
+      await input.waitFor();
+      expect(await input.isDisabled()).toBe(true);
+      expect(await input.inputValue()).toBe("");
       expect(await dialog.getByRole("button", { name: "Speichern" }).isDisabled()).toBe(true);
-      const loading = await dialog.locator("[data-k2-part=Loading]").boundingBox();
+      await settled(tab);
+      const loading = await dialog.locator("[data-k2-part=Field]").boundingBox();
       release();
       await dialog.locator("[data-k2-part=Failed]").waitFor();
       expect(reads).toBe(1);
@@ -391,10 +395,12 @@ describe("Hosts on v2", () => {
       await dialog.getByRole("textbox", { name: "Zeitplan (Cron)" }).waitFor();
       expect(reads).toBe(2);
       expect(await dialog.locator("[data-k2-part=Failed]").count()).toBe(0);
-      console.info("ipa-hosts schedule geometry", {
-        loadingHeight: loading?.height,
-        fieldHeight: (await dialog.locator("[data-k2-part=Field]").boundingBox())?.height,
-      });
+      expect(await input.isDisabled()).toBe(false);
+      await settled(tab);
+      const loaded = await dialog.locator("[data-k2-part=Field]").boundingBox();
+      expect(loading).not.toBeNull();
+      expect(loaded).not.toBeNull();
+      expect(Math.abs(loading!.height - loaded!.height)).toBeLessThan(1);
       expect(calls).toEqual([]);
       expect(errors).toEqual([]);
     } finally {

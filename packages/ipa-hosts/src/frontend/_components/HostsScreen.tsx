@@ -10,7 +10,6 @@ import {
   Failed,
   Field,
   Input,
-  Loading,
   Lookup,
   Menu,
   type NavProps,
@@ -147,10 +146,10 @@ export default function HostsScreen(props: HostsScreenProps) {
     else location.reload();
     return new Promise<never>(() => {});
   };
-  const createDeed = (deed: (signal: AbortSignal) => Promise<{ ok: boolean }>, next?: string) => {
+  const createDeed = (deed: (signal: AbortSignal) => Promise<{ ok: boolean }>) => {
     // Menu deeds have no mounted Button; their mutation owns the existing retry toast.
     const action = mutation.create({
-      mutation: async (_: void, { abortSignal }) => {
+      mutation: async (next: string | undefined, { abortSignal }) => {
         const response = await deed(abortSignal);
         if (!response.ok) throw new Error(t().notDone);
         return done(next);
@@ -163,10 +162,10 @@ export default function HostsScreen(props: HostsScreenProps) {
   const run = (id: string, deed: (signal: AbortSignal) => Promise<{ ok: boolean }>, next?: string) => {
     let action = deeds.get(id);
     if (!action) {
-      action = createDeed(deed, next);
+      action = createDeed(deed);
       deeds.set(id, action);
     }
-    return action.mutate();
+    return action.mutate(next);
   };
 
   // This is the accepted background job, not the HTTP request in flight.
@@ -898,19 +897,18 @@ export default function HostsScreen(props: HostsScreenProps) {
         }
       >
         <Show when={failure()}>{(text) => <Notice tone="bad">{text()}</Notice>}</Show>
-        <Show when={!scheduleRead.loading() && !scheduleRead.refreshing()} fallback={<Loading lines={3} />}>
-          <Show
-            when={!scheduleRead.error()}
-            fallback={<Failed text={t().scheduleLoadFailed} onRetry={() => setScheduleRequest((request) => request + 1)} />}
-          >
-            <Field label={t().syncSchedule} hint={t().syncScheduleDescription({ timezone: schedule()?.timezone ?? "" })}>
-              <Input
-                value={schedule()?.cron ?? ""}
-                placeholder="*/5 * * * *"
-                onInput={(cron) => setSchedule((value) => value && { ...value, cron })}
-              />
-            </Field>
-          </Show>
+        <Show
+          when={!scheduleRead.error()}
+          fallback={<Failed text={t().scheduleLoadFailed} onRetry={() => setScheduleRequest((request) => request + 1)} />}
+        >
+          <Field label={t().syncSchedule} hint={t().syncScheduleDescription({ timezone: schedule()?.timezone ?? "" })}>
+            <Input
+              value={scheduleRead.loading() || scheduleRead.refreshing() ? "" : (schedule()?.cron ?? "")}
+              disabled={!schedule()?.loaded || scheduleRead.loading() || scheduleRead.refreshing()}
+              placeholder={scheduleRead.loading() || scheduleRead.refreshing() ? undefined : "*/5 * * * *"}
+              onInput={(cron) => setSchedule((value) => value && { ...value, cron })}
+            />
+          </Field>
         </Show>
       </Dialog>
     </AdminWorkspace>
