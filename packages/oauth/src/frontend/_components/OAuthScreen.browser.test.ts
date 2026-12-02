@@ -248,7 +248,7 @@ describe("OAuth on v2", () => {
       releaseQuiet = resolve;
     });
     let reads = 0;
-    await context.route(`**${API}`, async (route) => {
+    await context.route(`**${API}?**`, async (route) => {
       if (route.request().method() !== "GET") return route.fallback();
       reads += 1;
       if (reads === 1) {
