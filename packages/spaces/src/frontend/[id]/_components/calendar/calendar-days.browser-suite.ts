@@ -364,7 +364,7 @@ afterEach(async () => {
 
 const pageHtml = (options: { canWrite: boolean; items: CalendarItem[]; tray: CalendarTray; href: string; theme?: "light" | "dark" }) =>
   `<!doctype html><html lang="de" class="${options.theme ?? "light"}"><head><title>Project calendar</title><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
-  `<link rel="stylesheet" href="/ui/plex.css"><link rel="stylesheet" href="/ui/tabler.css"><style>${css}</style>` +
+  `<link rel="stylesheet" href="/ui/onest.css"><link rel="stylesheet" href="/ui/tabler.css"><style>${css}</style>` +
   "<style>solid-client,solid-island{display:contents}</style></head>" +
   `<body class="k2b-ui" style="margin:0"><main class="k2-ui" data-k2-host-navigation style="display:flex;flex-direction:column;height:100dvh;box-sizing:border-box">${serverBody(options)}</main>` +
   `<script type="module">document.querySelectorAll('solid-island').forEach((e)=>import('/_ssr/'+e.dataset.id+'.js'))</script></body></html>`;
@@ -564,9 +564,9 @@ describe(`Spaces day and week views in ${browserName}`, () => {
         const footer = await popover.getByRole("button", { name: "Anlegen", exact: true }).boundingBox();
         const font = await popover.getByRole("textbox").evaluate(async (input) => {
           await document.fonts.ready;
-          return { family: getComputedStyle(input).fontFamily, plexLoaded: document.fonts.check('14px "IBM Plex Sans"') };
+          return { family: getComputedStyle(input).fontFamily, plexLoaded: document.fonts.check('14px "Onest"') };
         });
-        expect(font.family).toContain("IBM Plex Sans");
+        expect(font.family).toContain("Onest");
         expect(font.plexLoaded).toBe(true);
         await page.addScriptTag({ content: axeScript });
         expect(

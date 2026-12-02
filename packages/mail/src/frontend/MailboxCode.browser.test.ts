@@ -55,8 +55,8 @@ const iconSource = await Bun.file(iconCss).text();
 const iconFont = iconSource.match(/url\((\.\/[^)"']+\.woff2)[^)]*\)/)?.[1];
 if (!iconFont) throw new Error("Missing Tabler WOFF2 file");
 const icons = { css: iconSource.replace(iconFont, "/tabler.woff2"), font: resolve(dirname(iconCss), iconFont) };
-// And the product's typeface, IBM Plex, so widths and wraps match what people see.
-const plexCss = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/plex.css"));
+// And the product's typeface, Onest, so widths and wraps match what people see.
+const plexCss = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css"));
 const plexSource = await Bun.file(plexCss).text();
 const plexFiles = new Map(
   [...new Set(plexSource.match(/\.\/fonts\/[^)"']+\.woff2/g) ?? [])].map((file) => [

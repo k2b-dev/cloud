@@ -5,6 +5,7 @@ import { freeipa } from "../../server/services";
 import * as settings from "../settings";
 import { preserveTestSettings } from "../settings/settings.test-fixture";
 import { add as addIpaGroup } from "./groups";
+import * as groups from "./groups";
 import { syncFromIpa, syncUser } from "./sync";
 import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
 import { lockAdmins, withAdminTransaction } from "../accounts/admin-guard";
@@ -215,7 +216,17 @@ suiteFor(
     expect(result).toMatchObject({ status: "synced" });
     expect(statements.filter((statement) => statement.includes("pg_advisory"))).toEqual([]);
     console.info("P4 ordinary single-sync SQL statements", statements.length);
-    expect(statements).toHaveLength(14);
+    expect(statements).toHaveLength(13);
+  });
+  test("single-user sign-in cannot use the administrator compatibility row as directory scope", async () => {
+    directory = [{ uid: "compat-scope", mail: "compat@example.test", entry: "entry-compat" }];
+    await syncFromIpa();
+    const user = await account("compat-scope");
+    if (!user) throw new Error("Missing fixture account");
+    await sql`UPDATE auth.users SET is_admin=true WHERE id=${user.id}::uuid`;
+    await settings.set("freeipa.groups.base_sync", ["cloud:admin"]);
+    expect(await syncUser("compat-scope")).toEqual({ status: "out_of_scope", userId: user.id });
+    expect((await sql`SELECT is_admin FROM auth.users WHERE id=${user.id}::uuid`)[0]?.is_admin).toBe(true);
   });
   test("an expired single-sync response cannot remove an account renewed after that response began", async () => {
     directory = [{ uid: "sync-renewed", mail: "renewed@example.test", entry: "entry-renewed" }];
@@ -472,6 +483,69 @@ suiteFor(
     await syncFromIpa();
     expect(await account("ada")).toBeUndefined();
     expect(await account("ada.l")).toMatchObject({ id: original!.id, provider: "ipa", mail: "ada.l@example.test" });
+  });
+
+  test("sign-in reads the projection committed by a full sync while it waits for the account lock", async () => {
+    directory = [{ uid: "ada", mail: "ada@example.test", entry: "entry-ada" }];
+    await syncFromIpa();
+    const user = await account("ada");
+    if (!user) throw new Error("Missing fixture account");
+    // Keep sync scope, but remove the full-profile membership in the next snapshot.
+    const originalRpc = rpc.getMockImplementation()!;
+    rpc.mockImplementation(async (request) =>
+      request.method === "group_find"
+        ? list([
+            { cn: ["cloud"], member_user: ["ada"] },
+            { cn: ["people"], member_user: [] },
+          ])
+        : originalRpc(request),
+    );
+    const writer = await sql.reserve();
+    let fullSync: Promise<void> | undefined;
+    let signIn: ReturnType<typeof syncUser> | undefined;
+    const blockedBy = async (pid: number) => {
+      const deadline = performance.now() + 5_000;
+      for (;;) {
+        const [row] = await sql<{ pid: number }[]>`SELECT pid FROM pg_stat_activity
+          WHERE datname=current_database() AND ${pid}::int=ANY(pg_blocking_pids(pid)) LIMIT 1`;
+        if (row) return row.pid;
+        if (performance.now() >= deadline) throw new Error("Expected the fixture writer to block the next phase");
+        await Bun.sleep(10);
+      }
+    };
+    try {
+      await writer`BEGIN`;
+      await writer`LOCK TABLE auth.groups IN SHARE MODE`;
+      const [holder] = await writer<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      fullSync = syncFromIpa();
+      // Full sync has updated and locked the account, but cannot yet rebuild memberships.
+      const syncPid = await blockedBy(holder!.pid);
+      signIn = syncUser("ada");
+      await blockedBy(syncPid);
+      await writer`COMMIT`;
+      await fullSync;
+      expect(await signIn).toEqual({ status: "synced", userId: user.id });
+      expect((await sql<{ profile: string }[]>`SELECT profile FROM auth.users WHERE id=${user.id}::uuid`)[0]?.profile).toBe("guest");
+    } finally {
+      await writer`ROLLBACK`;
+      writer.release();
+      await Promise.allSettled([fullSync, signIn]);
+    }
+  }, 20_000);
+
+  test("Make local (keep profile) retains the profile after a group edit removes sync scope", async () => {
+    directory = [{ uid: "ada", mail: "ada@example.test", entry: "entry-ada" }];
+    await syncFromIpa();
+    const user = await account("ada");
+    const [group] = await sql<{ id: string }[]>`SELECT id FROM auth.groups WHERE name='cloud' AND provider='ipa'`;
+    rpc.mockResolvedValueOnce({ id: 0, error: null, result: { result: {} } });
+    expect((await groups.removeMember({ id: group!.id, user: user!.id, ipaSession: "fixture-session" })).ok).toBe(true);
+    expect((await sql<{ profile: string }[]>`SELECT profile FROM auth.users WHERE uid='ada'`)[0]?.profile).toBe("user");
+    directory = [];
+    await syncFromIpa();
+    expect(await sql<{ provider: string; profile: string }[]>`SELECT provider,profile FROM auth.users WHERE uid='ada'`).toEqual([
+      expect.objectContaining({ provider: "local", profile: "user" }),
+    ]);
   });
 
   test("an existing account without a stored entry ID is bound by username", async () => {

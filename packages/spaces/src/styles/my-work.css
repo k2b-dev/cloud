@@ -54,6 +54,10 @@
   padding: 0 24px;
   overflow: auto;
 }
+/* the rows reach the pane's edges, so what stands in their place brings the text edge of a row */
+.xp-state {
+  padding-inline: var(--k2-edge);
+}
 
 /* ── groups ── */
 .xp-gh {

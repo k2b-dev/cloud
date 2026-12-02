@@ -5,12 +5,18 @@
    @k2b/ui v2 tokens where one exists; numbers without a token keep the mockup's value. Reads tokens only and never
    names a v2 class. Scope: `.gv-rec`.
 
-   Token map: as styles/grids-config.port.css; the grid's cell edge #f0f0f2 → --k2-line-subtle, the computed column
-   n25 → n50 half on the surface, the cell under the pointer → --k2-line-control, focus → --k2-blue. Kept from the
-   mockup: the 116 px labels (104 px on the phone), the 340 px Verlauf column, the 54 px indent of facts under the
+   Token map: as styles/grids-config.port.css; the grid's approved values, measured against v20: the cell edge #f0f0f2
+   and the cell under the pointer #dadade are mixes of two neighbours of the neutral scale (no token of their own), the
+   computed column n25 → n50 half on the surface, the focus #1d4ed8 → --k2-blue-ink, the ring of an error #dc2626 → a mix
+   of the two inks of wrong. A row is 32 px with its line: a control in a cell is one px lower. Kept from the mockup: the 116 px labels (104 px on the phone), the 340 px Verlauf column, the 54 px indent of facts under the
    mark. */
 
 .gv-rec {
+  --gv-grid-edge: color-mix(in srgb, var(--k2-n200) 25%, var(--k2-n100));
+  --gv-grid-hover: color-mix(in srgb, var(--k2-n300) 62%, var(--k2-n200));
+  --gv-grid-bad: color-mix(in srgb, var(--k2-bad-dot) 45%, var(--k2-bad));
+  /* what a cell's control may take of a row: the row less its line */
+  --gv-grid-control: calc(var(--k2-h-dense) - 1px);
   container: gv-rec / inline-size;
   font: var(--k2-t-row);
   color: var(--k2-text);
@@ -266,13 +272,13 @@
 .gv-grid td {
   height: var(--k2-h-dense);
   padding: 0;
-  border-bottom: 1px solid var(--k2-line-subtle);
+  border-bottom: 1px solid var(--gv-grid-edge);
   white-space: nowrap;
   color: var(--k2-text);
 }
 .gv-grid td + td,
 .gv-grid th + th {
-  box-shadow: inset 1px 0 0 var(--k2-line-subtle);
+  box-shadow: inset 1px 0 0 var(--gv-grid-edge);
 }
 .gv-grid tr:last-child td {
   border-bottom: 0;
@@ -303,7 +309,7 @@
   color: inherit;
   text-align: inherit;
   width: 100%;
-  height: var(--k2-h-dense);
+  height: var(--gv-grid-control);
   border: 0;
   margin: 0;
   padding: 0 8px;
@@ -314,16 +320,17 @@
   color: var(--k2-n400);
 }
 .gv-grid td:hover .gv-cell {
-  box-shadow: inset 0 0 0 1px var(--k2-line-control);
+  box-shadow: inset 0 0 0 1px var(--gv-grid-hover);
 }
 .gv-grid td .gv-cell:focus-visible,
 .gv-grid td .gv-cell:focus {
   outline: 0;
-  box-shadow: inset 0 0 0 2px var(--k2-blue);
+  border-radius: 0;
+  box-shadow: inset 0 0 0 2px var(--k2-blue-ink);
   background: var(--k2-surface);
 }
 .gv-grid td[data-err] .gv-cell {
-  box-shadow: inset 0 0 0 2px var(--k2-bad-dot);
+  box-shadow: inset 0 0 0 2px var(--gv-grid-bad);
 }
 .gv-grid .gv-x {
   width: 28px;
@@ -333,7 +340,7 @@
   all: unset;
   cursor: pointer;
   width: 28px;
-  height: var(--k2-h-dense);
+  height: var(--gv-grid-control);
   display: grid;
   place-items: center;
   color: var(--k2-n400);
@@ -360,7 +367,7 @@
   gap: 4px;
 }
 .gv-perr {
-  font-size: 12px;
+  font: var(--k2-t-meta);
   color: var(--k2-bad);
   display: flex;
   align-items: center;
@@ -456,7 +463,7 @@
     cursor: pointer;
   }
   .gv-pr {
-    border-bottom: 1px solid var(--k2-line-subtle);
+    border-bottom: 1px solid var(--gv-grid-edge);
     padding: 6px 0;
   }
   .gv-pr[data-err] .gv-pr-top span {
@@ -478,7 +485,7 @@
   }
   .gv-pm {
     display: block;
-    font-size: 12px;
+    font: var(--k2-t-meta);
     color: var(--k2-n500);
   }
   .gv-padd {

@@ -5,7 +5,7 @@ section: Reference
 order: 1276
 description: Display account categories, manage Linux identities, and pair or remove a person's Cloud app devices through supported APIs.
 tags: [accounts, api, linux]
-updated: 2026-11-11
+updated: 2026-12-02
 ---
 
 # Account administration API
@@ -208,6 +208,15 @@ Use the dedicated administration API rather than
 editing that JSON setting directly. Allocation and the current configuration
 are checked inside each database transaction. No partial account or group
 allocation is published when a check fails.
+
+## Update FreeIPA group relationships
+
+FreeIPA group member and manager changes follow the directory result.
+Repeating an addition for an existing relationship or a removal for an absent
+one returns success and brings Cloud's membership list into agreement.
+When the directory rejects an entry, the request returns HTTP 400 and leaves
+that relationship unchanged in Cloud. A rejection of the whole request keeps
+its own status.
 
 ## Create and prepare POSIX groups
 

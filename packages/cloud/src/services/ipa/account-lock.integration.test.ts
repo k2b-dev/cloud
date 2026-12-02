@@ -450,7 +450,9 @@ suiteFor(
         refresh: 13,
       });
       const fullSync = await meter.during(() => syncFromIpa());
-      expect(fullSync.length).toBe(24);
+      console.info("P4 unchanged full-sync SQL statements", fullSync.length);
+      // Includes P4's source administrator observation and guard transaction.
+      expect(fullSync.length).toBe(44);
     } finally {
       await meter.close();
     }
