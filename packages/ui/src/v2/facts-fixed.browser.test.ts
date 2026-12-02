@@ -62,7 +62,12 @@ for (const [width, column] of [
           return Math.round(Math.abs(top(pair.querySelector("dt")!) - top(pair.querySelector(".k2-fact-value")!)));
         });
         const quote = getComputedStyle(document.querySelector(".k2-fact-value[data-quote]")!);
-        return { labels: [...new Set(labels)], values: [...new Set(values)], apart: Math.max(...lines), quote: [quote.borderLeftWidth, quote.paddingLeft] };
+        return {
+          labels: [...new Set(labels)],
+          values: [...new Set(values)],
+          apart: Math.max(...lines),
+          quote: [quote.borderLeftWidth, quote.paddingLeft],
+        };
       });
       expect(found.labels.length).toBe(1);
       expect(found.values.length).toBe(1);
