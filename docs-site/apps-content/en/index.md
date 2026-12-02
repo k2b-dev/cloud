@@ -16,8 +16,7 @@ Cloud supplies shared identity, access, navigation, operations, and other
 platform building blocks.
 
 This catalog answers three questions: what an application is for, which
-resources it owns, and which Cloud building blocks it uses. Open **Help** inside
-a running application for detailed usage instructions.
+resources it owns, and which Cloud building blocks it uses.
 
 ## Work
 
@@ -75,7 +74,6 @@ These apps run separately and connect to your Cloud installations.
 | --- | --- |
 | What does this application provide? | This Apps catalog |
 | What do I need to deploy these applications? | [Deployment requirements](/en/docs/operations/deployment-requirements) |
-| How do I use the product UI? | Help inside the running application |
 | How do I build or extend a Cloud application? | [Developer documentation](/en/docs) |
 | Which shared components can I use? | [UI catalog](/en/ui) |
 | What can my installed CLI do? | `cld help` and `cld <module> help` |

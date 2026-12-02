@@ -566,6 +566,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
       { table_name: "code.activations", trigger_name: "activation_insert_live" },
       { table_name: "code.activations", trigger_name: "activation_live" },
       { table_name: "code.version_decisions", trigger_name: "decision_live" },
+      { table_name: "code.version_revocations", trigger_name: "revocation_live" },
       { table_name: "code.version_withdrawals", trigger_name: "withdrawal_live" },
     ]);
     const code = await newCode();
@@ -592,6 +593,13 @@ suiteFor("database", "nats")("durable Code activation", () => {
         reset: () => sql`DELETE FROM code.version_withdrawals WHERE version_id=${versionId}::uuid`,
         disable: () => sql`ALTER TABLE code.version_withdrawals DISABLE TRIGGER withdrawal_live`,
         enable: () => sql`ALTER TABLE code.version_withdrawals ENABLE TRIGGER withdrawal_live`,
+      },
+      {
+        name: "revocation",
+        write: () => sql`INSERT INTO code.version_revocations(version_id,revoked_by) VALUES(${versionId}::uuid,${ownerId}::uuid)`,
+        reset: () => sql`DELETE FROM code.version_revocations WHERE version_id=${versionId}::uuid`,
+        disable: () => sql`ALTER TABLE code.version_revocations DISABLE TRIGGER revocation_live`,
+        enable: () => sql`ALTER TABLE code.version_revocations ENABLE TRIGGER revocation_live`,
       },
       {
         name: "activation insert",

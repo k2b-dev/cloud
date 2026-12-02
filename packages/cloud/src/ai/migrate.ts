@@ -977,6 +977,12 @@ export const migrateCloudAi = async (): Promise<void> => {
 
   // Last model the user actually ran a turn with — preselected for new chats.
   await sql`ALTER TABLE ai.user_prefs ADD COLUMN IF NOT EXISTS model_choice JSONB`.simple();
+  // "Über dich": what the person tells Gustav about themselves (how to address them, what they do, how to answer).
+  await addColumns(sql, "ai.user_prefs", {
+    about_name: "TEXT NOT NULL DEFAULT ''",
+    about_role: "TEXT NOT NULL DEFAULT ''",
+    answer_style: "TEXT",
+  });
 
   await sql`
     CREATE TABLE IF NOT EXISTS ai.memories (
@@ -1048,7 +1054,7 @@ export const migrateCloudAi = async (): Promise<void> => {
     ON ai.memories USING GIN(search_document)
   `.simple();
   // Prompt relevance matches word stems. A memory's language is unknown, so it holds English and German
-  // stems (Cloud's UI languages, as in help search); search_document stays for explicit memory search.
+  // stems (Cloud's UI languages); search_document stays for explicit memory search.
   // No GIN index: relevance is ranked within one user's memories, which idx_ai_memories_user_active
   // bounds, while a global index would scan every user's matches for common words.
   await sql`

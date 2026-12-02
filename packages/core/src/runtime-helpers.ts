@@ -5,7 +5,6 @@ import { deviceOffersApproval, logger, superviseRuntimeTask } from "@k2b/cloud/s
 import { refreshBuiltAvatarHashes } from "@k2b/cloud/services/accounts/avatar";
 import { startAppCatalogMaintenance } from "@k2b/cloud/services/app-catalogs";
 import { startAppEventBroker } from "@k2b/cloud/services/app-events";
-import { migrateHelp } from "@k2b/cloud/services/help";
 import { outgoingMailAllowlist } from "@k2b/cloud/services/outgoing-mail/resolve-host";
 import { checkWakeupChatBudget, settleCodeChatTurn, sweepCodeChatTurnBudgets } from "./ai-chat-budget";
 import { validateQueuedChatStart } from "./ai-chat-queue";
@@ -82,6 +81,7 @@ import { migrate as removeCapabilitiesApp } from "./migrate/core/remove-capabili
 import { migrate as removeFaqApp } from "./migrate/core/remove-faq-app";
 import { migrate as migrateRoomAccessEvents } from "./migrate/core/room-access-events";
 import { migrate as migrateScreenPreferences } from "./migrate/core/screen-preferences";
+import { migrate as migrateSearchRecent } from "./migrate/core/search-recent";
 import { migrate as migrateSettings } from "./migrate/core/settings";
 import { migrate as migrateStorageBuckets } from "./migrate/core/storage-buckets";
 import { migrate as migrateWorkflows } from "./migrate/core/workflows";
@@ -129,7 +129,7 @@ const startAppSkillsWatcher = async (): Promise<void> => {
   if (appSkillsTask) return;
   await refreshAppSkills();
   appSkillsAbort = new AbortController();
-  // runtime-timer: registry watcher for help skills that requests read.
+  // runtime-timer: registry watcher for app skills that requests read.
   appSkillsTask = superviseRuntimeTask({
     name: "App skills watcher",
     signal: appSkillsAbort.signal,
@@ -166,10 +166,10 @@ export const runCoreSetup = async (): Promise<void> => {
     { name: "code-secrets", run: migrateCodeSecrets },
     { name: "known-apps", run: migrateKnownApps },
     { name: "avatar-hashes", run: () => refreshBuiltAvatarHashes() },
-    { name: "help", run: migrateHelp },
     { name: "rail-preferences", run: migrateRailPreferences },
     { name: "panel-context-consent", run: migratePanelContextConsent },
     { name: "file-chooser-places", run: migrateFileChooserPlaces },
+    { name: "search-recent", run: migrateSearchRecent },
     { name: "rail-shortcuts", run: migrateRailShortcuts },
     { name: "screen-preferences", run: migrateScreenPreferences },
     { name: "app-approval", run: migrateAppApproval },

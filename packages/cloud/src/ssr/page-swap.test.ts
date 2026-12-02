@@ -9,13 +9,13 @@ const shell = {
     { id: "files", label: "Files", href: "/app/files" },
   ],
   announcements: 3,
-  help: "help-hash",
 };
 const parts: PageSwapParts = {
   app: "mail",
   kind: "app",
   user: "person",
   appSession: false,
+  session: "sid-1",
   locale: "en",
   theme: undefined,
   build: "1:release",
@@ -29,6 +29,9 @@ test("every persistent document boundary changes the opaque signature", () => {
     { user: null },
     { user: "other" },
     { appSession: true },
+    // A page fetched under another browser session never commits into this one.
+    { session: "sid-2" },
+    { session: null },
     { locale: "de" },
     { theme: "dark" },
     { build: "2:release" },
@@ -37,7 +40,6 @@ test("every persistent document boundary changes the opaque signature", () => {
     { shell: { ...shell, apps: [shell.apps[0]] } },
     { shell: { ...shell, apps: [{ ...shell.apps[0], href: "/app/mail/inbox" }, shell.apps[1]] } },
     { shell: { ...shell, announcements: 4 } },
-    { shell: { ...shell, help: "failed" } },
     { shell: { ...shell, themePreference: "dark" } },
   ];
   const signature = pageSwapSignature(parts);
@@ -46,7 +48,7 @@ test("every persistent document boundary changes the opaque signature", () => {
 });
 
 test("column presentation and context do not change the signature", () => {
-  const column = { ...parts, fullPage: true, fullWidth: true, title: "Other", help: ["topic"], scope: { type: "mail", id: "42" } };
+  const column = { ...parts, fullPage: true, fullWidth: true, title: "Other", scope: { type: "mail", id: "42" } };
   expect(pageSwapSignature(column)).toBe(pageSwapSignature(parts));
 });
 

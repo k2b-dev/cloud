@@ -75,10 +75,10 @@ const open = async (options: { view: "week" | "month"; activate?: boolean; width
   await page.setContent(
     `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>body{margin:0}#host{height:100vh;display:flex;flex-direction:column}#host>*{flex:1}</style></head><body class="k2b-ui"><div id="host"></div><script>window.fixtureOptions = ${JSON.stringify(options)}</script><script>${script}</script></body></html>`,
   );
-  await page.locator('[data-calendar-event][aria-label^="Team round"]').first().waitFor();
+  await page.locator('[data-calendar-event][aria-description^="Team round"]').first().waitFor();
   return page;
 };
-const entryOf = (page: Page, title: string) => page.locator(`[data-calendar-event][aria-label^="${title}"]`).first();
+const entryOf = (page: Page, title: string) => page.locator(`[data-calendar-event][aria-description^="${title}"]`).first();
 
 describe(`calendar event fields in ${browserName}`, () => {
   test("a band shows three faces and the rest as +n, the link count, its icon, and data attributes; the time stays whole", async () => {
@@ -95,7 +95,7 @@ describe(`calendar event fields in ${browserName}`, () => {
           timeWhole: meta.scrollWidth <= meta.clientWidth,
           item: element.getAttribute("data-space-item-id"),
           refused: element.hasAttribute("data-calendar-event") && element.getAttribute("data-calendar-event") === "",
-          label: element.getAttribute("aria-label"),
+          label: element.getAttribute("aria-description"),
         };
       });
       expect(look).toEqual({
@@ -120,7 +120,7 @@ describe(`calendar event fields in ${browserName}`, () => {
       expect(await round.locator(".k2b-avatar, .k2b-calendar-event__links").count()).toBe(0);
       await page.locator('[data-calendar-day-key="2026-11-05"]').focus();
       await page.keyboard.press(" ");
-      const listed = page.locator('.k2b-calendar-day-list [data-calendar-event][aria-label^="Team round"]');
+      const listed = page.locator('.k2b-calendar-day-list [data-calendar-event][aria-description^="Team round"]');
       await listed.waitFor();
       expect(await listed.locator(".k2b-avatar").count()).toBe(1);
       expect(await listed.locator(".k2b-avatar-stack__more").count()).toBe(0);
@@ -138,7 +138,7 @@ describe(`calendar event fields in ${browserName}`, () => {
           done: element.getAttribute("data-done"),
           overdue: element.getAttribute("data-overdue"),
           line: getComputedStyle(element.querySelector(".k2b-calendar-event__title")!).textDecorationLine,
-          label: element.getAttribute("aria-label"),
+          label: element.getAttribute("aria-description"),
         }));
       expect(await state("Pack the vase")).toMatchObject({ done: "true", overdue: null, line: "line-through" });
       expect(await state("Send the invoice")).toMatchObject({

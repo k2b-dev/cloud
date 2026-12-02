@@ -33,6 +33,7 @@ import { assistantPrefsTabFromHref } from "./assistant-navigation";
 import { readAssistantPlace } from "./assistant-place";
 import { loadCodeOverview } from "./code-overview";
 import { assistantMessages } from "./messages";
+import { readChatPanelCookie } from "./v2/chat-panel-state";
 import { describeWakeupLine } from "./wakeup-line";
 
 export default ssr<AuthContext>(async (c) => {
@@ -292,6 +293,7 @@ export default ssr<AuthContext>(async (c) => {
     initialContext: initialContext,
     initialWakeupLines: initialWakeupLines,
     initialTabs: activeConversation && initialTabs ? { chatId: activeConversation.shortId, snapshot: initialTabs } : null,
+    initialChatPanel: readChatPanelCookie(c.req.header("cookie")),
     projects: projects,
     initialProject: activeProject,
     initialProjectChats: projectChats

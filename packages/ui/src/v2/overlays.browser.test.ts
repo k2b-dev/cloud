@@ -42,6 +42,7 @@ const withPage = async (
     slowSheet = false,
     toEnd = false,
     reducedMotion = false,
+    sign = false as boolean | "long",
     wide = false,
   } = {},
 ) => {
@@ -57,7 +58,7 @@ const withPage = async (
   const errors = pageErrors(page);
   try {
     await page.setContent(
-      `<!doctype html><html lang="de"${long ? " data-long" : ""}${two ? " data-two" : ""}${opened ? " data-opened" : ""}${toEnd ? " data-to-end" : ""}${wide ? " data-wide" : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+      `<!doctype html><html lang="de"${long ? " data-long" : ""}${two ? " data-two" : ""}${opened ? " data-opened" : ""}${toEnd ? " data-to-end" : ""}${wide ? " data-wide" : ""}${sign ? ` data-sign="${sign === "long" ? "long" : ""}"` : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
     await page.addScriptTag({ content: slowSheet ? slowSheetBundle() : bundle });
     // another island with its own copy of the library and no Workspace of its own
@@ -392,7 +393,8 @@ for (const width of [1440, 390]) {
     await withPage(
       async (page) => {
         const trigger = page.locator('[data-k2-part="Select"]').first();
-        expect((await box(trigger)).height).toBe(heights.control);
+        // Phone fields are 44 px; the list must still match its field's width.
+        expect((await box(trigger)).height).toBe(width < 768 ? 44 : heights.control);
         // the field's label names the selection (the behaviour layer owns the trigger's id, so it is aria-labelledby)
         expect(await page.getByRole("combobox", { name: "Art" }).count()).toBe(1);
         expect(await page.locator('.k2-field-label[for]:has-text("Art")').count()).toBe(0);
@@ -834,6 +836,52 @@ test("dialog: the first field takes the focus, title and foot follow their props
     await openDialog(page);
     expect(await page.evaluate(() => document.activeElement?.textContent?.trim())).toBe("Weiter bearbeiten");
   });
+});
+
+// A dialog about one thing (Grids: "Werkstatt exportieren"): its sign of 32 px before the title and one quiet line of
+// facts under it; the head grows with them, the title still names the dialog, and the close button keeps its place.
+for (const touch of [false, true])
+  test(`dialog with a sign and a line of facts${touch ? " on a phone" : ""}: sign, title and line stand in the head`, async () => {
+    await withPage(
+      async (page) => {
+        await page.getByRole("button", { name: "Zugang anlegen" }).click();
+        await page.getByRole("dialog", { name: "Neuer Zugang" }).waitFor();
+        await settled(page);
+        const head = '.k2-dialog > [data-slot="head"] > .k2-bar';
+        const mark = await box(page.locator(`${head} .k2-mk`));
+        const title = await box(page.locator(`${head} .k2-dialog-title`));
+        const meta = await box(page.locator(`${head} .k2-dialog-meta`));
+        const close = await box(page.locator(`${head} .k2-btn`));
+        expect([mark.width, mark.height]).toEqual([32, 32]);
+        // the sign leads, the title and its line stand beside it, the line under the title
+        expect(title.x - (mark.x + mark.width)).toBe(12);
+        expect(meta.x).toBe(title.x);
+        expect(meta.y).toBeGreaterThanOrEqual(title.y + title.height);
+        // the head grows with its line and keeps the room of a head at least; the close button at the top right
+        expect((await box(page.locator(head))).height).toBeGreaterThanOrEqual(heights.head);
+        expect(close.y).toBeLessThan(meta.y);
+        expect(await page.locator(`${head} .k2-dialog-meta`).textContent()).toBe("Werkstatt · Dienstkonto Code von Werkstatt");
+        expect(await problems(page, ".k2-dialog")).toEqual([]);
+      },
+      { sign: true, touch, width: touch ? 390 : 1440 },
+    );
+  });
+
+test("dialog with a sign and a long name on a phone: the name wraps beside its sign and stays clear of the close button", async () => {
+  await withPage(
+    async (page) => {
+      await page.getByRole("button", { name: "Zugang anlegen" }).click();
+      await page.locator(".k2-dialog").waitFor();
+      await settled(page);
+      const head = '.k2-dialog > [data-slot="head"] > .k2-bar';
+      const title = await box(page.locator(`${head} .k2-dialog-title`));
+      const close = await box(page.locator(`${head} .k2-btn`));
+      expect(title.height).toBeGreaterThan(20);
+      expect(title.x + title.width).toBeLessThanOrEqual(close.x);
+      expect(await problems(page, ".k2-dialog")).toEqual([]);
+    },
+    { sign: "long", touch: true, width: 390 },
+  );
 });
 
 // `dismissible={false}` (a secret shown once): a press outside, on the phone a tap on the backdrop, does not close it;

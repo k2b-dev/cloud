@@ -1,0 +1,53 @@
+import { createSignal } from "solid-js";
+import { render } from "solid-js/web";
+import { Field, Select } from "../src/v2";
+
+// Selects whose behaviour loads apart from the page: a required one in a form, one that keeps its own choice (and is
+// put back by the form's reset), and one whose caller holds the value. `__k2Chosen` holds what the last one reported.
+
+declare global {
+  interface Window {
+    __k2Mounted?: boolean;
+    __k2Chosen?: string[];
+  }
+}
+
+const root = document.getElementById("root");
+if (!root) throw new Error("select lazy: #root is missing");
+window.__k2Chosen = [];
+const [status, setStatus] = createSignal("offen");
+render(
+  () => (
+    <div style={{ display: "grid", gap: "16px", padding: "24px", width: "320px" }}>
+      <form id="form" onSubmit={(event) => event.preventDefault()}>
+        <Field label="Kunde" name="kunde" required>
+          <Select placeholder="Kunde wählen" options={["Anna Berg", "Ben Kraus", "Clara Wolf"]} />
+        </Field>
+        <Field label="Farbe" name="farbe">
+          <Select
+            value="rot"
+            options={[
+              { value: "rot", label: "Rot" },
+              { value: "blau", label: "Blau" },
+            ]}
+          />
+        </Field>
+      </form>
+      <Select
+        label="Status"
+        value={status()}
+        onChange={(next) => {
+          setStatus(next);
+          window.__k2Chosen!.push(next);
+        }}
+        options={[
+          { value: "offen", label: "Offen" },
+          { value: "arbeit", label: "In Arbeit" },
+          { value: "fertig", label: "Fertig" },
+        ]}
+      />
+    </div>
+  ),
+  root,
+);
+window.__k2Mounted = true;

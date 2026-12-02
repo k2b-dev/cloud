@@ -336,6 +336,11 @@ export type SparkProps = {
    * same height in each; a value above it stands at the top. Without it a spark scales to its own highest value.
    */
   max?: number;
+  /**
+   * The data colour of the thing the history belongs to, where it is not the colour around it: a hex colour, an
+   * `oklch()` or `var(--…)`. The bars take its soft tone and the last one its ink.
+   */
+  color?: string;
 };
 
 /**
@@ -345,7 +350,7 @@ export type SparkProps = {
 export const Spark = (props: SparkProps) => {
   const top = () => props.max ?? Math.max(...props.values, 0);
   return (
-    <span class="k2-spark" data-k2-part="Spark" role="img" aria-label={props.label}>
+    <span class="k2-spark" data-k2-part="Spark" role="img" aria-label={props.label} style={custom({ "--k2-c": props.color })}>
       <For each={props.values}>
         {(value) => (
           <i style={custom({ "--k2-v": `${top() > 0 ? Math.max(8, Math.round((Math.min(value, top()) / top()) * 100)) : 8}%` })} />
@@ -394,8 +399,8 @@ export type ChipProps = {
         status: State;
         /**
          * The state as its dot and its word only, without the tinted round: for a column of states in a dense table or
-         * list, where a chip on every line is too loud. The colour stays on the dot; the word, in the ink of the text,
-         * carries the meaning.
+         * list, where a chip on every line is too loud. A state that asks for nothing keeps its word in the ink of the
+         * text; `warn` and `bad` colour their word too. Each keeps the row's weight; colour and mark carry the state.
          */
         quiet?: boolean;
         yours?: never;
@@ -430,6 +435,8 @@ export type ChipProps = {
         tag?: never;
         /** An amount of money that goes out (we pay) or comes in. */
         amount: "out" | "in";
+        /** The arrow in a circle and the number, without the badge ground. Keeps the surrounding type. */
+        variant?: "mark";
         ai?: never;
       }
     | { status?: never; quiet?: never; yours?: never; tag?: never; amount?: never /** Something Gustav proposes, in plum. */; ai: true }
@@ -466,6 +473,8 @@ export const Chip = (props: ChipProps) => {
       data-status={props.status}
       data-quiet={props.status && "quiet" in props && props.quiet ? "" : undefined}
       data-kind={kind()}
+      data-direction={props.amount}
+      data-variant={props.amount && "variant" in props ? props.variant : undefined}
       aria-pressed={props.onClick && props.pressed !== undefined ? (props.pressed ? "true" : "false") : undefined}
       data-pressed={props.pressed ? "" : undefined}
       style={custom({ "--k2-c": "color" in props ? props.color : undefined })}
@@ -474,7 +483,14 @@ export const Chip = (props: ChipProps) => {
       <Show when={"dot" in props && props.dot}>
         <span class="k2-dot" data-status="app" />
       </Show>
-      <Show when={props.amount}>{(amount) => <Icon name={amount() === "out" ? "arrow-up-right" : "arrow-down-left"} />}</Show>
+      <Show when={props.amount}>
+        {(amount) => (
+          <Icon
+            name={amount() === "out" ? "arrow-up-right" : "arrow-down-left"}
+            label={amount() === "out" ? t().amountOutgoing : t().amountIncoming}
+          />
+        )}
+      </Show>
       <Show when={props.icon}>{(name) => <Icon name={name()} />}</Show>
       {/* the words in a box of their own, so a chip longer than its line ends them with "…" */}
       <span class="k2-chip-text">{props.children}</span>
@@ -512,8 +528,11 @@ export const Dot = (props: { status?: State | "app"; label?: string }) => (
   <span class="k2-dot" data-status={props.status} role="img" aria-label={props.label} aria-hidden={props.label ? undefined : "true"} />
 );
 
-/** The state of one time slot of `Ticks`: it went well, it failed, or there is no data for it. */
-export type TickState = "ok" | "bad" | "none";
+/**
+ * The state of one slot of `Ticks`: it went well, it was slow or waiting (`warn`), it failed, there is no data for
+ * it, or, for slots that count places (the staff of a shift), a place not filled (`open`, an amber outline).
+ */
+export type TickState = "ok" | "warn" | "bad" | "none" | "open";
 
 export type TicksProps = {
   /**

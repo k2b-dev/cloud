@@ -811,24 +811,27 @@ for (const width of [390, 768, 1440]) {
         await page.keyboard.press("Escape");
         await launcher.waitFor({ state: "hidden" });
         await chrome.getByRole("button", { name: "Open global search", exact: true }).click();
-        const search = page.locator(".cloud-global-search");
+        // the global search's v2 dialog
+        const search = page.locator('[data-port="global-search"]');
         await search.waitFor();
         const input = search.getByRole("combobox");
         await input.fill("Invoices");
         if (allowed) await search.getByRole("option").filter({ hasText: "Invoices" }).waitFor();
-        else await search.getByText("No matches. Try another search term.", { exact: true }).waitFor();
+        else await search.getByText("No results. Try another search term.", { exact: true }).waitFor();
         expect(await search.getByRole("option").count()).toBe(allowed ? 1 : 0);
         await input.fill("Open receipts");
         if (allowed) await search.getByRole("option").filter({ hasText: "Open receipts" }).waitFor();
-        else await search.getByText("No matches. Try another search term.", { exact: true }).waitFor();
+        else await search.getByText("No results. Try another search term.", { exact: true }).waitFor();
         expect(await search.getByRole("option").count()).toBe(allowed ? 1 : 0);
         for (const query of ["Geheimarchiv", "Verborgene Belege", "Buchhaltung"]) {
           await input.fill(query);
           if (allowed && query === "Buchhaltung") await search.getByRole("option").filter({ hasText: "Open receipts" }).waitFor();
-          else await search.getByText("No matches. Try another search term.", { exact: true }).waitFor();
+          else await search.getByText("No results. Try another search term.", { exact: true }).waitFor();
           expect(await search.getByRole("option").count()).toBe(allowed && query === "Buchhaltung" ? 1 : 0);
-          expect(await search.textContent()).not.toContain("Geheimarchiv");
-          expect(await search.textContent()).not.toContain("Verborgene Belege");
+          // the dialog says what the person typed ("No results for “…”"); nothing else may name a hidden destination
+          const shown = (await search.textContent())?.replace(`“${query}”`, "");
+          expect(shown).not.toContain("Geheimarchiv");
+          expect(shown).not.toContain("Verborgene Belege");
         }
         expect(await page.locator("html").getAttribute("lang")).toBe("en");
         expect(await page.locator("html").getAttribute("class")).toContain("dark");

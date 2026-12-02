@@ -24,7 +24,7 @@ export type MailV2Session = {
 };
 
 /**
- * The reply of the v2 pilot, for one open conversation. At rest it is the composer of the mockup, from @k2b/editor:
+ * The reply of the v2, for one open conversation. At rest it is the composer of the mockup, from @k2b/editor:
  * to whom, from which sender, the start of the text and Send. A click starts Mail's own reply box with its shared
  * draft, which then writes, saves and sends as in v1, drawn in the same composer frame (`MailReplyFrameV2`): while
  * its draft loads the resting composer keeps the place, so opening moves nothing. The reader places the resting

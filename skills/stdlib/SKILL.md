@@ -13,7 +13,7 @@ description: >
   exact decimals, scaled integers, formula arithmetic, QR codes, file icons, gradients, SVG avatars, browser file
   downloads, ZIP archives, file pickers, OPFS, image processing, cookies,
   clipboard, notifications, browser kvStore, theme toggling, SolidJS
-  mutations, owner-local and infinite queries, hotkeys, drag-and-drop, localStorage sync, click-outside,
+  mutations, optimistic updates, owner-local and infinite queries, hotkeys, drag-and-drop, localStorage sync, click-outside,
   dropzones, accessibility helpers, or stdlib release/doc/skill updates.
 ---
 
@@ -78,7 +78,7 @@ file as the router and load detailed references only when the task needs them.
 | `@k2b/stdlib/qr` | Universal with optional `lean-qr` peer | QR payload generation or SVG rendering |
 | `@k2b/stdlib/browser` | Browser DOM APIs | Downloads, ZIP, file pickers, OPFS, image processing, cookies, clipboard, notifications, kvStore, theme |
 | `@k2b/stdlib/bun` | Bun | `loadDatevXmlSchemas(dir)` for DATEV XML validation |
-| `@k2b/stdlib/solid` | SolidJS; reactive owner where noted | Mutations, owner-local queries, timers, hotkeys, drag-and-drop, localStore, detailPanel, clipboard, clickOutside, dropzone, a11y |
+| `@k2b/stdlib/solid` | SolidJS; reactive owner where noted | Mutations, optimistic overlays, owner-local queries, timers, hotkeys, drag-and-drop, localStore, detailPanel, clipboard, clickOutside, dropzone, a11y |
 
 ## Reference Routing
 
@@ -92,7 +92,7 @@ Load exactly the files needed for the task:
 | DATEV/SEPA header validation, serialization, exact amounts, independent conformance, Grids extraction | `references/finance.md` |
 | DATEV XML-Schnittstelle online (Belegtransfer ZIP): invoices, cash, document images, XSD check | `references/datev-xml.md` |
 | Browser API: files, images, cookies, clipboard, notifications, kvStore, theme | `references/browser.md` |
-| SolidJS API: mutation, query, timed, hotkeys, dnd, detailPanel, localStore, clipboard, clickOutside, dropzone, a11y | `references/solid.md` |
+| SolidJS API: mutation, optimistic, query, timed, hotkeys, dnd, detailPanel, localStore, clipboard, clickOutside, dropzone, a11y | `references/solid.md` |
 | Crypto/security usage decisions, ULID caveats, symmetric/asymmetric/TOTP guidance | `references/core-crypto-guide.md` |
 | Cross-module core recipes | `references/core-patterns.md` |
 | Browser image pipeline details | `references/browser-images-guide.md` |
@@ -151,6 +151,7 @@ usage, read the matching detailed reference first.
 | User needs | Module |
 |---|---|
 | Async mutation controller with loading/error/abort/retry | `mutation` |
+| Optimistic change over server data with rollback, field ownership and per-item order | `optimistic` |
 | Owner-local reads with source changes, refresh, invalidation, last-good data, or infinite pagination | `query` |
 | Lifecycle-aware debounce and interval timers | `timed` |
 | Global keyboard shortcut registry | `hotkeys` |

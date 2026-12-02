@@ -274,7 +274,6 @@ describe("Chat notifications", () => {
         expect(await line.getAttribute("data-kind")).toBe(kind);
         if (kind === "home-screen") {
           expect(await line.textContent()).toContain("Home-Bildschirm");
-          expect(await line.getByRole("link", { name: "So geht's" }).getAttribute("href")).toBe("/help/apps/chat/chat-notifications");
         } else {
           expect(await line.textContent()).toContain("Nicht stören bis heute");
           expect(await line.getByRole("button", { name: "Beenden" }).count()).toBe(1);

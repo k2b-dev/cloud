@@ -96,8 +96,6 @@ The base landing page is **Overview**, with **Groups** and **All resources** tab
 ## Agent workflow
 
 The in-app Assistant has a separate built-in `cloud-grids` Skill. It routes product
-and administration questions through `search_help` / `read_help`, rather than
-duplicating this reference or all in-app Help. Query with AI opens a restricted
 chat that can discover schema, preview/execute GQL and save a View after approval
 and the existing base-admin check. It cannot change records or schema. That
 restriction does not limit a separately authorized CLI agent using this Skill.
@@ -1052,7 +1050,7 @@ Keys are nonblank strings up to 200 characters without NUL. Preserve the exact k
 
 ## Publish a Grids App
 
-`apps reference --json` includes **`definitionSchema` generated from the installed input schema** and `validation` for cross-field rules. Inspect the relevant union branch before writing a block: `required` lists required input, while optional properties may have `default`. Do not confuse compiled publication capabilities with authoring input. The complete human reference is `/app/grids/help/grids-custom-app-api` (English and German); use the available in-app Help reader for explanations. The HTTP machine reference is `GET /api/grids/apps/reference`.
+`apps reference --json` includes **`definitionSchema` generated from the installed input schema** and `validation` for cross-field rules. Inspect the relevant union branch before writing a block: `required` lists required input, while optional properties may have `default`. Do not confuse compiled publication capabilities with authoring input. The HTTP machine reference is `GET /api/grids/apps/reference`.
 
 For quick orientation, every block accepts `id`, `type`, optional `title` and `availableWhen:{query}`. Additional options are:
 
@@ -1903,7 +1901,10 @@ Do not invent a Grids command or use direct SQL to fill the gap.
   and dry runs. Changes require restarting all Grids instances.
   `grids.max_file_size_mb` controls uploads; query resource
   settings are `grids.query_pool_size`, `grids.query_concurrency`,
-  `grids.query_queue_limit`, and `grids.query_queue_timeout_ms`. Inspect the
+  `grids.query_queue_limit`, and `grids.query_queue_timeout_ms`. `grids.v2_preview`
+  (default off) shows the new Grids under `/app/grids/v2` while it is built;
+  off, every page of it answers "not found" and existing bases are unchanged.
+  `grids.v2_base_bytes` (default 1 GiB) is the storage a new Grids v2 base may use. Inspect the
   installed settings contract via `cld api-docs show grids GET /admin/settings --json`
   and the write body via `cld api-docs show grids PUT /admin/settings/{key} --json`.
   The effective routes are `/api/grids/admin/settings` and

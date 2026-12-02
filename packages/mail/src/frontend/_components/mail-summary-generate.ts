@@ -16,7 +16,7 @@ type SummaryGenerate = { mailboxId: string; conversationId: string; expectedSumm
  * A person asks the AI for the open conversation's summary, anew (`replace`) or from where it stopped (`rolling`): the
  * summary then shows "being written" until the live update brings the text. A failed request offers Retry; a failed
  * update of the view after it repeats only the update; a change of mailbox aborts the request. The v1 reader and the
- * v2 pilot ask through this.
+ * v2 ask through this.
  */
 export function createMailSummaryGenerate(props: {
   mailboxId: () => string;

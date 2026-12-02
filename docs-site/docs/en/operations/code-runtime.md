@@ -43,13 +43,16 @@ secret HTTP, then act ([example](/en/docs/platform/code-sdk#webhooks-without-sig
 Keep the shared runner, NATS, Postgres and Valkey healthy; request
 capacity competes with scheduled runs and authoring checks.
 
-Page responses use wire format version 1 and the same runner response budget.
-Core validates the whole tree at completion and again before rendering. Invalid
-page descriptions fail the run and return 503. The first renderer limits the
-tree to 64 KiB, 256 nodes and 12 levels, with 200 rows per table and 40 fields
-per form. Page inputs, trees and visitor identities are transient; the retained
-run records the outcome and timings. Rendering uses Core's assets and only the
-checked description reaches the browser; no Code source runs there.
+A page response is HTML, at most 128 KiB, in the same runner response budget.
+Core never serves it as a document of the Cloud origin: it puts the HTML into a
+sandboxed `srcdoc` frame (`allow-scripts allow-forms`, no `allow-same-origin`, no `allow-modals`)
+with a policy that allows no network. The frame sits in a script-free wrapper
+document whose only policy is `frame-src 'none'`, so the frame cannot navigate
+anywhere, and a blocked navigation sends no request. The Cloud page's own
+frames, such as the side panel, stay outside that wrapper. A reverse proxy that adds its own `Content-Security-Policy` to Cloud
+pages also applies it inside the frame; keep `script-src 'unsafe-inline'`
+possible there, or Code pages lose their scripts. Page HTML and visitor
+identities are transient; the retained run records the outcome and timings.
 
 ## Mail capability compatibility
 

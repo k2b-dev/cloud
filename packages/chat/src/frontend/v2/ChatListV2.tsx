@@ -19,7 +19,7 @@ import { type Accessor, createMemo, For, type JSX, Match, Show, Switch } from "s
 import type { z } from "zod";
 import { chatMessages } from "../../messages";
 import type { ConversationSchema } from "../../service/contracts";
-import { type ChatDeviceNoticeProps, createDeviceNotice, NOTIFICATION_HELP_HREF } from "../ChatDeviceNotice";
+import { type ChatDeviceNoticeProps, createDeviceNotice } from "../ChatDeviceNotice";
 import { channelLine, notificationMarks } from "../ChatList";
 import { lastMessageLine, listTime } from "../chat-format";
 import type { ChatSearchState } from "../chat-search-state";
@@ -184,7 +184,7 @@ export function ChatDeviceNoticeV2(props: ChatDeviceNoticeProps): JSX.Element {
         </Notice>
       </Match>
       <Match when={notice.notice().kind === "home-screen"}>
-        <Notice tone="note" icon="device-mobile" actions={[{ label: t().howItWorks, href: NOTIFICATION_HELP_HREF }]}>
+        <Notice tone="note" icon="device-mobile">
           {t().iphoneHint}
         </Notice>
       </Match>

@@ -3,13 +3,27 @@
 // Empty, loading and failed stand where the rows would stand, and nothing above them moves (see `states` at the end).
 import { Bar, Button, Chip, Failed, Pane, StatusRow, Table, Text, Workspace } from "@k2b/ui/v2";
 
-type Invoice = { number: string; customer: string; due: string; overdue: boolean; amount: string };
+type Invoice = { number: string; customer: string; due: string; overdue: boolean; cents: number };
 
+// real, dense data: a table is shown with the rows a person really has, not with three on an empty page
 const invoices: Invoice[] = [
-  { number: "RE-2611-0042", customer: "Holzwerk Brandt", due: "12. Nov.", overdue: true, amount: "1.280,00 €" },
-  { number: "RE-2611-0047", customer: "Familie Oswald", due: "28. Nov.", overdue: false, amount: "420,50 €" },
-  { number: "RE-2611-0051", customer: "Architekturbüro Winter", due: "2. Dez.", overdue: false, amount: "140,00 €" },
+  { number: "RE-2611-0042", customer: "Holzwerk Brandt", due: "12. Nov.", overdue: true, cents: 1_280_00 },
+  { number: "RE-2611-0044", customer: "Lackfabrik Nordhaus", due: "19. Nov.", overdue: true, cents: 349_90 },
+  { number: "RE-2611-0046", customer: "Spedition Kraus", due: "24. Nov.", overdue: true, cents: 2_115_00 },
+  { number: "RE-2611-0047", customer: "Familie Oswald", due: "28. Nov.", overdue: false, cents: 420_50 },
+  { number: "RE-2611-0049", customer: "Bauhof Nordtal", due: "1. Dez.", overdue: false, cents: 86_40 },
+  { number: "RE-2611-0051", customer: "Architekturbüro Winter", due: "2. Dez.", overdue: false, cents: 140_00 },
+  { number: "RE-2611-0052", customer: "Lindqvist Metall", due: "3. Dez.", overdue: false, cents: 3_980_00 },
+  { number: "RE-2611-0054", customer: "Oswald Verpackung", due: "5. Dez.", overdue: false, cents: 612_75 },
+  { number: "RE-2611-0055", customer: "Glaserei Ost", due: "8. Dez.", overdue: false, cents: 1_045_00 },
+  { number: "RE-2611-0057", customer: "Druckerei Falk", due: "9. Dez.", overdue: false, cents: 268_30 },
+  { number: "RE-2611-0058", customer: "Kühlhaus Auental", due: "12. Dez.", overdue: false, cents: 1_730_00 },
+  { number: "RE-2611-0060", customer: "Metallbau Kessler", due: "15. Dez.", overdue: false, cents: 455_00 },
+  { number: "RE-2611-0061", customer: "Kartonagen Wiese", due: "16. Dez.", overdue: false, cents: 97_20 },
+  { number: "RE-2611-0063", customer: "Seilerei Hagen", due: "19. Dez.", overdue: false, cents: 1_312_60 },
 ];
+
+const euro = (cents: number) => new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(cents / 100);
 
 type Props = { rows?: Invoice[]; loading?: boolean; failed?: boolean };
 
@@ -26,8 +40,8 @@ export default function OpenInvoices(props: Props) {
             facts={
               ready()
                 ? [
-                    { before: "Summe", value: "1.840,50 €" },
-                    { value: 1, after: "überfällig" },
+                    { before: "Summe", value: euro(rows().reduce((sum, row) => sum + row.cents, 0)) },
+                    { value: rows().filter((row) => row.overdue).length, after: "überfällig" },
                   ]
                 : []
             }
@@ -52,7 +66,7 @@ export default function OpenInvoices(props: Props) {
             // On the phone each invoice is a row of two lines that opens the invoice; six column widths never fit 390 px.
             phone={(row) => ({
               lines: [row.customer, `${row.number} · fällig ${row.due}${row.overdue ? " · überfällig" : ""}`],
-              time: row.amount,
+              time: euro(row.cents),
             })}
             columns={[
               { title: "Nummer", width: { min: 120, default: 140 }, cell: (row) => row.number, drop: true },
@@ -61,16 +75,25 @@ export default function OpenInvoices(props: Props) {
               {
                 title: "Status",
                 width: { min: 120, default: 140 },
-                cell: (row) => <Chip status={row.overdue ? "bad" : "warn"}>{row.overdue ? "Überfällig" : "Offen"}</Chip>,
+                // a column of states is a dot and its word; only what needs a look has colour
+                cell: (row) => (
+                  <Chip status={row.overdue ? "bad" : "neutral"} quiet>
+                    {row.overdue ? "Überfällig" : "Offen"}
+                  </Chip>
+                ),
               },
-              { title: "Betrag", width: { min: 100, default: 120 }, align: "end", cell: (row) => row.amount },
+              { title: "Betrag", width: { min: 100, default: 120 }, align: "end", cell: (row) => euro(row.cents) },
               {
                 title: "Aktion",
-                cell: (row) => (
-                  <Button variant="text" icon="mail-forward" href={`#remind-${row.number}`}>
-                    Mahnung senden
-                  </Button>
-                ),
+                // the deed only where it applies: an invoice that is not overdue needs no reminder
+                cell: (row) =>
+                  row.overdue ? (
+                    <Button variant="text" icon="mail-forward" href={`#remind-${row.number}`}>
+                      Mahnung senden
+                    </Button>
+                  ) : (
+                    ""
+                  ),
               },
             ]}
           />

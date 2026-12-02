@@ -5,7 +5,7 @@ section: Operations
 order: 420
 description: Collect telemetry and query each base with read-only SQL.
 tags: [pulse, telemetry, metrics]
-updated: 2026-11-06
+updated: 2026-11-30
 ---
 
 # Pulse
@@ -28,16 +28,28 @@ Cloud administrators open **Administration → App administration → Pulse** to
 manage the data store, bases, and internal targets. **Data store** opens first.
 Pulse uses the shared app administration list, with no separate sidebar section.
 
-## See what needs attention
+## Open a base
 
-The base switcher shows the number of configured members. Each person, group
-or agent counts once; general access rules do not count as individual members.
+Pulse has no list of bases. `/app/pulse` opens the base used last, while the
+person may still read it and it is not being deleted; otherwise it opens the
+readable base that changed most recently. Every base page remembers its base in
+the cookie `pulse_base` (path `/app/pulse`, one year, `HttpOnly`). Old
+`/app/pulse?q=` links lead the same way. Before the first base, `/app/pulse`
+shows a start page with **New base**; it lists the bases in deletion that the
+person administers.
 
-Pulse has no list of bases: the sidebar holds the bases, and `/app/pulse` opens
-the newest base you can read. Before your first base it offers **New base**.
+The sidebar lists the first 50 readable bases, newest change first, and always
+the open one. **+** next to **Bases** creates a base. Base administrators see
+up to 20 bases in deletion under **Being deleted**. The phone menu lists the
+same entries. A base beyond the first 50 opens from its link;
+`GET /api/pulse/bases?q=` finds it by name.
+
 A base you cannot open answers 403 with Pulse's own page: the bases you can
 open, "No access" and **Copy link**, to send the address to someone who
 manages the base. It names no one.
+
+## See what needs attention
+
 A base opens on **Sources**, `/app/pulse/:baseId`. The head holds **Sources**
 and **SQL** (`/sql[/:queryId]`); **…** opens the base **Settings**.
 
@@ -163,12 +175,16 @@ cannot create bases.
 A new base moves from `provisioning` to `active`. Changes require an active
 base. Clearing (`clearing`) discards measurements and keeps sources, tokens,
 settings, and access. Deleting (`deleting`) revokes source tokens and database
-read access before removing the database. After five failed
-attempts the operation is `failed`. A base administrator chooses **Retry** in
-the base settings; a Cloud administrator can retry from **Bases**.
-Open pages check a running operation every five seconds. If that check fails,
-the **Bases** row says the status is unknown, keep
-checking, and offer **Retry** to check again at once.
+read access before removing the database. A deleting base stays in its
+administrators' sidebar under **Being deleted** until deletion finishes; its
+page `/app/pulse/:baseId` then shows the deletion's state instead of the base,
+and answers `404` to everyone else. After five failed attempts the operation is
+`failed`. A base administrator chooses **Retry** on that page or in the base
+settings; a Cloud administrator can retry from **Bases**. Open pages check a
+running operation every five seconds. If that check fails, the deletion's row
+and the **Bases** row say the status is unknown, keep checking, and offer
+**Retry** to check again at once. When the deletion is done, the row says so
+and leads back to Pulse.
 
 | Per-base setting | Default or fixed profile |
 | --- | --- |
@@ -774,8 +790,7 @@ confidential event data never appears, and it needs read access. Results are
 cached for five minutes; a read of one kind that is not cached counts against
 the hourly SQL quota.
 
-Run `cld pulse --help` for current commands and open **Help** inside Pulse for
-source setup, data types, and recovery.
+Run `cld pulse --help` for current commands.
 
 ### Base settings
 

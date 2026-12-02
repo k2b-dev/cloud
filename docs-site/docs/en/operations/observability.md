@@ -158,7 +158,8 @@ See [Tracing](/en/docs/platform/tracing) for span APIs.
 SSR responses expose `Server-Timing` durations in milliseconds for `auth`,
 `settings`, `runtime`, `ssr_data`, `ssr_finalize`, and `ssr_render`. Each phase
 measures its own work; `ssr_render` includes HTML serialization and the
-template. Phases absent from a request remain absent. These timings exclude
+template, and for a page with the Cloud shell also reading the shell's data
+(rail, announcements), which a page without the shell skips. Phases absent from a request remain absent. These timings exclude
 network transfer and browser work.
 
 Browser collection is **off by default**. Enable the Core setting

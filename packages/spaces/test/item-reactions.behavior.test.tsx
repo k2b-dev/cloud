@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, mock, setSystemTime, test } from "bun:test";
 import { batch, createSignal } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness, type DomTestHarness } from "../../ui/test/dom";
 import type { SpaceItemReaction } from "../src/contracts";
 import { subscribeToSpacesDataInvalidation } from "../src/frontend/[id]/_components/workspace/workspace-events";
+import { fieldControl, installV2Globals } from "./v2-dom";
 
 const reaction = (emoji = "👍", own = false, count = own ? 2 : 1): SpaceItemReaction => ({
   emoji,
@@ -58,6 +59,7 @@ describe("Spaces item reactions", () => {
     delegateEvents(["click", "focusin", "focusout"], dom.document);
     previousCss = Object.getOwnPropertyDescriptor(globalThis, "CSS");
     Object.defineProperty(globalThis, "CSS", { configurable: true, value: dom.window.CSS });
+    installV2Globals(dom);
     // Happy DOM has no popover top layer. Keep the real picker DOM and emulate only the platform API.
     const prototype = HTMLElement.prototype;
     const matches = prototype.matches;
@@ -93,29 +95,23 @@ describe("Spaces item reactions", () => {
     });
     requests = [];
     const { LocaleProvider } = await import("@k2b/ui");
-    const { default: ItemReactions, createReactionPicker } = await import(
-      "../src/frontend/[id]/_components/shared/reactions/ItemReactions"
-    );
-    const { createRetryToasts } = await import("../src/frontend/lib/feedback");
+    const { createReactionToasts } = await import("../src/frontend/[id]/_components/shared/reactions/reaction-toasts");
+    const { default: ItemReactions } = await import("../src/frontend/[id]/_components/shared/reactions/ItemReactions.port");
     const [snapshot, setSnapshot] = createSignal(initial);
     const itemId = `ReactionItem${++itemNumber}`;
+    const [currentItemId, setItemId] = createSignal(itemId);
     const Surface = () => {
-      const retryToast = createRetryToasts();
-      const picker = createReactionPicker();
+      const notices = createReactionToasts();
       return (
         <LocaleProvider locale="en">
           <ItemReactions
             spaceId="Space1"
-            itemId={itemId}
+            itemId={currentItemId()}
             reactions={snapshot()}
             canReact
-            picker={picker}
-            retryToast={retryToast}
-            density="default"
-            add="always"
+            notices={notices}
             focusFallback={focusFallback}
           />
-          {picker.popover()}
         </LocaleProvider>
       );
     };
@@ -137,18 +133,22 @@ describe("Spaces item reactions", () => {
       extraSurfaces.push(unmount);
       return { root, unmount };
     };
-    return { setSnapshot, remount, itemId, addSurface };
+    return { setSnapshot, setItemId, remount, itemId, addSurface };
   };
   const chip = (emoji = "👍") => dom.root.querySelector<HTMLButtonElement>(`[data-reaction-key="${emoji}"]`)!;
   const pick = async (emoji: string) => {
     dom.root.querySelector<HTMLButtonElement>('button[aria-label="Add reaction"]')!.click();
     await until(() =>
-      [...dom.root.querySelectorAll<HTMLButtonElement>(".k2b-emoji-picker button")].some((button) => button.textContent === emoji),
+      [...dom.document.querySelectorAll<HTMLButtonElement>("[data-k2-part=EmojiPicker] [role=gridcell]")].some(
+        (button) => button.textContent === emoji,
+      ),
     );
-    [...dom.root.querySelectorAll<HTMLButtonElement>(".k2b-emoji-picker button")].find((button) => button.textContent === emoji)!.click();
+    [...dom.document.querySelectorAll<HTMLButtonElement>("[data-k2-part=EmojiPicker] [role=gridcell]")]
+      .find((button) => button.textContent === emoji)!
+      .click();
     await flush();
   };
-  const rail = () => dom.document.querySelector<HTMLElement>("[data-k2b-toast-container]");
+  const rail = () => dom.document.querySelector<HTMLElement>("[data-k2-part=Toast]");
 
   afterEach(async () => {
     for (const unmount of extraSurfaces.splice(0)) unmount();
@@ -162,14 +162,96 @@ describe("Spaces item reactions", () => {
       if (!request.answered) request.resolve(Response.json({ reactions: [] }));
       await flush();
     }
-    const { toast } = await import("@k2b/ui");
-    toast.dismissAll();
     await new Promise((resolve) => setTimeout(resolve, 250));
     restorePopover?.();
     restorePopover = undefined;
     if (previousCss) Object.defineProperty(globalThis, "CSS", previousCss);
     else Reflect.deleteProperty(globalThis, "CSS");
     dom?.cleanup();
+    setSystemTime();
+  });
+
+  test("the v2 reaction group toggles a chip and opens the searchable lazy picker", async () => {
+    await mount();
+    expect(dom.root.querySelector('[data-k2-part="Reactions"][aria-label="Reactions"]')).not.toBeNull();
+    chip().click();
+    expect(requests[0]?.method).toBe("PUT");
+    expect(chip().getAttribute("aria-pressed")).toBe("true");
+    dom.root.querySelector<HTMLButtonElement>('button[aria-label="Add reaction"]')!.click();
+    await until(() => Boolean(dom.document.querySelector('[data-k2-part="EmojiPicker"] input[type="search"]')));
+    expect(fieldControl(dom, "Search emoji")).not.toBeNull();
+  });
+
+  test.each(["before", "after"])("Retry keeps its item when the detail changes %s the failure", async (when) => {
+    const { itemId, setItemId } = await mount();
+    chip().click();
+    if (when === "before") setItemId(`ReactionItem${++itemNumber}`);
+    answer(0, [], 500);
+    await until(() => Boolean(rail()?.textContent?.includes("Try again")));
+    if (when === "after") setItemId(`ReactionItem${++itemNumber}`);
+    [...rail()!.querySelectorAll("button")].find((button) => button.textContent === "Try again")!.click();
+    await until(() => requests.length === 2);
+    expect(requests[1]?.itemId).toBe(itemId);
+    expect(requests[1]?.method).toBe("PUT");
+  });
+
+  test("closing a detail removes queued Retry toasts and ignores late failures on the page rail", async () => {
+    await mount(defaults.slice(0, 5).map((emoji) => reaction(emoji)));
+    const { Workspace } = await import("@k2b/ui/v2");
+    const page = dom.document.createElement("div");
+    dom.document.body.append(page);
+    const stop = render(() => <Workspace>{null}</Workspace>, page);
+    extraSurfaces.push(() => {
+      stop();
+      page.remove();
+    });
+    for (const [index, emoji] of defaults.slice(0, 4).entries()) {
+      chip(emoji).click();
+      answer(index, [], 500);
+      await flush();
+    }
+    chip(defaults[4]!).click();
+    dispose!();
+    dispose = undefined;
+    answer(4, [], 500);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(rail()?.textContent ?? "").toBe("");
+  });
+
+  test("a failed PUT still offers Retry for its event after the detail switches to a generated occurrence", async () => {
+    setSystemTime(new Date("2026-10-15T07:00:00.000Z"));
+    await mount();
+    dispose!();
+    const { DetailPaneFixture } = await import("./detail-pane");
+    const { spaceScreenProps } = await import("../src/frontend/[id]/_components/workspace/space-screen.fixture");
+    const state = spaceScreenProps("/app/spaces/Space1?view=list&item=Item06").state;
+    if (state.kind !== "ok" || !state.selectedItemDetail) throw new Error("Expected detail fixture");
+    const original = state.selectedItemDetail;
+    original.item.reactions = [reaction("🎉")];
+    const [detail, setDetail] = createSignal(original);
+    dispose = render(() => <DetailPaneFixture detail={detail} canWrite currentUserId="reader" />, dom.root);
+    chip("🎉").click();
+    await until(() => requests.length === 1);
+    setDetail({
+      ...original,
+      item: { ...original.item, id: "OtherSeries" },
+      recurringContext: {
+        seriesItemId: "OtherSeries",
+        recurrenceId: "2026-10-22T12:00:00.000Z",
+        startsAt: "2026-10-22T12:00:00.000Z",
+        endsAt: "2026-10-22T13:00:00.000Z",
+        allDay: false,
+        isOverride: false,
+      },
+    });
+    expect(dom.root.querySelector('[data-k2-part="Reactions"]')).toBeNull();
+    answer(0, [], 500);
+    await until(() => Boolean(rail()?.textContent?.includes("Try again")));
+    [...rail()!.querySelectorAll("button")].find((button) => button.textContent === "Try again")!.click();
+    await until(() => requests.length === 2);
+    expect(requests[1]?.itemId).toBe(original.item.id);
+    expect(requests[1]?.method).toBe("PUT");
+    answer(1, [reaction("🎉", true)]);
   });
 
   test.each([
@@ -197,7 +279,7 @@ describe("Spaces item reactions", () => {
     removed.click();
     await flush();
     expect(removed.isConnected).toBe(false);
-    expect(dom.document.activeElement === dom.root.querySelector(".k2b-reaction-bar__add button")).toBe(true);
+    expect(dom.document.activeElement === dom.root.querySelector("[data-k2-part=Reactions] > button[aria-label]")).toBe(true);
   });
 
   test("removing the only focused own chip uses the fallback when Add reaction cannot take focus", async () => {
@@ -206,7 +288,7 @@ describe("Spaces item reactions", () => {
     link.href = "#item";
     link.textContent = "Open item";
     dom.root.append(link);
-    const add = dom.root.querySelector<HTMLButtonElement>(".k2b-reaction-bar__add button")!;
+    const add = dom.root.querySelector<HTMLButtonElement>("[data-k2-part=Reactions] > button[aria-label]")!;
     // Happy DOM does not enforce display:none focus rules; emulate a hidden touch add button refusing focus.
     add.style.display = "none";
     const focus = mock(() => {});
@@ -287,7 +369,7 @@ describe("Spaces item reactions", () => {
     // The dismissed notice keeps its text during its exit. Wait for the new
     // active notice before unmounting the surface that owns this retry.
     await until(() =>
-      Boolean(rail()?.querySelector(".k2b-toast:not([data-closing])")?.textContent?.includes("The reaction could not be saved.")),
+      Boolean(rail()?.querySelector(".k2-toast:not([data-closing])")?.textContent?.includes("The reaction could not be saved.")),
     );
     remaining.unmount();
     await new Promise((resolve) => setTimeout(resolve, 250));
@@ -413,7 +495,9 @@ describe("Spaces item reactions", () => {
     await mount(many.map((emoji) => reaction(emoji)));
     await pick("🍀");
     expect(requests).toHaveLength(0);
-    await until(() => Boolean(rail()?.textContent?.includes("An item can have up to 20 different reactions.")));
+    await until(() =>
+      Boolean(rail()?.textContent?.includes("An item can have up to 20 different reactions; react with one that is already there.")),
+    );
     expect([...rail()!.querySelectorAll("button")].some((button) => button.textContent === "Try again")).toBe(false);
     // Someone else took the last place meanwhile: the server's limit answer reads the same.
     for (const toastButton of rail()!.querySelectorAll<HTMLButtonElement>("button")) toastButton.click();
@@ -457,40 +541,6 @@ describe("Spaces item reactions", () => {
     expect(chip("🎉").getAttribute("aria-pressed")).toBe("true");
     answer(0, [reaction("👍", true), reaction("🎉", true, 1)]);
     await until(() => !chip("🎉").hasAttribute("aria-busy"));
-  });
-
-  test("recent emoji start with defaults and persist the pick first under spaces:recent-emoji", async () => {
-    await mount([]);
-    const { readRecentEmoji, rememberRecentEmoji } = await import("../src/frontend/[id]/_components/shared/reactions/recent-emoji");
-    expect(readRecentEmoji()).toEqual(defaults);
-    const recent = rememberRecentEmoji("🎉");
-    expect(recent[0]).toBe("🎉");
-    expect(recent.filter((emoji) => emoji === "🎉")).toHaveLength(1);
-    expect(JSON.parse(dom.window.localStorage.getItem("spaces:recent-emoji")!)).toEqual(recent);
-    expect(readRecentEmoji()).toEqual(recent);
-  });
-
-  test("damaged or throwing localStorage falls back without throwing", async () => {
-    await mount([]);
-    const { readRecentEmoji, rememberRecentEmoji } = await import("../src/frontend/[id]/_components/shared/reactions/recent-emoji");
-    for (const damaged of ["{broken", "{}", "[]", '[null, 7, ""]']) {
-      dom.window.localStorage.setItem("spaces:recent-emoji", damaged);
-      expect(readRecentEmoji()).toEqual(defaults);
-    }
-    const descriptor = Object.getOwnPropertyDescriptor(dom.window, "localStorage");
-    try {
-      Object.defineProperty(dom.window, "localStorage", {
-        configurable: true,
-        get: () => {
-          throw new Error("Storage blocked");
-        },
-      });
-      expect(readRecentEmoji()).toEqual(defaults);
-      expect(rememberRecentEmoji("🚀")[0]).toBe("🚀");
-    } finally {
-      if (descriptor) Object.defineProperty(dom.window, "localStorage", descriptor);
-      else Reflect.deleteProperty(dom.window, "localStorage");
-    }
   });
 
   test("a fresh payload snapshot keeps the saved overlay until the canonical reload finishes, then shows exactly that snapshot", async () => {

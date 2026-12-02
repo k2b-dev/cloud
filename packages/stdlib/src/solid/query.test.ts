@@ -1,7 +1,7 @@
 import { describe, expect, it, mock } from "bun:test";
-import { createSignal } from "solid-js";
+import { createComputed, createRoot, createSignal } from "solid-js";
 import { testRoot } from "../_test-helpers";
-import { type QueryCause, query } from "./query";
+import { type QueryCause, type QueryResult, query } from "./query";
 
 const deferred = <T>() => {
   let resolve!: (value: T) => void;
@@ -54,6 +54,40 @@ const defineBrowserQueryTests = () => {
       expect(result.data()).toBe("initial");
       expect(result.loading()).toBe(false);
       expect(load).not.toHaveBeenCalled();
+      dispose();
+    });
+
+    it("does not subscribe a surrounding computation to its source or enabled state", async () => {
+      const [source, setSource] = createSignal("/a");
+      const [enabled, setEnabled] = createSignal(true);
+      const loaded: string[] = [];
+      let outerRuns = 0;
+      let current!: QueryResult<string>;
+      const dispose = createRoot((disposeRoot) => {
+        createComputed(() => {
+          outerRuns++;
+          current = query.create({
+            source,
+            enabled,
+            load: async (value) => {
+              loaded.push(value);
+              return value;
+            },
+          });
+        });
+        return disposeRoot;
+      });
+      await flush();
+
+      setSource("/b");
+      await flush();
+      setEnabled(false);
+      setEnabled(true);
+      await flush();
+
+      expect(outerRuns).toBe(1);
+      expect(loaded).toEqual(["/a", "/b"]);
+      expect(current.data()).toBe("/b");
       dispose();
     });
 
@@ -584,6 +618,58 @@ const defineBrowserQueryTests = () => {
       dispose();
     });
 
+    it("reads its initial pages without subscribing a surrounding computation", async () => {
+      const [initialPages, setInitialPages] = createSignal<Page[]>([{ items: ["first"], nextCursor: null }]);
+      let outerRuns = 0;
+      const dispose = createRoot((disposeRoot) => {
+        createComputed(() => {
+          outerRuns++;
+          query.createInfinite<string, Page, string>({
+            source: () => "/items",
+            initial: {
+              source: "/items",
+              get pages() {
+                return initialPages();
+              },
+            },
+            loadPage: async () => ({ items: ["loaded"], nextCursor: null }),
+            getNextCursor: (page) => page.nextCursor,
+          });
+        });
+        return disposeRoot;
+      });
+      await flush();
+
+      setInitialPages([]);
+      await flush();
+
+      expect(outerRuns).toBe(1);
+      dispose();
+    });
+
+    it("loads the first page when the initial data has no pages", async () => {
+      const cursors: Array<string | undefined> = [];
+      const { result, dispose } = testRoot(() =>
+        query.createInfinite<string, Page, string>({
+          source: () => "/items",
+          initial: { source: "/items", pages: [] },
+          loadPage: async (_source, { cursor }) => {
+            cursors.push(cursor);
+            return { items: ["first"], nextCursor: "cursor-2" };
+          },
+          getNextCursor: (page) => page.nextCursor,
+        }),
+      );
+
+      expect(result.loading()).toBe(true);
+      await flush();
+
+      expect(cursors).toEqual([undefined]);
+      expect(result.pages()).toEqual([{ items: ["first"], nextCursor: "cursor-2" }]);
+      expect(result.hasMore()).toBe(true);
+      dispose();
+    });
+
     it("loads and appends the next page", async () => {
       const cursors: Array<string | undefined> = [];
       const { result, dispose } = testRoot(() =>
@@ -638,6 +724,41 @@ const defineBrowserQueryTests = () => {
       dispose();
     });
 
+    it("starts one request when a computation reacts to loadMore clearing the error", async () => {
+      let calls = 0;
+      let armed = false;
+      const { result, dispose } = testRoot(() => {
+        const items = query.createInfinite<string, Page, string>({
+          source: () => "/items",
+          initial: { source: "/items", pages: [{ items: ["first"], nextCursor: "cursor-2" }] },
+          loadPage: async () => {
+            calls++;
+            if (calls === 1) throw new Error("load more failed");
+            return { items: ["second"], nextCursor: null };
+          },
+          getNextCursor: (page) => page.nextCursor,
+        });
+        // A prefetch that loads whenever the list is idle without an error.
+        createComputed(() => {
+          const idle = items.error() === null && !items.loadingMore() && items.hasMore();
+          if (armed && idle) void items.loadMore();
+        });
+        return items;
+      });
+
+      await result.loadMore();
+      expect(result.error()?.message).toBe("load more failed");
+      armed = true;
+
+      await result.loadMore();
+      await flush();
+
+      expect(calls).toBe(2);
+      expect(result.pages().flatMap((page) => page.items)).toEqual(["first", "second"]);
+      expect(result.error()).toBeNull();
+      dispose();
+    });
+
     it("keeps pages when loadMore fails", async () => {
       const initialPage: Page = { items: ["first"], nextCursor: "cursor-2" };
       const { result, dispose } = testRoot(() =>
@@ -655,6 +776,55 @@ const defineBrowserQueryTests = () => {
 
       expect(result.pages()).toEqual([initialPage]);
       expect(result.error()?.message).toBe("load more failed");
+      dispose();
+    });
+
+    it("fails a loaded page that repeats its cursor instead of loading it again", async () => {
+      const initialPage: Page = { items: ["first"], nextCursor: "cursor-2" };
+      const cursors: Array<string | undefined> = [];
+      const { result, dispose } = testRoot(() =>
+        query.createInfinite<string, Page, string>({
+          source: () => "/items",
+          initial: { source: "/items", pages: [initialPage] },
+          loadPage: async (_source, { cursor }) => {
+            cursors.push(cursor);
+            return { items: ["first again"], nextCursor: "cursor-2" };
+          },
+          getNextCursor: (page) => page.nextCursor,
+        }),
+      );
+
+      await result.loadMore();
+
+      expect(cursors).toEqual(["cursor-2"]);
+      expect(result.pages()).toEqual([initialPage]);
+      expect(result.error()?.message).toBe("Infinite query page did not advance its cursor");
+      expect(result.loadingMore()).toBe(false);
+      dispose();
+    });
+
+    it("keeps empty pages whose cursor advances", async () => {
+      let calls = 0;
+      const { result, dispose } = testRoot(() =>
+        query.createInfinite<string, Page, string>({
+          source: () => "/items",
+          initial: { source: "/items", pages: [{ items: [], nextCursor: "cursor-1" }] },
+          loadPage: async () => {
+            calls++;
+            return { items: [], nextCursor: calls < 2 ? `cursor-${calls + 1}` : null };
+          },
+          getNextCursor: (page) => page.nextCursor,
+        }),
+      );
+
+      await result.loadMore();
+      await result.loadMore();
+      await result.loadMore();
+
+      expect(calls).toBe(2);
+      expect(result.pages()).toHaveLength(3);
+      expect(result.hasMore()).toBe(false);
+      expect(result.error()).toBeNull();
       dispose();
     });
 
@@ -713,6 +883,34 @@ const defineBrowserQueryTests = () => {
 
       expect(result.pages()).toEqual([{ items: ["only"], nextCursor: null }]);
       expect(result.hasMore()).toBe(false);
+      dispose();
+    });
+
+    it("fails a rebuild whose page repeats its cursor and keeps the old chain", async () => {
+      const initialPages = [
+        { items: ["old-1"], nextCursor: "old-2" },
+        { items: ["old-2"], nextCursor: "old-3" },
+        { items: ["old-3"], nextCursor: "old-4" },
+      ];
+      const cursors: Array<string | undefined> = [];
+      const { result, dispose } = testRoot(() =>
+        query.createInfinite<string, Page, string, string>({
+          source: () => "/items",
+          initial: { source: "/items", pages: initialPages },
+          loadPage: async (_source, { cursor }) => {
+            cursors.push(cursor);
+            return { items: ["same"], nextCursor: "same" };
+          },
+          getNextCursor: (page) => page.nextCursor,
+        }),
+      );
+
+      await expect(result.invalidate("event")).rejects.toThrow("Infinite query page did not advance its cursor");
+
+      expect(cursors).toEqual([undefined, "same"]);
+      expect(result.pages()).toEqual(initialPages);
+      expect(result.error()?.message).toBe("Infinite query page did not advance its cursor");
+      expect(result.stale()).toBe(true);
       dispose();
     });
 

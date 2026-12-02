@@ -202,7 +202,7 @@ a missing default `./code` also returns an empty list.
 Duplicate local Code IDs, linked paths, unavailable Code, and unreadable files
 fail visibly. Status does not update files or advance local bases.
 
-## Inspect runs and pause execution
+## Inspect runs and pause automations
 
 ```sh
 cld code runs ./code/example/box_1234 --limit 20 --json
@@ -222,8 +222,10 @@ from `contents.content.nextOffset` to continue the text. See
 
 Pause and resume require `--yes` and the same execution-editor authority as
 the Code surface. Phone sessions cannot change execution authority. A version
-must already be active; resume rechecks its approval and is refused in CI. Pause stops new admissions;
-missed events are not replayed. Pending newer versions remain pending.
+must already be active; resume rechecks its approval and is refused in CI.
+Manual pause stops automations. Pages and routes remain reachable and may
+read and write under the existing checks. Policy pauses and revoked versions
+still stop pages. Missed events are not replayed. Pending newer versions remain pending.
 
 ## Read and replace policy
 
