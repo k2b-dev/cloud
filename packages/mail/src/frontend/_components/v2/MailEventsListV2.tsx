@@ -163,42 +163,31 @@ export default function MailEventsListV2(props: {
   // The feed in the shape of `List`'s items (`items`, `rowKey`, `row`, `group`, #4211): with the virtualized List on
   // main the sections below become one `<List items rowKey row group>`, which keeps only the rows in view.
   const rowKey = (row: PresentedMailEvent) => row.event.id;
-  const group = (row: PresentedMailEvent) => ({ key: row.day, label: row.day });
-  // A refresh presents every event again; an unchanged one keeps its object, so its row keeps its element and focus.
-  let shown = new Map<string, { json: string; row: PresentedMailEvent }>();
-  const rows = createMemo(() => {
-    const next = new Map<string, { json: string; row: PresentedMailEvent }>();
-    const presented = presentMailEvents(pages()?.items ?? [], {
+  const rows = createMemo(() =>
+    presentMailEvents(pages()?.items ?? [], {
       locale: locale(),
       currentUserId: props.currentUserId,
       dateConfig: props.dateConfig,
       now: now(),
       tagName: (id) => props.localTags.find((tag) => tag.id === id)?.name,
-    }).map((row) => {
-      const json = JSON.stringify(row);
-      const before = shown.get(rowKey(row));
-      const kept = before?.json === json ? before.row : row;
-      next.set(rowKey(row), { json, row: kept });
-      return kept;
-    });
-    shown = next;
-    return presented;
-  });
-  // until then: one section per day, in the feed's order (newest first)
-  const days = createMemo(() => {
-    const groups: { key: string; label: string; rows: PresentedMailEvent[] }[] = [];
-    for (const row of rows()) {
-      const last = groups.at(-1);
-      const day = group(row);
-      if (last?.key === day.key) last.rows.push(row);
-      else groups.push({ ...day, rows: [row] });
-    }
-    return groups;
-  });
+    }),
+  );
+  // Sections and rows stand by their keys (the day, the event's id), never by the objects a refresh or the clock makes
+  // anew: a tick or a new page only changes what a row says, so a focused row keeps its element and its focus.
+  const byKey = createMemo(() => new Map(rows().map((row) => [rowKey(row), row])));
+  // one section per day, in the feed's order (newest first)
+  const days = createMemo(() => [...new Set(rows().map((row) => row.day))]);
+  const keysOf = (day: string) => rows().flatMap((row) => (row.day === day ? [rowKey(row)] : []));
   /** An event opens its conversation; one without a conversation is no link. */
   const href = (conversationId: string | null) => (conversationId ? mailEventsHref(props.requestPath, { conversationId }) : undefined);
   const sentence = (row: PresentedMailEvent) =>
     `${row.before}${row.subject ?? ""}${row.after}${row.count > 1 ? ` · ${t().times({ count: row.count })}` : ""}`;
+  const actorTitle = (row: PresentedMailEvent) => (
+    <>
+      {row.actorLabel}
+      <span class="sr-only">{`: ${sentence(row)}`}</span>
+    </>
+  );
   /** One event as a row: who, what and when; a click opens its conversation beside the feed. */
   const eventRow = (item: Accessor<PresentedMailEvent>) => (
     <Row
@@ -206,7 +195,9 @@ export default function MailEventsListV2(props: {
         name: item().actorLabel,
         image: item().event.actor.kind === "user" ? cloudAvatarSource(item().event.actor.id, item().event.actor.avatarHash) : undefined,
       }}
-      lines={item().detail ? [item().actorLabel, sentence(item()), item().detail] : [item().actorLabel, sentence(item())]}
+      // the row's link is named by its title: the person alone would name many links alike, so the event's sentence
+      // follows for assistive technology, unseen
+      lines={item().detail ? [actorTitle(item()), sentence(item()), item().detail] : [actorTitle(item()), sentence(item())]}
       time={item().time}
       marks={
         // colour only for a state: a send that failed, or one that is unclear
@@ -254,10 +245,10 @@ export default function MailEventsListV2(props: {
         }
       >
         <For each={days()}>
-          {(group) => (
-            <Section title={group.label}>
-              <List label={`${t().feedLabel}, ${group.label}`}>
-                <For each={group.rows} children={(row) => eventRow(() => row)} />
+          {(day) => (
+            <Section title={day}>
+              <List label={`${t().feedLabel}, ${day}`}>
+                <For each={keysOf(day)}>{(key) => <Show when={byKey().get(key)}>{(row) => eventRow(row)}</Show>}</For>
               </List>
             </Section>
           )}

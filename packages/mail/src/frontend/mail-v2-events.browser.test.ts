@@ -137,4 +137,53 @@ describe("Mail v2 Events", () => {
       await failed.page.close();
     }
   }, 60_000);
+
+  // Review of #4597: the feed's clock ticks every minute and presents every event anew; the sections and rows stand by
+  // their keys, so a focused event keeps its element and its focus over the tick.
+  test("a focused event keeps the focus when the feed's clock ticks", async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const errors = pageErrors(page);
+    try {
+      await page.clock.install({ time: new Date(MAIL_V2_NOW) });
+      await page.goto(`${server.url}${MAIL_V2_PATH}?view=events`);
+      await page.waitForFunction(() => document.documentElement.dataset.mailV2Ready === "true", undefined, { timeout: 30_000 });
+      const link = rows(page).nth(1).locator(".k2-row-open");
+      await link.focus();
+      await link.evaluate((element) => {
+        element.dataset.focusedBefore = "";
+      });
+      await page.clock.runFor(61_000);
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      expect(
+        await page.evaluate(() => document.activeElement instanceof HTMLElement && "focusedBefore" in document.activeElement.dataset),
+      ).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // Review of #4597: an event's link is named by more than the person, so one person's many events read apart.
+  test("each event's link has a name of its own: the person and what happened", async () => {
+    const { page, errors } = await open("?view=events");
+    try {
+      const names = await rows(page)
+        .locator(".k2-row-open")
+        .evaluateAll((links) =>
+          links.map((link) =>
+            (link.getAttribute("aria-labelledby") ?? "")
+              .split(" ")
+              .map((id) => document.getElementById(id)?.textContent ?? "")
+              .join(" ")
+              .trim(),
+          ),
+        );
+      expect(names.length).toBeGreaterThan(2);
+      expect(new Set(names).size).toBe(names.length);
+      expect(names).toContain("Jonas Weber: Antwort gesendet in Example request 4");
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
 });
