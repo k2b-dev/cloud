@@ -766,13 +766,13 @@ export default function OAuthScreen(props: OAuthScreenProps) {
               <Button
                 icon="chevron-left"
                 href={href({ page: props.paging.page - 1 })}
-                disabled={props.paging.page <= 1}
+                disabled={props.paging.page <= 1 || listRetry()}
                 label={t().previous}
               />
               <Button
                 icon="chevron-right"
                 href={href({ page: props.paging.page + 1 })}
-                disabled={props.paging.page >= props.paging.pages}
+                disabled={props.paging.page >= props.paging.pages || listRetry()}
                 label={t().next}
               />
             </>

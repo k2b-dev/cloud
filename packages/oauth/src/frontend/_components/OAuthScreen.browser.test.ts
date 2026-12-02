@@ -271,6 +271,7 @@ describe("OAuth on v2", () => {
       const table = tab.locator("[data-k2-part=Table]").first();
       const rowCount = await table.locator("tbody tr").count();
       expect(rowCount).toBeGreaterThan(0);
+      await settled(tab);
       const before = await table.boundingBox();
       await table
         .locator("tbody tr")
