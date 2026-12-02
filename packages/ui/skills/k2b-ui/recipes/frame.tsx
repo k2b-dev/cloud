@@ -38,7 +38,6 @@ export default function WorkshopOrders(props: Props) {
   const rows = props.rows ?? orders;
   const ready = !props.loading && !props.failed;
   // What is open comes from the address (here "#a2"); without an open entry the detail is not rendered at all.
-  // Keep it `undefined` then, never `false`: a `false` child of Pane.Split still gets a line (k2b-ui gap).
   const open = ready && props.open !== null ? rows.find((order) => order.id === (props.open ?? "a2")) : undefined;
   return (
     <Workspace
@@ -113,7 +112,7 @@ export default function WorkshopOrders(props: Props) {
           status={
             <StatusRow
               lead={ready ? `${rows.length} offen` : "Offene Aufträge"}
-              // one fact in a 400 px column: more of them run into the filter (k2b-ui gap)
+              // one fact in a 400 px column: the later ones would give way, whole
               facts={ready && rows.length > 0 ? [{ value: 1, after: "überfällig" }] : []}
               filters={
                 <Button variant="ghost" icon="filter" menu>
