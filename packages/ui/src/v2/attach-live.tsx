@@ -1,10 +1,10 @@
-import { createRenderEffect, createRoot, createSignal, onCleanup, Show } from "solid-js";
+import { createRenderEffect, createRoot, createSignal, on, onCleanup, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
-import { useDrawer } from "./behavior/overlays";
+import { useDialog, useDrawer } from "./behavior/overlays";
 import { type GripOptions, useGrip } from "./behavior/resize";
 import { custom } from "./marks";
-import { ConfirmDialog, type ConfirmOptions } from "./overlays";
+import { ConfirmDialog, type ConfirmOptions, usePhone } from "./overlays";
 import { type ToastOptions, Toasts } from "./toast";
 import { writeWidthCookie } from "./width-cookie";
 
@@ -42,8 +42,8 @@ const Parts = (props: {
   const toggle = props.toggle;
   const aside = props.aside;
   const [open, setOpen] = createSignal(false);
-  const drawer = useDrawer(() => ({ open: open(), onOpenChange: setOpen, side: "start" }));
-  if (toggle) onCleanup(drawer.bindTrigger(toggle));
+  const phone = usePhone();
+  const [sheet, setSheet] = createSignal(phone());
   props.drawer((next) => setOpen(next(open())));
 
   // The drawer holds the sidebar's one stable box while it is open (the column is hidden then) and gives it back when it
@@ -53,6 +53,20 @@ const Parts = (props: {
   const body = aside?.querySelector<HTMLElement>(":scope > .k2-ws-side-body") ?? undefined;
   let panel: HTMLElement | undefined;
   let refocus = false;
+  createRenderEffect(
+    on(
+      phone,
+      (next) => {
+        // Capture focus before changing presentation: removing the old popup first loses its active element.
+        if (open()) {
+          refocus = (panel?.contains(document.activeElement) ?? false) || document.activeElement === toggle;
+          setOpen(false);
+        }
+        setSheet(next);
+      },
+      { defer: true },
+    ),
+  );
   const fill = (popup: HTMLElement) => {
     panel = popup;
     if (!aside || !body) return;
@@ -68,7 +82,10 @@ const Parts = (props: {
       // the drawer closed because the window grew: the focus it held goes to the column's current entry
       if (!refocus) return;
       refocus = false;
-      requestAnimationFrame(() => aside.querySelector<HTMLElement>('[aria-current="page"], a[href], button:not([disabled])')?.focus());
+      requestAnimationFrame(() => {
+        if (toggle && toggle.getClientRects().length > 0) toggle.focus();
+        else aside.querySelector<HTMLElement>('[aria-current="page"], a[href], button:not([disabled])')?.focus();
+      });
     });
   };
 
@@ -76,7 +93,7 @@ const Parts = (props: {
   // gone then, so a focus inside the drawer goes to the column's current entry once the entries are back there.
   const sizes = new ResizeObserver(() => {
     if (!open() || !toggle || toggle.getClientRects().length > 0) return;
-    refocus = panel?.contains(document.activeElement) ?? false;
+    refocus = (panel?.contains(document.activeElement) ?? false) || document.activeElement === toggle;
     setOpen(false);
   });
   sizes.observe(element);
@@ -89,18 +106,36 @@ const Parts = (props: {
       setOpen(false);
   };
 
+  // Both presentations use the same trigger, focus handling and stable sidebar body. A phone uses the dialog's
+  // existing sheet driver (including swipe dismissal); a tablet keeps the drawer from the start edge.
+  const Navigation = (props: { sheet?: boolean }) => {
+    const overlay = props.sheet
+      ? useDialog(() => ({ open: open(), onOpenChange: setOpen, presentation: "sheet" }))
+      : useDrawer(() => ({ open: open(), onOpenChange: setOpen, side: "start" }));
+    if (toggle) onCleanup(overlay.bindTrigger(toggle));
+    return (
+      <overlay.Popup
+        ref={fill}
+        class={props.sheet ? "k2-drawer k2-dialog" : "k2-drawer"}
+        data-k2-part="Drawer"
+        aria-label={t().sidebar}
+        style={custom({ "--k2-drawer-w": element.style.getPropertyValue("--k2-ws-side") || undefined })}
+        backdrop={{ class: "k2-backdrop" }}
+        onClick={pick}
+      >
+        <Show when={props.sheet}>
+          <div class="k2-dialog-grip" aria-hidden="true" />
+        </Show>
+      </overlay.Popup>
+    );
+  };
+
   return (
     <>
       <Show when={aside}>
-        <drawer.Popup
-          ref={fill}
-          class="k2-drawer"
-          data-k2-part="Drawer"
-          aria-label={t().sidebar}
-          style={custom({ "--k2-drawer-w": element.style.getPropertyValue("--k2-ws-side") || undefined })}
-          backdrop={{ class: "k2-backdrop" }}
-          onClick={pick}
-        />
+        <Show when={sheet()} fallback={<Navigation />}>
+          <Navigation sheet />
+        </Show>
       </Show>
       {/* it answers on the live host; the workspace keeps the asking function the page finds (`attachWorkspace`) */}
       <ConfirmDialog host={() => props.host} />

@@ -248,7 +248,7 @@ export const RailPicture = (props: NonNullable<V2Screen["rail"]>) => (
 export const V2ScreenPage = (props: { name: V2ScreenName; search?: string }) => {
   const screen: V2Screen = v2Screens[props.name];
   return (
-    <div class="k2-ui ui-v2-screen" style={screen.app ? { "--k2-app": screen.app } : undefined}>
+    <div class="k2-ui ui-v2-screen" data-k2-host-navigation style={screen.app ? { "--k2-app": screen.app } : undefined}>
       <PhoneBar {...screen.phone} />
       <Show when={screen.rail}>{(rail) => <RailPicture {...rail()} />}</Show>
       {/* the demo data is German, so the library's own words are too; islands read it from <html lang> (see server.tsx) */}
