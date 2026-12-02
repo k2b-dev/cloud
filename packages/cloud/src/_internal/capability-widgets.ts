@@ -1,10 +1,6 @@
 import { z } from "zod";
-import {
-  type CapabilityOperationPresentationTranslation,
-  type CapabilityQueryDefinition,
-  type CapabilityWidgetManifest,
-  CapabilityWidgetManifestSchema,
-} from "../contracts/capabilities";
+import type { CapabilityOperationPresentationTranslation, CapabilityQueryDefinition } from "../contracts/capabilities";
+import { type CapabilityWidgetManifest, CapabilityWidgetManifestSchema } from "../contracts/capability-widget-manifest";
 import { DASHBOARD_WIDGET_SIZES, WIDGET_SETTING_TEXT_MAX_LENGTH, WIDGET_SETTINGS_MAX_FIELDS } from "../contracts/widget-limits";
 import { localSchemaRef } from "./capability-sentences";
 

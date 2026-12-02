@@ -78,7 +78,7 @@ export type BlockTreeProps = {
 };
 
 type Leaf<K extends Block["kind"]> = Extract<Block, { kind: K }>;
-type Host = BlockTreeProps["host"] | "widget";
+type Host = BlockTreeProps["host"];
 
 const text = (value: unknown): string =>
   value === undefined || value === null
@@ -192,7 +192,7 @@ function DetailBlock(props: { block: Leaf<"Detail">; host: Host; locale: string 
       }
     >
       <Match when={props.host === "review"}>{list()}</Match>
-      <Match when={props.host === "preview" || props.host === "result" || props.host === "widget"}>
+      <Match when={props.host === "preview" || props.host === "result"}>
         <div class="k2-ui">
           <DetailPanel block={props.block} locale={props.locale} host={props.host} />
         </div>
@@ -734,20 +734,16 @@ export function BlockLeaf(props: {
   host: Host;
   locale: string;
   timeZone: string;
-  accent?: string;
   choice?: BlockChoiceState;
   draft?: BlockDraftState;
 }) {
   const words = () => blockWords(props.locale);
   const block = props.block;
-  // The v2 kinds stand in a v2 scope of their own: their parts read v2's tokens, which every Cloud page loads. A
-  // dashboard tile is a v2 place already, with its own text edge and app colour.
+  // The v2 kinds stand in a v2 scope of their own: their parts read v2's tokens, which every Cloud page loads.
   if (isV2Block(block))
-    return props.host === "widget" ? (
-      <V2Block block={block} accent={props.accent} locale={props.locale} />
-    ) : (
+    return (
       <div class="k2-ui cloud-blocks__v2">
-        <V2Block block={block} accent={props.accent} locale={props.locale} />
+        <V2Block block={block} locale={props.locale} />
       </div>
     );
   switch (block.kind) {
@@ -880,7 +876,6 @@ function Blocks(props: {
   timeZone: string;
   choice?: BlockChoiceState;
   draft?: BlockDraftState;
-  accent?: string;
 }) {
   const groups = createMemo(() => {
     const result: Block[][] = [];
@@ -891,17 +886,6 @@ function Blocks(props: {
     });
     return result;
   });
-  const leaf = (block: Block) => (
-    <BlockLeaf
-      block={block}
-      host={props.host}
-      locale={props.locale}
-      timeZone={props.timeZone}
-      accent={props.accent}
-      choice={props.choice}
-      draft={props.draft}
-    />
-  );
   return (
     <div class="cloud-blocks" data-host={props.host}>
       <For each={groups()}>
@@ -912,7 +896,18 @@ function Blocks(props: {
             data-kind={group[0]!.kind}
             data-media-row={group.length > 1 ? "" : undefined}
           >
-            <For each={group}>{leaf}</For>
+            <For each={group}>
+              {(block) => (
+                <BlockLeaf
+                  block={block}
+                  host={props.host}
+                  locale={props.locale}
+                  timeZone={props.timeZone}
+                  choice={props.choice}
+                  draft={props.draft}
+                />
+              )}
+            </For>
           </div>
         )}
       </For>

@@ -1,5 +1,5 @@
 import { createMemo, For, type JSX, Show } from "solid-js";
-import { isV2Block } from "./BlockKinds";
+import { isV2Block, V2Block } from "./BlockKinds";
 import { BlockLeaf } from "./BlockTree";
 import type { Block } from "./schema";
 
@@ -13,8 +13,9 @@ export type WidgetBlockTreeProps = {
 
 /**
  * The blocks of a widget in a dashboard tile. The tile lays out its own body from top to bottom: the v2 kinds stand in
- * it one after another, exactly as the tile's own rows; every other block stands on the tile's text edge, without the
- * six-column grid. A module of its own, so the places that draw a view in a conversation load none of it.
+ * it one after another, exactly as the tile's own rows, in its v2 scope and with its app's colour; every other block
+ * stands on the tile's text edge, without the six-column grid, as in a conversation. A module of its own, so the places
+ * that draw a view in a conversation load none of it.
  */
 export function WidgetBlockTree(props: WidgetBlockTreeProps): JSX.Element {
   // Neighbours of the same scope stand together.
@@ -27,9 +28,21 @@ export function WidgetBlockTree(props: WidgetBlockTreeProps): JSX.Element {
     });
     return result;
   });
-  const leaf = (block: Block) => (
-    <BlockLeaf block={block} host="widget" locale={props.locale} timeZone={props.timeZone} accent={props.accent} />
-  );
+  const leaf = (block: Block) =>
+    isV2Block(block) ? (
+      <V2Block block={block} accent={props.accent} locale={props.locale} />
+    ) : block.kind === "Section" ? (
+      <section class="cloud-blocks__section" aria-label={block.title}>
+        <h4 class="cloud-blocks__title">
+          <Show when={block.icon}>{(icon) => <i class={icon()} aria-hidden="true" />}</Show>
+          {block.title}
+        </h4>
+        <Show when={block.description}>{(description) => <p class="cloud-blocks__hint">{description()}</p>}</Show>
+        <WidgetBlockTree blocks={block.children} accent={props.accent} locale={props.locale} timeZone={props.timeZone} />
+      </section>
+    ) : (
+      <BlockLeaf block={block} host="result" locale={props.locale} timeZone={props.timeZone} />
+    );
   return (
     <For each={groups()}>
       {(group) => (
