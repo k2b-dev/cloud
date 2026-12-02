@@ -1,6 +1,126 @@
-import { describe, expect, it, mock } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it, mock, spyOn } from "bun:test";
 import { testRoot } from "../_test-helpers";
 import { type MutationOutcome, type MutationRun, mutation } from "./mutation";
+
+describe("mutation after a back/forward cache restore", () => {
+  // Bun's browser conditions select Solid's browser build but provide no DOM.
+  // Model only the browser event target and PageTransitionEvent's persisted field.
+  class PageTransitionEvent extends Event {
+    readonly persisted: boolean;
+    constructor(type: string, init: PageTransitionEventInit = {}) {
+      super(type);
+      this.persisted = init.persisted ?? false;
+    }
+  }
+  const page = new EventTarget();
+  const listen = spyOn(page, "addEventListener");
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  beforeAll(() => Object.defineProperty(globalThis, "window", { configurable: true, value: page }));
+  afterAll(() => {
+    page.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
+    else Reflect.deleteProperty(globalThis, "window");
+    listen.mockRestore();
+  });
+
+  for (const pending of [false, true]) {
+    it(`aborts a ${pending ? "pending hook" : "never-settling navigation"} and accepts another call`, async () => {
+      const onAbort = mock(() => {});
+      const onFinally = mock(() => {});
+      const onError = mock(() => {});
+      let beforeSignal: AbortSignal | undefined;
+      let workSignal: AbortSignal | undefined;
+      const m = mutation.create({
+        now: () => 100,
+        onBefore: pending
+          ? (value: string, { signal }) => {
+              beforeSignal = signal;
+              return value === "leave" ? new Promise<void>(() => {}) : undefined;
+            }
+          : undefined,
+        mutation: (value: string, { abortSignal }) => {
+          workSignal = abortSignal;
+          return value === "leave" ? new Promise<string>(() => {}) : Promise.resolve(value);
+        },
+        onAbort,
+        onFinally,
+        onError,
+      });
+      const call = m.mutate("leave");
+      expect(m.status()).toBe(pending ? "pending" : "loading");
+      page.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+      expect(m.status()).toBe("aborted");
+      expect(m.loading()).toBe(false);
+      expect(m.settledAt()).toBe(100);
+      expect((pending ? beforeSignal : workSignal)?.aborted).toBe(true);
+      expect(onAbort).toHaveBeenCalledTimes(1);
+      expect(onFinally).toHaveBeenCalledTimes(1);
+      expect(onError).not.toHaveBeenCalled();
+      expect(await call).toBe("aborted");
+      expect(await m.mutate("next")).toBe("success");
+      expect(m.data()).toBe("next");
+      expect(m.settledAt()).toBe(101);
+    });
+  }
+
+  it("ignores ordinary pageshow and leaves completed calls untouched", async () => {
+    const onAbort = mock(() => {});
+    const onFinally = mock(() => {});
+    const work = deferred<string>();
+    const active = mutation.create({ mutation: () => work.promise, onAbort });
+    const ended = mutation.create({ now: () => 200, mutation: async () => "done", onAbort, onFinally });
+    expect(await ended.mutate(undefined)).toBe("success");
+    const call = active.mutate(undefined);
+    page.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: false }));
+    expect(active.status()).toBe("loading");
+    expect(onAbort).not.toHaveBeenCalled();
+    work.resolve("done");
+    expect(await call).toBe("success");
+    page.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    expect(ended.status()).toBe("success");
+    expect(ended.settledAt()).toBe(200);
+    expect(onAbort).not.toHaveBeenCalled();
+    expect(onFinally).toHaveBeenCalledTimes(1);
+    // One listener for every controller, including controllers without an owner.
+    expect(listen.mock.calls.filter(([type]) => type === "pageshow")).toHaveLength(1);
+  });
+
+  it("snapshots active mutations so an abort hook's new mutation survives this restore", async () => {
+    const next = mutation.create({ mutation: () => new Promise<void>(() => {}) });
+    let nextCall: Promise<MutationOutcome> | undefined;
+    const first = mutation.create({
+      mutation: () => new Promise<void>(() => {}),
+      onAbort: () => {
+        nextCall = next.mutate(undefined);
+      },
+    });
+    const call = first.mutate(undefined);
+    page.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    expect(await call).toBe("aborted");
+    expect(next.status()).toBe("loading");
+    next.abort();
+    expect(await nextCall).toBe("aborted");
+  });
+
+  it("aborts every active controller and both pending and loading calls on one controller", async () => {
+    const first = mutation.create({
+      concurrency: "replace",
+      onBefore: (value: string) => (value === "pending" ? new Promise<void>(() => {}) : undefined),
+      mutation: () => new Promise<void>(() => {}),
+    });
+    const other = mutation.create({ mutation: () => new Promise<void>(() => {}) });
+    const loading = first.mutate("loading");
+    // Let onBefore hand the first call to its mutation function.
+    await flush();
+    expect(first.status()).toBe("loading");
+    const pending = first.mutate("pending");
+    const otherCall = other.mutate(undefined);
+    page.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    expect(await Promise.all([loading, pending, otherCall])).toEqual(["aborted", "aborted", "aborted"]);
+    expect(first.status()).toBe("aborted");
+    expect(other.status()).toBe("aborted");
+  });
+});
 
 // ==========================
 // Initial state
