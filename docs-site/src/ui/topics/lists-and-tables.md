@@ -65,7 +65,7 @@ A row that can be chosen (`select`) shows its box under the pointer and with the
 
 <Props of="List" />
 
-A long list in parts of one kind, such as an activity by day or the members of a group as people and agents, takes `ListGroup` between its rows: a head in the row's type with its count quiet beside it ("Heute 20"), the clear line and 16 px of air above it, no line under it, so groups part more strongly than rows and no two lines meet. The count is a number in the page's language. Parts that are read on their own, with their own head and deeds, are `Section`s; the groups of a table are its `group`.
+A long list in parts of one kind, such as an activity by day or the members of a group as people and agents, takes `ListGroup` between its rows: a head in the row's type with its count quiet beside it ("Heute 20"), the clear line and 16 px of air above it, no line under it, so groups part more strongly than rows and no two lines meet. The count is a number in the page's language. Optional `action` adds one quiet text action after the label and count, on the same baseline. The head supplies its small size, as `Tools` does; no size prop is needed. Parts that are read on their own, with their own head and deeds, are `Section`s; the groups of a table are its `group`.
 
 <Props of="ListGroup" />
 
@@ -87,6 +87,8 @@ Columns of like things: fixed widths, cut text, dropped columns and two-line row
 
 A cell with `{ lines: [first, second] }` makes data rows 52 px high, including tables with `select`. Text starts at the top with 8 px above it; the selection checkbox stays vertically centred.
 
+`group(row)` can return an `action` alongside `key`, `head`, `meta` and `count`. It appears as one quiet text action after the group name and figures, with the same small control size on the table and phone list. Give it a meaningful `label` and an `href` or `onClick`.
+
 <Props of="Table Column" />
 
 ### Trees
@@ -97,7 +99,7 @@ Places in levels: a `Nav` group's `tree` (each place a `NavTreeNode`) and a tabl
 
 ### StatusRow
 
-Above the rows: the one statement, key figures and filters; a selection bar while rows are selected. Deeds without room go whole into a "…" menu from the end, the way out stays at the end. Its `status`
+Above the rows: the one statement, key figures and filters. When a table follows directly, its column head joins this block: no line above the column labels, one clear line below them. When the table becomes a phone list without column labels, the status row keeps that closing line. While rows are selected, it becomes a selection bar. Deeds without room go whole into a "…" menu from the end, the way out stays at the end. Its `status`
 (`ok`, `warn`, `bad`) puts the sign of the state before the statement in its colour, such as a check where all
 sources are up to date; the statement says it in words. On the phone the key figures stay in the row's one line where
 they fit, whole, and the row keeps its 52 px; put what must stay in the statement itself. A trend at the end (a `Spark`)
