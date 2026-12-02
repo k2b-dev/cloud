@@ -111,8 +111,8 @@
   gap: 8px;
   margin-top: 16px;
 }
-.fp-entries .fp-failed > [data-k2-part="Failed"] {
-  padding-inline: 0;
+.fp-failed {
+  margin-inline: calc(-1 * var(--k2-edge));
 }
 .fp-path {
   display: flex;
