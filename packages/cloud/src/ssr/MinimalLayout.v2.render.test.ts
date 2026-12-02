@@ -7,6 +7,7 @@ import { createComponent } from "solid-js";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import type { PageOptions } from "../_internal/define-app";
 import type { RuntimeContext } from "./runtime";
+import { withCoreStylesheet } from "./testing";
 
 const root = mkdtempSync(resolve(tmpdir(), "cloud-minimal-layout-v2-render-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
@@ -38,6 +39,8 @@ const server = new Hono<Environment>()
         createComponent(MinimalLayout, {
           c,
           ui: c.req.query("v1") ? undefined : "v2",
+          reception: c.req.query("reception") ? { width: "share", align: "middle" } : undefined,
+          preferences: c.req.query("kiosk") ? false : undefined,
           get children() {
             return "A visitor's page";
           },
@@ -62,4 +65,17 @@ test("a v2 visitor page speaks in its app's colour: the accent and both v2 inks 
 test("without the runtime a v2 page keeps v2's own colour, and a v1 page stays as it was", async () => {
   expect(await body("?bare=1")).not.toContain("app-accent-scope");
   expect(await body("?v1=1")).not.toContain("app-accent-scope");
+});
+
+test("middle reception is final in the server markup, including without a footer and beside an older Core", async () => {
+  const page = async (query: string) => (await server.request(`/app/fixture/visit?reception=1${query}`)).text();
+  const normal = await withCoreStylesheet(() => page(""));
+  expect(normal).toContain('data-reception="share" data-align="middle"');
+  expect(normal).toContain('class="minimal-layout-footer"');
+  const kiosk = await withCoreStylesheet(() => page("&kiosk=1"));
+  expect(kiosk).toMatch(/class="k2-ui minimal-layout-main ?" data-reception="share" data-align="middle"/);
+  expect(kiosk).not.toContain('class="minimal-layout-footer"');
+  const older = await page("&kiosk=1");
+  expect(older).not.toContain("data-reception");
+  expect(older).toContain("background:var(--k2-surface)");
 });

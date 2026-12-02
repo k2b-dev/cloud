@@ -49,7 +49,7 @@ export const publicMessages = i18n.define({
       passwordHint: "Groß- und Kleinschreibung zählt.",
       noteFrom: ({ name }: { name: string }) => `Notiz von ${name}`,
       note: "Notiz",
-      availableUntil: ({ date }: { date: string }) => `verfügbar bis ${date}`,
+      availableUntil: ({ date }: { date: string }) => `bis ${date}`,
       contents: ({ folders, files }: { folders: number; files: number }) =>
         [folders ? (folders === 1 ? "1 Ordner" : `${folders} Ordner`) : "", files ? (files === 1 ? "1 Datei" : `${files} Dateien`) : ""]
           .filter(Boolean)

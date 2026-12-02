@@ -12,7 +12,7 @@ export const singleFile = (share: PublicShare) =>
 /**
  * The one quiet line under a share's title, in the visitor's locale and zone (mockup core-besucherseiten-v2, 20 and
  * 21): a single file says its name and size, a list what it holds (when its first page is all of it) and the files'
- * size, an inbox its limits; each then how long the link lasts ("verfügbar bis 14. Dezember 2026, 18:00").
+ * size, an inbox its limits; each then how long the link lasts ("bis 14. Dezember 2026, 18:00").
  */
 export const publicShareMeta = (share: PublicShare, input: { dateConfig: DateContext }): string => {
   const locale = input.dateConfig.locale ?? "en";

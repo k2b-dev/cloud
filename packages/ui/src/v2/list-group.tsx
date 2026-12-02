@@ -1,11 +1,15 @@
 import { Show } from "solid-js";
 import { useLocale } from "../intl/locale";
+import { ActionButton } from "./button";
+import type { Action } from "./types";
 
 export type ListGroupProps = {
   /** The group's name, such as "Heute". */
   label: string;
   /** How many rows it holds: a number in the page's language and in full (1.284), words such as "99+" as given. */
   count?: number | string;
+  /** One quiet text action after the name and count; the group head owns its size. */
+  action?: Action;
 };
 
 /**
@@ -23,6 +27,7 @@ export const ListGroup = (props: ListGroupProps) => {
       <Show when={props.count !== undefined}>
         <span class="k2-list-group-count">{typeof props.count === "number" ? props.count.toLocaleString(locale()) : props.count}</span>
       </Show>
+      <Show when={props.action}>{(action) => <ActionButton action={action()} variant="text" />}</Show>
     </div>
   );
 };
