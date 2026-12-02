@@ -31,18 +31,22 @@ const origin = "https://cloud.example.test";
 const spies: Array<{ mockRestore(): void }> = [];
 /** The account types the page offers; the layout checks use a venue's, the flows every type. */
 let policy = DEFAULT_ACCOUNT_CATEGORY_POLICY;
+let allowSelfRegistration = false;
 beforeEach(() => {
   policy = DEFAULT_ACCOUNT_CATEGORY_POLICY;
+  allowSelfRegistration = false;
   spies.push(
     spyOn(services.coreSettings, "get").mockImplementation(
       async (key) =>
         (key === "freeipa.enable"
           ? true
-          : key === "app.contact_email"
-            ? "help@cloud.example.test"
-            : key === "app.name"
-              ? "Kulturhaus Cloud"
-              : undefined) as never,
+          : key === "user.allow_self_registration"
+            ? allowSelfRegistration
+            : key === "app.contact_email"
+              ? "help@cloud.example.test"
+              : key === "app.name"
+                ? "Kulturhaus Cloud"
+                : undefined) as never,
     ),
     spyOn(services, "readAccountCategoryPolicy").mockImplementation(async () => policy),
     spyOn(services.appApproval, "config").mockResolvedValue({
@@ -113,7 +117,7 @@ const body = async (query: string, locale: string, cookie?: string) => {
 
 type View = { width: number; height: number; touch: boolean };
 /** `shot` names a full-page image that lands in `CLOUD_VISITOR_SHOTS` when it is set. */
-type Options = { locale?: "en" | "de"; cookie?: string; shot?: string };
+type Options = { locale?: "en" | "de"; cookie?: string; shot?: string; theme?: "light" | "dark" };
 /**
  * A tab with the server-rendered page as it arrives: its own scripts never run (the content security policy allows
  * none), while the checks still measure it from Playwright; the caller closes it.
@@ -134,7 +138,7 @@ const open = async (view: View, query: string, options: Options = {}) => {
   await plex.show(
     tab,
     `${origin}/`,
-    `<!doctype html><html lang="${options.locale ?? "en"}" class="light"><head><meta http-equiv="Content-Security-Policy" content="script-src &#39;none&#39;"><base href="${origin}/"><meta name="viewport" content="width=device-width, initial-scale=1">` +
+    `<!doctype html><html lang="${options.locale ?? "en"}" class="${options.theme ?? "light"}"><head><meta http-equiv="Content-Security-Policy" content="script-src &#39;none&#39;"><base href="${origin}/"><meta name="viewport" content="width=device-width, initial-scale=1">` +
       `${plex.links}<link rel="stylesheet" href="${origin}/public/fonts.css"><link rel="stylesheet" href="${origin}/public/tabler-icons.css"><style>${css}</style><style>solid-client,solid-island{display:contents}</style></head>` +
       `<body${page.attributes}>${page.content}</body></html>`,
   );
@@ -299,6 +303,37 @@ const venuePolicy = {
 };
 
 describe("sign-in page in a browser", () => {
+  for (const [view, theme] of [
+    [desktop, "light"],
+    [desktop, "dark"],
+    [phone, "light"],
+  ] as const)
+    test(`reception follow-up: German sign-in ${theme} at ${view.width}`, async () => {
+      await measure(view, "?method=login&credential=legacy", { locale: "de", theme, shot: `sign-in-${theme}-${view.width}` });
+      allowSelfRegistration = true;
+      const tab = await open(view, "?method=guest&credential=legacy", { locale: "de", theme });
+      try {
+        const hint = tab.getByText(authMessages.resolve(["de"]).t.selfRegistrationHint, { exact: true });
+        expect(await hint.textContent()).toContain("E-\u2060Mail-\u2060Adresse");
+        await settled(tab);
+        expect(
+          await hint.evaluate((element) => {
+            const text = element.firstChild!;
+            const index = text.textContent!.indexOf("E-\u2060Mail-\u2060Adresse");
+            const range = document.createRange();
+            range.setStart(text, index);
+            range.setEnd(text, index + "E-\u2060Mail-\u2060Adresse".length);
+            return range.getClientRects().length;
+          }),
+        ).toBe(1);
+        // The form labels keep their stable names for password managers and existing callers.
+        expect(await tab.getByLabel("E-Mail oder Kürzel", { exact: true }).count()).toBe(1);
+      } finally {
+        await tab.close();
+        allowSelfRegistration = false;
+      }
+    }, 30_000);
+
   test("is one centred Empfang column at 1440 and on a phone, clean in v2, for every form and language", async () => {
     policy = venuePolicy;
     // where the plate stands, by width: switching the kind of account or the form never moves it

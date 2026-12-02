@@ -11,6 +11,7 @@ import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
 import type { Browser } from "playwright";
 import { launchBrowser, settled } from "../../../ui/test/browser";
+import { paintedContrast } from "../../../ui/test/painted-contrast";
 import { plexPreloads } from "../../../ui/test/plex-preloads";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import { authMessages } from "./auth/messages";
@@ -168,7 +169,7 @@ const render = async (visit: Visit, locale: Locale) => {
  * One page as the server sends it, measured: its own scripts never run (the content security policy allows none),
  * Playwright still measures it. With `CLOUD_VISITOR_SHOTS` set, a full-page image lands in that folder.
  */
-const measure = async (name: Name, width: number, locale: Locale) => {
+const measure = async (name: Name, width: number, locale: Locale, theme: "light" | "dark" = "light", shot?: string, accent?: string) => {
   const view = width < 768 ? { width, height: 844, touch: true } : { width, height: 900, touch: false };
   const tab = await browser.newPage({
     viewport: { width: view.width, height: view.height },
@@ -187,19 +188,68 @@ const measure = async (name: Name, width: number, locale: Locale) => {
     await plex.show(
       tab,
       `${origin}/`,
-      `<!doctype html><html lang="${locale}" class="light"><head><meta http-equiv="Content-Security-Policy" content="script-src &#39;none&#39;"><base href="${origin}/"><meta name="viewport" content="width=device-width, initial-scale=1">` +
+      `<!doctype html><html lang="${locale}" class="${theme}"><head><meta http-equiv="Content-Security-Policy" content="script-src &#39;none&#39;"><base href="${origin}/"><meta name="viewport" content="width=device-width, initial-scale=1">` +
         `${plex.links}<link rel="stylesheet" href="${origin}/public/fonts.css"><link rel="stylesheet" href="${origin}/public/tabler-icons.css"><style>${css}</style><style>solid-client,solid-island{display:contents}</style></head>` +
         `<body${page.attributes}>${page.content}</body></html>`,
     );
     await tab.evaluate(() => document.fonts.ready);
+    if (accent)
+      await tab.locator("main").evaluate((main, accent) => (main as HTMLElement).style.setProperty("--k2-primary", accent), accent);
     await settled(tab);
     // the page's own task; the frame around it (its plate) is the frame's, measured by its own tests
     const layout = await measureV2Layout(tab, { root: ".minimal-reception-task" });
     const shots = process.env.CLOUD_VISITOR_SHOTS;
     if (shots) {
       mkdirSync(shots, { recursive: true });
-      await tab.screenshot({ path: join(shots, `${name}-${locale}-${width}.png`), fullPage: true });
+      await tab.screenshot({ path: join(shots, `${shot ?? `${name}-${locale}-${width}`}.png`), fullPage: true });
     }
+    const changed = (await tab.locator(".cv-changed").count()) > 0;
+    await tab
+      .locator(".cv-mark")
+      .evaluateAll((marks) => marks.forEach((mark, index) => mark.setAttribute("data-contrast-index", String(index))));
+    const ratios =
+      name === "consent"
+        ? await paintedContrast(tab, [
+            ...(!changed
+              ? [{ name: "separator", selector: ".cv-row", property: "borderBottomColor" as const, ground: ".cv-row", outside: true }]
+              : [
+                  {
+                    name: "changedEdge",
+                    selector: ".cv-changed",
+                    property: "borderTopColor" as const,
+                    ground: ".cv-changed",
+                    outside: true,
+                  },
+                  {
+                    name: "changedFill",
+                    selector: ".cv-changed",
+                    property: "backgroundColor" as const,
+                    ground: ".cv-changed",
+                    outside: true,
+                  },
+                  { name: "changedText", selector: ".cv-changed-body", ground: ".cv-changed" },
+                  { name: "changedWhen", selector: ".cv-changed-when", ground: ".cv-changed" },
+                  { name: "changedMeta", selector: ".cv-changed .cv-row-meta", ground: ".cv-changed" },
+                  { name: "changedLink", selector: ".cv-changed-body a", ground: ".cv-changed" },
+                ]),
+            { name: "documentName", selector: ".cv-row .cv-row-name", ground: ".cv-row" },
+            { name: "documentMeta", selector: ".cv-row .cv-row-meta", ground: ".cv-row" },
+            ...[0, 1].flatMap((index) => [
+              {
+                name: `mark${index}Fill`,
+                selector: `.cv-mark[data-contrast-index="${index}"]`,
+                property: "backgroundColor" as const,
+                ground: `.cv-mark[data-contrast-index="${index}"]`,
+                outside: true,
+              },
+              {
+                name: `mark${index}Icon`,
+                selector: `.cv-mark[data-contrast-index="${index}"]`,
+                ground: `.cv-mark[data-contrast-index="${index}"]`,
+              },
+            ]),
+          ])
+        : {};
     const boxes = await tab.evaluate(() => {
       const box = (element: Element | null) => {
         if (!element) return undefined;
@@ -241,6 +291,17 @@ const measure = async (name: Name, width: number, locale: Locale) => {
             .map((element) => element.textContent?.trim() || element.tagName.toLowerCase());
         })(),
         legalVersion: document.querySelector("[data-legal-version]")?.getAttribute("data-legal-version"),
+        emailWords: (() => {
+          const lede = document.querySelector(".cv-lede");
+          const text = lede?.firstChild;
+          if (!text || text.nodeType !== Node.TEXT_NODE) return [];
+          return [...(text.textContent ?? "").matchAll(/E-\u2060?Mail-\u2060?Adresse/g)].map((match) => {
+            const range = document.createRange();
+            range.setStart(text, match.index);
+            range.setEnd(text, match.index + match[0].length);
+            return { word: match[0], lines: range.getClientRects().length };
+          });
+        })(),
         // what prints: the legal text alone, without the page around it
         printed: Array.from(document.querySelectorAll("[data-print-region]")).map((region) => region.textContent?.trim().slice(0, 20)),
       };
@@ -260,13 +321,64 @@ const measure = async (name: Name, width: number, locale: Locale) => {
         text: document.querySelector("[data-print-region]")?.textContent?.trim().slice(0, 24),
       };
     });
-    return { problems: layout.problems, paper, ...boxes };
+    return { problems: layout.problems, paper, ratios, ...boxes };
   } finally {
     await tab.close();
   }
 };
 
 describe("Core visitor pages on v2", () => {
+  for (const changed of [false, true])
+    for (const [width, theme] of [
+      [1440, "light"],
+      [1440, "dark"],
+      [390, "light"],
+      [1024, "light"],
+      [1024, "dark"],
+    ] as const)
+      test(`reception follow-up: ${changed ? "changed" : "first"} consent ${theme} at ${width}`, async () => {
+        spies.push(
+          spyOn(services.legalConsent, "review").mockResolvedValue({
+            version: "a".repeat(64),
+            acceptedAt: changed ? new Date("2026-10-01T12:00:00Z") : null,
+            documents: [
+              {
+                kind: "terms",
+                mode: "local",
+                value: "Terms",
+                updatedAt: new Date("2026-11-28T12:00:00Z"),
+                changed,
+                changes: changed ? ["Die Aufbewahrungsfrist ist jetzt klar beschrieben."] : [],
+              },
+              { kind: "privacy", mode: "local", value: "Privacy", updatedAt: null, changed: false, changes: [] },
+            ],
+          }),
+        );
+        const page = await measure("consent", width, "de", theme, `consent-${changed ? "changed" : "first"}-${theme}-${width}`);
+        console.info(`CORE_WASH_CONTRAST blue ${theme} ${changed ? "changed" : "first"} ${JSON.stringify(page.ratios)}`);
+        for (const [part, ratio] of Object.entries(page.ratios))
+          expect(ratio, `${theme} ${part}`).toBeGreaterThan(
+            part.endsWith("Edge") || part.endsWith("Fill") || part.endsWith("Icon") || part === "separator" ? 1 : 4.5,
+          );
+        if (width === 1440) {
+          const orange = await measure("consent", width, "de", theme, undefined, "#ea580c");
+          console.info(`CORE_WASH_CONTRAST orange ${theme} ${changed ? "changed" : "first"} ${JSON.stringify(orange.ratios)}`);
+          for (const [part, ratio] of Object.entries(orange.ratios))
+            expect(ratio, `orange ${theme} ${part}`).toBeGreaterThan(
+              part.endsWith("Edge") || part.endsWith("Fill") || part.endsWith("Icon") || part === "separator" ? 1 : 4.5,
+            );
+        }
+      }, 30_000);
+  for (const [width, theme] of [
+    [1440, "light"],
+    [1440, "dark"],
+    [390, "light"],
+  ] as const)
+    test(`reception follow-up: reset request ${theme} at ${width}`, async () => {
+      const page = await measure("reset-request", width, "de", theme, `reset-request-${theme}-${width}`);
+      expect(page.emailWords).toEqual([{ word: "E-\u2060Mail-\u2060Adresse", lines: 1 }]);
+    }, 30_000);
+
   for (const name of Object.keys(pages) as Name[])
     test(`${name}: one centred Empfang column at 1440 and on the phone, clean in v2, in English and German`, async () => {
       if (name === "legal-empty") legalContent = "";
