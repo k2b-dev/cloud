@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 
-import { Bar, Button, Chip, FilterBar, HeadSearch, List, ListOrder, Nav, Pane, Path, Row, Workspace } from "../src/v2";
+import { Bar, Button, Chip, FilterBar, HeadSearch, List, ListOrder, Nav, Pane, Path, Row, Tabs, Workspace } from "../src/v2";
 import { defineListQuery, field, type ListQueryStateOf } from "../src/v2/list-query";
 
 // A list whose head holds its filters while none is set, as a space shows its cards: "Status ist Aktiv" is the list's
@@ -116,7 +116,20 @@ export const FilterHeadScreen = (props: { search: string }) => {
         label="Karten"
         head={
           <Bar
-            start={<Path label="Ort" items={[{ label: "Werkstatt", href: "#werkstatt" }, { label: "Aufträge" }]} />}
+            start={
+              // `?tabs`: the views of a list stand in the head's start, as Accounts' people
+              new URLSearchParams(props.search).has("tabs") ? (
+                <Tabs
+                  label="Ansichten"
+                  items={[
+                    { label: "Alle", count: 312, href: "#alle", current: true },
+                    { label: "Intern", count: 128, href: "#intern" },
+                  ]}
+                />
+              ) : (
+                <Path label="Ort" items={[{ label: "Werkstatt", href: "#werkstatt" }, { label: "Aufträge" }]} />
+              )
+            }
             end={
               <>
                 {full ? (

@@ -429,3 +429,34 @@ test("in a list of 480 px and narrower with a filter the note gives up its words
     expect(seen).toContain(false);
   });
 });
+
+for (const width of [1024, 768])
+  test(`at ${width} px a filter under the head's tabs touches no tab, and setting it moves nothing in the head`, async () => {
+    const places = (page: Page) =>
+      page.evaluate(() => {
+        const box = (selector: string) => {
+          const rect = document.querySelector(selector)!.getBoundingClientRect();
+          return [rect.left, rect.top, rect.width, rect.height].map(Math.round);
+        };
+        return {
+          tabs: box('[data-slot="head"] .k2-tabs'),
+          current: box('[data-slot="head"] .k2-tab[aria-current]'),
+          end: box('[data-slot="head"] > .k2-bar > .k2-bar-end > .k2-btn[data-variant="primary"]'),
+        };
+      });
+    let plain: Awaited<ReturnType<typeof places>> | undefined;
+    await withPage("?tabs", width, async (page) => {
+      plain = await places(page);
+    });
+    await withPage("?tabs&tag=a", width, async (page) => {
+      expect(await places(page)).toEqual(plain!);
+      const gap = await page.evaluate(
+        () =>
+          document.querySelector(".k2-fbar-item")!.getBoundingClientRect().top -
+          document.querySelector('[data-slot="head"] .k2-tab[aria-current]')!.getBoundingClientRect().bottom,
+      );
+      console.info("tabs to filter", width, gap);
+      expect(gap).toBeGreaterThanOrEqual(6);
+      expect((await measureV2Layout(page)).problems).toEqual([]);
+    });
+  });
