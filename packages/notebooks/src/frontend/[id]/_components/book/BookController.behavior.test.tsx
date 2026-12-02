@@ -3,7 +3,15 @@ import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../../ui/test/dom";
 import { dispatchWorkspaceEvent } from "../sidebar/workspace-events";
-import { BOOK_SNAPSHOT_EVENT, type BookMetadata, type BookSnapshot } from "./book-state";
+import {
+  answerBookState,
+  BOOK_PAGER_EVENT,
+  BOOK_SNAPSHOT_EVENT,
+  type BookMetadata,
+  type BookPagerDetail,
+  type BookSnapshot,
+  requestBookState,
+} from "./book-state";
 
 const initial: BookMetadata = {
   href: "/app/notebooks/book01/notes/note01?mode=book",
@@ -152,6 +160,44 @@ describe("Book controller", () => {
       await flush();
       expect(app.dom.root.querySelector<HTMLElement>("#notebook-book-history-warning")!.hidden).toBe(true);
     } finally {
+      app.cleanup();
+    }
+  });
+
+  test("an island that mounts after the reader moved on shows the page open now", async () => {
+    const app = await mount();
+    const sent: BookMetadata[] = [];
+    const onSnapshot = (event: Event) => sent.push((event as CustomEvent<BookMetadata>).detail);
+    const place = (id: string | null, next: string): BookPagerDetail => ({
+      selectedNoteId: id,
+      pager: { chapter: 1, chapters: 3, previous: null, next: { id: next, title: next } },
+    });
+    // the navigation answers with the place it reads from its levels
+    let navigation = place("note01", "note02");
+    const stop = answerBookState(() => window.dispatchEvent(new CustomEvent(BOOK_PAGER_EVENT, { detail: navigation })));
+    let dispose = () => {};
+    try {
+      // nothing happened yet, so nobody is told anything
+      window.addEventListener(BOOK_SNAPSHOT_EVENT, onSnapshot);
+      requestBookState();
+      expect(sent).toEqual([]);
+      app.click("second");
+      await flush();
+      app.requests.at(-1)!.resolve(Response.json(snapshot("note02", "Second")));
+      await flush();
+      navigation = place("note02", "note03");
+      // both events are gone before the pager's code arrives; it starts from what the page opened with
+      const { default: BookPager } = await import("./BookPager");
+      const host = document.createElement("div");
+      app.dom.root.append(host);
+      dispose = render(() => createComponent(BookPager, { notebookId: "book01", initial: place("note01", "note02"), part: "pager" }), host);
+      await flush();
+      expect(host.querySelector(".nb-book-pn-next")?.getAttribute("href")).toContain("/notes/note03");
+      expect(sent.at(-1)?.selectedNoteId).toBe("note02");
+    } finally {
+      dispose();
+      stop();
+      window.removeEventListener(BOOK_SNAPSHOT_EVENT, onSnapshot);
       app.cleanup();
     }
   });

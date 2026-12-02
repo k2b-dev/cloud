@@ -31,6 +31,16 @@ export const BOOK_SNAPSHOT_EVENT = "notebooks:book-snapshot";
 export const BOOK_PAGER_EVENT = "notebooks:book-pager";
 export type BookPagerDetail = { selectedNoteId: string | null; pager: BookPager | null };
 export const BOOK_CONTENT_EVENT = "notebooks:book-content";
+const BOOK_STATE_REQUEST_EVENT = "notebooks:book-state-request";
+/**
+ * An island that mounts after the reader already moved on (its code arrived late) asks once for what it missed: the
+ * controller and the navigation send their current state again.
+ */
+export const requestBookState = (): void => void window.dispatchEvent(new CustomEvent(BOOK_STATE_REQUEST_EVENT));
+export const answerBookState = (answer: () => void): (() => void) => {
+  window.addEventListener(BOOK_STATE_REQUEST_EVENT, answer);
+  return () => window.removeEventListener(BOOK_STATE_REQUEST_EVENT, answer);
+};
 const BOOK_NAVIGATION_REQUEST_EVENT = "notebooks:book-navigation-request";
 
 type BookNavigationRequest = { href: string; handled: boolean };

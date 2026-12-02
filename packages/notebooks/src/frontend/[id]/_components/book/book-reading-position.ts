@@ -1,3 +1,5 @@
+import { BOOK_CONTENT_EVENT } from "./book-state";
+
 type Anchor = { element: Element; within: number; offset: number };
 
 /** A child that stacks as a block; inline content wraps with its block and never anchors on its own. */
@@ -81,10 +83,14 @@ export const followBookReadingPosition = (article: HTMLElement, scroller: HTMLEl
     read();
   });
   sizes.observe(article);
+  // A live change replaces the article's blocks, and with them the one the position was read from: read it again once
+  // the controller has put the scroll back.
+  window.addEventListener(BOOK_CONTENT_EVENT, onScroll);
   scroller.addEventListener("scroll", onScroll, { passive: true });
   return () => {
     sizes.disconnect();
     cancelAnimationFrame(frame);
+    window.removeEventListener(BOOK_CONTENT_EVENT, onScroll);
     scroller.removeEventListener("scroll", onScroll);
   };
 };

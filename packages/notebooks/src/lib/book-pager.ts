@@ -58,8 +58,9 @@ const nextOf = (
 ): BookPagerLink | null => {
   const note = place.level.items[place.index]!;
   if (note.hasChildren) {
-    const first = levelOf(note.id)?.items[0];
-    return first ? link(first) : null;
+    const below = levelOf(note.id);
+    // a window that starts later does not hold the first sub-page
+    return below?.offset === 0 && below.items[0] ? link(below.items[0]) : null;
   }
   // after the page: the next page on its level, else after one of its parents
   for (let at: Place | null = place; at; at = at.level.parentId ? placeOf(at.level.parentId) : null) {

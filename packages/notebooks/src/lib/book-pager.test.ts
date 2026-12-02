@@ -60,6 +60,8 @@ test("the first page has no way back; a page whose neighbour lies outside the lo
 test("sub-pages not loaded yet, or a level that goes on past its window, leave the way on unknown", () => {
   // Wareneingang has sub-pages, but its level is not loaded: Weiter does not skip them to Tourenplanung
   expect(bookPager(state([top]), "we0002")).toMatchObject({ previous: { id: "ov0001" }, next: null });
+  // the window below Wareneingang starts at row 4: its first sub-page is not loaded, and row 4 is not the way on
+  expect(bookPager(state([top, level("we0002", inbound.items, 3, 5)]), "we0002")).toMatchObject({ next: null });
   // the window shows rows 1-2 of 5 below Wareneingang: the page after Lieferanten is not loaded
   const part = level("we0002", inbound.items, 0, 5);
   expect(bookPager(state([top, part]), "li0005")).toMatchObject({ previous: { id: "ra0004" }, next: null });

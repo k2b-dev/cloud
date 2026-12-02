@@ -35,6 +35,8 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
+  /* a short and a long note keep the same reading width, as the app workspace's main column does */
+  scrollbar-gutter: stable;
 }
 /* The note's title has air below the head's line. */
 .notebook-book-main > .notebook-book-content {

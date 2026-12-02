@@ -11,6 +11,7 @@ import { followFullWidth } from "../full-width";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
 import { followBookReadingPosition } from "./book-reading-position";
 import {
+  answerBookState,
   BOOK_CONTENT_EVENT,
   BOOK_SNAPSHOT_EVENT,
   type BookMetadata,
@@ -41,6 +42,8 @@ export default function BookController(props: Props) {
   let article: HTMLElement | null = null;
   let scrollContainer: HTMLElement | null = null;
   let mounted = false;
+  /** What the islands were last told, for one that mounts after it. */
+  let shown: BookMetadata | undefined;
 
   const workspace = query.create({
     source,
@@ -143,6 +146,7 @@ export default function BookController(props: Props) {
     document.title = metadata.title ? `${metadata.title} · ${metadata.notebookName}` : metadata.notebookName;
     pending = undefined;
     if (navigating?.kind === "push") history.pushState({}, "", `${metadata.href}${navigating.hash}`);
+    shown = metadata;
     window.dispatchEvent(new CustomEvent<BookMetadata>(BOOK_SNAPSHOT_EVENT, { detail: metadata }));
     window.dispatchEvent(new CustomEvent(BOOK_CONTENT_EVENT));
     if (!navigating) scrollContainer?.scrollTo(scrollLeft, scrollTop);
@@ -356,6 +360,12 @@ export default function BookController(props: Props) {
     };
     // Hiding or showing the sidebar rewraps the article; the same text stays at the top.
     const stopFollowing = article && scrollContainer ? followBookReadingPosition(article, scrollContainer) : () => {};
+    // before the first snapshot every island still shows what the page arrived with, so there is nothing to send
+    onCleanup(
+      answerBookState(() => {
+        if (shown) window.dispatchEvent(new CustomEvent<BookMetadata>(BOOK_SNAPSHOT_EVENT, { detail: shown }));
+      }),
+    );
     document.addEventListener("click", onClick, true);
     document.addEventListener("submit", onSubmit);
     window.addEventListener("popstate", onPopState);

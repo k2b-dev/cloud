@@ -10,7 +10,15 @@ import { focusTreeRow } from "../sidebar/NoteTree";
 import { createNotebookSwitcher } from "../sidebar/notebook-switcher";
 import { createSidebarTree, type SidebarTree } from "../sidebar/sidebar-tree";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
-import { BOOK_PAGER_EVENT, BOOK_SNAPSHOT_EVENT, type BookMetadata, type BookPagerDetail, requestBookNavigation } from "./book-state";
+import {
+  answerBookState,
+  BOOK_PAGER_EVENT,
+  BOOK_SNAPSHOT_EVENT,
+  type BookMetadata,
+  type BookPagerDetail,
+  requestBookNavigation,
+  requestBookState,
+} from "./book-state";
 import { bookMessages } from "./messages";
 
 export type BookTreeNode = { id: string; title: string; children: BookTreeNode[] };
@@ -130,6 +138,11 @@ export function useBookNavigator(props: BookNavigatorProps) {
   const [state, setState] = createSignal(props);
   // The reading order a level at a time, as the workspace sidebar loads it.
   const tree = createSidebarTree({ notebookId: () => props.notebookId, initial: props.navigation, sort: () => "title", book: true });
+  const sendPlace = () => {
+    const selectedNoteId = state().selectedNoteId;
+    const detail: BookPagerDetail = { selectedNoteId, pager: bookPager(tree.levels(), selectedNoteId) };
+    window.dispatchEvent(new CustomEvent<BookPagerDetail>(BOOK_PAGER_EVENT, { detail }));
+  };
   // A page load also unfolds the open note, so its sub-notes stay reachable before or without JavaScript.
   // After that, folding belongs to the reader: opening another note only reveals it, and its own
   // sub-notes and every later snapshot of the same note (live refreshes) leave the folds as they are.
@@ -149,6 +162,8 @@ export function useBookNavigator(props: BookNavigatorProps) {
     };
     window.addEventListener(BOOK_SNAPSHOT_EVENT, update);
     window.addEventListener(WORKSPACE_EVENT, onWorkspaceEvent);
+    onCleanup(answerBookState(sendPlace));
+    requestBookState();
     onCleanup(() => {
       window.removeEventListener(BOOK_SNAPSHOT_EVENT, update);
       window.removeEventListener(WORKSPACE_EVENT, onWorkspaceEvent);
@@ -162,11 +177,7 @@ export function useBookNavigator(props: BookNavigatorProps) {
     void tree.preload(id).catch(() => undefined);
   });
   // Book's chapter line and its Back / Next cards follow the levels this navigation holds (BookPager).
-  createEffect(() => {
-    const selectedNoteId = state().selectedNoteId;
-    const detail: BookPagerDetail = { selectedNoteId, pager: bookPager(tree.levels(), selectedNoteId) };
-    window.dispatchEvent(new CustomEvent<BookPagerDetail>(BOOK_PAGER_EVENT, { detail }));
-  });
+  createEffect(sendPlace);
   // The graph starts from the open note and keeps Book, so its links lead into Book; Close returns to the page it opened from.
   const graphHref = () =>
     buildGraphUrl(props.notebookId, state().selectedNoteId, "book", props.current === "graph" ? props.graphBack : state().currentHref);

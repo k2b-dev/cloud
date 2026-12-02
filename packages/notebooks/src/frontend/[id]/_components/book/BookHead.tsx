@@ -8,7 +8,7 @@ import { notebookWorkspaceMessages } from "../../messages";
 import { commentMessages } from "../comments/messages";
 import NoteViewMenu from "../NoteViewMenu";
 import { commentsHref } from "./book-comments";
-import { BOOK_SNAPSHOT_EVENT, type BookMetadata } from "./book-state";
+import { BOOK_SNAPSHOT_EVENT, type BookMetadata, requestBookState } from "./book-state";
 import { bookMessages } from "./messages";
 
 export type BookHeadProps = {
@@ -44,6 +44,7 @@ export default function BookHead(props: BookHeadProps) {
   onMount(() => {
     const onBook = (event: Event) => setShown((event as CustomEvent<BookMetadata>).detail);
     window.addEventListener(BOOK_SNAPSHOT_EVENT, onBook);
+    requestBookState();
     onCleanup(() => window.removeEventListener(BOOK_SNAPSHOT_EVENT, onBook));
   });
   // Write and Read keep the address's query (the navigation's filters) and only switch the mode.

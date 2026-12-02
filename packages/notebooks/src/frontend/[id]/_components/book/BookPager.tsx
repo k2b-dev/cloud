@@ -1,7 +1,7 @@
 import { useLocale } from "@k2b/ui";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { buildNoteUrl } from "../../../params";
-import { BOOK_PAGER_EVENT, BOOK_SNAPSHOT_EVENT, type BookMetadata, type BookPagerDetail } from "./book-state";
+import { BOOK_PAGER_EVENT, BOOK_SNAPSHOT_EVENT, type BookMetadata, type BookPagerDetail, requestBookState } from "./book-state";
 import { bookMessages } from "./messages";
 
 export type BookPagerProps = {
@@ -29,6 +29,7 @@ export default function BookPager(props: BookPagerProps) {
     const onPlace = (event: Event) => setPlace((event as CustomEvent<BookPagerDetail>).detail);
     window.addEventListener(BOOK_SNAPSHOT_EVENT, onBook);
     window.addEventListener(BOOK_PAGER_EVENT, onPlace);
+    requestBookState();
     onCleanup(() => {
       window.removeEventListener(BOOK_SNAPSHOT_EVENT, onBook);
       window.removeEventListener(BOOK_PAGER_EVENT, onPlace);

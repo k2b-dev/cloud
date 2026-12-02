@@ -385,6 +385,8 @@ for (const width of [1440, 390]) {
       expect((await measureV2Layout(page, { root: '[data-k2-part="Pane"]' })).problems).toEqual([]);
       expect((await measureV2Layout(page, { root: '[data-k2-workspace] [data-k2-part="Bar"]' })).problems).toEqual([]);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+      // short and long notes keep one reading width
+      expect(await page.locator(main).evaluate((port) => getComputedStyle(port).scrollbarGutter)).toBe("stable");
       expect(await page.evaluate(() => (window as BookWindow).serverArticle === document.getElementById("notebook-book-content"))).toBe(
         true,
       );
@@ -604,6 +606,16 @@ test("the sidebar hides and shows with its button and keys, the text being read 
     await step.evaluate((element, port) => {
       const scroller = document.querySelector(port)!;
       scroller.scrollTop += element.getBoundingClientRect().top - scroller.getBoundingClientRect().top + element.clientHeight * 0.85;
+    }, main);
+    await settled(page);
+    // a live change replaces the article's blocks with the same text, and the reader does not scroll after it
+    await page.evaluate((port) => {
+      const scroller = document.querySelector(port)!;
+      const top = scroller.scrollTop;
+      const content = document.getElementById("notebook-book-content")!;
+      content.innerHTML = content.innerHTML;
+      window.dispatchEvent(new CustomEvent("notebooks:book-content"));
+      scroller.scrollTo(scroller.scrollLeft, top);
     }, main);
     await settled(page);
     const line = await step.evaluate((element) => Number.parseFloat(getComputedStyle(element).lineHeight));
