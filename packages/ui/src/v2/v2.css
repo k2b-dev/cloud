@@ -4121,7 +4121,7 @@
   background: var(--k2-n300);
 }
 .k2-ui .k2-dot[data-status="ok"] {
-  background: var(--k2-ok-dot);
+  background: var(--k2-n400);
 }
 .k2-ui .k2-dot[data-status="warn"] {
   background: var(--k2-warn-dot);
