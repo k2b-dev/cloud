@@ -72,6 +72,8 @@ export default function PublicForm(props: PublicFormProps) {
   const [refusal, setRefusal] = createSignal<{ title: string; text?: string } | null>(null);
   /** This exact attempt is kept for a retry, so its answers cannot change. */
   const [locked, setLocked] = createSignal(false);
+  /** The send is confirmed and leads to another page: a way back starts the form over. */
+  const [leaving, setLeaving] = createSignal(false);
   /** The tab could not keep the attempt. */
   const [unkept, setUnkept] = createSignal(false);
   /** Counts how often other values were put into the fields, so their controls start over with them. */
@@ -262,6 +264,7 @@ export default function PublicForm(props: PublicFormProps) {
       setDirty(false);
       const redirect = props.form.config.redirectUrl;
       if (redirect) {
+        setLeaving(true);
         window.location.href = redirect;
         return;
       }
@@ -365,7 +368,7 @@ export default function PublicForm(props: PublicFormProps) {
           formRef = element;
         }}
         ready={clientReady()}
-        forget={pending() !== null}
+        forget={pending() !== null || leaving()}
         onSubmit={(event) => void submit(event)}
       >
         <Show when={linksNewRecords()}>
