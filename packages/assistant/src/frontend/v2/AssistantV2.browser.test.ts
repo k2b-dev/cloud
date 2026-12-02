@@ -1403,6 +1403,65 @@ describe("Assistant on v2", () => {
         await context.close();
       }
     }, 60_000);
+  // The way back leads to a chat that still loads; the person goes elsewhere before it is there.
+  for (const outcome of ["loads", "fails"] as const)
+    test(`the panel stays where the person went when the chat behind the way back ${outcome} late`, async () => {
+      const { context, page, errors } = await open(panelViews[0]!, "/app/assistant/panel", { waiting: true });
+      try {
+        await page.locator(".k2b-chat-composer").waitFor();
+        const slow = fixtureConversations("usual").find((chat) => chat.id !== FIXTURE_OPEN_ID)!.id;
+        let complete!: () => void;
+        const gate = new Promise<void>((resolve) => {
+          complete = resolve;
+        });
+        let asked = 0;
+        await page.route(`**/api/ai/conversations/${slow}`, async (route) => {
+          asked++;
+          await gate;
+          return outcome === "fails" ? route.fulfill({ status: 500, json: { error: "offline" } }) : route.fallback();
+        });
+        const go = (search: string) =>
+          page.evaluate((href) => {
+            history.pushState(null, "", href);
+            dispatchEvent(new PopStateEvent("popstate"));
+          }, `/app/assistant/panel${search}`);
+        const pane = (name: string) => page.locator(`[data-k2-part="Pane"][aria-label="${name}"]`);
+        await go(`?conversation=${slow}`);
+        await go("?code=1");
+        await pane("Code").waitFor();
+        await page.locator('[data-k2-part="Back"]').getByRole("link").click();
+        await pane("Code").waitFor({ state: "detached" });
+        await go("?approvals=1");
+        await pane("Wartet auf dich").waitFor();
+        await page.evaluate(() => document.body.setAttribute("data-same-page", ""));
+        expect(asked).toBe(2);
+        const answered = page.waitForResponse((response) => response.url().endsWith(`/api/ai/conversations/${slow}`));
+        complete();
+        await answered;
+        // Long enough for a page load that should not come.
+        await page.waitForTimeout(500);
+        expect(await page.locator("body[data-same-page]").count()).toBe(1);
+        expect(new URL(page.url()).search).toBe("?approvals=1");
+        await pane("Wartet auf dich").waitFor();
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  // A link to a Skill that is gone, or that the person may not see: the editor says it could not load, never silence.
+  for (const path of ["/app/assistant", "/app/assistant/panel"])
+    test(`${path}: a Skill's link that cannot load says so and keeps the page`, async () => {
+      const { context, page, errors } = await open(path.endsWith("/panel") ? panelViews[1]! : wide, `${path}?skill=gone01`, {});
+      try {
+        await page.getByText("Skill konnte nicht geladen werden").first().waitFor();
+        expect(new URL(page.url()).searchParams.has("skill")).toBe(false);
+        await page.keyboard.press("Escape");
+        await page.locator(".k2b-chat-composer").waitFor({ state: "visible" });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
   for (const view of panelViews)
     for (const state of ["usual", "empty"] as const)
       test(`${view.name} ${state}: Code takes the chat's place in the side panel and leads back to a chat`, async () => {

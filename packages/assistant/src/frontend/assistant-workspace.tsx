@@ -1380,8 +1380,9 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     setProjectView(null);
     setMainView(null);
     const result = await chat.openConversation(conversationId);
-    if (result === "failed") throw new Error(t().openConversationFailed);
+    // Superseded first: a failure that comes after a newer navigation is nobody's anymore.
     if (result === "stale" || requestId !== navigationRequest) return false;
+    if (result === "failed") throw new Error(t().openConversationFailed);
     if (chat.activeConversationId() === conversationId) focusComposer();
     return true;
   };
@@ -1483,11 +1484,15 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     const project = projects().find((item) => item.id === projectId);
     if (!project) throw new Error(t().projectNotFound);
     const requestId = ++navigationRequest;
-    const [page, context] = await Promise.all([
+    const loaded = await Promise.all([
       assistantApi.listConversationsPage({ projectId, page: 1, perPage: 20 }),
       assistantApi.loadProjectContext(projectId),
-    ]);
-    if (requestId !== navigationRequest) return false;
+    ]).catch((error: unknown) => {
+      if (requestId !== navigationRequest) return null;
+      throw error;
+    });
+    if (!loaded || requestId !== navigationRequest) return false;
+    const [page, context] = loaded;
     // Another Project, or the same one again: its settings open only when asked, and never with the server's seed,
     // which belongs to the settings page the server rendered. One batch, so no picture shows the new Project with the
     // old page or the old Project with the new settings.

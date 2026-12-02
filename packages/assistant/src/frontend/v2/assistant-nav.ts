@@ -16,6 +16,7 @@ import { assistantMessages } from "../messages";
 import { placeMessages } from "../place-messages";
 import { useAssistantText } from "../ui-copy";
 import { assistantV2Messages } from "./assistant-v2-messages";
+import { openInPlace } from "./open-in-place";
 
 /** A Tabler class as v1 stores it ("ti ti-folder") as the v2 name ("folder"). */
 /**
@@ -67,8 +68,9 @@ export type AssistantNavOptions = {
   moreConversations: Accessor<boolean>;
   /** The person has any chat at all: open, done, at a place or archived. Without one, "Alle Chats" has nothing to list. */
   anyChats: Accessor<boolean>;
-  /** Opens a chat in place; false when it could not, and the address then loads as a page. */
+  /** Opens a chat in place; false when a newer navigation took over. It throws when the chat could not open. */
   openConversation: (conversationId: string) => Promise<boolean>;
+  /** Opens a Project in place, with the same answers. */
   openProject: (projectId: string) => Promise<boolean>;
   openApprovals: () => void;
   openCode: () => void;
@@ -133,14 +135,9 @@ export function createAssistantNav(options: AssistantNavOptions) {
   const chatHref = (conversation: AssistantSidebarChat) => assistantConversationHref(options.basePath, conversation.id);
   const openChat =
     (conversation: AssistantSidebarChat): OnNavigate =>
-    async (nav) => {
+    (nav) => {
       if (conversation.id === currentChatId()) return;
-      try {
-        if (await options.openConversation(conversation.id)) nav.push(undefined, { scroll: "manual" });
-        else nav.fallback();
-      } catch {
-        nav.fallback();
-      }
+      return openInPlace(() => options.openConversation(conversation.id))(nav);
     };
 
   const setDone = async (conversation: AssistantSidebarChat, done: boolean) => {
@@ -282,14 +279,9 @@ export function createAssistantNav(options: AssistantNavOptions) {
               // A Project is a thing of its own: its mark in the app's tone (rule 1); chats keep a calm symbol.
               color: "var(--k2-app)",
               href: assistantProjectHref(base, project.id),
-              onNavigate: async (nav) => {
+              onNavigate: (nav) => {
                 if (options.activeProjectId() === project.id && view === "chat") return;
-                try {
-                  if (await options.openProject(project.id)) nav.push(undefined, { scroll: "manual" });
-                  else nav.fallback();
-                } catch {
-                  nav.fallback();
-                }
+                return openInPlace(() => options.openProject(project.id))(nav);
               },
               current: view === "chat" && options.activeProjectId() === project.id,
             })),

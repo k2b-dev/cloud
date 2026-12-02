@@ -1,4 +1,4 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import type { AiOpenQuestion } from "@k2b/cloud/ai";
 import type { PendingApproval } from "@k2b/cloud/contracts/approvals";
 import { type AiOpenQuestionsCursor, aiOpenQuestionsPage, compareAiOpenQuestions } from "@k2b/cloud/contracts/open-questions";
@@ -59,10 +59,14 @@ const request = (id: string, offer: string): PendingApproval => ({
   requester: { kind: "chat", appId: "assistant", title: "Wartung Oktober", href: "/app/assistant?conversation=Wart42" },
   remember: { chat: false, always: false, website: false },
   createdAt: "2026-11-10T12:00:00.000Z",
-  expiresAt: "2099-11-11T12:00:00.000Z",
+  expiresAt: "2026-11-21T12:00:00.000Z",
 });
 
+// The cards read the clock themselves (how long they still wait, how long ago they came).
+const NOW = new Date("2026-11-20T12:00:00.000Z");
 const mount = (start: { items?: AiOpenQuestion[]; cards?: PendingApproval[] } = {}) => {
+  setSystemTime(NOW);
+  cleanups.push(() => setSystemTime());
   const dom = createDomTestHarness();
   cleanups.push(() => void dom.cleanup());
   const server = { items: start.items ?? everything, fails: false, gate: undefined as Promise<void> | undefined };

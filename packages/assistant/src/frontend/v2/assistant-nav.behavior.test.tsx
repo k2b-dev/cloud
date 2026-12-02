@@ -125,7 +125,7 @@ const waitFor = async (condition: () => boolean) => {
   throw new Error(`Condition did not settle: ${condition}`);
 };
 
-test("a chat opens in place and writes its address; one that cannot open loads as a page, and the open one does nothing", async () => {
+test("a chat opens in place and writes its address; a superseded one moves nothing, a failed one loads as a page, and the open one does nothing", async () => {
   const chats = [conversation("aaaaaa"), conversation("bbbbbb"), conversation("cccccc")];
   const opened: string[] = [];
   const h = mount(chats, async (id) => {
@@ -139,7 +139,7 @@ test("a chat opens in place and writes its address; one that cannot open loads a
     return move.moves;
   };
   expect(await open("aaaaaa")).toEqual(["push"]);
-  expect(await open("bbbbbb")).toEqual(["fallback"]);
+  expect(await open("bbbbbb")).toEqual([]);
   expect(await open("cccccc")).toEqual(["fallback"]);
   h.setActive("aaaaaa");
   expect(await open("aaaaaa")).toEqual([]);

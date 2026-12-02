@@ -10,6 +10,7 @@ import { assistantMessages } from "../messages";
 import AssistantAppsV2 from "./AssistantAppsV2";
 import AssistantWaitingV2 from "./AssistantWaitingV2";
 import { assistantV2Messages } from "./assistant-v2-messages";
+import { openInPlace } from "./open-in-place";
 
 /**
  * The chat and its tabs scroll inside themselves and fill the Canvas without asking for their own height.
@@ -47,14 +48,7 @@ export default function AssistantPanelFrameV2(frame: { w: AssistantWorkspacePart
           label: w.activeConversation()?.title ?? w.artifactCopy().chat,
           // A link, as in the sidebar: the address follows the chat, so a reload opens it and not the view again.
           href: assistantConversationHref(w.basePath, open),
-          onNavigate: async (nav) => {
-            try {
-              if (await w.openAndFocusConversation(open)) nav.push(undefined, { scroll: "manual" });
-              else nav.fallback();
-            } catch {
-              nav.fallback();
-            }
-          },
+          onNavigate: openInPlace(() => w.openAndFocusConversation(open)),
         }
       : { label: w.artifactCopy().chat, href: w.basePath };
   };
