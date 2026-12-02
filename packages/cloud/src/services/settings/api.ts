@@ -22,12 +22,19 @@ import type { SQL } from "bun";
 import type { AppSettingsMap, KindToType } from "../../contracts/settings-types";
 import { deleteKey, readKey, readKeyState, type StoredSettingState, writeKey } from "./store";
 
+/** A SQL executor bypasses cache; cacheMissDb preserves warm hits and reads only misses on that executor. */
+type ReadSource = SQL | { cacheMissDb: SQL };
+const readValue = async (key: string, source?: ReadSource): Promise<unknown> => {
+  if (source && "cacheMissDb" in source) return readKey(key, source.cacheMissDb);
+  return source ? (await readKeyState(key, source)).value : readKey(key);
+};
+
 /**
  * Per-app typed settings API. Keys constrained to those declared in the
  * app's `defineApp({ settings: ... })` block.
  */
 export interface SettingsAPI<F extends Record<string, unknown>> {
-  get<K extends keyof F & string>(key: K, db?: SQL): Promise<F[K]>;
+  get<K extends keyof F & string>(key: K, source?: ReadSource): Promise<F[K]>;
   read<K extends keyof F & string>(key: K): Promise<{ value: F[K]; stored: StoredSettingState; bindingMismatch?: true }>;
   set<K extends keyof F & string>(key: K, value: F[K], options?: { replaceUnreadable?: boolean }): Promise<void>;
   remove<K extends keyof F & string>(key: K): Promise<void>;
@@ -42,7 +49,7 @@ export interface SettingsAPI<F extends Record<string, unknown>> {
 export const createSettingsAPI = <S extends AppSettingsMap>(): SettingsAPI<{
   [K in keyof S]: KindToType<S[K]["kind"]>;
 }> => ({
-  get: async (key, db) => (db ? (await readKeyState(key, db)).value : await readKey(key)) as never,
+  get: async (key, source) => (await readValue(key, source)) as never,
   read: async (key) => readKeyState(key) as never,
   set: async (key, value, options) => writeKey(key, value, undefined, options),
   remove: async (key) => deleteKey(key),
@@ -59,7 +66,7 @@ export const createSettingsAPI = <S extends AppSettingsMap>(): SettingsAPI<{
  *   await coreSettings.set("freeipa.enable", true);       // value type free
  */
 export const coreSettings = {
-  get: async <T = unknown>(key: string, db?: SQL): Promise<T> => (db ? (await readKeyState(key, db)).value : await readKey(key)) as T,
+  get: async <T = unknown>(key: string, source?: ReadSource): Promise<T> => (await readValue(key, source)) as T,
   read: <T = unknown>(key: string): Promise<{ value: T; stored: StoredSettingState; bindingMismatch?: true }> =>
     readKeyState(key) as Promise<{ value: T; stored: StoredSettingState; bindingMismatch?: true }>,
   set: (key: string, value: unknown, options?: { replaceUnreadable?: boolean }): Promise<void> => writeKey(key, value, undefined, options),
