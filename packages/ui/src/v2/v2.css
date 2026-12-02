@@ -2711,12 +2711,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* the end of a row is a column: its times, amounts and counts line up; a row's words keep proportional figures */
 .k2-ui .k2-row-time,
 .k2-ui .k2-row-end,
 .k2-ui .k2-row-marks {
   padding-left: 4px;
-  font-variant-numeric: tabular-nums;
 }
 .k2-ui .k2-row-time {
   grid-area: time;
@@ -2792,6 +2790,11 @@
 }
 /* The states of an entry under its lines, on the text edge of the title: chips that wrap instead of being cut. They
    take a row of the grid of their own, so a row without them keeps its 40, 52 or 72 px. */
+/* the end of a row is a column: its times, amounts and counts line up; a row's words keep proportional figures. It
+   stands after the rules above, whose `font` shorthand resets the figures. */
+.k2-ui .k2-row > :is(.k2-row-time, .k2-row-end, .k2-row-marks) {
+  font-variant-numeric: tabular-nums;
+}
 .k2-ui .k2-row-states {
   grid-column: l1-start / -1;
   grid-row: 4;
