@@ -98,15 +98,15 @@ const readState = (read: Read, shown: Accessor<unknown>, asked: Accessor<boolean
   const refresh = () => read.refresh().catch(() => undefined);
   /** The person asked to see the list anew: the rows give way to placeholders until it is there. */
   const reload = mutation.create<void, void>({
-    mutation: async () => {
-      if (asked()) await read.refresh();
-      else ask();
+    mutation: () => {
+      ask();
+      return read.refresh();
     },
   });
   /** Reads once more and keeps what is shown; after a failed server read it is the first read. */
-  const retry = async () => {
-    if (asked()) await refresh();
-    else ask();
+  const retry = () => {
+    ask();
+    return refresh();
   };
   return {
     /** Nothing was ever read for this address: `Failed` stands in the data's place. */

@@ -1013,6 +1013,18 @@ test("after a failed server read a change the person made is read back, and an o
       const detail = page.locator('[data-k2-part="Pane"][data-detail]');
       const retries = page.getByRole("button", { name: "Erneut versuchen" });
       await page.getByText("konnten nicht geladen werden", { exact: false }).waitFor();
+      // a refresh of a list that was never read holds its button until the read ends
+      await page.evaluate(() => window.webhookNetwork.hold());
+      await page.getByRole("button", { name: "Aktualisieren" }).click();
+      await page.waitForFunction(() => window.webhookNetwork.reads === 2);
+      await page.locator('button[aria-busy="true"]').first().waitFor({ state: "attached" });
+      await page.evaluate(() => window.webhookNetwork.release());
+      await page.waitForFunction(() => window.webhookNetwork.answered === 2);
+      await page.evaluate(() => {
+        window.webhookNetwork.reads = 0;
+        window.webhookNetwork.answered = 0;
+      });
+      await page.getByText("konnten nicht geladen werden", { exact: false }).waitFor();
       // one statement with one way to try again, and nothing beside it
       expect({ width, retries: await retries.count(), details: await detail.count() }).toEqual({ width, retries: 1, details: 0 });
       expect(await page.getByText("steht nicht mehr in der Liste", { exact: false }).count()).toBe(0);
@@ -1023,6 +1035,8 @@ test("after a failed server read a change the person made is read back, and an o
       });
       await retries.click();
       await openRequest(page).waitFor();
+      // both reads have their answer, so the press on the next try is not one too early
+      await page.waitForFunction(() => window.webhookNetwork.answered === 2);
       await detail.getByText("Die Endpunkte konnten nicht geladen werden.", { exact: false }).waitFor();
       expect({ width, retries: await retries.count() }).toEqual({ width, retries: 1 });
       await page.evaluate(() => {
