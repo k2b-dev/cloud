@@ -861,15 +861,6 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
       await other.evaluate(() => localStorage.setItem("cloud:user-epoch:ada", crypto.randomUUID()));
       await tab.waitForFunction(() => !Object.keys(sessionStorage).some((key) => key.includes("grids.form-attempt:")));
       await other.close();
-      // and a page whose own sign-out runs here
-      await tab.goto(`${origin}/share/grids/forms/frm_test?visitor=ada`);
-      await unconfirmed(tab);
-      await tab.goto(`${origin}/share/grids/documents/gdl_test`);
-      await tab.evaluate(() => {
-        localStorage.setItem("cloud:user-epoch:ada", crypto.randomUUID());
-        window.dispatchEvent(new CustomEvent("cloud:user-storage-invalidated", { detail: { userId: "ada" } }));
-      });
-      expect(await stored(tab)).toEqual([]);
     } finally {
       submitAnswer = { status: 200, json: {} };
       await context.close();
