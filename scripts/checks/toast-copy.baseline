@@ -152,9 +152,6 @@ packages/grids/src/frontend/custom-app/RecordsTable.tsx | untitled | cause insta
 packages/grids/src/frontend/custom-app/RecordsTable.tsx | untitled | cause instanceof Error ? cause.message : messages().workflowStartFailed
 packages/grids/src/frontend/custom-app/WorkflowActionRecovery.island.tsx | untitled | messages().workflowStatusUnavailable
 packages/grids/src/frontend/custom-app/document-preview.ts | untitled | reason
-packages/mail/src/frontend/_components/MailAdminKeptActions.island.tsx | untitled | t().downloadStarted
-packages/mail/src/frontend/_components/MailAdminKeptActions.island.tsx | untitled | t().stopKeepingDone
-packages/mail/src/frontend/_components/MailAdminKeptTable.island.tsx | untitled | t().downloadStarted
 packages/mail/src/frontend/_components/MailCalendarInvitation.tsx | untitled | result.outcome === "created" ? messages().eventAdded : result.outcome === "unchanged" ? messages().eventUpToDate : messages().eventUpdated
 packages/mail/src/frontend/_components/MailConnectionSettings.tsx | untitled | messages().providerConnectedSendingPending
 packages/mail/src/frontend/_components/MailConnectionSettings.tsx | untitled | messages().readyToSend({ address: identity.fromAddress })
