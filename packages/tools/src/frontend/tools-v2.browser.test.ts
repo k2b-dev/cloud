@@ -158,7 +158,8 @@ const check = async (page: Page, name: string, width: number) => {
   // a part that runs past the window's right edge is cut there: measureV2Layout let a reading column at 1024 px pass
   const beyond = await page.evaluate(() =>
     [...document.querySelectorAll<HTMLElement>("[data-k2-part]")]
-      .filter((element) => element.getBoundingClientRect().right > window.innerWidth + 1)
+      // the webhook tester's endpoints scroll sideways by design
+      .filter((element) => !element.closest(".wht-eps") && element.getBoundingClientRect().right > window.innerWidth + 1)
       .map((element) => `${element.dataset.k2Part} runs past the window's edge`),
   );
   return { loaders, problems: outline.includes("Problems") ? outline : null, layout: [...layout.problems, ...new Set(beyond)] };
@@ -752,9 +753,9 @@ test("the event's start opens a calendar with its time", async () => {
 
 const webhooks = (page: Page, address: string) => page.goto(new URL(address, server.url).href);
 // the head of the requests: their count and the statement of what matters now
-const status = (page: Page) => page.locator('[data-slot="status"] > [data-k2-part="Bar"]').first().textContent();
+const status = (page: Page) => page.locator('[data-slot="statement"]').first().textContent();
 // the open request: its pane beside the list, named by what the request is about
-const openRequest = (page: Page) => page.locator('[data-k2-part="Pane"][data-detail] [data-k2-part="Cells"]');
+const openRequest = (page: Page) => page.locator('[data-k2-part="Pane"][data-detail] .wht-dfacts');
 const FIRST_REQUEST = "10000000-0000-4000-8000-000000000001";
 
 test("a request opens beside the list in place, stays in the address through back and reload, and closes", async () => {
@@ -802,15 +803,11 @@ test("a filter from the address and the search narrow the requests, and an empty
     expect(new URL(page.url()).searchParams.get("method")).toBe("GET");
     await page.getByRole("link", { name: "Filter zurücksetzen" }).click();
     await page.waitForURL((url) => !url.searchParams.has("q") && !url.searchParams.has("method"));
-    await page.waitForFunction(() =>
-      document.querySelector('[data-slot="status"] > [data-k2-part="Bar"]')?.textContent?.includes("24 Anfragen"),
-    );
+    await page.waitForFunction(() => document.querySelector('[data-slot="statement"]')?.textContent?.includes("24 Anfragen"));
     // a press on an endpoint shows its requests, in the address
     await page.getByRole("link", { name: "Shopify Bestellungen" }).first().click();
     await page.waitForURL((url) => url.searchParams.get("endpoint") === "00000000-0000-4000-8000-000000000002");
-    await page.waitForFunction(() =>
-      document.querySelector('[data-slot="status"] > [data-k2-part="Bar"]')?.textContent?.includes("7 Anfragen"),
-    );
+    await page.waitForFunction(() => document.querySelector('[data-slot="statement"]')?.textContent?.includes("7 Anfragen"));
   } finally {
     await page.close();
   }
@@ -819,10 +816,7 @@ test("a filter from the address and the search narrow the requests, and an empty
 test("back and forward undo a search and an endpoint press, and the list follows the address", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const shows = (count: string) =>
-    page.waitForFunction(
-      (text) => document.querySelector('[data-slot="status"] > [data-k2-part="Bar"]')?.textContent?.includes(text),
-      count,
-    );
+    page.waitForFunction((text) => document.querySelector('[data-slot="statement"]')?.textContent?.includes(text), count);
   try {
     await webhooks(page, "/tools/webhooks?fixture=normal");
     await shows("24 Anfragen");
@@ -878,7 +872,6 @@ test("a request is sent from its dialog, the form names what is wrong, and the a
     try {
       await webhooks(page, "/tools/webhooks?mode=send&fixture=normal");
       expect(await status(page)).toContain("3 von 6 Antworten mit Fehler");
-      expect(await status(page)).toContain("6 Anfragen");
       await page.getByRole("button", { name: "Anfrage senden" }).first().click();
       const dialog = page.getByRole("dialog", { name: "Anfrage senden" });
       await dialog.getByRole("button", { name: "Senden" }).click();
@@ -934,7 +927,7 @@ for (const width of [1440, 390])
     try {
       for (const mode of ["receive", "send"]) {
         await webhooks(page, `/tools/webhooks?${mode === "send" ? "mode=send&" : ""}fixture=normal`);
-        const list = page.locator(width > 768 ? ".k2-table" : ".k2-table-phone");
+        const list = page.locator(".wht-t");
         await list.waitFor();
         await settled(page);
         const before = await list.boundingBox();
@@ -943,18 +936,12 @@ for (const width of [1440, 390])
         await page.getByRole("status").filter({ hasText: "Wird geladen" }).first().waitFor({ state: "attached" });
         await settled(page);
         const during = await list.boundingBox();
-        expect({ mode, rows: await page.locator('[data-k2-part="Table"] tr[data-loading]').count() }).not.toEqual({ mode, rows: 0 });
+        expect({ mode, rows: await page.locator(".wht-t tr[data-loading]").count() }).not.toEqual({ mode, rows: 0 });
         // the placeholders hold the rows' place: nothing below them moves
-        // k2b-ui gap: in WebKit a status chip with its dot makes a phone row half a pixel higher than its placeholder
-        const slack = mode === "send" && width <= 768 ? 4 : 0;
         expect({ mode, y: during?.y }).toEqual({ mode, y: before?.y });
-        expect({ mode, width, held: Math.abs((during?.height ?? 0) - (before?.height ?? 0)) <= slack }).toEqual({
-          mode,
-          width,
-          held: true,
-        });
+        expect({ mode, height: during?.height }).toEqual({ mode, height: before?.height });
         await page.evaluate(() => window.webhookNetwork.release());
-        await page.locator('[data-k2-part="Table"] tr[data-loading]').first().waitFor({ state: "detached" });
+        await page.locator(".wht-t tr[data-loading]").first().waitFor({ state: "detached" });
 
         // a refresh that fails keeps the rows and says so once, above them
         await page.evaluate(() => {
@@ -978,11 +965,11 @@ for (const width of [1440, 390])
         const search = page.getByRole("searchbox", { name: "Anfragen durchsuchen" });
         await search.fill("shopify");
         await search.press("Enter");
-        await page.locator('[data-k2-part="Table"] tr[data-loading]').first().waitFor({ state: "attached" });
+        await page.locator(".wht-t tr[data-loading]").first().waitFor({ state: "attached" });
         expect(await page.getByText("Keine Anfrage passt zu diesen Filtern.").count()).toBe(0);
         expect(await status(page)).not.toContain("Noch keine Anfrage");
         await page.evaluate(() => window.webhookNetwork.release());
-        await page.locator('[data-k2-part="Table"] tr[data-loading]').first().waitFor({ state: "detached" });
+        await page.locator(".wht-t tr[data-loading]").first().waitFor({ state: "detached" });
       }
     } finally {
       await page.close();
@@ -1061,10 +1048,10 @@ test("the time of a request of an earlier year stands whole in its column", asyn
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   try {
     await webhooks(page, "/tools/webhooks?fixture=worst");
-    await page.locator(".k2-table tbody tr").first().waitFor();
+    await page.locator(".wht-t tbody tr").first().waitFor();
     await settled(page);
     const times = await page
-      .locator(".k2-table tbody tr td:first-child .k2-cell-line")
+      .locator(".wht-t .wht-time")
       .evaluateAll((cells) => cells.map((cell) => ({ text: cell.textContent, cut: cell.scrollWidth > cell.clientWidth })));
     expect(times.some((time) => /\d{4}/.test(time.text ?? ""))).toBe(true);
     expect(times.filter((time) => time.cut)).toEqual([]);
@@ -1084,14 +1071,14 @@ test("the longest request list is ready quickly, says it is full, and never scro
     // 1541 ms on 29.11.; with the second, WebKit spent ~400 ms before the harness ran (30.11.). 0 is falsy, so the wait
     // goes on until the rows are drawn.
     const drawn = await page.waitForFunction(() =>
-      document.querySelectorAll('[data-k2-part="Table"] tbody tr').length >= 100
+      document.querySelectorAll(".wht-t tbody tr").length >= 100
         ? performance.now() - performance.getEntriesByName("harness-start")[0]!.startTime
         : 0,
     );
     const ready = await drawn.jsonValue();
     expect(await status(page)).toContain("neuesten 100 Anfragen");
     const nodes = await page.locator("#app *").count();
-    const rows = await page.locator('[data-k2-part="Table"] tbody tr').count();
+    const rows = await page.locator(".wht-t tbody tr").count();
     if (shots)
       await Bun.write(
         resolve(shots, "webhooks-huge.txt"),

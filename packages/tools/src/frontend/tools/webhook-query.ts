@@ -10,10 +10,8 @@ export type WebhookMode = "receive" | "send";
 const pageParams = ["mode", "request"];
 const methodField = (t: WebhookMessages) =>
   field.choice({ label: t.filterMethod, options: METHODS.map((value) => ({ value, label: value })), multiple: false, common: true });
-const newestFirst = (t: WebhookMessages) => ({
-  options: { newest: { label: t.newestFirst, directions: ["desc" as const] } },
-  default: { field: "newest" as const, direction: "desc" as const },
-});
+// a log has one order, said beside the list
+const newestFirst = (t: WebhookMessages) => ({ fixed: { field: "newest" as const, direction: "desc" as const, label: t.newestFirst } });
 
 /**
  * The address of the received requests, read by the server and the island alike: endpoint, method and the search
