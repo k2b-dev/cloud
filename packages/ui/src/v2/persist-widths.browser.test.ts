@@ -12,7 +12,7 @@ const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const dist = resolve(import.meta.dir, "../../dist");
 let browser: Browser;
 let client: string;
-let render: (cookie: string) => { html: string; script: string; snapshot: WidthsSnapshot };
+let render: (cookie: string, virtual?: boolean) => { html: string; script: string; snapshot: WidthsSnapshot };
 beforeAll(async () => {
   const server = resolve(mkdtempSync(resolve(tmpdir(), "k2-widths-")), "_ssr/server.js");
   await Bun.write(server, await bundleV2Entry("v2-persist-widths.server.tsx", "ssr"));
@@ -26,10 +26,10 @@ afterAll(async () => {
 const geometry = (page: Page) =>
   page.evaluate(() => [
     document.querySelector('.k2-pane[aria-label="Orders"]')!.getBoundingClientRect().width,
-    document.querySelector("tbody td")!.getBoundingClientRect().width,
+    document.querySelector("tbody tr:not(.k2-virtual-gap) td")!.getBoundingClientRect().width,
   ]);
 
-const open = async (attached: boolean) => {
+const open = async (attached: boolean, virtual = false) => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
@@ -39,7 +39,7 @@ const open = async (attached: boolean) => {
     // WebKit's intercepted request omits Cookie. Use the actual browser jar to supply the server loader's header.
     // cookie-store: This is the server request header; client writes have been awaited with storedCookie before reload.
     const cookie = (await page.context().cookies(route.request().url())).map(({ name, value }) => `${name}=${value}`).join("; ");
-    const sent = render(cookie);
+    const sent = render(cookie, virtual);
     await route.fulfill({
       contentType: "text/html",
       body: `<!doctype html><html><head>${sent.script}<link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root">${sent.html}</div><script>window.__widthsSnapshot=${JSON.stringify(sent.snapshot)}</script></body></html>`,
@@ -62,31 +62,40 @@ const open = async (attached: boolean) => {
   return { page, errors, load };
 };
 
-for (const attached of [false, true])
-  test(`${attached ? "attached server frame" : "hydrated island"}: dragged pane and column widths survive reload with the server geometry`, async () => {
-    const { page, errors, load } = await open(attached);
-    try {
-      const before = await geometry(page);
-      for (const selector of ['.k2-grip[aria-label="Orders"]', '.k2-cgrip[aria-label="Item"]']) {
-        const box = await page.locator(selector).boundingBox();
-        if (!box) throw new Error(`Missing grip ${selector}`);
-        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-        await page.mouse.down();
-        await page.mouse.move(box.x + box.width / 2 + 72, box.y + box.height / 2, { steps: 4 });
-        await page.mouse.up();
-        await settled(page);
+for (const virtual of [false, true])
+  for (const attached of [false, true])
+    test(`${virtual ? "virtual" : "ordinary"} ${attached ? "attached server frame" : "hydrated island"}: dragged pane and column widths survive reload with the server geometry`, async () => {
+      const { page, errors, load } = await open(attached, virtual);
+      try {
+        const before = await geometry(page);
+        for (const selector of ['.k2-grip[aria-label="Orders"]', '.k2-cgrip[aria-label="Item"]']) {
+          const box = await page.locator(selector).boundingBox();
+          if (!box) throw new Error(`Missing grip ${selector}`);
+          await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+          await page.mouse.down();
+          await page.mouse.move(box.x + box.width / 2 + 72, box.y + box.height / 2, { steps: 4 });
+          await page.mouse.up();
+          await settled(page);
+        }
+        const dragged = await geometry(page);
+        expect(dragged[0]).toBeGreaterThan(before[0]!);
+        expect(dragged[1]).toBeGreaterThan(before[1]!);
+        const cookies = await Promise.all(["k2_widths_order-lines", "k2_widths_orders"].map((name) => storedCookie(page, name)));
+        expect(cookies.map((cookie) => cookie?.name)).toEqual(["k2_widths_order-lines", "k2_widths_orders"]);
+        expect(await load()).toEqual(dragged);
+        if (virtual && !attached) {
+          expect(await page.locator("tbody tr[data-virtual-index]").count()).toBeLessThan(100);
+          await page.locator(".k2-table-scroll").evaluate((scroller) => {
+            scroller.scrollTop = scroller.scrollHeight;
+          });
+          await page.waitForFunction(() => document.querySelector('tbody tr[data-virtual-index="99"]'));
+          expect(await geometry(page)).toEqual(dragged);
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
       }
-      const dragged = await geometry(page);
-      expect(dragged[0]).toBeGreaterThan(before[0]!);
-      expect(dragged[1]).toBeGreaterThan(before[1]!);
-      const cookies = await Promise.all(["k2_widths_order-lines", "k2_widths_orders"].map((name) => storedCookie(page, name)));
-      expect(cookies.map((cookie) => cookie?.name)).toEqual(["k2_widths_order-lines", "k2_widths_orders"]);
-      expect(await load()).toEqual(dragged);
-      expect(errors).toEqual([]);
-    } finally {
-      await page.close();
-    }
-  });
+    });
 
 test("malformed cookies fall back to both defaults before hydration", async () => {
   const { page, load, errors } = await open(false);

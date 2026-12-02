@@ -41,7 +41,7 @@ import type { NoteAuthors, NotebookActivityActor } from "../../../../lib/activit
 import type { NoteLook } from "../../../../lib/note-appearance";
 import type { PresentationMode } from "../../../../lib/presentation-mode";
 import type { Backlink } from "../../../../service/links";
-import type { NoteDetailRelations } from "../../../../service/route-state";
+import type { NoteActivitySnapshot, NoteDetailRelations } from "../../../../service/route-state";
 import { describeNoteActivity, describeNoteActivityEntry } from "../../../activity-messages";
 import { attachmentPreviewKind, openAttachment } from "../../../lib/attachment-preview";
 import { buildAttachmentContentUrl } from "../../../lib/editor/attachment-url";
@@ -61,6 +61,7 @@ import {
   IndexSection,
   LinkList,
   type LinkRow,
+  LinkRowsLoading,
   type MapRow,
   OutlineMap,
   type PreviewComment,
@@ -116,6 +117,7 @@ type DetailView = "main" | "linkedBy" | "linksTo" | "attachments" | "comments" |
 export type NoteDetailsProps = {
   presentationMode?: PresentationMode;
   noteAuthors?: NoteAuthors;
+  initialActivity?: NoteActivitySnapshot | null;
   mode: "edit" | "read";
   initiallyOpen: boolean;
   fullWidth: boolean;
@@ -156,6 +158,7 @@ export type NoteDetailsProps = {
 
 type SoftNavigatedDetail = {
   noteAuthors: NoteAuthors;
+  initialActivity?: NoteActivitySnapshot | null;
   noteId: string;
   noteTitle: string;
   contentMd: string | null;
@@ -262,78 +265,75 @@ export default function NoteDetails(props: NoteDetailsProps) {
   const [noteIcon, setNoteIcon] = createSignal(props.noteIcon ?? null);
   const [contentMd, setContentMd] = createSignal(props.contentMd);
   const [historyIncomplete, setHistoryIncomplete] = createSignal(props.historyIncomplete);
-  const [backlinks, setBacklinks] = createSignal<Backlink[]>(props.backlinks);
-  const [backlinksTotal, setBacklinksTotal] = createSignal(props.backlinksTotal);
-  // The server sent page 1; the next one is counted by page, not by the loaded rows: an edit while reading can move a
-  // backlink between pages, and the deduplicated list is then shorter than the pages it came from.
-  const [backlinksNextPage, setBacklinksNextPage] = createSignal(2);
-  const [backlinksHasNext, setBacklinksHasNext] = createSignal(props.backlinks.length < props.backlinksTotal);
-  const [backlinksLoading, setBacklinksLoading] = createSignal(false);
-  const [backlinksFailed, setBacklinksFailed] = createSignal(false);
-  /** The search the shown backlinks answer ("" for all of them), what is typed into it, and how many it found. */
+  const [backlinksSnapshot, setBacklinksSnapshot] = createSignal({
+    noteId: props.noteId,
+    data: props.backlinks,
+    total: props.backlinksTotal,
+  });
+  /** The search the list answers ("" for all of them), and what is typed into its field. */
   const [backlinksQuery, setBacklinksQuery] = createSignal("");
   const [linkSearch, setLinkSearch] = createSignal("");
-  const [backlinksFound, setBacklinksFound] = createSignal(props.backlinksTotal);
-  /** The page asked for last, so Retry asks for it again: a further page, or the first of a new search. */
-  let backlinksAsked = { query: "", page: 2 };
-  let backlinksRequest: AbortController | undefined;
-  /**
-   * One page of backlinks from the server, for a search or for all: page 1 replaces the list, a further page is
-   * appended. A newer request cancels an older one; a note opened meanwhile keeps its own list and its own state.
-   */
-  const loadBacklinks = async (query: string, page: number) => {
-    const forNote = noteId();
-    backlinksAsked = { query, page };
-    backlinksRequest?.abort();
-    const request = new AbortController();
-    backlinksRequest = request;
-    setBacklinksLoading(true);
-    setBacklinksFailed(false);
-    try {
+  const backlinksSource = createMemo(() => ({ ...backlinksSnapshot(), q: backlinksQuery() }));
+  const firstBacklinksPage = (source: ReturnType<typeof backlinksSource>) => ({
+    ...source,
+    nextPage: source.data.length < source.total ? 2 : null,
+  });
+  // The server sent page 1 of all links; a search and every further page ask it, a page at a time.
+  const backlinkPages = query.createInfinite<ReturnType<typeof backlinksSource>, ReturnType<typeof firstBacklinksPage>, number>({
+    source: backlinksSource,
+    initial: { source: backlinksSource(), pages: [firstBacklinksPage(backlinksSource())] },
+    loadPage: async (source, { cursor, abortSignal }) => {
+      if (cursor === undefined && !source.q) return firstBacklinksPage(source);
+      const page = cursor ?? 1;
       const response = await apiClient[":id"].notes[":noteId"].backlinks.$get(
         {
-          param: { id: props.notebookId, noteId: forNote },
-          query: { page: String(page), per_page: String(BACKLINKS_PAGE), ...(query ? { q: query } : {}) },
+          param: { id: props.notebookId, noteId: source.noteId },
+          query: { page: String(page), per_page: String(BACKLINKS_PAGE), ...(source.q ? { q: source.q } : {}) },
         },
-        { init: { signal: request.signal } },
+        { init: { signal: abortSignal } },
       );
-      if (!response.ok) throw new Error(`backlinks ${response.status}`);
+      if (!response.ok) throw new Error(t().backlinksLoadShort);
       const result = await response.json();
-      if (noteId() !== forNote || request.signal.aborted) return;
-      setBacklinks((loaded) =>
-        page === 1 ? result.data : [...loaded, ...result.data.filter((next) => !loaded.some((known) => known.noteId === next.noteId))],
-      );
-      setBacklinksQuery(query);
-      setBacklinksFound(result.pagination.total);
-      if (!query) setBacklinksTotal(result.pagination.total);
-      setBacklinksHasNext(result.pagination.has_next);
-      setBacklinksNextPage(page + 1);
-    } catch {
-      if (noteId() === forNote && !request.signal.aborted) setBacklinksFailed(true);
-    } finally {
-      if (backlinksRequest === request) setBacklinksLoading(false);
-    }
-  };
-  // The end of the list coming into view and a press of its button ask for the same page once.
-  const loadMoreBacklinks = () =>
-    backlinksLoading() && backlinksAsked.query === backlinksQuery() && backlinksAsked.page === backlinksNextPage()
-      ? undefined
-      : loadBacklinks(backlinksQuery(), backlinksNextPage());
-  const retryBacklinks = () => loadBacklinks(backlinksAsked.query, backlinksAsked.page);
+      return {
+        noteId: source.noteId,
+        q: source.q,
+        data: result.data,
+        total: result.pagination.total,
+        nextPage: result.pagination.has_next ? page + 1 : null,
+      };
+    },
+    getNextCursor: (page) => page.nextPage,
+  });
+  const currentBacklinkPages = () => backlinkPages.pages().filter((page) => page.noteId === noteId() && page.q === backlinksQuery());
+  /** The list answers its search: another search or note shows none of the old one's rows. */
+  const backlinksLoaded = () => currentBacklinkPages().length > 0;
+  const backlinks = createMemo(() => {
+    const seen = new Set<string>();
+    return currentBacklinkPages()
+      .flatMap((page) => page.data)
+      .filter((link) => {
+        if (seen.has(link.noteId)) return false;
+        seen.add(link.noteId);
+        return true;
+      });
+  });
+  /** How many the search found, and how many link here at all. */
+  const backlinksFound = () => currentBacklinkPages().at(-1)?.total ?? backlinksSnapshot().total;
+  const backlinksTotal = createMemo<number>((total) => (backlinksQuery() === "" ? backlinksFound() : total), props.backlinksTotal);
+  /** The rows on screen when a search was asked: so many wait for its answer, so nothing moves more than it must. */
+  const backlinksShown = createMemo<number>((shown) => (backlinksLoaded() ? backlinks().length : shown), props.backlinks.length);
+  const backlinksLoading = () => backlinkPages.loadingMore();
+  const backlinksFailed = createMemo<boolean>((failed) => Boolean(backlinkPages.error()) || (backlinkPages.loadingMore() && failed), false);
+  const backlinksHasNext = () => backlinkPages.hasMore();
+  const loadMoreBacklinks = () => backlinkPages.loadMore();
   // The search asks the server after a pause in typing, never on every key.
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   const searchBacklinks = (value: string) => {
     setLinkSearch(value);
     clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => {
-      const query = value.trim();
-      if (query !== backlinksQuery() || backlinksFailed()) void loadBacklinks(query, 1);
-    }, SEARCH_PAUSE_MS);
+    searchTimer = setTimeout(() => setBacklinksQuery(value.trim()), SEARCH_PAUSE_MS);
   };
-  onCleanup(() => {
-    clearTimeout(searchTimer);
-    backlinksRequest?.abort();
-  });
+  onCleanup(() => clearTimeout(searchTimer));
   const [relations, setRelations] = createSignal<NoteDetailRelations>(props.relations);
   const [createdAt, setCreatedAt] = createSignal(props.createdAt);
   const [updatedAt, setUpdatedAt] = createSignal(props.updatedAt);
@@ -351,9 +351,15 @@ export default function NoteDetails(props: NoteDetailsProps) {
 
   /** What the activity read last asked for, so Retry repeats a failed refresh or a failed older page. */
   let activityRead: "fresh" | "older" = "fresh";
-  const noteActivity = query.createInfinite<string, ActivityPage, string>({
-    source: noteId,
-    loadPage: async (currentNoteId, { cursor, abortSignal }) => {
+  const [activitySnapshot, setActivitySnapshot] = createSignal({ noteId: props.noteId, page: props.initialActivity ?? null, retry: 0 });
+  const noteActivity = query.createInfinite<ReturnType<typeof activitySnapshot>, ActivityPage | null, string>({
+    source: activitySnapshot,
+    enabled: () => activitySnapshot().page !== null || activitySnapshot().retry > 0,
+    initial: { source: activitySnapshot(), pages: [props.initialActivity ? { ...props.initialActivity, noteId: props.noteId } : null] },
+    loadPage: async (snapshot, { cursor, abortSignal, cause }): Promise<ActivityPage | null> => {
+      const currentNoteId = snapshot.noteId;
+      if (cause.type === "source" && snapshot.retry === 0 && cursor === undefined)
+        return snapshot.page ? { ...snapshot.page, noteId: currentNoteId } : null;
       const response = await apiClient.overview.activity.$get(
         {
           query: {
@@ -369,7 +375,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
       const page = (await response.json()) as Omit<ActivityPage, "noteId">;
       return { ...page, noteId: currentNoteId };
     },
-    getNextCursor: (page) => page.nextCursor,
+    getNextCursor: (page) => page?.nextCursor,
     // A comment or a saved change of this note adds to its log, so the log reads again, like the comments do.
     subscribe: ({ invalidate }) => {
       const onWorkspaceEvent = (raw: Event) => {
@@ -385,11 +391,12 @@ export default function NoteDetails(props: NoteDetailsProps) {
       return () => window.removeEventListener(WORKSPACE_EVENT, onWorkspaceEvent);
     },
   });
+  const activityLoaded = () => noteActivity.pages()[0]?.noteId === noteId();
   // Creation is always the last row and comes from the note itself, so it is not repeated from the log.
   const activityItems = createMemo(() =>
     noteActivity
       .pages()
-      .flatMap((page) => page.data)
+      .flatMap((page) => (page?.noteId === noteId() ? page.data : []))
       .filter((item) => item.action !== "note.created"),
   );
   /**
@@ -708,17 +715,12 @@ export default function NoteDetails(props: NoteDetailsProps) {
       setTocItems(detail.tocItems);
       setActiveHeading(null);
       setTasks(detail.taskProgress);
-      setBacklinks(detail.backlinks);
-      setBacklinksTotal(detail.backlinksTotal);
-      setBacklinksNextPage(2);
-      setBacklinksHasNext(detail.backlinks.length < detail.backlinksTotal);
-      setBacklinksLoading(false);
-      setBacklinksFailed(false);
-      backlinksRequest?.abort();
       clearTimeout(searchTimer);
       setBacklinksQuery("");
       setLinkSearch("");
-      setBacklinksFound(detail.backlinksTotal);
+      setBacklinksSnapshot({ noteId: detail.noteId, data: detail.backlinks, total: detail.backlinksTotal });
+      activityRead = "fresh";
+      setActivitySnapshot({ noteId: detail.noteId, page: detail.initialActivity ?? null, retry: 0 });
       setView("main");
       setOutlineExpanded(false);
       setRelations(detail.relations);
@@ -914,7 +916,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
 
   /** The closed activity's one line: its newest entry, the note's creation, or why new entries are missing. */
   const _activitySummary = () => {
-    if (noteActivity.error() && activityItems().length === 0) return t().activityLoadShort;
+    if (activityFailed() && activityItems().length === 0) return t().activityLoadShort;
     const newest = activityItems()[0];
     if (newest)
       return `${actorName(newest.actor)} ${describeNoteActivity(newest.action, { self: isSelf(newest.actor), locale: locale() })}`;
@@ -926,8 +928,18 @@ export default function NoteDetails(props: NoteDetailsProps) {
   };
 
   /** Every entry is loaded and shown, so the timeline reaches its start: the note's creation. */
-  const activityComplete = () => !noteActivity.hasMore() && (activityExpanded() || hiddenActivity() === 0);
-  const retryActivity = () => void (activityRead === "older" ? noteActivity.loadMore() : noteActivity.refresh());
+  const activityFailed = () => !!noteActivity.error() || !activityLoaded();
+  const activityRefreshFailed = createMemo<boolean>(
+    (failed) => activityFailed() || ((noteActivity.loadingMore() || noteActivity.refreshing()) && failed),
+    false,
+  );
+  const activityComplete = () =>
+    activityLoaded() && !activityFailed() && !noteActivity.hasMore() && (activityExpanded() || hiddenActivity() === 0);
+  const retryActivity = () => {
+    if (activityRead === "older") void noteActivity.loadMore();
+    else if (!activityLoaded()) setActivitySnapshot((snapshot) => ({ ...snapshot, retry: snapshot.retry + 1 }));
+    else void noteActivity.refresh();
+  };
 
   // ── Drawing (v2) ──────────────────────────────────────────────────────
 
@@ -1135,34 +1147,22 @@ export default function NoteDetails(props: NoteDetailsProps) {
    * when the panel opens for a note (one statement, `version-before`); the comparison runs here whenever the editor
    * sends a new outline after a pause. A note without such a version, or a failed read, shows no dots.
    */
-  const [baseline, setBaseline] = createSignal<{ noteId: string; digests: Map<string, string> | null } | null>(null);
-  let baselineFor: string | null = null;
-  createEffect(() => {
-    const id = noteId();
-    if (!open() || baselineFor === id) return;
-    baselineFor = id;
-    void (async () => {
-      try {
-        const response = await apiClient[":id"].notes[":noteId"]["version-before"].$get({
-          param: { id: props.notebookId, noteId: id },
-          query: { before: new Date(Date.now() - CHANGED_SINCE_MS).toISOString() },
-        });
-        if (!response.ok) throw new Error(`version-before ${response.status}`);
-        const { version } = await response.json();
-        if (noteId() !== id) return;
-        setBaseline({
-          noteId: id,
-          digests: version ? new Map(extractOutline(version.contentMd).map((item) => [item.id, item.digest])) : null,
-        });
-      } catch {
-        // the dots are a hint, not the note: none now, and the next opening asks again
-        if (baselineFor === id) baselineFor = null;
-      }
-    })();
+  const baseline = query.create<string, { noteId: string; digests: Map<string, string> | null }>({
+    source: noteId,
+    enabled: open,
+    load: async (id, { abortSignal }) => {
+      const response = await apiClient[":id"].notes[":noteId"]["version-before"].$get(
+        { param: { id: props.notebookId, noteId: id }, query: { before: new Date(Date.now() - CHANGED_SINCE_MS).toISOString() } },
+        { init: { signal: abortSignal } },
+      );
+      if (!response.ok) throw new Error(`version-before ${response.status}`);
+      const { version } = await response.json();
+      return { noteId: id, digests: version ? new Map(extractOutline(version.contentMd).map((item) => [item.id, item.digest])) : null };
+    },
   });
   const changedHeadings = createMemo(() => {
     const changed = new Set<string>();
-    const base = baseline();
+    const base = baseline.data();
     if (!base?.digests || base.noteId !== noteId()) return changed;
     for (const item of mapItems()) if (item.digest !== undefined && base.digests.get(item.id) !== item.digest) changed.add(item.id);
     return changed;
@@ -1592,23 +1592,36 @@ export default function NoteDetails(props: NoteDetailsProps) {
                   rows={backlinks().map((link) => linkRow(link, true))}
                   end={
                     <>
-                      <Show when={backlinksQuery() && backlinksFound() === 0 && !backlinksLoading()}>
+                      {/* Another search: rows in the shape of the answer, as many as stood there; none found keeps saying so. */}
+                      <Show when={!backlinksLoaded() && !backlinksFailed() && backlinksShown() > 0}>
+                        <LinkRowsLoading rows={backlinksShown()} label={t().loadingMore} />
+                      </Show>
+                      <Show when={(backlinksLoaded() ? backlinks().length : !backlinksFailed() ? backlinksShown() : 1) === 0}>
                         <p class="nb-quiet nb-none">{t().noBacklinkMatches}</p>
                       </Show>
-                      {/* A failed page keeps the loaded rows and says so with Retry. */}
-                      <Show when={backlinksFailed()}>
-                        <Failed text={t().backlinksLoadShort} onRetry={() => void retryBacklinks()} />
+                      <Show when={!backlinksLoaded() && backlinksFailed()}>
+                        <Failed text={t().backlinksSearchFailed} onRetry={() => setBacklinksSnapshot((snapshot) => ({ ...snapshot }))} />
                       </Show>
-                      <Show when={backlinksHasNext() && !backlinksFailed()}>
-                        <button
-                          type="button"
-                          class="nb-more"
-                          ref={watchListEnd}
-                          aria-busy={backlinksLoading() ? "true" : undefined}
-                          disabled={backlinksLoading()}
-                          onClick={() => void loadMoreBacklinks()}
-                        >
-                          <i class="ti ti-loader-2" aria-hidden="true" />
+                      <Show when={backlinksLoading()}>
+                        <LinkRowsLoading
+                          rows={Math.max(1, Math.min(BACKLINKS_PAGE, backlinksFound() - backlinks().length))}
+                          label={t().loadingMore}
+                        />
+                      </Show>
+                      {/* A failed page keeps the loaded rows and says so with Retry. */}
+                      <Show when={backlinksLoaded() && backlinksFailed()}>
+                        <div class="nb-notice-frame">
+                          <Notice
+                            inset
+                            tone="bad"
+                            actions={[{ label: t().retry, icon: "refresh", onClick: () => void loadMoreBacklinks() }]}
+                          >
+                            {t().backlinksLoadShort}
+                          </Notice>
+                        </div>
+                      </Show>
+                      <Show when={backlinksLoaded() && backlinksHasNext() && !backlinksFailed() && !backlinksLoading()}>
+                        <button type="button" class="nb-more" ref={watchListEnd} onClick={() => void loadMoreBacklinks()}>
                           {t().moreBacklinks({ shown: formatCount(backlinks().length), total: formatCount(backlinksFound()) })}
                         </button>
                       </Show>
@@ -1719,12 +1732,16 @@ export default function NoteDetails(props: NoteDetailsProps) {
               <Facts items={propertyFacts} />
             </Section>
 
-            {/* The log loads after the first paint and is the last section, so nothing above it moves when it arrives. */}
+            {/* The first activity page comes from the same authorized server snapshot as the note. */}
             <Section
               level={3}
               title={t().activity}
               more={
-                !noteActivity.error() && noteActivity.hasMore() && (activityExpanded() || hiddenActivity() === 0)
+                activityLoaded() &&
+                !activityRefreshFailed() &&
+                !noteActivity.loadingMore() &&
+                noteActivity.hasMore() &&
+                (activityExpanded() || hiddenActivity() === 0)
                   ? {
                       label: t().loadOlder,
                       onClick: () => {
@@ -1733,7 +1750,8 @@ export default function NoteDetails(props: NoteDetailsProps) {
                         void noteActivity.loadMore();
                       },
                     }
-                  : activityExpanded() || hiddenActivity() > 0
+                  : // Keep Show less mounted during a read: removing it while inserting loading rows moves the Notice and loses focus.
+                    activityExpanded() || hiddenActivity() > 0
                     ? {
                         label: activityExpanded() ? t().showLess : t().showMore({ count: hiddenActivity() }),
                         onClick: () => setActivityExpanded(!activityExpanded()),
@@ -1741,27 +1759,30 @@ export default function NoteDetails(props: NoteDetailsProps) {
                     : undefined
               }
             >
-              <Show when={noteActivity.error() && activityItems().length === 0}>
+              <Show when={activityFailed() && !noteActivity.loading() && !noteActivity.refreshing() && activityItems().length === 0}>
                 <Failed text={t().activityLoadShort} onRetry={retryActivity} />
               </Show>
               <Show
-                when={!noteActivity.loading() || activityItems().length > 0 || noteActivity.error()}
-                fallback={<Loading rows={3} lines={2} />}
+                when={!noteActivity.loading() && !(noteActivity.refreshing() && !activityLoaded())}
+                fallback={<Loading rows={Math.max(1, visibleActivity().length)} lines={2} lead="avatar" time />}
               >
-                <For each={visibleActivity()}>
+                <Index each={visibleActivity()}>
                   {(item) => (
                     <Row
-                      avatar={person(item.actor)}
+                      avatar={person(item().actor)}
                       lines={[
-                        person(item.actor).name,
-                        `${describeNoteActivityEntry(item.action, locale())}${item.occurrenceCount > 1 ? ` ${t().times({ count: item.occurrenceCount })}` : ""}`,
+                        person(item().actor).name,
+                        `${describeNoteActivityEntry(item().action, locale())}${item().occurrenceCount > 1 ? ` ${t().times({ count: item().occurrenceCount })}` : ""}`,
                       ]}
-                      time={relative(item.lastOccurredAt)}
-                      href={activityHref(item)}
-                      onOpen={activityHref(item) ? undefined : () => revealComment(item)}
+                      time={relative(item().lastOccurredAt)}
+                      href={activityHref(item())}
+                      onOpen={activityHref(item()) ? undefined : () => revealComment(item())}
                     />
                   )}
-                </For>
+                </Index>
+                <Show when={noteActivity.loadingMore()}>
+                  <Loading rows={Math.max(1, noteActivity.pages().at(-1)?.data.length ?? 1)} lines={2} lead="avatar" time />
+                </Show>
                 <Show when={activityComplete()}>
                   <Row
                     avatar={person(authors().createdBy)}
@@ -1771,8 +1792,17 @@ export default function NoteDetails(props: NoteDetailsProps) {
                   />
                 </Show>
               </Show>
-              <Show when={noteActivity.error() && activityItems().length > 0}>
-                <Notice tone="bad" actions={[{ label: t().reload, onClick: retryActivity }]}>
+              <Show when={activityRefreshFailed() && activityItems().length > 0}>
+                <Notice
+                  tone="bad"
+                  actions={[
+                    {
+                      label: t().reload,
+                      icon: "refresh",
+                      onClick: retryActivity,
+                    },
+                  ]}
+                >
                   {t().activityLoadShort}
                 </Notice>
               </Show>

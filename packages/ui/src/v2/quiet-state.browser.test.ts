@@ -7,7 +7,7 @@ import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-quiet-state.client";
 import { measureV2Layout } from "./testing";
 
-// A quiet state (`Chip status quiet`, test/v2-quiet-state.client.tsx): the dot in the colour of its state and the word,
+// A quiet state (`Chip status quiet`, test/v2-quiet-state.client.tsx): a grey OK dot, coloured problem dots and the word,
 // without the tinted round of a chip, on the same height as a chip, named by its word. A good state's word is in the
 // ink of the text; a delay or a fault colours its word too, keeping the row's weight (#5059).
 
@@ -58,6 +58,8 @@ for (const width of [1440, 1024, 390])
         };
         return {
           ink,
+          neutral: tone("--k2-n400"),
+          okDot: tone("--k2-ok-dot"),
           warn: tone("--k2-warn-ink"),
           bad: tone("--k2-bad"),
           states: chips.map((chip) => {
@@ -74,8 +76,8 @@ for (const width of [1440, 1024, 390])
         };
       });
       const [aktiv, verzug, gestoppt, loud] = found.states;
-      // the dot in the tone of the state
-      expect([aktiv!.dot, verzug!.dot, gestoppt!.dot]).toEqual(["rgb(16, 185, 129)", "rgb(245, 158, 11)", "rgb(239, 68, 68)"]);
+      // OK is normal: only a problem calls for colour.
+      expect([aktiv!.dot, verzug!.dot, gestoppt!.dot]).toEqual([found.neutral, "rgb(245, 158, 11)", "rgb(239, 68, 68)"]);
       for (const quiet of [aktiv!, verzug!, gestoppt!]) {
         expect(quiet.background).toBe("rgba(0, 0, 0, 0)");
         expect(quiet.height).toBe(loud!.height);
@@ -86,8 +88,13 @@ for (const width of [1440, 1024, 390])
       expect([verzug!.color, verzug!.weight]).toEqual([found.warn, "400"]);
       expect([gestoppt!.color, gestoppt!.weight]).toEqual([found.bad, "400"]);
       expect(found.warn).not.toBe(found.ink);
-      // the full chip beside them keeps its tinted round
+      // the full chip beside them keeps its tinted round, and its dot the green of that ground: one mark, one system
       expect(loud!.background).not.toBe("rgba(0, 0, 0, 0)");
+      expect(loud!.dot).toBe(found.okDot);
+      // an unread row is a signal, not an OK state: its dot is green
+      expect(
+        await page.locator(".k2-row[data-unread] > .k2-row-lead > .k2-dot").evaluate((dot) => getComputedStyle(dot).backgroundColor),
+      ).toBe(found.okDot);
       // the word carries the meaning: the dot says nothing of its own
       expect(await page.getByText("Verzug", { exact: true }).count()).toBe(1);
       expect(
@@ -116,3 +123,47 @@ for (const width of [1440, 1024, 390])
       expect(typography.count).toBeLessThanOrEqual(2);
     });
   });
+
+test("the dot of a full OK chip keeps its green in light and dark themes", async () => {
+  await withPage(1440, async (page) => {
+    for (const theme of ["light", "dark"]) {
+      await page.locator("body").evaluate((body, theme) => {
+        body.dataset.theme = theme;
+      }, theme);
+      const colours = await page
+        .locator('.k2-chip[data-status="ok"]:not([data-quiet]) .k2-dot')
+        .first()
+        .evaluate((dot) => {
+          const probe = document.createElement("span");
+          probe.style.background = "var(--k2-ok-dot)";
+          dot.parentElement!.append(probe);
+          const green = getComputedStyle(probe).backgroundColor;
+          probe.remove();
+          return { dot: getComputedStyle(dot).backgroundColor, green };
+        });
+      expect(colours.dot).toBe(colours.green);
+    }
+  });
+});
+
+test("the OK dot stays neutral in light and dark themes", async () => {
+  await withPage(1440, async (page) => {
+    for (const theme of ["light", "dark"]) {
+      await page.locator("body").evaluate((body, theme) => {
+        body.dataset.theme = theme;
+      }, theme);
+      const colours = await page
+        .locator('.k2-chip[data-quiet][data-status="ok"] .k2-dot')
+        .first()
+        .evaluate((dot) => {
+          const probe = document.createElement("span");
+          probe.style.background = "var(--k2-n400)";
+          dot.parentElement!.append(probe);
+          const neutral = getComputedStyle(probe).backgroundColor;
+          probe.remove();
+          return { dot: getComputedStyle(dot).backgroundColor, neutral };
+        });
+      expect(colours.dot).toBe(colours.neutral);
+    }
+  });
+});

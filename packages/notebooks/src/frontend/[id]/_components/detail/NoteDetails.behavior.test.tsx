@@ -91,6 +91,8 @@ describe("the note details on v2: recovery and pagination", () => {
   const renderPanel = async (initiallyOpen = true, overrides: Record<string, unknown> = {}) => {
     const { LocaleProvider } = await import("@k2b/ui");
     const { default: Panel } = await import("./NoteDetails");
+    const initialResponse = await answer(new URL("http://localhost/api/notebooks/overview/activity?notebook=Book01&note=Note01"));
+    const initialActivity = initialResponse.ok ? await initialResponse.json() : null;
     return render(
       () =>
         createComponent(LocaleProvider, {
@@ -98,6 +100,7 @@ describe("the note details on v2: recovery and pagination", () => {
           get children() {
             return createComponent(Panel, {
               mode: "edit",
+              initialActivity,
               initiallyOpen,
               fullWidth: false,
               tocItems: [],
@@ -161,6 +164,40 @@ describe("the note details on v2: recovery and pagination", () => {
   const offlineNotice = () => button("Erneut verbinden") ?? null;
   const pane = () => dom.root.querySelector('[data-k2-part="Pane"]');
 
+  test("a failed server activity read waits for an explicit retry, even after a live invalidation", async () => {
+    const { WORKSPACE_EVENT } = await import("../sidebar/workspace-events");
+    answer = () => Response.json({ message: "Unavailable" }, { status: 503 });
+    const dispose = await renderPanel();
+    try {
+      openMore();
+      expect(button("Erneut versuchen")).toBeDefined();
+      const covered: Promise<void>[] = [];
+      window.dispatchEvent(
+        new CustomEvent(WORKSPACE_EVENT, {
+          detail: {
+            event: { v: 1, type: "note.updated", notebookId: "Book01", note: { id: "Note01" } },
+            cover: (p: Promise<void>) =>
+              covered.push(
+                p.catch((error: unknown) => {
+                  // Retrying via a source change rejects the old socket coverage; the live adapter handles that cancellation.
+                  expect(error instanceof Error && error.name).toBe("AbortError");
+                }),
+              ),
+          },
+        }),
+      );
+      await Bun.sleep(0);
+      expect(requests).toEqual([]);
+      answer = () => Response.json({ data: [activity(0)], nextCursor: null });
+      button("Erneut versuchen")!.click();
+      await until(() => authors().includes("Author 0"));
+      await Promise.all(covered);
+      expect(requests).toHaveLength(1);
+    } finally {
+      dispose();
+    }
+  });
+
   test("the toggle opens and closes the pane and tells the workspace its state", async () => {
     const states: boolean[] = [];
     const onState = (event: Event) => {
@@ -189,7 +226,7 @@ describe("the note details on v2: recovery and pagination", () => {
     };
     window.addEventListener(RECONNECT_EVENT, onReconnect);
     try {
-      await until(() => requests.length === 1);
+      expect(requests).toHaveLength(0);
       window.dispatchEvent(new CustomEvent(SYNC_STATE_EVENT, { detail: { connected: false, lastSavedAt: null } }));
       const reconnect = () => button("Erneut verbinden")!;
       jest.useFakeTimers();
@@ -244,7 +281,7 @@ describe("the note details on v2: recovery and pagination", () => {
   test("an ended session does not promise a resend or offer a reconnect that cannot work", async () => {
     const dispose = await renderPanel();
     try {
-      await until(() => requests.length === 1);
+      expect(requests).toHaveLength(0);
       window.dispatchEvent(new CustomEvent(SYNC_STATE_EVENT, { detail: { connected: false, lastSavedAt: null, ended: true } }));
       await Bun.sleep(0);
       // The editor's own recovery bar owns this case.
@@ -284,7 +321,7 @@ describe("the note details on v2: recovery and pagination", () => {
       await until(() => authors().length === 3);
       expect(send({ type: "note.comments.changed", notebookId: notebook, noteId: other, noteShortId: null })).toBe(0);
       await Bun.sleep(30);
-      expect(requests).toHaveLength(3);
+      expect(requests).toHaveLength(2);
     } finally {
       dispose();
     }
@@ -346,6 +383,51 @@ describe("the note details on v2: recovery and pagination", () => {
     }
   });
 
+  test("retrying a failed live refresh preserves the loaded activity pages", async () => {
+    const { WORKSPACE_EVENT } = await import("../sidebar/workspace-events");
+    let failing = false;
+    let refreshed = false;
+    answer = (url) => {
+      if (failing) return Response.json({ message: "Unavailable" }, { status: 503 });
+      if (url.searchParams.has("cursor")) return Response.json({ data: [activity(5)], nextCursor: null });
+      return Response.json({
+        data: Array.from({ length: 5 }, (_, index) => {
+          const item = activity(index);
+          return refreshed && index === 0 ? { ...item, actor: { ...item.actor, displayName: "Refreshed author" } } : item;
+        }),
+        nextCursor: "older",
+      });
+    };
+    const dispose = await renderPanel();
+    try {
+      openMore();
+      button("1 weitere anzeigen")!.click();
+      button("Ältere laden")!.click();
+      await until(() => authors().length === 6);
+      failing = true;
+      window.dispatchEvent(
+        new CustomEvent(WORKSPACE_EVENT, {
+          detail: {
+            cursor: null,
+            event: { v: 1, type: "note.updated", notebookId: "Book01", note: { id: "Note01" } },
+            cover: (coverage: Promise<void>) => void coverage.catch(() => undefined),
+          },
+        }),
+      );
+      await until(() => Boolean(dom.root.querySelector("[role=alert]")));
+      expect(authors()).toHaveLength(6);
+      failing = false;
+      refreshed = true;
+      button("Neu laden")!.click();
+      await until(() => authors().includes("Refreshed author"));
+      expect(authors()).toEqual(["Refreshed author", "Author 1", "Author 2", "Author 3", "Author 4", "Author 5"]);
+      expect(requests.map((url) => url.searchParams.get("cursor"))).toEqual(["older", null, null, "older"]);
+      expect(dom.root.querySelector("[role=alert]")).toBeNull();
+    } finally {
+      dispose();
+    }
+  });
+
   test("the header names the next note's editor, not the last edit of the note it came from", async () => {
     const { NOTE_SOFT_NAVIGATED_EVENT } = await import("./events");
     let release = () => {};
@@ -368,6 +450,7 @@ describe("the note details on v2: recovery and pagination", () => {
       window.dispatchEvent(
         new CustomEvent(NOTE_SOFT_NAVIGATED_EVENT, {
           detail: {
+            initialActivity: { data: [{ ...activity(1), action: "comment.created" }], nextCursor: null },
             noteId: "Note02",
             noteTitle: "Lager",
             contentMd: "# Lager",
@@ -402,6 +485,78 @@ describe("the note details on v2: recovery and pagination", () => {
     }
   });
 
+  for (const nextCursor of [null, "still-older"])
+    test(`soft navigation retries the next note's failed server activity after older pages (${nextCursor ?? "complete"})`, async () => {
+      const { NOTE_SOFT_NAVIGATED_EVENT } = await import("./events");
+      let release = () => {};
+      const gate = new Promise<void>((done) => {
+        release = done;
+      });
+      answer = async (url) => {
+        if (url.searchParams.get("note") === "Note02") {
+          await gate;
+          return Response.json({ data: [activity(20)], nextCursor: null });
+        }
+        return url.searchParams.has("cursor")
+          ? Response.json({ data: [activity(5)], nextCursor })
+          : Response.json({ data: Array.from({ length: 5 }, (_, i) => activity(i)), nextCursor: "older" });
+      };
+      const dispose = await renderPanel();
+      try {
+        openMore();
+        button("1 weitere anzeigen")!.click();
+        button("Ältere laden")!.click();
+        await until(() => authors().length === 6);
+        window.dispatchEvent(
+          new CustomEvent(NOTE_SOFT_NAVIGATED_EVENT, {
+            detail: {
+              initialActivity: null,
+              noteId: "Note02",
+              noteTitle: "Lager",
+              contentMd: "# Lager",
+              historyIncomplete: false,
+              createdAt: "2026-10-12T10:00:00.000Z",
+              updatedAt: "2026-10-15T10:00:00.000Z",
+              lockedAt: null,
+              isLocked: false,
+              noteAuthors: { createdBy: null, lastEditedBy: null },
+              tocItems: [],
+              taskProgress: { done: 0, total: 0 },
+              backlinks: [],
+              backlinksTotal: 0,
+              relations: { outgoing: [], tags: [] },
+              attachments: [],
+              namedBlocks: [],
+            },
+          }),
+        );
+        // the next note opens on its map; its activity stands under "Mehr zu dieser Notiz"
+        await until(() => Boolean(rows() && button("Erneut versuchen")));
+        expect(authors()).toEqual([]);
+        expect(created()).toBeNull();
+        expect(Boolean(button("Ältere laden"))).toBe(false);
+        const readsBeforeRetry = requests.length;
+        button("Erneut versuchen")!.click();
+        await Bun.sleep(0);
+        expect(requests.slice(readsBeforeRetry).map((url) => [url.searchParams.get("note"), url.searchParams.get("cursor")])).toEqual([
+          ["Note02", null],
+        ]);
+        expect(section("Aktivität")!.querySelectorAll('[data-k2-part="Loading"] .k2-row').length).toBeGreaterThan(0);
+        expect(section("Aktivität")!.querySelector('[data-k2-part="Failed"]')?.textContent ?? null).toBeNull();
+        expect(authors()).toEqual([]);
+        expect(created()).toBeNull();
+        expect(Boolean(button("Ältere laden"))).toBe(false);
+        release();
+        await until(() => authors().includes("Author 20"));
+        expect(authors()).toEqual(["Author 20"]);
+        expect(created()).not.toBeNull();
+        expect(requests).toHaveLength(readsBeforeRetry + 1);
+      } finally {
+        release();
+        dispose();
+      }
+    });
+
   test("a failed older activity page keeps loaded rows and retries the same cursor", async () => {
     let olderAttempts = 0;
     answer = (url) => {
@@ -430,7 +585,7 @@ describe("the note details on v2: recovery and pagination", () => {
       expect(button("Ältere laden")).toBeUndefined();
       button("Neu laden")!.click();
       await until(() => authors().length === 6);
-      expect(requests.map((url) => url.searchParams.get("cursor"))).toEqual([null, "older", "older"]);
+      expect(requests.map((url) => url.searchParams.get("cursor"))).toEqual(["older", "older"]);
       expect(authors()).toEqual(["Author 0", "Author 1", "Author 2", "Author 3", "Author 4", "Author 5"]);
       expect(dom.root.querySelector('[role="alert"]')).toBeNull();
       // Everything is there: the note's creation closes the timeline as its last row.
@@ -443,21 +598,31 @@ describe("the note details on v2: recovery and pagination", () => {
   });
 
   test("a sparse activity page with a cursor can load older rows and expands to show them", async () => {
-    answer = (url) =>
-      url.searchParams.has("cursor")
+    let release = () => {};
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    answer = async (url) => {
+      if (url.searchParams.has("cursor")) await pending;
+      return url.searchParams.has("cursor")
         ? Response.json({ data: [activity(4), activity(5)], nextCursor: null })
         : Response.json({ data: Array.from({ length: 4 }, (_, i) => activity(i)), nextCursor: "older" });
+    };
     const dispose = await renderPanel();
     try {
       await until(() => authors().length === 4);
       expect(button("Ältere laden")).toBeDefined();
       button("Ältere laden")!.click();
+      expect(button("Ältere laden")).toBeUndefined();
+      expect(authors()).toHaveLength(4);
+      release();
       await until(() => authors().length === 6);
       expect(authors()).toEqual(["Author 0", "Author 1", "Author 2", "Author 3", "Author 4", "Author 5"]);
       expect(button("Weniger anzeigen")).toBeDefined();
-      expect(requests.map((url) => url.searchParams.get("cursor"))).toEqual([null, "older"]);
+      expect(requests.map((url) => url.searchParams.get("cursor"))).toEqual(["older"]);
       expect(button("Ältere laden")).toBeUndefined();
     } finally {
+      release();
       dispose();
     }
   });

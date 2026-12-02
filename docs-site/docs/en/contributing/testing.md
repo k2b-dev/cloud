@@ -1541,6 +1541,12 @@ measurements; Chromium runs inside the unit suites. Equal weights use the suite
 name to order suites; the least-loaded shard wins, with suite count and shard
 index breaking load ties. No unit suite weighs more than nine tenths of the
 15-minute target; a larger one splits into `test:part:*` scripts of its package.
+The unit runner also checks this 810-second planning cap against each completed
+suite's observed time. An overrun emits a warning naming the suite, its elapsed
+time, the cap and the weight-refresh hint before the next suite starts. It does
+not change the exit code or stop the shard because runner speeds vary.
+Runner tests verify that UI, Spaces and Notebooks parts cover every test file exactly once,
+including behavior tests and files inside bracketed route directories.
 A shard names each suite that ran more than 1.2 times its weight, so the table
 is refreshed before the shard reaches its budget. Each suite runs in a session of
 its own. A process that is still running in that session after the suite

@@ -259,6 +259,10 @@
 [data-k2-canvas] + [data-k2-canvas] > .nb-details > .nb-dsec:first-child {
   border-top: 1px solid var(--k2-line);
 }
+/* An inset notice owns its edge, so its frame spans the section's full width. */
+.nb-details .nb-notice-frame {
+  margin-inline: calc(-1 * var(--k2-edge));
+}
 .nb-details .nb-dsec > h3 {
   display: flex;
   align-items: baseline;
@@ -607,6 +611,21 @@
   background: color-mix(in srgb, var(--nb-c) 13%, var(--k2-surface));
   color: color-mix(in srgb, var(--nb-c) 88%, var(--k2-text));
   font-size: 13px;
+}
+/* Later pages and another search keep the rows' geometry: a blank mark, a name and a time. */
+.nb-details .nb-rw-loading .nb-nm {
+  width: 55%;
+}
+.nb-details .nb-rw-loading .nb-mt {
+  width: 48px;
+}
+.nb-details .nb-link-bar {
+  display: block;
+  height: 1lh;
+  background: linear-gradient(var(--k2-n100) 0 0) left center / 100% 12px no-repeat;
+}
+.nb-details .nb-rw-loading .nb-mark {
+  background: var(--k2-n100);
 }
 .nb-details .nb-none {
   padding: 8px 0;

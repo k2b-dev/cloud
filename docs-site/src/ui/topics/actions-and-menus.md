@@ -56,7 +56,7 @@ Bind the mutation that changes the data, created with `mutation.create()` from `
 
 Each new failure shows one toast with Retry: it runs `action` when given, otherwise `save.retry()`. The toast uses the page toaster, or a detached region when there is no Workspace. `failed` is the app's final sentence, or `(error) => error.message` to show the server's own words; without it the toast says "That did not work." ("Das hat nicht geklappt." in German). Success, abort and a failure already present at mount report nothing. Do not toast again in `onError` when a Button reports.
 
-Several buttons may bind one mutation, such as the delete of every row: only the pressed button turns busy, and its failure shows one toast whose Retry repeats that row. A call no button started (a form's Enter, a hotkey) makes every bound button busy and is reported once.
+A deed every row runs on its own, such as a delete or a revoke, gets one mutation per row id, kept in a map by id so a re-rendered row keeps its running call, and rows run in parallel. Several buttons may bind one mutation only when one call at a time is right, such as a reorder: only the pressed button turns busy, and its failure shows one toast whose Retry repeats that row; a press on another row while one runs is dropped. A call no button started (a form's Enter, a hotkey) makes every bound button busy and is reported once.
 
 A toast reports a deed; a fixable error belongs at its place. Set `failed={false}` when a field error or `Notice` reports it there. The Button never aborts work: a dialog's Cancel calls `save.abort()`.
 

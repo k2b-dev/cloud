@@ -64,6 +64,7 @@ const renderPanel = (overrides: Partial<Props> = {}) =>
           canWrite: true,
           currentUserId: "me",
           noteAuthors: { createdBy: creator, lastEditedBy: jana },
+          initialActivity: { data: [], nextCursor: null },
           initialCommentsPage: { items: [], page: 1, perPage: 30, total: 0, hasNext: false },
           dateConfig,
           now: base,

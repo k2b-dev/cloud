@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { launchHookMs, settled } from "../../../ui/test/browser";
 import { createScreenBrowser, layoutProblems, narrow, phone, type View, wide } from "../../test/v2-screen-browser";
@@ -296,3 +297,220 @@ describe("the Spaces home on v2", () => {
     }
   }, 60_000);
 });
+
+// A later source has no matching result yet. Keep the existing group and row rhythm until it arrives.
+for (const view of [wide, phone]) {
+  test(`${view.name}: a view change uses the loaded row count while the request waits`, async () => {
+    let finish!: (value: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    const reads: string[] = [];
+    const { context, tab, errors } = await screen.open(view, "/app/spaces", {
+      pages: ["/app/spaces"],
+      now: OVERVIEW_NOW,
+      api: (url) => {
+        reads.push(url.pathname);
+        if (url.pathname === "/api/spaces/overview/work") return pending;
+        return undefined;
+      },
+    });
+    try {
+      expect(reads).toEqual([]);
+      const before = await tab.locator(".xp-lpane .xp-it").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
+      await tab.getByRole("link", { name: /^Today/ }).click();
+      await tab.locator(".xp-lpane .xp-it .xp-tm [data-k2-part=Loading]").first().waitFor();
+      const during = await tab.locator(".xp-lpane .xp-it").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
+      expect(during.length).toBe(before.length);
+      if (view === wide) expect(during).toEqual(before);
+      expect(await tab.locator(".xp-lpane .xp-t").count()).toBe(0);
+      if (process.env.SPACES_SCREENSHOTS) {
+        const directory = resolve(import.meta.dir, "../../../..", process.env.SPACES_SCREENSHOTS!);
+        await mkdir(directory, { recursive: true });
+        await tab.screenshot({ path: resolve(directory, `overview-later-load-${view.width}.png`) });
+        console.info(
+          "Spaces loading geometry",
+          view.width,
+          { before, during },
+          await tab
+            .locator(".xp-lpane .xp-it .xp-tm [data-k2-part=Loading]")
+            .first()
+            .evaluate((element) => ({
+              width: element.getBoundingClientRect().width,
+              height: element.getBoundingClientRect().height,
+              firstLine: element.querySelector(".k2-row-l1")?.getBoundingClientRect().height,
+              rowHeight: element.closest(".xp-it")?.getBoundingClientRect().height,
+            })),
+        );
+      }
+      finish(Response.json(work("today")));
+      await tab.getByText("Stand-up at ramp 1 (today)").waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      finish(Response.json(work("today")));
+      await context.close();
+    }
+  }, 60_000);
+
+  test(`${view.name}: a row's completion stays busy and an independent row runs beside it; a failure offers retry`, async () => {
+    const answers: Array<(value: Response) => void> = [];
+    const { context, tab, errors } = await screen.open(view, "/app/spaces", {
+      pages: ["/app/spaces"],
+      now: OVERVIEW_NOW,
+      api: (url) => {
+        if (url.pathname.endsWith("/completed")) return new Promise<Response>((resolve) => answers.push(resolve));
+        return undefined;
+      },
+    });
+    try {
+      const ticks = tab.locator(".xp-tick");
+      const first = ticks.nth(0);
+      const second = ticks.nth(1);
+      await first.click();
+      expect(await first.isEnabled()).toBe(true);
+      expect(await first.evaluate((element) => document.activeElement === element)).toBe(true);
+      await second.click();
+      await tab.waitForFunction(() => document.querySelectorAll('.xp-tick[aria-busy="true"]').length === 2);
+      expect(answers.length).toBe(2);
+      if (process.env.SPACES_SCREENSHOTS) {
+        const directory = resolve(import.meta.dir, "../../../..", process.env.SPACES_SCREENSHOTS!);
+        await mkdir(directory, { recursive: true });
+        await tab.screenshot({ path: resolve(directory, `overview-busy-${view.width}.png`) });
+      }
+      answers[0]!(Response.json({ message: "Completion refused" }, { status: 500 }));
+      answers[1]!(Response.json({}));
+      await tab.getByText("Completion refused", { exact: true }).waitFor();
+      expect(await tab.getByText("Completion refused", { exact: true }).count()).toBe(1);
+      if (process.env.SPACES_SCREENSHOTS) {
+        await tab.screenshot({
+          path: resolve(import.meta.dir, "../../../..", process.env.SPACES_SCREENSHOTS!, `overview-failure-${view.width}.png`),
+        });
+      }
+      await tab.getByRole("button", { name: "Try again", exact: true }).click();
+      await tab.waitForFunction(() => document.querySelectorAll('.xp-tick[aria-busy="true"]').length === 1);
+      expect(answers.length).toBe(3);
+      answers[2]!(Response.json({}));
+      await first.locator("xpath=self::*[not(@aria-busy)]").waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      for (const answer of answers) answer(Response.json({}));
+      await context.close();
+    }
+  }, 60_000);
+}
+
+test("retrying a failed server activity read keeps its side column and shows a loading row", async () => {
+  let finish!: (response: Response) => void;
+  let reads = 0;
+  const pending = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  const { context, tab, errors } = await screen.open(wide, "/app/spaces", {
+    pages: ["/app/spaces"],
+    state: "failed-activity",
+    now: OVERVIEW_NOW,
+    api: (url) => {
+      if (url.pathname === "/api/spaces/overview/activity") {
+        reads++;
+        return pending;
+      }
+      return undefined;
+    },
+  });
+  try {
+    const aside = tab.locator(".xp-aside");
+    await aside.locator("[data-k2-part=Failed]").waitFor();
+    expect(reads).toBe(0);
+    await aside.getByRole("button", { name: "Retry", exact: true }).click();
+    await aside.locator("[data-k2-part=Loading]").waitFor();
+    expect(await aside.locator("[data-k2-part=Failed]").count()).toBe(0);
+    expect(await aside.count()).toBe(1);
+    expect(reads).toBe(1);
+    finish(Response.json({ data: [], nextCursor: null }));
+    await aside.waitFor({ state: "detached" });
+    expect(errors).toEqual([]);
+  } finally {
+    finish(Response.json({ data: [], nextCursor: null }));
+    await context.close();
+  }
+}, 60_000);
+
+for (const view of [wide, phone])
+  test.skip(`${view.name}: Loading keeps the work row height (waits for the shared Loading row height, lane UP #5059 item 34)`, async () => {
+    let finish!: (value: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    const { context, tab } = await screen.open(view, "/app/spaces", {
+      pages: ["/app/spaces"],
+      now: OVERVIEW_NOW,
+      api: (url) => (url.pathname === "/api/spaces/overview/work" ? pending : undefined),
+    });
+    try {
+      const before = await tab.locator(".xp-lpane .xp-it").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
+      await tab.getByRole("link", { name: /^Today/ }).click();
+      const loading = tab.locator(".xp-lpane .xp-it .xp-tm [data-k2-part=Loading]").first();
+      await loading.waitFor();
+      const size = await loading.evaluate((element) => ({
+        loading: element.getBoundingClientRect().height,
+        row: element.closest(".xp-it")!.getBoundingClientRect().height,
+      }));
+      expect(size.loading).toBeLessThanOrEqual(size.row);
+      expect(await tab.locator(".xp-lpane .xp-it").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height))).toEqual(
+        before,
+      );
+    } finally {
+      finish(Response.json(work("today")));
+      await context.close();
+    }
+  });
+
+test("a quiet refresh keeps the focused row mounted and a failed refresh says so beside the retained work", async () => {
+  let refuse = false;
+  const { context, tab, errors } = await screen.open(wide, "/app/spaces", {
+    pages: ["/app/spaces"],
+    now: OVERVIEW_NOW,
+    api: (url) => {
+      if (url.pathname === "/api/spaces/overview/work")
+        return refuse ? Response.json({ message: "Refresh refused" }, { status: 500 }) : overviewWorkFor("mine");
+      if (url.pathname === "/api/spaces/overview/activity") return { data: [], nextCursor: null };
+      return undefined;
+    },
+  });
+  const refresh = () =>
+    tab.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          window.dispatchEvent(
+            new CustomEvent("spaces-data-invalidated", {
+              detail: {
+                domains: ["view"],
+                cursor: null,
+                itemId: null,
+                cover: (promise: Promise<void>) => {
+                  void promise.then(() => resolve());
+                },
+              },
+            }),
+          );
+        }),
+    );
+  try {
+    const tick = tab.locator(".xp-tick:not([disabled])").first();
+    await tick.focus();
+    await tick.evaluate((element) => {
+      element.dataset.retained = "true";
+    });
+    await refresh();
+    expect(await tick.getAttribute("data-retained")).toBe("true");
+    expect(await tick.evaluate((element) => element === document.activeElement)).toBe(true);
+    expect(await tab.locator(".xp-lpane [data-k2-part=Loading]").count()).toBe(0);
+    refuse = true;
+    await refresh();
+    await tab.getByText("Could not load work", { exact: true }).waitFor();
+    expect(await tab.locator(".xp-lpane .xp-t").count()).toBe(overviewWorkFor("mine").items.length);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);

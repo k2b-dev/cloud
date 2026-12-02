@@ -187,6 +187,7 @@ roots:
       );
       ownsContainer = true;
       baseUrl = `http://${await docker("port", name, "4000/tcp")}`;
+      const recentRequests: { method: string; endpoint: string; status: number | "pending" | "failed"; durationMs?: number }[] = [];
       const transport = Object.assign(
         async (input: RequestInfo | URL, init?: RequestInit) => {
           const url = new URL(input instanceof Request ? input.url : input.toString());
@@ -196,7 +197,27 @@ roots:
             resolveFailure = undefined;
             return failure();
           }
-          const response = await fetch(input, init);
+          const started = performance.now();
+          const request: (typeof recentRequests)[number] = {
+            method: init?.method ?? (input instanceof Request ? input.method : "GET"),
+            // No headers, query strings, bodies or direct-lease URLs in CI evidence.
+            endpoint: url.pathname.startsWith("/v1/roots/") ? url.pathname.slice(0, 256) : "[other Filegate request]",
+            status: "pending",
+          };
+          recentRequests.push(request);
+          if (recentRequests.length > 20) recentRequests.shift();
+          let response: Response;
+          try {
+            response = await fetch(input, init);
+            request.status = response.status;
+            request.durationMs = Math.round(performance.now() - started);
+          } catch (error) {
+            request.status = "failed";
+            request.durationMs = Math.round(performance.now() - started);
+            // Connection refusals while the daemon starts are expected; keep the existing readiness failure report.
+            if (url.pathname !== "/v1/system") console.error("Filegate stable-ref fixture request failed", { request, recentRequests });
+            throw error;
+          }
           if (resolving) {
             resolves.push(url.searchParams.get("id") ?? "");
             const hook = afterResolve;

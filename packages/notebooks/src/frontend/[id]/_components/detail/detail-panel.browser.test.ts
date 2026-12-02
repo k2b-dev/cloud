@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
+import { describeV2Page, measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
-import type { Browser, Page } from "playwright";
+import type { Browser, Locator, Page } from "playwright";
 import { launchBrowser } from "../../../../../../ui/test/browser";
 import type { DetailPanelHarness } from "./detail-panel.browser-harness";
 
@@ -29,6 +29,222 @@ const activityPage = {
   })),
   nextCursor: null,
 };
+const backlinkShapes = (rows: Locator) =>
+  rows.evaluateAll((elements) =>
+    elements.map((row) => {
+      const bounds = row.getBoundingClientRect();
+      const name = row.querySelector(".nb-nm")!.getBoundingClientRect();
+      const time = row.querySelector(".nb-mt")!.getBoundingClientRect();
+      const mark = row.querySelector(".nb-mark")!.getBoundingClientRect();
+      return {
+        height: bounds.height,
+        mark: { left: mark.left - bounds.left, top: mark.top - bounds.top, width: mark.width, height: mark.height },
+        nameLeft: name.left - bounds.left,
+        nameTop: name.top - bounds.top,
+        nameHeight: name.height,
+        timeRight: bounds.right - time.right,
+        timeTop: time.top - bounds.top,
+        timeHeight: time.height,
+        borderTop: getComputedStyle(row).borderTopWidth,
+        borderBottom: getComputedStyle(row).borderBottomWidth,
+      };
+    }),
+  );
+const rowShapes = (rows: Locator) =>
+  rows.evaluateAll((elements) =>
+    elements.map((row) => {
+      const bounds = row.getBoundingClientRect();
+      const title = row.querySelector(".k2-row-l1")!.getBoundingClientRect();
+      const avatar = row.querySelector(".k2-row-lead > .k2-av")?.getBoundingClientRect();
+      const time = row.querySelector(".k2-row-time")!.getBoundingClientRect();
+      return {
+        height: bounds.height,
+        titleLeft: title.left - bounds.left,
+        titleTop: title.top - bounds.top,
+        avatar: avatar
+          ? { left: avatar.left - bounds.left, top: avatar.top - bounds.top, width: avatar.width, height: avatar.height }
+          : null,
+        time: { right: bounds.right - time.right, top: time.top - bounds.top, height: time.height },
+      };
+    }),
+  );
+for (const width of [1440, 390]) {
+  test(`${width}: loaded backlinks keep the rows of the port without hairlines`, async () => {
+    const { page, release } = await open(width, false, "page-loading");
+    try {
+      // the end of a short list is in view at once and asks for the next page
+      await page.route("**/api/notebooks/book01/notes/note01/backlinks?*", () => new Promise<void>(() => {}));
+      const links = await openLinks(page);
+      const shapes = await backlinkShapes(links.locator(".nb-lrows a.nb-rw"));
+      expect(shapes.length).toBe(3);
+      for (const shape of shapes) {
+        expect(shape.height).toBe(width === 390 ? 40 : 32);
+        expect(shape.borderTop).toBe("0px");
+        expect(shape.borderBottom).toBe("0px");
+      }
+    } finally {
+      release();
+      await page.close();
+    }
+  }, 60_000);
+
+  test(`${width}: an activity retry keeps keyboard focus and remains available`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: "light" });
+    await page.addInitScript(pinPageClock, FIXTURE_NOW);
+    let release = () => {};
+    const gate = new Promise<void>((done) => {
+      release = done;
+    });
+    let attempt = 0;
+    try {
+      await page.route("**/api/notebooks/overview/activity?*", async (route) => {
+        if (++attempt === 1) return route.fulfill({ status: 503, json: { message: "Unavailable" } });
+        await gate;
+        if (!page.isClosed()) await route.fulfill({ json: { data: [], nextCursor: null } });
+      });
+      await page.goto(`${server.url}?state=standard&activity=older`);
+      await page.waitForFunction(() => Boolean(window.harness));
+      await openList(page, "more");
+      const activity = page.locator(section("Aktivität"));
+      await activity.getByRole("button", { name: "Ältere laden" }).click();
+      const retry = activity.locator("[data-k2-part=Notice]").getByRole("button", { name: "Neu laden" });
+      const held = await retry.elementHandle();
+      const strip = await activity.locator("[data-k2-part=Notice]").elementHandle();
+      await retry.focus();
+      expect(await retry.evaluate((button) => button === document.activeElement)).toBe(true);
+      await retry.press("Enter");
+      await activity.locator("[data-k2-part=Loading]").waitFor();
+      expect(await held!.evaluate((button) => button.isConnected && button === document.activeElement)).toBe(true);
+      expect(await strip!.evaluate((element) => element.isConnected)).toBe(true);
+      expect(await retry.isEnabled()).toBe(true);
+      expect(await retry.evaluate((button) => button === document.activeElement)).toBe(true);
+      await retry.press("Enter");
+      await settle(page);
+      expect(attempt).toBe(2);
+    } finally {
+      release();
+      await page.close();
+    }
+  }, 60_000);
+
+  test(`${width}: a later backlinks page shows loading in one place`, async () => {
+    const { page } = await open(width, false, "page-loading");
+    let release = () => {};
+    const gate = new Promise<void>((done) => {
+      release = done;
+    });
+    try {
+      await page.route("**/api/notebooks/book01/notes/note01/backlinks?*", async (route) => {
+        await gate;
+        if (!page.isClosed()) await route.fulfill({ json: { data: [], pagination: { total: 3, has_next: false } } });
+      });
+      // a short list's end is in view at once, so its next page loads as the list opens
+      const links = await openLinks(page);
+      const loaded = await links.locator(".nb-lrows a.nb-rw").first().elementHandle();
+      const before = await links.locator(".nb-lrows a.nb-rw").first().boundingBox();
+      await links.locator(".nb-backlinks-loading").waitFor();
+      await settle(page);
+      expect(await visibleCount(links.getByRole("button"))).toBe(0);
+      expect(await loaded!.evaluate((element) => element.isConnected)).toBe(true);
+      expect(await links.locator(".nb-lrows a.nb-rw").first().boundingBox()).toEqual(before);
+      const real = await backlinkShapes(links.locator(".nb-lrows a.nb-rw"));
+      const pending = await backlinkShapes(links.locator(".nb-backlinks-loading .nb-rw"));
+      for (const shape of [...real, ...pending]) {
+        expect(shape.height).toBe(width === 390 ? 40 : 32);
+        expect(shape).toEqual(real[0]!);
+      }
+      expect(await links.locator("[role=status]").count()).toBe(1);
+      expect(await links.locator(".nb-backlinks-loading [aria-hidden=true] .nb-rw").count()).toBe(4);
+      for (const barWidth of await links
+        .locator(".nb-backlinks-loading .nb-link-bar")
+        .evaluateAll((bars) => bars.map((bar) => bar.getBoundingClientRect().width)))
+        expect(barWidth).toBeGreaterThan(0);
+    } finally {
+      release();
+      await page.close();
+    }
+  }, 60_000);
+
+  test(`${width}: later backlink failure keeps its strip mounted during retry`, async () => {
+    const { page } = await open(width, false, "page-loading");
+    let release = () => {};
+    const gate = new Promise<void>((done) => {
+      release = done;
+    });
+    let attempt = 0;
+    try {
+      await page.route("**/api/notebooks/book01/notes/note01/backlinks?*", async (route) => {
+        if (++attempt === 1) return route.fulfill({ status: 503, json: { message: "Unavailable" } });
+        await gate;
+        if (!page.isClosed()) await route.fulfill({ json: { data: [], pagination: { total: 3, has_next: false } } });
+      });
+      const links = await openLinks(page);
+      const notice = links.locator('[data-k2-part="Notice"]');
+      await notice.waitFor();
+      expect(Math.abs((await notice.boundingBox())!.x - (await links.locator("a.nb-rw").first().boundingBox())!.x)).toBeLessThanOrEqual(
+        0.5,
+      );
+      const strip = await notice.elementHandle();
+      const height = (await notice.boundingBox())!.height;
+      const retry = notice.getByRole("button", { name: "Erneut versuchen" });
+      await retry.focus();
+      await retry.press("Enter");
+      await links.locator(".nb-backlinks-loading").waitFor();
+      expect(await retry.isEnabled()).toBe(true);
+      expect(await retry.evaluate((button) => button === document.activeElement)).toBe(true);
+      expect(await strip!.evaluate((element) => element.isConnected)).toBe(true);
+      expect((await notice.boundingBox())!.height).toBe(height);
+      expect(await links.locator('[data-k2-part="Failed"]').count()).toBe(0);
+      expect(await visibleCount(links.locator(".nb-backlinks-loading .nb-rw"))).toBe(4);
+      release();
+      await notice.waitFor({ state: "detached" });
+    } finally {
+      release();
+      await page.close();
+    }
+  }, 60_000);
+
+  test(`${width}: later activity loading reserves each avatar row and hides its control`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: "light" });
+    await page.addInitScript(pinPageClock, FIXTURE_NOW);
+    let release = () => {};
+    const gate = new Promise<void>((done) => {
+      release = done;
+    });
+    try {
+      await page.route("**/api/notebooks/overview/activity?*", async (route) => {
+        await gate;
+        if (!page.isClosed()) await route.fulfill({ json: { data: [], nextCursor: null } });
+      });
+      await page.goto(`${server.url}?state=standard&activity=older`);
+      await page.waitForFunction(() => Boolean(window.harness));
+      await openList(page, "more");
+      const activity = page.locator(section("Aktivität"));
+      await activity.getByRole("button", { name: "Ältere laden" }).click();
+      const loading = activity.locator('[data-k2-part="Loading"]');
+      await loading.waitFor();
+      await settle(page);
+      const geometry = await activity.evaluate((element) => ({
+        rows: [...element.querySelectorAll(":scope > .k2-row")].map((row) => row.getBoundingClientRect().height),
+        loading: [...element.querySelectorAll('[data-k2-part="Loading"] .k2-row')].map((row) => row.getBoundingClientRect().height),
+        firstLineWidths: [...element.querySelectorAll('[data-k2-part="Loading"] .k2-row-l1 .k2-skel')].map(
+          (line) => line.getBoundingClientRect().width,
+        ),
+      }));
+      const real = await rowShapes(activity.locator(":scope > .k2-row"));
+      const pending = await rowShapes(loading.locator(".k2-row"));
+      for (const shape of pending) expect(shape).toEqual(real[0]!);
+      for (const barWidth of geometry.firstLineWidths) expect(barWidth).toBeGreaterThan(0);
+      expect(geometry.rows.length).toBeGreaterThan(0);
+      expect(geometry.loading.every((height) => height === geometry.rows[0])).toBe(true);
+      expect(await activity.getByRole("button", { name: "Ältere laden" }).count()).toBe(0);
+      await loading.scrollIntoViewIfNeeded();
+    } finally {
+      release();
+      await page.close();
+    }
+  }, 60_000);
+}
 const accessMembers = [
   { principal: { type: "group", groupId: "00000000-0000-4000-8000-0000000000a1" }, permission: "write", displayName: "Lager-Team" },
   ...(
@@ -189,14 +405,18 @@ const open = async (width: number, delayActivity = false, state = "many", activi
           await gate;
         }
         if (page.isClosed()) return;
-        if (activityState === "error") return route.fulfill({ status: 500, json: { error: { message: "Fixture unavailable" } } });
+        if (activityState === "error" && !delayActivity)
+          return route.fulfill({ status: 500, json: { error: { message: "Fixture unavailable" } } });
         if (activityState === "empty") return route.fulfill({ json: { data: [], nextCursor: null } });
         await route.continue();
       });
-    await page.goto(`${server.url}?state=${state}`);
+    await page.goto(`${server.url}?state=${state}&activity=${activityState ?? "loaded"}`);
     await page.waitForFunction(() => Boolean(window.harness));
-    if (delayActivity) await request;
-    else
+    if (delayActivity) {
+      await openList(page, "more");
+      await page.getByRole("button", { name: "Erneut versuchen", exact: true }).click();
+      await request;
+    } else
       await page.locator('[data-k2-part="Section"]:has(h3:text-is("Aktivität")) [data-k2-part="Loading"]').waitFor({ state: "detached" });
     await settle(page);
     return { page, release };
@@ -228,6 +448,10 @@ const openList = async (page: Page, view: string) => {
  * (`dispatchEvent("click")`), never with a scrolling click: brought into view, the list's end loads the next page by
  * itself, and WebKit reports that at once, so a scrolling click finds the button busy or already gone.
  */
+const openLinks = async (page: Page) => {
+  await openList(page, "linkedBy");
+  return page.locator(".nb-links");
+};
 const moreBacklinks = async (page: Page) => {
   const more = page.locator(".nb-links").getByRole("button", { name: /^Weitere Verweise laden/ });
   await more.waitFor();
@@ -319,12 +543,48 @@ test("the search of Verlinkt von asks the server after a pause in typing and pag
     await page.locator(".nb-links").getByText("Keine Notiz passt.").waitFor();
     await search.fill("");
     await page.waitForFunction(() => document.querySelectorAll(".nb-links a.nb-rw").length === 100);
-    expect(asked.at(-1)).toBe(":1");
+    // the first page of all links came with the note, so showing all again asks nothing
+    expect(asked).toEqual(["1:1", "1:2", "xyz:1"]);
   } finally {
     await page.close();
   }
 }, 60_000);
 
+test("another search waits in rows of the answer, and one that fails says so in their place with Retry", async () => {
+  const { page } = await open(1440, false, "linked");
+  let release = () => {};
+  const gate = new Promise<void>((done) => {
+    release = done;
+  });
+  let attempt = 0;
+  try {
+    await page.route("**/api/notebooks/book01/notes/note01/backlinks?*", async (route) => {
+      if (++attempt === 1) {
+        await gate;
+        return route.fulfill({ status: 503, json: { error: { message: "Fixture unavailable" } } });
+      }
+      await route.fulfill({ json: backlinksPage(1, 100, 0, "1") });
+    });
+    const links = await openLinks(page);
+    await links.getByRole("searchbox").fill("1");
+    // none of the old rows stands under the new search; as many wait as stood there
+    await links.locator(".nb-backlinks-loading").waitFor();
+    expect(await loadedBacklinks(page)).toBe(0);
+    expect(await visibleCount(links.locator(".nb-backlinks-loading .nb-rw"))).toBe(100);
+    release();
+    const failed = links.locator("[data-k2-part=Failed]");
+    await failed.waitFor();
+    expect(await failed.textContent()).toContain("Die Suche lädt nicht.");
+    expect(await loadedBacklinks(page)).toBe(0);
+    await failed.getByRole("button", { name: "Erneut versuchen" }).click();
+    await page.waitForFunction(() => document.querySelectorAll(".nb-links a.nb-rw").length === 100);
+    expect(attempt).toBe(2);
+    expect(await links.locator(".nb-grp").textContent()).toBe("Handbuch Logistik133");
+  } finally {
+    release();
+    await page.close();
+  }
+}, 60_000);
 test("a backlink that moves between pages while reading neither repeats nor stops the loading", async () => {
   const { page } = await open(1440, false, "linked");
   const asked: number[] = [];
@@ -609,18 +869,128 @@ test("access is a read-only list under 'Mehr zu dieser Notiz' that public-link r
   }
 }, 60_000);
 
-test("activity loads after the first picture in its own loading state and keeps what stands above it in place", async () => {
-  const { page, release } = await open(1440, true);
+test("server activity is visible without a hydration request, including an explicit server failure", async () => {
+  for (const activity of ["loaded", "error"]) {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const requests: string[] = [];
+    await page.route("**/api/notebooks/overview/activity?*", async (route) => {
+      requests.push(route.request().url());
+      await route.fulfill({ json: activityPage });
+    });
+    try {
+      await page.goto(`${server.url}?state=many&activity=${activity}`);
+      await page.waitForFunction(() => Boolean(window.harness));
+      await settle(page);
+      expect(requests).toEqual([]);
+      await openList(page, "more");
+      const log = page.locator(section("Aktivität"));
+      expect(await log.locator("[data-k2-part=Loading]").count()).toBe(0);
+      if (activity === "error") await log.getByRole("button", { name: "Erneut versuchen" }).waitFor();
+      else await log.getByText("Jana Berger").first().waitFor();
+    } finally {
+      await page.close();
+    }
+  }
+}, 60_000);
+
+test("later backlinks append a full page of loading rows when enough links remain and keep the loaded links", async () => {
+  const { page, release: releaseOpen } = await open(1440, false, "linked");
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/notebooks/book01/notes/note01/backlinks?*", async (route) => {
+    await gate;
+    if (!page.isClosed()) await route.fulfill({ json: backlinksPage(2, 100) });
+  });
   try {
-    await openList(page, "more");
+    const links = await openLinks(page);
+    const first = await links.locator(".nb-lrows a.nb-rw").first().elementHandle();
+    await (await moreBacklinks(page)).dispatchEvent("click");
+    await links.locator(".nb-backlinks-loading").waitFor();
+    expect(await visibleCount(links.locator(".nb-lrows a.nb-rw"))).toBe(100);
+    expect(await visibleCount(links.getByRole("button"))).toBe(0);
+    expect(await first?.evaluate((element) => element.isConnected)).toBe(true);
+    release();
+    await links.locator(".nb-backlinks-loading").waitFor({ state: "detached" });
+    expect(await visibleCount(links.locator(".nb-lrows a.nb-rw"))).toBe(200);
+  } finally {
+    release();
+    releaseOpen();
+    await page.close();
+  }
+}, 60_000);
+
+test("the last backlinks page reserves only the known remaining rows", async () => {
+  const { page, release: releaseOpen } = await open(1440, false, "linked");
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/notebooks/book01/notes/note01/backlinks?*", async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const pageNumber = Number(query.get("page"));
+    if (pageNumber === 3) await gate;
+    if (!page.isClosed()) await route.fulfill({ json: backlinksPage(pageNumber, Number(query.get("per_page"))) });
+  });
+  try {
+    const links = await openLinks(page);
+    await (await moreBacklinks(page)).dispatchEvent("click");
+    await page.waitForFunction(() => document.body.textContent?.includes("200 von 250"));
+    await (await moreBacklinks(page)).dispatchEvent("click");
+    const loading = links.locator(".nb-backlinks-loading");
+    await loading.waitFor();
+    expect(await visibleCount(loading.locator(".nb-rw"))).toBe(50);
+    expect(await visibleCount(links.locator(".nb-lrows a.nb-rw"))).toBe(200);
+    release();
+    await loading.waitFor({ state: "detached" });
+    expect(await visibleCount(links.locator(".nb-lrows a.nb-rw"))).toBe(250);
+  } finally {
+    release();
+    releaseOpen();
+    await page.close();
+  }
+}, 60_000);
+
+test("backlink loading rows match the loaded row height", async () => {
+  const { page, release: releaseOpen } = await open(1440, false, "linked");
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/notebooks/book01/notes/note01/backlinks?*", async (route) => {
+    await gate;
+    if (!page.isClosed()) await route.fulfill({ json: backlinksPage(2, 100) });
+  });
+  try {
+    const links = await openLinks(page);
+    await (await moreBacklinks(page)).dispatchEvent("click");
+    const loading = links.locator(".nb-backlinks-loading");
+    await loading.waitFor();
+    const row = await links.locator(".nb-lrows a.nb-rw").first().boundingBox();
+    expect((await loading.boundingBox())?.height).toBe((row?.height ?? 0) * 100);
+  } finally {
+    release();
+    releaseOpen();
+    await page.close();
+  }
+}, 60_000);
+
+test("a failed server activity read waits for Retry and keeps what stands above it in place", async () => {
+  const { page, release } = await open(1440, true, "many", "error");
+  try {
     const activity = page.locator(section("Aktivität"));
     await activity.locator('[data-k2-part="Loading"]').waitFor();
-    const above = await box(page, section("Eigenschaften"));
+    const above = await page
+      .locator(section("Eigenschaften"))
+      .evaluate((element) => (element instanceof HTMLElement ? element.offsetTop : null));
     release();
     await activity.locator('[data-k2-part="Loading"]').waitFor({ state: "detached" });
     await activity.getByText("Jana Berger").first().waitFor();
-    const after = await box(page, section("Eigenschaften"));
-    expect(Math.abs(after.y - above.y)).toBeLessThanOrEqual(0.5);
+    const after = await page
+      .locator(section("Eigenschaften"))
+      .evaluate((element) => (element instanceof HTMLElement ? element.offsetTop : null));
+    expect(after).toBe(above);
   } finally {
     release();
     await page.close();

@@ -21,6 +21,7 @@ const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");
 const worst = document.documentElement.dataset.state === "worst";
 const mockup = document.documentElement.dataset.state === "mockup";
+const failedActivity = document.documentElement.dataset.state === "failed-activity";
 const view = new URL(location.href).searchParams.get("view");
 const initialView = view === "today" || view === "upcoming" ? view : "mine";
 const locale = document.documentElement.lang;
@@ -34,8 +35,11 @@ render(
         recentSpaceIds={[]}
         unlistedSpaceCount={0}
         initialWork={toWorkPage(mockup ? mockupWork : overviewWorkFor(initialView, worst))}
-        initialActivity={{ items: mockup ? mockupActivity : worst ? overviewWorstActivity : overviewActivity, nextCursor: "next" }}
-        initialActivityError={null}
+        initialActivity={{
+          items: failedActivity ? [] : mockup ? mockupActivity : worst ? overviewWorstActivity : overviewActivity,
+          nextCursor: failedActivity ? null : "next",
+        }}
+        initialActivityError={failedActivity ? "Activity unavailable" : null}
         dateConfig={{ ...OVERVIEW_DATES, locale }}
         now={mockup ? MOCKUP_NOW : OVERVIEW_NOW}
       />

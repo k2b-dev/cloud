@@ -351,3 +351,27 @@ export const LinkList = (props: { label: string; search?: JSX.Element; rows: Lin
     {props.end}
   </section>
 );
+
+/** Rows of a list of links that are still loading: blank, in the rows' own boxes, so nothing moves when they come. */
+export const LinkRowsLoading = (props: { rows: number; label: string }) => (
+  <div class="nb-backlinks-loading">
+    <span class="sr-only" role="status" aria-live="polite">
+      {props.label}
+    </span>
+    <div aria-hidden="true">
+      <For each={Array.from({ length: props.rows })}>
+        {() => (
+          <div class="nb-rw nb-rw-loading">
+            <span class="nb-mark" />
+            <span class="nb-nm">
+              <span class="nb-link-bar" />
+            </span>
+            <span class="nb-mt">
+              <span class="nb-link-bar" />
+            </span>
+          </div>
+        )}
+      </For>
+    </div>
+  </div>
+);

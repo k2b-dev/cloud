@@ -149,7 +149,11 @@ export const main = async (): Promise<void> => {
     );
     if (blockers > 0) process.exitCode = 1;
   } finally {
-    await sync.drain();
+    const drainResult = await sync.drain();
+    if (drainResult.timedOut) {
+      console.error("Sync drain exceeded its shutdown budget", drainResult);
+      process.exitCode = 1;
+    }
     await database.close({ timeout: 5 });
     await connection.drain();
   }
