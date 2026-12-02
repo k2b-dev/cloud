@@ -44,8 +44,8 @@ export default function RunActions(props: RunActionsProps) {
       location.reload();
       return new Promise<never>(() => {});
     },
-    // This command lives in a Menu, with no bound Button to report its failure.
-    onError: (error) => toast(error.message, { status: "bad", retry: () => void cancel() }),
+    // This command lives in a Menu, with no bound Button to report its failure. Retry repeats the run that was agreed to.
+    onError: (error, _context, run) => toast(error.message, { status: "bad", retry: run.retry }),
   });
   const cancel = async () => {
     if (!(await confirm({ title: t().cancelRunQuestion, description: t().cancelRunWarning, confirm: t().cancelRun }))) return;
@@ -54,9 +54,9 @@ export default function RunActions(props: RunActionsProps) {
 
   type Evidence = { state: "succeeded"; output?: WorkflowJsonValue } | { state: "failed"; message: string; code?: string };
   const decision = mutation.create({
-    mutation: async ({ step, json }: { step: string; json: Evidence }, { abortSignal }) => {
+    mutation: async ({ runId, step, json }: { runId: string; step: string; json: Evidence }, { abortSignal }) => {
       const response = await apiClient.runs[":id"].attention[":step"].$post(
-        { param: { id: props.runId, step }, json },
+        { param: { id: runId, step }, json },
         { init: { signal: abortSignal } },
       );
       if (!response.ok) throw await responseError(response, t().resolveEffectFailed);
@@ -89,7 +89,7 @@ export default function RunActions(props: RunActionsProps) {
       json = { state, message: message().trim(), ...(code().trim() ? { code: code().trim() } : {}) };
     }
     setFailure(null);
-    return decision.mutate({ step: step.stepKey, json });
+    return decision.mutate({ runId: props.runId, step: step.stepKey, json });
   };
 
   return (

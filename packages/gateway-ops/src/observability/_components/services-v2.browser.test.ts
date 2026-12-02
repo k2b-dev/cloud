@@ -127,7 +127,7 @@ const SCREENS = [
 ] as const;
 
 describe("the service pages of Observability on v2", () => {
-  test("a rejected workflow cancellation explains the failure and offers a retry after the same question", async () => {
+  test("a rejected workflow cancellation explains the failure, and its retry cancels the same run without a second question", async () => {
     const calls: { path: string; body: string | null }[] = [];
     const { context, tab, errors } = await open(desktop, "workflows", "/admin/observability/workflows?run=1&cancelable=1", {
       api: (route, url) => {
@@ -145,9 +145,13 @@ describe("the service pages of Observability on v2", () => {
       await tab.locator('[data-k2-part="Toast"]').waitFor();
       expect(await tab.locator('[data-k2-part="Toast"]').innerText()).toContain("Workflow-Lauf konnte nicht abgebrochen werden.");
       expect(calls).toEqual([{ path: "/api/gateway/workflows/runs/6f1c2d3e-0000-4000-8000-000000000001/cancel", body: null }]);
+      const again = tab.waitForRequest((request) => request.method() === "POST");
       await tab.getByRole("button", { name: "Erneut versuchen" }).click();
-      await question.waitFor();
-      expect(calls).toHaveLength(1);
+      await again;
+      expect(await question.count()).toBe(0);
+      expect(calls.map((call) => call.path)).toEqual(
+        Array(2).fill("/api/gateway/workflows/runs/6f1c2d3e-0000-4000-8000-000000000001/cancel"),
+      );
       expect(errors.filter((error) => !error.includes("Failed to fetch"))).toEqual([]);
     } finally {
       await context.close();
