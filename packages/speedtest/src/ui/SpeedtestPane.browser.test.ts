@@ -135,12 +135,10 @@ const open = async (scenario: "run" | "error", width: number) => {
 const geometry = async (page: Awaited<ReturnType<typeof open>>) => {
   await settled(page);
   return page.evaluate(() =>
-    ['[data-k2-part="Cells"]', '[data-k2-part="Progress"] .k2-progress-track', '[data-k2-part="Canvas"]', '[data-k2-part="Section"]'].map(
-      (selector) => {
-        const rect = document.querySelector(selector)!.getBoundingClientRect();
-        return { selector, x: rect.x + scrollX, y: rect.y + scrollY, width: rect.width, height: rect.height };
-      },
-    ),
+    [".spd-gauge", ".spd-figs", ".spd-course", ".spd-term", ".spd-run"].map((selector) => {
+      const rect = document.querySelector(selector)!.getBoundingClientRect();
+      return { selector, x: rect.x + scrollX, y: rect.y + scrollY, width: rect.width, height: rect.height };
+    }),
   );
 };
 
@@ -158,7 +156,7 @@ for (const width of [1440, 390])
       await page.getByRole("button", { name: "Erneut testen", exact: true }).waitFor();
       expect(await geometry(page)).toEqual(initial);
       // the four results stand in the strip, each with its unit
-      const values = await page.locator('[data-k2-part="Cells.Cell"]').allTextContents();
+      const values = await page.locator(".spd-figs > div").allTextContents();
       expect(values.join(" | ")).toMatch(/Download.*\d.*Mbit\/s.*Upload.*\d.*Mbit\/s.*Ping.*\d.*ms/);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       const layout = await measureV2Layout(page);

@@ -1,6 +1,7 @@
 @import "@k2b/ui/fonts/plex.css";
 @import "@k2b/ui/icons/tabler.css";
 @import "@k2b/ui/v2.css";
+@import "../ui/speedtest.port.css";
 
 /* The page is one v2 workspace that fills the window. */
 html { color-scheme: light dark; }
