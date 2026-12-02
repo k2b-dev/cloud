@@ -3,7 +3,7 @@ import { serializeCapabilityProviderResult } from "../_internal/capabilities";
 import { capabilityViewLevel } from "../contracts/capability-view-level";
 import { bindView, validateBlocks } from "./index";
 import type { BlockView } from "./schema";
-import { resultForViewLevel } from "./view-level";
+import { resultForViewLevel, retainedResultForViewLevel } from "./view-level";
 
 const ctx = { appId: "spaces", appPrefixes: ["/app/spaces"] };
 const list = { kind: "List", items: { from: ["events"] }, row: { id: ["id"], title: ["title"], time: ["at"] } };
@@ -66,4 +66,16 @@ test("an app answers for level 1 unless its caller names more", () => {
   expect(capabilityViewLevel(new Headers())).toBe(1);
   expect(capabilityViewLevel(new Headers({ "x-cloud-view-level": "1.5" }))).toBe(1);
   expect(capabilityViewLevel(new Headers({ "x-cloud-view-level": "7" }))).toBe(2);
+});
+
+test("a retained result keeps its data, whatever became of its view", () => {
+  const body = { data, view, summary: "Done" };
+  expect(retainedResultForViewLevel(body, 2)).toBe(body);
+  expect(JSON.stringify(retainedResultForViewLevel(body, 1))).not.toMatch(LEVEL_2);
+  expect(retainedResultForViewLevel(body, 1)).toMatchObject({ data, summary: "Done" });
+  for (const unreadable of [{ version: 1, blocks: [{ kind: "Later" }] }, null])
+    for (const level of [1, 2]) expect(retainedResultForViewLevel({ data, view: unreadable }, level)).toEqual({ data });
+  // bindings that no longer find their data
+  expect(retainedResultForViewLevel({ data: {}, view }, 1)).toEqual({ data: {} });
+  for (const plain of [null, "text", 7, [view], { data }]) expect(retainedResultForViewLevel(plain, 1)).toBe(plain);
 });

@@ -158,6 +158,7 @@ const saved: DashboardSettings[] = [];
 const scripts: string[] = [];
 /** Holds the answer to a save until the test opens it. */
 let saveGate: Promise<void> | undefined;
+let saveStatus = 200;
 
 let browser: Browser;
 let server: ReturnType<typeof Bun.serve>;
@@ -240,7 +241,7 @@ beforeAll(async () => {
       if (url.pathname === "/api/dashboard/settings" && request.method === "PUT") {
         saved.push(await request.json());
         await saveGate;
-        return Response.json({ ok: true });
+        return Response.json({ ok: saveStatus === 200 }, { status: saveStatus });
       }
       if (url.pathname !== "/api/widgets/v1" || request.method !== "POST") return new Response(null, { status: 404 });
       const asked = ((await request.json()) as { widgets: Asked[] }).widgets;
@@ -503,6 +504,58 @@ describe("the dashboard on v2 in a browser", () => {
       }
     }
   }, 60_000);
+
+  test("a failed board save keeps the arrangement and retries once from its toast", async () => {
+    const hold = gate();
+    const { page, close } = await open(desktop);
+    try {
+      await allLoaded(page);
+      await page.getByRole("button", { name: "Arrange dashboard" }).click();
+      await tile(page, "quotes/quote").getByRole("button", { name: "Remove Quote of the hour" }).click();
+      saveGate = hold.opened;
+      saveStatus = 503;
+      const count = saved.length;
+      const done = page.getByRole("button", { name: "Done", exact: true }).first();
+      await done.click();
+      await page.locator("button[aria-busy=true]").first().waitFor();
+      expect(saved.length).toBe(count + 1);
+      hold.open();
+      await page.getByText("Could not save the dashboard.", { exact: true }).waitFor();
+      expect(await page.locator(".k2-board-tools").count()).toBeGreaterThan(0);
+      expect((await layout(page)).order).not.toContain("quotes/quote:medium");
+      saveStatus = 200;
+      await page.getByRole("button", { name: "Try again" }).click();
+      await page.locator(".k2-board-tools").first().waitFor({ state: "detached" });
+      expect(saved.length).toBe(count + 2);
+    } finally {
+      hold.open();
+      saveGate = undefined;
+      saveStatus = 200;
+      await close();
+    }
+  }, 30_000);
+
+  test("a failed save followed by Cancel makes the toast retry send nothing", async () => {
+    const { page, close } = await open(desktop);
+    try {
+      await allLoaded(page);
+      await page.getByRole("button", { name: "Arrange dashboard" }).click();
+      await tile(page, "quotes/quote").getByRole("button", { name: "Remove Quote of the hour" }).click();
+      saveStatus = 503;
+      const count = saved.length;
+      await page.getByRole("button", { name: "Done", exact: true }).first().click();
+      await page.getByText("Could not save the dashboard.", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
+      await page.getByRole("button", { name: "Try again" }).click();
+      await page.getByRole("button", { name: "Arrange dashboard" }).waitFor();
+      expect(saved.length).toBe(count + 1);
+      expect((await layout(page)).order).toEqual(board.map(({ key, size }) => `${key}:${size}`));
+      expect(await page.locator(".k2-board-tools").count()).toBe(0);
+    } finally {
+      saveStatus = 200;
+      await close();
+    }
+  }, 30_000);
 
   test("Cancel restores the board and the shortcuts; Reset follows the default board again", async () => {
     const { page, close } = await open(desktop);

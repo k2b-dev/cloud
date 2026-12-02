@@ -2962,6 +2962,48 @@ test("target HTTP statuses survive runner dispatch and Code page data without pa
   }
 });
 
+test("a retained result of view level 2 reaches a caller of level 1 as words, without a second call or another key", async () => {
+  const stored = {
+    data: { id: "one", name: "Two" },
+    view: { version: 1, blocks: [{ kind: "Status", items: [{ tone: "ok", text: "Renamed" }] }] },
+  };
+  const scopes: Parameters<typeof claimIdempotency>[] = [];
+  claimIdempotency = async (...args) => {
+    scopes.push(args);
+    return { state: "replay", status: 200, body: structuredClone(stored) };
+  };
+  const capability = entry();
+  capability.manifest.actions[0] = { ...capability.manifest.actions[0]!, idempotency: "required" };
+  const replay = async (level?: string) => {
+    const response = await dispatchCapability({
+      origin: "http",
+      appId: "demo",
+      capabilityId: "rename",
+      kind: "actions",
+      request: new Request("https://cloud.example.test/action", {
+        method: "POST",
+        headers: { "idempotency-key": "result", ...(level === undefined ? {} : { "x-cloud-view-level": level }) },
+      }),
+      input: { id: "one", name: "Two" },
+      dependencies: {
+        getCapability: async () => capability,
+        fetch: async () => {
+          throw new Error("A retained result is not called again");
+        },
+      },
+    });
+    expect(response.status).toBe(200);
+    return response.json();
+  };
+  try {
+    expect(await replay("2")).toEqual(stored);
+    expect(await replay()).toEqual({ data: stored.data, view: { version: 1, blocks: [{ kind: "Text", text: "Renamed" }] } });
+    expect(scopes[1]).toEqual(scopes[0]!);
+  } finally {
+    claimIdempotency = async () => ({ state: "claimed" });
+  }
+});
+
 test.each(["ai.chat.send"])("%s and business-key Actions share one cross-run idempotency scope", async (chatCapability) => {
   const scopes: Parameters<typeof claimIdempotency>[0][] = [];
   claimIdempotency = async (scope) => {

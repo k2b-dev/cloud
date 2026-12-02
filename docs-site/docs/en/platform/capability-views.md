@@ -194,6 +194,12 @@ level existed; level 2 adds `Timeline`, `List`, `Figure`, `Ticks`, `Status` and
   older blocks stay. An older Core sends no header and counts as level 1, so an
   app may move to a newer `@k2b/cloud` before its Core does. When the words do
   not fit the result limit, the view is left out and `data` stays.
+- **A retained Action result** is adapted to whoever retries: a caller of a lower
+  level gets the words, with the same key and without a second call. Words stay
+  words: a result stored for level 1 is not drawn again for level 2. A retained
+  view this release cannot read is left out, for example after Core went back
+  to an older release that has the level; `data` always stays, so the retry
+  learns that its call succeeded.
 - **Minimum host:** to see the drawings instead of their words, Core needs the
   release that brought the level. Update Core first when that matters; nothing
   fails in the other order.
@@ -420,6 +426,10 @@ the rest with one approval component in every place; see
 | `preview.kind: "file"` | `Detail`, with an `Image` from your own route for pictures |
 | `preview.kind: "rule"` | `Text` for what it does and `Detail`; what it may do stays in `consequences` |
 | `preview.kind: "fields"` with `before` | `Detail` with `before` |
+
+Cloud keeps an open approval's view as it was asked. When a later release
+cannot show that view in an approval, the approval says that it needs a new
+review: it can be declined, not approved, and its recorded digest stays.
 
 A `Draft` is a small form for any app. Its labels stand above the fields. Each
 field `name` must be a top-level key of the Action's input. Things that need a

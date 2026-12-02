@@ -1,5 +1,6 @@
 import type { WidgetAnswer } from "@k2b/cloud/browser/widgets";
 import type { DashboardWidgetSize } from "@k2b/cloud/contracts";
+import { mutation } from "@k2b/stdlib/solid";
 import {
   Avatar,
   announce,
@@ -89,7 +90,7 @@ export default function DashboardHome(props: DashboardHomeProps) {
   const [followsDefault, setFollowsDefault] = createSignal(props.followsDefault);
   const [kept, setKept] = createSignal<DashboardKeptEntry[]>(props.kept);
   const [editing, setEditing] = createSignal(false);
-  const [saving, setSaving] = createSignal(false);
+  const saving = () => save.loading();
   const [galleryOpen, setGalleryOpen] = createSignal(false);
   const [shortcutOpen, setShortcutOpen] = createSignal(false);
   const [settingsOf, setSettingsOf] = createSignal<string>();
@@ -205,35 +206,28 @@ export default function DashboardHome(props: DashboardHomeProps) {
     leaveEdit();
     announce(t().discarded);
   };
-  const done = async () => {
-    if (saving()) return;
-    const previous = snapshot;
-    const unchanged =
-      previous &&
-      previous.followsDefault === followsDefault() &&
-      JSON.stringify([previous.board, previous.shortcuts]) === JSON.stringify([board(), shortcuts()]);
-    if (!unchanged) {
-      setSaving(true);
-      let saved = false;
-      try {
-        const response = await apiClient.settings.$put({
-          json: { shortcuts: shortcuts(), board: followsDefault() ? null : restoreKeptDashboardEntries(board(), kept()) },
-        });
-        saved = response.ok;
-      } catch {
-        // A failed request is reported like a refused one.
+  const save = mutation.create({
+    mutation: async (_: void, { abortSignal }) => {
+      if (!editing()) return;
+      const previous = snapshot;
+      const unchanged =
+        previous &&
+        previous.followsDefault === followsDefault() &&
+        JSON.stringify([previous.board, previous.shortcuts]) === JSON.stringify([board(), shortcuts()]);
+      if (!unchanged) {
+        const response = await apiClient.settings.$put(
+          { json: { shortcuts: shortcuts(), board: followsDefault() ? null : restoreKeptDashboardEntries(board(), kept()) } },
+          { init: { signal: abortSignal } },
+        );
+        if (!response.ok) throw new Error(t().saveFailed);
+        // The default board keeps no widgets of its own, so a later board starts without them too.
+        if (followsDefault()) setKept([]);
       }
-      setSaving(false);
-      if (!saved) {
-        toast(t().saveFailed);
-        return;
-      }
-      // The default board keeps no widgets of its own, so a later board starts without them too.
-      if (followsDefault()) setKept([]);
-    }
-    leaveEdit();
-    announce(t().saved);
-  };
+      leaveEdit();
+      announce(t().saved);
+    },
+  });
+  const done = () => save.mutate();
   const resetToDefault = () => {
     if (!editable()) return;
     setBoard(defaultDashboardBoard(props.catalog));
@@ -366,7 +360,7 @@ export default function DashboardHome(props: DashboardHomeProps) {
                 <Button icon="plus" label={t().addWidget} disabled={saving()} onClick={openGallery}>
                   {t().addWidgetShort}
                 </Button>
-                <Button variant="primary" icon="check" busy={saving()} floats onClick={() => void done()}>
+                <Button variant="primary" icon="check" mutation={save} failed={t().saveFailed} floats action={() => void done()}>
                   {t().done}
                 </Button>
               </Show>
@@ -425,7 +419,7 @@ export default function DashboardHome(props: DashboardHomeProps) {
                 )}
               </For>
               {/* the way into arranging, as quiet as the legal links beside it (maintainer, 29.11.); arranging, it ends it */}
-              <Button variant="text" disabled={saving()} onClick={() => (editing() ? void done() : startEdit())}>
+              <Button variant="text" mutation={save} failed={t().saveFailed} action={() => editing() && done()} onClick={startEdit}>
                 {editing() ? t().done : t().arrangeDashboard}
               </Button>
             </Inline>
