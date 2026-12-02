@@ -794,7 +794,7 @@ test("a filter from the address and the search narrow the requests, and an empty
     await webhooks(page, "/tools/webhooks?fixture=normal&method=GET");
     expect(await status(page)).toContain("Letzte Anfrage heute, 10:17");
     expect(await status(page)).toContain("3 Anfragen");
-    expect(await page.locator('[data-k2-part="FilterBar"]').textContent()).toContain("GET");
+    expect(await page.locator(".wht-stmt").allTextContents()).toEqual(["MethodeistGET"]);
     const search = page.getByRole("searchbox", { name: "Anfragen durchsuchen" });
     await search.fill("deploy");
     await search.press("Enter");
@@ -807,7 +807,21 @@ test("a filter from the address and the search narrow the requests, and an empty
     // a press on an endpoint shows its requests, in the address
     await page.getByRole("link", { name: "Shopify Bestellungen" }).first().click();
     await page.waitForURL((url) => url.searchParams.get("endpoint") === "00000000-0000-4000-8000-000000000002");
-    await page.waitForFunction(() => document.querySelector('[data-slot="statement"]')?.textContent?.includes("7 Anfragen"));
+    const shows = (text: string) =>
+      page.waitForFunction((words) => document.querySelector('[data-slot="statement"]')?.textContent?.includes(words), text);
+    await shows("7 Anfragen");
+    // "+ Filter" in the head adds one, its sentence drops it, and back brings it again
+    await page.getByRole("button", { name: "Filter", exact: true }).click();
+    await page.getByRole("menuitemradio", { name: "POST" }).click();
+    await page.waitForURL((url) => url.searchParams.get("method") === "POST");
+    await shows("4 Anfragen");
+    await page.getByRole("link", { name: "Filter Endpunkt entfernen" }).click();
+    await page.waitForURL((url) => !url.searchParams.has("endpoint") && url.searchParams.get("method") === "POST");
+    await shows("12 Anfragen");
+    await page.goBack();
+    await shows("4 Anfragen");
+    await page.getByRole("link", { name: "Filter Methode entfernen" }).click();
+    await shows("7 Anfragen");
   } finally {
     await page.close();
   }

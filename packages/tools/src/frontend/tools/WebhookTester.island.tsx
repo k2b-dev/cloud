@@ -8,9 +8,9 @@ import {
   Empty,
   Failed,
   Field,
-  FilterBar,
   HeadSearch,
   Input,
+  Menu,
   type MenuEntry,
   Notice,
   type OnNavigate,
@@ -31,7 +31,7 @@ import type { WebhookTesterData } from "./webhook-page-data";
 import { assertOk, createWebhookQueries, type Endpoint, type WebhookLog, type WebhookQuerySource } from "./webhook-queries";
 import { METHODS, type Method, receivedQuery, sentQuery } from "./webhook-query";
 import { hostOf, summaryOf, type WebhookTimes, webhookTimes } from "./webhook-request";
-import { WebhookDetail, type WebhookEndpointCell, WebhookList } from "./webhook-tester.port";
+import { WebhookDetail, type WebhookEndpointCell, WebhookList, type WebhookStatement } from "./webhook-tester.port";
 
 const BASE = "/tools/webhooks";
 /** The open request: 440 px beside the list, as wide as its page on the phone; beside a list it keeps 400 px. */
@@ -91,6 +91,23 @@ const views = (t: WebhookMessages, mode: "receive" | "send", counts: { received?
 
 /** What arrived: the requests each endpoint keeps, summed (the endpoints are loaded in both views). */
 const receivedCount = (endpoints: readonly Endpoint[]) => endpoints.reduce((sum, endpoint) => sum + endpoint.requestCount, 0);
+
+/** "+ Filter" in the head: each field with its values; a set one stands as a sentence in the list's statement. */
+const AddFilter = (props: { t: WebhookMessages; sections: MenuEntry[] }) => (
+  <Menu variant="text" icon="plus" items={props.sections}>
+    {props.t.addFilter}
+  </Menu>
+);
+
+const methodSection = (t: WebhookMessages, method: Method | undefined, onChoose: (method: Method) => void): MenuEntry => ({
+  title: t.filterMethod,
+  choice: method ?? "",
+  onChoose: (value) => {
+    const chosen = METHODS.find((item) => item === value);
+    if (chosen) onChoose(chosen);
+  },
+  items: METHODS.map((value) => ({ label: value, value, color: methodColors[value] })),
+});
 
 /** The search of the head (its symbol, "/" and its words): Enter applies it to the address, Escape clears it. */
 const SearchInput = (props: { t: WebhookMessages; value: string; onSearch: (text: string) => void }) => (
@@ -182,6 +199,31 @@ function Received(props: { data: WebhookTesterData }) {
     history.pushState(history.state, "", addressOf("receive", query().serialize(next), null));
     setRequest(null);
     setState(next);
+  };
+  onMount(() => onCleanup(listenPopState(({ url }) => setState(query().parse(url.search).state))));
+  /** A filter chosen in the head: the list follows in place, an open request stays. */
+  const filter = (next: ReturnType<typeof state> | undefined) => {
+    if (!next) return;
+    history.pushState(history.state, "", addressOf("receive", query().serialize(next), request()));
+    setState(next);
+  };
+  const dropped = (field: "endpoint" | "method"): Pick<WebhookStatement, "href" | "onNavigate"> => {
+    const next = query().clear(state(), field);
+    return {
+      href: addressOf("receive", query().serialize(next), request()),
+      onNavigate: (navigation) => {
+        history.pushState(history.state, "", navigation.href);
+        setState(next);
+      },
+    };
+  };
+  const statements = (): WebhookStatement[] => {
+    const only = endpoints().find((endpoint) => endpoint.id === state().filters.endpoint);
+    const method = state().filters.method;
+    return [
+      ...(only ? [{ field: t().filterEndpoint, value: only.name, ...dropped("endpoint") }] : []),
+      ...(method ? [{ field: t().filterMethod, value: method, ...dropped("method") }] : []),
+    ];
   };
   const filterTo = (endpoint: Endpoint) => query().set(state(), "endpoint", endpoint.id);
   /** A press on an endpoint shows its requests (as v1 did): the filter goes into the address, in place. */
@@ -338,12 +380,17 @@ function Received(props: { data: WebhookTesterData }) {
       primary={open() ? undefined : { label: t().newEndpoint, icon: "plus", onClick: openCreate }}
       end={
         <>
-          <FilterBar
-            variant="toolbar"
-            query={query()}
-            state={state()}
-            onChange={setState}
-            icons={{ endpoint: "webhook", method: "code" }}
+          <AddFilter
+            t={t()}
+            sections={[
+              {
+                title: t().filterEndpoint,
+                choice: state().filters.endpoint ?? "",
+                onChoose: (value) => filter(query().set(state(), "endpoint", value)),
+                items: endpoints().map((endpoint) => ({ label: endpoint.name, value: endpoint.id, ...endpointMarkOf(endpoint.name) })),
+              },
+              methodSection(t(), state().filters.method, (value) => filter(query().set(state(), "method", value))),
+            ]}
           />
           <SearchInput t={t()} value={state().search ?? ""} onSearch={search} />
           <Button variant="primary" floats icon="plus" onClick={openCreate}>
@@ -360,6 +407,7 @@ function Received(props: { data: WebhookTesterData }) {
               label={t().requests}
               mode="receive"
               line={line()}
+              statements={statements()}
               refresh={<Refresh t={t()} reload={queries.logs.state.reload} />}
               strip={
                 <RefreshFailed
@@ -577,6 +625,30 @@ function Sent(props: { data: WebhookTesterData }) {
     setState(next);
   };
 
+  onMount(() => onCleanup(listenPopState(({ url }) => setState(query().parse(url.search).state))));
+  /** A filter chosen in the head: the list follows in place, an open request stays. */
+  const filter = (next: ReturnType<typeof state> | undefined) => {
+    if (!next) return;
+    history.pushState(history.state, "", addressOf("send", query().serialize(next), request()));
+    setState(next);
+  };
+  const statements = (): WebhookStatement[] => {
+    const method = state().filters.method;
+    if (!method) return [];
+    const next = query().clear(state(), "method");
+    return [
+      {
+        field: t().filterMethod,
+        value: method,
+        href: addressOf("send", query().serialize(next), request()),
+        onNavigate: (navigation) => {
+          history.pushState(history.state, "", navigation.href);
+          setState(next);
+        },
+      },
+    ];
+  };
+
   const [target, setTarget] = createSignal("");
   const [method, setMethod] = createSignal<Method>("POST");
   const [headers, setHeaders] = createSignal('{\n  "content-type": "application/json"\n}');
@@ -672,7 +744,10 @@ function Sent(props: { data: WebhookTesterData }) {
       primary={open() ? undefined : { label: t().sendRequestTitle, icon: "send", onClick: () => setComposing(true) }}
       end={
         <>
-          <FilterBar variant="toolbar" query={query()} state={state()} onChange={setState} icons={{ method: "code" }} />
+          <AddFilter
+            t={t()}
+            sections={[methodSection(t(), state().filters.method, (value) => filter(query().set(state(), "method", value)))]}
+          />
           <SearchInput t={t()} value={state().search ?? ""} onSearch={search} />
           <Button variant="primary" floats icon="send" onClick={() => setComposing(true)}>
             {t().sendRequestTitle}
@@ -688,6 +763,7 @@ function Sent(props: { data: WebhookTesterData }) {
               label={t().requests}
               mode="send"
               line={line()}
+              statements={statements()}
               refresh={<Refresh t={t()} reload={queries.logs.state.reload} />}
               strip={<RefreshFailed t={t()} when={queries.logs.state.refreshFailed()} onRetry={() => void queries.logs.state.retry()} />}
               rows={logs()}

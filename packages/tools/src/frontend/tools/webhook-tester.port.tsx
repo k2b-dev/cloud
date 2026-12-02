@@ -53,6 +53,25 @@ const Answer = (props: { log: WebhookLog; t: WebhookMessages; locale: string }) 
   );
 };
 
+/** A set filter as its sentence, with the way to drop it. */
+export type WebhookStatement = { field: string; value: string; href: string; onNavigate: OnNavigate };
+
+const Statement = (props: { statement: WebhookStatement; t: WebhookMessages }) => (
+  <span class="wht-stmt">
+    <span>{props.statement.field}</span>
+    <span class="wht-op">{props.t.filterIs}</span>
+    <b title={props.statement.value}>{props.statement.value}</b>
+    <Link
+      class="wht-x"
+      href={props.statement.href}
+      onNavigate={(event) => props.statement.onNavigate(event)}
+      aria-label={props.t.removeFilter({ field: props.statement.field })}
+    >
+      <i class="ti ti-x" aria-hidden="true" />
+    </Link>
+  </span>
+);
+
 /** "24 Anfragen": the figure stands out, its word is quiet. */
 const Count = (props: { text: string }) => {
   const parts = () => /^([\d., ]+)(\s.*)$/.exec(props.text);
@@ -77,6 +96,8 @@ const StatusLine = (props: {
   facts?: string;
   count?: string;
   note?: string;
+  statements: readonly WebhookStatement[];
+  t: WebhookMessages;
   refresh: JSX.Element;
 }) => (
   <div class="wht-line" data-slot="statement">
@@ -105,7 +126,11 @@ const StatusLine = (props: {
       )}
     </Show>
     <span class="wht-sp" />
-    <Show when={props.note}>{(note) => <span class="wht-hint">{note()}</span>}</Show>
+    <Show when={props.statements.length > 0} fallback={<Show when={props.note}>{(note) => <span class="wht-hint">{note()}</span>}</Show>}>
+      <span class="wht-stmts">
+        <For each={props.statements}>{(statement) => <Statement statement={statement} t={props.t} />}</For>
+      </span>
+    </Show>
     <span class="wht-refresh">{props.refresh}</span>
   </div>
 );
@@ -333,6 +358,8 @@ const RequestTable = (props: TableProps) => {
 export const WebhookList = (
   props: TableProps & {
     line: { lead: string; bad?: boolean; from?: string; facts?: string; count?: string; note?: string };
+    /** The set filters, at the end of the statement. */
+    statements: readonly WebhookStatement[];
     /** Reads the list again, at the end of its statement. */
     refresh: JSX.Element;
     /** What could not be refreshed, above the list. */
@@ -355,7 +382,7 @@ export const WebhookList = (
     <div class="wht" data-port="">
       <div class="wht-in" data-scroll-preserve={`${props.scrollKey}-phone`}>
         {props.strip}
-        <StatusLine {...props.line} refresh={props.refresh} />
+        <StatusLine {...props.line} statements={props.statements} t={props.t} refresh={props.refresh} />
         <Show
           when={endpointsState()}
           fallback={

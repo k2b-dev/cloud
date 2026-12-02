@@ -178,6 +178,9 @@
   font-size: 13px;
   font-weight: 600;
   color: var(--k2-text);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .wht-lead[data-bad] {
   color: var(--k2-bad);
@@ -203,6 +206,40 @@
 }
 .wht-hint {
   color: var(--k2-subtle);
+}
+.wht-stmts {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+.wht-stmt {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 24px;
+  padding: 0 3px 0 10px;
+  border-radius: 8px;
+  background: var(--k2-app-tint);
+  color: var(--k2-app-text);
+  font-size: 12px;
+}
+.wht-stmt b {
+  font-weight: 600;
+  min-width: 0;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wht-x {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  font-size: 13px;
 }
 .wht-refresh {
   display: flex;
@@ -331,26 +368,29 @@
   white-space: nowrap;
 }
 .wht-t td {
-  height: 44px;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--k2-line-subtle);
+  padding: 0;
   white-space: nowrap;
   color: var(--k2-text-2);
 }
-/* the mockup's column lines: barely there */
 @container wht (min-width: 600.02px) {
+  .wht-t td {
+    height: 44px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--k2-line-subtle);
+  }
+  .wht-t tbody tr:last-child td {
+    border-bottom: 0;
+  }
+  /* the mockup's column lines: barely there */
   .wht-t :is(th, td) + :is(th, td) {
     border-left: 1px solid var(--k2-line-subtle);
   }
-}
-.wht-t tbody tr:last-child td {
-  border-bottom: 0;
-}
-.wht-t :is(th, td):first-child {
-  padding-left: var(--wht-edge);
-}
-.wht-t :is(th, td):last-child {
-  padding-right: var(--wht-edge);
+  .wht-t :is(th, td):first-child {
+    padding-left: var(--wht-edge);
+  }
+  .wht-t :is(th, td):last-child {
+    padding-right: var(--wht-edge);
+  }
 }
 .wht-t :is(th:first-child, th:nth-child(2), th[data-num]) {
   width: 1%;
@@ -611,7 +651,21 @@
     overflow: visible;
   }
   .wht-line {
+    flex-wrap: wrap;
+    row-gap: 0;
     padding: 0 16px;
+  }
+  .wht-lead {
+    max-width: calc(100% - 44px);
+  }
+  .wht-from {
+    flex: 1 1 0;
+  }
+  /* the mockup draws no filter on the phone: the set ones take a line of their own */
+  .wht-stmts {
+    order: 1;
+    flex: 1 0 100%;
+    padding-bottom: 10px;
   }
   .wht-refresh {
     margin-left: auto;
@@ -664,14 +718,9 @@
   .wht-t tbody tr[aria-current] {
     background: color-mix(in srgb, var(--k2-primary) 6%, var(--k2-surface));
   }
-  .wht-t tbody td,
-  .wht-t tbody td + td,
-  .wht-t tbody td:is(:first-child, :last-child) {
+  .wht-t tbody td {
     display: block;
-    height: auto;
     min-width: 0;
-    padding: 0;
-    border: 0;
     background: none;
   }
   .wht-t :is(.wht-what, .wht-body, .wht-answer) {
@@ -735,6 +784,10 @@
     width: auto;
     font: var(--k2-t-meta);
   }
+  .wht-code {
+    font: inherit;
+    font-weight: 500;
+  }
   /* the mockup's short form: the code alone, or the word where there is none */
   .wht-state[data-coded] .wht-word {
     position: absolute;
@@ -761,9 +814,12 @@
   .wht-rq {
     --wht-edge: 16px;
   }
+  .wht-kv {
+    grid-template-columns: 104px minmax(0, 1fr);
+  }
 }
 @media (pointer: coarse) {
-  .wht-ib::before {
+  :is(.wht-ib, .wht-x)::before {
     content: "";
     position: absolute;
     inset: -9px;
