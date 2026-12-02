@@ -2059,6 +2059,20 @@ offline apps and missing destinations show Core's 404 page. Existing readers
 without links keep working through capability calls. See
 [Resource links](/en/docs/platform/capabilities#resource-links).
 
+### Draw the widget kinds in capability views
+
+Capability views gain `Timeline`, `List`, `Figure`, `Ticks`, `Status` and
+`Links`. Core and applications may be updated in any order, and no
+configuration or database migration is needed. Until Core runs the release
+with these kinds, it asks for view level 1, and updated applications answer it
+with the same words as text. During a rolling update, replicas of both releases
+may answer, so a result reads as text or as a drawing.
+
+A result that Core kept for a retried Action follows the level of whoever
+retries. An open approval whose recorded view cannot be shown any more says
+that it needs a new review; people decline it and ask for a new one. See
+[View levels](/en/docs/platform/capability-views#view-levels).
+
 ### Bound and expire workflow events
 
 This release limits workflow events and stops `workflows.event` from growing

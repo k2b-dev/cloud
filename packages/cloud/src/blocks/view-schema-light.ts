@@ -21,7 +21,15 @@ export const checkViewBinding = (_view: unknown, _data: unknown): void => {};
 export const assertViewData = (_value: unknown): void => {};
 
 /** The list positions a binding may stand in; the server checked every other rule when it accepted the view. */
-const LISTS = { Table: "rows", Cards: "items", Explorer: "rows", Choice: "options", Stats: "items", Detail: "items" } as const;
+const LISTS = {
+  Table: "rows",
+  Cards: "items",
+  List: "items",
+  Explorer: "rows",
+  Choice: "options",
+  Stats: "items",
+  Detail: "items",
+} as const;
 const CHART_LISTS = new Set([
   "data",
   "series",
