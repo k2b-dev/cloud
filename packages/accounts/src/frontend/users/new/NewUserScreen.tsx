@@ -1,5 +1,6 @@
 import type { AccountCategory, AccountCategoryPolicy } from "@k2b/cloud/contracts";
 import { dates } from "@k2b/stdlib";
+import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Avatar, Bar, Button, Canvas, Check, Chip, Dialog, Facts, Input, Notice, Pane, Prose, Row, Section, Workspace } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
@@ -59,12 +60,27 @@ export default function NewUserScreen(props: NewUserScreenProps) {
   const [displayNameTouched, setDisplayNameTouched] = createSignal(Boolean(request?.displayName));
   const [dirty, setDirty] = createSignal(false);
   const [tried, setTried] = createSignal(false);
-  const [busy, setBusy] = createSignal(false);
-  const [error, setError] = createSignal<string | null>(null);
+
   const [created, setCreated] = createSignal<{ payload: CreateUserPayload; data: CreateUserResponse } | null>(null);
   const [denying, setDenying] = createSignal(false);
-  let controller: AbortController | undefined;
-  onCleanup(() => controller?.abort());
+  const creation = mutation.create({
+    mutation: async (payload: CreateUserPayload, { abortSignal }) => {
+      const response = await apiClient.users.$post({ json: payload }, { init: { signal: abortSignal } }).catch(() => {
+        abortSignal.throwIfAborted();
+        throw new Error(t().createAccountFailed);
+      });
+      if (!response.ok) {
+        const refused = ErrorResponseSchema.safeParse(await response.json().catch(() => null));
+        throw new Error(refused.success ? refused.data.message : t().createAccountFailed);
+      }
+      const created = CreateUserResponseSchema.safeParse(await response.json().catch(() => null));
+      if (!created.success) throw new Error(t().createAccountFailed);
+      return { payload, data: created.data };
+    },
+  });
+  const busy = creation.loading;
+  const error = () => creation.error()?.message;
+  onCleanup(creation.abort);
 
   const optionalEmail = () => emailOptional(form(), props.localEmailOptional, request !== null);
   const withoutEmail = () => optionalEmail() && !form().email.trim();
@@ -110,24 +126,9 @@ export default function NewUserScreen(props: NewUserScreenProps) {
     )
       return;
     const payload = createUserPayload({ ...current, category }, request?.id);
-    controller?.abort();
-    const abort = new AbortController();
-    controller = abort;
-    setBusy(true);
-    setError(null);
-    try {
-      const response = await apiClient.users.$post({ json: payload }, { init: { signal: abort.signal } });
-      if (!response.ok) {
-        const refused = ErrorResponseSchema.safeParse(await response.json().catch(() => null));
-        setError(refused.success ? refused.data.message : t().createAccountFailed);
-        return;
-      }
-      setCreated({ payload, data: CreateUserResponseSchema.parse(await response.json()) });
+    if ((await creation.mutate(payload)) === "success") {
+      setCreated(creation.data());
       setDirty(false);
-    } catch {
-      if (!abort.signal.aborted) setError(t().createAccountFailed);
-    } finally {
-      if (controller === abort) setBusy(false);
     }
   };
   const cancel = async () => {
@@ -461,7 +462,14 @@ export default function NewUserScreen(props: NewUserScreenProps) {
                 <Button onClick={() => void cancel()} disabled={busy()}>
                   {t().cancel}
                 </Button>
-                <Button variant="primary" icon="user-plus" busy={busy()} disabled={categories.length === 0} onClick={() => void create()}>
+                <Button
+                  variant="primary"
+                  icon="user-plus"
+                  mutation={creation}
+                  failed={false}
+                  disabled={categories.length === 0}
+                  action={() => void create()}
+                >
                   {t().createAccount}
                 </Button>
               </footer>
