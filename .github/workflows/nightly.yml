@@ -296,7 +296,7 @@ jobs:
         run: |
           set -euo pipefail
           for app in core gateway accounts grids mail chat; do
-            docker build --build-arg APP_ID="$app" --build-arg CLOUD_VERSION=0.0.0-nightly \
+            docker build --build-arg INSTALL_LIMIT_SECONDS=120 --build-arg APP_ID="$app" --build-arg CLOUD_VERSION=0.0.0-nightly \
               --build-arg CLOUD_RELEASE="sha-$GITHUB_SHA" --tag "cloud-$app:nightly" .
           done
       - name: Boot Core, gateway, Accounts, Grids, Mail and Chat against fresh infrastructure

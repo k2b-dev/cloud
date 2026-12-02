@@ -70,12 +70,15 @@ test("accepts the shared image installer without flagging comments or build comm
   expect(
     await findings("      - uses: ./.github/actions/install", "ci.yml", {
       "docs-site/Dockerfile":
-        "FROM oven/bun\n# Old command: bun install\nCOPY scripts/ci-install.ts scripts/\nRUN bun scripts/ci-install.ts --image --ignore-scripts --filter @k2b/cloud-docs\nRUN bun run build\n",
+        "FROM oven/bun\nARG INSTALL_LIMIT_SECONDS\n# Old command: bun install\nCOPY scripts/ci-install.ts scripts/\nRUN bun scripts/ci-install.ts --image --ignore-scripts --filter @k2b/cloud-docs\nRUN bun run build\n",
     }),
   ).toEqual([]);
 });
 
 test.each([
+  "RUN --mount=type=cache,target=/root/.bun bun install\n",
+  "RUN --network=default bun ci\n",
+  "RUN --mount=type=cache,target=/root/.bun <<EOF\nbun i\nEOF\n",
   "  RUN bun install --ignore-scripts\n",
   "RUN bun i --ignore-scripts\n",
   'RUN ["/usr/local/bin/bun", "install"]\n',
@@ -102,4 +105,15 @@ test.each([
   "RUN $BUN install && npm install\n",
 ])("ignores comments, data and out-of-scope commands: %s", async (command) => {
   expect(await findings("      - uses: ./.github/actions/install", "ci.yml", { Dockerfile: `FROM oven/bun\n${command}` })).toEqual([]);
+});
+
+test("an image helper cannot silently lose its opt-in ARG declaration", async () => {
+  const command = "RUN bun scripts/ci-install.ts --image --ignore-scripts\n";
+  const missing = await findings("      - uses: ./.github/actions/install", "ci.yml", { Dockerfile: `FROM oven/bun\n${command}` });
+  expect(missing).toEqual(["Dockerfile:2 image installer requires ARG INSTALL_LIMIT_SECONDS (empty by default for local builds)"]);
+  expect(
+    await findings("      - uses: ./.github/actions/install", "ci.yml", {
+      Dockerfile: `FROM oven/bun\nARG INSTALL_LIMIT_SECONDS\n${command}`,
+    }),
+  ).toEqual([]);
 });

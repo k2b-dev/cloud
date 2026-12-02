@@ -34,8 +34,13 @@ export const INSTALL_LIMIT_MS = 2 * 60 * 1000;
 
 export const imageInstallLimit = (seconds = process.env.INSTALL_LIMIT_SECONDS): number | null => {
   if (seconds === undefined || seconds === "") return null;
-  if (!/^\d+$/.test(seconds) || !Number.isSafeInteger(Number(seconds) * 1000) || Number(seconds) <= 0) {
-    throw new Error("INSTALL_LIMIT_SECONDS must be empty or a positive integer");
+  if (
+    !/^\d+$/.test(seconds) ||
+    !Number.isSafeInteger(Number(seconds)) ||
+    Number(seconds) <= 0 ||
+    Number(seconds) > Math.floor(0x7fffffff / 1000)
+  ) {
+    throw new Error("INSTALL_LIMIT_SECONDS must be empty or an integer from 1 to 2147483 (the timer limit)");
   }
   return Number(seconds) * 1000;
 };

@@ -118,3 +118,34 @@ test("a later duplicate cannot disable the CI install bound", async () => {
     "images: image builds must explicitly pass INSTALL_LIMIT_SECONDS=120; local image builds remain unbounded",
   ]);
 });
+
+const runBuild = (command: string) => `      - run: ${JSON.stringify(command)}\n`;
+
+test.each([
+  "docker build .",
+  "docker build --build-arg INSTALL_LIMIT_SECONDS=300 .",
+  "docker build --build-arg INSTALL_LIMIT_SECONDS=120 --build-arg INSTALL_LIMIT_SECONDS= .",
+  "for app in core mail; do\n  docker build --build-arg APP_ID=$app \\\n    --tag cloud-$app:nightly .\ndone",
+])("run-step image builds require the opt-in: %s", async (command) => {
+  expect(await messages(all.map((file) => build(file)).join("") + runBuild(command))).toEqual([
+    "images: docker build must explicitly pass --build-arg INSTALL_LIMIT_SECONDS=120; local image builds remain unbounded",
+  ]);
+});
+
+test.each([
+  "docker build --build-arg INSTALL_LIMIT_SECONDS=120 .",
+  'docker build --build-arg="INSTALL_LIMIT_SECONDS=120" .',
+  "docker buildx build --build-arg 'INSTALL_LIMIT_SECONDS=120' .",
+  "for app in core mail; do\n  docker build --build-arg APP_ID=$app \\\n    --build-arg INSTALL_LIMIT_SECONDS=120 --tag cloud-$app:nightly .\ndone",
+  "# docker build .\necho 'docker build .'",
+])("accepts bounded run-step builds and ignores comments/data: %s", async (command) => {
+  expect(await messages(all.map((file) => build(file)).join("") + runBuild(command))).toEqual([]);
+});
+
+test("each run-step image build needs its own bound", async () => {
+  expect(
+    await messages(
+      all.map((file) => build(file)).join("") + runBuild("docker build --build-arg INSTALL_LIMIT_SECONDS=120 .\ndocker build ."),
+    ),
+  ).toHaveLength(1);
+});

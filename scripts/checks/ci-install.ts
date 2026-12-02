@@ -73,6 +73,8 @@ const dockerfileInstalls = (text: string): { line: number; command: string }[] =
       if (/^[ \t]*#/.test(next)) continue;
       command = command.slice(0, -1) + next;
     }
+    // Docker RUN options precede both shell commands and heredoc delimiters.
+    command = command.replace(/^(?:--\S+[ \t]+)+/, "");
     const heredoc = /<<(-?)[ \t]*(['"]?)(\w+)\2/.exec(command);
     const prefix = heredoc ? command.slice(0, heredoc.index).trim() : "";
     if (heredoc && /^(?:(?:\/bin\/)?(?:ba)?sh|cat|echo)?$/.test(prefix)) {
@@ -138,6 +140,14 @@ export const rule: Rule = {
     }
     for (const file of listFiles(workspaceRoot, /^(?:Dockerfile(?:\..+)?|.+\.Dockerfile)$/).sort()) {
       const text = readFileSync(file, "utf8");
+      const imageLine = text.split(/\r?\n/).findIndex((line) => !/^\s*#/.test(line) && /scripts\/ci-install\.ts\b.*--image\b/.test(line));
+      if (imageLine !== -1 && !/^[ \t]*ARG[ \t]+INSTALL_LIMIT_SECONDS(?:[= \t]|$)/im.test(text)) {
+        findings.push({
+          file,
+          line: imageLine + 1,
+          message: "image installer requires ARG INSTALL_LIMIT_SECONDS (empty by default for local builds)",
+        });
+      }
       for (const install of dockerfileInstalls(text)) {
         findings.push({
           file,

@@ -1,5 +1,5 @@
 import { expect, mock, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, watch, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { imageInstallLimit, install } from "./ci-install";
@@ -7,7 +7,8 @@ import { imageInstallLimit, install } from "./ci-install";
 test("image bounds require an explicit positive build argument", () => {
   expect(imageInstallLimit("")).toBeNull();
   expect(imageInstallLimit("120")).toBe(120_000);
-  for (const value of ["0", "-1", "1.5", "abc", "Infinity", "9007199254740991"])
+  expect(imageInstallLimit("2147483")).toBe(2_147_483_000);
+  for (const value of ["0", "-1", "1.5", "abc", "Infinity", "2147484", "9007199254740991"])
     expect(() => imageInstallLimit(value)).toThrow("INSTALL_LIMIT_SECONDS");
 });
 
@@ -95,25 +96,60 @@ const stalledInstall = async (bothStall: boolean, ignoreTerm = false) => {
   const counter = join(dir, "attempts");
   const clean = mock(async () => {});
   const log = mock((_message: string) => {});
+  const controller = new AbortController();
+  const deadlines = new Map<number, { callback: () => void; ms: number }>();
+  let timerId = 0;
+  let monitor: Promise<void> | undefined;
   try {
+    const events = watch(dir, { signal: controller.signal });
+    monitor = (async () => {
+      const seen = new Set<string>();
+      try {
+        for await (const event of events) {
+          const name = event.filename ?? "";
+          if (!/^(?:ready|term)-\d+$/.test(name) || seen.has(name)) continue;
+          seen.add(name);
+          const ms = name.startsWith("ready-") ? 120_000 : 10_000;
+          const timer = [...deadlines.values()].find((timer) => timer.ms === ms);
+          if (!timer) throw new Error(`child ${name} has no scheduled timer`);
+          timer.callback();
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) throw error;
+      }
+    })();
     const { code } = await install({
       command: [
-        "bun",
+        process.execPath,
         "-e",
         `const file = Bun.file(process.argv[1]);
          const attempt = await file.exists() ? Number(await file.text()) + 1 : 1;
          await Bun.write(file, String(attempt));
-         if (${ignoreTerm}) process.on("SIGTERM", () => {});
-         if (attempt === 1 || ${bothStall}) await Bun.sleep(60_000);`,
+         if (${ignoreTerm}) process.on("SIGTERM", () => { void Bun.write(process.argv[2] + "/term-" + attempt, "ready"); });
+         if (attempt === 1 || ${bothStall}) {
+           await Bun.write(process.argv[2] + "/ready-" + attempt, "ready");
+           await Bun.sleep(60_000);
+         }`,
         counter,
+        dir,
       ],
-      limitMs: 1500,
-      killAfterMs: 100,
       clean,
       log,
+      // Only advance time after the child has started (and acknowledged TERM
+      // for escalation). Slow Bun startup cannot be mistaken for an install stall.
+      schedule: (callback, ms) => {
+        const id = ++timerId;
+        deadlines.set(id, { callback, ms });
+        return () => {
+          deadlines.delete(id);
+        };
+      },
     });
+    expect(deadlines.size).toBe(0);
     return { code, attempts: Number(await readFile(counter, "utf8")), clean, log };
   } finally {
+    controller.abort();
+    await monitor;
     await rm(dir, { recursive: true, force: true });
   }
 };

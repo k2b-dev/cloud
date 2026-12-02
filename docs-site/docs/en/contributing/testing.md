@@ -1756,8 +1756,9 @@ Dockerfiles copy the same standalone helper and run
 existing production or workspace filters. Image mode uses
 `bun install --frozen-lockfile`. Image installs have no total-time limit by
 default, preserving source and development builds on slow operator networks.
-The optional `INSTALL_LIMIT_SECONDS` build argument opts into a limit;
-`ci.yml` and `build-images.yml` explicitly pass `120` to every image build.
+The optional `INSTALL_LIMIT_SECONDS` build argument opts into a limit, with
+integer seconds from 1 to 2,147,483 to stay within the timer's supported range.
+CI image builds, including nightly browser smoke, explicitly pass `120`.
 The argument declared in the dependencies stage is inherited by `deps-dev`;
 independent build stages declare their own. CI measurements support that
 CI-only bound: 38 uncached layers across eight green runs took p50 7.8 s,
@@ -1766,11 +1767,19 @@ Only an attempt exceeding the opted-in limit is retried once, after removing
 partial workspace installs while retaining the download cache. Other failures
 stop at once. Warning/error markers inside BuildKit are plain build-log text,
 not GitHub annotations, because BuildKit prefixes their output.
-The `ci-image-builds` rule requires the explicit CI build argument.
-The `ci-install` rule checks literal Bun `ci`, `install` and `i` commands in
-Dockerfile shell/exec RUN instructions, continuations and shell heredocs. It
-ignores comments and echo/data arguments. It is not a full shell interpreter:
-variable-expanded commands and npm are outside its scope.
+The `ci-image-builds` rule requires the explicit CI build argument on build-push
+actions and literal `docker build` / `docker buildx build` commands at the start
+of a run-step command. The `ci-install` rule also requires an
+`ARG INSTALL_LIMIT_SECONDS` declaration in each Dockerfile using the image helper.
+Its install detection strips leading Docker RUN `--flag` words, then checks
+literal first command words: `bun` (or a path ending in `/bun`) followed by `ci`,
+`install` or `i`, optionally after assignment words. It checks JSON exec forms,
+plain `sh -c` / `bash -c` command strings, and shell heredocs with no command or
+an explicit `sh` / `bash` prefix. Commands after shell separators are checked;
+comments and echo/data arguments are ignored. Continuations require a backslash
+at the end of the line, with no trailing whitespace. This is not a full shell
+interpreter: control words such as `if`, `env` / `exec` prefixes, other `sh -c`
+forms, variable-expanded commands and npm can remain outside detection.
 
 The standalone `cld` test compiles the release target. On Linux x64, Bun
 downloads that target's runtime into its install cache on first use. The
