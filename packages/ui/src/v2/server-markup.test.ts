@@ -13,7 +13,7 @@ import type { ButtonMutation } from "./index";
 const root = mkdtempSync(resolve(tmpdir(), "k2-v2-server-markup-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
-const { Pane, Tiles, Workspace } = await import("./layout");
+const { Cells, Pane, Tiles, Workspace } = await import("./layout");
 const { Check, Choice, Field, Input, Select } = await import("./controls");
 const { List, Row, Table, Text } = await import("./content");
 const { CodeFigure, Nav, Steps, Tabs } = await import("./components");
@@ -39,6 +39,19 @@ test("an overdue step arrives with its warning and reason before JavaScript", ()
   expect(markup).toContain("14 days overdue");
   expect(markup).not.toContain('data-name="check"');
   expect(markup).not.toContain('aria-current="step"');
+});
+
+test("a current cell sends its state, link and zero count before JavaScript", () => {
+  const markup = renderToString(() =>
+    createComponent(Cells.Cell, { icon: "inbox", label: "Open", value: "0 €", count: 0, current: true, href: "/invoices" }),
+  );
+  expect(markup).toContain('aria-current="true"');
+  expect(markup).toContain('data-current=""');
+  expect(markup).toContain('href="/invoices"');
+  expect(markup).toContain('class="k2-cell-count">0</span>');
+  const other = renderToString(() => createComponent(Cells.Cell, { icon: "check", label: "Paid", value: 12, current: false }));
+  expect(other).not.toContain("aria-current");
+  expect(other).not.toContain("data-current");
 });
 
 test("a real mutation result binds without a cast and renders loading on the server", async () => {
@@ -792,10 +805,12 @@ test("a record head sends a place's mark or a person's avatar before its heading
   expect(person.match(/<span class="k2-av"[^>]*>/)?.[0]).toContain('aria-hidden="true"');
   expect(person.indexOf('class="k2-av"')).toBeLessThan(person.indexOf('class="k2-record-name"'));
   expect(person).not.toContain("k2-mk");
-  // a name that may take a second line on the phone says so in the server's markup; one line is the default
+  // a complete wrapped name says so in the server markup; one line is the default
   expect(person).not.toContain("data-wrap");
   const wrapped = inBar(() => createComponent(RecordHead, { name: "Stadtteilcafé Lindenhof", wrap: true }));
   expect(wrapped.match(/<h1 class="k2-record-name"[^>]*>/)?.[0]).toContain('data-wrap=""');
+  const withMeta = inBar(() => createComponent(RecordHead, { name: "Stadtteilcafé Lindenhof", meta: "Ort · Berlin", wrap: true }));
+  expect(withMeta.match(/<div class="k2-record-name"[^>]*>/)?.[0]).toContain('data-wrap=""');
   // the head writes the places its stylesheet needs itself (no `:has()`): the strut of a two-line name, the mark's place
   expect(wrapped).toContain('<span class="k2-record-strut" aria-hidden="true"');
   expect(person).not.toContain("k2-record-strut");

@@ -96,6 +96,7 @@ export default function BasesOverview(props: Props) {
               // what asks for a deed today, named in the statement itself, so it says it also on the phone where the
               // chips leave (CLEAR AND DENSE); the count of the bases stands once, at the section
               lead="3 Anträge warten auf dich"
+              // k2b-ui gap: StatusRow lead has no href for the applications target.
               filters={<Chip status="bad">Nachbestellung fehlgeschlagen</Chip>}
             />
           )
@@ -106,11 +107,12 @@ export default function BasesOverview(props: Props) {
             <Section
               title="Zuletzt genutzt"
               count={props.empty ? undefined : "5 von 6"}
-              more={props.empty ? undefined : { label: "Alle Bases", forward: true }}
+              // All bases already has its one link in the head's tabs.
             >
               <Tiles
                 variant="card"
                 label="Bases"
+                // k2b-ui gap: card stats have no href or quiet chevron; the card owns their one destination.
                 items={
                   props.empty
                     ? []
@@ -224,7 +226,7 @@ export default function BasesOverview(props: Props) {
             </Section>
           </Pane>
           <Pane side label="Aktivität" width={{ min: 280, default: 340 }}>
-            <Section title="Aktivität" count="heute" more={{ label: "Alle Aktivitäten", forward: true }}>
+            <Section title="Aktivität" count="heute" more={{ label: "Alle Aktivitäten", href: "/activity", forward: true }}>
               {props.empty ? (
                 <Empty icon="activity" text="Hier steht, wer was geändert hat." />
               ) : (
@@ -235,20 +237,25 @@ export default function BasesOverview(props: Props) {
                       person: people.felix,
                       text: (
                         <>
-                          <Text weight="strong">Felix Thal</Text> hat 3 Einträge in <Mark {...kind.table} />
+                          <Text href="/people/felix" weight="strong">
+                            Felix Thal
+                          </Text>{" "}
+                          hat 3 Einträge in <Mark {...kind.table} />
                           <Text weight="strong">Aufträge</Text> geändert
                         </>
                       ),
                       place: "Werkstatt",
                       time: "09:42",
-                      href: "#auftraege",
                     },
                     {
                       person: { name: "Webformular", initials: "W", color: "#475569" },
                       text: (
                         <>
                           Neuer Eintrag über <Mark {...kind.form} />
-                          <Text weight="strong">Auftrag annehmen</Text>: „Küche Lindqvist, Aufmaß“
+                          <Text href="/forms/intake" weight="strong">
+                            Auftrag annehmen
+                          </Text>
+                          : „Küche Lindqvist, Aufmaß“
                         </>
                       ),
                       place: "Werkstatt",
@@ -258,7 +265,10 @@ export default function BasesOverview(props: Props) {
                       person: people.ada,
                       text: (
                         <>
-                          <Text weight="strong">Ada Renz</Text> hat 2 Angebote in <Mark {...kind.board} />
+                          <Text href="/people/ada" weight="strong">
+                            Ada Renz
+                          </Text>{" "}
+                          hat 2 Angebote in <Mark {...kind.board} />
                           <Text weight="strong">Pipeline</Text> gewonnen
                         </>
                       ),
@@ -270,7 +280,10 @@ export default function BasesOverview(props: Props) {
                       text: (
                         <>
                           <Mark {...kind.workflow} />
-                          <Text weight="strong">Nachbestellung</Text> ist fehlgeschlagen: Lieferant nicht erreichbar
+                          <Text href="/workflows/reorder" weight="strong">
+                            Nachbestellung
+                          </Text>{" "}
+                          ist fehlgeschlagen: Lieferant nicht erreichbar
                         </>
                       ),
                       place: "Lager Nord",
@@ -280,7 +293,10 @@ export default function BasesOverview(props: Props) {
                       person: people.lena,
                       text: (
                         <>
-                          <Text weight="strong">Lena Hartwig</Text> hat 3 Urlaubsanträge genehmigt
+                          <Text href="/people/lena" weight="strong">
+                            Lena Hartwig
+                          </Text>{" "}
+                          hat 3 Urlaubsanträge genehmigt
                         </>
                       ),
                       place: "Personal",

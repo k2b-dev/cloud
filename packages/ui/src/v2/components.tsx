@@ -1401,16 +1401,14 @@ export type RecordHeadProps = {
    */
   tabs?: JSX.Element;
   /**
-   * On the phone a long name takes a second line before it is cut with "…", as a column's `wrap` lets its text take
-   * more lines: the head grows from 57 to 73 px, so a rename from one line to two moves the content below by 16 px.
-   * For a head whose name is the page's whole identity, such as a place's visitor page. Without it the phone head
-   * keeps one line. From 768 px the name keeps one line either way.
+   * Show the full name at every width, wrapping between words and breaking a token only when it cannot fit.
+   * The head grows with the name before hydration. Renaming to a longer name can move the content below.
    */
   wrap?: boolean;
   /**
    * A quiet line under the name, such as a run's "Job · Notizbücher · notebooks:reindex": the name and its line stand
    * in the head's 56 px, the mark or avatar before both. On the phone the line gives way to the name, as identifiers
-   * do, so it says nothing that is not also in the record. A name with a line keeps one line (`wrap` does not apply).
+   * do, so it says nothing that is not also in the record. With `wrap`, the name stays complete above the quiet line.
    */
   meta?: string;
   /**
@@ -1513,7 +1511,7 @@ const RecordLine = (props: RecordHeadProps) => (
       }
     >
       {(meta) => (
-        <div class="k2-record-name" data-meta="">
+        <div class="k2-record-name" data-meta="" data-wrap={props.wrap ? "" : undefined}>
           <h1 class="k2-record-title" data-k2-part="RecordHead">
             {props.name}
           </h1>

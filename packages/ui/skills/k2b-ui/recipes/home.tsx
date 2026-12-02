@@ -94,11 +94,13 @@ export default function PlaceHome(props: Props) {
             label="Heute fällig"
             value={props.quiet ? "4" : <Chip status="warn">9 · 3 ohne Monteur</Chip>}
             meta="nächster 10:30 Küche Lindqvist"
+            href="/appointments?day=2026-11-27"
           />
           <Cells.Cell
             icon="bolt"
             color={kind.workflow.color}
             label="Workflows"
+            // Its target is the workflow row below: no second link or chevron here.
             value={props.quiet ? <Chip status="ok">3 laufen</Chip> : <Chip status="bad">1 Fehler</Chip>}
             meta={props.quiet ? "zuletzt 09:41" : "Nachbestellung · heute 06:00"}
           />
@@ -138,7 +140,7 @@ export default function PlaceHome(props: Props) {
             href="#nachbestellung"
           />
         </Section>
-        <Section title="Zuletzt geändert" more={{ label: "Alle Aktivitäten", forward: true }}>
+        <Section title="Zuletzt geändert">
           <Digest
             label="Zuletzt geändert"
             activity={[
@@ -146,7 +148,14 @@ export default function PlaceHome(props: Props) {
                 person: { name: "Felix Thal" },
                 text: (
                   <>
-                    <Text weight="strong">Felix Thal</Text> hat <Text weight="strong">Küche Lindqvist</Text> in <Mark {...kind.table} />
+                    <Text href="/people/felix" weight="strong">
+                      Felix Thal
+                    </Text>{" "}
+                    hat{" "}
+                    <Text href="/orders/kitchen" weight="strong">
+                      Küche Lindqvist
+                    </Text>{" "}
+                    in <Mark {...kind.table} />
                     <Text weight="strong">Aufträge</Text> auf „In Arbeit“ gesetzt
                   </>
                 ),
@@ -166,8 +175,14 @@ export default function PlaceHome(props: Props) {
                 person: { name: "Jonas Kern" },
                 text: (
                   <>
-                    <Text weight="strong">Jonas Kern</Text> hat 6 Termine in <Mark {...kind.table} />
-                    <Text weight="strong">Termine</Text> auf Donnerstag verschoben
+                    <Text href="/people/jonas" weight="strong">
+                      Jonas Kern
+                    </Text>{" "}
+                    hat 6 Termine in <Mark {...kind.table} />
+                    <Text href="/appointments" weight="strong">
+                      Termine
+                    </Text>{" "}
+                    auf Donnerstag verschoben
                   </>
                 ),
                 time: "08:57",

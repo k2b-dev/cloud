@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -111,15 +112,16 @@ test("does not mistake comments, strings, property names, or ordinary UI signals
   expect(dataPatternFindings(file, "const busy = { createSignal: true }; const call = client.$post;")).toEqual([]);
 });
 
-const fixture = async (sources: Record<string, string>, baseline?: string) => {
+const fixture = async (sources: Record<string, string>, baseline?: string, others: Record<string, string> = {}) => {
   const root = await mkdtemp(join(tmpdir(), "v2-data-pattern-"));
-  const baselinePath = join(root, "scripts/checks/v2-data-pattern.baseline");
+  const baselinePath = join(root, "scripts/checks/v2-data-pattern.baseline/notes");
   await mkdir(dirname(baselinePath), { recursive: true });
   for (const [file, source] of Object.entries(sources)) {
     await mkdir(dirname(join(root, file)), { recursive: true });
     await writeFile(join(root, file), source);
   }
   if (baseline !== undefined) await writeFile(baselinePath, baseline);
+  for (const [name, list] of Object.entries(others)) await writeFile(join(dirname(baselinePath), name), list);
   return {
     root,
     baselinePath,
@@ -182,7 +184,41 @@ test("baseline requires lowering entries; --fix lowers or removes only, retainin
     expect(lowered).toContain(`${file} | 1\n`);
     expect(lowered).not.toContain(gone);
     expect(lowered).toContain(`${higher} | 1\n`);
-    expect(lowered).toContain("must be empty to close #5080");
+    expect(lowered).toContain("must be gone to close #5080");
+  } finally {
+    await data.dispose();
+  }
+});
+
+test("the lists per package count as one list; --fix rewrites only the lowered package and removes an emptied one", async () => {
+  const mail = "packages/mail/src/frontend/Mail.tsx";
+  const mailGone = "packages/mail/src/frontend/Gone.tsx";
+  const files = "packages/files/src/frontend/Gone.tsx";
+  const unlisted = "packages/chat/src/frontend/Chat.tsx";
+  const notes = `${file} | 1\n`;
+  const data = await fixture({ [file]: screen + busy, [mail]: screen + busy, [unlisted]: screen + busy }, notes, {
+    mail: `${mail} | 1\n${mailGone} | 1\n`,
+    files: `${files} | 2\n`,
+  });
+  try {
+    expect((await data.run()).map(({ file }) => file).sort()).toEqual([
+      unlisted,
+      "scripts/checks/v2-data-pattern.baseline/files",
+      "scripts/checks/v2-data-pattern.baseline/mail",
+    ]);
+    expect((await data.run(true)).map(({ file }) => file)).toEqual([unlisted]);
+    expect(await readFile(data.baselinePath, "utf8")).toBe(notes);
+    expect(await readFile(join(dirname(data.baselinePath), "mail"), "utf8")).toEndWith(`\n${mail} | 1\n`);
+    expect(existsSync(join(dirname(data.baselinePath), "files"))).toBe(false);
+  } finally {
+    await data.dispose();
+  }
+});
+
+test("an entry in another package's list is refused", async () => {
+  const data = await fixture({}, "packages/mail/src/frontend/Mail.tsx | 1\n");
+  try {
+    await expect(data.run()).rejects.toThrow("baseline entry in notes");
   } finally {
     await data.dispose();
   }

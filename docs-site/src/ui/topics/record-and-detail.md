@@ -41,7 +41,7 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 As the `head` of a record's pane, `RecordHead` is the record's own head: on the app's tint, its sign of 40 px, the name in 18/600 with one quiet line under it, its deeds at the end, up to four facts with their label over their value (no box, no line between them), the record's one problem, and its tabs as the last line of the head, standing on its bottom edge. What follows the name starts where the name starts. On the phone the facts stand two by two and deeds with a symbol keep only the symbol. This is the default for a record's page; put no strip of figures under it.
 
-In the head `Bar start`, such as a record opened beside a list, it is the identity in the bar's line: picture, name, kinds and identifiers that give way when room is short. A person leads with a round `avatar`; a place or thing, such as a venue, with a square `mark`: its symbol on its colour, or its logo. On the phone, picture, name and the head's actions stay in one row and the name is cut with "…". With `wrap`, for a page whose name is its whole identity such as a place's visitor page, a name too long for one line takes a second line on the phone, then it is cut with "…". Loading never moves the head, but with `wrap` renaming a record from a name of one line to one of two moves the content below by 16 px. Kinds sum up; whatever a kind says also stands in the facts, because on the phone kinds give way to the name: a kind that finds no room beside the name leaves the head.
+In the head `Bar start`, such as a record opened beside a list, it is the identity in the bar's line: picture, name, kinds and identifiers that give way when room is short. A person leads with a round `avatar`; a place or thing, such as a venue, with a square `mark`: its symbol on its colour, or its logo. On the phone, picture, name and the head's actions stay in one row and the name is cut with "…". With `wrap`, a page whose name is its whole identity shows the full name on desktop and phone. The name breaks between words; a token breaks only when it cannot fit on a line. The head grows with the name, including in the server markup, so mounting does not move the content below. Renaming to a longer name can increase the head height. Kinds sum up; whatever a kind says also stands in the facts, because on the phone kinds give way to the name: a kind that finds no room beside the name leaves the head.
 
 <Props of="RecordHead RecordFact RecordId" />
 
@@ -54,6 +54,8 @@ The name of an open object in its pane's head: while the object's own head (the 
 ### Cells
 
 Two to four key statements side by side, with the area's colour; one under the other on the phone.
+
+`Cells.Cell current` marks the current view with app tint and `aria-current`, with or without `href`. A short `count` shares the label row and reserves its room before the link chevron. Keep two to four key statements in `Cells`; put further figures in a named `Section` with `Facts` so the strip stays readable.
 
 <Props of="Cells Cells.Cell" />
 
