@@ -930,17 +930,14 @@ for (const next of ["retry", "page"] as const)
     const errors = pageErrors(page);
     const built = await splitBuild("frame", "rail-base.ts");
     let blocked = true;
-    const sent: string[] = [];
     try {
       await page.route("https://k2.test/**", async (route) => {
         const name = new URL(route.request().url()).pathname.slice(1);
-        if (name === "") {
-          sent.push(decodeURIComponent((await route.request().allHeaders()).cookie ?? ""));
+        if (name === "")
           return route.fulfill({
             contentType: "text/html",
             body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body data-k2-host-navigation><button class="host" style="position:fixed;left:8px;top:8px;z-index:9">Auftrag</button>${rail}<span hidden data-k2-workspace-layout data-navigation=".host" data-cookie="ws"></span><script type="module" src="/${built.entry}"></script></body></html>`,
           });
-        }
         if (blocked && name === built.liveChunk) return route.abort();
         return route.fulfill({ contentType: "text/javascript", body: readFileSync(join(built.directory, name), "utf8") });
       });
@@ -962,9 +959,11 @@ for (const next of ["retry", "page"] as const)
         await page.setViewportSize({ width: 390, height: 800 });
         await page.waitForFunction(() => document.activeElement?.matches(".host") === true);
       } else {
+        // the browser sends it with the next page (a server renders the rail from it)
         await page.reload();
         await page.waitForFunction(() => window.__mounted === true);
-        expect(sent.at(-1)).toContain('"sidebarCollapsed":true');
+        const kept = (await page.context().cookies("https://k2.test/")).find((cookie) => cookie.name === "ws");
+        expect(decodeURIComponent(kept?.value ?? "")).toContain('"sidebarCollapsed":true');
       }
       // the refused chunk is the page's own report
       expect(errors.filter((error) => !error.includes(built.liveChunk))).toEqual([]);
