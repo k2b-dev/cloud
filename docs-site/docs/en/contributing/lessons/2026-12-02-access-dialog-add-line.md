@@ -6,10 +6,10 @@
   there ("Person, Gruppe oder Ager").
 - **Root cause:** The field was drawn as a search because it searches the directory; what it does for the person
   (adds someone, at the level beside it) was not in its sign or its words. The fit check compared the input's
-  `scrollWidth` with its `clientWidth`, which a placeholder never changes, so it passed for any placeholder.
+  `scrollWidth` with its `clientWidth`, which a `placeholder` never changes, so it passed for any `placeholder` text.
 - **Error class:** A control named after its mechanism instead of its outcome, and a layout check that measures a
   property the content under test does not affect.
 - **Guard:** The field shows a person with a plus, "Person, Gruppe oder Agent hinzufügen" ("Hinzufügen …" on the
   phone) and the level as "als Ansehen"; each new hit says "+ als Ansehen". The notebook test in
-  `packages/cloud/src/access/AccessDialogV2.browser.test.ts` measures the placeholder in its own font against the room
+  `packages/cloud/src/access/AccessDialogV2.browser.test.ts` measures the `placeholder` text in its own font against the room
   inside the input at 1440 and 390 px; it fails with the long words on the phone.
