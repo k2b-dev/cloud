@@ -14,6 +14,17 @@ Cloud has two kinds of tests. Unit, render, and behavior tests run anywhere.
 Integration tests need real infrastructure and run only when you point them at
 it explicitly.
 
+Unit tests must also pass with no `CLOUD_TEST_*` targets. CI supplies Valkey,
+so its infrastructure preload initializes the platform clients; without a
+target, it deliberately leaves them uninitialized. Tests that construct SQL
+fragments or spy on native client methods must call `initializeTestPlatform()`
+from `scripts/fixtures/platform.ts` in their setup and close their clients in
+teardown. This creates native handles without requiring a server; database
+executions still need a stub or a gated integration suite. Partial module mocks
+must preserve the real module's other exports instead of relying on the preload
+having loaded them. `scripts/fixtures/platform-offline.test.ts` checks these
+fixtures with all infrastructure targets removed, including in CI.
+
 ## Run every check
 
 ```bash
