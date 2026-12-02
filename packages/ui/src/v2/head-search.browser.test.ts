@@ -164,3 +164,14 @@ test("the form stands where a plain search stands: at the end of the head, 36 px
     { width: 390 },
   );
 });
+
+test("a head search with something at its end keeps its field open, 260 px wide from 768 px", async () => {
+  await withPage("", async (tab) => {
+    const width = await field(tab).evaluate((input) => {
+      const box = input.parentElement!;
+      box.setAttribute("data-with-end", "");
+      return box.getBoundingClientRect().width;
+    });
+    expect(width).toBe(260);
+  });
+});
