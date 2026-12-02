@@ -98,11 +98,10 @@ exceptions. It is the only figure of its size on the screen.
 - Below, after a quiet line: the exceptions, each as "● number word ·
   who" (a state dot, the number bold, the word, the meta). Only real
   exceptions; never their own rows or cards.
-- Mockup hero: 16 px above, 12 px below, 20 px edge; 14 px between its rows and
-  32 px between figure and chart. On the phone figure, chart and
-  exceptions stand one under the other. This is a mockup rule: the current
-  `Band` primitive uses 12/12 padding; `Figures` uses 16/16. Report that
-  port gap rather than claim either primitive supplies 16/12.
+- The hero has its primitive's padding, 20 px edge: `Band` 12 px above and
+  below, `Figures` 16 px; 14 px between its rows and 32 px between figure
+  and chart. On the phone figure, chart and exceptions stand one under the
+  other.
 
 Pick the figure from the brief: the count or amount a person acts on, not
 the size of the table.

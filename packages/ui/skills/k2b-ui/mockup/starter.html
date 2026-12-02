@@ -16,7 +16,7 @@
     label 116 px, context column 400 px from 1680 px, object sign 40 px with radius 6 px.
     ListGroup's normal one-line box is 43 px (16 + 20 + 6 + 1); fixed here with the text moved down for
     text-edge rhythm. The primitive has no fixed-height prop (its `action` is a quiet text action) and its first head is 38 px: port gap.
-    Hero 16/12 and detail sub-head 16/4 are mockup rules; Band is 12/12, Figures 16/16 in the primitives.
+    The hero is a Band (12/12); the detail sub-head 16/4 is a mockup rule.
     Section heads follow the primitives: main 14/600, 52 px minimum; context 13/600, 28 px minimum.
     NavItem hint needs the release after #5059.
     Navigation sheet: the v2 overlay's 48 px top clearance and 44 px touch entries; native dialog keeps it flat
@@ -88,7 +88,7 @@
 
     /* ── list pane: the statement that answers the screen's question, then rows ── */
     .list { border-right: 1px solid var(--k2-line); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-    .sum { display: flex; align-items: center; gap: 14px; padding: 16px var(--k2-edge) 12px; }
+    .sum { display: flex; align-items: center; gap: 14px; padding: 12px var(--k2-edge); }
     .hero { font: var(--figure); color: var(--k2-app-text); font-variant-numeric: tabular-nums; letter-spacing: -0.015em; }
     .sum b { display: block; font: var(--k2-t-body); font-weight: 600; }
     .spark { margin-left: auto; display: grid; justify-items: end; gap: 2px; }

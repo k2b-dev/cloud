@@ -91,8 +91,9 @@ A mockup ports mechanically when it already speaks the library's language.
   before a head ≥ 1.5 × the median gap between adjacent rows in a group,
   after it ≤ 0.75 ×; heads in one list differ by at most 1 px. The same
   rule covers padded rows and centred 44 px table rows (look rule 6).
-  Detail sub-heads use 16/4 spacing; hero padding is 16/12. Section heads
-  use the main/context primitive values (look rule 9).
+  Detail sub-heads use 16/4 spacing; the hero has its
+  primitive's padding (`Band` 12/12, `Figures` 16/16), section heads the
+  main/context primitive values (look rule 9).
 - **Marks for large-app checks.** Mark the frame `data-v2="Workspace"`,
   content columns `data-v2="Pane"` (also `"Pane detail"`), and the phone
   head `data-v2="Bar head"`. Menu, short location and `data-v2="Tabs"`

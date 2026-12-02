@@ -88,8 +88,8 @@ decides.
    median row-to-row text gap, after it ≤ 0.75 ×; see look rule 6 for
    padded `Row` and centred 44 px table examples. List group heads stay
    43 px high; actions are quiet text links, no buttons or hint lines inside.
-   Detail sub-heads have 16/4 spacing. Hero padding is 16/12; section
-   heads follow the explicit primitive differences in look rule 9.
+   Detail sub-heads have 16/4 spacing. Hero padding and section
+   heads are the primitives' (`Band` 12/12, `Figures` 16/16; look rule 9).
    `shoot.mjs` warns when a list's group heads (`data-v2="ListGroup"`) do
    not part with a visibly stronger line, miss either text-gap ratio, or
    differ in height by more than 1 px (rows marked `data-v2="Row"`). No box in a
