@@ -244,6 +244,40 @@ test("the blank card makes a notebook after asking its name, and opens it", asyn
   }
 }, 60_000);
 
+for (const width of [390, 1440])
+  test(`${width}: creating a notebook stays busy after success until the destination document arrives`, async () => {
+    const page = await open(width);
+    let release = () => {};
+    const destination = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let reached = () => {};
+    const navigating = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    await page.route("**/app/notebooks/newbook", async (route) => {
+      reached();
+      await destination;
+      if (!page.isClosed()) await route.fulfill({ contentType: "text/html", body: "<!doctype html><title>opened</title>" });
+    });
+    try {
+      await start(page, "Leeres Notizbuch");
+      const dialog = dialogOf(page);
+      await dialog.getByRole("textbox", { name: "Name" }).fill("Inventur 2027");
+      await dialog.getByRole("button", { name: "Anlegen" }).click();
+      await navigating;
+      if (process.env.QM_SCREENSHOTS === "1")
+        await page.screenshot({ path: `notebooks-validation/notebooks-create-busy-light-${width}.png` });
+      expect(await dialog.getByRole("button", { name: "Anlegen" }).getAttribute("aria-busy")).toBe("true");
+      expect(await dialog.getByRole("button", { name: "Abbrechen" }).isDisabled()).toBe(true);
+      release();
+      await page.waitForURL((url) => url.pathname === "/app/notebooks/newbook");
+    } finally {
+      release();
+      await page.close();
+    }
+  }, 60_000);
+
 test("a name or description longer than the server keeps says so in the dialog and sends nothing", async () => {
   const page = await open();
   try {

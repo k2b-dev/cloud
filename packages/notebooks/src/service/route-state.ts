@@ -1,5 +1,5 @@
 import { extractNamedBlockSummaries, type NamedBlockSummary } from "@k2b/editor/markdown/lib/named-blocks";
-import type { NoteAuthors } from "../lib/activity-actions";
+import type { NoteAuthors, NotebookActivityActor } from "../lib/activity-actions";
 import type { NoteCover, NoteLook } from "../lib/note-appearance";
 import { extractTaskProgress, extractTocFromMarkdown, type TaskProgress, type TocItem } from "../lib/note-insights";
 import { type PresentationMode, resolvePresentationMode } from "../lib/presentation-mode";
@@ -10,6 +10,19 @@ import { notebooksService } from "./index";
 import type { Backlink } from "./links";
 import type { Note } from "./notes";
 import { extractTags } from "./tags";
+
+export type NoteActivitySnapshot = {
+  data: {
+    id: string;
+    actor: NotebookActivityActor;
+    action: string;
+    metadata: Record<string, unknown>;
+    occurrenceCount: number;
+    lastOccurredAt: string;
+  }[];
+  nextCursor: string | null;
+};
+export const NOTE_ACTIVITY_PAGE = 10;
 
 type PublicAttachment = Omit<Attachment, "shortId">;
 
@@ -29,6 +42,7 @@ export type SelectedNoteRouteState = {
     cover?: NoteCover | null;
   };
   noteAuthors: NoteAuthors;
+  initialActivity?: NoteActivitySnapshot | null;
   readonlyMode: boolean;
   tocItems: TocItem[];
   taskProgress: TaskProgress;
@@ -66,6 +80,7 @@ export type EditableNoteRouteData = {
   };
   detail: {
     noteAuthors: NoteAuthors;
+    initialActivity?: NoteActivitySnapshot | null;
     noteId: string;
     noteTitle: string;
     contentMd: string | null;
@@ -128,7 +143,7 @@ export const loadSelectedNoteRouteState = async (params: LoadSelectedNoteParams)
   const namedBlocks = extractNamedBlockSummaries(note.contentMd);
 
   const attachmentShortIds = notebooksService.attachment.extractIds(note.contentMd);
-  const [referencedAttachments, backlinks, outgoing, noteAuthors] = await Promise.all([
+  const [referencedAttachments, backlinks, outgoing, noteAuthors, activity] = await Promise.all([
     attachmentShortIds.length > 0
       ? notebooksService.attachment.listByShortIds({ shortIds: attachmentShortIds, notebookId: params.notebookId })
       : Promise.resolve([]),
@@ -145,12 +160,34 @@ export const loadSelectedNoteRouteState = async (params: LoadSelectedNoteParams)
       limit: NOTE_LINKS_PAGE,
     }),
     notebooksService.activity.noteAuthors({ noteId: note.id }),
+    notebooksService.activity
+      .list({
+        notebookId: params.notebookId,
+        noteId: note.id,
+        userId: params.userId,
+        bypassAccess: params.bypassAccess,
+        limit: NOTE_ACTIVITY_PAGE,
+      })
+      .catch(() => null),
   ]);
 
   return {
     note: await toSelectedNote(note),
     readonlyMode,
     noteAuthors,
+    initialActivity: activity
+      ? {
+          data: activity.items.map(({ id, actor, action, metadata, occurrenceCount, lastOccurredAt }) => ({
+            id,
+            actor,
+            action,
+            metadata,
+            occurrenceCount,
+            lastOccurredAt,
+          })),
+          nextCursor: activity.nextCursor,
+        }
+      : null,
     tocItems,
     taskProgress,
     namedBlocks,
@@ -244,6 +281,7 @@ export const loadEditableNoteRouteData = async (params: ResolveEditableRoutePara
       },
       detail: {
         noteAuthors: state.noteAuthors,
+        initialActivity: state.initialActivity,
         noteId: state.note.id,
         noteTitle: state.note.title,
         contentMd: state.note.contentMd,

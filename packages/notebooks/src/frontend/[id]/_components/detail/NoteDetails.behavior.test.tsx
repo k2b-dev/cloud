@@ -61,6 +61,8 @@ describe("the note details on v2: recovery and pagination", () => {
   const renderPanel = async (initiallyOpen = true) => {
     const { LocaleProvider } = await import("@k2b/ui");
     const { default: Panel } = await import("./NoteDetails");
+    const initialResponse = await answer(new URL("http://localhost/api/notebooks/overview/activity?notebook=Book01&note=Note01"));
+    const initialActivity = initialResponse.ok ? await initialResponse.json() : null;
     return render(
       () =>
         createComponent(LocaleProvider, {
@@ -68,6 +70,7 @@ describe("the note details on v2: recovery and pagination", () => {
           get children() {
             return createComponent(Panel, {
               mode: "edit",
+              initialActivity,
               initiallyOpen,
               fullWidth: false,
               tocItems: [],
@@ -121,6 +124,33 @@ describe("the note details on v2: recovery and pagination", () => {
   const offlineNotice = () => button("Erneut verbinden") ?? null;
   const pane = () => dom.root.querySelector('[data-k2-part="Pane"]');
 
+  test("a failed server activity read waits for an explicit retry, even after a live invalidation", async () => {
+    const { WORKSPACE_EVENT } = await import("../sidebar/workspace-events");
+    answer = () => Response.json({ message: "Unavailable" }, { status: 503 });
+    const dispose = await renderPanel();
+    try {
+      expect(button("Erneut versuchen")).toBeDefined();
+      const covered: Promise<void>[] = [];
+      window.dispatchEvent(
+        new CustomEvent(WORKSPACE_EVENT, {
+          detail: {
+            event: { v: 1, type: "note.updated", notebookId: "Book01", note: { id: "Note01" } },
+            cover: (p: Promise<void>) => covered.push(p),
+          },
+        }),
+      );
+      await Bun.sleep(0);
+      expect(requests).toEqual([]);
+      answer = () => Response.json({ data: [activity(0)], nextCursor: null });
+      button("Erneut versuchen")!.click();
+      await until(() => authors().includes("Author 0"));
+      await Promise.all(covered);
+      expect(requests).toHaveLength(1);
+    } finally {
+      dispose();
+    }
+  });
+
   test("the toggle opens and closes the pane and tells the workspace its state", async () => {
     const states: boolean[] = [];
     const onState = (event: Event) => {
@@ -149,7 +179,7 @@ describe("the note details on v2: recovery and pagination", () => {
     };
     window.addEventListener(RECONNECT_EVENT, onReconnect);
     try {
-      await until(() => requests.length === 1);
+      expect(requests).toHaveLength(0);
       window.dispatchEvent(new CustomEvent(SYNC_STATE_EVENT, { detail: { connected: false, lastSavedAt: null } }));
       const reconnect = () => button("Erneut verbinden")!;
       jest.useFakeTimers();
@@ -204,7 +234,7 @@ describe("the note details on v2: recovery and pagination", () => {
   test("an ended session does not promise a resend or offer a reconnect that cannot work", async () => {
     const dispose = await renderPanel();
     try {
-      await until(() => requests.length === 1);
+      expect(requests).toHaveLength(0);
       window.dispatchEvent(new CustomEvent(SYNC_STATE_EVENT, { detail: { connected: false, lastSavedAt: null, ended: true } }));
       await Bun.sleep(0);
       // The editor's own recovery bar owns this case.
@@ -244,7 +274,7 @@ describe("the note details on v2: recovery and pagination", () => {
       await until(() => authors().length === 3);
       expect(send({ type: "note.comments.changed", notebookId: notebook, noteId: other, noteShortId: null })).toBe(0);
       await Bun.sleep(30);
-      expect(requests).toHaveLength(3);
+      expect(requests).toHaveLength(2);
     } finally {
       dispose();
     }
@@ -327,6 +357,7 @@ describe("the note details on v2: recovery and pagination", () => {
       window.dispatchEvent(
         new CustomEvent(NOTE_SOFT_NAVIGATED_EVENT, {
           detail: {
+            initialActivity: { data: [{ ...activity(1), action: "comment.created" }], nextCursor: null },
             noteId: "Note02",
             noteTitle: "Lager",
             contentMd: "# Lager",
@@ -389,7 +420,7 @@ describe("the note details on v2: recovery and pagination", () => {
       expect(button("Ältere laden")).toBeUndefined();
       button("Neu laden")!.click();
       await until(() => authors().length === 6);
-      expect(requests.map((url) => url.searchParams.get("cursor"))).toEqual([null, "older", "older"]);
+      expect(requests.map((url) => url.searchParams.get("cursor"))).toEqual(["older", "older"]);
       expect(authors()).toEqual(["Author 0", "Author 1", "Author 2", "Author 3", "Author 4", "Author 5"]);
       expect(dom.root.querySelector('[role="alert"]')).toBeNull();
       // Everything is there: the note's creation closes the timeline as its last row.
@@ -414,7 +445,7 @@ describe("the note details on v2: recovery and pagination", () => {
       await until(() => authors().length === 6);
       expect(authors()).toEqual(["Author 0", "Author 1", "Author 2", "Author 3", "Author 4", "Author 5"]);
       expect(button("Weniger anzeigen")).toBeDefined();
-      expect(requests.map((url) => url.searchParams.get("cursor"))).toEqual([null, "older"]);
+      expect(requests.map((url) => url.searchParams.get("cursor"))).toEqual(["older"]);
       expect(button("Ältere laden")).toBeUndefined();
     } finally {
       dispose();

@@ -68,6 +68,7 @@ test("the authorized route snapshot carries authors, outgoing links, and tags in
   const linked = { noteId: "note02", title: "Glossary", notebookId: "book02", notebookName: "Private", updatedAt: timestamp };
   const outgoing = spyOn(notebooksService.note.outgoingLinks, "list").mockResolvedValue([linked]);
   const authorsRead = spyOn(notebooksService.activity, "noteAuthors").mockResolvedValue(authors);
+  const activityRead = spyOn(notebooksService.activity, "list").mockResolvedValue({ items: [], nextCursor: null });
   try {
     const result = await loadEditableNoteRouteData({ ...base, href: "/app/notebooks/book01/notes/note01" });
     expect(result.kind).toBe("ok");
@@ -80,10 +81,16 @@ test("the authorized route snapshot carries authors, outgoing links, and tags in
     // Backlinks are bounded the same way: the first page and the total (#4417).
     expect(backlinks).toHaveBeenCalledWith({ noteId, userId: base.userId, bypassAccess: base.bypassAccess, limit: 100 });
     expect(result.state.detail.backlinksTotal).toBe(0);
+    expect(result.state.detail.initialActivity).toEqual({ data: [], nextCursor: null });
+    expect(activityRead).toHaveBeenCalledWith({ notebookId: base.notebookId, noteId, userId: base.userId, bypassAccess: false, limit: 10 });
+    activityRead.mockRejectedValueOnce(new Error("Activity unavailable"));
+    const failed = await loadEditableNoteRouteData({ ...base, href: "/app/notebooks/book01/notes/note01" });
+    expect(failed.kind === "ok" && failed.state.detail.initialActivity).toBeNull();
   } finally {
     note.mockRestore();
     backlinks.mockRestore();
     outgoing.mockRestore();
     authorsRead.mockRestore();
+    activityRead.mockRestore();
   }
 });

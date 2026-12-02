@@ -199,6 +199,24 @@ Der Wareneingang ist die erste Station im Lager. Hier prüfen wir jede Lieferung
             />
           </Pane>
           <NoteDetails
+            initialActivity={
+              params.get("activity") === "error"
+                ? null
+                : {
+                    data:
+                      params.get("activity") === "empty"
+                        ? []
+                        : ["note.edited", "comment.created", "note.restored", "note.edited", "note.created"].map((action, index) => ({
+                            id: `activity-${index}`,
+                            actor: { kind: "user" as const, id: JANA, displayName: "Jana Berger", avatarHash: "h1" },
+                            action,
+                            metadata: { commentId: "m11" },
+                            occurrenceCount: 1,
+                            lastOccurredAt: "2026-10-16T19:18:00.000Z",
+                          })),
+                    nextCursor: null,
+                  }
+            }
             mode={state === "readonly" ? "read" : "edit"}
             fullWidth={false}
             initiallyOpen

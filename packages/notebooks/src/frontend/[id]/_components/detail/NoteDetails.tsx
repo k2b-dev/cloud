@@ -43,7 +43,7 @@ import type { NoteAuthors, NotebookActivityActor } from "../../../../lib/activit
 import type { NoteLook } from "../../../../lib/note-appearance";
 import type { PresentationMode } from "../../../../lib/presentation-mode";
 import type { Backlink } from "../../../../service/links";
-import type { NoteDetailRelations } from "../../../../service/route-state";
+import type { NoteActivitySnapshot, NoteDetailRelations } from "../../../../service/route-state";
 import { describeNoteActivity, describeNoteActivityEntry } from "../../../activity-messages";
 import { attachmentPreviewKind, openAttachment } from "../../../lib/attachment-preview";
 import { buildAttachmentContentUrl } from "../../../lib/editor/attachment-url";
@@ -100,6 +100,7 @@ import type { TocItem } from "./toc";
 export type NoteDetailsProps = {
   presentationMode?: PresentationMode;
   noteAuthors?: NoteAuthors;
+  initialActivity?: NoteActivitySnapshot | null;
   mode: "edit" | "read";
   initiallyOpen: boolean;
   fullWidth: boolean;
@@ -140,6 +141,7 @@ export type NoteDetailsProps = {
 
 type SoftNavigatedDetail = {
   noteAuthors: NoteAuthors;
+  initialActivity?: NoteActivitySnapshot | null;
   noteId: string;
   noteTitle: string;
   contentMd: string | null;
@@ -223,37 +225,51 @@ export default function NoteDetails(props: NoteDetailsProps) {
   const [noteIcon, setNoteIcon] = createSignal(props.noteIcon ?? null);
   const [contentMd, setContentMd] = createSignal(props.contentMd);
   const [historyIncomplete, setHistoryIncomplete] = createSignal(props.historyIncomplete);
-  const [backlinks, setBacklinks] = createSignal<Backlink[]>(props.backlinks);
-  const [backlinksTotal, setBacklinksTotal] = createSignal(props.backlinksTotal);
-  // The server sent page 1; the next one is counted by page, not by the loaded rows: an edit while reading can move a
-  // backlink between pages, and the deduplicated list is then shorter than the pages it came from.
-  const [backlinksNextPage, setBacklinksNextPage] = createSignal(2);
-  const [backlinksHasNext, setBacklinksHasNext] = createSignal(props.backlinks.length < props.backlinksTotal);
-  const [backlinksLoading, setBacklinksLoading] = createSignal(false);
-  const [backlinksFailed, setBacklinksFailed] = createSignal(false);
-  /** The next page of backlinks, appended; a note opened meanwhile keeps its own list and its own loading state. */
-  const loadMoreBacklinks = async () => {
-    const forNote = noteId();
-    setBacklinksLoading(true);
-    setBacklinksFailed(false);
-    try {
-      const response = await apiClient[":id"].notes[":noteId"].backlinks.$get({
-        param: { id: props.notebookId, noteId: forNote },
-        query: { page: String(backlinksNextPage()), per_page: String(BACKLINKS_PAGE) },
-      });
-      if (!response.ok) throw new Error(`backlinks ${response.status}`);
+  const [backlinksSnapshot, setBacklinksSnapshot] = createSignal({
+    noteId: props.noteId,
+    data: props.backlinks,
+    total: props.backlinksTotal,
+  });
+  const firstBacklinksPage = (snapshot: ReturnType<typeof backlinksSnapshot>) => ({
+    ...snapshot,
+    nextPage: snapshot.data.length < snapshot.total ? 2 : null,
+  });
+  const backlinkPages = query.createInfinite<ReturnType<typeof backlinksSnapshot>, ReturnType<typeof firstBacklinksPage>, number>({
+    source: backlinksSnapshot,
+    initial: { source: backlinksSnapshot(), pages: [firstBacklinksPage(backlinksSnapshot())] },
+    loadPage: async (snapshot, { cursor, abortSignal }) => {
+      if (cursor === undefined) return firstBacklinksPage(snapshot);
+      const response = await apiClient[":id"].notes[":noteId"].backlinks.$get(
+        { param: { id: props.notebookId, noteId: snapshot.noteId }, query: { page: String(cursor), per_page: String(BACKLINKS_PAGE) } },
+        { init: { signal: abortSignal } },
+      );
+      if (!response.ok) throw new Error(t().backlinksLoadShort);
       const page = await response.json();
-      if (noteId() !== forNote) return;
-      setBacklinks((loaded) => [...loaded, ...page.data.filter((next) => !loaded.some((known) => known.noteId === next.noteId))]);
-      setBacklinksTotal(page.pagination.total);
-      setBacklinksHasNext(page.pagination.has_next);
-      setBacklinksNextPage((next) => next + 1);
-    } catch {
-      if (noteId() === forNote) setBacklinksFailed(true);
-    } finally {
-      if (noteId() === forNote) setBacklinksLoading(false);
-    }
-  };
+      return {
+        noteId: snapshot.noteId,
+        data: page.data,
+        total: page.pagination.total,
+        nextPage: page.pagination.has_next ? cursor + 1 : null,
+      };
+    },
+    getNextCursor: (page) => page.nextPage,
+  });
+  const currentBacklinkPages = () => backlinkPages.pages().filter((page) => page.noteId === noteId());
+  const backlinks = createMemo(() => {
+    const seen = new Set<string>();
+    return currentBacklinkPages()
+      .flatMap((page) => page.data)
+      .filter((link) => {
+        if (seen.has(link.noteId)) return false;
+        seen.add(link.noteId);
+        return true;
+      });
+  });
+  const backlinksTotal = () => currentBacklinkPages().at(-1)?.total ?? backlinksSnapshot().total;
+  const backlinksLoading = () => backlinkPages.loadingMore();
+  const backlinksFailed = () => backlinkPages.error() && !backlinksLoading();
+  const backlinksHasNext = () => backlinkPages.hasMore();
+  const loadMoreBacklinks = () => backlinkPages.loadMore();
   const [relations, setRelations] = createSignal<NoteDetailRelations>(props.relations);
   const [createdAt, setCreatedAt] = createSignal(props.createdAt);
   const [updatedAt, setUpdatedAt] = createSignal(props.updatedAt);
@@ -271,9 +287,15 @@ export default function NoteDetails(props: NoteDetailsProps) {
 
   /** What the activity read last asked for, so Retry repeats a failed refresh or a failed older page. */
   let activityRead: "fresh" | "older" = "fresh";
-  const noteActivity = query.createInfinite<string, ActivityPage, string>({
-    source: noteId,
-    loadPage: async (currentNoteId, { cursor, abortSignal }) => {
+  const [activitySnapshot, setActivitySnapshot] = createSignal({ noteId: props.noteId, page: props.initialActivity ?? null, retry: 0 });
+  const noteActivity = query.createInfinite<ReturnType<typeof activitySnapshot>, ActivityPage | null, string>({
+    source: activitySnapshot,
+    enabled: () => activitySnapshot().page !== null || activitySnapshot().retry > 0,
+    initial: { source: activitySnapshot(), pages: [props.initialActivity ? { ...props.initialActivity, noteId: props.noteId } : null] },
+    loadPage: async (snapshot, { cursor, abortSignal, cause }): Promise<ActivityPage | null> => {
+      const currentNoteId = snapshot.noteId;
+      if (cause.type === "source" && snapshot.retry === 0 && cursor === undefined)
+        return snapshot.page ? { ...snapshot.page, noteId: currentNoteId } : null;
       const response = await apiClient.overview.activity.$get(
         {
           query: {
@@ -289,7 +311,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
       const page = (await response.json()) as Omit<ActivityPage, "noteId">;
       return { ...page, noteId: currentNoteId };
     },
-    getNextCursor: (page) => page.nextCursor,
+    getNextCursor: (page) => page?.nextCursor,
     // A comment or a saved change of this note adds to its log, so the log reads again, like the comments do.
     subscribe: ({ invalidate }) => {
       const onWorkspaceEvent = (raw: Event) => {
@@ -309,7 +331,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
   const activityItems = createMemo(() =>
     noteActivity
       .pages()
-      .flatMap((page) => page.data)
+      .flatMap((page) => (page?.noteId === noteId() ? page.data : []))
       .filter((item) => item.action !== "note.created"),
   );
   /**
@@ -612,12 +634,8 @@ export default function NoteDetails(props: NoteDetailsProps) {
       setTocItems(detail.tocItems);
       setActiveHeading(null);
       setTasks(detail.taskProgress);
-      setBacklinks(detail.backlinks);
-      setBacklinksTotal(detail.backlinksTotal);
-      setBacklinksNextPage(2);
-      setBacklinksHasNext(detail.backlinks.length < detail.backlinksTotal);
-      setBacklinksLoading(false);
-      setBacklinksFailed(false);
+      setBacklinksSnapshot({ noteId: detail.noteId, data: detail.backlinks, total: detail.backlinksTotal });
+      setActivitySnapshot({ noteId: detail.noteId, page: detail.initialActivity ?? null, retry: 0 });
       setRelations(detail.relations);
       setActivityExpanded(false);
       const ids = detail.attachments.map((attachment) => attachment.id);
@@ -816,7 +834,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
 
   /** The closed activity's one line: its newest entry, the note's creation, or why new entries are missing. */
   const _activitySummary = () => {
-    if (noteActivity.error() && activityItems().length === 0) return t().activityLoadShort;
+    if (activityFailed() && activityItems().length === 0) return t().activityLoadShort;
     const newest = activityItems()[0];
     if (newest)
       return `${actorName(newest.actor)} ${describeNoteActivity(newest.action, { self: isSelf(newest.actor), locale: locale() })}`;
@@ -828,8 +846,13 @@ export default function NoteDetails(props: NoteDetailsProps) {
   };
 
   /** Every entry is loaded and shown, so the timeline reaches its start: the note's creation. */
-  const activityComplete = () => !noteActivity.hasMore() && (activityExpanded() || hiddenActivity() === 0);
-  const retryActivity = () => void (activityRead === "older" ? noteActivity.loadMore() : noteActivity.refresh());
+  const activityFailed = () =>
+    !!noteActivity.error() || (activitySnapshot().page === null && activitySnapshot().retry === 0) || noteActivity.pages()[0] === null;
+  const activityComplete = () => !activityFailed() && !noteActivity.hasMore() && (activityExpanded() || hiddenActivity() === 0);
+  const retryActivity = () => {
+    if (activityRead === "older") void noteActivity.loadMore();
+    else setActivitySnapshot((snapshot) => ({ ...snapshot, retry: snapshot.retry + 1 }));
+  };
 
   // ── Drawing (v2) ──────────────────────────────────────────────────────
 
@@ -1106,6 +1129,9 @@ export default function NoteDetails(props: NoteDetailsProps) {
                       )}
                     </For>
                   </div>
+                  <Show when={backlinksLoading()}>
+                    <Loading rows={Math.max(1, currentBacklinkPages().at(-1)?.data.length ?? 1)} lines={1} />
+                  </Show>
                   {/* A failed page keeps the loaded rows and says so with Retry. */}
                   <Show when={backlinksFailed()}>
                     <Failed text={t().backlinksLoadShort} onRetry={() => void loadMoreBacklinks()} />
@@ -1328,12 +1354,12 @@ export default function NoteDetails(props: NoteDetailsProps) {
           <Facts items={propertyFacts} />
         </Section>
 
-        {/* The log loads after the first paint and is the last section, so nothing above it moves when it arrives. */}
+        {/* The first activity page comes from the same authorized server snapshot as the note. */}
         <Section
           level={3}
           title={t().activity}
           more={
-            !noteActivity.error() && noteActivity.hasMore() && (activityExpanded() || hiddenActivity() === 0)
+            !activityFailed() && noteActivity.hasMore() && (activityExpanded() || hiddenActivity() === 0)
               ? {
                   label: t().loadOlder,
                   onClick: () => {
@@ -1350,27 +1376,30 @@ export default function NoteDetails(props: NoteDetailsProps) {
                 : undefined
           }
         >
-          <Show when={noteActivity.error() && activityItems().length === 0}>
+          <Show when={activityFailed() && !noteActivity.loading() && !noteActivity.refreshing() && activityItems().length === 0}>
             <Failed text={t().activityLoadShort} onRetry={retryActivity} />
           </Show>
           <Show
-            when={!noteActivity.loading() || activityItems().length > 0 || noteActivity.error()}
-            fallback={<Loading rows={3} lines={2} />}
+            when={!noteActivity.loading() && !(noteActivity.refreshing() && activityFailed() && activityItems().length === 0)}
+            fallback={<Loading rows={Math.max(1, visibleActivity().length)} lines={2} />}
           >
-            <For each={visibleActivity()}>
+            <Index each={visibleActivity()}>
               {(item) => (
                 <Row
-                  avatar={person(item.actor)}
+                  avatar={person(item().actor)}
                   lines={[
-                    person(item.actor).name,
-                    `${describeNoteActivityEntry(item.action, locale())}${item.occurrenceCount > 1 ? ` ${t().times({ count: item.occurrenceCount })}` : ""}`,
+                    person(item().actor).name,
+                    `${describeNoteActivityEntry(item().action, locale())}${item().occurrenceCount > 1 ? ` ${t().times({ count: item().occurrenceCount })}` : ""}`,
                   ]}
-                  time={relative(item.lastOccurredAt)}
-                  href={activityHref(item)}
-                  onOpen={activityHref(item) ? undefined : () => revealComment(item)}
+                  time={relative(item().lastOccurredAt)}
+                  href={activityHref(item())}
+                  onOpen={activityHref(item()) ? undefined : () => revealComment(item())}
                 />
               )}
-            </For>
+            </Index>
+            <Show when={noteActivity.loadingMore()}>
+              <Loading rows={Math.max(1, noteActivity.pages().at(-1)?.data.length ?? 1)} lines={2} />
+            </Show>
             <Show when={activityComplete()}>
               <Row
                 avatar={person(authors().createdBy)}
@@ -1380,7 +1409,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
               />
             </Show>
           </Show>
-          <Show when={noteActivity.error() && activityItems().length > 0}>
+          <Show when={activityFailed() && activityItems().length > 0}>
             <Notice tone="bad" actions={[{ label: t().reload, onClick: retryActivity }]}>
               {t().activityLoadShort}
             </Notice>
