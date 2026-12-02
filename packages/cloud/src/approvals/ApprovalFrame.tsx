@@ -70,6 +70,8 @@ export type ApprovalFrameProps = {
    * always keeps its room.
    */
   reserve?: NoticeRowProps["reserve"];
+  /** The person answered here and the answer was accepted; a decision made elsewhere, a refused answer and an expiry are not theirs. */
+  own?: boolean;
   alert?: boolean;
   quietAlert?: boolean;
   /** A domain-specific main control, e.g. a public SplitButton; NoticeRow still owns its placement. */
@@ -89,16 +91,16 @@ export function ApprovalFrame(props: ApprovalFrameProps): JSX.Element {
   onCleanup(() => detailsAbort?.abort());
   // A receipt takes its content's height at once after the person's own answer, and when it is first drawn as one. One
   // that becomes final by itself (decided elsewhere, expired) moves nothing below and keeps the height until then.
-  const [answered, setAnswered] = createSignal(false);
-  const tone = createMemo(() => props.status?.tone);
-  const final = () =>
-    props.state === "expired" || (props.state === "decided" && ["done", "off", "error", "expired"].includes(tone() ?? ""));
-  const drawnFinal = untrack(final);
-  const compact = () => final() && (drawnFinal || answered());
-  // An answer that failed is open again: a later end by itself is not the person's.
+  const final = createMemo(
+    () =>
+      props.state === "expired" || (props.state === "decided" && ["done", "off", "error", "expired"].includes(props.status?.tone ?? "")),
+  );
+  const [drawnFinal, setDrawnFinal] = createSignal(untrack(final));
+  // The same frame can ask again, such as for a code run's next website: that question is not the receipt drawn before.
   createEffect(() => {
-    if (tone() === "warning") setAnswered(false);
+    if (!final()) setDrawnFinal(false);
   });
+  const compact = () => final() && (drawnFinal() || Boolean(props.own));
   const sentence = () =>
     props.state === "loading" && !props.sentence
       ? t().frameLoading
@@ -147,7 +149,6 @@ export function ApprovalFrame(props: ApprovalFrameProps): JSX.Element {
     focusOwned = Boolean(root?.contains(root.ownerDocument.activeElement)) || Boolean(detailsAbort);
     setPending(confirming ? "confirm" : "secondary");
     setAnswerFailure(false);
-    setAnswered(true);
     try {
       const choice = confirming && remembered() && props.remember && props.mode !== "edit" ? props.remember : answer;
       await choice.onSelect();
@@ -156,8 +157,6 @@ export function ApprovalFrame(props: ApprovalFrameProps): JSX.Element {
       props.onAnswerError?.(error);
     } finally {
       setPending(null);
-      // It answered nothing, such as "Change" or a failed save: the request still waits.
-      if (props.state === "open") setAnswered(false);
       queueMicrotask(restoreFocus);
     }
   };

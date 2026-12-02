@@ -96,12 +96,18 @@ export function NoticeRow(props: NoticeRowProps): JSX.Element {
   // The height a reserving row reached at its present width. Its CSS holds it as a minimum, so a state with less in it
   // (a running answer, a receipt) moves nothing below. It never changes the size it was measured at.
   const [held, setHeld] = createSignal(0);
+  // The room a row that started by loading keeps for its unknown content, at the width it was drawn at.
+  let floor = 0;
   const holdAnew = () => {
     setHeld(0);
-    if (host && reserve() !== false) setHeld(host.getBoundingClientRect().height);
+    if (host && reserve() !== false) setHeld(Math.max(floor, host.getBoundingClientRect().height));
   };
+  // It loads and shows no controls: its height is kept, not measured.
+  const blind = () =>
+    Boolean(host?.querySelector('.k2b-notice-card[aria-busy="true"]') && !host.querySelector(".k2b-notice-card__actions > *"));
   onMount(() => {
     if (!host) return;
+    if (blind()) floor = host.getBoundingClientRect().height;
     const isNarrow = (width: number) => width <= 35 * Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
     // Receipts size to their content: choose the controls before the first paint. Later changes must not resize the
     // observed box inside the observer's callback, which would create a resize loop.
@@ -117,6 +123,7 @@ export function NoticeRow(props: NoticeRowProps): JSX.Element {
         // Another width wraps anew: what the row held belongs to the old one.
         frame = requestAnimationFrame(() => {
           seenWidth = box.width;
+          floor = 0;
           setNarrow(next);
           holdAnew();
         });
@@ -125,9 +132,18 @@ export function NoticeRow(props: NoticeRowProps): JSX.Element {
     });
     observer.observe(host);
     // A fallback font can be wider than the font it stands for: what the row held for it goes when that font arrives.
-    document.fonts?.addEventListener("loadingdone", holdAnew);
+    // Another font of the page says nothing about this row, and room kept for unknown content belongs to no font.
+    const fontArrived = (event: Event) => {
+      if (!host || blind()) return;
+      const own = getComputedStyle(host)
+        .fontFamily.replaceAll(/["']/g, "")
+        .split(/\s*,\s*/);
+      const arrived = (event as FontFaceSetLoadEvent).fontfaces ?? [];
+      if (arrived.some((face) => own.includes(face.family.replaceAll(/["']/g, "")))) holdAnew();
+    };
+    document.fonts?.addEventListener("loadingdone", fontArrived);
     onCleanup(() => {
-      document.fonts?.removeEventListener("loadingdone", holdAnew);
+      document.fonts?.removeEventListener("loadingdone", fontArrived);
       cancelAnimationFrame(frame);
       observer.disconnect();
     });

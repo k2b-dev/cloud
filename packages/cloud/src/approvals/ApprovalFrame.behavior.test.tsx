@@ -74,6 +74,7 @@ const reserveTest = (name: string, run: (frame: FrameDriver) => Promise<void>) =
     const { ApprovalFrame } = await import("./ApprovalFrame");
     const [state, setState] = createSignal<ApprovalFrameProps["state"]>("open");
     const [status, setStatus] = createSignal<ApprovalFrameProps["status"]>();
+    const [own, setOwn] = createSignal(false);
     let answer: () => void | Promise<void> = () => {};
     const draw = () =>
       render(
@@ -82,6 +83,7 @@ const reserveTest = (name: string, run: (frame: FrameDriver) => Promise<void>) =
             locale="de"
             state={state()}
             status={status()}
+            own={own()}
             source={{ name: "Mail", icon: "ti ti-mail" }}
             sentence="Nachricht senden?"
             reason={{ text: "Mail fragt nach" }}
@@ -91,7 +93,8 @@ const reserveTest = (name: string, run: (frame: FrameDriver) => Promise<void>) =
         dom.root,
       );
     let dispose = draw();
-    const become = (next: ApprovalFrameProps["state"], tone?: ChatOutcomeTone) => {
+    const become = (next: ApprovalFrameProps["state"], tone?: ChatOutcomeTone, accepted = false) => {
+      setOwn(accepted);
       setStatus(tone ? { tone, label: "x" } : undefined);
       setState(next);
     };
@@ -117,7 +120,7 @@ const reserveTest = (name: string, run: (frame: FrameDriver) => Promise<void>) =
     }
   });
 type FrameDriver = {
-  become: (state: ApprovalFrameProps["state"], tone?: ChatOutcomeTone) => void;
+  become: (state: ApprovalFrameProps["state"], tone?: ChatOutcomeTone, accepted?: boolean) => void;
   onAnswer: (run: () => void | Promise<void>) => void;
   answer: () => void;
   redraw: () => void;
@@ -132,7 +135,7 @@ reserveTest("after the person's own answer the receipt gives up the held height 
   (frame.card()!.querySelector("[data-approval-primary]") as HTMLElement).focus();
   frame.answer();
   expect(frame.holds()).toBe(true);
-  frame.become("decided", "done");
+  frame.become("decided", "done", true);
   await waitFor(() => !frame.holds());
   await waitFor(() => frame.focused() === frame.card());
   // After a reload the same receipt is drawn compact.
@@ -163,10 +166,39 @@ reserveTest("a failed answer keeps the height, and a later end by itself moves n
   expect(frame.holds()).toBe(true);
 });
 
+reserveTest("an answer that was not accepted is nobody's: the end that comes keeps the height", async (frame) => {
+  frame.onAnswer(() => frame.become("sending", "running"));
+  frame.answer();
+  await Bun.sleep(0);
+  frame.become("decided", "off");
+  await Bun.sleep(0);
+  expect(frame.holds()).toBe(true);
+});
+
 reserveTest("a click that answers nothing keeps the height of what waits", async (frame) => {
   frame.answer();
   await Bun.sleep(0);
   frame.become("expired", "off");
+  await Bun.sleep(0);
+  expect(frame.holds()).toBe(true);
+});
+
+reserveTest("the next question in the same frame starts anew: its end by itself keeps the height", async (frame) => {
+  // First an answer of the person's own, then a receipt drawn as one; both questions after them end by themselves.
+  frame.onAnswer(() => frame.become("sending", "running"));
+  frame.answer();
+  frame.become("decided", "done", true);
+  await waitFor(() => !frame.holds());
+  frame.become("open");
+  expect(frame.holds()).toBe(true);
+  frame.become("decided", "off");
+  await Bun.sleep(0);
+  expect(frame.holds()).toBe(true);
+  frame.become("decided", "done", true);
+  frame.redraw();
+  expect(frame.holds()).toBe(false);
+  frame.become("open");
+  frame.become("decided", "off");
   await Bun.sleep(0);
   expect(frame.holds()).toBe(true);
 });

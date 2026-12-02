@@ -327,6 +327,43 @@ describe("v10 approval card in Chromium", () => {
     }
   }, 60_000);
 
+  test("withdrawing with the keyboard puts the focus on the receipt, a failed one back on the control, and a person who moved on keeps theirs", async () => {
+    for (const width of [1440, 390])
+      for (const end of ["failed", "withdrawn", "moved"] as const) {
+        const h = await open(width, "light", "de", "withdraw");
+        try {
+          await h.page.locator(".assistant-code-version-host[data-state=waiting] .cloud-approval-frame").waitFor();
+          const first = await boxes(h.page);
+          const withdraw = h.page.getByRole("button", { name: "Zurückziehen", exact: true });
+          await withdraw.focus();
+          await h.page.keyboard.press("Enter");
+          await h.page.waitForFunction(() => document.querySelector(".assistant-code-version-host [aria-busy=true]"));
+          if (end === "moved") await h.page.getByRole("button", { name: "Zur Karte", exact: true }).focus();
+          await h.page.evaluate((ok) => (window as unknown as { finishWithdraw(ok: boolean): void }).finishWithdraw(ok), end !== "failed");
+          if (end === "failed") {
+            await h.page.locator(".assistant-code-version-host [role=alert]:not(:empty)").first().waitFor();
+            await settled(h.page);
+            expect(await h.page.evaluate(() => document.activeElement?.textContent?.trim())).toBe("Zurückziehen");
+            expect(await stableBoxes(h.page)).toEqual({ card: first.card, next: first.next });
+          } else {
+            await h.page.locator(".assistant-code-version-host[data-state=withdrawn] .cloud-approval-frame").waitFor();
+            await settled(h.page);
+            const focused = await h.page.evaluate(() =>
+              document.activeElement?.classList.contains("cloud-approval-frame") ? "receipt" : document.activeElement?.textContent?.trim(),
+            );
+            expect([width, end, focused]).toEqual([width, end, end === "moved" ? "Zur Karte" : "receipt"]);
+            const after = await boxes(h.page);
+            // The person's own answer is final: compact on the phone, and the next section moves up by exactly that.
+            if (width === 390) expect(after.card.height).toBeLessThan(first.card.height);
+            expect(first.next.y - after.next.y).toBeCloseTo(first.card.height - after.card.height, 1);
+          }
+          expect(h.errors).toEqual([]);
+        } finally {
+          await h.close();
+        }
+      }
+  }, 120_000);
+
   test("keyboard activation retains focus after failure and the phone leaves no room change", async () => {
     for (const width of [1440, 390])
       for (const theme of ["light", "dark"]) {

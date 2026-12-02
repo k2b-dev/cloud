@@ -133,6 +133,36 @@ for (const [label, text] of [
         }
       }, 60_000);
 
+/** A font that finished loading: the row's own, unless another family is named. */
+const fontArrives = (page: Page, family?: string) =>
+  page.evaluate((name) => {
+    const own = getComputedStyle(document.querySelector("#root .k2b-notice-card")!).fontFamily.split(",")[0]!.replaceAll(/["']/g, "");
+    document.fonts.dispatchEvent(Object.assign(new Event("loadingdone"), { fontfaces: [{ family: name ?? own }] }));
+  }, family);
+
+test("a font that arrives while the row loads moves nothing, neither its own nor another", async () => {
+  for (const start of ["open", "loading"] as const) {
+    const { page, errors } = await open(390, "light", { label: "Enable", eyebrow: false, sentence: "Version 1 is ready.", start });
+    try {
+      const first = await geometry(page);
+      await set(page, "loading");
+      for (const family of [undefined, "Another Font"]) {
+        await fontArrives(page, family);
+        const now = await geometry(page);
+        expect([start, family, now.card, now.below]).toEqual([start, family, first.card, first.below]);
+      }
+      // What it kept for unknown content stays when the content is there.
+      await set(page, "open");
+      await fontArrives(page);
+      const open = await geometry(page);
+      expect([start, open.card, open.below]).toEqual([start, first.card, first.below]);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }
+}, 60_000);
+
 test("a font that arrives late takes back what the row held for its wider fallback", async () => {
   const { page, errors, sent } = await open(320, "light", { label: "Send the question to Mrs Berger", eyebrow: false });
   try {
@@ -142,7 +172,10 @@ test("a font that arrives late takes back what the row held for its wider fallba
     // The arriving font is narrower: the labels now fit their halves. The browser says so with `loadingdone`.
     await page.addStyleTag({ content: "#root .k2b-button { font-size: 3px !important; }" });
     expect((await geometry(page)).card[3]).toBe(held.card[3]!);
-    await page.evaluate(() => document.fonts.dispatchEvent(new Event("loadingdone")));
+    // A font another part of the page loads says nothing about this row.
+    await fontArrives(page, "Another Font");
+    expect((await geometry(page)).card[3]).toBe(held.card[3]!);
+    await fontArrives(page);
     const arrived = await geometry(page);
     expect(arrived.card[3]).toBeLessThan(held.card[3]!);
     expect(spaces(arrived)).toEqual([12, 11]);
