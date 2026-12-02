@@ -126,6 +126,7 @@ export function connectWaitingQuestions(
   );
   /** The first new row, or a place to go on from when the pressed button is gone, so a press never drops the focus. */
   const placeFocus = (pressed: Element | null, place: Element | null, added: ReadonlySet<string>) => {
+    // On the body the focus fell, with the button that rendering removed; or the person went there (`watchLeaving`).
     if (document.activeElement !== pressed && document.activeElement !== document.body) return;
     const root = state.element();
     const entries = [...(root?.querySelectorAll<HTMLElement>("[data-waiting-question]") ?? [])];
@@ -141,39 +142,61 @@ export function connectWaitingQuestions(
     if (retry) return retry.focus();
     const last = entries.at(-1);
     if (last) return focusEntry(last);
-    // Only approvals, or nothing, is left: their cards take the focus themselves, and an empty page as a whole does.
-    const rest = [
-      ...(place?.querySelectorAll<HTMLElement>("article.cloud-approval [tabindex='-1'], article.cloud-approval[tabindex]") ?? []),
-    ].at(-1);
-    if (rest) return rest.focus();
+    // Only approvals, or nothing, is left: a card takes the focus itself, never one of its answers, or the page does.
+    const card = [...(place?.querySelectorAll<HTMLElement>(".cloud-approval [data-approval-frame]") ?? [])].at(-1);
+    card?.focus();
+    // A card whose answers are not armed yet is inert and takes no focus.
+    if (card && document.activeElement === card) return;
     if (place instanceof HTMLElement) {
       place.tabIndex = -1;
       place.focus({ preventScroll: true });
     }
   };
+  /** Whether the person goes elsewhere while a read runs: a press or a key outside the button, or Tab. */
+  const watchLeaving = (pressed: Element | null) => {
+    const watch = new AbortController();
+    let left = false;
+    const note = (event: Event) => {
+      if (
+        (event instanceof KeyboardEvent && event.key === "Tab") ||
+        !(event.target instanceof Node && pressed !== document.body && pressed?.contains(event.target))
+      )
+        left = true;
+    };
+    for (const type of ["pointerdown", "keydown"]) document.addEventListener(type, note, { capture: true, signal: watch.signal });
+    return () => {
+      watch.abort();
+      return left;
+    };
+  };
   const loadMore = async () => {
     const pressed = document.activeElement;
     const place = pressed?.closest('[data-k2-part="Pane"]') ?? null;
+    const stopWatching = watchLeaving(pressed);
+    const added = await readMore();
+    if (!stopWatching() && added) placeFocus(pressed, place, added);
+  };
+  /** Reads on and answers with the new rows; undefined when a later change of the page took over. */
+  const readMore = async (): Promise<ReadonlySet<string> | undefined> => {
     if (refresh) {
       await refreshPages();
-      return placeFocus(pressed, place, new Set());
+      return new Set();
     }
     const current = paging();
     const first = props.questionsPage?.();
     if (!current.cursor || !first) return;
     const signal = pageController.signal;
-    let added: ReadonlySet<string> = new Set();
     try {
       const next = await readPages(first, current, signal);
       if (!next || signal.aborted) return;
       const known = new Set([...props.questions(), ...current.items, ...(automations() ?? [])].map((item) => item.id));
-      added = new Set(next.items.filter((item) => item.kind !== "approval" && !known.has(item.id)).map((item) => item.id));
       setPaging(next);
+      return new Set(next.items.filter((item) => item.kind !== "approval" && !known.has(item.id)).map((item) => item.id));
     } catch {
       if (signal.aborted) return;
       setPaging({ ...current, loading: false, failed: true });
+      return new Set();
     }
-    placeFocus(pressed, place, added);
   };
   const loadApprovals = async () => {
     setApprovals(undefined);

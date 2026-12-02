@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import type { AiOpenQuestion } from "@k2b/cloud/ai";
+import type { PendingApproval } from "@k2b/cloud/contracts/approvals";
 import { type AiOpenQuestionsCursor, aiOpenQuestionsPage, compareAiOpenQuestions } from "@k2b/cloud/contracts/open-questions";
 import { createSignal } from "solid-js";
 import { delegateEvents, render } from "solid-js/web";
@@ -46,16 +47,32 @@ const pageOf = (items: readonly AiOpenQuestion[], cursor?: AiOpenQuestionsCursor
     items.length,
   );
 
-const mount = () => {
+const secret = question("secret", "secret-1", "Zugang eintragen", "2026-11-01T12:00:00.000Z");
+/** A request the approvals list shows as a card. */
+const request = (id: string, offer: string): PendingApproval => ({
+  id,
+  app: { id: "mail", name: "Mail", icon: "ti ti-mail" },
+  action: "draft.send",
+  assurance: "confirm",
+  sentence: `Mail: Angebot ${offer} senden`,
+  review: null,
+  requester: { kind: "chat", appId: "assistant", title: "Wartung Oktober", href: "/app/assistant?conversation=Wart42" },
+  remember: { chat: false, always: false, website: false },
+  createdAt: "2026-11-10T12:00:00.000Z",
+  expiresAt: "2099-11-11T12:00:00.000Z",
+});
+
+const mount = (start: { items?: AiOpenQuestion[]; cards?: PendingApproval[] } = {}) => {
   const dom = createDomTestHarness();
   cleanups.push(() => void dom.cleanup());
-  const server = { items: everything, fails: false, gate: undefined as Promise<void> | undefined };
+  const server = { items: start.items ?? everything, fails: false, gate: undefined as Promise<void> | undefined };
   const loads: AiOpenQuestionsCursor[] = [];
+  const cards = { items: start.cards ?? [], nextCursor: null, count: start.cards?.length ?? 0, elsewhere: 0 };
   const originalFetch = globalThis.fetch;
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), "http://localhost");
-      if (url.pathname === "/api/approvals") return Response.json({ items: [], nextCursor: null, count: 0, elsewhere: 0 });
+      if (url.pathname === "/api/approvals") return Response.json(cards);
       if (url.pathname === "/api/capabilities/v1/queries/core/ai.open_questions") {
         const { cursor } = (JSON.parse(String(init?.body)) as { input: { cursor: AiOpenQuestionsCursor } }).input;
         loads.push(cursor);
@@ -76,7 +93,7 @@ const mount = () => {
     () => (
       <LocaleProvider locale="de">
         <AssistantWaitingV2
-          initial={{ items: [], nextCursor: null, count: 0, elsewhere: 0 }}
+          initial={cards}
           initialAutomations={[]}
           questions={() => page().items}
           questionsPage={page}
@@ -122,18 +139,97 @@ test("Load more crosses approval-only pages and focuses the first new entry", as
   expect(h.more()).toBeNull();
 });
 
-test("Load more that brings no new row moves the focus to the last row instead of dropping it", async () => {
-  const h = mount();
+/** Presses "Load more" while, elsewhere, the versions were switched on: nothing new comes and the button goes. */
+const loadNothingNew = async (h: ReturnType<typeof mount>, left: AiOpenQuestion[]) => {
   await waitFor(() => h.more() !== null);
   const more = h.more()!;
   more.focus();
-  // Elsewhere, the versions were switched on: only approvals are left, and the page's own list already shows those.
-  h.server.items = approvals;
+  h.server.items = left;
   more.click();
   await waitFor(() => h.more() === null && h.loads.length === 2);
   expect(h.row("Version 2")).toBeUndefined();
-  expect(h.document.activeElement === h.document.body).toBe(false);
-  expect(h.document.activeElement?.closest('[data-k2-part="Pane"]') === null).toBe(false);
+};
+const cards = [request("00000000-0000-4000-8000-0000000000a1", "1"), request("00000000-0000-4000-8000-0000000000a2", "2")];
+
+test("Load more that brings nothing new moves the focus to the last row, also below the approval cards", async () => {
+  const h = mount({ items: [secret, ...everything], cards });
+  await loadNothingNew(h, [secret, ...approvals]);
+  expect(h.root.querySelectorAll(".cloud-approval")).toHaveLength(2);
+  expect(h.document.activeElement === h.button(h.row("Zugang eintragen")!)).toBe(true);
+});
+
+test("without a row it moves to the last approval card, and never to one of its answers", async () => {
+  const h = mount({ cards });
+  // The cards take no focus until their answers are armed (`Armed` in Approvals.tsx).
+  await waitFor(() => h.root.querySelector(".cloud-approval [inert]") === null);
+  await loadNothingNew(h, approvals);
+  const all = [...h.root.querySelectorAll(".cloud-approval")];
+  expect(all).toHaveLength(2);
+  expect(h.document.activeElement === all[1]!.querySelector("[data-approval-frame]")).toBe(true);
+});
+
+test("without a row or a card that takes the focus it moves to the page itself", async () => {
+  // No card at all, and cards whose answers are not armed yet.
+  for (const start of [{}, { cards }]) {
+    const h = mount(start);
+    await loadNothingNew(h, approvals);
+    expect(h.document.activeElement?.getAttribute("data-k2-part")).toBe("Pane");
+  }
+});
+
+for (const [what, leave] of [
+  [
+    "a press on plain content",
+    (h: ReturnType<typeof mount>, outside: HTMLElement) => {
+      outside.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      h.more()?.blur();
+    },
+  ],
+  [
+    "a key elsewhere",
+    (h: ReturnType<typeof mount>, outside: HTMLElement) => {
+      h.more()?.blur();
+      outside.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    },
+  ],
+] as const)
+  test(`${what} while the read runs keeps the focus where the person went, although it is the body`, async () => {
+    const h = mount();
+    const outside = h.document.createElement("p");
+    h.document.body.append(outside);
+    await waitFor(() => h.more() !== null);
+    let release = () => {};
+    h.server.gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    h.more()!.focus();
+    h.more()!.click();
+    await waitFor(() => h.loads.length === 1);
+    leave(h, outside);
+    expect(h.document.activeElement === h.document.body).toBe(true);
+    release();
+    await waitFor(() => h.row("Version 2") !== undefined);
+    expect(h.document.activeElement === h.document.body).toBe(true);
+    outside.remove();
+  });
+
+test("a slow read still hands the focus on when the person stays at the button", async () => {
+  const h = mount();
+  await waitFor(() => h.more() !== null);
+  let release = () => {};
+  h.server.gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const more = h.more()!;
+  more.focus();
+  more.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  more.click();
+  await waitFor(() => h.loads.length === 1);
+  // Pressing the same button again is no navigation.
+  more.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+  release();
+  await waitFor(() => h.row("Version 2") !== undefined);
+  expect(h.document.activeElement === h.button(h.row("Version 2")!)).toBe(true);
 });
 
 test("a failed Load more hands the focus to the retry, and a successful retry to the first new row", async () => {
