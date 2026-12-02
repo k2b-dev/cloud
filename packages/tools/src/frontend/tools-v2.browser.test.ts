@@ -1057,6 +1057,22 @@ test("after a failed server read a change the person made is read back, and an o
   }
 }, 60_000);
 
+test("the time of a request of an earlier year stands whole in its column", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    await webhooks(page, "/tools/webhooks?fixture=worst");
+    await page.locator(".k2-table tbody tr").first().waitFor();
+    await settled(page);
+    const times = await page
+      .locator(".k2-table tbody tr td:first-child .k2-cell-line")
+      .evaluateAll((cells) => cells.map((cell) => ({ text: cell.textContent, cut: cell.scrollWidth > cell.clientWidth })));
+    expect(times.some((time) => /\d{4}/.test(time.text ?? ""))).toBe(true);
+    expect(times.filter((time) => time.cut)).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
 // The service returns the newest WEBHOOK_LOG_LIMIT (100) requests of a view, so the longest list holds 100 rows: the
 // huge fixture stores 1,000 and the list says it shows the newest 100.
 test("the longest request list is ready quickly, says it is full, and never scrolls the page sideways", async () => {

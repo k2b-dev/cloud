@@ -16,7 +16,7 @@ import {
   Text,
   useToast,
 } from "@k2b/ui/v2";
-import { createSignal, Show } from "solid-js";
+import { createMemo, createSignal, Show } from "solid-js";
 import { methodColors } from "../tools-colors";
 import type { WebhookMessages } from "./webhook-messages";
 import type { WebhookLog } from "./webhook-queries";
@@ -148,11 +148,13 @@ export const RequestTable = (props: {
   markOf?: (log: WebhookLog) => { icon: string; color?: string };
   locale: string;
 }) => {
+  // a request of an earlier year reads "22.10.2025, 12:30" (or "10/22/2025, 12:30 PM")
+  const years = createMemo(() => props.rows.some((row) => props.rowWhen(row.createdAt).length > 13));
   const columns = (): Column<WebhookLog>[] => {
     const time: Column<WebhookLog> = {
       title: props.t.colTime,
       // room for "25.11., 09:30"; today reads "09:42"
-      width: { min: 112, default: 136 },
+      width: years() ? { min: 160, default: 192 } : { min: 112, default: 136 },
       cell: (row) => props.rowWhen(row.createdAt),
     };
     const method: Column<WebhookLog> = {
