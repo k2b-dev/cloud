@@ -1,4 +1,5 @@
 import { dates } from "@k2b/stdlib";
+import { mutation } from "@k2b/stdlib/solid";
 import { MarkdownEditor, useLocale } from "@k2b/ui";
 import {
   Bar,
@@ -111,7 +112,11 @@ export default function ItemForm(props: ItemFormProps) {
   };
   const [selectedTags, setSelectedTags] = createSignal<string[]>(props.item?.tags?.map((t) => t.id) ?? props.defaults?.tagIds ?? []);
   const [error, setError] = createSignal("");
-  const [submitting, setSubmitting] = createSignal(false);
+  const save = mutation.create({
+    mutation: (data: ItemFormData, { abortSignal }) => Promise.resolve(props.onSubmit(data, abortSignal)),
+    onError: (error) => setError(error.message),
+  });
+  const submitting = save.loading;
   const [showFullEditor, setShowFullEditor] = createSignal(!props.quickCreate || isEditMode());
   const [checklist, setChecklist] = createSignal<string[]>(props.defaults?.checklist ?? []);
   const [assignCreator, setAssignCreator] = createSignal(props.defaults?.assignCreator ?? false);
@@ -436,9 +441,10 @@ export default function ItemForm(props: ItemFormProps) {
     return range.end ? allDayEnd(range.end, props.dateConfig) : undefined;
   };
 
+  let confirmingSubmit = false;
   const handleSubmit = async (e: Event) => {
     e.preventDefault();
-    if (submitting()) return;
+    if (submitting() || confirmingSubmit) return;
     setError("");
 
     if (!title().trim()) {
@@ -525,15 +531,19 @@ export default function ItemForm(props: ItemFormProps) {
       if (createAttempt?.input !== input) createAttempt = { input, key: crypto.randomUUID() };
       data.requestKey = createAttempt.key;
     }
-    // A save that runs from the dialog keeps it open until the server answers; a refusal stays here with the input.
-    setSubmitting(true);
-    try {
-      await props.onSubmit(data);
-    } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : String(submitError));
-    } finally {
-      setSubmitting(false);
+    if (props.beforeSubmit) {
+      confirmingSubmit = true;
+      try {
+        if (!(await props.beforeSubmit(data))) return;
+      } catch (error) {
+        setError(error instanceof Error ? error.message : String(error));
+        return;
+      } finally {
+        confirmingSubmit = false;
+      }
     }
+    // A save that runs from the dialog keeps it open until the server answers; a refusal stays here with the input.
+    await save.mutate(data);
   };
 
   const peopleSeen: SpaceItemAssignee[] = [];
@@ -660,7 +670,7 @@ export default function ItemForm(props: ItemFormProps) {
           <Button onClick={props.onCancel} disabled={submitting()}>
             {t.cancel}
           </Button>
-          <Button variant="primary" busy={submitting()} onClick={() => void handleSubmit(new Event("submit"))}>
+          <Button variant="primary" mutation={save} failed={false} action={() => void handleSubmit(new Event("submit"))}>
             {props.submitLabel ?? defaultSubmitLabel()}
           </Button>
         </>

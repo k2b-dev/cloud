@@ -96,6 +96,7 @@ describe("Spaces templates in the new item dialog", () => {
       templates?: SpaceItemTemplate[];
       defaults?: { startsAt: string; endsAt: string };
       timeZone?: string;
+      beforeSubmit?: (data: ItemFormData) => Promise<boolean>;
     } = {},
   ) => {
     const dom = createDomTestHarness();
@@ -112,6 +113,7 @@ describe("Spaces templates in the new item dialog", () => {
           quickCreate: true,
           defaults: { type: options.type ?? "task", ...options.defaults },
           dateConfig: { timeZone: options.timeZone ?? TIME_ZONE, locale: "en" },
+          beforeSubmit: options.beforeSubmit,
           onSubmit: (data) => {
             submitted.push(data);
           },
@@ -170,6 +172,39 @@ describe("Spaces templates in the new item dialog", () => {
     const view = await open({ templates: [review] });
     expect(view.dom.document.body.textContent).not.toContain("Template");
     await view.close();
+  });
+
+  test("confirmation keeps the form idle and a declined save keeps its input", async () => {
+    let answer!: (confirmed: boolean) => void;
+    let prompts = 0;
+    const view = await open({
+      templates: [],
+      beforeSubmit: () => {
+        prompts++;
+        return new Promise<boolean>((resolve) => {
+          answer = resolve;
+        });
+      },
+    });
+    try {
+      view.type('input[placeholder="What needs to be done?"]', "Keep this draft");
+      view.submit();
+      view.submit();
+      expect(prompts).toBe(1);
+      expect(view.submitted).toEqual([]);
+      expect(view.dom.document.querySelector('[aria-busy="true"]')).toBeNull();
+      answer(false);
+      await Promise.resolve();
+      expect(view.submitted).toEqual([]);
+      expect(view.title()).toBe("Keep this draft");
+      view.submit();
+      expect(prompts).toBe(2);
+      answer(true);
+      for (let turn = 0; turn < 200 && view.submitted.length === 0; turn++) await Promise.resolve();
+      expect(view.submitted).toHaveLength(1);
+    } finally {
+      await view.close();
+    }
   });
 
   test("choosing a template fills the form, proposes dates, and submits the first one", async () => {
@@ -293,6 +328,13 @@ describe("Spaces templates in the new item dialog", () => {
     view.submit();
     await Promise.resolve();
     expect(view.submitted[0]).toMatchObject({ startsAt: local(date!, "09:00"), endsAt: local(date!, "10:00"), allDay: false });
+    // The next edit waits for the save to release the form.
+    const saveButton = view.dom.document.querySelector<HTMLButtonElement>(
+      '[role="dialog"] [data-k2-part="Button"][data-variant="primary"]',
+    )!;
+    expect(saveButton).not.toBeNull();
+    for (let turn = 0; turn < 200 && saveButton.getAttribute("aria-busy") === "true"; turn++) await Promise.resolve();
+    expect(saveButton.getAttribute("aria-busy")).not.toBe("true");
 
     view.allDaySwitch().click();
     view.submit();

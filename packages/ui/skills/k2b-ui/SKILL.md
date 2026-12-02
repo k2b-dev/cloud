@@ -23,9 +23,9 @@ as an HTML mockup, approved, and then ported without reinterpretation.
 Details: [mockups](references/mockups.md). An agent for an app outside
 Cloud starts with [the handoff](HANDOFF.md). Two phases: the **mockup**
 (steps 1–2) needs only the package's `v2.css` and fonts and works with
-every published version; the **port** (steps 3–6) needs the first
-`@k2b/ui` release after 0.66.0. Run `node <skill>/port/check.mjs` in the
-app before porting: it names what the installed version lacks.
+every published version; the **port** (steps 3–6) needs `@k2b/ui` 0.67.0
+(the few parts that come later: [the handoff](HANDOFF.md#newer-than-0670)).
+Run `node <skill>/port/check.mjs` in the app before porting.
 
 1. **Brief.** Write the screen brief: who uses it for what, the three most
    important things ranked, the hero, what 390, 1024, 1440 and 1920 px show
@@ -53,7 +53,7 @@ app before porting: it names what the installed version lacks.
    default in `@k2b/ui/v2`; the ports move onto it with screenshots before
    and after that are equal or explained.
 
-The main actions, one rule: **creating** is the `Nav primary`, an icon button beside the app's name; on the phone it floats while the list shows.
+The main actions, one rule: **creating** is the `Nav primary`, an icon button beside the app's name; in a drawer/collapsed layout it stays in the head row; on the phone it floats while the list shows ([current frame gaps](references/look.md#11-the-phone-is-dense-too)).
 For several kinds, give it a contextual `label` ("Neue Anfrage" in that view), no `items` chooser; change the kind inside the draft.
 The **open object's** main deed is the one filled
 button in its head (on the phone it floats instead while the detail is
@@ -68,7 +68,7 @@ and three gold references with what makes them 12/10: [gold](references/gold.md)
 - a written brief; **one hero** from real data that answers the screen's question;
 - **identity**: the app's colour where it means something, a sign for every thing;
 - **density** of the gold references, at the numbers of the look;
-- **every state** drawn: empty, loading in its shape, failed, worst case;
+- **SSR first**, then **every state** drawn: empty, later loading in its shape, failed, worst case;
 - **rhythm, clean and flat**: clear and quiet 1 px lines, more air before a group (rule 9), no box in a box, colour only for state; **nothing moves**;
 - **every width designed** (390 is not a squeezed desktop), real fonts.
 
@@ -111,7 +111,7 @@ place: [primitives](references/primitives.md).
   a Cloud app a page opts in with `ui: "v2"` on its layout; elsewhere the
   page template puts `class="k2-ui"` on `<body>`.
 - A screen returns one server-rendered `Workspace`; the server fills every initial table, list and record: no client-side first load or first-paint skeleton.
-- Only browser interactions are islands (`.island.tsx`); `attachWorkspaces()` wakes the server frame. Every later load (filter, page, refetch, detail, retry) shows placeholders with the result's rows, heights, columns, lead slots and reserved bands: nothing moves ([loading](references/look.md#loading-without-real-content)).
+- Only browser interactions are islands (`.island.tsx`); `attachWorkspaces()` wakes the server frame. Later loads that replace a result use its exact shape; quiet refetches keep content, load-more appends placeholders, empty stays empty ([loading](references/look.md#loading-without-real-content)).
 - Strings come from the app's message catalog. A v2 island imports only from
   `@k2b/ui/v2`, also `useLocale`.
 
@@ -120,18 +120,18 @@ place: [primitives](references/primitives.md).
 | You want to show | Use | Recipe |
 | --- | --- | --- |
 | an app's frame: sidebar, head, columns | `Workspace` with `sidebar`, `head`, `primary` | all |
-| the app's sections in the sidebar | `Nav`; fold rare entries with `items`, unique names; one short entry hint allowed from the release after #5059; no group description, `action` icon + tooltip only ([long nav](references/look.md#long-navigation)) | `list-detail.tsx` |
+| the app's sections in the sidebar | `Nav`; fold rare entries with `items`, unique names; one short entry `hint`; no group description, `action` icon + tooltip only ([long nav](references/look.md#long-navigation)) | `list-detail.tsx` |
 | folders or pages in levels: in the sidebar; as rows (a folder's content) | a `Nav` group with `tree` (`load`, `loadMore` for what opens); `Table` with `rowKey` and `tree` | `tree.tsx` |
 | conversations in the sidebar and a chat thread (bubbles, events, day divider, internal note, anchored history, composer slot) | `Nav list phone="page"`; `Canvas` drawing with `Avatar`, `Text`, `Notice`, `Input` (thread/bubble/composer gaps) | `conversations.tsx` |
 | views of the page, or areas of a record | `Tabs` in the head `Bar` or `Pane head`; link tabs use `href` + `endIcon` (normally `arrow-up-right`, choose another if that means something else). Group/divider pattern and gap: [primitives](references/primitives.md) | `mail.tsx`, `record.tsx` |
 | where a sub-page stands | `Path` in the head `Bar start` | – |
 | the one main statement and key figures | `StatusRow` in `Pane status` | `table.tsx` |
 | an exception in the statement ("1 ohne Zugriff") | `StatusRow marks` with a `Chip status` | – |
-| many like things, one per line; a row selected for pairing | `List` of `Row`; pairing uses `Row select={{ selected, onChange }}`: whole-row blue tint, the same quiet divider as every row, no surrounding border; distinct from `current` (open) and `tick` (done); includes a selection checkbox | `mail.tsx` |
+| many like things, one per line; a row selected for pairing | `List` of `Row`; a list without a bound: `VirtualList` with `paging` (next release); pairing uses `Row select={{ selected, mode: "tint" }}`: whole-row blue tint, the same quiet divider as every row, no checkbox or border; distinct from `current` (open) and `tick` (done) | `mail.tsx` |
 | a thing with a face (a base, a file, a table); an overview of such things with figures, people and a history; the first start of an app without data | `Mark` (`Row mark`, `Nav` item `color`, `Tiles color`); `Tiles variant="card"` (+ `create` for the new one); first start: `Pane center`, `Tiles perRow={4}` with `preview` and `onOpen`; tiles the person arranges (a start page's widgets): `Board` | `overview.tsx`, `start.tsx` |
 | who did what; several people at once (a team, who has access) | `Digest activity`; `Avatar.Stack` | `overview.tsx`, `home.tsx` |
 | a short history beside a number | `Spark`; in a cell `Cells.Cell trend` | `home.tsx` |
-| many like things with columns | `Table` | `table.tsx` |
+| many like things with columns | `Table`; rows without a bound: `virtual` and `paging` (next release) | `table.tsx` |
 | a large table: select rows, groups, sticky first column | `Table` with `rowKey`, `select`, `group`, `sticky`; `StatusRow selection` | – |
 | rows the person sorts by a column | a column's `sort` (`href` to the sorted page) and the table's `sort` (the column sorted now) | – |
 | a list or table people filter, sort or group; files, photos, pages as a list, a grid and the open one | `defineListQuery` (`@k2b/ui/v2/list-query`), then `FilterBar` in `Pane status` with `results` and `ListOrder` in its `end` (one row; a `StatusRow selection` takes its place while selecting); for files `Table` column `mark` (thumbnail), `Tiles variant="media"` with `select`, `Preview` in the detail, `Nav quota={<NavQuota … />}` | `files.tsx`, `filtered-table.tsx` |
@@ -160,14 +160,14 @@ place: [primitives](references/primitives.md).
 | a state, tag or count; one amount in a head or headline | `Chip`; table amounts default to plain right-aligned tabular numbers. Approved money-direction language may use row-weight `Chip amount` in rows, `--k2-amount-in`/`-out` and out `variant="mark"` ([look rule 4](references/look.md#4-rows-keep-one-height)) | `table.tsx` |
 | a banner across the top of a page or detail (a place's picture); `slim` above a task | `Cover` directly in the `Pane` (no `src`: no band) | – |
 | a person's or agent's picture | `Person image` on `Avatar`, `RecordHead avatar`, `Row avatar` (initials stay while it loads or fails) | – |
-| a deed under way (saving, sending) | `Button busy`; a deed that cannot be taken now: `disabled` | `actions.tsx` |
+| a deed under way (saving, sending) | `Button busy`, `busy` on an `Action` (next release); a deed that cannot be taken now: `disabled` | `actions.tsx` |
 | a toggle that is on or off (favourite, reply to all) | `Button pressed` (`true` on, `false` off) | `actions.tsx` |
 | a token, key or ID to read and copy | `Facts` item with `mono` and `copy` | – |
 | a free drawing (map, plan) | `Canvas` inside a primitive | `content.tsx`, `record.tsx` |
-| a chart in a v2 screen | `Chart` from `@k2b/ui` (data types in `@k2b/ui/charts`) with `style={{ height: "100%" }}` in a `Canvas` with `height`, directly in its `Section`; no data: `Empty` in place of the `Canvas` | – |
+| a chart in a v2 screen | `Chart` from `@k2b/ui` (data types in `@k2b/ui/charts`) with `style={{ height: "100%" }}` in a `Canvas` with `height`, directly in its `Section`; loading, failed or no data: `Loading`, `Failed` or `Empty` inside it | – |
 | nothing to show (yet) | `Empty` holds the sentence and one way out; the hero only the number + one short word; a table takes `empty` | `states.tsx`, `table.tsx` |
-| data loading later | `Loading rows lines`, `Table loading`, `Facts loading`, `Cells.Cell loading`; keep exact result geometry, blank whole-pane content and reserve bands; limits and query state: [loading](references/look.md#loading-without-real-content) | `states.tsx` |
-| data that failed to load once | `Failed` holds the sentence + retry; the hero only the number or "–" + one short word | `states.tsx` |
+| server data: load, change, still loading | `query.create` / `query.createInfinite` from the server's `initial` (`enabled` for an interaction), `mutation.create` bound to `Button mutation` ([data](references/data.md)); a later load that replaces the result: `Loading rows lines`, `Table loading`, `Facts loading`, `Cells.Cell loading`; exact result geometry and reserved bands; quiet refetch, load-more and empty rules: [loading](references/look.md#loading-without-real-content) | `mockup/starter.html` |
+| data that never loaded; a failed refresh or "load more" beside content that stays | `Failed` holds the sentence + retry; the hero only the number or "–" + one short word. Beside kept content a `Notice tone="bad"` with a retry, mounted through the retry ([failed loads](references/data.md#failed-loads)) | `states.tsx` |
 | a search in a head | `HeadSearch` with `label`, `value`, `onInput` (its symbol, "/" and its words come with it); with `end` for a filter | – |
 | a search in a status row | `Input type="search"` with `icon`, `onKeyDown`, `ref`, `end` | – |
 | a link that opens in place | `href` plus `onNavigate` on rows, tabs, nav entries, actions, buttons, chips | – |
@@ -196,7 +196,7 @@ place: [primitives](references/primitives.md).
 7. **Rows share one baseline and at most two type styles** (font, size,
    weight). An accent is colour OR weight, never both; codes use the row
    font, numbers tabular, units the same size, only quiet; icons centre on
-   the text. Names: free width first, then `drop` a secondary column, then wrap at word boundaries to at most two lines; never cut mid-word.
+   the text. Names: free width first, then `drop` a secondary column, then wrap between words: two lines are the aim, a longer name wraps and is never cut.
    `drop` is phone-only; the screen chooses columns for data-dependent hiding. Wide tables get `phone(row)` ([row type and wrap gap](references/look.md#4-rows-keep-one-height)).
 8. **Round is what you press; square is what structures.** Buttons, chips,
    inputs and tiles are round; panes, bands, sections, groups are square.
@@ -205,8 +205,8 @@ place: [primitives](references/primitives.md).
    (`--k2-line-subtle`) parts rows; nothing inside one thing (under a section
    head, inside a group). Measure text bottom to next text top: before a group head ≥ 1.5 × the row-to-row gap,
    after it ≤ 0.75 × (8 px-padded `Row`s and centred 44 px table rows alike; [examples](references/look.md#6-two-line-weights)).
-   Group heads stay 43 px high (the normal one-line `ListGroup` box); only quiet text-link actions, no button or hint inside.
-   Detail sub-heads: 16 px above, 4 below. Hero: 16/12 padding; section sizes follow the [primitive differences](references/look.md#9-dense-not-busy). A list's head and its status row are one block with one line under it.
+   List group heads stay 43 px high (the normal one-line `ListGroup` box), table group heads keep their own measure; only quiet text-link actions, no button or hint inside.
+   Detail sub-heads: 16 px above, 4 below. Hero padding is the primitive's (`Band` 12/12, `Figures` 16/16), as are the [section sizes](references/look.md#9-dense-not-busy). A list's head and its status row are one block with one line under it.
 
 One primary action per page: the filled `Button variant="primary"` in the
 head, mirrored as `Workspace primary` so the phone shows it. Settings that change stored values save with
@@ -219,15 +219,15 @@ while the address names an entry, give its `back` an `href` to the list
 without that entry, and make rows open with `href` (plus `onNavigate` to
 open in place). Reload, back and forward then show the same page.
 
-"Erneut versuchen" belongs to one place only: `Failed`, standing where data
-that failed to load once would stand. A connection that retries on its own
-says so in the `StatusRow` without a button; something a person must fix is
-a `Notice` that names the deed.
+"Erneut versuchen" for a load: `Failed` in place of data that never loaded, a
+`Notice` strip beside content that stays. A connection that retries on its own
+says so in the `StatusRow` without a button; something a person must fix is a
+`Notice` that names the deed.
 
 Not there yet (write a `k2b-ui gap` comment, never a replacement):
-the mail and chat composer (comes from `@k2b/editor`), the menus of the
-Markdown editor (the editor itself goes into a `Canvas`, where its toolbar
-follows v2), a code block with highlighting, an image or video viewer, and an assistant
+a chat composer (a letter has `Composer` of `@k2b/editor/composer`), the menus
+of the Markdown editor (`@k2b/editor` itself goes into a `Canvas`, where its
+toolbar follows v2), a code block with highlighting, an image or video viewer, and an assistant
 message or answer card.
 
 Filters, sorts and groups have exactly one way: declare them once with

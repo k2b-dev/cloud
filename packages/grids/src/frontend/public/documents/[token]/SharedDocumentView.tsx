@@ -28,16 +28,17 @@ const SIGNS: Record<string, { icon: string; color: string }> = {
 const signOf = (kind: string | undefined) => SIGNS[kind ?? ""] ?? { icon: "file", color: "#71717a" };
 
 /**
- * The shared file in the Empfang column (cloud-dev/core-besucherseiten-v2 v3, motif 29, ported in
+ * The shared file in the Empfang column (cloud/besucherseiten-verlauf v2, ported in
  * `styles/public.port.css` under `.gp-pubdoc`): the file with its sign, its name, three facts in
  * words, its first page and the one task, downloading. The frame (the operator's plate, the column, the footer) is
  * `MinimalLayout reception`'s; this is the column's content and nothing else. `download` draws the one action, at the
- * end of the head from 560 px of column and across the column under the head below.
+ * end of the head from 768 px of window and across the column under the head below.
  */
 export function SharedDocumentView(props: {
   file: SharedDocument;
   labels: { size: string; issued: string; validUntil: string };
   download: () => JSX.Element;
+  description?: string;
 }): JSX.Element {
   const sign = () => signOf(props.file.kind);
   return (
@@ -48,11 +49,12 @@ export function SharedDocumentView(props: {
         </span>
         <div>
           <h1>{props.file.filename}</h1>
+          <Show when={props.description}>
+            <p>{props.description}</p>
+          </Show>
         </div>
         <div class="gp-pub-acts">{props.download()}</div>
       </header>
-      {/* the phone: the one action under the head, across the column */}
-      <div class="gp-pub-down">{props.download()}</div>
       {/* three facts in words, in one strip */}
       <dl class="gp-pub-facts">
         <div>
@@ -104,16 +106,12 @@ export function SharedDocumentView(props: {
  */
 export function SharedDocumentGone(props: { icon: string; title: string; text: string }): JSX.Element {
   return (
-    <article class="gp-pubdoc">
-      <header class="gp-pub-head">
-        <span class="gp-pub-mark" aria-hidden="true">
-          <i class={`ti ti-${props.icon}`} />
-        </span>
-        <div>
-          <h1>{props.title}</h1>
-          <p>{props.text}</p>
-        </div>
-      </header>
-    </article>
+    <section class="gp-pub-message">
+      <span class="gp-pub-big" aria-hidden="true">
+        <i class={`ti ti-${props.icon}`} />
+      </span>
+      <h1>{props.title}</h1>
+      <p>{props.text}</p>
+    </section>
   );
 }

@@ -1,5 +1,6 @@
 import { apiClient } from "@k2b/cloud/clients/core";
 import type { UserNotificationPreference, UserNotificationPreferencesResponse } from "@k2b/cloud/contracts";
+import { mutation } from "@k2b/stdlib/solid";
 import { Button, Chip, Empty, Inline, Row, Section, Text, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
 import { useAccountMessages } from "./AccountWorkspace";
@@ -19,38 +20,44 @@ const Preference = (props: { preference: UserNotificationPreference; availableCh
   const available = new Set(props.availableChannels);
   const [selected, setSelected] = createSignal(props.preference.selectedChannels.filter((channel) => !excluded.has(channel)));
   const [customized, setCustomized] = createSignal(props.preference.customized);
-  const [busy, setBusy] = createSignal(false);
+  const busy = () => updateMutation.loading();
   const optionalChannels = [
     ...new Set([...props.availableChannels, ...props.preference.recommendedChannels, ...props.preference.selectedChannels]),
   ].filter((channel) => !required.has(channel));
   const defaults = props.preference.recommendedChannels.filter((channel) => !required.has(channel) && !excluded.has(channel));
 
-  const update = async (change: PreferenceChange) => {
-    if (busy()) return;
-    const previous = { selected: selected(), customized: customized() };
-    setSelected(change.channels);
-    setCustomized(change.type === "set");
-    setBusy(true);
-    try {
-      const endpoint = apiClient.me.notifications.preferences[":definitionId"];
-      const response =
-        change.type === "reset"
-          ? await endpoint.$delete({ param: { definitionId: props.preference.id } })
-          : await endpoint.$put({ param: { definitionId: props.preference.id }, json: { channels: change.channels } });
-      const data = await response.json();
-      if (!response.ok) throw new Error(t().notificationPreferenceSaveFailed);
-      const saved = data as UserNotificationPreference;
-      setSelected(saved.selectedChannels);
-      setCustomized(saved.customized);
-      toast(t().notificationPreferenceSaved, { status: "ok" });
-    } catch (error) {
-      setSelected(previous.selected);
-      setCustomized(previous.customized);
-      toast(error instanceof Error ? error.message : t().notificationPreferenceSaveFailed, { status: "bad" });
-    } finally {
-      setBusy(false);
-    }
-  };
+  const updateMutation = mutation.create({
+    onBefore: () => ({ intent: { selected: selected(), customized: customized() } }),
+    mutation: async ([change]: [change: PreferenceChange], { abortSignal, intent }) => {
+      const previous = { selected: intent.selected, customized: intent.customized };
+      setSelected(change.channels);
+      setCustomized(change.type === "set");
+
+      try {
+        const endpoint = apiClient.me.notifications.preferences[":definitionId"];
+        const response =
+          change.type === "reset"
+            ? await endpoint.$delete({ param: { definitionId: props.preference.id } }, { init: { signal: abortSignal } })
+            : await endpoint.$put(
+                { param: { definitionId: props.preference.id }, json: { channels: change.channels } },
+                { init: { signal: abortSignal } },
+              );
+        const data = await response.json();
+        if (!response.ok) throw new Error(t().notificationPreferenceSaveFailed);
+        const saved = data as UserNotificationPreference;
+        setSelected(saved.selectedChannels);
+        setCustomized(saved.customized);
+        toast(t().notificationPreferenceSaved, { status: "ok" });
+      } catch (error) {
+        if (abortSignal.aborted) throw error;
+        setSelected(previous.selected);
+        setCustomized(previous.customized);
+        throw error;
+      }
+    },
+    onError: (_error, _context, run) => toast(t().notificationPreferenceSaveFailed, { status: "bad", retry: () => void run.retry() }),
+  });
+  const update = async (change: PreferenceChange) => updateMutation.mutate([change]);
   const toggle = (channel: string, enabled: boolean) =>
     void update({
       type: "set",
@@ -107,7 +114,9 @@ const Preference = (props: { preference: UserNotificationPreference; availableCh
               icon="restore"
               label={t().useAppDefault}
               disabled={busy()}
-              onClick={() => void update({ type: "reset", channels: defaults })}
+              mutation={updateMutation}
+              failed={false}
+              action={() => void update({ type: "reset", channels: defaults })}
             />
           </Show>
         </Inline>

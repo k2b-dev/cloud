@@ -353,6 +353,61 @@ describe("the bases overview on v2", () => {
     }
   }, 60_000);
 
+  test("base creation validates each attempt and keeps newer edits when an earlier save succeeds", async () => {
+    for (const choice of ["blank", "crm"]) {
+      const { context, tab, errors } = await open(wide, `/app/grids?new=${choice}`);
+      const attempts: unknown[] = [];
+      const requestReached = Promise.withResolvers<void>();
+      let answer = async () => {};
+      try {
+        const endpoint = choice === "blank" ? "/api/grids/bases" : "/api/grids/templates/crm";
+        await tab.route(`${origin}${endpoint}`, async (route) => {
+          attempts.push(route.request().postDataJSON());
+          if (attempts.length === 1) {
+            await route.fulfill({ status: 503, json: { message: "Base creation unavailable" } });
+          } else if (attempts.length === 2) {
+            answer = () => route.fulfill({ json: { id: "earlier" } });
+            requestReached.resolve();
+          } else {
+            await route.fulfill({ json: { id: "created" } });
+          }
+        });
+        await tab.route(`${origin}/app/grids/created`, (route) => route.fulfill({ contentType: "text/html", body: "<p>Created base</p>" }));
+        const dialog = tab.getByRole("dialog");
+        const name = dialog.getByRole("textbox", { name: "Name" });
+        const create = dialog.getByRole("button", { name: "Base erstellen" });
+        await name.fill("First draft");
+        await create.click();
+        await dialog.getByText("Base creation unavailable").waitFor();
+        await name.fill("");
+        await create.click();
+        await dialog.getByText("Gib einen Namen ein.", { exact: true }).waitFor();
+        expect(attempts).toHaveLength(1);
+        await name.fill("Sent draft");
+        await create.click();
+        await requestReached.promise;
+        await name.fill("Newer draft");
+        if (choice === "blank") await dialog.getByRole("textbox", { name: "Beschreibung" }).fill("Newer description");
+        else await dialog.getByRole("checkbox", { name: "Beispieldaten hinzufügen" }).uncheck();
+        await answer();
+        await dialog.locator('button:not([aria-busy="true"])').filter({ hasText: "Base erstellen" }).waitFor();
+        expect(new URL(tab.url()).searchParams.get("new")).toBe(choice);
+        expect(await name.inputValue()).toBe("Newer draft");
+        expect(attempts[1]).toEqual(
+          choice === "blank" ? { name: "Sent draft", description: null } : { name: "Sent draft", withSampleData: true },
+        );
+        await create.click();
+        await tab.waitForURL(`${origin}/app/grids/created`);
+        expect(attempts[2]).toEqual(
+          choice === "blank" ? { name: "Newer draft", description: "Newer description" } : { name: "Newer draft", withSampleData: false },
+        );
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
   test("a template tile opens the dialog with that template on the first picture", async () => {
     const { context, tab, errors } = await open(wide, "/app/grids?new=crm");
     try {

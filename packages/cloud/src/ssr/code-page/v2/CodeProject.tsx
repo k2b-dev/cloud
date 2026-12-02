@@ -1,4 +1,5 @@
 import { refreshCurrentPath } from "@k2b/ssr/nav";
+import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Button, Menu, type MenuEntry, useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
@@ -100,28 +101,30 @@ function Ready(props: { data: CodePageData; state: CodePageReady; text: CodeProj
   });
   const paused = () => code().state === "paused";
   const name = () => (personal(props.data) ? props.data.owner.title : t().accountName({ name: props.data.owner.title }));
-  const [busy, setBusy] = createSignal(false);
-  const setPaused = async (pause: boolean): Promise<void> => {
-    if (busy()) return;
-    setBusy(true);
-    const result = await invokeCapabilityWithDataSchema(
-      {
-        appId: "core",
-        capabilityId: pause ? "code.pause" : "code.resume",
-        kind: "action",
-        target: { type: "core.code", id: code().id },
-        input: {},
-        idempotencyKey: crypto.randomUUID(),
-      },
-      ChangedSchema,
-    ).catch(() => null);
-    setBusy(false);
-    if (!result?.ok) {
-      toast(pause ? t().pauseFailed : t().resumeFailed, { status: "bad", retry: () => setPaused(pause) });
-      return;
-    }
-    toast(pause ? t().paused : t().resumed, { status: "ok" });
-    void refreshCurrentPath();
+  const changePaused = mutation.create({
+    mutation: async (pause: boolean, { abortSignal }) => {
+      const result = await invokeCapabilityWithDataSchema(
+        {
+          appId: "core",
+          capabilityId: pause ? "code.pause" : "code.resume",
+          kind: "action",
+          target: { type: "core.code", id: code().id },
+          input: {},
+          idempotencyKey: crypto.randomUUID(),
+          signal: abortSignal,
+        },
+        ChangedSchema,
+      );
+      if (!result.ok) throw new Error(pause ? t().pauseFailed : t().resumeFailed);
+      toast(pause ? t().paused : t().resumed, { status: "ok" });
+      const outcome = await refreshCurrentPath();
+      if (outcome === "loaded") return new Promise<never>(() => {});
+    },
+  });
+  // k2b-ui gap: MenuEntry cannot bind a mutation; its existing failure toast repeats the same pause intent.
+  const pauseFromMenu = async () => {
+    const outcome = await changePaused.mutate(true);
+    if (outcome === "error") toast(t().pauseFailed, { status: "bad", retry: pauseFromMenu });
   };
   const pullCommand = () => `cld code pull ${code().id}`;
   const menu = (): MenuEntry[] => {
@@ -134,7 +137,9 @@ function Ready(props: { data: CodePageData; state: CodePageReady; text: CodeProj
     const handle = code().serviceAccountHandle;
     return [
       ...(runs.length ? [{ title: t().runNow, items: runs }, "separator" as const] : []),
-      ...(editor() && code().state === "active" ? [{ label: t().pause, icon: "player-pause", onClick: () => setPaused(true) }] : []),
+      ...(editor() && code().state === "active"
+        ? [{ label: t().pause, icon: "player-pause", disabled: changePaused.loading(), onClick: pauseFromMenu }]
+        : []),
       { label: v().versions, icon: "versions", href: withQuery(props.data.href, { tab: "versions" }) },
       ...(editor() ? [{ label: v().secrets, icon: "key", href: withQuery(props.data.href, { tab: "secrets" }) }] : []),
       ...(editor() ? [{ label: v().copyPull, icon: "terminal-2", onClick: () => copyText(pullCommand(), toast, v()) }] : []),
@@ -169,7 +174,7 @@ function Ready(props: { data: CodePageData; state: CodePageReady; text: CodeProj
           <h1 title={name()}>{name()}</h1>
           <div class="cp-acts">
             <Show when={editor() && paused()}>
-              <Button icon="player-play" busy={busy()} onClick={() => setPaused(false)}>
+              <Button icon="player-play" mutation={changePaused} failed={t().resumeFailed} action={() => changePaused.mutate(false)}>
                 <span class="cp-lb">{t().resume}</span>
               </Button>
             </Show>

@@ -2,7 +2,7 @@ import { navigateTo } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Button, Check, Dialog, Field, Input, Notice, Select, Text } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, on, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, on, onCleanup, Show } from "solid-js";
 import { apiClient } from "../../../api/client";
 import { errorMessage } from "../utils/api-helpers";
 import { overviewMessages } from "./messages";
@@ -33,12 +33,18 @@ export default function CreateBaseDialog(props: { start: string | null; template
   const [sampleData, setSampleData] = createSignal(true);
   const [submitted, setSubmitted] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
+  let opening = 0;
+  let alive = true;
+  onCleanup(() => {
+    alive = false;
+  });
 
   // Each opening starts from the template the address names; a template's name stands in until one is typed.
   createEffect(
     on(
       () => props.start,
       (start) => {
+        opening += 1;
         if (start === null) return;
         setChoice(known(start));
         setName(template()?.name ?? "");
@@ -73,32 +79,41 @@ export default function CreateBaseDialog(props: { start: string | null; template
 
   const createBase = mutation.create({
     mutation: async (_: void, { abortSignal }) => {
+      setSubmitted(true);
       setError(null);
+      if (!name().trim()) return;
+      const sent = { name: name(), description: description(), choice: choice(), sampleData: sampleData(), opening };
       const chosen = template();
       const response = chosen
         ? await apiClient.templates[":templateId"].$post(
             {
               param: { templateId: chosen.id },
-              json: { name: name().trim(), withSampleData: sampleData() },
+              json: { name: sent.name.trim(), withSampleData: sent.sampleData },
             },
             { init: { signal: abortSignal } },
           )
         : await apiClient.bases.$post(
-            { json: { name: name().trim(), description: description().trim() || null } },
+            { json: { name: sent.name.trim(), description: sent.description.trim() || null } },
             { init: { signal: abortSignal } },
           );
       if (!response.ok) throw new Error(await errorMessage(response, chosen ? t().createFromTemplateFailed : t().createBaseFailed));
       const base = await response.json();
+      if (
+        !alive ||
+        props.start === null ||
+        opening !== sent.opening ||
+        name() !== sent.name ||
+        description() !== sent.description ||
+        choice() !== sent.choice ||
+        sampleData() !== sent.sampleData
+      )
+        return;
       navigateTo(`/app/grids/${base.id}`);
       return new Promise<never>(() => {});
     },
     onError: (failure) => setError(failure.message),
   });
-  const create = () => {
-    setSubmitted(true);
-    if (!name().trim() || createBase.loading()) return;
-    return createBase.mutate();
-  };
+  const create = () => createBase.mutate();
   const submitOnEnter = (event: KeyboardEvent) => {
     if (event.key === "Enter" && !event.isComposing) {
       event.preventDefault();

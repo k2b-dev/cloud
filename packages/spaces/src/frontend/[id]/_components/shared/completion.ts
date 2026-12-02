@@ -12,11 +12,18 @@ type Messages = ReturnType<typeof spaceMessages.resolve>["t"];
 type Completion = { spaceId: string; itemId: string; completed: boolean; claimId?: string; force?: true };
 
 /** Completes or reopens one item; a refusal throws the server's reason, or `failure` when it gives none. */
-export const setItemCompleted = async ({ spaceId, itemId, completed, claimId, force }: Completion, failure: string): Promise<SpaceItem> => {
-  const response = await apiClient[":id"].items[":itemId"].completed.$post({
-    param: { id: spaceId, itemId },
-    json: { completed, claimId, force },
-  });
+export const setItemCompleted = async (
+  { spaceId, itemId, completed, claimId, force }: Completion,
+  failure: string,
+  signal?: AbortSignal,
+): Promise<SpaceItem> => {
+  const response = await apiClient[":id"].items[":itemId"].completed.$post(
+    {
+      param: { id: spaceId, itemId },
+      json: { completed, claimId, force },
+    },
+    { init: { signal } },
+  );
   if (!response.ok) throw new Error(await readResponseError(response, failure));
   return response.json();
 };

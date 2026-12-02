@@ -7,4 +7,5 @@
 - **Guard:** Grids browser tests check that public submission and base creation stay busy after navigation starts.
   - The public form test asserts that the redirect reaches its page with no unload dialog.
   - The tests also cover duplicate submissions, preserved drafts after refusal, and reuse of the public form's exact attempt on retry.
+  - Base creation checks current fields inside each mutation attempt. A successful response leaves newer edits open; navigation requires the same opening and unchanged fields. Browser coverage exercises empty names after refusal and edits during both blank-base and template creation.
   - The `v2-data-pattern` check rejects separate busy signals beside these writes.
