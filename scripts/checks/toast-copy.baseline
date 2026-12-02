@@ -79,18 +79,10 @@ packages/cloud/src/browser/save-files.tsx | untitled | saved.length === 1 && fil
 packages/cloud/src/browser/search.ts | untitled | resourceSearchMessages.resolve([document.documentElement.lang || "en"]).t.searchFailed
 packages/cloud/src/ssr/GlobalSearchDialog.tsx | untitled | error instanceof Error && error.message ? error.message : messages().commandFailed
 packages/cloud/src/ssr/GlobalSearchDialog.tsx | untitled | messages().commandUnavailable
-packages/cloud/src/ssr/LayoutHelp.tsx | untitled | message
-packages/cloud/src/ssr/LayoutHelp.tsx | untitled | t().articleCopied
-packages/cloud/src/ssr/LayoutHelp.tsx | untitled | t().copyFailed({ message: articleClipboard.error()?.message ?? t().copyFallback })
-packages/cloud/src/ssr/LayoutHelp.tsx | untitled | t().helpCopied
 packages/cloud/src/ssr/PwaRuntime.island.tsx | untitled | t().newVersion({ cloud: props.cloud })
 packages/cloud/src/ssr/PwaRuntime.island.tsx | untitled | t().otherAccount({ cloud: props.cloud, name: otherAccount.name })
 packages/cloud/src/ssr/RailEditor.tsx | untitled | t.failedClosed
 packages/cloud/src/ssr/global-search-host.tsx | untitled | resourceSearchMessages.resolve([locale]).t.searchFailed
-packages/cloud/src/ssr/layout-help-panel-menu.tsx | untitled | message
-packages/cloud/src/ssr/layout-help-panel-menu.tsx | untitled | t().articleCopied
-packages/cloud/src/ssr/layout-help-panel-menu.tsx | untitled | t().copyFailed({ message: writer.error()?.message ?? t().copyFallback })
-packages/cloud/src/ssr/layout-help-panel-menu.tsx | untitled | t().helpCopied
 packages/cloud/src/ssr/profile-actions.ts | title | messages().markedTitle
 packages/cloud/src/ssr/profile-actions.ts | untitled | messages().failed
 packages/cloud/src/ssr/profile-actions.ts | untitled | messages().unmarked
@@ -249,50 +241,13 @@ packages/notebooks/src/frontend/[id]/_components/sidebar/useFavoriteNotes.ts | u
 packages/notebooks/src/frontend/[id]/_components/versions/restore-notice.ts | untitled | error instanceof Error ? error.message : t.restoreFailed
 packages/notebooks/src/frontend/[id]/_components/versions/restore-notice.ts | untitled | t.restoreUndone
 packages/notebooks/src/frontend/lib/attachment-preview.tsx | untitled | t.previewAttachmentFailed
-packages/oauth/src/frontend/_components/ClientActions.island.tsx | untitled | t().copyClientIdFailed
 packages/pwa/src/frontend/_components/PairingNotice.island.tsx | tone-icon | "ti ti-info-circle"
 packages/pwa/src/frontend/_components/PairingNotice.island.tsx | untitled | text
 packages/pwa/src/frontend/_components/PhoneSettings.island.tsx | untitled | answer.status === 0 ? t().offline : t().failed
 packages/pwa/src/frontend/_components/PhoneSettings.island.tsx | untitled | t().draftUnavailable
 packages/pwa/src/frontend/_components/SignOutButton.tsx | untitled | answer.status === 0 ? t().offline : t().failed
-packages/spaces/src/frontend/[id]/_components/calendar/TaskTray.tsx | untitled | error instanceof Error ? error.message : t.updateFailed
-packages/spaces/src/frontend/[id]/_components/calendar/index.tsx | untitled | error instanceof Error ? error.message : String(error)
-packages/spaces/src/frontend/[id]/_components/calendar/index.tsx | untitled | error instanceof Error ? error.message : t.eventTimeUpdateFailed
-packages/spaces/src/frontend/[id]/_components/calendar/index.tsx | untitled | error instanceof Error ? error.message : t.updateFailed
-packages/spaces/src/frontend/[id]/_components/calendar/index.tsx | untitled | error.message
-packages/spaces/src/frontend/[id]/_components/calendar/index.tsx | untitled | t.taskScheduled({ title: item.title, when: `${day}, ${time(slot.start)}–${time(slot.end)}` })
-packages/spaces/src/frontend/[id]/_components/detail/CommentsSection.tsx | untitled | err.message
-packages/spaces/src/frontend/[id]/_components/detail/EventInvitations.tsx | untitled | props.method === "cancel" ? t.cancellationOpened : t.invitationOpened
-packages/spaces/src/frontend/[id]/_components/detail/ItemDetailPanel.tsx | untitled | err.message
-packages/spaces/src/frontend/[id]/_components/detail/ItemDetailPanel.tsx | untitled | err.message
-packages/spaces/src/frontend/[id]/_components/detail/ItemDetailPanel.tsx | untitled | err.message
-packages/spaces/src/frontend/[id]/_components/detail/ItemDetailPanel.tsx | untitled | err.message
-packages/spaces/src/frontend/[id]/_components/detail/ItemDetailPanel.tsx | untitled | error.message
-packages/spaces/src/frontend/[id]/_components/detail/ItemDetailPanel.tsx | untitled | error.message
-packages/spaces/src/frontend/[id]/_components/detail/ItemDetailPanel.tsx | untitled | error.message
-packages/spaces/src/frontend/[id]/_components/detail/ItemDetailPanel.tsx | untitled | message
-packages/spaces/src/frontend/[id]/_components/detail/ItemLinksSection.tsx | untitled | error.message
-packages/spaces/src/frontend/[id]/_components/detail/ItemLinksSection.tsx | untitled | error.message
-packages/spaces/src/frontend/[id]/_components/detail/TaskAttachmentsSection.tsx | untitled | error instanceof Error ? error.message : t.uploadMediaFilesFailed
-packages/spaces/src/frontend/[id]/_components/detail/TaskAttachmentsSection.tsx | untitled | t.addMediaFileFailed({ filename: firstFailure.filename, message: firstFailure.message })
-packages/spaces/src/frontend/[id]/_components/detail/TaskAttachmentsSection.tsx | untitled | t.addMediaFilesFailed({ count: failures.length })
-packages/spaces/src/frontend/[id]/_components/detail/TaskChecklistSection.tsx | untitled | error.message
-packages/spaces/src/frontend/[id]/_components/detail/TaskChecklistSection.tsx | untitled | error.message
-packages/spaces/src/frontend/[id]/_components/detail/TaskChecklistSection.tsx | untitled | error.message
-packages/spaces/src/frontend/[id]/_components/edit/TemplateDialog.tsx | untitled | t.templateSaved({ name: template.name })
-packages/spaces/src/frontend/[id]/_components/kanban/KanbanBoard.tsx | untitled | ctx.gatheredBy === "blocked" ? t.movedStaysBlocked({ status: ctx.targetLabel }) : t.movedStaysOverdue({ status: ctx.targetLabel })
-packages/spaces/src/frontend/[id]/_components/kanban/KanbanBoard.tsx | untitled | error.message
-packages/spaces/src/frontend/[id]/_components/kanban/KanbanBoard.tsx | untitled | error.message
-packages/spaces/src/frontend/[id]/_components/kanban/KanbanBoard.tsx | untitled | error.message
-packages/spaces/src/frontend/[id]/_components/kanban/KanbanBoard.tsx | untitled | error.message
-packages/spaces/src/frontend/[id]/_components/kanban/KanbanBoard.tsx | untitled | message
-packages/spaces/src/frontend/[id]/_components/kanban/KanbanBoard.tsx | untitled | t.alreadyAssignedToYou
 packages/spaces/src/frontend/[id]/_components/shared/completion.ts | untitled | error.message
 packages/spaces/src/frontend/[id]/_components/shared/completion.ts | untitled | t.listRefreshFailed
-packages/spaces/src/frontend/[id]/_components/shared/reactions/ItemReactions.tsx | untitled | t.reactionLimitReached({ count: MAX_ITEM_REACTION_EMOJI })
-packages/spaces/src/frontend/[id]/_components/sidebar/CreateItemButton.tsx | untitled | t.templateGone
-packages/spaces/src/frontend/[id]/_components/workspace/SpaceHeadActions.island.tsx | untitled | t.headCopyFailed
-packages/spaces/src/frontend/[id]/_components/workspace/SpaceLiveEvents.island.tsx | untitled | t.liveUpdatesUnavailable
 packages/spaces/src/frontend/lib/feedback.ts | untitled | message
 packages/spaces/src/pwa/SpacesPwa.island.tsx | untitled | t().createdHidden
 packages/spaces/src/pwa/SpacesPwa.island.tsx | untitled | t().linkCopyFailed
@@ -305,7 +260,6 @@ packages/spaces/src/pwa/TaskFields.tsx | untitled | await readResponseError(resp
 packages/spaces/src/pwa/TaskFields.tsx | untitled | response && response.status < 500 ? await readResponseError(response, t().titleFailed) : t().titleFailed
 packages/spaces/src/pwa/TaskFields.tsx | untitled | t().movedTo({ title: task.title, status: next.name })
 packages/spaces/src/pwa/completion.ts | untitled | message
-packages/tools/src/frontend/tools/ImageConverter.island.tsx | title | t().copiedToClipboard
 packages/tools/src/frontend/tools/WebhookTester.island.tsx | untitled | error.message
 packages/tools/src/frontend/tools/WebhookTester.island.tsx | untitled | error?.message || t().endpointCreateFailed
 packages/tools/src/frontend/tools/WebhookTester.island.tsx | untitled | error?.message || t().endpointDeleteFailed

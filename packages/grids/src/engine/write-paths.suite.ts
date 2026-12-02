@@ -135,6 +135,42 @@ export function writePathsSuite(host: Host) {
       expect(await code(base.update(anna, "invoice", invoice, { assignees: ["account:anna", "group:buero-1"] }))).toBe("ok");
     });
 
+    test("a record may name no field, and a value of the wrong kind is refused before the base sees it", async () => {
+      const plain = await GridsBase.create(host, `wp${n++}`, numbers, frozenClock());
+      const id = await plain.insert(anna, "portion", {});
+      expect(await plain.get("portion", id)).toMatchObject({ share: null });
+      expect(await code(plain.insert(anna, "measure", { a: "1" }))).toBe("value");
+      expect(await code(plain.insert(anna, "measure", { a: 1.5 }))).toBe("range");
+      const { base, invoice } = await fresh();
+      for (const name of [{ first: "Mia" }, ["Mia"], 7, true]) expect(await code(base.insert(anna, "customer", { name }))).toBe("value");
+      expect(await code(base.update(anna, "invoice", invoice, { assignees: "account:anna" }))).toBe("value");
+      expect(await code(base.update(anna, "invoice", invoice, { assignees: [7] }))).toBe("value");
+      // Checked before a formula reads the value: a wrong kind is refused as such, never a formula error.
+      const sales = await GridsBase.create(
+        host,
+        `wp${n++}`,
+        {
+          version: 1,
+          tables: [
+            {
+              name: "sale",
+              label: "Verkauf",
+              fields: [
+                { name: "amount", type: "money", currency: "EUR" },
+                { name: "total", type: "money", currency: "EUR", formula: { op: "add", args: [{ ref: "amount" }, { const: "0" }] } },
+              ],
+              rules: {},
+            },
+          ],
+        },
+        frozenClock(),
+      );
+      expect(await code(sales.insert(anna, "sale", { amount: { a: 1 } }))).toBe("value");
+      const sale = await sales.insert(anna, "sale", { amount: 100 });
+      expect(await code(sales.update(anna, "sale", sale, { amount: "100" }))).toBe("value");
+      expect(await code(sales.update(anna, "sale", sale, { amount: 2 ** 60 }))).toBe("range");
+    });
+
     test("a list number that is no number is a list error, not a crash", async () => {
       const { base, customer } = await fresh();
       const lines = [{ ...sampleLines[0]!, qty: "viel" }];

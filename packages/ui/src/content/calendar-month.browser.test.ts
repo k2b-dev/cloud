@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { browserName, launchBrowser, settled } from "../../test/browser";
 import { layoutProblems } from "../../test/layout-check";
+import { overflowFixture, testCalendarOverflow } from "./calendar-overflow.browser-suite";
 
 // Uniform weeks, sticky geometry, pinned focus, and edge autoscroll need a real engine and the shipped CSS.
 const packageRoot = resolve(import.meta.dir, "../..");
@@ -424,16 +425,21 @@ const crowdedBuild = await Bun.build({
   entrypoints: [crowdedEntry],
   files: {
     [crowdedEntry]: `
-import { createComponent } from "solid-js";
+import { createComponent, createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { Calendar } from ${JSON.stringify(resolve(packageRoot, "dist/browser/index.js"))};
+import { Calendar, MONTH_MAX_LANES, CALENDAR_TIME_MAX_LANES, planCalendarSnapshot } from ${JSON.stringify(resolve(packageRoot, "dist/browser/index.js"))};
+${overflowFixture}
 const crowded = Array.from({ length: 9 }, (_, index) => ({
   id: "busy" + index, title: "Meeting " + (index + 1), start: "2026-11-05T" + String(8 + index).padStart(2, "0") + ":00:00",
   end: "2026-11-05T" + String(9 + index).padStart(2, "0") + ":00:00", color: index % 2 ? "amber" : "blue",
 }));
+const [snapshot, setSnapshot] = createSignal(overflowOptions.fullDay ? overflowDaySnapshot : [...crowded, { id: "fair", title: "Fair", start: "2026-11-03", end: "2026-11-07", allDay: true, color: "emerald" }]);
+window.calendarOverflowFixture.refreshSnapshot = (title) => setSnapshot(snapshot().map((event) => event.id === "event-0" ? { ...event, title } : event));
 render(() => createComponent(Calendar, {
   view: "month", date: "2026-11-05", timeZone: "Europe/Berlin",
-  events: [...crowded, { id: "fair", title: "Fair", start: "2026-11-03", end: "2026-11-07", allDay: true, color: "emerald" }],
+  range: overflowOptions.continuous ? { from: "2026-10-26", to: "2026-12-07" } : undefined,
+  omittedByDay: overflowOptions.fullDay ? { ...overflowDayOmitted, ...overflowOptions.omittedByDay } : overflowOptions.omittedByDay, loadDay: overflowOptions.load ? window.calendarOverflowFixture.loadDay : undefined,
+  get events() { return snapshot(); },
 }), document.getElementById("host"));
 `,
   },
@@ -456,7 +462,7 @@ describe(`crowded month in ${browserName}`, () => {
         await page.setContent(
           `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>body{margin:0}#host{height:100vh;display:flex;flex-direction:column}#host>*{flex:1}</style></head><body class="k2b-ui"><div id="host"></div><script>${crowdedScript}</script></body></html>`,
         );
-        await page.locator(".k2b-calendar-month__more").first().waitFor();
+        await page.locator(".k2b-calendar-month__more:visible").first().waitFor();
         const rows = await page.evaluate(() => {
           const weeks = Array.from(document.querySelectorAll(".k2b-calendar-month__week"));
           const day = document.querySelector('[data-calendar-day-key="2026-11-05"]')!.getBoundingClientRect();
@@ -464,7 +470,7 @@ describe(`crowded month in ${browserName}`, () => {
           return {
             heights: new Set(weeks.map((week) => Math.round(week.getBoundingClientRect().height))).size,
             inside: entries.every((entry) => entry.getBoundingClientRect().bottom <= day.bottom + 0.5),
-            more: document.querySelector('[data-calendar-day-key="2026-11-05"] .k2b-calendar-month__more')?.textContent ?? "",
+            more: document.querySelector<HTMLElement>('[data-calendar-day-key="2026-11-05"] .k2b-calendar-month__more')?.innerText ?? "",
           };
         });
         expect(rows.heights).toBe(1);
@@ -568,3 +574,5 @@ describe(`first picture of a six-week month in ${browserName}`, () => {
     }
   }, 30_000);
 });
+
+testCalendarOverflow({ browser: () => browser, css, script: crowdedScript, view: "month" });

@@ -3,6 +3,9 @@ import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../ui/test/dom";
 
+/** The sign-in task's words around a form, as the page hands them over. */
+const frame = { title: "Sign in", help: [] };
+
 const id = "00000000-0000-4000-8000-000000000001";
 const deviceId = "00000000-0000-4000-8000-000000000002";
 // A fixed past date for when a listed device was paired or removed; nothing compares it with today.
@@ -112,7 +115,8 @@ describe("Cloud app approval UI", () => {
     dom.window.sessionStorage.setItem("cloud.app-login:login:/", JSON.stringify(login()));
     const { default: Login } = await import("../src/pages/auth/AppLoginForm.island");
     const dispose = render(
-      () => createComponent(Login, { category: "login", fallback: { href: "/auth/login?credential=legacy", label: "Email recovery" } }),
+      () =>
+        createComponent(Login, { frame, category: "login", fallback: { href: "/auth/login?credential=legacy", label: "Email recovery" } }),
       dom.root,
     );
     cleanup = () => {
@@ -121,7 +125,9 @@ describe("Cloud app approval UI", () => {
     };
     await flush();
     const link = dom.root.querySelector<HTMLAnchorElement>('a[href="/auth/login?credential=legacy"]')!;
-    expect(dom.root.querySelector(".text-center .tabular-nums")?.textContent).toBe("123456");
+    // the code in its groups, as the phone shows it
+    const groups = dom.root.querySelectorAll(".cv-code > span");
+    expect(Array.from(groups, (group) => group.textContent).join("")).toBe("123456");
     expect(dom.root.textContent).not.toContain("Stopping here does not delete");
     link.addEventListener("click", (event) => event.preventDefault());
     link.click();
@@ -133,7 +139,7 @@ describe("Cloud app approval UI", () => {
     const dom = createDomTestHarness();
     dom.window.sessionStorage.setItem("cloud.app-login:guest:/", JSON.stringify({ ...login(), expiresAt: "2020-01-01T00:00:00.000Z" }));
     const { default: Login } = await import("../src/pages/auth/AppLoginForm.island");
-    const dispose = render(() => createComponent(Login, { category: "guest" }), dom.root);
+    const dispose = render(() => createComponent(Login, { frame, category: "guest" }), dom.root);
     cleanup = () => {
       dispose();
       dom.cleanup();
@@ -151,7 +157,7 @@ describe("Cloud app approval UI", () => {
       throw new Error("connection lost");
     });
     const { default: Login } = await import("../src/pages/auth/AppLoginForm.island");
-    let dispose = render(() => createComponent(Login, { category: "freeipa" }), dom.root);
+    let dispose = render(() => createComponent(Login, { frame, category: "freeipa" }), dom.root);
     cleanup = () => {
       dispose();
       dom.cleanup();
@@ -165,7 +171,7 @@ describe("Cloud app approval UI", () => {
     expect(dom.window.sessionStorage.getItem("cloud.app-login:freeipa:/")).toBeNull();
     expect(dom.root.textContent).toContain("Sign-in could not be confirmed");
     dispose();
-    dispose = render(() => createComponent(Login, { category: "freeipa" }), dom.root);
+    dispose = render(() => createComponent(Login, { frame, category: "freeipa" }), dom.root);
     await flush();
     expect(dom.root.textContent).not.toContain("123456");
     expect(complete).toHaveBeenCalledTimes(1);
@@ -243,6 +249,7 @@ describe("Cloud app approval UI", () => {
     const dispose = render(
       () =>
         createComponent(Login, {
+          frame,
           category: "login",
           redirectTo: "/app/files",
           fallback: { href: "/auth/login?credential=legacy", label: "Email recovery" },
@@ -291,7 +298,7 @@ describe("Cloud app approval UI", () => {
     const { useAppSignIn } = await import("../src/pages/app-approval/availability");
     const { readLoginMethodFromCookieHeader } = await import("@k2b/cloud/shared");
     const { DEFAULT_ACCOUNT_CATEGORY_POLICY, resolveAccountCategoryLogin } = await import("@k2b/cloud/contracts");
-    const dispose = render(() => createComponent(Login, { category }), dom.root);
+    const dispose = render(() => createComponent(Login, { frame, category }), dom.root);
     cleanup = () => {
       dispose();
       dom.cleanup();
@@ -320,7 +327,7 @@ describe("Cloud app approval UI", () => {
       throw new Error("connection lost");
     });
     const { default: Login } = await import("../src/pages/auth/AppLoginForm.island");
-    let dispose = render(() => createComponent(Login, { category: "freeipa" }), dom.root);
+    let dispose = render(() => createComponent(Login, { frame, category: "freeipa" }), dom.root);
     cleanup = () => {
       dispose();
       dom.cleanup();
@@ -332,7 +339,7 @@ describe("Cloud app approval UI", () => {
     dispose();
     dom.window.sessionStorage.setItem("cloud.app-login:freeipa:/", JSON.stringify(login()));
     status.mockImplementationOnce(async () => Response.json({ state: "denied", pollAfterSeconds: 5 }));
-    dispose = render(() => createComponent(Login, { category: "freeipa" }), dom.root);
+    dispose = render(() => createComponent(Login, { frame, category: "freeipa" }), dom.root);
     await Bun.sleep(20);
     await flush();
     expect(dom.root.textContent).toContain("Sign-in was declined");
@@ -345,7 +352,7 @@ describe("Cloud app approval UI", () => {
     const opensWithApp = () => useAppSignIn({ configured: true, category: "freeipa", cookieHeader: dom.document.cookie });
     dom.document.cookie = `${FREEIPA_APP_SIGN_IN_COOKIE}=1; path=/`;
     expect(opensWithApp()).toBe(true);
-    const dispose = render(() => createComponent(PasswordLogin, { defaultUsername: "mira" }), dom.root);
+    const dispose = render(() => createComponent(PasswordLogin, { frame, defaultUsername: "mira" }), dom.root);
     cleanup = () => {
       dispose();
       dom.cleanup();

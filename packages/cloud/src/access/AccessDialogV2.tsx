@@ -33,8 +33,6 @@ import { type PrincipalSearchEntry, searchPrincipals } from "./principal-search"
 
 /** How long typing pauses before the directory is asked, as in v1's combobox. */
 const SEARCH_DEBOUNCE_MS = 200;
-/** Core's help page on sharing: levels, service accounts of code and inherited access. */
-const SHARING_HELP = "/help/apps/core/core-sharing";
 /** Rows a section shows before "Show all": a long list stays scannable; staged rows always show. */
 const SECTION_ROWS = 8;
 
@@ -551,7 +549,7 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
               title={t().serviceAccounts}
               count={count(state.objectAccountRows())}
               summary={t().serviceAccountNoteShort}
-              more={more("code", state.objectAccountRows()) ?? { label: t().serviceAccountHelp, href: SHARING_HELP }}
+              more={more("code", state.objectAccountRows())}
             >
               <Rows id="code" rows={state.objectAccountRows()} />
             </Section>

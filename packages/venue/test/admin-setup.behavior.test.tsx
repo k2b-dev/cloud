@@ -1,16 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { dates } from "@k2b/stdlib";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness, type DomTestHarness } from "../../ui/test/dom";
-import type {
-  DateOverride,
-  OpeningRule,
-  OpeningRuleInput,
-  ShiftTemplate,
-  ShiftTemplateInput,
-  Venue,
-  VenueDashboard,
-} from "../src/contracts";
+import type { OpeningRule, OpeningRuleInput, ShiftTemplateInput } from "../src/contracts";
 
 const flush = async () => {
   for (let index = 0; index < 20; index += 1) await Promise.resolve();
@@ -18,44 +9,47 @@ const flush = async () => {
   for (let index = 0; index < 20; index += 1) await Promise.resolve();
 };
 
-const buttonNamed = (root: ParentNode, name: string) => {
-  const button = [...root.querySelectorAll<HTMLButtonElement>("button")].find((entry) => entry.textContent?.trim() === name);
+/** The v2 dialog may stand outside the render root, so every query reads the whole document. */
+const buttonNamed = (dom: DomTestHarness, name: string) => {
+  const button = [...dom.document.querySelectorAll<HTMLButtonElement>("button")].find((entry) => entry.textContent?.trim() === name);
   if (!button) throw new Error(`No button named ${name}`);
   return button;
 };
 
-/** Flushes until `done` holds, for flows that reload data in several steps. */
-const settle = async (done: () => boolean) => {
-  for (let round = 0; round < 20 && !done(); round += 1) await flush();
+/** The text field of a field's name; a time field sends its value from a hidden input beside the one people type in. */
+const field = (dom: DomTestHarness, name: string) => {
+  const named = dom.document.querySelector<HTMLInputElement>(`input[name="${name}"]`);
+  const input = named?.type === "hidden" ? named.parentElement?.querySelector<HTMLInputElement>('input[type="text"]') : named;
+  if (!input) throw new Error(`No field named ${name}`);
+  return input;
 };
 
-/** Types `value` into the input the way a browser reports it. */
+/** What a time field sends: "HH:MM". */
+const sent = (dom: DomTestHarness, name: string) =>
+  dom.document.querySelector<HTMLInputElement>(`input[type="hidden"][name="${name}"]`)?.value;
+
+/** The option of a `Choice` whose words are `label`; a chip of an inline choice names it in hidden text. */
+const option = (dom: DomTestHarness, label: string) => {
+  const choice = [...dom.document.querySelectorAll<HTMLLabelElement>("label.k2-choice, label.k2-choice-chip")].find(
+    (entry) => (entry.querySelector(".k2-hidden-text")?.textContent ?? entry.textContent)?.trim() === label,
+  );
+  const input = choice?.querySelector<HTMLInputElement>("input");
+  if (!input) throw new Error(`No option ${label}`);
+  return input;
+};
+
+/** The value of a segmented control whose words are `label`. */
+const segment = (dom: DomTestHarness, label: string) => {
+  const item = [...dom.document.querySelectorAll<HTMLElement>(".k2-seg-item")].find((entry) => entry.textContent?.trim() === label);
+  if (!item) throw new Error(`No value ${label}`);
+  return item;
+};
+
+/** Types `value` into the input and leaves it, the way a browser reports it: a time applies when the field is left. */
 const type = (input: HTMLInputElement, value: string) => {
   input.value = value;
   input.dispatchEvent(new Event("input", { bubbles: true }));
-};
-
-/** The open dialog: its panel for prompts, the dialog itself for panel dialogs. */
-const panel = (dom: DomTestHarness) =>
-  dom.document.querySelector<HTMLElement>(".k2b-dialog__panel") ?? dom.document.querySelector<HTMLElement>("dialog");
-
-const venue: Venue = {
-  id: "Cafe01",
-  slug: "campus-cafe",
-  name: "Campus-Café",
-  icon: "ti ti-coffee",
-  description: null,
-  timezone: "Europe/Berlin",
-  openMode: "combined",
-  signupMode: "both",
-  publicEnabled: true,
-  feedbackEnabled: true,
-  accentColor: "#2563eb",
-  logoBase64: null,
-  bannerBase64: null,
-  permission: "admin",
-  createdAt: "2026-09-01T00:00:00.000Z",
-  updatedAt: "2026-09-01T00:00:00.000Z",
+  input.dispatchEvent(new Event("change", { bubbles: true }));
 };
 
 describe("Venue setup behavior", () => {
@@ -87,36 +81,30 @@ describe("Venue setup behavior", () => {
       dom.root,
     );
     try {
-      const weekdays = [...dom.root.querySelectorAll<HTMLInputElement>("[data-shift-weekdays] input[type='checkbox']")];
-      expect(weekdays).toHaveLength(7);
+      await flush();
+      const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].map((day) => option(dom, day));
       // Monday is chosen at first; add Tuesday to Friday.
       expect(weekdays.map((input) => input.checked)).toEqual([true, false, false, false, false, false, false]);
       for (const input of weekdays.slice(1, 5)) input.click();
       await flush();
 
-      buttonNamed(dom.root, "Add 5 shifts").click();
+      buttonNamed(dom, "Add 5 shifts").click();
       await flush();
       expect(saved).toEqual([]);
-      expect(dom.root.textContent).toContain("Title is required.");
+      expect(dom.document.body.textContent).toContain("Title is required.");
 
-      const [title, start, end] = [...dom.root.querySelectorAll<HTMLInputElement>("input:not([type='checkbox'])")];
-      type(title!, "Counter");
-      type(start!, "14");
-      start!.dispatchEvent(new Event("blur"));
-      type(end!, "1230");
-      end!.dispatchEvent(new Event("blur"));
+      type(field(dom, "title"), "Counter");
+      type(field(dom, "startTime"), "14");
+      type(field(dom, "endTime"), "1230");
+      buttonNamed(dom, "Add 5 shifts").click();
       await flush();
-      expect([start!.value, end!.value]).toEqual(["14:00", "12:30"]);
-      buttonNamed(dom.root, "Add 5 shifts").click();
-      await flush();
-      expect(dom.root.textContent).toContain("The end must be after the start.");
+      // what reads as a time shows as one; the end before the start keeps the save back
+      expect([sent(dom, "startTime"), sent(dom, "endTime")]).toEqual(["14:00", "12:30"]);
+      expect(dom.document.body.textContent).toContain("The end must be after the start.");
       expect(saved).toEqual([]);
 
-      // A click leaves the field first, which commits the typed time.
-      type(end!, "18:00");
-      end!.dispatchEvent(new Event("blur"));
-      await flush();
-      buttonNamed(dom.root, "Add 5 shifts").click();
+      type(field(dom, "endTime"), "18:00");
+      buttonNamed(dom, "Add 5 shifts").click();
       await flush();
       expect(saved).toHaveLength(1);
       expect(saved[0]!.map((input) => [input.weekday, input.title, input.startTime, input.endTime])).toEqual(
@@ -125,6 +113,8 @@ describe("Venue setup behavior", () => {
       expect(closed).toEqual([true]);
     } finally {
       dispose();
+      // the dialog hands the focus back in a microtask after it unmounted; it runs before the document goes
+      await flush();
       dom.cleanup();
     }
   });
@@ -151,14 +141,14 @@ describe("Venue setup behavior", () => {
       dom.root,
     );
     try {
-      buttonNamed(dom.root, "Once").click();
       await flush();
-      expect(dom.root.querySelector("[data-shift-weekdays]")).toBeNull();
-      expect(dom.root.textContent).toContain("A single shift on one date.");
-      const [title] = [...dom.root.querySelectorAll<HTMLInputElement>("input:not([type='checkbox'])")];
-      type(title!, "Summer party");
+      segment(dom, "Once").click();
       await flush();
-      buttonNamed(dom.root, "Add").click();
+      expect(dom.document.querySelector('input[name="weekdays"]')).toBeNull();
+      expect(dom.document.body.textContent).toContain("A single shift on one date.");
+      type(field(dom, "title"), "Summer party");
+      await flush();
+      buttonNamed(dom, "Add").click();
       await flush();
       expect(saved).toHaveLength(1);
       expect(saved[0]).toEqual([
@@ -175,6 +165,8 @@ describe("Venue setup behavior", () => {
       ]);
     } finally {
       dispose();
+      // the dialog hands the focus back in a microtask after it unmounted; it runs before the document goes
+      await flush();
       dom.cleanup();
     }
   });
@@ -211,26 +203,28 @@ describe("Venue setup behavior", () => {
       dom.root,
     );
     try {
-      buttonNamed(dom.root, "Save").click();
+      await flush();
+      buttonNamed(dom, "Save").click();
       await flush();
       expect(saved).toEqual([{ weekday: 5, startTime: "18:00", endTime: "24:00", note: "Late bar" }]);
 
-      const [start, end] = [...dom.root.querySelectorAll<HTMLInputElement>("input[inputmode='numeric']")];
-      type(start!, "24");
-      start!.dispatchEvent(new Event("blur"));
-      type(end!, "24");
-      end!.dispatchEvent(new Event("blur"));
+      type(field(dom, "startTime"), "24");
+      type(field(dom, "endTime"), "24");
+      buttonNamed(dom, "Save").click();
       await flush();
-      // The end takes 24:00; the start refuses it, keeps the text with the reason and blocks the save.
-      expect([start!.value, end!.value]).toEqual(["24", "24:00"]);
-      expect(start!.closest(".k2b-field")?.querySelector(".k2b-field__error")?.textContent).toBe("23:59 at the latest.");
-      buttonNamed(dom.root, "Save").click();
-      await flush();
-      expect(start!.getAttribute("aria-invalid")).toBe("true");
-      expect(end!.getAttribute("aria-invalid")).not.toBe("true");
+      // The end takes 24:00; the start refuses it, keeps the text and its last time, and the save waits with the focus
+      // in the field.
+      expect([field(dom, "startTime").value, field(dom, "endTime").value]).toEqual(["24", "24:00"]);
+      expect([sent(dom, "startTime"), sent(dom, "endTime")]).toEqual(["18:00", "24:00"]);
+      expect(field(dom, "startTime").validity.customError).toBe(true);
+      expect(dom.document.activeElement).toBe(field(dom, "startTime"));
+      expect(field(dom, "startTime").getAttribute("aria-invalid")).toBe("true");
+      expect(field(dom, "endTime").getAttribute("aria-invalid")).not.toBe("true");
       expect(saved).toHaveLength(1);
     } finally {
       dispose();
+      // the dialog hands the focus back in a microtask after it unmounted; it runs before the document goes
+      await flush();
       dom.cleanup();
     }
   });

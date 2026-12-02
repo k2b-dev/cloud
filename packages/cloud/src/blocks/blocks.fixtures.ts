@@ -249,6 +249,48 @@ export const gridsView: Block[] = [
   },
 ];
 
+/**
+ * Gustav's own analysis in the chat, as `show` or a presented `cloud.view` file stores it: a chart and a table under
+ * one heading. His lines are straight with a point on every value (`gustavLine`).
+ */
+const months = ["2026-01-01", "2026-02-01", "2026-03-01", "2026-04-01", "2026-05-01", "2026-06-01"];
+export const gustavView: Block[] = [
+  {
+    kind: "Section",
+    title: "Umsatz erstes Halbjahr",
+    description: "EUR · Rechnungen aus Finanzen",
+    children: [
+      {
+        kind: "Chart",
+        width: "half",
+        description: {
+          kind: "line",
+          title: "Umsatz je Monat",
+          smooth: false,
+          points: true,
+          series: [{ label: "Umsatz", data: months.map((x, index) => ({ x, y: [8200, 7600, 9100, 10400, 9800, 11200][index]! })) }],
+        },
+      },
+      {
+        kind: "Table",
+        width: "half",
+        title: "Größte Kunden",
+        columns: [
+          { path: ["customer"], label: "Kunde" },
+          { path: ["amount"], label: "Umsatz", type: "amount", format: { style: "currency", currency: "EUR" } },
+          { path: ["share"], label: "Anteil", type: "number", format: { style: "percent", decimals: 1 }, priority: 2 },
+        ],
+        rows: [
+          { customer: "Galerie Albers", amount: 14200, share: 0.252 },
+          { customer: "Auktionshaus Brandt", amount: 11850, share: 0.21 },
+          { customer: "Sammlung Novak", amount: 9100, share: 0.161 },
+          { customer: "Antiquariat Lenz", amount: 6400, share: 0.113 },
+        ],
+      },
+    ],
+  },
+];
+
 /** The result scenes of the concept, each as its app answers it and with the state of its choice. */
 export type BlockScene = {
   name: string;
@@ -393,9 +435,10 @@ export const blockScenes: BlockScene[] = [
   { name: "03-reise-gewaehlt", app: "/reisen", blocks: travelView, choice: { state: "answered", chosen: ["lucia"], answeredAt: "14:41" } },
   { name: "04-finanzen-uebersicht", app: "/finanzen", blocks: financeView },
   { name: "07-tabelle-grids", app: "/grids", blocks: gridsView },
-  { name: "08-tag-und-zustand", app: "/spaces", blocks: dayView },
+  { name: "08-gustav-auswertung", app: "/assistant", blocks: gustavView },
   { name: "09-datensatz-grids", app: "/grids", blocks: recordView },
   { name: "10-nachricht-mail", app: "/mail", blocks: messageView },
+  { name: "11-tag-und-zustand", app: "/spaces", blocks: dayView },
 ];
 
 /**

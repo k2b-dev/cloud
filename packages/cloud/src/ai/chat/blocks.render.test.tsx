@@ -404,18 +404,6 @@ describe("capability tool presentation", () => {
       "List mail activity",
     ],
     [
-      "search_help",
-      { query: "mail tags" },
-      { documents: [{ appId: "mail", appName: "Mail", documentId: "tags", title: "Organize with tags" }] },
-      "Organize with tags",
-    ],
-    [
-      "read_help",
-      { appId: "mail", documentId: "tags" },
-      { document: { appId: "mail", appName: "Mail", documentId: "tags", title: "Organize with tags", markdown: "# Tags" } },
-      "Read help: Organize with tags",
-    ],
-    [
       "search_project",
       { query: "invoice" },
       { items: [{ kind: "knowledge", id: "abc123", title: "Invoice policy" }], truncated: false },

@@ -304,11 +304,19 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
 
   // a press before the drawer has loaded opens it once it is there
   const first = () => void withLive((parts) => parts.openDrawer()).catch(() => {});
-  Reflect.set(host, toasterKey, (message: string, toastOptions?: ToastOptions) => {
+  const show = (message: string, toastOptions?: ToastOptions) => {
     const id = `k2-toast-${Date.now().toString(36)}-${++toastCount}`;
     void withLive((parts) => parts.show(message, toastOptions, id)).catch(() => {});
     return id;
-  });
+  };
+  Reflect.set(
+    host,
+    toasterKey,
+    Object.assign(show, {
+      // Uses the same load and retry queue as show: even before loading, show then dismiss keep their order.
+      dismiss: (id: string) => void withLive((parts) => parts.dismiss(id)).catch(() => {}),
+    }),
+  );
   // `Dialog.confirm` asks the first workspace of the page that answers
   Reflect.set(
     element,

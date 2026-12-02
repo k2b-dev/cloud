@@ -157,17 +157,21 @@ test("the namespace guard catches a tag beside a primitive and a tag after a pse
 // (`--tree-level`). v2.css may read them, never define them.
 // the ui-sdk core writes the colour of a colour picker and the gradients of its surface and slider on their parts, and
 // the share of a star a rating covers (`--rating-fill`, 0 to 1) on each star
+// the head's fold writes the least of a quiet toolbar in its row on the bar (`--k2-quiet-least`, bar-fold.ts)
 const foreignVariables = new Set([
   "--anchor-width",
   "--available-height",
   "--keyboard-inset",
   "--k2-app",
   "--k2-app-ink",
+  "--k2-amount-in",
+  "--k2-amount-out",
   "--color-picker-color",
   "--color-area-background",
   "--color-slider-background",
   "--tree-level",
   "--rating-fill",
+  "--k2-quiet-least",
 ]);
 
 // The one exception: the shared scrollbar is drawn for every scroller in the scope, foreign markup included, between
@@ -263,6 +267,25 @@ test("every custom property v2.css reads is one it defines", () => {
       if (!defined.has(match[1]!) && !foreignVariables.has(match[1]!)) missing.push(match[1]!);
   });
   expect(missing).toEqual([]);
+});
+
+// A `:has()` inside a `:has()` is no selector a browser reads: it drops the whole rule without a word (#4671: the room
+// the quiet bar kept for "Ansicht" went, and the grouping lay over it).
+test("no :has() stands inside another :has(), which a browser drops with its whole rule", () => {
+  const nested: string[] = [];
+  root.walkRules((rule) => {
+    selectorParser((selectors) => {
+      selectors.walkPseudos((pseudo) => {
+        if (pseudo.value !== ":has") return;
+        let inner = false;
+        pseudo.walkPseudos((child) => {
+          if (child.value === ":has") inner = true;
+        });
+        if (inner) nested.push(rule.selector);
+      });
+    }).processSync(rule.selector);
+  });
+  expect(nested).toEqual([]);
 });
 
 test("an empty state's sign has a tone for wrong and for waiting, in the tints of those states", () => {

@@ -5,7 +5,6 @@ import { join } from "node:path";
 import type { CloudRuntime } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import * as cloudServices from "@k2b/cloud/services";
-import * as layoutHelp from "@k2b/cloud/ssr/help";
 import { Hono } from "hono";
 import { stubRailSnapshot } from "../../../../../tests/fixtures/rail-snapshot";
 import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
@@ -77,7 +76,6 @@ const state: Extract<SpacesWorkspaceState, { kind: "ok" }> = {
   calendarFilter: defaultCalendarFilter,
   calendarRange: { from: now, to: "2026-11-18T08:00:00.000Z" },
   calendarItems: [],
-  calendarWeather: {},
   calendarTray: null,
   selectedItemDetail: null,
   wormholes: [],
@@ -85,9 +83,14 @@ const state: Extract<SpacesWorkspaceState, { kind: "ok" }> = {
 const spies: { mockRestore(): void }[] = [];
 beforeEach(() => {
   spies.push(
-    spyOn(overview, "loadSpacesSidebar").mockResolvedValue({ spaces: [], pinnedSpaceIds: [], myWorkCount: 0 }),
+    spyOn(overview, "loadSpacesSidebar").mockResolvedValue({
+      spaces: [],
+      pinnedSpaceIds: [],
+      recentSpaceIds: [],
+      unlistedSpaceCount: 0,
+      myWorkCount: 0,
+    }),
     stubRailSnapshot(),
-    spyOn(layoutHelp, "preloadLayoutHelp").mockResolvedValue(null),
     spyOn(cloudServices, "get").mockResolvedValue("https://cloud.test"),
     spyOn(spacesPublicResources, "resolvePublicId").mockResolvedValue(internalId),
     spyOn(mailIntegration, "isMailInvitationIntegrationAvailable").mockResolvedValue(false),
@@ -96,7 +99,7 @@ beforeEach(() => {
 afterEach(() => {
   for (const spy of spies.splice(0)) spy.mockRestore();
 });
-const request = () => {
+const request = (path = "/app/spaces/Space1") => {
   const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>()
     .use("*", async (c, next) => {
       const person = { ...user, roles: ["user"] as Array<"user">, provider: "local" as const, profile: "user" as const };
@@ -120,7 +123,7 @@ const request = () => {
       await next();
     })
     .get("/app/spaces/:id", ...handler);
-  return app.request("https://cloud.test/app/spaces/Space1");
+  return app.request(`https://cloud.test${path}`);
 };
 
 test("a page that shows a Space reports its public Space ID in shell data", async () => {
@@ -131,6 +134,159 @@ test("a page that shows a Space reports its public Space ID in shell data", asyn
   const shell = JSON.parse(html.match(/id="cloud-shell-data" type="application\/json">([^<]*)/)![1]!);
   expect(shell.panel.context.scope).toEqual({ type: "spaces.space", id: state.space.id });
   expect(shell.panel.context.scope.id).not.toBe(internalId);
+});
+
+test("an open task reads its due time against the snapshot's time, so the server and the first browser picture agree", async () => {
+  // The snapshot was taken two days before the deadline; the clock of the test run is long past it.
+  const item = {
+    id: "Item01",
+    spaceId: "Space1",
+    columnId: "Col001",
+    title: "Publish release",
+    description: null,
+    location: null,
+    url: null,
+    startsAt: null,
+    endsAt: null,
+    allDay: false,
+    deadline: "2026-10-20T10:00:00.000Z",
+    deadlineAllDay: false,
+    estimatedDurationMinutes: null,
+    activeBlockerCount: 0,
+    priority: null,
+    recurrence: null,
+    recurringEventId: null,
+    recurrenceId: null,
+    rank: "1024",
+    completedAt: null,
+    createdBy: user.id,
+    createdAt: now,
+    updatedAt: now,
+    assignees: [],
+    tags: [],
+    claim: null,
+  };
+  spies.push(
+    spyOn(workspaceState, "loadSpacesWorkspaceState").mockResolvedValue({
+      ...state,
+      query: "item=Item01",
+      snapshotAt: now,
+      selectedItemDetail: {
+        item,
+        comments: { items: [], page: 1, perPage: 50, total: 0, hasNext: false },
+        commentTarget: { itemId: item.id, recurrenceId: null },
+        recurringContext: null,
+        references: [],
+        links: [],
+        attachments: [],
+        checklist: [],
+        blockedBy: [],
+        blocks: [],
+      },
+    }),
+  );
+  const html = await (await request("/app/spaces/Space1?item=Item01")).text();
+  expect(html).toContain("Publish release");
+  expect(html).toContain("in 2 days");
+  expect(html).not.toContain("Overdue");
+});
+
+// The open item's head says where it stands among the list's rows ("2 of 3") already in the server's picture, with the
+// arrows that lead nowhere off, so the browser's first picture is the same and nothing appears later (SSR = first render).
+// The board's order is not known on the server: its slot is there, empty, and keeps its width.
+const task = (id: string, title: string, deadline: string) => ({
+  id,
+  spaceId: "Space1",
+  columnId: "Col001",
+  title,
+  description: null,
+  location: null,
+  url: null,
+  startsAt: null,
+  endsAt: null,
+  allDay: false,
+  deadline,
+  deadlineAllDay: false,
+  estimatedDurationMinutes: null,
+  activeBlockerCount: 0,
+  priority: null,
+  recurrence: null,
+  recurringEventId: null,
+  recurrenceId: null,
+  rank: "1024",
+  completedAt: null,
+  createdBy: user.id,
+  createdAt: now,
+  updatedAt: now,
+  assignees: [],
+  tags: [],
+  claim: null,
+});
+const three = [
+  task("Item01", "Publish release", "2026-10-20T10:00:00.000Z"),
+  task("Item02", "Write the notes", "2026-10-21T10:00:00.000Z"),
+  task("Item03", "Tell the team", "2026-10-22T10:00:00.000Z"),
+];
+const openOver = (view: "list" | "kanban", open: (typeof three)[number]) =>
+  spyOn(workspaceState, "loadSpacesWorkspaceState").mockResolvedValue({
+    ...state,
+    currentView: view,
+    settings: { ...state.settings, view },
+    query: `view=${view}&item=${open.id}`,
+    snapshotAt: now,
+    itemsResult: { items: three, total: 3, page: 1, pageSize: 50, totalPages: 1 },
+    selectedItemDetail: {
+      item: open,
+      comments: { items: [], page: 1, perPage: 50, total: 0, hasNext: false },
+      commentTarget: { itemId: open.id, recurrenceId: null },
+      recurringContext: null,
+      references: [],
+      links: [],
+      attachments: [],
+      checklist: [],
+      blockedBy: [],
+      blocks: [],
+    },
+  });
+const head = (html: string) => {
+  const start = html.indexOf('class="it-dhead"');
+  return html.slice(start, html.indexOf('class="it-top"', start));
+};
+const arrow = (html: string, name: string) => new RegExp(`<[^>]*aria-label="${name}"[^>]*>`).exec(head(html))?.[0] ?? "";
+
+test("over the list, the open item's head says where it stands and which arrow leads nowhere, from the server's picture on", async () => {
+  spies.push(openOver("list", three[1]!));
+  let html = await (await request("/app/spaces/Space1?view=list&item=Item02")).text();
+  expect(head(html)).toMatch(/<span class="it-pos"[^>]*>2 of 3<\/span>/);
+  expect(arrow(html, "Previous task")).not.toContain("disabled");
+  expect(arrow(html, "Next task")).not.toContain("disabled");
+  for (const spy of spies.splice(-1)) spy.mockRestore();
+  spies.push(openOver("list", three[0]!));
+  html = await (await request("/app/spaces/Space1?view=list&item=Item01")).text();
+  expect(head(html)).toMatch(/<span class="it-pos"[^>]*>1 of 3<\/span>/);
+  expect(arrow(html, "Previous task")).toContain("disabled");
+  expect(arrow(html, "Next task")).not.toContain("disabled");
+});
+
+test("over the board, whose order the server does not know, the head keeps the place of the position, empty", async () => {
+  spies.push(openOver("kanban", three[1]!));
+  const html = await (await request("/app/spaces/Space1?view=kanban&item=Item02")).text();
+  expect(head(html)).toMatch(/<span class="it-pos"[^>]*><\/span>/);
+});
+
+test("the Space is named once: by its entry in the sidebar and the phone bar, not again in the head", async () => {
+  spies.push(spyOn(workspaceState, "loadSpacesWorkspaceState").mockResolvedValue(state));
+  const html = await (await request()).text();
+  // The head that holds the views: the work pane's, with the list's toolbar as one block.
+  // (it ends where the pane's scrolling body begins, which keeps its place by the pane's scroll key)
+  const head = html.slice(html.indexOf('data-slot="head" data-block'), html.indexOf("data-scroll-preserve="));
+  expect(head).toContain('data-k2-part="Tabs"');
+  // Seen, the head never names it again; for assistive technology the page's one h1 says it, visually hidden (axe
+  // page-has-heading-one), and that h1 is the only place in the head with its name.
+  expect(head.match(/>Launch</g)).toHaveLength(1);
+  expect(head).toMatch(/<h1 class="sr-only sp-h1"[^>]*>Launch<\/h1>/);
+  // The phone bar names it: its menu carries the Space's name.
+  expect(html).toContain('data-cloud-workspace-navigation>{"label":"Launch"');
 });
 
 test("a writable Space with a long query still renders its primary command link", async () => {
@@ -145,7 +301,8 @@ test("a writable Space with a long query still renders its primary command link"
   const response = await request();
   expect(response.status).toBe(200);
   const html = await response.text();
-  const primary = html.match(/<a\b[^>]*data-workspace-primary[^>]*>/)?.[0];
+  // the main action of the phone is a command link, so it also works before the page is live
+  const primary = html.match(/<a\b[^>]*k2-fab[^>]*>/)?.[0];
   expect(primary?.match(/\bhref="([^"]*)"/)?.[1]).toContain("command=spaces.task.compose");
 });
 

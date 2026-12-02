@@ -1,0 +1,440 @@
+import { type DateContext, instantToZonedInput, zonedDateTimeToInstant } from "@k2b/stdlib";
+import { Button, Check, Choice, DateInput, DateTimeInput, Field, Input, Lookup, Select, useLocale } from "@k2b/ui/v2";
+import { createMemo, createSignal, For, Index, type JSX, Match, onMount, Show, Switch } from "solid-js";
+import { apiClient } from "@/api/client";
+import { resolvePublicMessages } from "../../public/messages";
+import { fetchRecordLookup } from "../records/record-lookup";
+import { FieldInput, type FrontendField, type UserInputEntry } from "./form-fields";
+import { formFieldError } from "./form-input-validation";
+import type { InlineCreateDraft, InlineCreateState } from "./form-submit-payload";
+import { gridsFormMessages } from "./messages";
+import { displayNumberInput, normalizeNumberInput } from "./number-input";
+import { PublicFieldCell, PublicFieldDeed, PublicFieldGrid, PublicFormLine, PublicInlineRecord, PublicQuestion } from "./public-form-parts";
+
+type Props = {
+  field: Pick<FrontendField, "id" | "name" | "type" | "config" | "required">;
+  entry: UserInputEntry;
+  value: unknown;
+  onChange: (value: unknown) => void;
+  error?: string;
+  validate?: boolean;
+  relationLabels?: Record<string, string>;
+  relationLookupUrl?: string;
+  dateConfig?: DateContext;
+  inlineCreates?: () => InlineCreateState;
+  onInlineCreatesChange?: (fieldId: string, drafts: InlineCreateDraft[]) => void;
+  inlineTargetFields?: Record<string, FrontendField[]>;
+};
+
+const text = (value: unknown) => (typeof value === "string" ? value : typeof value === "number" ? String(value) : "");
+const list = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []);
+/** A number as its canonical text ("12.5"), whatever shape the stored value has. */
+const numberText = (value: unknown) =>
+  value === null || value === undefined
+    ? ""
+    : typeof value === "object" && "amount" in value
+      ? String((value as { amount?: unknown }).amount ?? "")
+      : String(value);
+const compact = (canonical: string) =>
+  canonical.replace(/^([+-]?\d+)\.(\d+)$/, (_match, integer: string, fraction: string) => {
+    const significant = fraction.replace(/0+$/, "");
+    return significant ? `${integer}.${significant}` : integer;
+  });
+
+/**
+ * One field of the public form on v2 controls (mockup `p-pubform`, #4626): text, multi-line text, numbers without a
+ * prefix (the unit stands quiet at the end of the label line), a date with its calendar inside the field (and a time
+ * beside it where the field keeps one), a choice, several choices, a box, and a linked record looked up through the
+ * form's own address, with a record created along with the form. The label says "*" for a required field; the error
+ * stands at the field in one sentence. Values keep the shapes of the shared form renderer (`form-fields.tsx`), so
+ * validation and the sent payload stay the same.
+ */
+export function PublicFormField(props: Props): JSX.Element {
+  const locale = useLocale();
+  const t = () => gridsFormMessages.resolve([locale()]).t;
+  const p = () => resolvePublicMessages(locale()).t;
+  const label = () => props.entry.label || props.field.name;
+  const required = () => Boolean(props.entry.required ?? props.field.required);
+  // the star of the mockup (k2b-ui gap: `Field required` shows no mark; it marks the optional fields instead)
+  // k2b-ui gap: a long Field label stays on one line on the phone; keep its full accessible label on the shared control.
+  const question = () => (required() ? `${label()} *` : label());
+  const markedQuestion = () => <PublicQuestion label={label()} required={required()} />;
+  const hint = () => props.entry.helpText || undefined;
+  const config = () => props.field.config as Record<string, unknown>;
+  const zone = () => props.dateConfig?.timeZone ?? "UTC";
+
+  // the control is made inside its Field, so it takes the Field's ids (label, hint, error) from its context
+  const field = (control: () => JSX.Element, extra: { optional?: string; name?: string } = {}) => (
+    <Field
+      label={markedQuestion()}
+      labelText={label()}
+      name={extra.name}
+      hint={hint()}
+      error={props.error}
+      required={required()}
+      optional={extra.optional}
+    >
+      {control()}
+    </Field>
+  );
+  // Keep the existing rich controls until their v2 counterparts exist; the page loads their stylesheet with v1Islands.
+  const legacyInput = () => (
+    <FieldInput
+      field={props.field}
+      entry={props.entry}
+      value={props.value}
+      onChange={props.onChange}
+      error={() => props.error}
+      validate={props.validate}
+      dateConfig={props.dateConfig}
+    />
+  );
+
+  switch (props.field.type) {
+    case "longtext":
+      // k2b-ui gap: preserve the Markdown editor, including its toolbar and keyboard behavior.
+      if (config().markdown) return legacyInput();
+      return field(() => <Input multiline rows={4} value={text(props.value)} onInput={(value) => props.onChange(value)} />, {
+        name: props.field.id,
+      });
+    case "json":
+      return field(
+        () => <Input multiline rows={6} spellcheck={false} value={text(props.value)} onInput={(value) => props.onChange(value)} />,
+        {
+          name: props.field.id,
+        },
+      );
+    case "number": {
+      // the person's own text stays while they type; the form keeps the canonical number ("12.5" for "12,5")
+      const [draft, setDraft] = createSignal(displayNumberInput(compact(numberText(props.value)), locale()));
+      const unit = () => (typeof config().unit === "string" && config().unit ? String(config().unit) : undefined);
+      return field(
+        () => (
+          <Input
+            inputMode={config().decimalPlaces === 0 ? "numeric" : "decimal"}
+            value={draft()}
+            onInput={(value) => {
+              setDraft(value);
+              props.onChange(normalizeNumberInput(value, locale()));
+            }}
+          />
+        ),
+        { optional: unit(), name: props.field.id },
+      );
+    }
+    case "percent": {
+      const fraction = () => config().range === "fraction";
+      const [draft, setDraft] = createSignal(typeof props.value === "number" ? displayNumberInput(String(props.value), locale()) : "");
+      return field(
+        () => (
+          <Input
+            inputMode="decimal"
+            value={draft()}
+            onInput={(value) => {
+              setDraft(value);
+              const canonical = normalizeNumberInput(value.trim(), locale());
+              // a number the person typed is a number; anything else stays text, so the check names the mistake
+              props.onChange(canonical === "" ? null : /^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(canonical) ? Number(canonical) : canonical);
+            }}
+          />
+        ),
+        { optional: fraction() ? undefined : "%" },
+      );
+    }
+    case "duration":
+      return field(
+        () => <Input placeholder={t().durationPlaceholder} value={text(props.value)} onInput={(value) => props.onChange(value)} />,
+        {
+          name: props.field.id,
+        },
+      );
+    case "boolean":
+      return (
+        <>
+          <Check
+            label={markedQuestion()}
+            description={hint()}
+            checked={props.value === true}
+            onChange={(checked) => props.onChange(checked)}
+          />
+          <Show when={props.error}>{(message) => <PublicFormLine tone="bad">{message()}</PublicFormLine>}</Show>
+        </>
+      );
+    case "date":
+    case "datetime": {
+      const withTime = props.field.type === "datetime" || config().includeTime === true;
+      if (!withTime)
+        return field(() => (
+          <DateInput
+            placeholder={p().datePlaceholder}
+            value={text(props.value)}
+            timeZone={zone()}
+            onInput={(value) => props.onChange(value)}
+          />
+        ));
+      // The control owns partial and invalid date/time input; only complete wall times cross the timezone boundary.
+      const wallTime = () => {
+        const stored = text(props.value);
+        if (!stored) return "";
+        try {
+          return instantToZonedInput(stored, zone());
+        } catch {
+          return stored;
+        }
+      };
+      return field(() => (
+        <DateTimeInput
+          value={wallTime()}
+          timeZone={zone()}
+          onInput={(wall) => {
+            if (!wall) return props.onChange("");
+            try {
+              props.onChange(zonedDateTimeToInstant(wall, zone(), { disambiguation: "earlier" }));
+            } catch {
+              props.onChange(wall);
+            }
+          }}
+        />
+      ));
+    }
+    case "select": {
+      const options = () =>
+        ((config().options as Array<{ id: string; label: string }> | undefined) ?? []).map((option) => ({
+          value: option.id,
+          label: option.label,
+        }));
+      if (config().multiple)
+        return field(() => (
+          <Choice
+            multiple
+            name={props.field.id}
+            options={options()}
+            value={list(props.value)}
+            onChange={(values) => props.onChange(values)}
+          />
+        ));
+      return field(() => (
+        <Select
+          options={required() ? options() : [{ value: "", label: p().noSelection }, ...options()]}
+          value={list(props.value)[0] ?? ""}
+          onChange={(value) => props.onChange(value ? [value] : null)}
+        />
+      ));
+    }
+    case "relation":
+      return <RelationField {...props} question={question()} label={label()} hint={hint()} required={required()} />;
+    case "object_list":
+    case "resource":
+    case "principal":
+      // k2b-ui gap: no v2 table editor, resource picker or directory lookup yet; these keep the shared renderer
+      return legacyInput();
+    default:
+      return field(() => <Input value={text(props.value)} onInput={(value) => props.onChange(value)} />, { name: props.field.id });
+  }
+}
+
+/**
+ * A linked record: looked up while the person types (through the form's own lookup where its relation is filtered),
+ * one or several; with inline create, a new record made together with the form.
+ */
+function RelationField(props: Props & { question: string; label: string; hint?: string; required: boolean }) {
+  const locale = useLocale();
+  const t = () => gridsFormMessages.resolve([locale()]).t;
+  const target = () => (props.field.config as { targetTableId?: unknown }).targetTableId;
+  const multi = () => (props.field.config as { cardinality?: unknown }).cardinality !== "single";
+  const drafts = () => props.inlineCreates?.()[props.field.id] ?? [];
+  const picked = () => list(props.value).filter((id) => !id.startsWith("tmp_"));
+  const [names, setNames] = createSignal<Record<string, string>>({});
+  const sync = (next: InlineCreateDraft[]) => {
+    props.onInlineCreatesChange?.(props.field.id, next);
+    props.onChange(multi() ? [...picked(), ...next.map((draft) => draft.tempId)] : next[0] ? [next[0].tempId] : []);
+  };
+  const create = () => {
+    const draft: InlineCreateDraft = { tempId: `tmp_${crypto.randomUUID()}`, data: {} };
+    sync(multi() ? [...drafts(), draft] : [draft]);
+  };
+  const useExisting = () => {
+    props.onInlineCreatesChange?.(props.field.id, []);
+    props.onChange(multi() ? picked() : []);
+  };
+  const showLookup = () => !props.entry.inlineCreate?.enabled || multi() || drafts().length === 0;
+
+  return (
+    <Show
+      when={typeof target() === "string" && (target() as string)}
+      fallback={
+        <Field
+          label={<PublicQuestion label={props.label} required={props.required} />}
+          labelText={props.label}
+          hint={t().relationMissingTarget}
+        >
+          <Input value="" disabled />
+        </Field>
+      }
+    >
+      {(tableId) => (
+        <>
+          <Show when={showLookup()}>
+            <Field
+              label={<PublicQuestion label={props.label} required={props.required} />}
+              labelText={props.label}
+              hint={props.hint}
+              error={props.error}
+              required={props.required}
+            >
+              <Lookup
+                label={props.question}
+                value={picked()}
+                known={picked().map((id) => ({ value: id, label: props.relationLabels?.[id] ?? names()[id] ?? id }))}
+                limit={10}
+                load={async (query, context) => {
+                  const items = await fetchRecordLookup({
+                    tableId: tableId(),
+                    lookupUrl: props.relationLookupUrl,
+                    query,
+                    limit: context.limit,
+                    excludeIds: picked(),
+                    signal: context.signal,
+                    locale: locale(),
+                  });
+                  setNames((known) => ({ ...known, ...Object.fromEntries(items.map((item) => [item.id, item.label])) }));
+                  return { items: items.map((item) => ({ value: item.id, label: item.label })) };
+                }}
+                onChange={(next) => {
+                  // one linked record: the newest pick replaces the one before
+                  const chosen = multi() ? next : next.filter((id) => !picked().includes(id)).slice(-1);
+                  props.onChange(multi() ? [...chosen, ...drafts().map((draft) => draft.tempId)] : chosen);
+                  if (!multi() && chosen.length > 0) props.onInlineCreatesChange?.(props.field.id, []);
+                }}
+              />
+            </Field>
+          </Show>
+          <Show when={props.entry.inlineCreate?.enabled}>
+            <Show when={showLookup() && (multi() || drafts().length === 0)}>
+              <PublicFieldDeed>
+                <Button icon="plus" type="button" onClick={create}>
+                  {t().createNew}
+                </Button>
+              </PublicFieldDeed>
+            </Show>
+            <InlineRecords
+              {...props}
+              tableId={tableId()}
+              multi={multi()}
+              drafts={drafts()}
+              onDraftsChange={sync}
+              onCreate={create}
+              onUseExisting={useExisting}
+            />
+          </Show>
+          <Show when={!showLookup() && props.error}>{(message) => <PublicFormLine tone="bad">{message()}</PublicFormLine>}</Show>
+        </>
+      )}
+    </Show>
+  );
+}
+
+/** The records made together with the form: each a quiet frame with the target table's chosen fields. */
+function InlineRecords(
+  props: Props & {
+    tableId: string;
+    multi: boolean;
+    drafts: InlineCreateDraft[];
+    onDraftsChange: (drafts: InlineCreateDraft[]) => void;
+    onCreate: () => void;
+    onUseExisting: () => void;
+  },
+) {
+  const locale = useLocale();
+  const t = () => gridsFormMessages.resolve([locale()]).t;
+  const [loaded, setLoaded] = createSignal<FrontendField[]>(props.inlineTargetFields?.[props.tableId] ?? []);
+  onMount(async () => {
+    if (props.inlineTargetFields?.[props.tableId]) return;
+    const response = await apiClient.fields["by-table"][":tableId"].$get({ param: { tableId: props.tableId } });
+    if (response.ok) setLoaded(await response.json());
+  });
+  const configured = () => props.entry.inlineCreate?.fields ?? [];
+  const fields = createMemo(() => {
+    const order = new Map(configured().map((entry, index) => [entry.fieldId, index]));
+    return loaded()
+      .filter((field) => !field.deletedAt && order.has(field.id))
+      .sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0) || a.position - b.position);
+  });
+  const entryFor = (field: FrontendField): UserInputEntry => {
+    const own = configured().find((entry) => entry.fieldId === field.id);
+    return {
+      kind: "user_input",
+      fieldId: field.id,
+      label: own?.label,
+      helpText: own?.helpText,
+      required: own?.required ?? field.required,
+      defaultValue: own?.defaultValue,
+      width: own?.width,
+    };
+  };
+  const setValue = (index: number, fieldId: string, value: unknown) => {
+    const next = props.drafts.map((draft, i) => (i === index ? { ...draft, data: { ...draft.data, [fieldId]: value } } : draft));
+    props.onDraftsChange(props.multi ? next : next.slice(0, 1));
+  };
+  return (
+    <Index each={props.drafts}>
+      {(draft, index) => (
+        <PublicInlineRecord
+          title={draft().existing ? t().relatedRecords : t().newRelatedRecord}
+          hint={t().linkedRecordSavedTogether}
+          actions={
+            <Switch>
+              <Match when={props.multi}>
+                <Button variant="text" icon="plus" type="button" onClick={props.onCreate}>
+                  {t().another}
+                </Button>
+                <Button
+                  variant="text"
+                  icon="x"
+                  type="button"
+                  label={t().removeDraft}
+                  onClick={() => props.onDraftsChange(props.drafts.filter((_, i) => i !== index))}
+                />
+              </Match>
+              <Match when={!props.multi}>
+                <Button variant="text" type="button" onClick={props.onUseExisting}>
+                  {t().useExisting}
+                </Button>
+              </Match>
+            </Switch>
+          }
+        >
+          <Show when={fields().length > 0} fallback={<PublicFormLine>{t().noInlineFields}</PublicFormLine>}>
+            <PublicFieldGrid>
+              <For each={fields()}>
+                {(field) => (
+                  <PublicFieldCell wide={entryFor(field).width !== "compact"}>
+                    <PublicFormField
+                      field={field}
+                      entry={entryFor(field)}
+                      value={draft().data[field.id]}
+                      onChange={(value) => setValue(index, field.id, value)}
+                      error={
+                        props.validate
+                          ? formFieldError(
+                              field,
+                              entryFor(field),
+                              draft().data[field.id] !== undefined
+                                ? draft().data[field.id]
+                                : (entryFor(field).defaultValue ?? field.defaultValue),
+                              { locale: locale(), dateConfig: props.dateConfig },
+                            )
+                          : undefined
+                      }
+                      dateConfig={props.dateConfig}
+                    />
+                  </PublicFieldCell>
+                )}
+              </For>
+            </PublicFieldGrid>
+          </Show>
+        </PublicInlineRecord>
+      )}
+    </Index>
+  );
+}

@@ -217,6 +217,9 @@ jobs:
       # 46 runs of unit shard 1: @k2b/cloud-app-mail shell (mail-shell-*) and
       # code-v2 (MailboxCode, mail-v2*) out of Mail rest, which alone took up to
       # 959 s, and @k2b/ui v2-islands-recipes out of @k2b/ui v2 (up to 879 s).
+      # @k2b/ui v2-controls (menus, overlays, heads, form controls) left @k2b/ui v2,
+      # which ran 855 to 961 s; weights are part maxima of the merge-queue runs
+      # 46776494880, 46796717488, 46805146942 and 46810420938 of 2 December 2026.
       # Their weights are the maxima of their file times. Fifteen shards need at
       # most 14.63 min; fourteen need 15.78 min, above the 15-min target.
       # --max-minutes 20 fails above 2/3 of the job limit. The last third covers
@@ -372,7 +375,7 @@ jobs:
           --health-cmd "valkey-cli ping"
           --health-interval 5s --health-timeout 5s --health-retries 10
       rsql:
-        image: &rsql-image ghcr.io/k2b-dev/rsql:1.2.0
+        image: &rsql-image ghcr.io/k2b-dev/rsql:1.2.1
         env:
           RSQL_LISTEN: 0.0.0.0:8080
           RSQL_API_TOKEN: cloud-code-test-token
@@ -407,7 +410,7 @@ jobs:
         run: |
           set -euo pipefail
           # The Files Filegate suites, the Notebooks shared-log suite and the Assistant artifact suite start their own containers from these images.
-          "$GITHUB_WORKSPACE/.github/pull-images.sh" nats:2.14.3-alpine ghcr.io/k2b-dev/filegate:7.1.0 debian:13-slim postgres:17-alpine ghcr.io/k2b-dev/rsql:1.2.0 dxflrs/garage:v2.3.0 stalwartlabs/stalwart:v1.0.0
+          "$GITHUB_WORKSPACE/.github/pull-images.sh" nats:2.14.3-alpine ghcr.io/k2b-dev/filegate:7.1.0 debian:13-slim postgres:17-alpine ghcr.io/k2b-dev/rsql:1.2.1 dxflrs/garage:v2.3.0 stalwartlabs/stalwart:v1.0.0
           docker run --detach --name ci-nats --publish 127.0.0.1:4222:4222 --volume "$GITHUB_WORKSPACE/.github/nats-ci.conf:/etc/nats.conf:ro" nats:2.14.3-alpine --config /etc/nats.conf
           docker run --detach --name ci-stalwart --publish 127.0.0.1:8080:8080 --env STALWART_RECOVERY_ADMIN=admin:cloud_jmap_test stalwartlabs/stalwart:v1.0.0
           docker compose -f compose.test-s3.yml up -d --wait

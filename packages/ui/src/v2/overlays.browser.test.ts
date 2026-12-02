@@ -393,7 +393,8 @@ for (const width of [1440, 390]) {
     await withPage(
       async (page) => {
         const trigger = page.locator('[data-k2-part="Select"]').first();
-        expect((await box(trigger)).height).toBe(heights.control);
+        // Phone fields are 44 px; the list must still match its field's width.
+        expect((await box(trigger)).height).toBe(width < 768 ? 44 : heights.control);
         // the field's label names the selection (the behaviour layer owns the trigger's id, so it is aria-labelledby)
         expect(await page.getByRole("combobox", { name: "Art" }).count()).toBe(1);
         expect(await page.locator('.k2-field-label[for]:has-text("Art")').count()).toBe(0);
