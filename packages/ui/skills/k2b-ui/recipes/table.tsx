@@ -88,7 +88,7 @@ export default function OpenInvoices(props: Props) {
                 // the deed only where it applies: an invoice that is not overdue needs no reminder
                 cell: (row) =>
                   row.overdue ? (
-                    <Button variant="text" icon="mail-forward" href={`#remind-${row.number}`}>
+                    <Button variant="text" icon="mail-forward">
                       Mahnung senden
                     </Button>
                   ) : (
