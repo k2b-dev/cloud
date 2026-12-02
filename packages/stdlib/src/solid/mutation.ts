@@ -2,6 +2,20 @@ import { type Accessor, batch, createSignal } from "solid-js";
 
 const normalizeError = (err: unknown): Error => (err instanceof Error ? err : new Error(String(err)));
 
+// Restoring a document keeps its pending promises and signals. End calls that
+// belonged to the departing page, including navigation promises that never settle.
+const restoreAborts = new Set<() => void>();
+let listeningForRestore = false;
+const listenForRestore = () => {
+  if (typeof window === "undefined" || listeningForRestore) return;
+  window.addEventListener("pageshow", (event) => {
+    if (!event.persisted) return;
+    // Hooks may start a new mutation; that call belongs to the restored page.
+    for (const abort of [...restoreAborts]) abort();
+  });
+  listeningForRestore = true;
+};
+
 /** Thrown by `cancel()` in `onBefore` to end the hook immediately. */
 class MutationCancelled extends Error {
   override name = "MutationCancelled";
@@ -248,6 +262,7 @@ const ABORTED: unique symbol = Symbol("aborted");
  * ```
  */
 const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationResult<T, V, C> => {
+  listenForRestore();
   const concurrency = options.concurrency ?? "drop";
   const now = options.now ?? Date.now;
 
@@ -280,6 +295,11 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
 
   // Anything still running, including a run that was aborted but has not returned yet.
   const inFlight = () => pendingCalls > 0 || currentAbortController !== null;
+  const trackForRestore = () => {
+    if (typeof window === "undefined") return;
+    if (inFlight()) restoreAborts.add(abort);
+    else restoreAborts.delete(abort);
+  };
   // What a new call waits for under "drop": an aborted run no longer blocks.
   const busy = () => pendingCalls > 0 || (currentAbortController !== null && !currentAbortController.signal.aborted);
   const dropped = () => concurrency === "drop" && busy();
@@ -337,6 +357,7 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
     // Keep local reference so concurrent runs don't interfere.
     const abortController = new AbortController();
     currentAbortController = abortController;
+    trackForRestore();
     const isCurrent = () => currentAbortController === abortController;
     // abort() ends this run at once; whatever the function returns later is discarded.
     let wakeAborted!: () => void;
@@ -353,6 +374,7 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
     // Ends this run before any hook runs, so hooks may start the next call.
     const finish = (outcome: "success" | "error" | "aborted", update?: () => void) => {
       currentAbortController = null;
+      trackForRestore();
       settle(outcome, () => {
         update?.();
         setLoading(false);
@@ -462,6 +484,7 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
       if (isCurrent()) {
         abortRun = null;
         currentAbortController = null;
+        trackForRestore();
         batch(() => {
           setPending(pendingCalls);
           setLoading(false);
@@ -500,6 +523,7 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
       counted = false;
       pendingCalls--;
       pendingAborts.delete(abortPending);
+      trackForRestore();
       return true;
     };
     let wakeAborted!: () => void;
@@ -530,6 +554,7 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
     };
     pendingCalls++;
     pendingAborts.add(abortPending);
+    trackForRestore();
 
     try {
       setPending(pendingCalls);
