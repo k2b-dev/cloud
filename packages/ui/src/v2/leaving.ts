@@ -5,6 +5,9 @@
 export const ownDeeds = (aside: Element | null | undefined) =>
   aside?.querySelector(".k2-nav")?.querySelector<HTMLElement>(":scope > .k2-nav-title > .k2-nav-primary");
 
+/** Where a thing with a context menu keeps the way to close it (`Menu.Context` in menu.tsx). */
+const closeMenu = Symbol.for("k2b.ui.v2.closeMenu");
+
 const nameOf = (deed: Element) => deed.getAttribute("aria-label") ?? deed.textContent?.trim();
 
 /** The same deed in the sidebar, found by its name (the order differs). */
@@ -14,15 +17,16 @@ export const counterpart = (aside: Element | null | undefined, deed: Element) =>
 /**
  * Call before `leaving` goes; call the result once it is gone, with what takes its focus. An open menu of it holds the
  * focus outside of it (its popup stands at the end of the page): it closes first, with its submenus, and counts as its
- * button. The menu of a thing itself (`Menu.Context`) has no button, so it is told that its thing leaves and answers by
- * taking the event.
+ * button. The menu of a thing itself (`Menu.Context`) has no button: the open thing carries the way to close it.
  */
 export const takeLeave = (leaving: Element | null | undefined) => {
   // a tree's open place says aria-haspopup and aria-expanded too, and is no menu's button
   const button = leaving?.querySelector<HTMLElement>('[data-slot$="-trigger"][aria-haspopup][aria-expanded="true"]');
   button?.click();
-  const told = leaving && !document.dispatchEvent(new CustomEvent("k2-leave", { detail: leaving, cancelable: true }));
-  const menu = button ?? (told ? leaving : undefined);
+  const thing = [...(leaving?.querySelectorAll("[data-open]") ?? [])].find((each) => Reflect.has(each, closeMenu));
+  const close: unknown = thing && Reflect.get(thing, closeMenu);
+  if (typeof close === "function") close();
+  const menu = button ?? thing;
   const from = menu ?? (leaving?.contains(document.activeElement) ? document.activeElement : undefined);
   return (find: (from: Element) => HTMLElement | null | undefined) => {
     const target = from && find(from);

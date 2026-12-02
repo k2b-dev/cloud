@@ -609,26 +609,15 @@ export type MenuContextProps = {
  * menu key at the thing. The thing keeps its own element; nothing wraps it.
  */
 const MenuContext = (props: MenuContextProps) => {
-  const [open, setOpen] = createSignal(false);
-  const level = useMenuLevels(() => ({ onOpenChange: setOpen }));
+  const level = useMenuLevels();
   const resolved = resolveChildren(() => props.children);
   const element = () => resolved.toArray().find((node): node is HTMLElement => node instanceof HTMLElement);
   createEffect(() => {
     const area = element();
     if (!area || props.disabled) return;
     onCleanup(level.bindContext(area));
-  });
-  // A part of the page about to hide (a sidebar that shuts, see attach.tsx) closes the menu of a thing in it: no button
-  // of the menu's own says that it is open. Taking the event says that a menu closed.
-  createEffect(() => {
-    if (!open()) return;
-    const leave = (event: Event) => {
-      if (!(event instanceof CustomEvent && event.detail instanceof Node) || !event.detail.contains(element() ?? null)) return;
-      event.preventDefault();
-      level.close();
-    };
-    document.addEventListener("k2-leave", leave);
-    onCleanup(() => document.removeEventListener("k2-leave", leave));
+    // no button of the menu's own says that it is open: a part that leaves closes it from its thing (leaving.ts)
+    Reflect.set(area, Symbol.for("k2b.ui.v2.closeMenu"), level.close);
   });
   // The menu stands at the end of the page, not beside the thing: a role="menu" inside a list is no list item, and
   // a sibling after a row would end the list's last-row rules while the menu is open.
