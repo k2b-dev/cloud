@@ -1443,10 +1443,16 @@ const TileCard = (props: { tile: Tile }) => (
               <Show when={stat.icon ?? (stat.status ? statIcon[stat.status] : undefined)}>{(name) => <Icon name={name()} />}</Show>
               <Show
                 when={stat.href !== undefined && props.tile.href === undefined && !props.tile.onOpen && !stat.status && !stat.yours}
-                fallback={stat.label}
+                fallback={
+                  <span class="k2-tile-stat-label" title={stat.label}>
+                    {stat.label}
+                  </span>
+                }
               >
                 <Dynamic component={linkOr(stat.href, "span")} class="k2-number-link" href={stat.href} onNavigate={stat.onNavigate}>
-                  <span class="k2-number-link-value">{stat.label}</span>
+                  <span class="k2-number-link-value" title={stat.label}>
+                    {stat.label}
+                  </span>
                   <span aria-hidden="true">›</span>
                 </Dynamic>
               </Show>

@@ -91,7 +91,7 @@ for (const width of [1440, 390])
       if (width === 390) expect(clipped.some((fact) => fact.away)).toBe(true);
       await page.getByRole("link", { name: "Accounts: 128", exact: true }).focus();
       await page.keyboard.press("Enter");
-      expect(new URL(page.url()).hash).toBe("#accounts");
+      await page.waitForFunction(() => location.hash === "#accounts");
       expect(errors).toEqual([]);
     } finally {
       await page.close();
@@ -164,6 +164,26 @@ for (const width of [1440, 390])
         expect(heights[0]).toBe(52);
         expect(heights[1]).toBe(52);
         expect(heights[2]).toBe(heights[3]);
+        // a stat never leaves its tile, linked or not
+        const stats = await page.locator(".k2-tile-stat").evaluateAll((stats) =>
+          stats.map((stat) => ({
+            over: stat.getBoundingClientRect().right - stat.closest(".k2-tile")!.getBoundingClientRect().right,
+            cut: (stat.querySelector(".k2-number-link-value, .k2-tile-stat-label") as HTMLElement).scrollWidth > 0,
+          })),
+        );
+        expect(stats).toHaveLength(2);
+        for (const stat of stats) expect(stat.over).toBeLessThanOrEqual(0);
+        // the sign of a large figure stands in the middle of its number, as beside the status row's lead
+        const offsets = await page.locator(".k2-figures-value a, .k2-status-lead > a").evaluateAll((links) =>
+          links.map((link) => {
+            const middle = (element: Element) => {
+              const box = element.getBoundingClientRect();
+              return (box.top + box.bottom) / 2;
+            };
+            return Math.abs(middle(link.querySelector("[aria-hidden]")!) - middle(link.querySelector(".k2-number-link-value")!));
+          }),
+        );
+        for (const offset of offsets) expect(offset).toBeLessThanOrEqual(1);
       }
     } finally {
       await page.close();

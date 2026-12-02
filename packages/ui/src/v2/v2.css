@@ -1534,14 +1534,15 @@
   white-space: nowrap;
 }
 /* The target grows into the surrounding air, leaving the approved line boxes unchanged. */
-.k2-ui .k2-figure > dd > b:has(> .k2-number-link),
-.k2-ui .k2-tile-stat:has(> .k2-number-link) {
+.k2-ui .k2-figure > dd > b:has(> .k2-number-link) {
   min-width: 0;
   max-width: 100%;
 }
 .k2-ui .k2-number-link > [aria-hidden] {
   color: var(--k2-subtle);
   flex: none;
+  /* the sign stands in the middle of its number's line at every size, also beside a large figure */
+  align-self: center;
   font-size: 14px;
   line-height: 1;
   font-weight: 400;
@@ -2094,7 +2095,15 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
+  max-width: 100%;
   white-space: nowrap;
+}
+/* a stat longer than its tile is cut with "…" inside it, linked or not */
+.k2-ui .k2-tile-stat-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .k2-ui .k2-tile-stat > .k2-icon {
   font-size: 14px;
