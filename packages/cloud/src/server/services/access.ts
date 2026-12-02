@@ -857,11 +857,11 @@ export const listUsersWithAccess = async (params: {
           END AS permission,
           BOOL_OR(direct) AS direct,
           (
-            ARRAY_AGG(source_group_id ORDER BY permission_rank DESC, source_group_name)
+            ARRAY_AGG(source_group_id ORDER BY permission_rank DESC, source_group_name, source_group_id)
             FILTER (WHERE NOT direct AND source_group_id IS NOT NULL)
           )[1] AS source_group_id,
           (
-            ARRAY_AGG(source_group_name ORDER BY permission_rank DESC, source_group_name)
+            ARRAY_AGG(source_group_name ORDER BY permission_rank DESC, source_group_name, source_group_id)
             FILTER (WHERE NOT direct AND source_group_name IS NOT NULL)
           )[1] AS source_group_name,
           COALESCE(

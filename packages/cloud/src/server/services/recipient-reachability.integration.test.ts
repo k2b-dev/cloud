@@ -175,9 +175,38 @@ suiteFor("database", "valkey")("recipient picker reachability", () => {
     const accidental = await listUsersWithAccess({ accessIds: [accessIds[0]!], search: `${rootName} ${rootName}` });
     console.info("RECIPIENT_PICKER_REPEATED_LABEL", JSON.stringify(accidental.map((row) => row.id)));
     expect(accidental).toEqual([]); // Joining duplicate path labels is not a group label.
-    expect(await ids("North Team")).toEqual([]); // Repetition must not reverse words from a label.
+    expect(await listUsersWithAccess({ accessIds: [accessIds[0]!], search: "North Team" })).toEqual([]); // Check one label, not a boundary between different labels.
     // Imported legacy cycles must terminate and preserve the same granting root.
     await sql`INSERT INTO auth.group_groups_v2(parent_group_id,child_group_id) VALUES(${g.leaf}::uuid,${g.root}::uuid)`;
     expect(await listUsersWithAccess({ accessIds })).toEqual(expected);
   }, 15_000);
+
+  test("equal group names and ranks choose the smaller root ID regardless of grant order", async () => {
+    const lower = id(65, 0),
+      higher = id(65, 1),
+      person = id(66, 0),
+      accessIds = [id(67, 0), id(67, 1)];
+    await sql`INSERT INTO auth.groups(id,cn,name,provider) VALUES
+      (${higher}::uuid,'tie-higher','Equal root','ipa'),(${lower}::uuid,'tie-lower','Equal root','local')`;
+    await sql`INSERT INTO auth.users(id,uid,display_name,provider,profile) VALUES(${person}::uuid,'tie-person','Tie person','ipa','user')`;
+    await sql`INSERT INTO auth.user_groups_v2(user_id,group_id) VALUES(${person}::uuid,${higher}::uuid),(${person}::uuid,${lower}::uuid)`;
+    await sql`INSERT INTO auth.access(id,group_id,permission) VALUES(${accessIds[0]!}::uuid,${higher}::uuid,'write'),(${accessIds[1]!}::uuid,${lower}::uuid,'write')`;
+    const expected: AccessUser[] = [
+      {
+        id: person,
+        uid: "tie-person",
+        displayName: "Tie person",
+        avatarHash: null,
+        permission: "write",
+        source: { type: "group", groupId: lower, groupName: "Equal root" },
+      },
+    ];
+    expect(await listUsersWithAccess({ accessIds })).toEqual(expected);
+    expect(await listUsersWithAccess({ accessIds: [...accessIds].reverse() })).toEqual(expected);
+    expect(await listUsersWithAccess({ accessIds, search: "Equal root Equal root" })).toEqual([]);
+    await sql`UPDATE auth.access SET permission='admin' WHERE id=${accessIds[0]!}::uuid`;
+    expect(await listUsersWithAccess({ accessIds })).toEqual([
+      { ...expected[0]!, permission: "admin", source: { type: "group", groupId: higher, groupName: "Equal root" } },
+    ]);
+  });
 });
