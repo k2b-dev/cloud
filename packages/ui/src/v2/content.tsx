@@ -1628,8 +1628,7 @@ export const Table = <T,>(props: TableProps<T>) => {
     const list = phone ? phoneItems() : items();
     let index = event.key === "Home" ? 0 : event.key === "End" ? list.length - 1 : Number(row.dataset.virtualIndex) + step;
     const extend = phone && step !== 0 && event.shiftKey;
-    const skipped = (item: TableItem<T>) =>
-      !("row" in item) || (extend && selection()?.unavailable?.(item.row) !== undefined);
+    const skipped = (item: TableItem<T>) => !("row" in item) || (extend && selection()?.unavailable?.(item.row) !== undefined);
     while (list[index] && skipped(list[index]!)) index += event.key === "End" ? -1 : step || 1;
     if (index < 0 || index >= list.length) return;
     event.preventDefault();

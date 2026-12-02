@@ -47,10 +47,13 @@ export const Demo = (props: { tree?: boolean }) => {
           <Text>List keys: {listSelected().join(",") || "none"}</Text>
           <Text>Opened: {opened()}</Text>
         </Section>
-        <Section title="Grid invoices" actions={[
+        <Section
+          title="Grid invoices"
+          actions={[
             { label: "Only last invoice", icon: "filter", onClick: () => setFiltered("last") },
             { label: "No invoice", icon: "filter-off", onClick: () => setFiltered("none") },
-          ]}>
+          ]}
+        >
           <Table
             label="Grid invoices"
             tree={props.tree ? { branch: () => false, children: () => undefined } : undefined}

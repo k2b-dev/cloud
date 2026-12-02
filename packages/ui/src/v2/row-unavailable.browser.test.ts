@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import type { Browser } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { demoBundle, serverMarkup } from "../../test/v2-behavior/harness";
+import type {} from "../../test/v2-row-unavailable-virtual.demo";
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const reason = "Already part of payment run 1042";

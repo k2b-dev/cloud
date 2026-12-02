@@ -40,7 +40,10 @@ export const Demo = () => {
                 select={{
                   selected: selected().includes(row.id),
                   unavailable: unavailable(row),
-                  onChange: (on) => setSelected((before) => (on ? [...before.filter((key) => key !== row.id), row.id] : before.filter((key) => key !== row.id))),
+                  onChange: (on) =>
+                    setSelected((before) =>
+                      on ? [...before.filter((key) => key !== row.id), row.id] : before.filter((key) => key !== row.id),
+                    ),
                 }}
               />
             )}
