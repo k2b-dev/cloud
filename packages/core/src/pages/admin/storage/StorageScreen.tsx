@@ -25,7 +25,7 @@ import {
   Text,
   useToast,
 } from "@k2b/ui/v2";
-import { createEffect, createSignal, For, type JSX, Match, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, For, type JSX, Match, Show, Switch } from "solid-js";
 import { leavePage } from "../../leave-page";
 import RegistryForm from "../_area/RegistryForm";
 import StateWord from "../_area/StateWord";
@@ -109,20 +109,25 @@ const Usage = (props: { t: StorageAreaMessages; id: string; onLoaded?: (usage: S
   const usage = query.create({
     source: () => props.id,
     enabled: requested,
-    load: async (id, { abortSignal }) =>
-      readStorageAdmin(
+    load: async (id, { abortSignal }) => ({
+      id,
+      value: await readStorageAdmin(
         await storageAdminApi.buckets[":id"].usage.$get({ param: { id } }, { init: { signal: abortSignal } }),
         StorageBucketUsageSchema,
         "usage",
       ),
+    }),
   });
-  const state = () => (!requested() ? "idle" : usage.loading() || usage.refreshing() ? "loading" : usage.error() ? "failed" : usage.data());
+  const value = () => (usage.data()?.id === props.id ? usage.data()?.value : undefined);
+  const readFailed = createMemo<boolean>((failed) => Boolean(usage.error()) || (usage.refreshing() && failed), false);
+  const loading = () => usage.loading() || usage.refreshing();
+  const state = () => (!requested() ? "idle" : loading() ? "loading" : usage.error() && !value() ? "failed" : value());
   const load = async () => {
     if (!requested()) setRequested(true);
     else await usage.refresh();
   };
   createEffect(() => {
-    if (usage.data()) props.onLoaded?.(usage.data()!);
+    if (value()) props.onLoaded?.(value()!);
     else if (usage.error()) props.onLoaded?.(null);
   });
   return (
@@ -132,24 +137,26 @@ const Usage = (props: { t: StorageAreaMessages; id: string; onLoaded?: (usage: S
       summary={props.t.usageHelp}
       actions={state() === "idle" ? [{ label: props.t.usageShow, icon: "eye", onClick: () => void load() }] : undefined}
     >
+      <Show when={value() && readFailed()}>
+        <Notice tone="bad" actions={[{ label: props.t.usageRetry, icon: "refresh", onClick: () => void load() }]}>
+          {props.t.usageFailed}
+        </Notice>
+      </Show>
       <Switch>
         <Match when={state() === "failed"}>
           <Failed text={props.t.usageFailed} onRetry={() => void load()} />
         </Match>
-        <Match when={requested() && !usage.error()}>
+        <Match when={requested() && (value() || !usage.error())}>
           <Facts
-            loading={usage.loading() || usage.refreshing()}
+            loading={loading() && !(value() && readFailed())}
             items={[
               {
                 label: props.t.usage,
                 value: (
-                  <Show
-                    when={(usage.data()?.packages.length ?? 0) > 0}
-                    fallback={usage.data() ? <Text muted>{props.t.usageNone}</Text> : ""}
-                  >
+                  <Show when={(value()?.packages.length ?? 0) > 0} fallback={value() ? <Text muted>{props.t.usageNone}</Text> : ""}>
                     <Inline>
-                      <For each={usage.data()?.packages}>{(name) => <Chip tag>{name}</Chip>}</For>
-                      <Show when={usage.data()?.truncated}>
+                      <For each={value()?.packages}>{(name) => <Chip tag>{name}</Chip>}</For>
+                      <Show when={value()?.truncated}>
                         <Text type="meta" muted>
                           {props.t.usageMore}
                         </Text>

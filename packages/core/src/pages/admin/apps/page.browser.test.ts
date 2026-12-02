@@ -101,10 +101,15 @@ for (const kind of ["keys", "tokens", "domains"] as const) {
         const height = (await strip.boundingBox())!.height;
         expect(await retained!.evaluate((element) => element.isConnected)).toBe(true);
         expect(await list.locator("[data-k2-part=Row]").allTextContents()).toEqual(names);
-        await strip.getByRole("button", { name: "Erneut versuchen" }).click();
+        const retry = strip.getByRole("button", { name: "Erneut versuchen" });
+        await retry.focus();
+        await retry.press("Enter");
         await requested;
-        await strip.getByRole("button").waitFor({ state: "visible" });
-        // settled: the held retry is the subject; measure the mounted strip before its response arrives.
+        await retry.press("Enter");
+        await settled(page);
+        expect(await retry.isEnabled()).toBe(true);
+        expect(await retry.evaluate((element) => element === document.activeElement)).toBe(true);
+        expect(reads).toBe(2);
         expect((await strip.boundingBox())!.height).toBe(height);
         expect(await stripElement!.evaluate((element) => element.isConnected)).toBe(true);
         expect(await retained!.evaluate((element) => element.isConnected)).toBe(true);

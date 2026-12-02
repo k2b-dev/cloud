@@ -23,7 +23,6 @@ export function AiProviderNotice(props: {
 }) {
   const locale = useLocale();
   const t = () => aiAreaMessages.resolve([locale()]).t;
-  const busy = () => retryMutation.loading();
   const [error, setError] = createSignal("");
   const retryMutation = mutation.create({
     mutation: async (_: void, { abortSignal }) => {
@@ -54,16 +53,16 @@ export function AiProviderNotice(props: {
         title={key() ? t().badKeyTitle({ p: props.providerLabel }) : t().unreachTitle({ p: props.providerLabel })}
         actions={
           props.inConnection
-            ? undefined
-            : ([
+            ? [{ label: t().retry, icon: "refresh", onClick: () => void retry() }]
+            : [
+                { label: t().retry, icon: "refresh", onClick: () => void retry() },
                 {
                   label: key() ? t().editKey : t().editConn,
                   icon: key() ? "key" : "pencil",
                   href: aiAreaHref({ sec: "providers", p: props.providerId, pane: "conn" }, key() ? { focus: "key" } : {}),
                 },
-              ] as const)
+              ]
         }
-        primary={{ label: t().retry, icon: "refresh", disabled: busy(), onClick: () => void retry() }}
       >
         {[
           key() ? t().testFailKey : aiProviderFailureText(t(), props.status, props.statusCode),

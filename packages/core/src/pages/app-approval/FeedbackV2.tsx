@@ -13,7 +13,6 @@ export default function ApprovalFeedbackV2(props: {
   returnTo?: string;
   beforeReauthenticate?: () => void;
   retry?: () => void;
-  retrying?: boolean;
 }) {
   const locale = useLocale();
   const t = () => appApprovalMessages.resolve([locale()]).t;
@@ -37,8 +36,18 @@ export default function ApprovalFeedbackV2(props: {
       {(error) => (
         <Notice
           tone="bad"
-          primary={props.retry ? { label: t().tryAgain, icon: "refresh", disabled: props.retrying, onClick: props.retry } : undefined}
-          actions={isRecentSignInRequired(error()) ? [{ label: t().reauthenticate, disabled: busy(), onClick: reauthenticate }] : undefined}
+          actions={
+            props.retry
+              ? isRecentSignInRequired(error())
+                ? [
+                    { label: t().tryAgain, icon: "refresh", onClick: props.retry },
+                    { label: t().reauthenticate, disabled: busy(), onClick: reauthenticate },
+                  ]
+                : [{ label: t().tryAgain, icon: "refresh", onClick: props.retry }]
+              : isRecentSignInRequired(error())
+                ? [{ label: t().reauthenticate, disabled: busy(), onClick: reauthenticate }]
+                : undefined
+          }
         >
           {failed() ? t().failure : approvalErrorMessage(error(), t())}
         </Notice>

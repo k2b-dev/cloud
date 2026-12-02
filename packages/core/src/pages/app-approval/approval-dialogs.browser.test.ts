@@ -322,10 +322,15 @@ test("a failed device follow-up keeps its recovery actions, rows and retry strip
     const stripElement = await strip.elementHandle();
     await settled(page);
     const height = (await strip.boundingBox())!.height;
-    await strip.getByRole("button", { name: t.tryAgain, exact: true }).click();
+    const retry = strip.getByRole("button", { name: t.tryAgain, exact: true });
+    await retry.focus();
+    await retry.press("Enter");
     await requested;
-    await strip.waitFor();
-    // settled: the held retry must retain its error strip and the previously loaded device.
+    await retry.press("Enter");
+    await settled(page);
+    expect(await retry.isEnabled()).toBe(true);
+    expect(await retry.evaluate((element) => element === document.activeElement)).toBe(true);
+    expect(reads).toBe(2);
     expect((await strip.boundingBox())!.height).toBe(height);
     expect(await retained!.evaluate((element) => element.isConnected)).toBe(true);
     expect(await stripElement!.evaluate((element) => element.isConnected)).toBe(true);

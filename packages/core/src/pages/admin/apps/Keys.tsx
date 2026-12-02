@@ -305,7 +305,7 @@ export default function Keys(props: KeysProps) {
         <Failed text={t().loadFailed} onRetry={() => void keys.refresh()} />
       </Show>
       <Show when={keys.data() !== null && keyReadFailed()}>
-        <Notice tone="bad" primary={{ label: t().retry, icon: "refresh", disabled: keys.refreshing(), onClick: () => void keys.refresh() }}>
+        <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void keys.refresh() }]}>
           {t().loadFailed}
         </Notice>
       </Show>
@@ -362,10 +362,7 @@ export default function Keys(props: KeysProps) {
             <Failed text={t().tokensFailed} onRetry={() => void tokens.refresh()} />
           </Show>
           <Show when={tokens.data() !== undefined && tokenReadFailed()}>
-            <Notice
-              tone="bad"
-              primary={{ label: t().retry, icon: "refresh", disabled: tokens.refreshing(), onClick: () => void tokens.refresh() }}
-            >
+            <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void tokens.refresh() }]}>
               {t().tokensFailed}
             </Notice>
           </Show>

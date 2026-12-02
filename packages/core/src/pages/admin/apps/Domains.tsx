@@ -235,7 +235,7 @@ export default function Domains(props: DomainsProps) {
         <Failed text={t().loadFailed} onRetry={() => void retry()} />
       </Show>
       <Show when={domains.data() !== null && readFailed()}>
-        <Notice tone="bad" primary={{ label: t().retry, icon: "refresh", disabled: domains.refreshing(), onClick: () => void retry() }}>
+        <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void retry() }]}>
           {t().loadFailed}
         </Notice>
       </Show>

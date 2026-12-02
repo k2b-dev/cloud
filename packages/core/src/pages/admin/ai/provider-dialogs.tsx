@@ -18,7 +18,7 @@ import {
   useLocale,
   useToast,
 } from "@k2b/ui/v2";
-import { createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import { CappedNote, capped } from "../_area/capped";
 import { aiAreaHref } from "./area";
 import { AiAdminError, aiAdminApi, aiSlug, readAiAdmin, reloadAiArea } from "./client";
@@ -465,10 +465,12 @@ export function AddModelsDialog(props: {
     enabled: () => props.open,
     load: async (id, { abortSignal }) => {
       const response = await aiAdminApi.providers[":id"]["available-models"].$get({ param: { id } }, { init: { signal: abortSignal } });
-      return (await readAiAdmin<{ models: AvailableModel[] }>(response, t().amFail)).models;
+      return { id, models: (await readAiAdmin<{ models: AvailableModel[] }>(response, t().amFail)).models };
     },
   });
-  const list = available.data;
+  const list = () => (available.data()?.id === props.providerId ? available.data()?.models : undefined);
+  const availableFailed = createMemo<boolean>((failed) => Boolean(available.error()) || (available.refreshing() && failed), false);
+  const availableLoading = () => (available.loading() || available.refreshing()) && !(list() !== undefined && availableFailed());
   const refetch = available.refresh;
   const knownIds = dataQuery.create({
     source: () => props.open,
@@ -503,7 +505,7 @@ export function AddModelsDialog(props: {
         (!q || `${model.providerModel} ${model.label ?? ""}`.toLowerCase().includes(q)),
     );
   };
-  const showManual = () => manual() || (!available.loading() && !available.error() && list() !== undefined && (list() ?? []).length === 0);
+  const showManual = () => manual() || (list() !== undefined && (list() ?? []).length === 0);
   const facts = (model: AvailableModel) =>
     model.kind === "live-transcription"
       ? t().kindLiveAudio
@@ -653,23 +655,25 @@ export function AddModelsDialog(props: {
           </Show>
         </Show>
       </Show>
-      <Show when={available.loading() || available.refreshing()}>
-        <Loading rows={5} lines={2} />
+      <Show when={availableLoading() && list()?.length !== 0}>
+        <Loading rows={list()?.length ?? 1} lines={2} />
       </Show>
-      <Show when={available.error()}>
+      <Show when={availableFailed()}>
         <Notice
           tone="bad"
           title={t().amFail}
-          actions={[{ label: t().amManual, icon: "pencil", onClick: () => setManual(true) }]}
-          primary={{ label: t().retry, icon: "refresh", onClick: () => void refetch() }}
+          actions={[
+            { label: t().amManual, icon: "pencil", onClick: () => setManual(true) },
+            { label: t().retry, icon: "refresh", onClick: () => void refetch() },
+          ]}
         >
           {t().listFailBanner}
         </Notice>
       </Show>
-      <Show when={!available.loading() && !available.error() && list() !== undefined && (list() ?? []).length === 0}>
+      <Show when={list() !== undefined && (list() ?? []).length === 0}>
         <Empty icon="list-search" text={`${t().amEmpty}. ${t().amEmptySub}`} />
       </Show>
-      <Show when={!available.loading() && !available.error() && list() !== undefined && (list() ?? []).length > 0}>
+      <Show when={!availableLoading() && list() !== undefined && (list() ?? []).length > 0}>
         <Input type="search" icon="search" label={t().amSearch} placeholder={t().amSearch} value={query()} onInput={setQuery} />
         {/* k2b-ui gap: a list of choices with a quiet second line (Check has one label); the facts follow the name */}
         {/* k2b-ui gap: virtual Table (MW, #4211); a provider offers hundreds of models, so the first matches show and the search reaches the rest */}

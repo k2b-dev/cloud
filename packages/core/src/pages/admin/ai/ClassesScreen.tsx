@@ -376,7 +376,7 @@ function SlotDetail(props: { slot: AiModelSlot; data: AiClassesData; appNames: R
         <Notice
           tone="bad"
           title={t().loadFailTitle}
-          primary={{ label: t().retry, icon: "refresh", onClick: () => window.location.reload() }}
+          actions={[{ label: t().retry, icon: "refresh", onClick: () => window.location.reload() }]}
         >
           {t().loadFailSub}
         </Notice>

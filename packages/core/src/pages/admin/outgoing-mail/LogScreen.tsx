@@ -9,6 +9,7 @@ import {
   Chip,
   Dialog,
   Facts,
+  Failed,
   FilterBar,
   Loading,
   type NavProps,
@@ -120,6 +121,8 @@ export default function LogScreen(props: LogScreenProps) {
   const loadingMore = pages.loadingMore;
   const readFailed = createMemo<boolean>((failed) => Boolean(pages.error()) || (pages.refreshing() && failed), false);
   const failed = createMemo<string | null>((message) => pages.error()?.message ?? (readFailed() ? message : null), null);
+  const currentSource = () => pages.pages()[0]?.source === state();
+  const sourceFailed = () => !currentSource() && pages.error();
   const change = setState;
   const load = (quiet = false) => {
     setReadIntent(quiet ? "confirm" : "replace");
@@ -130,14 +133,20 @@ export default function LogScreen(props: LogScreenProps) {
   const contentQuery = query.create({
     source: contentRequest,
     enabled: () => contentRequest() !== null,
-    load: async (id, { abortSignal }): Promise<Content | null> => {
+    load: async (id, { abortSignal }): Promise<{ id: string; value: Content } | null> => {
       if (!id) return null;
       const response = await api.messages[":id"].content.$get({ param: { id } }, { init: { signal: abortSignal } });
       if (!response.ok) throw new Error(await errorText(response, t().contentFailed));
-      return (await response.json()) as Content;
+      return { id, value: (await response.json()) as Content };
     },
   });
-  const content = contentQuery.data;
+  const content = () => (contentQuery.data()?.id === record()?.id ? contentQuery.data()?.value : undefined);
+  const contentReadFailed = createMemo<boolean>((failed) => Boolean(contentQuery.error()) || (contentQuery.refreshing() && failed), false);
+  const contentError = createMemo<string | null>(
+    (message) => contentQuery.error()?.message ?? (contentReadFailed() ? message : null),
+    null,
+  );
+  const contentLoading = () => (contentQuery.loading() || contentQuery.refreshing()) && !(content() && contentReadFailed());
   const showContent = () => {
     const id = record()?.id;
     if (!id) return;
@@ -234,61 +243,59 @@ export default function LogScreen(props: LogScreenProps) {
               <FilterBar query={querySpec()} state={state()} onChange={change} />
               {/* k2b-ui gap: the hero band comes with DP; until then the log's size is the statement, the retention is
                   the Retention dialog's to tell */}
-              <StatusRow lead={t().mailCount({ count: page().total ?? page().items.length })} loading={loading()} />
+              <StatusRow lead={currentSource() ? t().mailCount({ count: page().total ?? page().items.length }) : "—"} loading={loading()} />
             </>
           }
         >
-          <Show when={failed()}>
+          <Show when={currentSource() && failed()}>
             {(message) => (
-              <Notice
-                tone="bad"
-                title={t().logFailed}
-                primary={{ label: t().retry, icon: "refresh", disabled: loading(), onClick: () => void load() }}
-              >
+              <Notice tone="bad" title={t().logFailed} actions={[{ label: t().retry, icon: "refresh", onClick: () => void load() }]}>
                 {message()}
               </Notice>
             )}
           </Show>
-          <Table
-            label={t().sendLog}
-            rows={page().items}
-            loading={
-              loading() && ((readIntent() === "replace" && !readFailed()) || pages.pages()[0]?.source !== state()) && page().items.length
-                ? { rows: page().items.length, lines: 1 }
-                : false
-            }
-            rowKey={(row) => row.id}
-            current={record()?.id}
-            open={(row) => ({ href: logHref(querySpec(), state(), row.id) })}
-            empty={filtered() ? { icon: "filter-off", text: t().noMatches } : { icon: "mail-off", text: t().noMailDescription }}
-            phone={(row) => ({
-              lines: [row.subject, `${statusLabel(row.status, t())} · ${time(row.createdAt)}`],
-            })}
-            columns={[
-              {
-                title: t().message,
-                width: { min: 160, default: 200 },
-                // one line per row (identity rule 4): the subject; recipients, app and profile have their own place
-                cell: (row) => row.subject,
-              },
-              // three columns fit beside an open message at 1024; recipients, app and profile stand in its facts
-              // a date is never cut: its column is as wide as "24.11.2026, 09:00"
-              { title: t().created, width: { min: 140, default: 140 }, drop: true, cell: (row) => time(row.createdAt) },
-              { title: t().statusLabel, width: { min: 120, default: 130 }, cell: (row) => <MailChip status={row.status} /> },
-            ]}
-          />
-          {/* k2b-ui gap: Table has no append-loading slot; documented Row placeholders follow the retained table. */}
-          <Show when={loadingMore()}>
-            <Loading rows={SEND_LOG_PAGE_SIZE} lines={1} />
-          </Show>
-          <Show when={page().nextCursor}>
-            <Bar
-              end={
-                <Button busy={loadingMore()} onClick={() => void loadMore()}>
-                  {t().loadMore}
-                </Button>
+          <Show when={!sourceFailed()} fallback={<Failed text={failed() ?? t().logFailed} onRetry={() => void load()} />}>
+            <Table
+              label={t().sendLog}
+              rows={page().items}
+              loading={
+                loading() && ((readIntent() === "replace" && !readFailed()) || !currentSource()) && page().items.length
+                  ? { rows: page().items.length, lines: 1 }
+                  : false
               }
+              rowKey={(row) => row.id}
+              current={record()?.id}
+              open={(row) => ({ href: logHref(querySpec(), state(), row.id) })}
+              empty={filtered() ? { icon: "filter-off", text: t().noMatches } : { icon: "mail-off", text: t().noMailDescription }}
+              phone={(row) => ({
+                lines: [row.subject, `${statusLabel(row.status, t())} · ${time(row.createdAt)}`],
+              })}
+              columns={[
+                {
+                  title: t().message,
+                  width: { min: 160, default: 200 },
+                  // one line per row (identity rule 4): the subject; recipients, app and profile have their own place
+                  cell: (row) => row.subject,
+                },
+                // three columns fit beside an open message at 1024; recipients, app and profile stand in its facts
+                // a date is never cut: its column is as wide as "24.11.2026, 09:00"
+                { title: t().created, width: { min: 140, default: 140 }, drop: true, cell: (row) => time(row.createdAt) },
+                { title: t().statusLabel, width: { min: 120, default: 130 }, cell: (row) => <MailChip status={row.status} /> },
+              ]}
             />
+            {/* k2b-ui gap: Table has no append-loading slot; documented Row placeholders follow the retained table. */}
+            <Show when={loadingMore()}>
+              <Loading rows={SEND_LOG_PAGE_SIZE} lines={1} />
+            </Show>
+            <Show when={currentSource() && page().nextCursor}>
+              <Bar
+                end={
+                  <Button busy={loadingMore()} onClick={() => void loadMore()}>
+                    {t().loadMore}
+                  </Button>
+                }
+              />
+            </Show>
           </Show>
         </Pane>
         {record() ? (
@@ -370,27 +377,30 @@ export default function LogScreen(props: LogScreenProps) {
                   : undefined
               }
             >
-              <Show when={contentQuery.error()}>{(error) => <Notice tone="bad">{error().message}</Notice>}</Show>
+              <Show when={contentError()}>
+                {(message) => (
+                  <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: showContent }]}>
+                    {message()}
+                  </Notice>
+                )}
+              </Show>
               <Show when={purged()}>
                 <Text muted>{t().contentPurged}</Text>
               </Show>
-              <Show when={contentQuery.loading() || contentQuery.refreshing()}>
+              <Show when={contentLoading()}>
                 {/* k2b-ui gap: Prose has no loading shape; the first body has no known text/HTML shape yet. */}
                 <Show when={!body() || body()?.text}>
                   <Loading rows={1} lines={1} />
                 </Show>
               </Show>
-              <Show when={!contentQuery.loading() && !contentQuery.refreshing() && body()?.text}>{(text) => <Prose>{text()}</Prose>}</Show>
+              <Show when={!contentLoading() && body()?.text}>{(text) => <Prose>{text()}</Prose>}</Show>
               <Show when={body()}>
                 {(value) => (
                   <>
                     {/* k2b-ui gap: no code view in v2; the HTML source shows as reading text. */}
                     <Show when={value().html}>
                       {(html) => (
-                        <Facts
-                          loading={contentQuery.loading() || contentQuery.refreshing()}
-                          items={[{ label: t().htmlSource, value: html(), mono: true, copy: html() }]}
-                        />
+                        <Facts loading={contentLoading()} items={[{ label: t().htmlSource, value: html(), mono: true, copy: html() }]} />
                       )}
                     </Show>
                   </>

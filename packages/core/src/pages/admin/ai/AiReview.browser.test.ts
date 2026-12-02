@@ -799,7 +799,7 @@ for (const state of ["normal", "brake-unavailable"]) {
         .locator('[data-k2-part="Section"]')
         .filter({ has: page.getByText("Last 24 hours", { exact: true }) });
       const facts = section.locator('[data-k2-part="Facts"]');
-      const text = state === "normal" ? await facts.innerText() : undefined;
+      const text = state === "normal" ? await facts.innerText() : "";
       if (state === "normal") await section.getByRole("button", { name: "Refresh", exact: true }).click();
       else await section.locator('[data-k2-part="Failed"]').getByRole("button").click();
       const error = section.locator(state === "normal" ? '[data-k2-part="Notice"]' : '[data-k2-part="Failed"]');
@@ -807,11 +807,16 @@ for (const state of ["normal", "brake-unavailable"]) {
       const retained = await error.elementHandle();
       await settled(page);
       const height = (await error.boundingBox())!.height;
-      await error.getByRole("button").click();
+      const retry = error.getByRole("button");
+      await retry.focus();
+      await retry.press("Enter");
       await requested;
       if (state === "normal") {
-        await error.waitFor();
-        // settled: hold the recovery response to measure the retained strip during Retry.
+        await retry.press("Enter");
+        await settled(page);
+        expect(await retry.isEnabled()).toBe(true);
+        expect(await retry.evaluate((element) => element === document.activeElement)).toBe(true);
+        expect(reads).toBe(2);
         expect((await error.boundingBox())!.height).toBe(height);
         expect(await retained!.evaluate((element) => element.isConnected)).toBe(true);
         expect(await facts.innerText()).toBe(text);

@@ -3,7 +3,7 @@ import { type LinuxIdentityConfiguration, LinuxIdentityConfigurationSchema } fro
 import type { linuxIdentities, PosixCandidate } from "@k2b/cloud/services";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Check, Dialog, Field, FilterBar, Input, Notice, Section, StatusRow, Table, Text, useToast } from "@k2b/ui/v2";
+import { Bar, Button, Check, Dialog, Failed, Field, FilterBar, Input, Notice, Section, StatusRow, Table, Text, useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { linuxErrorText, linuxMessages } from "../settings/_components/linux-messages";
 import { type LinuxState, linuxHref, linuxQuery } from "./linux-query";
@@ -48,22 +48,26 @@ export function useLinuxIdentities(props: { initial: LinuxOverview; state: Linux
     stopRequested = true;
   });
 
+  const source = () => linuxHref(querySpec(), state(), after());
+  const initialSource = linuxHref(querySpec(), props.state, props.after);
   const snapshot = query.create({
-    source: () => linuxHref(querySpec(), state(), after()),
-    initial: { source: linuxHref(querySpec(), props.state, props.after), data: props.initial },
-    load: async (_, { abortSignal, cause }): Promise<LinuxOverview> => {
+    source,
+    initial: { source: initialSource, data: { source: initialSource, overview: props.initial } },
+    load: async (current, { abortSignal, cause }) => {
       if (cause.type === "source") setReadIntent("replace");
       const response = await api.$get(
         { query: { after: after() ?? undefined, search: state().search ?? "", scope: state().filters.scope ?? "ready" } },
         { init: { signal: abortSignal } },
       );
       if (!response.ok) throw await responseError(response);
-      return response.json();
+      return { source: current, overview: await response.json() };
     },
   });
-  const overview = () => snapshot.data() ?? props.initial;
+  const overview = () => snapshot.data()?.overview ?? props.initial;
+  const currentSource = () => snapshot.data()?.source === source();
   const loading = () => snapshot.loading() || snapshot.refreshing();
   const loadError = snapshot.error;
+  const sourceError = () => (currentSource() ? null : loadError());
   const load = (quiet = false) => {
     setReadIntent(quiet ? "confirm" : "replace");
     return snapshot.refresh();
@@ -168,7 +172,8 @@ export function useLinuxIdentities(props: { initial: LinuxOverview; state: Linux
     if (cursor !== props.after || next !== props.state) history.replaceState(history.state, "", linuxHref(querySpec(), next, cursor));
   };
   const eligible = (row: PosixCandidate) => row.state === "ready";
-  const errors = () => [saveError(), prepareError(), loadError()].filter((error): error is Error => error !== null);
+  const errors = () =>
+    [saveError(), prepareError(), currentSource() ? loadError() : null].filter((error): error is Error => error !== null);
   return {
     t,
     query: querySpec,
@@ -176,7 +181,9 @@ export function useLinuxIdentities(props: { initial: LinuxOverview; state: Linux
     after,
     overview,
     loading,
-    replacing: () => loading() && readIntent() === "replace",
+    replacing: () => loading() && (readIntent() === "replace" || !currentSource()),
+    currentSource,
+    sourceError,
     draft,
     replace,
     setReplace,
@@ -222,10 +229,10 @@ export function LinuxStatus(props: { linux: Linux }) {
         query={linux.query()}
         state={linux.state()}
         onChange={(next) => linux.show(next)}
-        results={t().visibleAccounts({ count: rows().length })}
+        results={linux.currentSource() ? t().visibleAccounts({ count: rows().length }) : undefined}
       />
       <StatusRow
-        lead={t().visibleAccounts({ count: rows().length })}
+        lead={linux.currentSource() ? t().visibleAccounts({ count: rows().length }) : "—"}
         loading={linux.loading()}
         selection={
           linux.selected().length > 0
@@ -398,72 +405,77 @@ export function LinuxContent(props: { linux: Linux }) {
       </Show>
       <Show when={linux.config().enabled}>
         <Section icon="users" title={t().inventory} summary={t().inventoryHint}>
-          <Table
-            label={t().inventory}
-            rows={rows()}
-            rowKey={(row) => row.id}
-            select={
-              linux.dirty()
-                ? undefined
-                : {
-                    selected: linux.selected(),
-                    // only accounts with a missing identity can be backfilled
-                    onChange: (keys) =>
-                      linux.setSelected(keys.filter((key) => rows().some((row) => row.id === key && linux.eligible(row)))),
-                    all: t().selectPage,
-                    row: (row) => `${t().select}: ${row.uid}`,
-                  }
-            }
-            loading={linux.replacing() && rows().length ? { rows: rows().length, lines: 2 } : false}
-            empty={{
-              icon: "users",
-              text: scope() === "ready" ? t().emptyReady : t().empty,
-              ...(scope() === "ready"
-                ? {
-                    action: {
-                      label: t().allAccounts,
-                      onClick: () => linux.show(linux.query().set(linux.state(), "scope", "all") ?? linux.state()),
-                    },
-                  }
-                : {}),
-            }}
-            phone={(row) => ({ lines: [row.displayName || row.uid, statusText(row)] })}
-            columns={[
-              { title: t().name, width: { min: 180, default: 240 }, cell: (row) => ({ lines: [row.displayName || row.uid, row.uid] }) },
-              {
-                title: t().source,
-                width: { min: 100, default: 120 },
-                cell: (row) => ((row.identity?.managedBy ?? row.provider) === "ipa" ? "FreeIPA" : t().local),
-              },
-              { title: t().status, width: { min: 180, default: 240 }, cell: statusText },
-              {
-                title: t().identity,
-                width: { min: 120, default: 140 },
-                drop: true,
-                cell: (row) => `${row.identity?.uidNumber ?? "—"} / ${row.identity?.primaryGidNumber ?? "—"}`,
-              },
-              { title: t().homePreview, drop: true, cell: home },
-            ]}
-          />
-          <Show when={!linux.busy() && !linux.dirty() && (linux.after() || linux.overview().nextCursor)}>
-            <Bar
-              end={
-                <>
-                  <Show when={linux.after()}>
-                    <Button icon="chevrons-left" href={linuxHref(linux.query(), linux.state())}>
-                      {t().first}
-                    </Button>
-                  </Show>
-                  <Show when={linux.overview().nextCursor}>
-                    {(cursor) => (
-                      <Button forward href={linuxHref(linux.query(), linux.state(), cursor())}>
-                        {t().next}
-                      </Button>
-                    )}
-                  </Show>
-                </>
+          <Show
+            when={!linux.sourceError()}
+            fallback={<Failed text={linuxErrorText(linux.sourceError()?.message ?? "error", t())} onRetry={linux.refresh} />}
+          >
+            <Table
+              label={t().inventory}
+              rows={rows()}
+              rowKey={(row) => row.id}
+              select={
+                linux.dirty()
+                  ? undefined
+                  : {
+                      selected: linux.selected(),
+                      // only accounts with a missing identity can be backfilled
+                      onChange: (keys) =>
+                        linux.setSelected(keys.filter((key) => rows().some((row) => row.id === key && linux.eligible(row)))),
+                      all: t().selectPage,
+                      row: (row) => `${t().select}: ${row.uid}`,
+                    }
               }
+              loading={linux.replacing() && rows().length ? { rows: rows().length, lines: 2 } : false}
+              empty={{
+                icon: "users",
+                text: scope() === "ready" ? t().emptyReady : t().empty,
+                ...(scope() === "ready"
+                  ? {
+                      action: {
+                        label: t().allAccounts,
+                        onClick: () => linux.show(linux.query().set(linux.state(), "scope", "all") ?? linux.state()),
+                      },
+                    }
+                  : {}),
+              }}
+              phone={(row) => ({ lines: [row.displayName || row.uid, statusText(row)] })}
+              columns={[
+                { title: t().name, width: { min: 180, default: 240 }, cell: (row) => ({ lines: [row.displayName || row.uid, row.uid] }) },
+                {
+                  title: t().source,
+                  width: { min: 100, default: 120 },
+                  cell: (row) => ((row.identity?.managedBy ?? row.provider) === "ipa" ? "FreeIPA" : t().local),
+                },
+                { title: t().status, width: { min: 180, default: 240 }, cell: statusText },
+                {
+                  title: t().identity,
+                  width: { min: 120, default: 140 },
+                  drop: true,
+                  cell: (row) => `${row.identity?.uidNumber ?? "—"} / ${row.identity?.primaryGidNumber ?? "—"}`,
+                },
+                { title: t().homePreview, drop: true, cell: home },
+              ]}
             />
+            <Show when={linux.currentSource() && !linux.busy() && !linux.dirty() && (linux.after() || linux.overview().nextCursor)}>
+              <Bar
+                end={
+                  <>
+                    <Show when={linux.after()}>
+                      <Button icon="chevrons-left" href={linuxHref(linux.query(), linux.state())}>
+                        {t().first}
+                      </Button>
+                    </Show>
+                    <Show when={linux.overview().nextCursor}>
+                      {(cursor) => (
+                        <Button forward href={linuxHref(linux.query(), linux.state(), cursor())}>
+                          {t().next}
+                        </Button>
+                      )}
+                    </Show>
+                  </>
+                }
+              />
+            </Show>
           </Show>
         </Section>
       </Show>

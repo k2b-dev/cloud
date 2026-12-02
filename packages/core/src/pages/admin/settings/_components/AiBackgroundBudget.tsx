@@ -102,7 +102,7 @@ export default function AiBackgroundBudget(props: {
         ]}
       >
         <Show when={state() && readFailed()}>
-          <Notice tone="bad" primary={{ label: t().refreshState, icon: "refresh", disabled: loading(), onClick: () => void refresh() }}>
+          <Notice tone="bad" actions={[{ label: t().refreshState, icon: "refresh", onClick: () => void refresh() }]}>
             {t().brakeStateFailed}
           </Notice>
         </Show>

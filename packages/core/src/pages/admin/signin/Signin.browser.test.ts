@@ -96,6 +96,46 @@ test("the filter bar keeps the list in the address and loads it in place", async
   expect(errors).toEqual([]);
 }, 30_000);
 
+test("a failed Linux filter read replaces the previous source until retry succeeds", async () => {
+  await goto("/admin/signin/linux");
+  const retained = await page.locator("table tbody tr").first().elementHandle();
+  let reads = 0;
+  let release = async () => {};
+  let started = () => {};
+  const requested = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  await page.route("**/api/admin/core/linux-identities?*", (route) => {
+    reads += 1;
+    if (reads === 1) return route.fulfill({ status: 503, json: { code: "error" } });
+    release = () => route.continue();
+    started();
+  });
+  try {
+    await page
+      .getByRole("button", { name: /Show accounts/ })
+      .first()
+      .click();
+    await page.getByRole("option", { name: "Show all accounts" }).click();
+    const failed = page.locator('[data-k2-part="Failed"]');
+    await failed.waitFor();
+    expect(await page.locator("table").count()).toBe(0);
+    expect(await retained!.evaluate((element) => element.isConnected)).toBe(false);
+    await failed.getByRole("button").click();
+    await requested;
+    await page.locator('table[aria-busy="true"]').waitFor();
+    expect(await page.locator("table tbody tr:not([data-loading])").count()).toBe(0);
+    await release();
+    release = async () => {};
+    await failed.waitFor({ state: "detached" });
+    await page.locator("table tbody tr").first().waitFor();
+    expect(reads).toBe(2);
+  } finally {
+    await release();
+  }
+  expect(errors).toEqual([]);
+}, 30_000);
+
 test("changing an empty Linux inventory filter retains the empty state while its read is pending", async () => {
   await goto("/admin/signin/linux?state=empty");
   expect(fixture.linuxRequests).toEqual([]);

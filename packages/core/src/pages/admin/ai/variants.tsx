@@ -1,7 +1,7 @@
 import { type AiModel, type AiModelSlot, type AiModelVariant, type AiProvider, AiVariantSchema } from "@k2b/cloud/shared";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { Button, Check, Dialog, Disclosure, Facts, Field, Input, Notice, Select, Text, useLocale, useToast } from "@k2b/ui/v2";
-import { createSignal, Show } from "solid-js";
+import { createMemo, createSignal, Show } from "solid-js";
 import { type AiAdminConflict, aiAdminApi, aiSlug, asAiConflict, readAiAdmin, reloadAiArea } from "./client";
 import { ConflictNotice } from "./conflict";
 import { aiAreaMessages } from "./messages";
@@ -82,8 +82,9 @@ export function VariantDialog(props: {
   const usage = query.create({
     source: () => props.variant?.id,
     enabled: () => props.open && !!props.variant,
-    load: async (id, { abortSignal }) =>
-      id
+    load: async (id, { abortSignal }) => ({
+      id,
+      assignments: id
         ? (
             await readAiAdmin<{ assignments: AiModelSlot[] }>(
               await aiAdminApi.variants[":id"].usage.$get({ param: { id } }, { init: { signal: abortSignal } }),
@@ -91,8 +92,12 @@ export function VariantDialog(props: {
             )
           ).assignments
         : [],
+    }),
   });
-  const slots = () => (usage.loading() || usage.refreshing() || usage.stale() || usage.error() ? undefined : usage.data());
+  const readFailed = createMemo<boolean>((failed) => Boolean(usage.error()) || (usage.refreshing() && failed), false);
+  const currentUsage = () => (usage.data()?.id === props.variant?.id ? usage.data() : undefined);
+  const slots = () => currentUsage()?.assignments;
+  const usageLoading = () => (usage.loading() || usage.refreshing()) && !(currentUsage() && readFailed());
   const update = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...patch }));
   const isStandard = () => props.variant?.id === props.model.id;
   const variantId = () => (props.variant ? props.variant.id : `${props.model.id}:${aiSlug(draft().label) || "…"}`);
@@ -244,9 +249,9 @@ export function VariantDialog(props: {
           />
         )}
       </Show>
-      <Show when={usage.loading() || usage.refreshing() || (slots() ?? []).length > 0}>
+      <Show when={usageLoading() || (slots() ?? []).length > 0}>
         <Facts
-          loading={usage.loading() || usage.refreshing()}
+          loading={usageLoading()}
           items={[
             {
               label: t().delUsedAs,
@@ -261,8 +266,8 @@ export function VariantDialog(props: {
           ]}
         />
       </Show>
-      <Show when={usage.error()}>
-        <Notice tone="bad" primary={{ label: t().retry, onClick: () => void usage.refresh() }}>
+      <Show when={readFailed()}>
+        <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void usage.refresh() }]}>
           {t().loadFailed}
         </Notice>
       </Show>

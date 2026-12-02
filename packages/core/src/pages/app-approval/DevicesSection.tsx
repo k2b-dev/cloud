@@ -185,11 +185,7 @@ export default function DevicesSection(props: {
         <Show when={props.availability !== "configured"}>
           <ApprovalNotice state={props.availability} admin={props.admin} settingsLink={props.admin} />
         </Show>
-        <ApprovalFeedback
-          error={error()}
-          retry={page() && readFailed() && !actionError() ? () => void load() : undefined}
-          retrying={devices.refreshing()}
-        />
+        <ApprovalFeedback error={error()} retry={page() && readFailed() && !actionError() ? () => void load() : undefined} />
         <Show
           when={
             props.initial === null &&
