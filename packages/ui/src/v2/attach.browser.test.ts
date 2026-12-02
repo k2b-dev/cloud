@@ -341,6 +341,17 @@ test("a server's Workspace: the head holds the sidebar's links only while the si
   });
 });
 
+test("a server's Workspace that is let go keeps no copy of the sidebar's links in its head", async () => {
+  await withPage(900, async (page) => {
+    await page.locator(".k2-ws-deeds").waitFor({ state: "visible" });
+    await page.evaluate(() => window.__detach());
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await settled(page);
+    expect(await page.locator(".k2-ws-deeds").count()).toBe(0);
+    expect(await page.getByRole("link", { name: "Neuer Auftrag" }).count()).toBe(1);
+  });
+});
+
 test("a server's Workspace whose first Nav has no deeds shows none of a later Nav's, for which the head keeps no room", async () => {
   const nav = markup.slice(markup.indexOf('<nav class="k2-nav"'), markup.indexOf("</nav>") + "</nav>".length);
   const bare = nav.replace(/<span class="k2-nav-primary"[\s\S]*?<\/span>(?=<\/div>)/, "");

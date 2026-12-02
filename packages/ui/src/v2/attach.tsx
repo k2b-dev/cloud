@@ -390,6 +390,9 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
   // keeps them itself; for the server's, whose deeds are links, copies of the sidebar's own stand in, "+" first.
   if (!rendered && head && aside) {
     const away = () => element.hasAttribute("data-collapsed") || (toggle?.getClientRects().length ?? 0) > 0;
+    let deeds: HTMLElement | undefined;
+    // a frame that is let go keeps no copy: nothing would take it away as the sidebar stands again
+    stops.push(() => deeds?.remove());
     const sync = () => {
       const stands = head.querySelector(":scope > .k2-ws-deeds");
       if (!away()) {
@@ -402,7 +405,7 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
       const links = [...(source?.querySelectorAll<HTMLElement>(":scope > a.k2-btn") ?? [])];
       if (stands || !links.length) return;
       if (source?.hasAttribute("data-primary") && source.lastElementChild === links.at(-1)) links.unshift(...links.splice(-1));
-      const deeds = document.createElement("span");
+      deeds = document.createElement("span");
       deeds.className = "k2-ws-deeds";
       deeds.append(...links.map((link) => link.cloneNode(true)));
       if (toggle) toggle.after(deeds);
