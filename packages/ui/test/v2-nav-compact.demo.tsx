@@ -1,4 +1,4 @@
-import { Bar, type MenuEntry, Nav, Pane, Text, Workspace } from "../src/v2";
+import { Bar, Button, List, Menu, type MenuEntry, Nav, Pane, Row, Text, Workspace } from "../src/v2";
 
 declare global {
   interface Window {
@@ -31,6 +31,15 @@ export function Frame(props: { headless?: boolean }) {
           icon="briefcase"
           actions={[{ label: "Im Auftrag suchen", icon: "search", onClick: did("search") }]}
           primary={props.headless ? { ...create, items: choices } : create}
+          list={
+            props.headless ? (
+              <List label="Zuletzt">
+                <Menu.Context items={choices}>
+                  <Row lines={["Küchenfront Eiche"]} href="#kuechenfront" />
+                </Menu.Context>
+              </List>
+            ) : undefined
+          }
           groups={[
             {
               label: "Kunden",
@@ -86,6 +95,7 @@ export function Frame(props: { headless?: boolean }) {
     >
       <Pane label="Liste">
         <Text>Wir bekommen</Text>
+        {props.headless ? <Button>Beleg öffnen</Button> : undefined}
       </Pane>
     </Workspace>
   );

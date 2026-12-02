@@ -400,10 +400,8 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
     look();
     const sizes = new ResizeObserver(look);
     sizes.observe(toggle);
-    stops.push(() => {
-      sizes.disconnect();
-      element.removeAttribute("data-drawer");
-    });
+    // the state stays: a frame that attaches again (its sidebar changed) finds it, and looks anew
+    stops.push(() => sizes.disconnect());
   }
 
   // A Workspace Solid renders keeps the deeds in its head itself; for the server's, whose deeds are links, copies of the

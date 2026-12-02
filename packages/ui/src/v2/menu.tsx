@@ -609,15 +609,20 @@ export type MenuContextProps = {
  * menu key at the thing. The thing keeps its own element; nothing wraps it.
  */
 const MenuContext = (props: MenuContextProps) => {
-  const level = useMenuLevels();
+  const level = useMenuLevels(() => ({
+    // no button of the menu's own says that it is open: while it is, its thing carries the way to close it, for a part
+    // of the page that leaves with it (leaving.ts)
+    onOpenChange: (open: boolean) => {
+      const area = element();
+      if (area) Reflect.set(area, Symbol.for("k2b.ui.v2.closeMenu"), open ? level.close : undefined);
+    },
+  }));
   const resolved = resolveChildren(() => props.children);
   const element = () => resolved.toArray().find((node): node is HTMLElement => node instanceof HTMLElement);
   createEffect(() => {
     const area = element();
     if (!area || props.disabled) return;
     onCleanup(level.bindContext(area));
-    // no button of the menu's own says that it is open: a part that leaves closes it from its thing (leaving.ts)
-    Reflect.set(area, Symbol.for("k2b.ui.v2.closeMenu"), level.close);
   });
   // The menu stands at the end of the page, not beside the thing: a role="menu" inside a list is no list item, and
   // a sibling after a row would end the list's last-row rules while the menu is open.

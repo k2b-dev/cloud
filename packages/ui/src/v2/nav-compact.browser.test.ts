@@ -542,3 +542,30 @@ for (const open of [false, true])
       { width: 1024, head: false },
     );
   });
+
+for (const menu of ["closed", "open"] as const)
+  test(`a row of the sidebar whose own menu is ${menu}: the focus ${menu === "open" ? "goes to the seam" : "stays in the page"} as the sidebar shuts`, async () => {
+    await withPage(
+      async (page) => {
+        const row = page.locator(".k2-nav-list .k2-row");
+        if (menu === "open") {
+          await row.click({ button: "right" });
+          await page.getByRole("menuitem", { name: "Rechnung", exact: true }).waitFor({ state: "visible" });
+          await page.getByRole("menuitem", { name: "Rechnung", exact: true }).focus();
+        } else {
+          // it was open once, and is closed
+          await row.click({ button: "right" });
+          await page.getByRole("menuitem", { name: "Rechnung", exact: true }).waitFor({ state: "visible" });
+          await page.keyboard.press("Escape");
+          await page.getByRole("menu").first().waitFor({ state: "detached" });
+          await page.getByRole("button", { name: "Beleg öffnen" }).focus();
+        }
+        await page.keyboard.press("Control+Alt+KeyS");
+        await page.locator(".k2-ws-side").waitFor({ state: "hidden" });
+        await settled(page);
+        const at = await page.evaluate(() => (document.activeElement?.matches(".k2-grip") ? "seam" : document.activeElement?.textContent));
+        expect(at).toBe(menu === "open" ? "seam" : "Beleg öffnen");
+      },
+      { head: false },
+    );
+  });

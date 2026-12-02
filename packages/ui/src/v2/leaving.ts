@@ -5,7 +5,7 @@
 export const ownDeeds = (aside: Element | null | undefined) =>
   aside?.querySelector(".k2-nav")?.querySelector<HTMLElement>(":scope > .k2-nav-title > .k2-nav-primary");
 
-/** Where a thing with a context menu keeps the way to close it (`Menu.Context` in menu.tsx). */
+/** Where a thing whose context menu is open keeps the way to close it (`Menu.Context` in menu.tsx). */
 const closeMenu = Symbol.for("k2b.ui.v2.closeMenu");
 
 const nameOf = (deed: Element) => deed.getAttribute("aria-label") ?? deed.textContent?.trim();
@@ -23,7 +23,7 @@ export const takeLeave = (leaving: Element | null | undefined) => {
   // a tree's open place says aria-haspopup and aria-expanded too, and is no menu's button
   const button = leaving?.querySelector<HTMLElement>('[data-slot$="-trigger"][aria-haspopup][aria-expanded="true"]');
   button?.click();
-  const thing = [...(leaving?.querySelectorAll("[data-open]") ?? [])].find((each) => Reflect.has(each, closeMenu));
+  const thing = [...(leaving?.querySelectorAll("*") ?? [])].find((each) => Reflect.get(each, closeMenu));
   const close: unknown = thing && Reflect.get(thing, closeMenu);
   if (typeof close === "function") close();
   const menu = button ?? thing;
