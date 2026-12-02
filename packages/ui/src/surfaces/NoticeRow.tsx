@@ -23,7 +23,10 @@ export type NoticeRowProps = Omit<JSX.HTMLAttributes<HTMLElement>, "children" | 
   detailTitle?: string;
   /** A quiet text action that remains visible when the detail is truncated. */
   detailAction?: JSX.Element;
-  /** Keep room for two title lines, two quiet lines and phone controls through transitions. */
+  /**
+   * Keep room for two title lines, two quiet lines and phone controls through transitions. Controls that need more, such
+   * as a label of several lines, grow the row; it then keeps that height through its next states.
+   */
   reserve?: boolean;
   detailLines?: 1 | 2;
   /** One or two public controls. The renderer selects their variants and sizes for the container width. */
@@ -85,6 +88,13 @@ export function NoticeRow(props: NoticeRowProps): JSX.Element {
     );
   let host: HTMLDivElement | undefined;
   const [narrow, setNarrow] = createSignal(false);
+  // The height a reserving row reached at its present width. Its CSS holds it as a minimum, so a state with less in it
+  // (a running answer, a receipt) moves nothing below. It never changes the size it was measured at.
+  const [held, setHeld] = createSignal(0);
+  const holdAnew = () => {
+    setHeld(0);
+    if (host && local.reserve !== false) setHeld(host.getBoundingClientRect().height);
+  };
   onMount(() => {
     if (!host) return;
     const isNarrow = (width: number) => width <= 35 * Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
@@ -93,10 +103,20 @@ export function NoticeRow(props: NoticeRowProps): JSX.Element {
     const width = host.getBoundingClientRect().width;
     if (host.isConnected && width > 0) setNarrow(isNarrow(width));
     let frame = 0;
+    let seenWidth = width;
     const observer = new ResizeObserver(([entry]) => {
-      const next = isNarrow(entry?.contentRect.width ?? 0);
+      const box = entry?.contentRect ?? { width: 0, height: 0 };
+      const next = isNarrow(box.width);
       cancelAnimationFrame(frame);
-      if (next !== narrow()) frame = requestAnimationFrame(() => setNarrow(next));
+      if (next !== narrow() || box.width !== seenWidth) {
+        // Another width wraps anew: what the row held belongs to the old one.
+        frame = requestAnimationFrame(() => {
+          seenWidth = box.width;
+          setNarrow(next);
+          holdAnew();
+        });
+      } else if (local.reserve === false) setHeld(0);
+      else if (box.height > held()) setHeld(box.height);
     });
     observer.observe(host);
     onCleanup(() => {
@@ -105,7 +125,11 @@ export function NoticeRow(props: NoticeRowProps): JSX.Element {
     });
   });
   return (
-    <div class="k2b-notice-card-container" ref={host} style={{ "--k2b-notice-tile-color": cssColor(local.tileColor) }}>
+    <div
+      class="k2b-notice-card-container"
+      ref={host}
+      style={{ "--k2b-notice-tile-color": cssColor(local.tileColor), "--k2b-notice-held": held() ? `${held()}px` : undefined }}
+    >
       <NoticeCard
         {...articleProps}
         class={local.class}
