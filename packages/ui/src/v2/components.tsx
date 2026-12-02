@@ -402,7 +402,7 @@ export const Nav = (props: NavProps) => {
   const release = useContext(RailContext)?.claim(props, list);
   if (release) onCleanup(release);
   return (
-    <nav class="k2-nav" data-k2-part="Nav" data-primary={props.primary ? "" : undefined} aria-label={props.title}>
+    <nav class="k2-nav" data-k2-part="Nav" aria-label={props.title}>
       <div class="k2-nav-title">
         <Icon name={props.icon} />
         <span class="k2-nav-name">{props.title}</span>

@@ -6934,7 +6934,7 @@
     padding-bottom: 10px;
     background: linear-gradient(var(--k2-line-subtle) 0 0) bottom / 32px 1px no-repeat;
   }
-  .k2-ui .k2-nav[data-primary] > .k2-nav-title > .k2-nav-primary > :last-child {
+  .k2-ui .k2-nav-primary > :last-child {
     order: -1;
   }
   .k2-ui :is(.k2-nav-primary, .k2-nav-rail) > .k2-btn {

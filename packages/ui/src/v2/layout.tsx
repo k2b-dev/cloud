@@ -369,7 +369,7 @@ export const Workspace = (props: WorkspaceProps) => {
   };
   const collapsible = () => {
     const look = rail.look();
-    return !!look && !!sidebar() && navs().length > 0 && navs().every((fits) => fits(look));
+    return !!look && !!sidebar() && !!navs()[0] && navs().every((fits) => fits(look));
   };
   // without the provider (an island in the browser) from the page's mark, read once
   const page = layout.sidebarCollapsed === undefined ? pageLayout() : {};
@@ -379,14 +379,16 @@ export const Workspace = (props: WorkspaceProps) => {
   // Below that room (from 768 px on; the phone has its own pages) the sidebar is a drawer: one container query on
   // this workspace's width. It is the one rule here that is made per workspace, since the room is the workspace's own.
   // A sidebar its grip made wider gives way first when the window narrows, so the columns keep their minimum.
-  const drawerRule = () =>
-    `@media (min-width: 768px) { .k2-ui [data-k2-ws="${id}"] > .k2-ws-side { max-width: calc(100% - ${room() - width().default}px); } ` +
-    `@container k2-ws-${id} (width < ${room()}px) { ` +
-    (collapsible()
-      ? `.k2-ui [data-k2-ws="${id}"] > .k2-ws-side { width: ${RAIL_PX}px; min-width: 0; max-width: none; } ` +
-        `.k2-ui [data-k2-ws="${id}"] > .k2-ws-side + .k2-seam > .k2-grip { display: none; } } }`
-      : `.k2-ui [data-k2-ws="${id}"] > :is(.k2-ws-side, .k2-ws-side + .k2-seam) { display: none; } ` +
-        `.k2-ui [data-k2-ws="${id}"] > .k2-ws-main { --k2-ws-toggle: inline-flex; --k2-ws-drawer: 1; } } }`);
+  const drawerRule = () => {
+    const part = `.k2-ui [data-k2-ws="${id}"] > .k2-ws-`;
+    return (
+      `@media (min-width: 768px) { ${part}side { max-width: calc(100% - ${room() - width().default}px); } ` +
+      `@container k2-ws-${id} (width < ${room()}px) { ` +
+      (collapsible()
+        ? `${part}side { width: ${RAIL_PX}px; min-width: 0; max-width: none; } ${part}side + .k2-seam > .k2-grip { display: none; } } }`
+        : `${part}side, ${part}side + .k2-seam { display: none; } ${part}main { --k2-ws-toggle: inline-flex; --k2-ws-drawer: 1; } } }`)
+    );
+  };
   let element: HTMLDivElement | undefined;
   // The sidebar's width while its grip has moved it; its default until then. It gives the columns at most what they
   // need beyond their minimum (the room above without the sidebar's default).
@@ -427,7 +429,7 @@ export const Workspace = (props: WorkspaceProps) => {
     if (element) {
       const target = element;
       const follow = new MutationObserver(() => collapsible() && setShut(target.hasAttribute("data-collapsed")));
-      follow.observe(target, { attributes: true, attributeFilter: ["data-collapsed"] });
+      follow.observe(target, { attributeFilter: ["data-collapsed"] });
       onCleanup(() => follow.disconnect());
     }
     createEffect(
