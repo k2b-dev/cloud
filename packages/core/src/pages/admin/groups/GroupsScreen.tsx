@@ -3,10 +3,11 @@ import { type Administrators, type GroupDirectoryEntry, type GroupDirectoryPage,
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { query as dataQuery } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Bar, Canvas, Empty, Failed, HeadSearch, type NavProps, Pane, Text, VirtualList, Workspace } from "@k2b/ui/v2";
+import { Bar, Button, Canvas, Empty, Failed, HeadSearch, type NavProps, Pane, Text, VirtualList, Workspace } from "@k2b/ui/v2";
 import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { Hero } from "../people/people.port";
 import GroupRecordPane, { type GroupApps, type OpenGroup } from "./GroupRecordPane";
+import { NewGroupDialog, searchEntries } from "./group-deeds";
 import { AdministratorFaces, GroupColumnHead, GroupPlaceholders, GroupRow, type GroupsContext } from "./groups.port";
 import { groupsMessages } from "./messages";
 import { GROUPS_PATH, groupsHref, groupsSearch } from "./query";
@@ -41,6 +42,7 @@ export default function GroupsScreen(props: GroupsScreenProps) {
   const ctx = (): GroupsContext => ({ t: t(), locale: locale(), number, apps: props.apps });
   const admin = () => props.nav !== null;
   const [search, setSearch] = createSignal(props.search);
+  const [creating, setCreating] = createSignal(false);
   const [retried, setRetried] = createSignal(false);
   const list = dataQuery.createInfinite<string, Loaded, string>({
     source: search,
@@ -98,6 +100,15 @@ export default function GroupsScreen(props: GroupsScreenProps) {
         }
         phone={phone}
         grouped={listed() && !failed()}
+        action={
+          phone ? undefined : props.open ? (
+            <Button icon="plus" label={t().newGroup} onClick={() => setCreating(true)} />
+          ) : (
+            <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>
+              {t().newGroup}
+            </Button>
+          )
+        }
       />
     </Show>
   );
@@ -218,8 +229,23 @@ export default function GroupsScreen(props: GroupsScreenProps) {
   return (
     <Show when={props.nav} fallback={<Workspace detail={400}>{columns()}</Workspace>}>
       {(nav) => (
-        <AdminWorkspace nav={nav()} detail={400}>
+        <AdminWorkspace
+          nav={nav()}
+          detail={400}
+          // on the phone the new group floats; beside an open group the record is the page
+          primary={props.open ? undefined : { label: t().newGroup, icon: "plus", onClick: () => setCreating(true) }}
+        >
           {columns()}
+          <Show when={creating()}>
+            <NewGroupDialog
+              t={t()}
+              load={(kinds) => searchEntries(kinds, t(), locale())}
+              close={(id) => {
+                setCreating(false);
+                if (id) location.assign(groupsHref(search(), id));
+              }}
+            />
+          </Show>
         </AdminWorkspace>
       )}
     </Show>

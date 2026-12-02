@@ -2,14 +2,17 @@ import type { PersonRecord } from "@k2b/cloud/contracts";
 import { groupDisplayName } from "@k2b/cloud/shared";
 import { dates } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { Button, Canvas, Failed, Icon, Notice, Pane, RecordHead, type RecordNote, useToast } from "@k2b/ui/v2";
-import { For, Show } from "solid-js";
+import { Button, Canvas, DangerZone, Dialog, Failed, Icon, Menu, Notice, Pane, RecordHead, type RecordNote, useToast } from "@k2b/ui/v2";
+import { createSignal, For, Match, Show, Switch } from "solid-js";
+import { AddEntriesDialog, addEntry, removeEntry, searchEntries } from "../groups/group-deeds";
 import { GroupSign } from "../groups/groups.port";
+import { groupsMessages } from "../groups/messages";
 import { groupsHref } from "../groups/query";
 import { peopleMessages } from "./messages";
 import { AGENT_COLOR, avatarOf, kindWord } from "./people.port";
+import { EditPersonDialog, ExtendDialog, personDeed, TokenDialog } from "./person-deeds";
 import { Line, Lines, None, Pairs, Sec } from "./record.port";
-import { type Clock, lastDayText, needNotice, seenWords, usedWords } from "./words";
+import { type Clock, dayIn, lastDayText, needNotice, seenWords, usedWords } from "./words";
 
 export type PersonDevice = { id: string; name: string; createdAt: string; lastUsedAt: string | null };
 export type PersonKey = {
@@ -38,6 +41,14 @@ export default function PersonRecordPane(props: { open: OpenPerson; clock: Clock
   const locale = useLocale();
   const t = () => peopleMessages.resolve([locale()]).t;
   const toast = useToast();
+  const [dialog, setDialog] = createSignal<"edit" | "extend" | "groups" | null>(null);
+  const [token, setToken] = createSignal<string | null>(null);
+  /** After a deed the page reads the account again, from the server, as it would after a reload. */
+  const changed = (count: number | boolean) => {
+    setDialog(null);
+    if (count) location.reload();
+  };
+  const refused = (text: string) => toast(text, { status: "bad" });
   return (
     <Show
       when={props.open.record}
@@ -63,7 +74,8 @@ export default function PersonRecordPane(props: { open: OpenPerson; clock: Clock
         /** The one thing to know first: what ends, a lock, what else needs an administrator, or who decides about it. */
         const note = (): RecordNote | undefined => {
           const need = needNotice(record(), t(), props.clock);
-          if (need && record().need?.reason === "ends") return need;
+          if (need && record().need?.reason === "ends")
+            return { ...need, action: core() ? { label: t().extend, onClick: () => setDialog("extend") } : undefined };
           if (record().locked)
             return {
               tone: "note",
@@ -113,6 +125,30 @@ export default function PersonRecordPane(props: { open: OpenPerson; clock: Clock
                         {t().openInFreeIpa}
                       </Button>
                     </Show>
+                    <Show when={core() && !agent()}>
+                      <Button icon="pencil" onClick={() => setDialog("edit")}>
+                        {t().edit}
+                      </Button>
+                      <Menu
+                        label={t().moreActions}
+                        items={[
+                          {
+                            label: t().createToken,
+                            icon: "ticket",
+                            onClick: async () => {
+                              const answer = await personDeed<{ magicLink: string }>(
+                                "POST",
+                                `/${record().id}/login-token`,
+                                undefined,
+                                t().notDone,
+                              );
+                              if (answer.ok) setToken(answer.data.magicLink);
+                              else refused(answer.message);
+                            },
+                          },
+                        ]}
+                      />
+                    </Show>
                     <Button variant="ghost" icon="x" label={t().close} href={props.back} closes />
                   </>
                 }
@@ -126,9 +162,9 @@ export default function PersonRecordPane(props: { open: OpenPerson; clock: Clock
                     <Show when={agent()}>
                       <Keys open={props.open} clock={props.clock} agent />
                     </Show>
-                    <Groups record={record()} />
+                    <Groups record={record()} add={() => setDialog("groups")} refused={refused} />
                     <Show when={!agent()}>
-                      <SignIn open={props.open} record={record()} clock={props.clock} />
+                      <SignIn open={props.open} record={record()} clock={props.clock} refused={refused} sent={() => toast(t().linkSent)} />
                       <Show when={!props.open.keys || props.open.keys.total > 0}>
                         <Keys open={props.open} clock={props.clock} />
                       </Show>
@@ -148,10 +184,63 @@ export default function PersonRecordPane(props: { open: OpenPerson; clock: Clock
                         ]}
                       />
                     </Sec>
+                    <Show when={core() && !agent()}>
+                      <Sec title={t().endAccount}>
+                        <DangerZone
+                          label={t().endAccount}
+                          items={[
+                            {
+                              title: t().deleteAccount,
+                              text: t().deleteText,
+                              action: {
+                                label: t().deleteAccount,
+                                onClick: async () => {
+                                  const agreed = await Dialog.confirm({
+                                    title: t().deleteQuestion({ name: record().name }),
+                                    description: t().deleteConsequences({ groups: record().groups.length }),
+                                    confirm: t().deleteForGood,
+                                    cancel: t().cancel,
+                                  });
+                                  if (!agreed) return;
+                                  const answer = await personDeed("DELETE", `/${record().id}`, undefined, t().notDone);
+                                  if (answer.ok) location.assign(props.back);
+                                  else refused(answer.message);
+                                },
+                              },
+                            },
+                          ]}
+                        />
+                      </Sec>
+                    </Show>
                   </aside>
                 </div>
               </div>
             </Canvas>
+            <Switch>
+              <Match when={dialog() === "edit"}>
+                <EditPersonDialog t={t()} record={record()} timeZone={props.clock.timeZone} close={changed} />
+              </Match>
+              <Match when={dialog() === "extend"}>
+                <ExtendDialog
+                  t={t()}
+                  record={record()}
+                  timeZone={props.clock.timeZone}
+                  today={dayIn(props.clock.now, props.clock.timeZone)}
+                  close={changed}
+                />
+              </Match>
+              <Match when={dialog() === "groups"}>
+                <AddEntriesDialog
+                  t={groupsMessages.resolve([locale()]).t}
+                  title={t().addToGroups({ name: record().name })}
+                  lookup={t().groups}
+                  load={searchEntries(["group"], groupsMessages.resolve([locale()]).t, locale())}
+                  add={(group) => addEntry(group.id, "members", { type: agent() ? "service_account" : "user", id: record().id })}
+                  close={changed}
+                />
+              </Match>
+            </Switch>
+            <Show when={token()}>{(link) => <TokenDialog t={t()} name={record().name} link={link()} close={() => setToken(null)} />}</Show>
           </Pane>
         );
       }}
@@ -161,12 +250,21 @@ export default function PersonRecordPane(props: { open: OpenPerson; clock: Clock
 
 const dayOf = (iso: string, clock: Clock) => dates.formatDate(iso, { locale: clock.locale, timeZone: clock.timeZone, style: "numeric" });
 
-const Groups = (props: { record: PersonRecord }) => {
+const Groups = (props: { record: PersonRecord; add: () => void; refused: (text: string) => void }) => {
   const locale = useLocale();
   const t = () => peopleMessages.resolve([locale()]).t;
   const count = () => props.record.groups.length + props.record.inherited.length;
+  const me = () => ({ type: props.record.kind === "agent" ? ("service_account" as const) : ("user" as const), id: props.record.id });
   return (
-    <Sec title={t().groups} count={count() ? new Intl.NumberFormat(locale()).format(count()) : undefined}>
+    <Sec
+      title={t().groups}
+      count={count() ? new Intl.NumberFormat(locale()).format(count()) : undefined}
+      deed={
+        <Button variant="text" icon="plus" onClick={props.add}>
+          {t().addToGroup}
+        </Button>
+      }
+    >
       <Show when={count() > 0} fallback={<None>{t().inNoGroup}</None>}>
         <Lines>
           <For each={props.record.groups}>
@@ -176,6 +274,27 @@ const Groups = (props: { record: PersonRecord }) => {
                 name={groupDisplayName(group.name, locale())}
                 href={groupsHref("", group.id)}
                 meta={group.source === "freeipa" ? "FreeIPA" : group.manages ? t().managesGroup : (group.description ?? undefined)}
+                deed={
+                  group.source === "core" ? (
+                    <Button
+                      variant="ghost"
+                      icon="x"
+                      label={t().removeLabel({ name: groupDisplayName(group.name, locale()) })}
+                      onClick={async () => {
+                        const agreed = await Dialog.confirm({
+                          title: t().removeFromGroup({ name: props.record.name, group: groupDisplayName(group.name, locale()) }),
+                          description: t().removeFromGroupText,
+                          confirm: t().remove,
+                          cancel: t().cancel,
+                        });
+                        if (!agreed) return;
+                        const result = await removeEntry(group.id, "members", me());
+                        if (result.ok) location.reload();
+                        else props.refused(result.message);
+                      }}
+                    />
+                  ) : undefined
+                }
               />
             )}
           </For>
@@ -195,21 +314,58 @@ const Groups = (props: { record: PersonRecord }) => {
   );
 };
 
-const SignIn = (props: { open: OpenPerson; record: PersonRecord; clock: Clock }) => {
+const SignIn = (props: { open: OpenPerson; record: PersonRecord; clock: Clock; refused: (text: string) => void; sent: () => void }) => {
   const locale = useLocale();
   const t = () => peopleMessages.resolve([locale()]).t;
   const passkeys = () => props.record.passkeys;
   const nothing = () => passkeys().count === 0 && props.open.confirming?.length === 0 && props.open.phones?.length === 0;
-  const device = (icon: string, does: string) => (entry: PersonDevice) => (
+  const device = (icon: string, does: string, kind: "confirming" | "app") => (entry: PersonDevice) => (
     <Line
       lead={<Icon name={icon} />}
       name={entry.name}
       meta={`${does} · ${t().pairedOn({ day: dayOf(entry.createdAt, props.clock) })}`}
       when={seenWords(entry.lastUsedAt, t(), props.clock)}
+      deed={
+        <Button
+          variant="ghost"
+          icon="x"
+          label={t().removeLabel({ name: entry.name })}
+          onClick={async () => {
+            const agreed = await Dialog.confirm({
+              title: t().removeDevice({ name: entry.name }),
+              description: t().removeDeviceText,
+              confirm: t().remove,
+              cancel: t().cancel,
+            });
+            if (!agreed) return;
+            const answer = await personDeed("DELETE", `/${props.record.id}/devices/${kind}/${entry.id}`, undefined, t().notDone);
+            if (answer.ok) location.reload();
+            else props.refused(answer.message);
+          }}
+        />
+      }
     />
   );
+  const linkable = () => props.record.source === "core" && !props.record.locked && Boolean(props.record.mail);
   return (
-    <Sec title={t().signIn}>
+    <Sec
+      title={t().signIn}
+      deed={
+        linkable() ? (
+          <Button
+            variant="text"
+            icon="mail-forward"
+            onClick={async () => {
+              const answer = await personDeed("POST", `/${props.record.id}/login-link`, undefined, t().notDone);
+              if (answer.ok) props.sent();
+              else props.refused(answer.message);
+            }}
+          >
+            {t().sendLink}
+          </Button>
+        ) : undefined
+      }
+    >
       <Show
         when={!nothing()}
         fallback={
@@ -224,9 +380,9 @@ const SignIn = (props: { open: OpenPerson; record: PersonRecord; clock: Clock })
               meta={passkeys().lastUsedAt ? t().lastUsed({ when: usedWords(passkeys().lastUsedAt!, t(), props.clock) }) : undefined}
             />
           </Show>
-          <For each={props.open.confirming ?? []}>{device("device-mobile", t().confirms)}</For>
+          <For each={props.open.confirming ?? []}>{device("device-mobile", t().confirms, "confirming")}</For>
           <For each={props.open.phones ?? []}>
-            {(entry) => device(/tablet|ipad/i.test(entry.name) ? "device-tablet" : "device-mobile", t().cloudApp)(entry)}
+            {(entry) => device(/tablet|ipad/i.test(entry.name) ? "device-tablet" : "device-mobile", t().cloudApp, "app")(entry)}
           </For>
         </Lines>
       </Show>

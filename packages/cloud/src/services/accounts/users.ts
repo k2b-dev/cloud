@@ -45,6 +45,8 @@ type CreateUserData = {
   autoSendNotification?: boolean;
   requestId?: string;
   accountExpires?: string | null;
+  /** Local accounts: Core groups it stands in from the start, in the same transaction. */
+  groupIds?: readonly string[];
 };
 
 type UpdateUserData = {
@@ -479,6 +481,7 @@ export const create = async (params: {
       profile: params.data.profile,
       accountExpires,
       admin: params.data.admin,
+      groupIds: params.data.groupIds,
     });
     if (!created.ok) return created;
     const user = await get({ id: created.data.id });
@@ -625,7 +628,7 @@ const emergencyAdminSignInError = (user: EmergencyIdentityRow): MutationResult<n
 
 export const sendLoginLink = async (params: {
   id: string;
-  notificationSender: AccountsNotificationSender;
+  notificationSender: Pick<AccountsNotificationSender, "sendLoginLink">;
   locale?: string;
 }): Promise<MutationResult<void>> => {
   const user = await getMinimal({ id: params.id });

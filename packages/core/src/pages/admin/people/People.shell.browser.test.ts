@@ -252,6 +252,40 @@ describe("Personen in the Cloud shell", () => {
     }
   }, 60_000);
 
+  test("an account's deeds ask first and go to Core: extend, remove from a group, delete", async () => {
+    const { context, tab, errors } = await openPeople("", { ...all, open: ending }, 1440);
+    try {
+      const id = ending.record!.id;
+      await tab.getByRole("button", { name: "Verlängern" }).click();
+      const extend = tab.getByRole("dialog", { name: "Konto verlängern" });
+      await extend.waitFor();
+      const set = tab.waitForRequest(
+        (wanted) => wanted.method() === "PUT" && wanted.url().endsWith(`/api/admin/core/people/${id}/last-day`),
+      );
+      await extend.getByRole("button", { name: /^Bis .* verlängern$/ }).click();
+      expect((await set).postDataJSON()).toEqual({ lastDay: "2027-03-03" });
+      await extend.getByRole("button", { name: "Abbrechen" }).click();
+
+      const group = ending.record!.groups[0]!;
+      await tab.getByRole("button", { name: "Lager entfernen" }).click();
+      const leave = tab.waitForRequest(
+        (wanted) => wanted.method() === "DELETE" && wanted.url().endsWith(`/api/admin/core/groups/${group.id}/members/user/${id}`),
+      );
+      await tab.getByRole("button", { name: "Entfernen", exact: true }).click();
+      await leave;
+
+      await tab.getByRole("button", { name: "Löschen", exact: true }).click();
+      const asked = tab.getByRole("dialog", { name: "Tom Oswald löschen?" }).or(tab.getByRole("alertdialog"));
+      await asked.waitFor();
+      const removal = tab.waitForRequest((wanted) => wanted.method() === "DELETE" && wanted.url().endsWith(`/api/admin/core/people/${id}`));
+      await asked.getByRole("button", { name: "Endgültig löschen" }).click();
+      await removal;
+      expect(errors.filter((error) => !error.includes("404"))).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("a long list mounts what is in view, loads the next page while scrolling and keeps each account once", async () => {
     const rows = many(230);
     const { context, tab, errors } = await openPeople(

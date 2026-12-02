@@ -92,4 +92,46 @@ suite("one person of Administration › Sign-in (integration)", () => {
       await sql`DELETE FROM auth.users WHERE id = ${person!.id}::uuid`;
     }
   });
+
+  test("a new account stands in its groups from the start, or is not made at all", async () => {
+    const tag = crypto.randomUUID().slice(0, 8);
+    const [shop, directory] = await sql<{ id: string }[]>`
+      INSERT INTO auth.groups (cn, source, name) VALUES (${`new-shop-${tag}`}, 'core', ${`shop-${tag}`}), (${`new-dir-${tag}`}, 'freeipa', ${`dir-${tag}`})
+      RETURNING id`;
+    const admin = { userId: crypto.randomUUID(), uid: "admin", roles: ["user", "admin"], provider: "local" };
+    const mails = {
+      sendFreeIpaWelcome: async () => ({ id: "", status: "queued" as const }),
+      sendLocalWelcome: async () => ({ id: "", status: "queued" as const }),
+    };
+    const create = (email: string, groupIds: string[]) =>
+      accountsAppService.user.create({
+        actor: admin,
+        processedBy: admin.userId,
+        notificationSender: mails,
+        data: {
+          provider: "local",
+          profile: "guest",
+          email,
+          givenname: "Nora",
+          sn: tag,
+          accountExpires: "2027-03-02",
+          groupIds,
+          autoSendNotification: false,
+        },
+      });
+    try {
+      const refused = await create(`refused-${tag}@example.test`, [shop!.id, directory!.id]);
+      expect(refused.ok).toBe(false);
+      expect((await sql`SELECT 1 FROM auth.users WHERE mail = ${`refused-${tag}@example.test`}`).length).toBe(0);
+
+      const made = await create(`nora-${tag}@example.test`, [shop!.id]);
+      if (!made.ok) throw new Error(String(made.error));
+      expect(made.data.accountExpires?.slice(0, 10)).toBe("2027-03-02");
+      const groups = await sql<{ group_id: string }[]>`SELECT group_id FROM auth.user_groups_v2 WHERE user_id = ${made.data.id}::uuid`;
+      expect(groups.map((row) => row.group_id)).toEqual([shop!.id]);
+    } finally {
+      await sql`DELETE FROM auth.users WHERE sn = ${tag}`;
+      await sql`DELETE FROM auth.groups WHERE cn LIKE ${`new-%-${tag}`}`;
+    }
+  });
 });

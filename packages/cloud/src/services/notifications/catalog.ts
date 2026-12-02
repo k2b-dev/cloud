@@ -53,7 +53,19 @@ export const registerNotificationDefinitions = async (appId: string, definitions
   }
   const ids = toPgTextArray(current.map((definition) => definition.id));
   await sql.begin(async (tx) => {
-    for (const definition of current) await upsertDefinition(definition, tx);
+    for (const definition of current) {
+      await upsertDefinition(definition, tx);
+      // a kind that moved keeps the choices people made for it under its earlier id
+      if (definition.formerly?.length)
+        await tx`
+          INSERT INTO notifications.preferences (user_id, definition_id, channels, updated_at)
+          SELECT p.user_id, ${definition.id}, p.channels, p.updated_at
+          FROM notifications.preferences p
+          WHERE p.definition_id = ANY(${toPgTextArray([...definition.formerly])}::text[])
+          ORDER BY p.updated_at DESC
+          ON CONFLICT (user_id, definition_id) DO NOTHING
+        `;
+    }
     await tx`
       UPDATE notifications.definitions
       SET active = false, updated_at = now()

@@ -4,13 +4,16 @@ import { groupDisplayName } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { query as dataQuery } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Bar, Canvas, Empty, Failed, FilterBar, HeadSearch, type NavProps, Pane, Tabs, VirtualList } from "@k2b/ui/v2";
+import { Bar, Button, Canvas, Empty, Failed, FilterBar, HeadSearch, type NavProps, Pane, Tabs, VirtualList } from "@k2b/ui/v2";
 import type { LookupItem } from "@k2b/ui/v2/list-query";
 import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { z } from "zod";
+import { searchEntries } from "../groups/group-deeds";
+import { groupsMessages } from "../groups/messages";
 import { peopleMessages } from "./messages";
 import PersonRecordPane, { type OpenPerson } from "./PersonRecordPane";
 import { ColumnHead, EndStrip, Hero, PersonRow, type PortContext, RowPlaceholders } from "./people.port";
+import { NewPersonDialog } from "./person-deeds";
 import {
   apiParams,
   isNarrowed,
@@ -89,6 +92,9 @@ export default function PeopleScreen(props: PeopleScreenProps) {
     }),
   );
   const [state, setState] = createSignal<PeopleListState>(props.state);
+  const [creating, setCreating] = createSignal(false);
+  /** Who "new" makes here: agents come with their keys and stay with their own page for now. */
+  const newKind = () => (kindOf(state()) === "guest" ? "guest" : kindOf(state()) === "agent" ? null : "person");
   const source = () => apiParams(state()).toString();
   const [retried, setRetried] = createSignal(false);
   const list = dataQuery.createInfinite<string, Loaded, string>({
@@ -209,6 +215,15 @@ export default function PeopleScreen(props: PeopleScreenProps) {
       // beside an open account the figure stands alone, as the mockup draws it
       beside={props.open ? undefined : strip()}
       phone={phone}
+      action={
+        phone || !newKind() ? undefined : props.open ? (
+          <Button icon="plus" label={newKind() === "guest" ? t().newGuest : t().newPerson} onClick={() => setCreating(true)} />
+        ) : (
+          <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>
+            {newKind() === "guest" ? t().newGuest : t().newPerson}
+          </Button>
+        )
+      }
       grouped={grouped() && listed() && !failed()}
     />
   );
@@ -325,6 +340,12 @@ export default function PeopleScreen(props: PeopleScreenProps) {
       nav={props.nav}
       // the room of a record beside the list, also while none is open: the bar stays where it is when one opens
       detail={400}
+      // on the phone the new person floats; beside an open account the record is the page
+      primary={
+        props.open || !newKind()
+          ? undefined
+          : { label: newKind() === "guest" ? t().newGuest : t().newPerson, icon: "plus", onClick: () => setCreating(true) }
+      }
     >
       {/* without an open account the list is the page: a split would keep a place for "nothing chosen" */}
       <Show when={props.open} fallback={pane()}>
@@ -333,6 +354,20 @@ export default function PeopleScreen(props: PeopleScreenProps) {
             {pane()}
             <PersonRecordPane open={open()} clock={clock()} back={peopleHref(query(), state())} />
           </Pane.Split>
+        )}
+      </Show>
+      <Show when={creating() && newKind()}>
+        {(kind) => (
+          <NewPersonDialog
+            t={t()}
+            kind={kind()}
+            timeZone={props.timeZone}
+            loadGroups={searchEntries(["group"], groupsMessages.resolve([locale()]).t, locale())}
+            close={(id) => {
+              setCreating(false);
+              if (id) location.assign(peopleHref(query(), state(), id));
+            }}
+          />
         )}
       </Show>
     </AdminWorkspace>

@@ -50,6 +50,8 @@ export const loadPersonRecord = async (id: string, now: Date = new Date()): Prom
   const passkeys = read<{ count: number; lastUsedAt: string | null }>(row.passkeys);
   return {
     ...entry,
+    givenname: (row.given_name as string | null) ?? null,
+    sn: (row.sn as string | null) ?? null,
     createdAt: iso(row.created_at)!,
     lockedAt: entry.locked ? iso(row.locked_at) : null,
     groups: read(row.groups),

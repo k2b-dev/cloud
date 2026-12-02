@@ -86,6 +86,10 @@ type CreateUserInput =
       displayName?: string;
       autoSendNotification?: boolean;
       requestId?: string;
+      /** The last day of the account; the default of its kind when absent. */
+      accountExpires?: string | null;
+      /** Core groups it stands in from the start, in the same transaction as the account. */
+      groupIds?: readonly string[];
     };
 
 type DbRow = Record<string, unknown>;
@@ -538,7 +542,7 @@ export const accountsAppService = {
       actor: AccountsActor;
       data: CreateUserInput;
       processedBy: string;
-      notificationSender: AccountsNotificationSender;
+      notificationSender: Pick<AccountsNotificationSender, "sendFreeIpaWelcome" | "sendLocalWelcome">;
       locale?: string;
     }): Promise<Result<CreateUserResult>> => {
       const email = config.data.email?.trim() || null;
@@ -880,7 +884,7 @@ export const accountsAppService = {
     sendLoginLink: async (config: {
       actor: AccountsActor;
       id: string;
-      notificationSender: AccountsNotificationSender;
+      notificationSender: Pick<AccountsNotificationSender, "sendLoginLink">;
       locale?: string;
     }) => {
       const target = await users.getMinimal({ id: config.id });

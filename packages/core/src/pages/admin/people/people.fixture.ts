@@ -139,6 +139,8 @@ const opened = (name: string, over: Partial<PersonRecord> = {}, beside: Partial<
     failed: false,
     record: {
       ...entry,
+      givenname: entry.kind === "agent" ? null : (entry.name.split(" ")[0] ?? null),
+      sn: entry.kind === "agent" ? null : entry.name.split(" ").slice(1).join(" "),
       createdAt: "2026-09-01T08:00:00.000Z",
       lockedAt: null,
       groups: [],

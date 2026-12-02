@@ -210,6 +210,33 @@ describe("Gruppen in the Cloud shell", () => {
     }
   }, 60_000);
 
+  test("an administrator adds members in a dialog and takes a direct member out after asking", async () => {
+    const { context, tab, errors } = await openGroups("", { ...all, open: workshop }, 1440);
+    try {
+      await tab.getByRole("button", { name: "Mitglied", exact: true }).click();
+      const dialog = tab.getByRole("dialog", { name: "Mitglieder für Werkstatt" });
+      await dialog.waitFor();
+      await dialog.getByRole("button", { name: "Abbrechen" }).click();
+      await dialog.waitFor({ state: "hidden" });
+      const anika = workshop.members.items.find((entry) => entry.name === "Anika Weber")!;
+      // only who stands in the group directly can be taken out here
+      expect(await tab.getByRole("button", { name: "Aylin Falk entfernen" }).count()).toBe(0);
+      await tab.getByRole("button", { name: "Anika Weber entfernen" }).click();
+      const asked = tab.getByRole("alertdialog").or(tab.getByRole("dialog", { name: "Anika Weber aus Werkstatt entfernen?" }));
+      await asked.waitFor();
+      const request = tab.waitForRequest(
+        (wanted) =>
+          wanted.method() === "DELETE" &&
+          new URL(wanted.url()).pathname === `/api/admin/core/groups/${workshop.record.id}/members/user/${anika.id}`,
+      );
+      await asked.getByRole("button", { name: "Entfernen" }).click();
+      await request;
+      expect(errors.filter((error) => !error.includes("404"))).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("a narrow record shows its members or its details, and the address says which", async () => {
     const { context, tab, errors } = await openGroups("", { ...all, open: workshop }, 1024);
     try {

@@ -3,10 +3,11 @@ import { type GroupMemberEntry, type GroupMembersPage, GroupMembersPageSchema, t
 import { groupDisplayName } from "@k2b/cloud/shared";
 import { query as dataQuery } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Button, Canvas, Failed, Icon, Input, Mark, Menu, Notice, Pane, RecordHead, useToast, VirtualList } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { Button, Canvas, Dialog, Failed, Icon, Input, Mark, Menu, Notice, Pane, RecordHead, useToast, VirtualList } from "@k2b/ui/v2";
+import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
 import { groupColor, Sign } from "../people/people.port";
 import { Line, Lines, LineWords, None, Sec } from "../people/record.port";
+import { AddEntriesDialog, addEntry, type DeedResult, deed, EditGroupDialog, type Entry, removeEntry, searchEntries } from "./group-deeds";
 import { GroupSign } from "./groups.port";
 import { type GroupsMessages, groupsMessages } from "./messages";
 import { groupsHref } from "./query";
@@ -41,6 +42,12 @@ export default function GroupRecordPane(props: { open: OpenGroup; admin: boolean
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
   const toast = useToast();
   const back = () => groupsHref(props.listSearch);
+  const [dialog, setDialog] = createSignal<Dialogs | null>(null);
+  /** After a deed the page reads the group again, from the server, as it would after a reload. */
+  const changed = (count: number | boolean) => {
+    setDialog(null);
+    if (count) location.reload();
+  };
   return (
     <Show
       when={props.open.record}
@@ -103,9 +110,43 @@ export default function GroupRecordPane(props: { open: OpenGroup; admin: boolean
                         {t().openInFreeIpa}
                       </Button>
                     </Show>
+                    <Show when={core()}>
+                      <Button variant="primary" icon="plus" floats onClick={() => setDialog("members")}>
+                        {t().member}
+                      </Button>
+                    </Show>
+                    <Show when={core() && props.admin}>
+                      <Button icon="pencil" onClick={() => setDialog("edit")}>
+                        {t().edit}
+                      </Button>
+                    </Show>
                     <Menu
                       label={t().moreActions}
                       items={[
+                        ...(core() && props.admin
+                          ? [
+                              {
+                                label: t().deleteGroup,
+                                icon: "trash",
+                                danger: true,
+                                onClick: async () => {
+                                  const agreed = await Dialog.confirm({
+                                    title: t().deleteQuestion({ group: name() }),
+                                    description: t().deleteText({
+                                      members: t().memberCount({ count: all() ?? 0, text: number(all() ?? 0) }),
+                                    }),
+                                    confirm: t().deleteForGood,
+                                    cancel: t().cancel,
+                                  });
+                                  if (!agreed) return;
+                                  const result = await deed("DELETE", `/${record().id}`, undefined, t().notDone);
+                                  if (result.ok) location.assign(back());
+                                  else toast(result.message, { status: "bad" });
+                                },
+                              },
+                              "separator" as const,
+                            ]
+                          : []),
                         {
                           label: t().copyId,
                           icon: "copy",
@@ -124,8 +165,16 @@ export default function GroupRecordPane(props: { open: OpenGroup; admin: boolean
             }
           >
             <Canvas label={name()} height="fill">
-              <GroupBody open={props.open} record={record()} admin={props.admin} listSearch={props.listSearch} apps={props.apps} />
+              <GroupBody
+                open={props.open}
+                record={record()}
+                admin={props.admin}
+                listSearch={props.listSearch}
+                apps={props.apps}
+                open-dialog={setDialog}
+              />
             </Canvas>
+            <GroupDialogs which={dialog()} record={record()} name={name()} admin={props.admin} close={changed} />
           </Pane>
         );
       }}
@@ -133,7 +182,102 @@ export default function GroupRecordPane(props: { open: OpenGroup; admin: boolean
   );
 }
 
-const GroupBody = (props: { open: OpenGroup; record: GroupRecord; admin: boolean; listSearch: string; apps: GroupApps }) => {
+type Dialogs = "members" | "inside" | "managers" | "parents" | "edit";
+
+/** The dialogs of an open group; each closes with what it changed. */
+const GroupDialogs = (props: {
+  which: Dialogs | null;
+  record: GroupRecord;
+  name: string;
+  admin: boolean;
+  close: (changed: number | boolean) => void;
+}) => {
+  const locale = useLocale();
+  const t = () => groupsMessages.resolve([locale()]).t;
+  const load = (kinds: readonly Entry["type"][]) => searchEntries(kinds, t(), locale());
+  const id = () => props.record.id;
+  return (
+    <Switch>
+      <Match when={props.which === "edit"}>
+        <EditGroupDialog
+          t={t()}
+          title={t().editTitle({ group: props.name })}
+          description={props.record.description}
+          id={id()}
+          close={props.close}
+        />
+      </Match>
+      <Match when={props.which === "members"}>
+        <AddEntriesDialog
+          t={t()}
+          title={t().addMembers({ group: props.name })}
+          lookup={t().entries}
+          hint={t().groupGoesIn}
+          load={load(["user", "group", "service_account"])}
+          add={(entry) => addEntry(id(), "members", entry)}
+          close={props.close}
+        />
+      </Match>
+      <Match when={props.which === "inside"}>
+        <AddEntriesDialog
+          t={t()}
+          title={t().addInside({ group: props.name })}
+          lookup={t().groupsWord}
+          hint={t().groupGoesIn}
+          load={load(["group"])}
+          add={(entry) => addEntry(id(), "members", entry)}
+          close={props.close}
+        />
+      </Match>
+      <Match when={props.which === "managers"}>
+        <AddEntriesDialog
+          t={t()}
+          title={t().addManagers({ group: props.name })}
+          lookup={t().entries}
+          hint={t().managersHint}
+          load={load(["user", "group", "service_account"])}
+          add={(entry) => addEntry(id(), "managers", entry)}
+          close={props.close}
+        />
+      </Match>
+      <Match when={props.which === "parents"}>
+        <AddEntriesDialog
+          t={t()}
+          title={t().addParents({ group: props.name })}
+          lookup={t().groupsWord}
+          hint={t().parentHint}
+          load={load(["group"])}
+          // this group goes in as a member of each group chosen
+          add={(parent) => addEntry(parent.id, "members", { type: "group", id: id() })}
+          close={props.close}
+        />
+      </Match>
+    </Switch>
+  );
+};
+
+/** Asks, then takes an entry out; the page reads the group again. */
+const removal =
+  (
+    question: { title: string; description: string; confirm: string; cancel: string },
+    run: () => Promise<DeedResult>,
+    failed: (text: string) => void,
+  ) =>
+  async () => {
+    if (!(await Dialog.confirm(question))) return;
+    const result = await run();
+    if (result.ok) location.reload();
+    else failed(result.message);
+  };
+
+const GroupBody = (props: {
+  open: OpenGroup;
+  record: GroupRecord;
+  admin: boolean;
+  listSearch: string;
+  apps: GroupApps;
+  "open-dialog": (which: Dialogs) => void;
+}) => {
   const locale = useLocale();
   const t = () => groupsMessages.resolve([locale()]).t;
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
@@ -196,6 +340,19 @@ const GroupBody = (props: { open: OpenGroup; record: GroupRecord; admin: boolean
     </Show>
   );
   const groupHref = (id: string) => groupsHref(props.listSearch, id);
+  const toast = useToast();
+  const refused = (text: string) => toast(text, { status: "bad" });
+  const name = () => groupDisplayName(props.record.name, locale());
+  const kindOf = (entry: { kind: string }): Entry["type"] =>
+    entry.kind === "group" ? "group" : entry.kind === "agent" ? "service_account" : "user";
+  const removeButton = (label: string, run: () => void) => (
+    <Button variant="ghost" icon="x" label={t().removeLabel({ name: label })} onClick={run} />
+  );
+  const addButton = (label: string, which: Dialogs) => (
+    <Button variant="text" icon="plus" onClick={() => props["open-dialog"](which)}>
+      {label}
+    </Button>
+  );
   return (
     <div class="pl pl-record" data-port="">
       <div class="pl-grp" data-port="" data-details={details() ? "" : undefined}>
@@ -259,6 +416,23 @@ const GroupBody = (props: { open: OpenGroup; record: GroupRecord; admin: boolean
                         meta={[kind(entry), core() ? standing(entry, t(), locale()) : "FreeIPA", entry.manages ? t().manages : ""]
                           .filter(Boolean)
                           .join(" · ")}
+                        deed={
+                          core() && entry.direct
+                            ? removeButton(
+                                entry.name,
+                                removal(
+                                  {
+                                    title: t().removeQuestion({ name: entry.name, group: name() }),
+                                    description: t().removeText,
+                                    confirm: t().remove,
+                                    cancel: t().cancel,
+                                  },
+                                  () => removeEntry(props.record.id, "members", { type: kindOf(entry), id: entry.id }),
+                                  refused,
+                                ),
+                              )
+                            : undefined
+                        }
                       />
                     </div>
                   )}
@@ -269,7 +443,7 @@ const GroupBody = (props: { open: OpenGroup; record: GroupRecord; admin: boolean
         </div>
         <aside class="pl-ctx" aria-label={t().details}>
           <Show when={core() && props.record.inside.count > 0}>
-            <Sec title={t().contained} count={number(props.record.inside.count)}>
+            <Sec title={t().contained} count={number(props.record.inside.count)} deed={addButton(t().group, "inside")}>
               <Lines>
                 <For each={props.record.inside.items}>
                   {(child) => (
@@ -278,6 +452,19 @@ const GroupBody = (props: { open: OpenGroup; record: GroupRecord; admin: boolean
                       name={groupDisplayName(child.name, locale())}
                       href={props.admin ? groupHref(child.id) : undefined}
                       meta={t().memberCount({ count: child.members, text: number(child.members) })}
+                      deed={removeButton(
+                        groupDisplayName(child.name, locale()),
+                        removal(
+                          {
+                            title: t().removeQuestion({ name: groupDisplayName(child.name, locale()), group: name() }),
+                            description: t().removeText,
+                            confirm: t().remove,
+                            cancel: t().cancel,
+                          },
+                          () => removeEntry(props.record.id, "members", { type: "group", id: child.id }),
+                          refused,
+                        ),
+                      )}
                     />
                   )}
                 </For>
@@ -314,7 +501,11 @@ const GroupBody = (props: { open: OpenGroup; record: GroupRecord; admin: boolean
             )}
           </Show>
           <Show when={core()}>
-            <Sec title={t().managerList} count={props.record.managers.count ? number(props.record.managers.count) : undefined}>
+            <Sec
+              title={t().managerList}
+              count={props.record.managers.count ? number(props.record.managers.count) : undefined}
+              deed={props.admin ? addButton(t().managersOne, "managers") : undefined}
+            >
               <Show when={props.record.managers.count > 0} fallback={<None>{t().onlyAdmins}</None>}>
                 <Lines>
                   <For each={props.record.managers.items}>
@@ -326,6 +517,23 @@ const GroupBody = (props: { open: OpenGroup; record: GroupRecord; admin: boolean
                           name={account ? manager.name : groupDisplayName(manager.name, locale())}
                           href={account ? person(manager.id) : props.admin ? groupHref(manager.id) : undefined}
                           meta={kind(manager)}
+                          deed={
+                            props.admin
+                              ? removeButton(
+                                  manager.name,
+                                  removal(
+                                    {
+                                      title: t().removeManagerQuestion({ name: manager.name, group: name() }),
+                                      description: t().removeManagerText,
+                                      confirm: t().remove,
+                                      cancel: t().cancel,
+                                    },
+                                    () => removeEntry(props.record.id, "managers", { type: kindOf(manager), id: manager.id }),
+                                    refused,
+                                  ),
+                                )
+                              : undefined
+                          }
                         />
                       );
                     }}
@@ -336,7 +544,11 @@ const GroupBody = (props: { open: OpenGroup; record: GroupRecord; admin: boolean
             </Sec>
           </Show>
           <Show when={core() && props.record.parents.count > 0}>
-            <Sec title={t().partOf} count={number(props.record.parents.count)}>
+            <Sec
+              title={t().partOf}
+              count={number(props.record.parents.count)}
+              deed={props.admin ? addButton(t().group, "parents") : undefined}
+            >
               <Lines>
                 <For each={props.record.parents.items}>
                   {(parent) => (
@@ -345,6 +557,23 @@ const GroupBody = (props: { open: OpenGroup; record: GroupRecord; admin: boolean
                       name={groupDisplayName(parent.name, locale())}
                       href={props.admin ? groupHref(parent.id) : undefined}
                       meta={parent.grants === null ? undefined : t().inherits({ count: parent.grants, text: number(parent.grants) })}
+                      deed={
+                        props.admin
+                          ? removeButton(
+                              groupDisplayName(parent.name, locale()),
+                              removal(
+                                {
+                                  title: t().leaveQuestion({ group: name(), parent: groupDisplayName(parent.name, locale()) }),
+                                  description: t().removeText,
+                                  confirm: t().remove,
+                                  cancel: t().cancel,
+                                },
+                                () => removeEntry(parent.id, "members", { type: "group", id: props.record.id }),
+                                refused,
+                              ),
+                            )
+                          : undefined
+                      }
                     />
                   )}
                 </For>
