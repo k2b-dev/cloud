@@ -1,0 +1,172 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type { Browser } from "playwright";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { demoBundle, serverMarkup } from "../../test/v2-behavior/harness";
+
+const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+const dist = resolve(import.meta.dir, "../../dist");
+let browser: Browser;
+let client: string;
+let markup: string;
+beforeAll(async () => {
+  [browser, client, markup] = await Promise.all([launchBrowser(), demoBundle("../v2-phone-nav"), serverMarkup("../v2-phone-nav")]);
+}, launchHookMs);
+afterAll(async () => {
+  await browser?.close();
+});
+
+const scopes = [
+  { scope: "standalone", marker: "" },
+  ...["data-k2-host-navigation", "data-k2-host-search", "data-k2-host-menu"].flatMap((marker) => [
+    { scope: "hosted", marker },
+    { scope: "nested", marker },
+    { scope: "inner-hosted", marker },
+  ]),
+];
+for (const { scope, marker } of scopes)
+  for (const width of scope === "standalone" || scope === "hosted" ? [1440, 1024, 390] : [390])
+    test(`Standalone phone navigation before and after mounting at ${width}px (${scope} ${marker})`, async () => {
+      const hosted = scope !== "standalone";
+      const innerHost = scope === "inner-hosted";
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      page.setDefaultTimeout(2000);
+      const errors = pageErrors(page);
+      try {
+        await page.route("http://phone-nav.test/**", (route) => {
+          const path = new URL(route.request().url()).pathname;
+          return path === "/"
+            ? route.fulfill({
+                contentType: "text/html",
+                body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>body{margin:0}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui" ${innerHost ? "" : marker}><div id="root" ${scope === "nested" || innerHost ? 'class="k2-ui"' : ""} ${innerHost ? marker : ""}>${markup}</div></body></html>`,
+              })
+            : route.fulfill({ path: resolve(dist, `.${path}`) });
+        });
+        await page.goto("http://phone-nav.test/");
+        await page.evaluate(() => document.fonts.ready);
+        await settled(page);
+        // The standalone server sends the room and trigger without a Cloud layout or client measurements.
+        expect(Number(await page.locator(".k2-ws").getAttribute("data-k2-room"))).toBeGreaterThan(0);
+        const shape = () =>
+          page.evaluate(() => {
+            const box = (selector: string) => {
+              const rect = document.querySelector(selector)!.getBoundingClientRect();
+              return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+            };
+            return {
+              head: box('.k2-ws-main > [data-slot="head"] > .k2-bar'),
+              toggle: box(".k2-ws-toggle"),
+              side: box(".k2-ws-side"),
+              body: box(".k2-pane"),
+            };
+          });
+        const sent = await shape();
+        expect(sent.head.height).toBe(width < 768 && !hosted ? 44 : 56);
+        const tabShape = () =>
+          page.evaluate(() => {
+            const head = document.querySelector('.k2-ws-main > [data-slot="head"] > .k2-bar')!.getBoundingClientRect();
+            const location = document.querySelector(".k2-bar-start > .k2-inline > .k2-text")!.getBoundingClientRect();
+            const tab = document.querySelector(".k2-tab[aria-current]")!.getBoundingClientRect();
+            return { line: head.bottom, marker: tab.bottom, gap: tab.left - location.right };
+          });
+        const tabs = await tabShape();
+        expect(Math.abs(tabs.marker - tabs.line)).toBeLessThanOrEqual(0.5);
+        expect(tabs.gap).toBe(width < 768 ? 16 : 12);
+        expect(sent.toggle.width > 0).toBe(width < 1280 && (width >= 768 || !hosted));
+        expect(sent.side.width > 0).toBe(width >= 1280);
+        await page.addScriptTag({ content: client });
+        await page.waitForFunction(() => window.__mounted === true);
+        await settled(page);
+        expect(await shape()).toEqual(sent);
+        expect(await tabShape()).toEqual(tabs);
+        if (width < 1280 && (width >= 768 || !hosted)) {
+          const toggle = page.getByRole("button", { name: "Seitenleiste zeigen" });
+          await toggle.click();
+          const panel = page.getByRole("dialog", { name: "Seitenleiste", exact: true });
+          await panel.waitFor();
+          await settled(page);
+          expect(await panel.getAttribute("data-presentation")).toBe(width < 768 ? "sheet" : null);
+          const bounds = await panel.boundingBox();
+          expect(bounds).not.toBeNull();
+          if (width < 768) {
+            expect(bounds!.width).toBe(width);
+            expect(Math.abs(bounds!.y + bounds!.height - 900)).toBeLessThanOrEqual(1);
+          }
+          expect(await panel.locator('[data-k2-part="Nav"]').count()).toBe(1);
+          expect(await panel.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+          await panel.getByRole("searchbox", { name: "In Anfragen suchen" }).fill("Küche");
+          await page.evaluate(() => {
+            Reflect.set(window, "__navBody", document.querySelector(".k2-ws-side-body"));
+          });
+          await page.keyboard.press("Escape");
+          await panel.waitFor({ state: "detached" });
+          expect(await toggle.evaluate((button) => button === document.activeElement)).toBe(true);
+          await toggle.click();
+          await panel.waitFor();
+          expect(await panel.getByRole("searchbox", { name: "In Anfragen suchen" }).inputValue()).toBe("Küche");
+          expect(await page.evaluate(() => Reflect.get(window, "__navBody") === document.querySelector(".k2-ws-side-body"))).toBe(true);
+          await panel.getByRole("link", { name: "Archiv", exact: true }).click();
+          await panel.waitFor({ state: "detached" });
+          expect(await page.evaluate(() => location.hash)).toBe("#archive");
+          await toggle.click();
+          await panel.waitFor();
+          await page.waitForFunction(() => document.querySelector('[data-k2-part="Drawer"]')?.contains(document.activeElement));
+          await page.setViewportSize({ width: 1440, height: 900 });
+          await panel.waitFor({ state: "detached" });
+          await page.waitForFunction(() => document.activeElement?.closest(".k2-ws-side") !== null);
+          expect(await page.locator('.k2-ws-side [aria-current="page"]').evaluate((entry) => entry === document.activeElement)).toBe(true);
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 20_000);
+
+for (const state of ["collapsible", "collapsed"] as const)
+  for (const width of [1024, 390, 320])
+    test(`${width}px: the menu button covers nothing of the head of a ${state} workspace, before and after mounting`, async () => {
+      const [sentMarkup, script] = await Promise.all([serverMarkup(`../v2-phone-nav-${state}`), demoBundle(`../v2-phone-nav-${state}`)]);
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      page.setDefaultTimeout(2000);
+      const errors = pageErrors(page);
+      try {
+        await page.route("http://phone-nav.test/**", (route) => {
+          const path = new URL(route.request().url()).pathname;
+          return path === "/"
+            ? route.fulfill({
+                contentType: "text/html",
+                body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>body{margin:0}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root">${sentMarkup}</div></body></html>`,
+              })
+            : route.fulfill({ path: resolve(dist, `.${path}`) });
+        });
+        await page.goto("http://phone-nav.test/");
+        await page.evaluate(() => document.fonts.ready);
+        const room = () =>
+          page.evaluate(() => {
+            const button = document.querySelector(".k2-ws-toggle")!.getBoundingClientRect();
+            const start = document.querySelector('[data-slot="head"] > .k2-bar > .k2-bar-start')!.getBoundingClientRect();
+            return {
+              shown: button.width > 0,
+              gap: start.left - button.right,
+              collapse: document.querySelector(".k2-ws-collapse")!.getBoundingClientRect().width,
+            };
+          });
+        await settled(page);
+        const sent = await room();
+        expect(sent.shown).toBe(true);
+        expect(sent.gap).toBeGreaterThanOrEqual(0);
+        // the button that puts the sidebar away has no place beside it
+        expect(sent.collapse).toBe(0);
+        await page.locator("#root").evaluate((root) => {
+          root.replaceChildren();
+        });
+        await page.addScriptTag({ content: script });
+        await page.waitForFunction(() => window.__mounted === true);
+        await settled(page);
+        expect(await room()).toEqual(sent);
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 20_000);
