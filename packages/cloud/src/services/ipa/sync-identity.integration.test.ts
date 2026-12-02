@@ -196,7 +196,7 @@ suiteFor(
       expect((await sql<{ profile: string }[]>`SELECT profile FROM auth.users WHERE uid='ada'`)[0]?.profile).toBe("user");
       directory = [];
       await syncFromIpa();
-      expect(await sql`SELECT provider,profile FROM auth.users WHERE uid='ada'`).toEqual([
+      expect(await sql<{ provider: string; profile: string }[]>`SELECT provider,profile FROM auth.users WHERE uid='ada'`).toEqual([
         expect.objectContaining({ provider: "local", profile: "user" }),
       ]);
     } finally {

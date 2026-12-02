@@ -39,6 +39,7 @@ suiteFor(
   let groupId: string;
   let childId: string;
   let rpc: ReturnType<typeof spyOn<typeof freeipa.client, "call">>;
+  let ipaSession: ReturnType<typeof spyOn<typeof freeipa.session, "getServiceSession">>;
   let revoke: ReturnType<typeof spyOn<typeof session, "revokeAllForUser">>;
   beforeEach(async () => {
     setSystemTime(new Date("2026-12-02T12:00:00Z"));
@@ -48,10 +49,12 @@ suiteFor(
     childId = (await sql`INSERT INTO auth.groups(cn,name,provider) VALUES('team','team','ipa') RETURNING id`)[0]!.id;
     await sql`INSERT INTO auth.ipa_user_effective_groups(user_id,group_name) VALUES(${userId}::uuid,'reviewers')`;
     rpc = spyOn(freeipa.client, "call").mockResolvedValue({ id: 0, error: null, result: { result: {} } });
+    ipaSession = spyOn(freeipa.session, "getServiceSession").mockResolvedValue("fixture-session");
     revoke = spyOn(session, "revokeAllForUser").mockResolvedValue(0);
   });
   afterEach(async () => {
     rpc.mockRestore();
+    ipaSession.mockRestore();
     revoke.mockRestore();
     setSystemTime();
     await sql`DELETE FROM auth.users`;
@@ -90,9 +93,9 @@ suiteFor(
                   await sql`SELECT parent_group_id FROM auth.group_groups_v2 WHERE parent_group_id=${groupId}::uuid AND child_group_id=${childId}::uuid`
                 ).length;
         expect(count).toBe(operation.startsWith("add") ? 1 : 0);
-        expect(await sql`SELECT group_name FROM auth.ipa_user_effective_groups WHERE user_id=${userId}::uuid`).toEqual([
-          expect.objectContaining({ group_name: "reviewers" }),
-        ]);
+        expect(
+          await sql<{ group_name: string }[]>`SELECT group_name FROM auth.ipa_user_effective_groups WHERE user_id=${userId}::uuid`,
+        ).toEqual([expect.objectContaining({ group_name: "reviewers" })]);
         expect((await sql<{ profile: string }[]>`SELECT profile FROM auth.users WHERE id=${userId}::uuid`)[0]?.profile).toBe("user");
         expect(rpc.mock.calls.map(([request]) => request.method)).toEqual([
           operation === "delete" ? "group_del" : operation.startsWith("add") ? "group_add_member" : "group_remove_member",
