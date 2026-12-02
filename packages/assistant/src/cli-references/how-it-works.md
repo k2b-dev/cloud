@@ -97,6 +97,10 @@ has your OS account's access. Resent Bash results omit the previous session's
 full output file, which may have been removed. If a claim cannot be saved,
 the step fails before running and names its storage path. If only saving the
 result fails, cld warns and still sends it from memory.
+If the pending-call check fails before the effect starts, cld releases its
+claim and leaves the step pending for a later connection. A crash while writing
+state can leave an incomplete entry; cld keeps it until that call is checked
+again. Cleanup never treats an inaccessible chat as proof that a call ended.
 
 Paths are checked by real target, including symlinks; new files are checked by
 their parent. Reads, uploads, attachments, and AGENTS.md send the file that was

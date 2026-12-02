@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, jest, spyOn, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -135,6 +135,7 @@ test("simultaneous claim attempts execute the effect only once", async () => {
     });
   const outcomes = await Promise.all([attempt(), attempt()]);
   expect(outcomes.filter((outcome) => outcome?.result && JSON.stringify(outcome.result) === JSON.stringify(result))).toHaveLength(1);
+  expect(outcomes.every((outcome) => outcome === undefined || JSON.stringify(outcome.result) === JSON.stringify(result))).toBe(true);
   expect(effects).toBe(1);
   expect(queries).toBe(1);
 });
@@ -171,6 +172,39 @@ test("failure to write a claim fails closed and names its path", async () => {
   await fs.writeFile(directory, "not a directory");
   expect(await run()).toMatchObject({ result: { status: "failed", error: expect.stringContaining(directory) }, tracked: false });
   expect(effects).toBe(0);
+});
+
+test("claim sync failure removes its incomplete file without running the effect", async () => {
+  const open = fs.open;
+  const mocked = spyOn(fs, "open").mockImplementation(async (...args) => {
+    const file = await open(...args);
+    if (args[1] === "wx") spyOn(file, "sync").mockRejectedValue(new Error("Disk full"));
+    return file;
+  });
+  try {
+    expect(await run()).toMatchObject({ result: { status: "failed", error: expect.stringContaining(directory) }, tracked: false });
+    expect(effects).toBe(0);
+    expect(await entries()).toEqual([]);
+  } finally {
+    mocked.mockRestore();
+  }
+});
+
+test("Stop preserves the known partial move list while reporting unknown", async () => {
+  const abort = new AbortController();
+  ctx.fetch = async () => Response.json([{ type: "frontend_tool", name: "local_move", callId: call.callId }]);
+  const moved = [{ from: "one", to: "two" }];
+  expect(
+    await run(recovery(), {
+      call: { ...call, name: "local_move" },
+      signal: abort.signal,
+      execute: async (beforeEffect) => {
+        await beforeEffect(signal());
+        abort.abort();
+        return { status: "failed", moved, conflicts: [], error: "Aborted" };
+      },
+    }),
+  ).toMatchObject({ result: { status: "failed", moved, error: LOCAL_CALL_UNKNOWN } });
 });
 
 test("a result storage failure still returns the result from memory and removes its staging file", async () => {
@@ -216,8 +250,112 @@ test("Stop before the claim leaves no receipt; Stop after the claim records an u
 test("a malformed claim fails closed as an unknown outcome", async () => {
   await run();
   await fs.writeFile(await entry(), "{");
+  await fs.utimes(await entry(), NOW / 1000, NOW / 1000);
+  clock += 150_000;
   expect(await run()).toMatchObject({ result: { status: "failed", error: LOCAL_CALL_UNKNOWN } });
   expect(effects).toBe(1);
+});
+
+test("an empty claim being published waits for its owner", async () => {
+  await run();
+  await fs.writeFile(await entry(), "");
+  await fs.utimes(await entry(), NOW / 1000, NOW / 1000);
+  expect(await run()).toBeUndefined();
+  expect(notices).toEqual([]);
+});
+
+test("a transient claim read error preserves the result instead of reporting unknown", async () => {
+  await run();
+  const read = spyOn(fs, "readFile").mockRejectedValue(Object.assign(new Error("Too many files"), { code: "EMFILE" }));
+  try {
+    expect(await run()).toBeUndefined();
+    expect(notices.join("\n")).not.toContain(LOCAL_CALL_UNKNOWN);
+    expect(await entries()).toHaveLength(1);
+  } finally {
+    read.mockRestore();
+  }
+});
+
+test.each([false, true])("pending check failure before the effect releases its own claim, stop=%s", async (stop) => {
+  const abort = new AbortController();
+  ctx.fetch = async () => {
+    if (stop) abort.abort();
+    throw new Error("Unavailable");
+  };
+  expect(await run(recovery(), { signal: abort.signal })).toBeUndefined();
+  expect(effects).toBe(0);
+  expect(await entries()).toEqual([]);
+});
+
+test("the pre-effect pending GET has a 30 second deadline even for Bash", async () => {
+  jest.useFakeTimers();
+  const ready = Promise.withResolvers<void>();
+  ctx.fetch = async (_path, init) =>
+    new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+      ready.resolve();
+    });
+  try {
+    const pendingRun = run(recovery(), { call: { ...call, name: "local_bash" } });
+    await ready.promise;
+    jest.advanceTimersByTime(30_001);
+    expect(await pendingRun).toBeUndefined();
+    expect(await entries()).toEqual([]);
+    expect(effects).toBe(0);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("a disconnected notice cannot discard the stored unknown outcome", async () => {
+  const abort = new AbortController();
+  expect(
+    await run(recovery(), {
+      signal: abort.signal,
+      execute: async (beforeEffect) => {
+        await beforeEffect(signal());
+        abort.abort();
+        throw abort.signal.reason;
+      },
+      notice: async () => {
+        throw new Error("Editor closed");
+      },
+    }),
+  ).toMatchObject({ result: { status: "failed", error: LOCAL_CALL_UNKNOWN } });
+  expect(JSON.parse(await fs.readFile(await entry(), "utf8"))).toMatchObject({ state: "result", result: { error: LOCAL_CALL_UNKNOWN } });
+});
+
+test("result storage and notice failures still return the actual in-memory result", async () => {
+  const rename = spyOn(fs, "rename").mockRejectedValue(Object.assign(new Error("Disk full"), { code: "ENOSPC" }));
+  try {
+    expect(
+      await run(recovery(), {
+        notice: async () => {
+          throw new Error("Editor closed");
+        },
+      }),
+    ).toEqual({ result, tracked: true });
+  } finally {
+    rename.mockRestore();
+  }
+});
+
+test("delivery cleans a result staging file left by a killed process", async () => {
+  const store = recovery();
+  await run(store);
+  const name = (await entries())[0]!.slice(0, -5);
+  await fs.writeFile(join(directory, `.${name}.orphan.tmp`), "command output");
+  await store.remove(call);
+  expect(await entries()).toEqual([]);
+});
+
+test("sweep keeps another account's inaccessible result on HTTP 404", async () => {
+  const store = recovery();
+  await run(store);
+  clock += 150_001;
+  ctx.fetch = async () => new Response(null, { status: 404 });
+  await store.sweep(ctx, signal());
+  expect(await entries()).toHaveLength(1);
 });
 
 test("old entries are removed only after Cloud proves the call is no longer pending", async () => {

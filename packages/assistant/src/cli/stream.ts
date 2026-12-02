@@ -5,7 +5,7 @@ import type { CapabilityDecision, CodeApproval } from "../chat-code/runtime/capa
 import { printCapabilityView } from "./capability-table";
 import { createCloudLinkRewriter } from "./cloud-links";
 import { printDeliveredBlock } from "./delivered-blocks";
-import { type LocalCallRecovery, localCallFailure, redeliveredLocalResult } from "./local-call-recovery";
+import { type LocalCallRecovery, localCallFailure } from "./local-call-recovery";
 import { localToolTarget } from "./local-tool-target";
 import { AI_API, jsonRequest } from "./shared";
 import { terminalSafeModelText, terminalSafeText } from "./terminal";
@@ -381,7 +381,6 @@ export const streamAssistantTurn = async (input: {
       if (receipt?.state === "delivered" || receipt?.state === "running") return null;
       if (receipt) {
         if (ctx.options.output === "text") ctx.error(terminalSafeText(`${block.name}: already ran, sending its result again`));
-        if (receipt.tracked) receipt.result = redeliveredLocalResult(block.name, receipt.result);
       } else {
         keepClientCallReceipt(receipts, key, { state: "running" });
         try {
@@ -417,6 +416,9 @@ export const streamAssistantTurn = async (input: {
         );
       let response = await deliver(receipt.result);
       if (receipt.tracked && (response.status === 400 || response.status === 413)) {
+        await notice(
+          `${block.name}: Cloud rejected the local result (HTTP ${response.status}); sending a failed result. Check before repeating.`,
+        );
         receipt.result = localCallFailure(
           block.name,
           "The local step may have run, but Cloud rejected its result. Check before repeating.",
@@ -570,9 +572,9 @@ export const streamAssistantTurn = async (input: {
   };
 
   try {
-    await input.clientTools?.recovery
-      ?.sweep(ctx, abort.signal)
-      .catch((error: unknown) => ctx.error(terminalSafeText(`Could not check old local results: ${String(error)}`)));
+    await input.clientTools?.recovery?.sweep(ctx, abort.signal).catch((error: unknown) => {
+      if (!abort.signal.aborted) ctx.error(terminalSafeText(`Could not check old local results: ${String(error)}`));
+    });
     while (!abort.signal.aborted) {
       // Reopen the event stream periodically to reconcile durable state when
       // a completion notification is lost. This never cancels the code host.

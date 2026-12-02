@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -1227,7 +1227,11 @@ for (const recovered of ["result", "unknown"])
     h.connection.close();
     await h.connection.closed;
     await h.bridge.close();
-    if (recovered === "unknown") await writeFile(join(h.callDirectory, (await readdir(h.callDirectory))[0]!), "{");
+    if (recovered === "unknown") {
+      const path = join(h.callDirectory, (await readdir(h.callDirectory))[0]!);
+      const record = JSON.parse(await readFile(path, "utf8"));
+      await writeFile(path, JSON.stringify({ ...record, result: { status: "invalid" } }));
+    }
     const bridge = createAcpAgent(h.ctx, { sessions: h.store, calls: createLocalCallRecovery(h.ctx.options, h.callDirectory) });
     const notices: string[] = [];
     const connection = client()

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { chmod, mkdir, open, readdir, readFile, rename, unlink } from "node:fs/promises";
+import { chmod, mkdir, open, readdir, readFile, rename, stat, unlink } from "node:fs/promises";
 import { hostname } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { AiPendingTurnAction } from "@k2b/cloud/ai";
 import {
   CloudAiLocalBashOutputSchema,
@@ -87,22 +87,41 @@ export const createLocalCallRecovery = (options: Pick<CloudCliOptions, "server">
     }
   };
   const remove = async (call: LocalCall) => {
-    await unlink(pathOf(call)).catch((error: unknown) => {
+    const path = pathOf(call);
+    await unlink(path).catch((error: unknown) => {
       if (!hasCode(error, "ENOENT")) throw error;
     });
+    const prefix = `.${basename(path, ".json")}.`;
+    for (const name of await readdir(directory).catch((error: unknown) => {
+      if (hasCode(error, "ENOENT")) return [];
+      throw error;
+    })) {
+      if (name.startsWith(prefix) && name.endsWith(".tmp"))
+        await unlink(join(directory, name)).catch((error: unknown) => {
+          if (!hasCode(error, "ENOENT")) throw error;
+        });
+    }
   };
-  const pending = async (ctx: CloudCliContext, call: LocalCall, signal: AbortSignal): Promise<boolean> => {
-    const response = await ctx.fetch(
-      `${AI_API}/conversations/${encodeURIComponent(call.conversationId)}/pending-actions/${encodeURIComponent(call.turnId)}`,
-      { signal },
-    );
-    if (response.status === 404) return false;
-    const actions = await ctx.readJson<AiPendingTurnAction[]>(response);
-    return actions.some((action) => action.type === "frontend_tool" && action.callId === call.callId && action.name === call.name);
+  const pending = async (ctx: CloudCliContext, call: LocalCall, signal: AbortSignal): Promise<boolean | null> => {
+    // Same 30 s request budget as ACP; Bash otherwise has no work deadline while opening this GET.
+    const deadline = new AbortController();
+    const timer = setTimeout(() => deadline.abort(new DOMException("The pending-action check timed out.", "TimeoutError")), 30_000);
+    try {
+      const response = await ctx.fetch(
+        `${AI_API}/conversations/${encodeURIComponent(call.conversationId)}/pending-actions/${encodeURIComponent(call.turnId)}`,
+        { signal: AbortSignal.any([signal, deadline.signal]) },
+      );
+      // Another profile on the same origin may belong to a different Cloud account.
+      if (response.status === 404) return null;
+      const actions = await ctx.readJson<AiPendingTurnAction[]>(response);
+      return actions.some((action) => action.type === "frontend_tool" && action.callId === call.callId && action.name === call.name);
+    } finally {
+      clearTimeout(timer);
+    }
   };
   const save = async (call: LocalCall, result: unknown) => {
     const path = pathOf(call);
-    const temporary = join(directory, `.${crypto.randomUUID()}.tmp`);
+    const temporary = join(directory, `.${basename(path, ".json")}.${crypto.randomUUID()}.tmp`);
     const file = await open(temporary, "wx", 0o600);
     try {
       try {
@@ -127,12 +146,18 @@ export const createLocalCallRecovery = (options: Pick<CloudCliOptions, "server">
     });
     if (!file) return false;
     try {
-      await file.writeFile(JSON.stringify({ ...call, server, state: "running", at: Date.now(), pid: process.pid, host: hostname() }));
-      await file.sync();
-    } finally {
-      await file.close();
+      try {
+        await file.writeFile(JSON.stringify({ ...call, server, state: "running", at: Date.now(), pid: process.pid, host: hostname() }));
+        await file.sync();
+      } finally {
+        await file.close();
+      }
+      await syncDirectory();
+    } catch (error) {
+      // This call created the claim and has not run the effect.
+      await remove(call).catch(() => undefined);
+      throw error;
     }
-    await syncDirectory();
     return true;
   };
   const waiting = (record: Extract<Stored, { state: "running" }>) => {
@@ -151,7 +176,14 @@ export const createLocalCallRecovery = (options: Pick<CloudCliOptions, "server">
     let record: Stored | null;
     try {
       record = await read(pathOf(call));
-    } catch {
+    } catch (error) {
+      if (!(error instanceof SyntaxError) && !(error instanceof z.ZodError)) {
+        await notice(`Could not read local step at ${pathOf(call)}; keeping it for recovery: ${text(error)}`);
+        return undefined;
+      }
+      // wx makes an empty file visible before the owner can finish writing and syncing its claim.
+      const info = await stat(pathOf(call)).catch(() => null);
+      if (!info || Date.now() - info.mtimeMs < CLAIM_WAIT_MS) return undefined;
       await notice(`${call.name}: ${LOCAL_CALL_UNKNOWN}`);
       return { result: localCallFailure(call.name, LOCAL_CALL_UNKNOWN), tracked: true };
     }
@@ -166,7 +198,10 @@ export const createLocalCallRecovery = (options: Pick<CloudCliOptions, "server">
       await notice(`${call.name}: ${LOCAL_CALL_UNKNOWN}`);
       return { result: localCallFailure(call.name, LOCAL_CALL_UNKNOWN), tracked: true };
     }
-    if (record.state === "running" && waiting(record)) return undefined;
+    if (record.state === "running" && waiting(record)) {
+      await notice(`${call.name}: waiting for another local process to finish this step.`);
+      return undefined;
+    }
     if (record.state === "result") {
       const parsed = schemas[record.name].safeParse(record.result);
       if (parsed.success) return { result: redeliveredLocalResult(call.name, parsed.data), tracked: true };
@@ -181,7 +216,14 @@ export const createLocalCallRecovery = (options: Pick<CloudCliOptions, "server">
     execute: (beforeEffect: (signal: AbortSignal) => Promise<boolean>) => Promise<unknown>;
     notice: (message: string) => Promise<void>;
   }): Promise<Result> => {
-    const { call, ctx, signal, execute, notice } = input;
+    const { call, ctx, signal, execute } = input;
+    const notice = async (message: string) => {
+      try {
+        await input.notice(message);
+      } catch {
+        /* The editor may already be gone. */
+      }
+    };
     if (!Names.safeParse(call.name).success) return { result: await execute(async () => true), tracked: false };
     const previous = await inspect(call, notice);
     if (previous !== null) return previous;
@@ -203,8 +245,21 @@ export const createLocalCallRecovery = (options: Pick<CloudCliOptions, "server">
           return false;
         }
         // Claim first: another process may have delivered and removed its entry since our snapshot.
-        if (!(await pending(ctx, call, workSignal))) {
+        let listed: boolean | null;
+        try {
+          listed = await pending(ctx, call, workSignal);
+        } catch (error) {
+          // beforeEffect has not returned true: no local effect has started, so this claim can be released.
           await remove(call);
+          claimed = false;
+          skipped = true;
+          if (!signal.aborted)
+            await notice(`Could not check the pending local step; it has not run and will be checked again: ${text(error)}`);
+          return false;
+        }
+        if (listed !== true || workSignal.aborted) {
+          await remove(call);
+          claimed = false;
           skipped = true;
           return false;
         }
@@ -217,8 +272,10 @@ export const createLocalCallRecovery = (options: Pick<CloudCliOptions, "server">
     if (skipped) return competing;
     if (!claimed) return signal.aborted ? undefined : { result, tracked: false };
     if (signal.aborted) {
-      result = localCallFailure(call.name, LOCAL_CALL_UNKNOWN);
-      await notice(`${call.name}: ${LOCAL_CALL_UNKNOWN}`);
+      const moved = call.name === "local_move" ? CloudAiLocalMoveOutputSchema.safeParse(result) : null;
+      result = moved?.success
+        ? { ...moved.data, status: "failed", error: LOCAL_CALL_UNKNOWN }
+        : localCallFailure(call.name, LOCAL_CALL_UNKNOWN);
     }
     const name = Names.parse(call.name);
     const parsed = schemas[name].safeParse(result);
@@ -230,10 +287,14 @@ export const createLocalCallRecovery = (options: Pick<CloudCliOptions, "server">
     } catch (error) {
       await notice(`Could not save local result at ${pathOf(call)}; sending it from memory: ${text(error)}`);
     }
+    if (signal.aborted) await notice(`${call.name}: ${LOCAL_CALL_UNKNOWN}`);
     return { result, tracked: true };
   };
   /** Age selects candidates only; Cloud must prove each entry is no longer pending before deletion. */
+  let swept = false;
   const sweep = async (ctx: CloudCliContext, signal: AbortSignal) => {
+    if (swept) return;
+    swept = true;
     const names = await readdir(directory).catch((error: unknown) => {
       if (hasCode(error, "ENOENT")) return [];
       throw error;
@@ -243,7 +304,11 @@ export const createLocalCallRecovery = (options: Pick<CloudCliOptions, "server">
       if (!/^[a-f0-9]{64}\.json$/.test(name)) continue;
       const record = await read(join(directory, name)).catch(() => null);
       if (!record || record.server !== server || Date.now() - record.at < CLAIM_WAIT_MS) continue;
-      if (!(await pending(ctx, record, signal))) await remove(record);
+      try {
+        if ((await pending(ctx, record, signal)) === false) await remove(record);
+      } catch (error) {
+        if (!signal.aborted) ctx.error(`Could not check an old local result: ${text(error)}`);
+      }
     }
   };
   return { run, remove, save, sweep, directory };
