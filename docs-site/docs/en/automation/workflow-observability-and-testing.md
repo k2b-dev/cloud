@@ -5,7 +5,7 @@ section: Automation
 order: 730
 description: Inspect workflow runs and verify application actions without hiding runtime failures.
 tags: [workflows, testing, observability]
-updated: 2026-10-17
+updated: 2026-12-02
 ---
 
 # Workflow observability and testing
@@ -68,6 +68,15 @@ Keep those terms distinct in application UI.
 
 `result` is the workflow output. `resultMessage` is operator-facing status
 text. `error` contains failure detail. Do not merge them into one field.
+
+## Grids automatic trigger status
+
+In Grids, a rejected schedule shows **Needs attention** in its automatic trigger
+status, with a message in the page's language asking you to correct the cron
+expression or time zone. Save the corrected schedule to register it again.
+Other workflow updates continue while that schedule needs correction.
+Operators can find the detailed rejection in the application log under the
+workflow ID.
 
 ## Cancel a run
 

@@ -1,7 +1,7 @@
 import { APP_REGISTRY_TTL_MS, listApps, watchAppRegistry } from "@k2b/cloud";
 import { registerAiTurnAbortHandler } from "@k2b/cloud/ai/runtime";
 import { getGeoIp } from "@k2b/cloud/server/request-context";
-import { deviceOffersApproval, logger, superviseRuntimeTask } from "@k2b/cloud/services";
+import { deviceOffersApproval, logger, startRuntimeInterval, superviseRuntimeTask } from "@k2b/cloud/services";
 import { refreshBuiltAvatarHashes } from "@k2b/cloud/services/accounts/avatar";
 import { startAppCatalogMaintenance } from "@k2b/cloud/services/app-catalogs";
 import { startAppEventBroker } from "@k2b/cloud/services/app-events";
@@ -100,6 +100,7 @@ let stopMandateMaintenance: (() => void) | null = null;
 let stopCapabilityExecutionMaintenance: (() => void) | null = null;
 let stopCodeVersionApprovals: (() => void) | undefined;
 let stopCodeScheduling: (() => Promise<void>) | undefined;
+let retiredChatCleanup: ReturnType<typeof startRuntimeInterval> | undefined;
 let stopCodeRunRetention: (() => Promise<void>) | undefined;
 let stopWorkflowEventRetention: (() => void) | null = null;
 
@@ -243,7 +244,14 @@ export const startCoreServices = async (
     codeDeletionOutbox.start();
     await browserNotifications.start();
     await aiNotifications.start();
-    await retireChatTaskSchedules();
+    retiredChatCleanup = startRuntimeInterval({
+      intervalMs: 60_000,
+      run: (signal) => retireChatTaskSchedules(undefined, signal),
+      onError: (error) =>
+        logger("core:retired-chat-routines").error("Retired chat schedule cleanup failed; retrying", {
+          error: error instanceof Error ? error.message : String(error),
+        }),
+    });
     stopCloudAiRuntime = startAiRuntime({
       tools: createCodeAuthoringChatTools(),
       validateQueuedChatStart,
@@ -308,6 +316,8 @@ export const startCoreServices = async (
     stopCodeVersionApprovals = undefined;
     await stopCodeScheduling?.();
     stopCodeScheduling = undefined;
+    await retiredChatCleanup?.stop();
+    retiredChatCleanup = undefined;
     await codePolicyPauseOutbox.stop();
     await codeActivationOutbox.stop();
     await codeActivationCleanupOutbox.stop();
@@ -363,6 +373,8 @@ export const stopCoreServices = async (aiNotifications?: ReturnType<typeof creat
     stopCodeVersionApprovals = undefined;
     await stopCodeScheduling?.();
     stopCodeScheduling = undefined;
+    await retiredChatCleanup?.stop();
+    retiredChatCleanup = undefined;
     await codePolicyPauseOutbox.stop();
     await codeActivationOutbox.stop();
     await codeActivationCleanupOutbox.stop();

@@ -5,7 +5,7 @@ section: Operations
 order: 1125
 description: Choose Cloud applications and identify their infrastructure, secrets, feature dependencies, startup order, and verification checks.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-11-17
+updated: 2026-12-02
 ---
 
 # Deployment requirements
@@ -2723,8 +2723,9 @@ this admission owner before enabling freeze. Snapshot flushes add the Sync mutex
 a 120-second renewable lease; existing atomic snapshot guards remain required
 while older workers are present during a rollout.
 
-Deploy Cloud's pinned Sync 7.1.1 with the room update. It prevents an idle
-document consumer from reporting a false retention gap when another
+Deploy Cloud's pinned Sync 7.2.0 with the room update; first follow the
+[scheduler permissions and rollout steps](/en/docs/operations/nats-operations#upgrade-to-sync-720). It includes the 7.1.1 fix that prevents
+an idle document consumer from reporting a false retention gap when another
 document's safely persisted prefix is pruned. Join gaps still use the stored
 snapshot coverage and adapter recovery contract.
 
