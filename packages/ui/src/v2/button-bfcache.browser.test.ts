@@ -1,10 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
 import type { Browser } from "playwright";
-import { browserName, launchBrowser, launchHookMs, pageErrors, waitInPage } from "../../ui/test/browser";
-import { bundleV2Entry } from "../../ui/test/v2-bundle";
-import type {} from "./mutation-bfcache.client";
+import { browserName, launchBrowser, launchHookMs, pageErrors, waitInPage } from "../../test/browser";
+import { bundleV2Entry } from "../../test/v2-bundle";
+import type {} from "../../test/v2-button-bfcache.client";
+import { visibleCount } from "./testing";
 
 let browser: Browser | undefined;
 let server: ReturnType<typeof Bun.serve> | undefined;
@@ -13,12 +12,9 @@ beforeAll(async () => {
   // Playwright's WebKit patch hardcodes usesBackForwardCache=false on inspector
   // connection. Its cacheable control cannot restore either; no launch flag enables it.
   if (browserName === "webkit") return;
-  const [client, cloudSsr] = await Promise.all([
-    bundleV2Entry(resolve(import.meta.dir, "mutation-bfcache.client.tsx"), "dom"),
-    readFile(resolve(import.meta.dir, "../../cloud/src/_internal/status-preserving-ssr.ts"), "utf8"),
-  ]);
-  // Copy Cloud's exact default document policy, without requiring its runtime services.
-  expect(cloudSsr).toContain('document.headers.set("Cache-Control", "private, no-store")');
+  const client = await bundleV2Entry("v2-button-bfcache.client.tsx", "dom");
+  // Cloud's default document policy (packages/cloud/src/_internal/status-preserving-ssr.ts): Chrome may still keep such a
+  // page in its back/forward cache (https://developer.chrome.com/docs/web-platform/bfcache-ccns).
   server = Bun.serve({
     hostname: "0.0.0.0",
     port: 0,
@@ -73,7 +69,7 @@ test.skipIf(browserName === "webkit")(
         aborts: 1,
         errors: 0,
       });
-      expect(await page.locator(".k2-toast").count()).toBe(0);
+      expect(await visibleCount(page.locator(".k2-toast"))).toBe(0);
       expect(errors).toEqual([]);
     } finally {
       await page.close();

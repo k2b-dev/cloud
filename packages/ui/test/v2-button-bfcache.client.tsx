@@ -1,7 +1,7 @@
 import { type MutationOutcome, mutation } from "@k2b/stdlib/solid";
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { Button } from "../../ui/src/v2/button";
+import { Button } from "../src/v2/button";
 
 declare global {
   interface Window {
