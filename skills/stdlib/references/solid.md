@@ -19,6 +19,13 @@ import { mutation, optimistic, query, timed, hotkeys, dnd, detailPanel, localSto
 Async mutation controller with reactive loading/error/data signals, abort, and retry. Follows a pattern similar to React Query's `useMutation`.
 Unlike lifecycle-bound Solid primitives, `mutation.create()` does not require a reactive owner.
 
+When a browser restores the page from its back/forward cache (`pageshow` with
+`persisted: true`), calls still pending or loading end through `abort()`.
+Their promises resolve `"aborted"`, `settledAt()` updates, and `onAbort` and
+`onFinally` run without `onError`. This also releases a mutation waiting forever
+after starting a document navigation. Completed calls and form input stay intact;
+ordinary page loads are unaffected. No browser listener is installed during SSR.
+
 ### API
 
 ```ts
