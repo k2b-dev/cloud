@@ -3128,6 +3128,11 @@
   font: var(--k2-t-row);
   font-weight: 600;
 }
+/* A quiet action keeps the head's 20 px line box; the shared text button owns its small control size. */
+.k2-ui .k2-list-group > .k2-btn[data-variant="text"],
+.k2-ui .k2-group-row > .k2-btn[data-variant="text"] {
+  margin-block: calc((20px - var(--k2-h-control-small)) / 2);
+}
 .k2-ui .k2-list-group-count {
   font: var(--k2-t-meta);
   font-variant-numeric: tabular-nums;
@@ -3508,12 +3513,14 @@
   background: var(--k2-n50);
   padding: 0;
 }
+.k2-ui .k2-group-row {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+}
 .k2-ui .k2-table[data-grid] tr[data-group] > td > .k2-group-row {
   position: sticky;
   left: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
   padding: 0 var(--k2-edge);
   font-weight: 600;
 }
