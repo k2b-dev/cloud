@@ -3,11 +3,24 @@
 Every part marks its root with `data-k2-part="<Name>"`; that name is what
 `describeV2` prints. No part takes `class`, `style`, `size`, `gap`,
 `padding` or `density`. Shared types: `Action = { label, icon?, href?,
-onNavigate?, onClick?, meta?, forward?, disabled?, items? }` (`items`: further choices, such as
+onNavigate?, onClick?, meta?, forward?, disabled?, busy?, items? }` (`items`: further choices, such as
 "Später" with its times: the action is then a menu button, and a submenu where a bar folds it into
 its "…"), `Width = { min, default }` (px), `Status =
 "ok" | "warn" | "bad"`, `Person = { name, initials?, color?, image? }` (`image` is the address of a picture). Icons are
 Tabler names without `ti-` (`plus`, `package`).
+
+`Action busy` uses the shared Button's busy state for Notice actions and
+primary, Row actions, Empty actions, StatusRow deeds and other actions
+rendered as buttons. Keep the label and icon unchanged while it runs: the
+button keeps its dimensions, name and focus, says `aria-busy="true"`, and
+takes no second press without becoming natively disabled. Reduced motion
+leaves the progress sign still. An action folded into a bar's menu is
+unavailable while its button is busy; the folded entry shows no spinner.
+`busy` is not supported on an action with `items`, `Workspace.primary`,
+`Section.actions`, `Group.actions`, `Group.menu` or `Section.more`. Menu entries
+use their existing returned-Promise progress, rather than `Action.busy`.
+`Failed.onRetry` is a compact fallback outside Action: replace it with
+Loading for the retry, or use a kept Notice beside existing content.
 
 **Links that open in place.** Every `href` stays a real `<a href>`: it works
 before the page is live and opens in a new tab with a modifier key. Beside
@@ -36,7 +49,9 @@ The working surface of an app: one per screen.
 - `primary`: the `Action` that floats bottom right on the phone only (one
   per page). Which action it is follows one rule: on a list, creating
   something new, which also stands as `Nav primary` (an icon button beside
-  the app's name), never as a button in a head; while an object is open,
+  the app's name); while its sidebar is a drawer/collapsed, the mockup keeps
+  create in the head row (temporary `Bar end` mirror: #5059 item 38 gap,
+  because the floating primary appears only below 768 px). While an object is open,
   its main deed, which also stands as the one filled `Button
   variant="primary" floats` in the object's head, so the head lets it go on
   the phone.
@@ -98,6 +113,10 @@ The working surface of an app: one per screen.
   Cloud page with `ui: "v2"` has the entry; a standalone app renders one
   `.client.tsx` on the page:
   `export default () => { onMount(() => onCleanup(attachWorkspaces())); return null; }`.
+  **Phone navigation gap (#5059 item 39):** `Workspace` has no phone menu
+  button or navigation sheet; attaching it does not supply them. A
+  standalone mockup draws both; the host owns them during the port until
+  v2 provides them (look rule 11, separate from the 44 px head-height gap).
 
 ### Pane
 
@@ -283,19 +302,12 @@ Linked words shorten with an ellipsis before the chevron; the full value stays i
 
 `Figures.List` (`figures`, `label`) is the figures alone, for a statement
 a ported screen draws in its `Canvas`: put it at the end of that row.
-The main `Figures` value has no `href`. A secondary `Figure.link` is
-`{ label, href, onNavigate? }`: quiet meta words followed by “›” beside
-the value; the number itself is not a link. Name the missing main-number
-link and secondary-number link gaps rather than invent props. Omit a
-secondary link when its target is visible here or linked elsewhere on the
-screen. Draw an overview number link with quiet “›” in a mockup/approved
-port only when the target is elsewhere ([content links](look.md#content-links)).
+A secondary `Figure.link` is `{ label, href, onNavigate? }`: quiet meta
+words followed by “›” beside the value; the number's own `href` comes
+before it. Omit a link when its target is visible here or linked elsewhere
+on the screen ([content links](look.md#content-links)).
 
 ### Tiles
-
-`TileStat` has no `href` or chevron prop: its counts stay inside the card's
-one link. Name that overview-number gap when the count needs a separate
-target or its own “›”; never add a nested link to imitate it.
 
 Like things to press, such as attachments: `items: { icon, title, meta?,
 href?, onNavigate?, color?, copy?, menu? }[]`, `more` (an action after them), `label`.
@@ -484,6 +496,9 @@ link; this content rule deliberately uses only the row's link. A `Row`:
   and `meta` share the first line in equal parts, and each takes only what
   it needs: a count or a number stays whole, a long note is cut with "…",
   and the title breaks only when it is longer than its part.
+  A row of one or two `lines` never cuts its title (two lines are the aim;
+  only a word wider than the line breaks inside); a row of three `lines`
+  and a virtual row cut it to one line; see look rule 4.
 - `marks` (chips, icons, avatars bottom right): use them with 3 lines; on a
   2-line row they add a third line. The third line shares its width with
   the marks, so keep it a preview text that may be cut, never an amount.
@@ -1346,6 +1361,10 @@ screens. Compact buttons keep 28 px.
   belong here, as `RecordHead tabs`, never in the head above the list:
   the list keeps its own head and does not change when the detail's view
   does.
+  **Name gap (#5059 item 37):** the block name is still cut to one line,
+  and `wrap` does not reach it; mockups wrap the complete name on desktop
+  and phone. Report this difference; a head `Bar start` with `wrap` shows
+  the whole name.
 - `RecordHead` in a head `Bar start` (a record in a list's detail, a run):
   `name`, `avatar` or `mark`, `kinds`, `ids: { label?, value,
   icon?, copy? }[]`, `wrap`, `meta`, the identity in the bar's line. A person leads

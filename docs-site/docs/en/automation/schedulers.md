@@ -5,7 +5,7 @@ section: Automation
 order: 630
 description: Run recurring work without coupling it to HTTP requests.
 tags: [scheduler, cron, sync]
-updated: 2026-09-07
+updated: 2026-12-02
 ---
 
 # Schedulers
@@ -69,6 +69,46 @@ Keep handlers idempotent because a crash can repeat a slot.
 For independent per-item retries, submit [jobs](/en/docs/automation/jobs-and-queues#run-a-job).
 Schedule handlers do not support job continuations; perform bounded loops with
 heartbeats or dispatch jobs.
+
+## Delete and recreate a schedule
+
+Await `scheduler.delete({ id })`. Sync 7.2.0 cleans retained ticks, manual runs,
+run state and the consumer even when the definition is already missing. Its
+boolean reports only whether the definition existed. Cleanup failures reject,
+including `STREAM.PURGE` and `CONSUMER.DELETE` failures that 7.1.1 swallowed;
+retain the exact ID and retry deletion while removal is still intended. A fresh
+`list()` can omit the definition after a partially successful deletion.
+
+A create overtaken by deletion, or a delete overtaken by an update, can reject
+`ConflictError`. Recheck the application's current desired state before retrying.
+A failed or timed-out create can leave a broker clock: retry creation if still
+wanted, otherwise delete the same ID. Broker failures and lifecycle conflicts
+must not select a fallback cron expression. Use `isScheduleConfigurationError`
+from `@k2b/cloud/services` when offering a fallback: it recognizes Sync validation
+errors and NATS error `10189` (invalid schedule pattern). Other API errors propagate.
+At a configuration-error boundary, pass the schedule as its second argument to
+also recognize Sync's rejection of that time zone. Unrelated `RangeError`s
+still propagate.
+
+A replica retaining a failed deletion ID can race another replica that recreates
+the schedule, deleting the new definition before its next reconciliation pass.
+Coordinate same-ID recreation across replicas when that interruption is unacceptable.
+
+Deletion lets running handlers finish. They can write history after cleanup and
+overlap a recreated schedule. Drain workers on every replica first when the new
+schedule needs empty history. Concurrent cleanup and recovery can redeliver work
+or reset a pause; keep handlers idempotent and reapply pause after lifecycle
+changes. Consumer resets restart delivery-attempt counts. A `runNow()` racing
+deletion can be accepted and removed without executing, or execute after
+recreation. Serialize these operations when every accepted run must execute.
+Deletion preserves the 120-second request-ID deduplication window.
+
+Worker `drain()` also waits for reserved fetch, provisioning and cleanup work,
+even with no active user handler. A stalled broker request can take `timeoutMs`
+plus a one-second settling period. Process `sync.drain()` can return
+`{ timedOut: true, aborted: 0 }`; zero aborted handlers does not prove that drain
+finished within its budget. Await drain before closing its NATS connection or
+handler dependencies. See the [operator upgrade steps](/en/docs/operations/nats-operations#upgrade-to-sync-720).
 
 ## Register workflow schedule triggers
 
