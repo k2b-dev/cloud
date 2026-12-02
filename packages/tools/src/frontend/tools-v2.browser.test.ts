@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import { appHostCss } from "../../../ui/test/app-host-fixture";
-import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled, waitInPage } from "../../../ui/test/browser";
 import { buildHarness } from "./tools/image-intake/browser-harness";
 
 // Every Tools screen on v2 at 1440, 1024 and 390 px: no outline problem, no layout problem, no loader in the first
@@ -145,8 +145,33 @@ afterAll(async () => {
   await server?.stop(true);
 });
 
-const check = async (page: Page, name: string, width: number) => {
-  await page.locator('[data-k2-part="Workspace"]').waitFor();
+const check = async (page: Page, name: string, width: number, errors: readonly string[]) => {
+  try {
+    await waitInPage(
+      page,
+      `${name} at ${width} px did not render its workspace`,
+      () => {
+        const workspace = document.querySelector('[data-k2-part="Workspace"]');
+        const box = workspace?.getBoundingClientRect();
+        return Boolean(workspace && box && box.width > 0 && box.height > 0 && getComputedStyle(workspace).visibility !== "hidden");
+      },
+      () => errors,
+    );
+  } catch (cause) {
+    console.error(
+      "Tools boot state:",
+      await page.evaluate(() => ({
+        address: location.href,
+        ready: document.readyState,
+        rootChildren: document.getElementById("app")?.childElementCount,
+        workspaces: document.querySelectorAll('[data-k2-part="Workspace"]').length,
+        harnessStarted: performance.getEntriesByName("harness-start").length > 0,
+        fixtureStarted: Boolean(window.webhookNetwork),
+        entry: performance.getEntriesByName(`${location.origin}/entry.js`).map((entry) => entry.toJSON()),
+      })),
+    );
+    throw cause;
+  }
   const loaders = await page.locator('[data-k2-part="Loading"], [aria-busy="true"]').count();
   const outline = await describeV2Page(page);
   const layout = await measureV2Layout(page);
@@ -184,8 +209,8 @@ for (const [name, address] of Object.entries(WEBHOOKS))
       const page = await browser.newPage({ viewport: { width, height: 900 } });
       try {
         const errors = pageErrors(page);
-        await page.goto(new URL(address, server.url).href);
-        expect({ width, errors, ...(await check(page, name, width)) }).toEqual({
+        await webhooks(page, address);
+        expect({ width, errors, ...(await check(page, name, width, errors)) }).toEqual({
           width,
           errors: [],
           loaders: 0,
@@ -205,7 +230,7 @@ for (const name of SCREENS)
       try {
         const errors = pageErrors(page);
         await page.goto(`${server.url.href}?screen=${name}`);
-        expect({ width, errors, ...(await check(page, name, width)) }).toEqual({
+        expect({ width, errors, ...(await check(page, name, width, errors)) }).toEqual({
           width,
           errors: [],
           loaders: 0,
@@ -295,7 +320,7 @@ for (const worst of worstCases)
         await worst.act?.(page);
         await worst.expect?.(page);
         const sideways = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
-        expect({ width, errors, sideways, ...(await check(page, worst.name, width)) }).toEqual({
+        expect({ width, errors, sideways, ...(await check(page, worst.name, width, errors)) }).toEqual({
           width,
           errors: [],
           sideways: false,
@@ -760,6 +785,9 @@ const webhooks = (page: Page, address: string) => {
     watched.add(page);
     const errors = pageErrors(page);
     page.on("requestfailed", (request) => console.error(`request failed: ${request.url()} ${request.failure()?.errorText}`));
+    page.on("console", (message) => {
+      if (message.type() === "error") console.error(`browser console: ${message.text()}`);
+    });
     page.on("close", () => {
       if (errors.length > 0) console.error(`page errors: ${errors.join(" | ")}`);
     });
