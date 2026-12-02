@@ -318,6 +318,62 @@ test("table group heads stick below the column heads", async () => {
   });
 });
 
+for (const width of [1440, 390])
+  for (const grid of [false, true])
+    test(`virtual group action at ${width}, grid=${grid}: sticky heads retain their action, keyboard path and height`, async () => {
+      await withPage(
+        { mode: "table", grouped: true, groupAction: true, grid, initial: 200, total: 200 },
+        async (page) => {
+          await page.route("https://virtual.test/assets/**", (route) => {
+            const asset = new URL(route.request().url()).pathname.slice("/assets/".length);
+            return route.fulfill({ path: resolve(import.meta.dir, "../../dist", asset) });
+          });
+          await page.addStyleTag({ url: "https://virtual.test/assets/plex.css" });
+          await page.addStyleTag({ url: "https://virtual.test/assets/tabler.css" });
+          await page.evaluate(() => document.fonts.ready);
+          const desktop = width === 1440;
+          const heads = page.locator(desktop ? ".k2-table-scroll tr[data-group] > td" : ".k2-table-phone [data-group]");
+          const before = await heads.first().evaluate((head) => head.getBoundingClientRect().height);
+          expect(before).toBe(heights.columns);
+          await scroll(page, 1230, desktop);
+          const first = await heads.evaluateAll((heads) => {
+            const top = Math.min(...heads.map((head) => head.getBoundingClientRect().top));
+            return heads.findIndex((head) => head.getBoundingClientRect().top === top);
+          });
+          const index = await heads.nth(first).evaluate((head) => head.closest("[data-virtual-index]")!.getAttribute("data-virtual-index"));
+          const head = page.locator(
+            desktop ? `.k2-table-scroll tr[data-virtual-index="${index}"] > td` : `.k2-table-phone [data-virtual-index="${index}"]`,
+          );
+          const view = await scroller(page, desktop).boundingBox();
+          const box = await head.boundingBox();
+          expect(box!.y).toBe(view!.y + (desktop ? heights.columns : 0));
+          expect(box!.height).toBe(before);
+          const action = head.getByRole("link", { name: /^Show group / });
+          expect(await action.count()).toBe(1);
+          await action.waitFor({ state: "visible" });
+          const button = await action.boundingBox();
+          expect(button!.y).toBeGreaterThanOrEqual(box!.y);
+          expect(button!.y + button!.height).toBeLessThanOrEqual(box!.y + box!.height);
+          const without = await action.evaluate((action) => {
+            const head = action.closest("td, .k2-bar")!;
+            const display = action.style.display;
+            action.style.display = "none";
+            const height = head.getBoundingClientRect().height;
+            action.style.display = display;
+            return height;
+          });
+          expect(without).toBe(before);
+          await action.focus();
+          await page.keyboard.press("Tab");
+          await page.keyboard.press("Shift+Tab");
+          expect(await action.evaluate((element) => element === document.activeElement)).toBe(true);
+          await page.keyboard.press("Enter");
+          expect(new URL(page.url()).hash).toBe(await action.getAttribute("href"));
+        },
+        width,
+      );
+    });
+
 for (const layout of ["section", "dialog", "document"] as const)
   test(`review: Table in ${layout} uses its vertical viewport`, async () => {
     await withPage({ mode: "table", initial: 50, total: 110, paging: true, layout }, async (page) => {

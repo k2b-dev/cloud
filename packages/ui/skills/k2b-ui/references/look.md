@@ -270,7 +270,9 @@ The primitives draw two lines. Do not add your own.
   selected, current and tinted rows. The last list or plain table row draws
   no bottom line; a grid table keeps its existing clear end line.
 - No lines between the columns of a table, and never two lines at one
-  edge.
+  edge. When a table follows a head block or `StatusRow` directly, its
+  column labels belong to that block: no line above them, one below.
+  A phone list without column labels keeps the toolbar's closing line.
 - Air carries the same hierarchy, measured **text edge to text edge**:
   last row text bottom → head text top is at least **1.5 ×** the median
   row text bottom → next row text top; head text bottom → first row text
@@ -287,8 +289,10 @@ The primitives draw two lines. Do not add your own.
   the ratios; taller rows may need more space before the box. Its title
   uses row type in 600, its count quiet beside it. An action is a quiet
   text link on the same baseline; no button or hint line inside the head.
-  The current primitive has no fixed-height or action prop and makes the
-  first head 38 px; name these port gaps. Sections follow rule 9.
+  `ListGroup action` and `TableGroup.action` put one quiet text action after
+  the name and count on the same baseline; its small size comes from the
+  place. `ListGroup` has no fixed-height prop and makes the first head
+  38 px; name that height gap. Sections follow rule 9.
   The first row under a head has no line.
 - A **detail sub-head**, inside a detail column's section, has 16 px above
   and 4 px below. It is not another section head or a hint inside one.

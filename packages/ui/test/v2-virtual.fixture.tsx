@@ -9,6 +9,8 @@ export type VirtualScene = {
   paging?: boolean;
   lines?: 1 | 2;
   grouped?: boolean;
+  groupAction?: boolean;
+  grid?: boolean;
   selectable?: boolean;
   layout?: "section" | "dialog" | "document" | "split";
   cachedEmpty?: boolean;
@@ -222,11 +224,18 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
           ]}
           empty={{ icon: "list", text: "No entries" }}
           label="Entries"
+          sticky={props.grid}
           virtual={props.nonVirtual ? undefined : { restoreKey: "entries", lines: props.lines }}
           paging={props.pastTree ? undefined : paging()}
           group={
             props.grouped
-              ? (row) => ({ key: String(Math.floor(row.index / 10)), head: () => `Group ${Math.floor(row.index / 10)}` })
+              ? (row) => ({
+                  key: String(Math.floor(row.index / 10)),
+                  head: () => `Group ${Math.floor(row.index / 10)}`,
+                  action: props.groupAction
+                    ? { label: `Show group ${Math.floor(row.index / 10)}`, href: `#group-${Math.floor(row.index / 10)}` }
+                    : undefined,
+                })
               : undefined
           }
           open={() => ({ onOpen: () => {} })}

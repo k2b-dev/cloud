@@ -3,6 +3,7 @@ import { isServer, render } from "solid-js/web";
 import { type ToasterParts, type ToastKind, useToaster } from "./behavior/toast";
 import { Icon } from "./marks";
 import { type OverlayMessages, useOverlayMessages } from "./overlay-messages";
+import { hostKey, pageToaster } from "./toast-host";
 
 export type ToastOptions = {
   /** Takes the deed back: the toast offers "Undo" and runs this when pressed. */
@@ -129,25 +130,6 @@ const showOf =
   };
 
 /**
- * The page's toaster is found through the page, not through a module: every island bundles its own copy of
- * `@k2b/ui`, and a module-level registry would also be shared by all requests on a server. `Toasts` puts its `show`
- * on its region's element under this key.
- */
-const hostKey = Symbol.for("k2b.ui.v2.toaster");
-
-const pageToaster = (): ShowToast | undefined => {
-  const host = document.querySelector("[data-k2-toaster]");
-  const show: unknown = host ? Reflect.get(host, hostKey) : undefined;
-  if (typeof show !== "function") return undefined;
-  return Object.assign((message: string, options?: ToastOptions) => String(Reflect.apply(show, undefined, [message, options])), {
-    dismiss: (id: string) => {
-      const dismiss: unknown = Reflect.get(show, "dismiss");
-      if (typeof dismiss === "function") Reflect.apply(dismiss, undefined, [id]);
-    },
-  });
-};
-
-/**
  * The one toaster of a Workspace and its region (internal; `Workspace` renders it once): every `useToast` on the
  * page shows its toasts here, also one called above the Workspace in the screen that renders it.
  */
@@ -195,4 +177,10 @@ export const useToast = (): ShowToast => {
       parts.toaster.dismiss(id);
     },
   });
+};
+
+/** Shows through an owner-scoped detached region for a lazy caller, cleaned up with that owner. Internal to v2. */
+export const showDetachedToast = (message: string, options: ToastOptions, state: { show?: ShowToast }): string => {
+  state.show ??= useToast();
+  return state.show(message, options);
 };
