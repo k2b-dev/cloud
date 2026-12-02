@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type axeCore from "axe-core";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser } from "../../test/browser";
+import { launchBrowser, settled } from "../../test/browser";
 import { charts } from "../charts/core";
 import { responsiveChartSvg } from "../content/chart-svg";
 
@@ -139,6 +139,7 @@ describe("@k2b/ui base stylesheet in a browser", () => {
         await tab.setContent(
           `<!doctype html><html lang="de"><head><style>${css}</style><style>${preset}</style></head><body><p>Text</p><code>code</code></body></html>`,
         );
+        await settled(tab);
         return await tab.evaluate(() =>
           ["p", "code"].map((tag) => getComputedStyle(document.querySelector(tag)!).fontFamily.split(",")[0]!.replace(/["']/g, "").trim()),
         );
