@@ -7692,9 +7692,12 @@
   grid-row: 1 / span 2;
   justify-self: center;
 }
-/* with a title the sign stands beside the title, with or without deeds at the end */
+/* with a title the sign stands beside the title's first line, with or without deeds at the end, also when the title
+   wraps (its line is 20 px, as the deeds read it below) */
 .k2-ui .k2-notice[data-title] > .k2-icon {
   grid-row: 1;
+  align-self: start;
+  margin-top: 2px;
 }
 .k2-ui .k2-notice-title {
   font-weight: 600;
