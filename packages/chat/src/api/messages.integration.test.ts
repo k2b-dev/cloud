@@ -1,11 +1,14 @@
 import { afterEach, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { redis, sql } from "@k2b/cloud";
 import { env } from "@k2b/cloud/config";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { app } from "../config";
 import { requireConversation } from "../service/access";
 import { ChangesPageSchema, MemberPageSchema, MessagePageSchema, MessageViewSchema } from "../service/contracts";
 import { chatLiveUpdates } from "../service/live-updates";
 import { appendMessage, type MessageRow, projectMessage } from "../service/message-store";
+import { messages } from "../service/messages";
 import { messagePreview } from "../system-messages";
 import { messageFixtures, type Person } from "./messages.test-fixture";
 
@@ -56,6 +59,27 @@ suite("chat messages", () => {
     { ordering_key: string; payload: unknown }[]
   >`SELECT ordering_key, payload FROM events.outbox WHERE app_id = 'chat'
     AND ordering_key IN (${"c:" + shortId}, ${"l:" + shortId}) ORDER BY seq`;
+
+  test("a warm-cache send keeps its statement budget without a settings query", async () => {
+    const meter = await meterSql();
+    try {
+      const owner = await f.person();
+      const chat = await f.fixture(owner);
+      await app.settings.get("chat.discoverable_authenticated");
+      const statements = await meter.during(async () => {
+        const result = await messages.send({
+          ...owner.context,
+          conversationId: chat.shortId,
+          input: { clientId: "metered", body: "A metered message" },
+        });
+        expect(result.ok).toBeTrue();
+      });
+      expect(statements).toHaveLength(24);
+      expect(statements.filter((statement) => statement.includes("FROM settings.entries"))).toEqual([]);
+    } finally {
+      await meter.close();
+    }
+  });
 
   test("cold-cache permission checks finish using their reserved transaction", async () => {
     const owner = await f.person();

@@ -77,7 +77,8 @@ export const boundConversation = (actor: RequestActor, locale?: string): Result<
 export const personalChannelKey = (subject: AccessSubject) =>
   subject.type === "user" ? `p:${subject.userId}` : `p:service_account:${subject.serviceAccountId}`;
 // A cache miss must never borrow a second pool connection while this caller owns a transaction.
-export const discoveryAllowed = (db: typeof sql = sql) => app.settings.get("chat.discoverable_authenticated", db === sql ? undefined : db);
+export const discoveryAllowed = (db: typeof sql = sql) =>
+  app.settings.get("chat.discoverable_authenticated", db === sql ? undefined : { cacheMissDb: db });
 export const principalCondition = (subject: AccessSubject, db: typeof sql = sql) =>
   buildAccessPrincipalCondition({
     subject,
