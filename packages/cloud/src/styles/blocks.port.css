@@ -29,7 +29,8 @@
   align-items: center;
   gap: 8px;
   height: 30px;
-  padding: 0 10px 0 5px;
+  /* without a text edge of its own (a result, a preview) the first sign stands on the host's edge */
+  padding: 0 10px 0 min(5px, var(--k2-edge));
   border-radius: var(--k2-r-control);
   color: var(--k2-text);
   font-weight: 500;
