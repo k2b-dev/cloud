@@ -107,6 +107,8 @@ test("the rail: 44 px cells in a column of 56 px, the app's mark, then the main 
       .locator(".k2-nav-rail[data-holds-current] > .k2-btn")
       .evaluate((cell) => getComputedStyle(cell).backgroundColor);
     expect(tint).not.toBe("rgba(0, 0, 0, 0)");
+    // the quiet line under a fold's name has no room here
+    await page.locator(".k2-ni-hint").first().waitFor({ state: "hidden" });
     expect((await measureV2Layout(page)).problems).toEqual([]);
   });
 });
@@ -116,14 +118,14 @@ test("a count is a mark of 6 px, not a number; it stays in the symbol's name, an
     const messages = page.getByRole("link", { name: /^Nachrichten\s*7$/ });
     expect(await messages.count()).toBe(1);
     expect(
-      await messages.locator(".k2-ni-count").evaluate((mark) => {
-        const box = mark.getBoundingClientRect();
-        return [Math.round(box.width), Math.round(box.height)];
+      await messages.evaluate((entry) => {
+        const mark = getComputedStyle(entry, "::after");
+        return [Number.parseFloat(mark.width), Number.parseFloat(mark.height)];
       }),
     ).toEqual([6, 6]);
     const state = page.getByRole("link", { name: /Klärfälle/ });
     expect(await state.locator(".k2-dot").count()).toBe(1);
-    expect(await state.locator(".k2-ni-count").evaluate((mark) => getComputedStyle(mark).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
+    expect(await state.evaluate((entry) => getComputedStyle(entry, "::after").content)).toBe("none");
   });
 });
 

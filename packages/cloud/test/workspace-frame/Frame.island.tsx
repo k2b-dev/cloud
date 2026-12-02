@@ -1,4 +1,4 @@
-import { Bar, Nav, Pane, Text, Workspace } from "@k2b/ui/v2";
+import { Bar, Nav, navRail, Pane, Text, Workspace } from "@k2b/ui/v2";
 
 declare global {
   interface Window {
@@ -15,7 +15,7 @@ const did = (deed: string) => () => {
 export default function Frame() {
   return (
     <Workspace
-      collapsible
+      collapsible={navRail}
       head={<Bar start={<Text type="lead">Offene Aufträge</Text>} />}
       sidebar={
         <Nav

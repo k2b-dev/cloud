@@ -772,7 +772,7 @@ test("an island's sidebar that becomes collapsible collapses by its seam: the Wo
     await becomes(page, ".k2-ws-side", 56);
     expect(await page.locator(SEAM).getAttribute("aria-label")).toBe("Seitenleiste – ziehen oder Eingabe zum Ausklappen");
     // the island's grip opens it by a drag too
-    await drag(page, 150);
+    await drag(page, 120);
     await becomes(page, ".k2-ws-side", 200);
     await drag(page, -200);
     await becomes(page, ".k2-ws-side", 56);

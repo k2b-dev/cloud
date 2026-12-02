@@ -1,4 +1,4 @@
-import { Bar, Nav, Pane, Table, Text, Workspace } from "../../src/v2";
+import { Bar, Nav, navRail, Pane, Table, Text, Workspace } from "../../src/v2";
 
 /**
  * A Workspace as a server renders it, with no island: a Nav with a fold as the sidebar, a head and a list beside its
@@ -9,7 +9,7 @@ export function Frame(props: { rail?: boolean }) {
   return (
     <div class="k2-ui" style={{ position: "fixed", inset: "0", display: "flex" }}>
       <Workspace
-        collapsible={props.rail}
+        collapsible={props.rail && navRail}
         sidebar={
           <Nav
             title="Auftrag"

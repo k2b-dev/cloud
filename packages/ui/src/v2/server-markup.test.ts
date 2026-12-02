@@ -545,8 +545,9 @@ test("a Workspace sends its top across the columns in the server's markup, betwe
 // nothing changes when the page comes alive; a sidebar the rail cannot show, or one that asks for none, only moves.
 test("a Workspace's sidebar narrows to a rail from the server on where it asks and every entry has a symbol; otherwise its grip is plain", async () => {
   const { Nav } = await import("./components");
+  const { navRail } = await import("./nav-rail");
   const { LocaleProvider } = await import("../intl/locale");
-  const page = (props: { collapsible?: boolean; sidebarCollapsed?: boolean }, nav: Partial<Parameters<typeof Nav>[0]> = {}) =>
+  const page = (props: { collapsible?: typeof navRail; sidebarCollapsed?: boolean }, nav: Partial<Parameters<typeof Nav>[0]> = {}) =>
     renderToString(() =>
       createComponent(LocaleProvider, {
         locale: "de",
@@ -562,7 +563,7 @@ test("a Workspace's sidebar narrows to a rail from the server on where it asks a
         },
       }),
     );
-  const open = page({ collapsible: true });
+  const open = page({ collapsible: navRail });
   expect(open).not.toMatch(/k2-nav-away|k2-ws-collapse|data-collapse-in-nav/);
   expect(open).toMatch(/data-collapsible=""/);
   expect(open).toMatch(
@@ -570,7 +571,7 @@ test("a Workspace's sidebar narrows to a rail from the server on where it asks a
   );
   expect(open).toMatch(/aria-valuemin="56"/);
   expect(open).toMatch(/data-min="200"/);
-  const shut = page({ collapsible: true, sidebarCollapsed: true });
+  const shut = page({ collapsible: navRail, sidebarCollapsed: true });
   expect(shut).toMatch(/data-collapsed=""/);
   expect(shut).toContain('aria-label="Seitenleiste – ziehen oder Eingabe zum Ausklappen"');
   expect(shut).toMatch(/aria-valuenow="56"/);
@@ -579,10 +580,10 @@ test("a Workspace's sidebar narrows to a rail from the server on where it asks a
   const plains = [
     page({ sidebarCollapsed: true }),
     // no symbol for the fold, no symbols for the app's own rows, no room for a field
-    page({ collapsible: true, sidebarCollapsed: true }, { groups: [{ items: [fold] }] }),
-    page({ collapsible: true, sidebarCollapsed: true }, { foot: [fold] }),
-    page({ collapsible: true, sidebarCollapsed: true }, { list: "Zeilen" }),
-    page({ collapsible: true, sidebarCollapsed: true }, { search: { label: "Suchen", value: "", onInput: () => {} } }),
+    page({ collapsible: navRail, sidebarCollapsed: true }, { groups: [{ items: [fold] }] }),
+    page({ collapsible: navRail, sidebarCollapsed: true }, { foot: [fold] }),
+    page({ collapsible: navRail, sidebarCollapsed: true }, { list: "Zeilen" }),
+    page({ collapsible: navRail, sidebarCollapsed: true }, { search: { label: "Suchen", value: "", onInput: () => {} } }),
   ];
   for (const plain of plains) {
     expect(plain).not.toMatch(/data-collapsible|data-collapsed/);
@@ -591,7 +592,7 @@ test("a Workspace's sidebar narrows to a rail from the server on where it asks a
     expect(plain).not.toContain("data-min");
   }
   // with a symbol the fold stands in the rail as the button of a menu
-  const folds = page({ collapsible: true }, { groups: [{ items: [{ ...fold, icon: "archive" }] }] });
+  const folds = page({ collapsible: navRail }, { groups: [{ items: [{ ...fold, icon: "archive" }] }] });
   expect(folds).toMatch(/data-collapsible=""/);
   expect(folds).toContain("k2-nav-rail");
   expect(page({}, { groups: [{ items: [{ ...fold, icon: "archive" }] }] })).not.toContain("k2-nav-rail");

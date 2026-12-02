@@ -72,7 +72,7 @@ dialog and the toaster load on their first use; a grip loads its behavior when
 the pointer or the focus reaches it, and a press or a key before that takes
 effect once it has loaded. Only a Workspace wakes a server-rendered `Table`'s
 column grips: render a `Table` with column widths inside one. A Workspace with
-`collapsible` (off by default) narrows its sidebar to a rail of symbols by its
+`collapsible={navRail}` (off by default) narrows its sidebar to a rail of symbols by its
 seam: dragged below half the sidebar's minimum it snaps to the rail, dragged out
 again it opens, and Enter on the seam does both. Cloud keeps the rail in the
 app's workspace cookie, so the next page renders it from the server. Make

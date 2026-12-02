@@ -26,7 +26,7 @@ import { Announcer } from "./announce";
 import { type Fold, InBarStart, watchFold } from "./bar-fold";
 import { type GripOptions, RAIL_PX, useGrip } from "./behavior/resize";
 import { ActionButton, CopyButton } from "./button";
-import { type Column, ColumnsContext, type DetailEmpty, InnerContext, RailContext } from "./columns-context";
+import { type Column, ColumnsContext, type DetailEmpty, InnerContext, type Rail, RailContext, type RailLook } from "./columns-context";
 import { RowOpen } from "./content";
 import { MarkCheck } from "./controls";
 import { linkOr } from "./link";
@@ -185,9 +185,9 @@ export type WorkspaceProps = {
    * groups are in the open sidebar. Off by default. It has no effect while the sidebar's first `Nav` holds something
    * without a symbol: a fold without an `icon`, a tree, a `list` or a `search`. `attachWorkspace` reports each change
    * (`onSidebarCollapsedChange`) for the page to keep, and a command of the page does the same with
-   * `toggleWorkspaceSidebar()`.
+   * `toggleWorkspaceSidebar()`. Pass `navRail`, which brings its code along.
    */
-  collapsible?: boolean;
+  collapsible?: RailLook | false;
   /**
    * The sidebar starts as its rail, as the person left it; read it on the server (a cookie), so the page comes with the
    * right width. Inside `WorkspaceLayout` it comes from there when not set.
@@ -324,14 +324,14 @@ export const Workspace = (props: WorkspaceProps) => {
   // A part passed as JSX is made once, here, and read from here: reading the prop again would make it again (the
   // server's `Show` reads `when` more than once), and the browser would look for nodes the server never sent.
   const id = createUniqueId();
-  // whether the sidebar's first Nav can be a rail of symbols (every entry has one); without it nothing collapses
-  const [fits, setFits] = createSignal<Accessor<boolean>>();
-  const rail = {
-    wanted: () => props.collapsible === true,
-    claim: (next: Accessor<boolean>) => {
-      if (untrack(fits)) return undefined;
-      setFits(() => next);
-      return () => setFits(undefined);
+  // what the sidebar's first Nav holds, so the Workspace knows whether its rail can show it all
+  const [nav, setNav] = createSignal<() => boolean>();
+  const rail: Rail = {
+    look: () => props.collapsible || undefined,
+    claim: (held, list) => {
+      if (untrack(nav)) return;
+      setNav(() => () => !!props.collapsible && props.collapsible.fits(held, !!list()));
+      return () => setNav();
     },
   };
   const sidebar = resolveChildren(() => <RailContext.Provider value={rail}>{props.sidebar}</RailContext.Provider>);
@@ -367,7 +367,7 @@ export const Workspace = (props: WorkspaceProps) => {
     const panes = list.length + (detail ? 1 : 0);
     return width().default + 1 + list.reduce((sum, column) => sum + column.need, 0) + detail + Math.max(0, panes - 1);
   };
-  const collapsible = () => rail.wanted() && !!sidebar() && fits()?.() === true;
+  const collapsible = () => !!sidebar() && !!nav()?.();
   // without the provider (an island in the browser) from the page's mark, read once
   const page = layout.sidebarCollapsed === undefined ? pageLayout() : {};
   const collapsed = () => collapsible() && (props.sidebarCollapsed ?? layout.sidebarCollapsed ?? page.sidebarCollapsed ?? false);

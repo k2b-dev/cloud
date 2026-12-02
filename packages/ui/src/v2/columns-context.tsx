@@ -1,4 +1,5 @@
 import { type Accessor, createContext, type JSX } from "solid-js";
+import type { NavItem, NavProps } from "./components";
 
 /**
  * A column of the workspace and what it needs at least: its minimum, or 400 px for a column without a width; a detail
@@ -32,9 +33,15 @@ export const OverPage = (props: { children: JSX.Element }) => (
   </ColumnsContext.Provider>
 );
 
-/**
- * How the first `Nav` of a Workspace's sidebar tells it whether the sidebar can narrow to a rail of symbols (every entry
- * has one), and learns whether the Workspace asks for it (`Workspace collapsible`).
- */
-export type Rail = { wanted: Accessor<boolean>; claim: (fits: Accessor<boolean>) => (() => void) | undefined };
+/** A fold of the sidebar, as the rail shows it. */
+export type RailFold = { item: NavItem; items: readonly NavItem[]; current: boolean };
+/** What a sidebar that narrows to a rail brings along (`navRail`). */
+export type RailLook = {
+  /** Whether everything the Nav holds has a symbol; `list` is the app's own rows. */
+  fits: (nav: NavProps, list: boolean) => boolean;
+  /** A fold's symbol with its menu. */
+  fold: (props: RailFold) => JSX.Element;
+};
+/** The first Nav of a sidebar tells its Workspace what it holds, and learns the rail the Workspace asks for. */
+export type Rail = { look: Accessor<RailLook | undefined>; claim: (nav: NavProps, list: Accessor<unknown>) => (() => void) | undefined };
 export const RailContext = createContext<Rail>();

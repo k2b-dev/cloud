@@ -158,8 +158,8 @@ type MenuRootProps = MenuProps & {
   pointerOnly?: boolean;
   /** Made from an `Action` with `items`: it folds into a bar's "…" as a submenu with these entries (see `ActionMenu`). */
   folds?: boolean;
-  /** Opens to the side of its button, at its top, as the entries of a fold beside the rail do. */
-  beside?: boolean;
+  /** Opens to this side of its button, at its top, as the entries of a fold beside the rail do. */
+  side?: "left" | "right";
 };
 
 /**
@@ -498,16 +498,12 @@ const MenuRoot = (props: MenuRootProps) => {
     const folded = fold && trigger && fold.host() === trigger ? fold.entries() : [];
     return folded.length ? [...folded, "separator", ...props.items] : props.items;
   };
-  const [rtl, setRtl] = createSignal(false);
   const [align, setAlign] = createSignal<"start" | "end">("end");
   const phone = usePhone();
   const level = useMenuLevels(() => ({
     presentation: phone() ? "sheet" : "popover",
     onOpenChange: (open: boolean) => {
-      if (open) {
-        setAlign(alignTo(trigger));
-        setRtl(trigger !== undefined && getComputedStyle(trigger).direction === "rtl");
-      }
+      if (open) setAlign(alignTo(trigger));
     },
   }));
   return (
@@ -542,9 +538,9 @@ const MenuRoot = (props: MenuRootProps) => {
       <level.Popup
         class="k2-menu"
         data-k2-part="Menu"
-        side={!props.beside ? "bottom" : rtl() ? "left" : "right"}
-        align={props.beside ? "start" : align()}
-        sideOffset={props.beside ? 8 : 4}
+        side={props.side ?? "bottom"}
+        align={props.side ? "start" : align()}
+        sideOffset={props.side ? 8 : 4}
         collisionPadding={edgeRoom}
       >
         <Entries level={level} entries={items()} />
@@ -652,7 +648,7 @@ export const Menu = Object.assign(PublicMenu, { Context: MenuContext });
 export const ActionMenu = (props: MenuProps) => <MenuRoot {...props} folds />;
 
 /** The menu of a fold beside the rail (internal to `Nav`). */
-export const RailMenu = (props: MenuProps) => <MenuRoot {...props} beside />;
+export const RailMenu = (props: MenuProps & { side: "left" | "right" }) => <MenuRoot {...props} />;
 
 /** The "…" of a tree place or a media tile (internal, see `MenuRootProps`). */
 export const PointerMenu = (props: MenuProps) => <MenuRoot {...props} pointerOnly />;

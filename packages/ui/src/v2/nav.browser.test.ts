@@ -119,23 +119,6 @@ test("hints describe an entry and a closed fold, wrap without clipping, and leav
   });
 });
 
-test("the rail hides the hints and says the names without showing them; opened again, the sidebar shows both", async () => {
-  await withPage(async (page) => {
-    await page.getByRole("separator", { name: "Seitenleiste – ziehen oder Eingabe für die Symbolleiste" }).focus();
-    await page.keyboard.press("Enter");
-    await page.locator(".k2-ni-hint").first().waitFor({ state: "hidden" });
-    expect(await page.getByRole("button", { name: /^Posteingang\s*3$/ }).count()).toBe(1);
-    expect(
-      await page
-        .locator(".k2-ni-name")
-        .first()
-        .evaluate((name) => name.getBoundingClientRect().width),
-    ).toBeLessThanOrEqual(1);
-    await page.keyboard.press("Enter");
-    await page.locator(".k2-ni-hint").first().waitFor();
-  });
-});
-
 test("hinted entries keep symbols, counts, status and fold chevrons centred on the label line", async () => {
   await withPage(async (page) => {
     const offsets = await page.locator(".k2-ni[data-hint]").evaluateAll((items) =>

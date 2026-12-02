@@ -1,4 +1,4 @@
-import { Bar, type MenuEntry, Nav, Pane, Text, Workspace } from "../src/v2";
+import { Bar, type MenuEntry, Nav, navRail, Pane, Text, Workspace } from "../src/v2";
 
 // The rail of a sidebar that collapses (Valentin 02.12.: the sidebar never disappears): the compact mockup's places with
 // a symbol each, its folds with one too. `?worst` brings names that never fit, four-digit counts and a state beside one.
@@ -10,7 +10,7 @@ const choices: readonly MenuEntry[] = [{ label: "Umbenennen" }];
 export function Demo() {
   return (
     <Workspace
-      collapsible
+      collapsible={navRail}
       head={<Bar start={<Text type="lead">Wir bekommen</Text>} />}
       primary={{ label: "Neue Rechnung", icon: "plus", onClick: () => {} }}
       sidebar={

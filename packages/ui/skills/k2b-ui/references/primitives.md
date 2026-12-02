@@ -84,7 +84,7 @@ The working surface of an app: one per screen.
   field from its bar (a head with a path opens it over the first row).
 - In the browser: the frame is server markup, and one frame entry per page
   brings what it needs. `attachWorkspaces()` binds the drawer of the sidebar,
-  the rail of its sidebar (`collapsible`, off by default; no button: the
+  the rail of its sidebar (`collapsible={navRail}`, off by default; no button: the
   sidebar's seam, dragged below half the sidebar's minimum, snaps to a rail of
   symbols, 56 px wide, dragged out again it opens; on the seam Enter does
   both, the arrow past the minimum narrows, the other arrow opens; Mod+Alt+S
@@ -1082,7 +1082,8 @@ screens. Compact buttons keep 28 px.
   for several create kinds, use a contextual `label`, omit `items`, and
   change the kind inside the draft rather than before it.
   Pass the same action as `Workspace` `primary`, which floats on the
-  phone. The sidebar narrows to symbols only with `Workspace collapsible`
+  phone. The sidebar narrows to symbols only with `Workspace
+  collapsible={navRail}`
   (a fold then needs an `icon`). `list` holds the app's own rows after the groups (a `List` of
   `Row`s, such as conversations): made once, like the other parts of a
   frame, they reach the column's edges and scroll on their own above the

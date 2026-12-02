@@ -1,6 +1,6 @@
 import { createSignal, Show } from "solid-js";
 import { render } from "solid-js/web";
-import { Nav, Pane, Text, Workspace } from "../../src/v2";
+import { Nav, navRail, Pane, Text, Workspace } from "../../src/v2";
 import type {} from "./mount";
 
 declare global {
@@ -38,7 +38,7 @@ render(
   () => (
     <div class="k2-ui" style={{ position: "fixed", inset: "0", display: "flex" }}>
       <Workspace
-        collapsible={collapsible()}
+        collapsible={collapsible() && navRail}
         sidebar={
           <Show when={sidebar()}>
             <Nav

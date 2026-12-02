@@ -6700,17 +6700,17 @@
     gap: 0;
     height: auto;
     padding: 0;
-    font-size: 0;
-    line-height: 0;
   }
   .k2-ui .k2-nav-title > .k2-icon {
     margin-block: calc((var(--k2-h-head) - 24px) / 2);
   }
+  /* the main action first, then the symbols; the deeds end with the line that parts the groups */
   .k2-ui .k2-nav-primary {
     flex-direction: column;
-    margin: 0;
+    margin: 0 0 6px;
+    padding-bottom: 10px;
+    background: linear-gradient(var(--k2-line-subtle) 0 0) bottom / 32px 1px no-repeat;
   }
-  /* the main action first, then the symbols */
   .k2-ui .k2-nav-primary[data-primary] > :last-child {
     order: -1;
   }
@@ -6735,18 +6735,23 @@
   .k2-ui .k2-ni > :is(.k2-mk, .k2-av) {
     margin: 0;
   }
-  .k2-ui .k2-ni > .k2-ni-name {
+  /* the words stay in the page for everyone who hears them */
+  .k2-ui .k2-ni > :is(.k2-ni-name, .k2-ni-count),
+  .k2-ui .k2-nav-name,
+  .k2-ui .k2-nav-label > span {
     position: absolute;
     width: 1px;
     height: 1px;
     margin: 0;
+    overflow: hidden;
+    white-space: nowrap;
     clip-path: inset(50%);
   }
   .k2-ui .k2-ni > .k2-ni-hint,
   .k2-ui .k2-ni[data-fold],
   .k2-ui .k2-nav-fold,
   .k2-ui .k2-ni-row > .k2-btn,
-  .k2-ui .k2-nav-label > *,
+  .k2-ui .k2-nav-label > .k2-btn,
   .k2-ui .k2-nav-quota {
     display: none;
   }
@@ -6764,20 +6769,19 @@
     color: var(--k2-app-text);
   }
   /* a count is a mark: it says that something is there, and the hint says how many */
-  .k2-ui :is(.k2-ni, .k2-nav-rail) > .k2-ni-count {
+  .k2-ui .k2-ni:has(> .k2-ni-count)::after,
+  .k2-ui .k2-nav-rail > .k2-ni-count {
+    content: "";
     position: absolute;
     top: 8px;
     inset-inline-end: 8px;
     width: 6px;
     height: 6px;
-    margin: 0;
     border-radius: var(--k2-r-round);
     background: var(--k2-subtle);
-    font-size: 0;
-    overflow: hidden;
     pointer-events: none;
   }
-  .k2-ui .k2-ni[aria-current] > .k2-ni-count,
+  .k2-ui .k2-ni[aria-current]:has(> .k2-ni-count)::after,
   .k2-ui .k2-nav-rail[data-holds-current] > .k2-ni-count {
     background: var(--k2-app-text);
   }
@@ -6788,8 +6792,8 @@
     inset-inline-end: 7px;
     margin: 0;
   }
-  .k2-ui .k2-ni > :is(.k2-dot, .k2-ni-running) ~ .k2-ni-count {
-    background: none;
+  .k2-ui .k2-ni:has(> :is(.k2-dot, .k2-ni-running))::after {
+    content: none;
   }
   /* a group's label is the line between it and the one before */
   .k2-ui .k2-nav-label {
@@ -6797,18 +6801,9 @@
     margin: 8px 6px;
     padding: 0;
     background: var(--k2-line-subtle);
-    font-size: 0;
   }
   .k2-ui .k2-nav-groups > .k2-nav-label:first-child {
     display: none;
-  }
-  /* the deeds over the groups end with the same line */
-  .k2-ui .k2-nav-primary::after {
-    content: "";
-    order: 1;
-    height: 1px;
-    margin: 6px 6px 2px;
-    background: var(--k2-line-subtle);
   }
 }
 
