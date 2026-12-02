@@ -642,16 +642,30 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
           dialogs.push(dialog.type());
           void dialog.dismiss();
         });
-        await tab.route(`${origin}/share/grids/forms/finished`, (route) =>
-          route.fulfill({ contentType: "text/html", body: "<p>Angekommen</p>" }),
-        );
+        // the first answer has no content, so this document stays after its navigation started and can be looked at
+        let arrivals = 0;
+        await tab.route(`${origin}/share/grids/forms/finished`, (route) => {
+          arrivals++;
+          return route.fulfill(arrivals === 1 ? { status: 204 } : { contentType: "text/html", body: "<p>Angekommen</p>" });
+        });
         await retry.click();
         await tab.locator('button[aria-busy="true"]').waitFor();
         await requestReached.promise;
         // until the answer comes, the form stays locked
         expect(await retry.getAttribute("aria-busy")).toBe("true");
         expect(await name.isDisabled()).toBe(true);
+        const leaving = tab.waitForResponse(`${origin}/share/grids/forms/finished`);
         await answer();
+        await leaving;
+        await settled(tab);
+        // the send arrived and the next page is on its way: the form stays busy and takes no second send
+        expect(await retry.getAttribute("aria-busy")).toBe("true");
+        expect(await tab.locator(".gp-pub-fields[inert]").count()).toBe(1);
+        expect(await name.isDisabled()).toBe(true);
+        await tab.locator("form").evaluate((form: HTMLFormElement) => form.requestSubmit());
+        await settled(tab);
+        expect(attempts).toHaveLength(2);
+        await tab.evaluate((address) => location.assign(address), `${origin}/share/grids/forms/finished`);
         await tab.waitForURL(`${origin}/share/grids/forms/finished`);
         expect(dialogs).toEqual([]);
         expect(attempts).toHaveLength(2);
