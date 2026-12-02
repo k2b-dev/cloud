@@ -4044,6 +4044,28 @@
 .k2-ui .k2-facts[data-fixed] > .k2-fact-pair > dt {
   max-width: none;
 }
+/* a calculation (Facts total): the amounts stand at the end of one column, the block is as wide as they need, and the
+   sum stands strong under a line across both columns */
+.k2-ui .k2-facts[data-total] {
+  grid-template-columns: minmax(80px, max-content) minmax(0, max-content);
+  column-gap: 0;
+}
+.k2-ui .k2-facts[data-total][data-fixed] {
+  grid-template-columns: 116px minmax(0, max-content);
+}
+.k2-ui .k2-facts[data-total] > .k2-fact-pair > dd {
+  padding-left: 24px;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.k2-ui .k2-fact-pair[data-total] > :is(dt, dd) {
+  margin-top: 4px;
+  border-top: var(--k2-hairline);
+  font: var(--k2-t-row);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--k2-text);
+}
 /* a person's own words (Fact quote): a quiet line at their start */
 .k2-ui .k2-fact-value[data-quote] {
   border-left: 2px solid var(--k2-n200);
@@ -11775,6 +11797,9 @@
 @media not all and (min-width: 768px) {
   .k2-ui .k2-facts[data-fixed] {
     grid-template-columns: 104px minmax(0, 1fr);
+  }
+  .k2-ui .k2-facts[data-total][data-fixed] {
+    grid-template-columns: 104px minmax(0, max-content);
   }
 }
 

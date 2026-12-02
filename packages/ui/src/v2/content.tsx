@@ -214,6 +214,12 @@ export type FactsProps = {
    * label.
    */
   fixedLabels?: boolean;
+  /**
+   * The sum of the items, such as the gross amount under net and VAT: the last row, strong, under a line. Every value is
+   * an amount then and stands at the end of one column, its digits under each other; the block is as wide as they need.
+   * Not with `inline`.
+   */
+  total?: Pick<Fact, "label" | "value">;
   /** At the end of the inline line, such as "Print". */
   end?: JSX.Element;
   /**
@@ -231,6 +237,12 @@ export type FactsProps = {
  * the longest label, at least 80 px and at most 160 px.
  */
 export const Facts = (props: FactsProps) => {
+  // read once: the sum is told from the items by identity
+  const total = createMemo(() => (props.inline ? undefined : props.total));
+  const pairs = createMemo((): readonly Fact[] => {
+    const sum = total();
+    return sum ? [...props.items, sum] : props.items;
+  });
   // A list of pairs (dt, dd); a copy button stands inside its value, the end of an inline line beside the list.
   const list = (part?: string) => (
     <dl
@@ -238,11 +250,12 @@ export const Facts = (props: FactsProps) => {
       data-k2-part={part}
       data-inline={props.inline ? "" : undefined}
       data-fixed={props.fixedLabels && !props.inline ? "" : undefined}
+      data-total={total() ? "" : undefined}
       aria-busy={props.loading ? "true" : undefined}
     >
-      <For each={props.items}>
+      <For each={pairs()}>
         {(item) => (
-          <div class="k2-fact-pair">
+          <div class="k2-fact-pair" data-total={item === total() ? "" : undefined}>
             <dt>{item.label}</dt>
             <dd>
               <span class="k2-fact-value" data-mono={item.mono ? "" : undefined} data-quote={item.quote ? "" : undefined}>
