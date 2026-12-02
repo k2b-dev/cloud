@@ -36,10 +36,10 @@ A mockup ports mechanically when it already speaks the library's language.
   `--k2-warn-ink`), the edge `--k2-edge`, the heights `--k2-h-head` (56),
   `--k2-h-status` (52), `--k2-h-bar` (40), `--k2-h-row` (40), the widths
   `--k2-w-side` and `--k2-w-list`, the radii `--k2-r-control`,
-  `--k2-r-round`. Newer releases add `--k2-t-figure`, `--k2-line-subtle`,
-  `--k2-hairline-subtle`, `--k2-h-row-mark` and `--k2-font-mono`: read
-  them with their value as fallback (`var(--k2-t-figure, 600 30px/34px
-  var(--k2-font))`) until the app's version has them. Check a name in the
+  `--k2-r-round`. Since 0.67.0 also `--k2-t-figure`, `--k2-line-subtle`,
+  `--k2-hairline-subtle`, `--k2-h-row-mark` and `--k2-font-mono`; for an
+  older version read them with their value as fallback
+  (`var(--k2-t-figure, 600 30px/34px var(--k2-font))`). Check a name in the
   package's `dist/v2.css` before you use it.
 - **The system's numbers.** Five type steps (12/16, 13/20, 14/20, 18/24,
   30/34 once per screen), weights 400, 500 and 600, 1 px lines in two
@@ -276,7 +276,6 @@ to pass. `drop` itself is a phone rule, not a content measurement.
 host's v2 scope; it sets the app colour and readable ink there, where the
 package derives `--k2-app-text` and `--k2-app-tint`. The current package's
 `--k2-app-tint-mix` is 7 % on the surface in light and 18 % in dark.
-The starter pins these mixes for the older 0.66.0 stylesheet it loads.
 In Cloud, declare `appearance.accent` in `defineApp` and use
 `Layout ui="v2"`: the layout resolves the app's appearance, supplies its
 readable ink for each theme, and Cloud's stylesheet maps them to the v2
@@ -291,7 +290,7 @@ Before you show it, clear [the 12/10 bar](gold.md) and run its self-review.
 
 ## 3. Port it
 
-The port needs the first `@k2b/ui` release after 0.66.0 (`Mark`, `Menu`,
+The port needs `@k2b/ui` 0.67.0 or later (`Mark`, `Menu`,
 `Dialog`, `attachWorkspaces`, `Chip quiet`, `@k2b/ui/v2/list-query`). Run
 `node <skill>/port/check.mjs` in the app's folder first: it says "Ready to
 port" or names what the installed version lacks, instead of compile errors
