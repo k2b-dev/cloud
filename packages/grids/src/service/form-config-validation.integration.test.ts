@@ -302,7 +302,9 @@ postgresTest("a form's linked defaults come with the titles the visitor's own pi
       tableId: fixture.sourceTableId,
       config: {
         fields: [
-          filtered ? { ...entry, relationFilter: { fieldId: fixture.targetNameFieldId, op: "startsWith" as const, value: "Public" } } : entry,
+          filtered
+            ? { ...entry, relationFilter: { fieldId: fixture.targetNameFieldId, op: "startsWith" as const, value: "Public" } }
+            : entry,
         ],
       },
     });
