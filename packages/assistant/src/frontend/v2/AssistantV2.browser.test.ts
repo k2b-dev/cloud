@@ -1272,34 +1272,6 @@ describe("Assistant on v2", () => {
       await context.close();
     }
   }, 60_000);
-  for (const view of panelViews)
-    test(`${view.name}: "Waiting for you" takes the chat's place in the side panel and leads back to a chat`, async () => {
-      const { context, page, errors, unanswered } = await open(view, "/app/assistant/panel?approvals=1", { waiting: true });
-      try {
-        const pane = page.locator('[data-k2-part="Pane"][aria-label="Wartet auf dich"]');
-        await pane.getByText("Secrets", { exact: true }).waitFor();
-        await settled(page);
-        await shoot(page, `${view.name}-waiting`);
-        expect(await layoutProblems(page)).toEqual([]);
-        // The approval keeps its whole height: nothing after it starts above its end.
-        const [card, secrets] = await Promise.all([
-          pane.locator("article.cloud-approval").first().boundingBox(),
-          pane.getByText("Secrets", { exact: true }).boundingBox(),
-        ]);
-        expect(card).not.toBeNull();
-        expect(secrets!.y).toBeGreaterThanOrEqual(card!.y + card!.height);
-        const back = page.locator('[data-k2-part="Back"]');
-        await back.waitFor({ state: "visible" });
-        await back.getByRole("link").click();
-        await page.locator(".k2b-chat-composer").waitFor();
-        expect(await pane.count()).toBe(0);
-        expect(new URL(page.url()).searchParams.has("approvals")).toBe(false);
-        expect(errors).toEqual([]);
-        expect(unanswered).toEqual([]);
-      } finally {
-        await context.close();
-      }
-    }, 60_000);
   test("1440 and 390: a chat with nothing to show has no panel and no row above it", async () => {
     for (const view of [wide, phone]) {
       const { context, page } = await open(view, "/app/assistant", {});

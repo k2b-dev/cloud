@@ -1,5 +1,5 @@
 import { useLocale } from "@k2b/ui";
-import { type Action, Button, Canvas, Failed, Pane } from "@k2b/ui/v2";
+import { Button, Canvas, Failed, Pane } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
 import { type CodeCardStatus, type CodeOverviewItem, cardStatus } from "../code-overview";
 import { type CodeOverviewProps, cardDescription, codeHref, createCodeOverview, dayOrTime, STATE, viewText } from "../code-overview-view";
@@ -25,12 +25,7 @@ const TONE: Record<CodeCardStatus, "ok" | "warn" | "bad" | undefined> = {
  * Not built, because Core has no read for it yet (listed in the PR): Code of places the person manages as a second
  * group, the failures of the last 7 days per Code, and the first line of a README as the description.
  */
-export default function AssistantAppsV2(
-  props: CodeOverviewProps & {
-    /** The way back to the chat where no sidebar leads there (the side panel). */
-    back?: Action;
-  },
-) {
+export default function AssistantAppsV2(props: CodeOverviewProps) {
   const locale = useLocale();
   const t = () => viewText(locale());
   const v2 = () => assistantV2Messages.resolve([locale()]).t;
@@ -57,7 +52,7 @@ export default function AssistantAppsV2(
     </Button>
   );
   return (
-    <Pane label={t().myCode} back={props.back} wideBack={Boolean(props.back)}>
+    <Pane label={t().myCode}>
       <Canvas label={t().myCode} height="fill">
         <div class="cp">
           <Show
