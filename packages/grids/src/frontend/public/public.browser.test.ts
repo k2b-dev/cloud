@@ -270,12 +270,17 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
               submitHeld = new Promise((resolve) => {
                 release = resolve;
               });
-              const before = await button.boundingBox();
+              const onPage = async () => {
+                const box = (await tab.locator(".gp-pub-foot button").boundingBox())!;
+                return { ...box, y: box.y + (await tab.evaluate(() => window.scrollY)) };
+              };
+              const before = await onPage();
               await button.click();
               await tab.locator(".gp-pub-fields[inert]").waitFor();
               // a short send takes no input and keeps the look
               expect(await tab.locator(".gp-pub-fields:disabled").count()).toBe(0);
-              expect(await tab.locator(".gp-pub-foot button").boundingBox()).toEqual(before);
+              // the click may have scrolled the button into view first
+              expect(await onPage()).toEqual(before);
             }
             if (prepare === "refused" || prepare === "declined") {
               const before = (await button.boundingBox())!;

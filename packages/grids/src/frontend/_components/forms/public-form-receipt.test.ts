@@ -7,10 +7,12 @@ test("the receipt formats only submitted user answers, with option labels, money
   const fixture = publicFormFixture({ worst: true, thanks: true });
   const entries = fixture.form.config.fields.filter((entry) => entry.kind === "user_input");
   const data = { ...Object.fromEntries(entries.map((entry) => [entry.fieldId, entry.defaultValue])), F13: true, hidden: "server-applied" };
+  const consent = fixture.fields.find((field) => field.id === "F13")!;
+  const optional = { ...consent, id: "F14", name: "Newsletter", required: false };
   const receipt = publicFormReceipt({
-    entries,
-    fields: fixture.fields,
-    data,
+    entries: [...entries, { kind: "user_input", fieldId: "F14" }],
+    fields: [...fixture.fields, optional],
+    data: { ...data, F14: true },
     relationLabels: {},
     inlineCreates: {},
     dateConfig: { locale: "de", timeZone: "Europe/Berlin" },
@@ -18,13 +20,13 @@ test("the receipt formats only submitted user answers, with option labels, money
   expect(receipt.map((answer) => answer.value)).toContain("Bremsbeläge und Bremsscheiben, Kette und Ritzel");
   expect(receipt.map((answer) => answer.value)).toContain("150,00\u00a0€");
   expect(receipt.map((answer) => answer.value)).toContain("Sa., 05.12.2026, 16:30");
-  expect(receipt.map((answer) => answer.value)).toContain("Ja");
+  expect(receipt.filter((answer) => answer.value === "Ja").map((answer) => answer.label)).toEqual(["Newsletter"]);
   expect(receipt.some((answer) => answer.value.includes("server-applied"))).toBe(false);
   expect(receipt.some((answer) => answer.label === "Telefon")).toBe(false);
   const english = publicFormReceipt({
-    entries,
-    fields: fixture.fields,
-    data: { F13: false },
+    entries: [...entries, { kind: "user_input", fieldId: "F14" }],
+    fields: [...fixture.fields, optional],
+    data: { F14: false },
     relationLabels: {},
     inlineCreates: {},
     dateConfig: { locale: "en" },

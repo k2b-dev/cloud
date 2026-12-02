@@ -76,6 +76,8 @@ for (const surface of ["public", "signed-in"]) {
         await Promise.resolve();
         expect(bodies).toHaveLength(1);
         expect(JSON.parse(bodies[0]!).data.FIELD1).toBe(true);
+        // the send ends before its page goes away
+        await new Promise((resolve) => setTimeout(resolve, 0));
       } finally {
         dispose();
         globalThis.fetch = original;
