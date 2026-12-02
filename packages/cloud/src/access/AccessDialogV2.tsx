@@ -117,8 +117,15 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
     searchAbort?.abort();
   });
   const canFindHandle = () => state.canAddObjectAccounts();
-  // The dialog opens in the browser; on the v2 phone the field beside the level holds only the short words.
-  const phone = !isServer && matchMedia("not all and (min-width: 768px)").matches;
+  // On the v2 phone the field beside the level holds only the short words; a window that crosses the phone's width
+  // while the dialog is open changes them with the dialog's own presentation.
+  const phoneQuery = isServer ? undefined : matchMedia("not all and (min-width: 768px)");
+  const [phone, setPhone] = createSignal(phoneQuery?.matches ?? false);
+  if (phoneQuery) {
+    const update = () => setPhone(phoneQuery.matches);
+    phoneQuery.addEventListener("change", update);
+    onCleanup(() => phoneQuery.removeEventListener("change", update));
+  }
   const searchable = (value: string) => value.trim().length >= 2 || (canFindHandle() && CODE_ACCOUNT_HANDLE_PATTERN.test(value.trim()));
   const searchMode = () => searchable(query());
   const listed = () => state.rows().filter((row) => row.next);
@@ -475,7 +482,7 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
           type="search"
           icon="user-plus"
           label={canFindHandle() ? t().searchWithHandle : t().search}
-          placeholder={phone ? t().addPlaceholderShort : t().search}
+          placeholder={phone() ? t().addPlaceholderShort : t().search}
           value={query()}
           disabled={state.saving() || state.loading()}
           onInput={search}
