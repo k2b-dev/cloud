@@ -258,18 +258,21 @@ export default function PeopleScreen(props: PeopleScreenProps) {
         </>
       }
       status={
-        <FilterBar
-          query={query()}
-          state={state()}
-          onChange={setState}
-          base={base()}
-          icons={FILTER_ICONS}
-          names={{ "member-of": props.groupNames }}
-          timeZone={props.timeZone}
-          results={
-            narrowed() && current() ? t().shownOf({ shown: number(total()), total: number(figures()?.total ?? total()) }) : undefined
-          }
-        />
+        // beside an open account the list keeps its views and its search; filters that are set stay in sight
+        <Show when={!props.open || narrowed()}>
+          <FilterBar
+            query={query()}
+            state={state()}
+            onChange={setState}
+            base={base()}
+            icons={FILTER_ICONS}
+            names={{ "member-of": props.groupNames }}
+            timeZone={props.timeZone}
+            results={
+              narrowed() && current() ? t().shownOf({ shown: number(total()), total: number(figures()?.total ?? total()) }) : undefined
+            }
+          />
+        </Show>
       }
     >
       {/* on the phone the figures stand under the tabs and scroll away with the rows */}

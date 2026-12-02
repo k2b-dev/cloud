@@ -28,6 +28,16 @@ export const seenWords = (iso: string | null, t: PeopleMessages, clock: Clock): 
 /** The last day of an account as words. */
 export const lastDayText = (iso: string, clock: Clock): string => dayText(lastDay(iso), clock.locale);
 
+/** When something was last used: as `seenWords`, today with the time. */
+export const usedWords = (iso: string, t: PeopleMessages, clock: Clock): string => {
+  const seen = seenWords(iso, t, clock);
+  if (dayIn(iso, clock.timeZone) !== dayIn(clock.now, clock.timeZone)) return seen;
+  const time = new Intl.DateTimeFormat(clock.locale, { timeZone: clock.timeZone, hour: "2-digit", minute: "2-digit" }).format(
+    new Date(iso),
+  );
+  return `${seen}, ${time}`;
+};
+
 const endWords = (iso: string, t: PeopleMessages, clock: Clock): { text: string; tone: "warn" | "bad" } => {
   const day = lastDay(iso);
   const left = daysBetween(dayIn(clock.now, clock.timeZone), day);

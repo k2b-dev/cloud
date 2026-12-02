@@ -2,14 +2,14 @@ import type { PersonRecord } from "@k2b/cloud/contracts";
 import { groupDisplayName } from "@k2b/cloud/shared";
 import { dates } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { Button, Canvas, Facts, Failed, Icon, Notice, Pane, RecordHead } from "@k2b/ui/v2";
+import { Button, Canvas, Failed, Icon, Notice, Pane, RecordHead, type RecordNote, useToast } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
 import { GroupSign } from "../groups/groups.port";
 import { groupsHref } from "../groups/query";
 import { peopleMessages } from "./messages";
 import { AGENT_COLOR, avatarOf, kindWord } from "./people.port";
-import { Line, Lines, None, RecordNote, Sec } from "./record.port";
-import { type Clock, lastDayText, needNotice, seenWords } from "./words";
+import { Line, Lines, None, Pairs, Sec } from "./record.port";
+import { type Clock, lastDayText, needNotice, seenWords, usedWords } from "./words";
 
 export type PersonDevice = { id: string; name: string; createdAt: string; lastUsedAt: string | null };
 export type PersonKey = {
@@ -37,6 +37,7 @@ export type OpenPerson = {
 export default function PersonRecordPane(props: { open: OpenPerson; clock: Clock; back: string }) {
   const locale = useLocale();
   const t = () => peopleMessages.resolve([locale()]).t;
+  const toast = useToast();
   return (
     <Show
       when={props.open.record}
@@ -53,13 +54,31 @@ export default function PersonRecordPane(props: { open: OpenPerson; clock: Clock
         const agent = () => record().kind === "agent";
         const state = () =>
           record().locked
-            ? { label: t().state, value: t().locked }
+            ? { label: t().state, value: t().locked, status: "ok" as const }
             : !agent() && !record().lastSeen
               ? { label: t().state, value: t().invited, status: "warn" as const }
-              : { label: t().state, value: t().active };
+              : { label: t().state, value: t().active, status: "ok" as const };
         const admin = () =>
           core() ? (record().admin ? t().yes : t().no) : record().admin ? t().adminFromFreeIpa : t().notAdminFromFreeIpa;
-        const notice = () => needNotice(record(), t(), props.clock);
+        /** The one thing to know first: what ends, a lock, what else needs an administrator, or who decides about it. */
+        const note = (): RecordNote | undefined => {
+          const need = needNotice(record(), t(), props.clock);
+          if (need && record().need?.reason === "ends") return need;
+          if (record().locked)
+            return {
+              tone: "note",
+              icon: "lock",
+              title: record().lockedAt ? t().lockedSince({ day: dayOf(record().lockedAt!, props.clock) }) : t().lockedTitle,
+              text: agent() ? t().lockedAgentText : t().lockedText,
+            };
+          if (need) return need;
+          return core() ? undefined : { tone: "note", icon: "building-fortress", title: t().freeIpaTitle, text: t().freeIpaText };
+        };
+        const copied = (value: string) =>
+          void navigator.clipboard.writeText(value).then(
+            () => toast(t().copied),
+            () => toast(t().notCopied, { status: "bad" }),
+          );
         return (
           <Pane
             detail
@@ -86,6 +105,7 @@ export default function PersonRecordPane(props: { open: OpenPerson; clock: Clock
                         ...(record().kind === "person" ? [{ label: t().administrator, value: admin() }] : []),
                       ]),
                 ]}
+                note={note()}
                 actions={
                   <>
                     <Show when={!core()}>
@@ -101,18 +121,6 @@ export default function PersonRecordPane(props: { open: OpenPerson; clock: Clock
           >
             <Canvas label={record().name} height="fill">
               <div class="pl pl-record-page" data-port="">
-                <Show when={notice()}>{(found) => <RecordNote {...found()} />}</Show>
-                <Show when={record().locked}>
-                  <RecordNote
-                    tone="note"
-                    icon="lock"
-                    title={record().lockedAt ? t().lockedSince({ day: dayOf(record().lockedAt!, props.clock) }) : t().lockedTitle}
-                    text={agent() ? t().lockedAgentText : t().lockedText}
-                  />
-                </Show>
-                <Show when={!core()}>
-                  <RecordNote tone="note" icon="building-fortress" title={t().freeIpaTitle} text={t().freeIpaText} />
-                </Show>
                 <div class="pl-dcols" data-port="">
                   <div>
                     <Show when={agent()}>
@@ -128,17 +136,17 @@ export default function PersonRecordPane(props: { open: OpenPerson; clock: Clock
                   </div>
                   <aside class="pl-ctx" aria-label={t().facts}>
                     <Sec title={t().facts}>
-                      <div class="pl-facts" data-port="">
-                        <Facts
-                          fixedLabels
-                          items={[
-                            ...(record().handle ? [{ label: t().handle, value: record().handle!, copy: record().handle! }] : []),
-                            { label: t().accountId, value: record().id, mono: true, copy: record().id },
-                            { label: t().createdOn, value: dayOf(record().createdAt, props.clock) },
-                            { label: t().source, value: core() ? "Core" : "FreeIPA" },
-                          ]}
-                        />
-                      </div>
+                      <Pairs
+                        copyLabel={(label) => t().copy({ label })}
+                        onCopy={copied}
+                        items={[
+                          ...(record().handle ? [{ label: t().handle, value: record().handle!, copy: record().handle! }] : []),
+                          // the first two parts tell accounts apart; copying takes the whole of it
+                          { label: t().accountId, value: record().id.slice(0, 13), copy: record().id, mono: true },
+                          { label: t().createdOn, value: dayOf(record().createdAt, props.clock) },
+                          { label: t().source, value: core() ? "Core" : "FreeIPA" },
+                        ]}
+                      />
                     </Sec>
                   </aside>
                 </div>
@@ -213,11 +221,13 @@ const SignIn = (props: { open: OpenPerson; record: PersonRecord; clock: Clock })
             <Line
               lead={<Icon name="fingerprint" />}
               name={t().passkeyCount({ count: passkeys().count })}
-              meta={passkeys().lastUsedAt ? t().lastUsed({ when: seenWords(passkeys().lastUsedAt, t(), props.clock) }) : undefined}
+              meta={passkeys().lastUsedAt ? t().lastUsed({ when: usedWords(passkeys().lastUsedAt!, t(), props.clock) }) : undefined}
             />
           </Show>
           <For each={props.open.confirming ?? []}>{device("device-mobile", t().confirms)}</For>
-          <For each={props.open.phones ?? []}>{device("device-mobile", t().cloudApp)}</For>
+          <For each={props.open.phones ?? []}>
+            {(entry) => device(/tablet|ipad/i.test(entry.name) ? "device-tablet" : "device-mobile", t().cloudApp)(entry)}
+          </For>
         </Lines>
       </Show>
       <Show when={props.open.confirming === null || props.open.phones === null}>

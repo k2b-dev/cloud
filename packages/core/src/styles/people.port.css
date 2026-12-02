@@ -295,6 +295,10 @@
   padding-top: 8px;
 }
 .pl-sec h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
   font: var(--k2-t-body);
   font-weight: 600;
 }
@@ -308,36 +312,6 @@
 .pl-sec-end {
   margin-left: auto;
   flex: none;
-}
-.pl-prob {
-  display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) auto;
-  gap: 0 10px;
-  align-items: center;
-  padding: 12px var(--k2-edge);
-  border-bottom: 1px solid var(--k2-line);
-}
-.pl-prob > :first-child {
-  justify-self: center;
-  align-self: start;
-  margin-top: 2px;
-  color: var(--k2-n500);
-}
-.pl-prob b {
-  display: block;
-  font-weight: 500;
-}
-.pl-prob small {
-  display: block;
-  max-width: 560px;
-  font: var(--k2-t-meta);
-  color: var(--k2-text-2);
-}
-.pl-prob[data-tone="warn"] :is(b, :first-child:not(span, small)) {
-  color: var(--k2-warn-ink);
-}
-.pl-prob[data-tone="bad"] :is(b, :first-child:not(span, small)) {
-  color: var(--k2-bad);
 }
 .pl-lines {
   list-style: none;
@@ -453,12 +427,61 @@ div.pl-line .pl-words > b {
 .pl-dcols {
   flex: 1 0 auto;
 }
-/* the facts bring the text edge themselves */
-.pl-facts {
-  margin: 0 calc(-1 * var(--k2-edge));
+.pl-kv {
+  display: grid;
+  gap: 8px 16px;
+  margin: 0;
+  padding-bottom: 8px;
+}
+.pl-kv > div {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr);
+  gap: 16px;
+}
+.pl-kv dt {
+  color: var(--k2-subtle);
+}
+.pl-kv dd {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.pl-kv dd > span {
+  min-width: 0;
+}
+.pl-kv dd[data-mono] > span {
+  font-family: var(--k2-font-mono);
+  font-size: 12.5px;
+}
+.pl-kv button {
+  position: relative;
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--k2-n500);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+.pl-kv button::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
+.pl-kv button:hover {
+  color: var(--k2-text);
 }
 .pl-dcols > .pl-ctx {
   border-top: 1px solid var(--k2-line);
+}
+@container pl (min-width: 680px) and (max-width: 999px) {
+  .pl-kv {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 @container pl (min-width: 1000px) {
   .pl-dcols {
@@ -564,7 +587,7 @@ div.pl-line .pl-words > b {
     gap: 0;
   }
   .pl-sec[data-kind="members"] h2 {
-    display: block;
+    display: flex;
   }
 }
 @container pl (min-width: 1000px) {

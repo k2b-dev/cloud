@@ -3,7 +3,7 @@
 // @k2b/ui, and the record's head is its `RecordHead`.
 
 import { Icon } from "@k2b/ui/v2";
-import { children, type JSX, Show } from "solid-js";
+import { children, For, type JSX, Show } from "solid-js";
 
 /** One section of a record: its head with a count and a deed, then lines. */
 export const Sec = (props: { title: string; count?: string; meta?: string; deed?: JSX.Element; class?: string; children: JSX.Element }) => {
@@ -13,8 +13,8 @@ export const Sec = (props: { title: string; count?: string; meta?: string; deed?
       <header>
         <div>
           <h2>
-            {props.title}
-            <Show when={props.count}>{(count) => <em> {count()}</em>}</Show>
+            <span>{props.title}</span>
+            <Show when={props.count}>{(count) => <em>{count()}</em>}</Show>
           </h2>
           <Show when={props.meta}>{(meta) => <p>{meta()}</p>}</Show>
         </div>
@@ -77,20 +77,32 @@ export const Line = (props: Parameters<typeof LineWords>[0]) => (
   </li>
 );
 
-/** What stands first about a record: a problem and what follows from it, or who decides about it; its deed at the end. */
-export const RecordNote = (props: { tone: "note" | "warn" | "bad"; icon: string; title: string; text?: string; deed?: JSX.Element }) => {
-  const deed = children(() => props.deed);
-  return (
-    <div class="pl pl-prob" data-port="" data-tone={props.tone}>
-      <Icon name={props.icon} />
-      <span>
-        <b>{props.title}</b>
-        <Show when={props.text}>{(text) => <small>{text()}</small>}</Show>
-      </span>
-      {deed()}
-    </div>
-  );
-};
+/** Facts as label and value, in two columns where there is room; a value that is copied says so right after it. */
+export const Pairs = (props: {
+  items: readonly { label: string; value: string; copy?: string; mono?: boolean }[];
+  copyLabel: (label: string) => string;
+  onCopy: (value: string) => void;
+}) => (
+  <dl class="pl-kv" data-port="">
+    <For each={props.items}>
+      {(item) => (
+        <div>
+          <dt>{item.label}</dt>
+          <dd data-mono={item.mono ? "" : undefined}>
+            <span title={item.copy}>{item.value}</span>
+            <Show when={item.copy}>
+              {(copy) => (
+                <button type="button" aria-label={props.copyLabel(item.label)} onClick={() => props.onCopy(copy())}>
+                  <Icon name="copy" />
+                </button>
+              )}
+            </Show>
+          </dd>
+        </div>
+      )}
+    </For>
+  </dl>
+);
 
 /** A quiet sentence where a section has no lines. */
 export const None = (props: { children: JSX.Element }) => (

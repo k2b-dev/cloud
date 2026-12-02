@@ -6,7 +6,7 @@ import { useLocale } from "@k2b/ui";
 import { Button, Canvas, Failed, Icon, Input, Mark, Menu, Notice, Pane, RecordHead, useToast, VirtualList } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { groupColor, Sign } from "../people/people.port";
-import { Line, Lines, LineWords, None, RecordNote, Sec } from "../people/record.port";
+import { Line, Lines, LineWords, None, Sec } from "../people/record.port";
 import { GroupSign } from "./groups.port";
 import { type GroupsMessages, groupsMessages } from "./messages";
 import { groupsHref } from "./query";
@@ -89,6 +89,13 @@ export default function GroupRecordPane(props: { open: OpenGroup; admin: boolean
                     : []),
                   { label: t().source, value: core() ? "Core" : "FreeIPA" },
                 ]}
+                note={
+                  !core()
+                    ? { tone: "note", icon: "building-fortress", title: t().freeIpaTitle, text: t().freeIpaText }
+                    : managers().count === 0
+                      ? { tone: "warn", icon: "user-question", title: t().nobodyManages, text: t().nobodyManagesText }
+                      : undefined
+                }
                 actions={
                   <>
                     <Show when={!core()}>
@@ -116,16 +123,6 @@ export default function GroupRecordPane(props: { open: OpenGroup; admin: boolean
               />
             }
           >
-            <Show when={!core()}>
-              <Canvas label={t().freeIpaTitle}>
-                <RecordNote tone="note" icon="building-fortress" title={t().freeIpaTitle} text={t().freeIpaText} />
-              </Canvas>
-            </Show>
-            <Show when={core() && managers().count === 0}>
-              <Canvas label={t().nobodyManages}>
-                <RecordNote tone="warn" icon="user-question" title={t().nobodyManages} text={t().nobodyManagesText} />
-              </Canvas>
-            </Show>
             <Canvas label={name()} height="fill">
               <GroupBody open={props.open} record={record()} admin={props.admin} listSearch={props.listSearch} apps={props.apps} />
             </Canvas>
