@@ -432,6 +432,16 @@ reports after the timeout names what it waited for, not the cleanup in
 kept across tests closes with its browser.
 `packages/ui/test/browser.browser.test.ts` guards this recovery.
 
+Opening a page or context uses the existing 20 s launch budget too. If an
+opening never answers, a page reports a crash, or a replacement reaches its
+own launch timeout or cannot connect to its remote endpoint,
+the shared helper keeps that failure and rejects later opens in the file
+immediately. It retires the affected browser through the bounded close below.
+A disconnected browser after a test timeout still gets its normal replacement;
+successful recovery does not fail later tests. A local replacement killed by
+Bun while launching or opening a page also remains retryable. The browser
+helper tests guard terminal failures and both kinds of timeout recovery.
+
 `browser.close()` from `launchBrowser()` is bounded. It asks the browser to
 exit and waits up to 2 s, then kills its process group and waits up to 2 s until
 no living member remains. Zombies and dead processes awaiting reaping count
