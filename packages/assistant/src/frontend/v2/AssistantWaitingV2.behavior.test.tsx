@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import type { AiOpenQuestion } from "@k2b/cloud/ai";
 import type { PendingApproval } from "@k2b/cloud/contracts/approvals";
 import { type AiOpenQuestionsCursor, aiOpenQuestionsPage, compareAiOpenQuestions } from "@k2b/cloud/contracts/open-questions";
@@ -158,23 +158,51 @@ test("Load more that brings nothing new moves the focus to the last row, also be
   expect(h.document.activeElement === h.button(h.row("Zugang eintragen")!)).toBe(true);
 });
 
+/**
+ * The clock that arms the approval cards (`Armed` in Approvals.tsx, 500 ms), in the test's hands: a card is inert, and
+ * takes no focus, until `arm` is called.
+ */
+const holdArming = () => {
+  const pending: (() => void)[] = [];
+  const real = globalThis.setTimeout;
+  const spy = spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, ms?: number, ...args: unknown[]) => {
+    if (ms !== 500) return real(run, ms, ...args);
+    pending.push(run);
+    return real(() => {}, 0);
+  }) as typeof setTimeout);
+  cleanups.push(() => spy.mockRestore());
+  return () => {
+    for (const run of pending.splice(0)) run();
+  };
+};
+/** The cards that take no focus yet. */
+const inert = (h: ReturnType<typeof mount>) => h.root.querySelectorAll(".cloud-approval [inert]").length;
+
 test("without a row it moves to the last approval card, and never to one of its answers", async () => {
+  const arm = holdArming();
   const h = mount({ cards });
-  // The cards take no focus until their answers are armed (`Armed` in Approvals.tsx).
-  await waitFor(() => h.root.querySelector(".cloud-approval [inert]") === null);
+  await waitFor(() => inert(h) === 2);
+  arm();
+  expect(inert(h)).toBe(0);
   await loadNothingNew(h, approvals);
   const all = [...h.root.querySelectorAll(".cloud-approval")];
   expect(all).toHaveLength(2);
   expect(h.document.activeElement === all[1]!.querySelector("[data-approval-frame]")).toBe(true);
 });
 
-test("without a row or a card that takes the focus it moves to the page itself", async () => {
-  // No card at all, and cards whose answers are not armed yet.
-  for (const start of [{}, { cards }]) {
-    const h = mount(start);
-    await loadNothingNew(h, approvals);
-    expect(h.document.activeElement?.getAttribute("data-k2-part")).toBe("Pane");
-  }
+test("without a row or a card it moves to the page itself", async () => {
+  const h = mount();
+  await loadNothingNew(h, approvals);
+  expect(h.document.activeElement?.getAttribute("data-k2-part")).toBe("Pane");
+});
+
+test("a card whose answers are not armed yet takes no focus, so it moves to the page itself", async () => {
+  holdArming();
+  const h = mount({ cards });
+  await waitFor(() => inert(h) === 2);
+  await loadNothingNew(h, approvals);
+  expect(inert(h)).toBe(2);
+  expect(h.document.activeElement?.getAttribute("data-k2-part")).toBe("Pane");
 });
 
 for (const [what, leave] of [

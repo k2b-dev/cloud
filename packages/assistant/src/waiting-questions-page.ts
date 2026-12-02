@@ -128,8 +128,9 @@ export function connectWaitingQuestions(
   const placeFocus = (pressed: Element | null, place: Element | null, added: ReadonlySet<string>) => {
     // On the body the focus fell, with the button that rendering removed; or the person went there (`watchLeaving`).
     if (document.activeElement !== pressed && document.activeElement !== document.body) return;
-    const root = state.element();
-    const entries = [...(root?.querySelectorAll<HTMLElement>("[data-waiting-question]") ?? [])];
+    // The v2 view gives no element: its Pane and Row take no ref, so the page is searched.
+    const root = state.element() ?? document.body;
+    const entries = [...(root.querySelectorAll<HTMLElement>("[data-waiting-question]") ?? [])];
     const focusEntry = (entry: HTMLElement) => {
       // The v1 view marks the row itself, the v2 view the title in its `Row`.
       const row = entry.closest<HTMLElement>('[data-k2-part="Row"]') ?? entry;
@@ -173,8 +174,14 @@ export function connectWaitingQuestions(
     const pressed = document.activeElement;
     const place = pressed?.closest('[data-k2-part="Pane"]') ?? null;
     const stopWatching = watchLeaving(pressed);
-    const added = await readMore();
-    if (!stopWatching() && added) placeFocus(pressed, place, added);
+    let added: ReadonlySet<string> | undefined;
+    let left = true;
+    try {
+      added = await readMore();
+    } finally {
+      left = stopWatching();
+    }
+    if (!left && added) placeFocus(pressed, place, added);
   };
   /** Reads on and answers with the new rows; undefined when a later change of the page took over. */
   const readMore = async (): Promise<ReadonlySet<string> | undefined> => {
