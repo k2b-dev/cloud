@@ -295,12 +295,11 @@ test.each([1440, 390])(
   async (width) => {
     const page = await open("ablagen-inhalt");
     let release = () => {};
-    const pending = new Promise<void>((resolve) => {
-      release = resolve;
-    });
     try {
       await page.route("**/api/filesv2/admin/versions*", async (route) => {
-        await pending;
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
         await route.fulfill({
           json: [{ id: "v1", created: "2026-11-29T12:00:00Z", size: 42, pinned: false, comment: "Alte Fassung", author: "Mira" }],
         });
@@ -314,20 +313,66 @@ test.each([1440, 390])(
       await settled(page);
       const table = dialog.locator("table");
       const before = (await table.boundingBox())!;
-      await shot(page, "versions-loading", width);
-      expect(await table.locator("tbody").textContent()).toBe("");
-      expect(await table.getByRole("button").count()).toBe(0);
-      const bars = await table.locator("tbody td").evaluateAll((nodes) =>
-        nodes.map((node) => ({
-          width: Number.parseFloat(getComputedStyle(node, "::after").width),
-          height: Number.parseFloat(getComputedStyle(node, "::after").height),
-        })),
-      );
-      expect(bars.every((bar) => bar.width > 0 && bar.height === 10)).toBe(true);
-      release();
-      await dialog.getByRole("cell", { name: /Alte Fassung/ }).waitFor();
-      await settled(page);
-      expect((await table.boundingBox())!.height).toBe(before.height);
+      for (const phase of ["first", "later"]) {
+        expect(await table.locator("tbody").textContent()).toBe("");
+        expect(await table.getByRole("button").count()).toBe(0);
+        const shape = await table.evaluate((node) => {
+          const content = node.closest(".fa-dlg")!.getBoundingClientRect();
+          const heads = [...node.querySelectorAll("th")];
+          return [...node.querySelectorAll("tbody td")].map((cell, index) => {
+            const box = cell.getBoundingClientRect();
+            const style = getComputedStyle(cell, "::after");
+            const head = heads[index]!;
+            const column = head.getBoundingClientRect();
+            const range = document.createRange();
+            range.selectNodeContents(head);
+            const text = range.getBoundingClientRect();
+            const left = box.left + Number.parseFloat(style.left);
+            const width = Number.parseFloat(style.width);
+            return {
+              left,
+              right: left + width,
+              width,
+              height: Number.parseFloat(style.height),
+              columnLeft: column.left,
+              columnRight: column.right,
+              textLeft: text.left,
+              textRight: text.right,
+              contentLeft: content.left,
+              contentRight: content.right,
+            };
+          });
+        });
+        expect(shape).toHaveLength(4);
+        for (const bar of shape) {
+          expect(bar.left).toBeGreaterThanOrEqual(bar.columnLeft);
+          expect(bar.right).toBeLessThanOrEqual(bar.columnRight);
+          expect(bar.left).toBeGreaterThanOrEqual(bar.contentLeft);
+          expect(bar.right).toBeLessThanOrEqual(bar.contentRight);
+          expect(bar.width).toBeGreaterThan(0);
+        }
+        expect(shape[0]!.left).toBe(shape[0]!.textLeft);
+        expect(shape[1]!.right).toBeCloseTo(shape[1]!.textRight, 3);
+        expect(shape[2]!.left).toBe(shape[2]!.textLeft);
+        expect(shape.slice(0, 3).every((bar) => bar.height === 10)).toBe(true);
+        expect(shape[3]!.width).toBe(16);
+        expect(shape[3]!.height).toBe(16);
+        await shot(page, `versions-loading-${phase}`, width);
+        release();
+        await dialog.getByRole("cell", { name: /Alte Fassung/ }).waitFor();
+        await settled(page);
+        const sign = (await table.locator("tbody button .k2-icon").boundingBox())!;
+        expect(shape[3]!.left).toBeCloseTo(sign.x, 3);
+        expect(shape[3]!.right).toBeCloseTo(sign.x + sign.width, 3);
+        expect((await table.boundingBox())!.height).toBe(before.height);
+        if (phase === "first") {
+          await dialog.getByRole("button", { name: "Schließen", exact: true }).last().click();
+          await dialog.waitFor({ state: "hidden" });
+          await versions.evaluate((node: HTMLButtonElement) => node.click());
+          await dialog.locator("table[data-loading]").waitFor();
+          await settled(page);
+        }
+      }
     } finally {
       release();
       await page.close();

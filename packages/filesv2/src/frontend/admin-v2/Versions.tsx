@@ -143,9 +143,9 @@ export default function Versions(props: {
                       {(index) => (
                         <tr aria-hidden="true" style={{ height: `${layout.shape().heights[index] ?? 40}px` }}>
                           <td />
+                          <td data-num="" />
                           <td />
-                          <td />
-                          <td />
+                          <td data-end="" />
                         </tr>
                       )}
                     </For>

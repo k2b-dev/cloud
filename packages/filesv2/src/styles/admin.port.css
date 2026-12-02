@@ -880,11 +880,22 @@ button.fa-open.fa-ttl {
   gap: 12px;
   color: var(--k2-n800);
 }
-.fa-dlg .fa-t[data-loading] tbody td:first-child::after {
+.fa-dlg .fa-t[data-loading] tbody tr td:first-child::after {
   left: 0;
 }
-.fa-dlg .fa-t[data-loading] tbody td:last-child::after {
-  right: 0;
+.fa-dlg .fa-t[data-loading] tbody tr td[data-end]::before {
+  content: "";
+  display: block;
+  width: var(--k2-h-control);
+  height: var(--k2-h-control);
+  margin-left: auto;
+}
+.fa-dlg .fa-t[data-loading] tbody tr td[data-end]::after {
+  left: auto;
+  right: calc((var(--k2-h-control) - 16px) / 2);
+  top: calc(50% - 8px);
+  width: 16px;
+  height: 16px;
 }
 .fa-pathbox {
   background: var(--k2-n50);
