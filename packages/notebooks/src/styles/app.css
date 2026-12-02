@@ -42,10 +42,6 @@
 .notebook-book-main > .notebook-book-content {
   padding-top: 1.5rem;
 }
-/* A table's text stands on the text edge of the paragraphs around it. */
-.notebook-book-main .notebook-book-content table :is(th, td):first-child {
-  padding-inline-start: 0;
-}
 /* The formatting strip scrolls horizontally, so it clips anything painted
    outside a button. Keyboard focus therefore stays inside the button: a blue
    icon on a faint blue tint instead of the shared outer ring. The selector

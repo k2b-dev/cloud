@@ -18,6 +18,10 @@ const render = (
   historyIncomplete = false,
   selectedNoteId: string | null = html === null ? null : "note02",
   sidebarCollapsed = false,
+  authors: Parameters<typeof BookPage>[0]["authors"] = {
+    createdBy: { kind: "user", id: "u-ada", displayName: "Ada Renz", avatarHash: null },
+    lastEditedBy: { kind: "user", id: "u-lena", displayName: "Lena Hartwig", avatarHash: null },
+  },
 ) =>
   renderToString(() =>
     createComponent(LocaleProvider, {
@@ -39,10 +43,7 @@ const render = (
               noteTitle: "Welcome",
               cursor: null,
               now: "2026-10-16T17:30:00.000Z",
-              authors: {
-                createdBy: { kind: "user", id: "u-ada", displayName: "Ada Renz", avatarHash: null },
-                lastEditedBy: { kind: "user", id: "u-lena", displayName: "Lena Hartwig", avatarHash: null },
-              },
+              authors,
               updatedAt: "2026-10-16T17:26:00.000Z",
               navigationHidden: false,
               fullWidth: false,
@@ -141,6 +142,12 @@ describe("Book on v2", () => {
     }
     // the pane keeps one name while the reader moves from note to note
     expect((await selectHtml(html, '[data-k2-part="Pane"]'))[0]?.attributes["aria-label"]).toBe("Company handbook");
+  });
+  test("a reader's head never starts empty: the last change also without a known person, the notebook without a note", async () => {
+    const start = async (html: string) => (await selectHtml(html, '[data-slot="head"] .k2-bar-start'))[0]?.text.trim();
+    expect(await start(render(false, false, "en", undefined, false, undefined, false, null))).toBe("last changed 4 minutes ago");
+    expect(await start(render(false, false, "de", undefined, false, undefined, false, null))).toBe("zuletzt vor 4 Minuten");
+    expect(await start(render(false, false, "en", null))).toBe("Company handbook");
   });
   test("the sidebar can be hidden, and a page renders it hidden as the person left it", async () => {
     expect(await selectHtml(render(), "[data-k2-workspace][data-collapsible]:not([data-collapsed])")).toHaveLength(1);

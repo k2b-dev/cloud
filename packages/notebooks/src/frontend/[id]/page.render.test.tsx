@@ -275,6 +275,15 @@ test("a book page is one v2 workspace with the reading order beside the note and
   expect(await renderEmptyNotebook("book")).toContain(`rel="stylesheet" href="${katexStylesHref}"`);
 });
 
+test("on the phone the bar names the notebook, and that name is the button of the menu with its chapters", async () => {
+  const html = await renderBookPage();
+  // Layout shows the title as the menu's button where the page brings a navigation
+  expect(await select(html, ".layout-shell-content[data-workspace-navigation]")).toHaveLength(1);
+  const [title] = await select(html, ".layout-header .layout-header-title-menu");
+  expect(title?.attributes["aria-haspopup"]).toBe("dialog");
+  expect(title?.text).toBe("Empty notebook, Menü");
+});
+
 test.each(["write", "book"] as const)(
   "a notebook shown in %s mode records itself as the notebook the Notebooks entry opens next",
   async (mode) => {

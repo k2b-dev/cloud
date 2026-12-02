@@ -53,13 +53,15 @@ export default function BookHead(props: BookHeadProps) {
   const openComments = () => (shown().selectedNoteId ? (shown().openComments ?? 0) : 0);
   const entry = () => comments().bookEntry({ count: openComments() });
   const editor = () => (shown().selectedNoteId ? (shown().authors?.lastEditedBy ?? null) : null);
-  // "zuletzt Lena Hartwig · vor 4 Min": the first note counts from the server's time, a later one from the browser's
+  // "zuletzt Lena Hartwig · vor 4 Min", or only when it changed while nobody is known to have changed it: the first note
+  // counts from the server's time, a later one from the browser's
   const lastChanged = () => {
     const last = editor();
-    const updatedAt = shown().updatedAt;
-    if (!last || !updatedAt) return null;
+    const updatedAt = shown().selectedNoteId ? shown().updatedAt : null;
+    if (!updatedAt) return null;
     const base = shown() === props.initial ? props.now : new Date().toISOString();
-    return book().lastChanged({ name: last.displayName, when: dates.formatDateTimeRelative(updatedAt, { base, locale: locale() }) });
+    const when = dates.formatDateTimeRelative(updatedAt, { base, locale: locale() });
+    return last ? book().lastChanged({ name: last.displayName, when }) : book().lastChangedAt({ when });
   };
 
   // Who changed the note last, with their face, and when (rule: people are visible); the words are cut first.
@@ -105,8 +107,13 @@ export default function BookHead(props: BookHeadProps) {
               ]}
             />
           </Show>
-          {/* a reader's head has room for who changed the note last, also on the phone */}
-          <Show when={!shown().canWrite}>{changedBy()}</Show>
+          {/* a reader's head has room for who changed the note last, also on the phone; without a note it names the
+              notebook, so the row's start is never empty */}
+          <Show when={!shown().canWrite}>
+            <Show when={shown().selectedNoteId} fallback={<Text>{shown().notebookName}</Text>}>
+              {changedBy()}
+            </Show>
+          </Show>
         </>
       }
       end={

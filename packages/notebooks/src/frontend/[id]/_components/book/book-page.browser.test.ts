@@ -385,6 +385,22 @@ for (const width of [1440, 390]) {
       expect((await measureV2Layout(page, { root: '[data-k2-part="Pane"]' })).problems).toEqual([]);
       expect((await measureV2Layout(page, { root: '[data-k2-workspace] [data-k2-part="Bar"]' })).problems).toEqual([]);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+      // a table stands on the text edge: its box (the row lines), its first words and the end of its last column
+      const table = await page.evaluate(() => {
+        const round = (value: number) => Math.round(value * 10) / 10 + 0;
+        const prose = document.querySelector("#notebook-book-content > p")!.getBoundingClientRect();
+        const wrap = document.querySelector("#notebook-book-content .md-table-wrap")!;
+        const row = wrap.querySelector("tbody tr")!;
+        const first = row.firstElementChild!.querySelector(".md-table-cell")!;
+        const last = row.lastElementChild!.querySelector(".md-table-cell")!;
+        return {
+          lines: [round(row.getBoundingClientRect().left - prose.left), round(prose.right - row.getBoundingClientRect().right)],
+          box: [round(wrap.getBoundingClientRect().left - prose.left), round(prose.right - wrap.getBoundingClientRect().right)],
+          words: round(first.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(first).paddingLeft) - prose.left),
+          end: round(prose.right - last.getBoundingClientRect().right + Number.parseFloat(getComputedStyle(last).paddingRight)),
+        };
+      });
+      expect(table).toEqual({ lines: [0, 0], box: [0, 0], words: 0, end: 0 });
       // short and long notes keep one reading width
       expect(await page.locator(main).evaluate((port) => getComputedStyle(port).scrollbarGutter)).toBe("stable");
       expect(await page.evaluate(() => (window as BookWindow).serverArticle === document.getElementById("notebook-book-content"))).toBe(
@@ -503,22 +519,31 @@ test("an address with an anchor opens at its heading, and mounting the islands k
   }
 }, 60_000);
 
-test("390: the shell's menu reaches Book's page tree", async () => {
-  const page = await open(390);
-  try {
-    // the phone's title row opens Cloud's menu, which renders the navigation the sidebar provides: the notebook and
-    // its pages
-    await page.evaluate(() => window.openShellMenu?.());
-    const menu = page.getByRole("dialog").filter({ hasText: "Überblick" });
-    await menu.waitFor();
-    expect(await menu.textContent()).toContain("Handbuch Lager");
-    await menu.getByRole("link", { name: "Überblick" }).waitFor({ state: "visible" });
-    // and Cloud's search offers no command to hide a sidebar the phone does not have
-    expect(await page.evaluate(() => window.navigationCommandTitle?.() ?? null)).toBeNull();
-  } finally {
-    await close(page);
-  }
-}, 60_000);
+for (const [who, query] of [
+  ["a writer", ""],
+  ["a reader", "&reader=1"],
+] as const)
+  test(`390: the shell's menu leads ${who} to the notebook, its chapters and its tags`, async () => {
+    const page = await open(390, `/app/notebooks/book01/notes/note01?mode=book${query}`);
+    try {
+      // the phone's title row opens Cloud's menu, which renders the navigation the sidebar provides: the notebook, its
+      // pages and its tags
+      await page.evaluate(() => window.openShellMenu?.());
+      const menu = page.getByRole("dialog").filter({ hasText: "Überblick" });
+      await menu.waitFor();
+      expect(await menu.textContent()).toContain("Handbuch Lager");
+      expect(await menu.textContent()).toContain("lager");
+      // and Cloud's search offers no command to hide a sidebar the phone does not have
+      expect(await page.evaluate(() => window.navigationCommandTitle?.() ?? null)).toBeNull();
+      // a chapter opens in place
+      await menu.getByRole("link", { name: "Überblick" }).waitFor({ state: "visible" });
+      await menu.getByRole("link", { name: "Wareneingang" }).click();
+      await page.locator("#notebook-book-content h1", { hasText: "Wareneingang" }).waitFor();
+      expect(new URL(page.url()).pathname).toBe("/app/notebooks/book01/notes/note02");
+    } finally {
+      await close(page);
+    }
+  }, 60_000);
 
 test("scrolling keeps the reading position in the entry at most every 150 ms, and finding it reads few styles", async () => {
   const page = await open(1440);

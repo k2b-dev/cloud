@@ -51,6 +51,20 @@
   color: var(--k2-n800);
 }
 
+/* A table stands on the text edge, as the v2 Prose table does (`.k2-prose` in v2.css): its box does not bleed past the
+   paragraphs, the first column starts and the last one ends on their edge. */
+.nb-book .notebook-book-content .md-table-wrap {
+  margin-inline: 0;
+}
+.nb-book .notebook-book-content :is(th, td):first-child,
+.nb-book .notebook-book-content :is(th, td):first-child > .md-table-cell {
+  padding-inline-start: 0;
+}
+.nb-book .notebook-book-content :is(th, td):last-child,
+.nb-book .notebook-book-content :is(th, td):last-child > .md-table-cell {
+  padding-inline-end: 0;
+}
+
 /* The way on at the page's end: two choice cards under a line (the mockup's `.pn`). */
 .nb-book .nb-book-pn {
   display: grid;
