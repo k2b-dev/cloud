@@ -24,7 +24,7 @@ export function formFieldError(
 ): string | undefined {
   const required = Boolean(entry.required || field.required);
   const empty = value === undefined || value === null || value === "" || (Array.isArray(value) && !value.length);
-  if (required && empty && field.type !== "boolean") return fieldValidationMessages(context.locale).required;
+  if (required && (field.type === "boolean" ? value !== true : empty)) return fieldValidationMessages(context.locale).required;
   // Browser relations use public IDs and temporary inline IDs; existence and
   // access checks belong to the server, whose relation validator expects UUIDs.
   const handler = handlers[field.type];
