@@ -69,7 +69,7 @@ export type BlockDraftState = {
 
 export type BlockTreeProps = {
   blocks: readonly Block[];
-  /** `result` in the conversation, `review` inside an approval, `preview` in search. */
+  /** `result` in the conversation, `review` inside an approval, `preview` in search; a tile uses `WidgetBlockTree`. */
   host: "result" | "review" | "preview";
   locale: string;
   timeZone: string;
@@ -729,7 +729,14 @@ function DraftBlock(props: { block: Leaf<"Draft">; draft?: BlockDraftState }) {
 const WIDTH_SPANS = { third: "2", half: "3", twoThirds: "4", full: "6" } as const;
 const widthOf = (block: Block): string | undefined => ("width" in block && block.width ? WIDTH_SPANS[block.width] : undefined);
 
-function Leaf(props: { block: Block; host: Host; locale: string; timeZone: string; choice?: BlockChoiceState; draft?: BlockDraftState }) {
+export function BlockLeaf(props: {
+  block: Block;
+  host: Host;
+  locale: string;
+  timeZone: string;
+  choice?: BlockChoiceState;
+  draft?: BlockDraftState;
+}) {
   const words = () => blockWords(props.locale);
   const block = props.block;
   // The v2 kinds stand in a v2 scope of their own: their parts read v2's tokens, which every Cloud page loads.
@@ -853,7 +860,7 @@ function Leaf(props: { block: Block; host: Host; locale: string; timeZone: strin
         </Show>
       );
     default:
-      // Forms, buttons and actions belong to Code pages; the contract keeps them out of every other host.
+      // Code controls render on their pages. View forms are a contract until their submission flow is available.
       return null;
   }
 }
@@ -891,7 +898,7 @@ function Blocks(props: {
           >
             <For each={group}>
               {(block) => (
-                <Leaf
+                <BlockLeaf
                   block={block}
                   host={props.host}
                   locale={props.locale}
