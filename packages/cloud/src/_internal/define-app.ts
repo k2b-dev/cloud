@@ -63,6 +63,7 @@ import {
   type CapabilityDefinitions,
   CapabilityOriginSchema,
 } from "../contracts/capabilities";
+import { capabilityViewLevel } from "../contracts/capability-view-level";
 import { type AppInstallable, installableContains, validateInstallable } from "../contracts/installable";
 import { type BoundNotificationMap, bindNotificationDefinitions, type NotificationDefinitionMap } from "../contracts/notification-types";
 import { type PlatformPermission, PlatformPermissionSchema } from "../contracts/outgoing-mail";
@@ -1124,6 +1125,8 @@ export const defineApp = <
             const serialized = serializeCapabilityProviderResult(result, {
               review: kind === "review",
               nonIdempotentAction: kind === "action" && operation?.manifest.idempotency === "none",
+              viewLevel: capabilityViewLevel(c.req.raw.headers),
+              locale: requestLocale,
             });
             return new Response(serialized.body, {
               status: serialized.status,

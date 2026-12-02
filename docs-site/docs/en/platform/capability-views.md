@@ -95,7 +95,7 @@ locale.
 | `Section`, `Text`, `Heading`, `Notice` | yes | yes | yes |
 | `Stats`, `Table`, `Detail`, `Chart` | yes | yes | yes |
 | `Cards`, `Image`, `Explorer` | yes | yes | yes |
-| `Timeline`, `List`, `Figure`, `Ticks`, `Status`, `Links` | yes | yes | yes |
+| `Timeline`, `List`, `Figure`, `Ticks`, `Status`, `Links` (view level 2) | yes | no | yes |
 | `Link` | Cloud paths of the app, resource links, `https:` | Cloud paths | Cloud paths |
 | `Form` | yes | no | yes |
 | `Choice` | yes | no | no |
@@ -164,13 +164,41 @@ relative to the item, and `items` may point into `data`:
 | `href` | A Cloud path or resource link, with the same rules as `Link`. Never an `https:` address: a row has no room to name the host it leads to, so use a `Link` block |
 | `action` | `{ label, href }`: `label` is literal (at most 24 characters), `href` a path, with the same rules as `href`. One framed link at the row's end, such as **Prüfen** |
 
-The renderer draws the rows by what they carry. When every row has `units`,
-the list shows filled places: a tick per place, open places outlined in
-amber, and the count beside them. When a row has a `time`, the list is an
-agenda: the time in front, a stroke in the row's colour, the people at the
-end. Otherwise each row leads with the person's face or the row's mark. An
-`action` is a link, never a button that changes something; a change stays a
+The mapping decides how the rows are drawn. A field outside the form's list is
+rejected:
+
+| Mapping | Form | Fields beside `id` and `title` |
+| --- | --- | --- |
+| has `units` | Filled places: a tick per place, open places outlined in amber, and the count beside them. Every row needs `units` | `meta`, `href` |
+| has `time` | An agenda: the time in front (empty for a row without one), a stroke in the row's colour, the people at the end | `subtitle`, `color`, `state`, `people`, `href` |
+| neither | Rows that lead with the person's face or the row's mark; a person who is not the title is named in the note | `subtitle`, `meta`, `icon`, `color`, `person`, `people`, `href`, `action` |
+
+An `action` is a link, never a button that changes something; a change stays a
 capability Action with its approval.
+
+## View levels
+
+A new block kind raises the **view level**. Level 1 is every release before the
+level existed; level 2 adds `Timeline`, `List`, `Figure`, `Ticks`, `Status` and
+`Links`.
+
+- **An app declares nothing.** It returns the blocks it wants; the `@k2b/cloud`
+  it is built with knows each kind's level.
+- **The caller names its level** in the `x-cloud-view-level` header: Core for
+  what it draws itself (Gustav, choices, MCP, search previews), the capability
+  client for a page. Core never asks for more than it knows, and passes on the
+  level of any other caller.
+- **A caller of a lower level gets text.** The app sends a newer block as a
+  `Text` with the words a terminal reads, in the same place; `data`, summary and
+  older blocks stay. An older Core sends no header and counts as level 1, so an
+  app may move to a newer `@k2b/cloud` before its Core does. When the words do
+  not fit the result limit, the view is left out and `data` stays.
+- **Minimum host:** to see the drawings instead of their words, Core needs the
+  release that brought the level. Update Core first when that matters; nothing
+  fails in the other order.
+
+An app built with an older `@k2b/cloud` that returns a kind it does not know
+still fails its own validation.
 
 ## References
 

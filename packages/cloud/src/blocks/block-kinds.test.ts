@@ -80,11 +80,16 @@ const links = {
 const all = [timeline, agenda, shifts, requests, figure, ticks, status, links];
 
 describe("the shared block kinds for widgets", () => {
-  test("bind and pass on every host that shows results, approvals and search previews", () => {
+  test("bind and pass on every host that shows results and search previews", () => {
     const blocks = bindView(view(all), { events }).blocks;
-    for (const host of ["result", "review", "preview"] as const) expect(validateBlocks(blocks, host, ctx)).toEqual(blocks);
+    for (const host of ["result", "preview"] as const) expect(validateBlocks(blocks, host, ctx)).toEqual(blocks);
     // a Code page draws its own panels: none of these kinds stands on one
     for (const block of blocks) expect(() => validateBlocks([block], "page", { appId: "spaces", appPrefixes: [] })).toThrow("blocks_host");
+    // an approval takes other blocks, in a section too
+    for (const block of blocks) {
+      expect(() => validateBlocks([block], "review", ctx)).toThrow("blocks_host");
+      expect(() => validateBlocks([{ kind: "Section", title: "Details", children: [block] }], "review", ctx)).toThrow("blocks_host");
+    }
     expect(blocks[1]).toMatchObject({ kind: "List", items: events });
   });
 
@@ -98,7 +103,7 @@ describe("the shared block kinds for widgets", () => {
           ctx,
         );
     expect(bad({ c: "red" }, { color: ["c"] })).toThrow("blocks_mapping");
-    expect(bad({ s: "soon" }, { state: ["s"] })).toThrow("blocks_mapping");
+    expect(bad({ s: "soon", t: "08:30" }, { state: ["s"], time: ["t"] })).toThrow("blocks_mapping");
     expect(bad({ p: Array.from({ length: 9 }, (_, i) => `P${i}`) }, { people: ["p"] })).toThrow("blocks_mapping");
     expect(bad({ u: { filled: 5, total: 4 } }, { units: ["u"] })).toThrow("blocks_mapping");
     expect(bad({ i: "<b>" }, { icon: ["i"] })).toThrow("blocks_mapping");
@@ -121,6 +126,63 @@ describe("the shared block kinds for widgets", () => {
     expect(bad({ h: "https://pay.example.net/inv/17" }, { action: { label: "Prüfen", href: ["h"] } })).toThrow("blocks_foreign_path");
   });
 
+  test("a list takes only the fields its form draws", () => {
+    const items = [
+      {
+        id: "a",
+        t: "Frühdienst",
+        s: "Werk 2",
+        m: "07–15",
+        at: "07:00",
+        u: { filled: 1, total: 2 },
+        p: "Ada Lenz",
+        w: ["Ada Lenz"],
+        i: "ti ti-users",
+        c: "#2563eb",
+        x: "past",
+        h: "/app/spaces/a",
+      },
+    ];
+    const all = {
+      subtitle: ["s"],
+      meta: ["m"],
+      time: ["at"],
+      icon: ["i"],
+      color: ["c"],
+      state: ["x"],
+      person: ["p"],
+      people: ["w"],
+      units: ["u"],
+      href: ["h"],
+      action: { label: "Prüfen", href: ["h"] },
+    };
+    type Field = keyof typeof all;
+    const takes = (lead: Field | undefined, field: Field) => {
+      const row = { id: ["id"], title: ["t"], ...(lead ? { [lead]: all[lead] } : {}), [field]: all[field] };
+      try {
+        validateBlocks([{ kind: "List", items, row }], "result", ctx);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const taken = (lead: Field | undefined, not: Field[]) =>
+      (Object.keys(all) as Field[]).filter((field) => field !== lead && !not.includes(field) && takes(lead, field)).sort();
+    expect(taken("units", [])).toEqual(["href", "meta"]);
+    expect(taken("time", ["units"])).toEqual(["color", "href", "people", "state", "subtitle"]);
+    expect(taken(undefined, ["units", "time"])).toEqual(["action", "color", "href", "icon", "meta", "people", "person", "subtitle"]);
+    // units are drawn in every row or in none
+    const units = { id: ["id"], title: ["t"], units: ["u"] };
+    expect(() => validateBlocks([{ kind: "List", items: [...items, { id: "b", t: "Nacht" }], row: units }], "result", ctx)).toThrow(
+      "blocks_mapping",
+    );
+  });
+
+  test("a timeline's text names the spans its bar draws", () => {
+    const outside = { ...timeline, spans: [...timeline.spans, { start: 21, end: 22, label: "Nach dem Tag" }] };
+    expect(blocksText(validateBlocks([outside], "result", ctx))).not.toContain("Nach dem Tag");
+  });
+
   test("the drawn values stay within their contract", () => {
     const fails = (block: unknown) => () => validateBlocks([block], "result", ctx);
     expect(fails({ ...timeline, from: 12, to: 8 })).toThrow();
@@ -128,6 +190,8 @@ describe("the shared block kinds for widgets", () => {
     expect(fails({ ...timeline, spans: [{ start: 10, end: 9, label: "A" }] })).toThrow();
     expect(fails({ ...timeline, spans: [{ start: 8, end: 9, label: "A", color: "red" }] })).toThrow();
     expect(fails({ ...figure, range: { ...figure.range, min: 5, max: 5 } })).toThrow();
+    expect(fails({ ...figure, range: { ...figure.range, min: -1e308, max: 1e308 } })).toThrow();
+    expect(fails({ ...figure, range: { ...figure.range, min: -1e307, max: 1e307 } })).not.toThrow();
     expect(fails({ ...ticks, slots: [] })).toThrow();
     expect(fails({ ...ticks, slots: Array.from({ length: 97 }, () => "ok") })).toThrow();
     expect(fails({ ...status, items: [{ tone: "red", text: "A" }] })).toThrow();
