@@ -462,7 +462,7 @@ const Part = (props: {
         {props.title}
         <Show when={props.meta}>{(meta) => <em>{meta()}</em>}</Show>
         <span class="wht-end">
-          <Show when={text() && parsed().ok && props.view}>{(view) => view()(raw, setRaw)}</Show>
+          <Show when={text() && parsed().ok}>{props.view?.(raw, setRaw)}</Show>
           <Show when={text()}>
             <CopyButton label={props.t.copyPart({ part: props.title })} onClick={() => props.copy(text())} />
           </Show>
