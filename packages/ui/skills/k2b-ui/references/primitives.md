@@ -1366,8 +1366,10 @@ screens. Compact buttons keep 28 px.
 - `ListOrder`: `query`, `state`, `onChange`; the sort and the grouping in
   words, for `StatusRow filters`.
 - `Lookup`: `label`, `value`, `onChange`, `load`, `resolve?`, `known?`,
-  `limit?`, `minChars?`; values that load while the person types, in a
-  filter (the bar opens it) or in a form. An item may carry its `face`
+  `limit?`, `minChars?`, `placeholder?` (words in the empty search field;
+  its name stays `label`); values that load while the person types, in a
+  filter (the bar opens it) or in a form. Directly in a `Dialog` it stands
+  on the dialog's text edge, as the title and the buttons do. An item may carry its `face`
   (`{ avatar }` or `{ mark }`), then it is a row of two lines; with
   `unavailable` it stays in the list, dimmed, with the reason as its line.
 - `RecordHead` as a pane's `head` is the record's own head (the default for a

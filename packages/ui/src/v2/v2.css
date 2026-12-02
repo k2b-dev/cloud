@@ -11141,6 +11141,18 @@
   width: 70%;
 }
 
+/* In a dialog the lookup stands on the dialog's text edge, as its title and its buttons: the search field's box, the
+   words of the heads, rows and states, and the hint; a row's hover keeps its 8 px around the words. */
+.k2-ui .k2-dialog-body > .k2-lookup > .k2-lookup-search {
+  margin-inline: var(--k2-edge);
+}
+.k2-ui .k2-dialog-body > .k2-lookup :is(.k2-lookup-list, .k2-lookup-state) {
+  padding-inline: calc(var(--k2-edge) - 8px);
+}
+.k2-ui .k2-dialog-body > .k2-lookup > .k2-lookup-hint {
+  padding-inline: var(--k2-edge);
+}
+
 /* Sort and group in the status row: framed menu buttons in words; a fixed sort is quiet text */
 .k2-ui .k2-order {
   display: inline-flex;
