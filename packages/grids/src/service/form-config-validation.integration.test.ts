@@ -365,18 +365,20 @@ postgresTest("a public form names every linked default, and its queries do not g
         (${id}::uuid, ${testShortId()}, ${fixture.sourceTableId}::uuid, ${`Contact ${index}`}, 'relation',
           ${{ targetTableId: fixture.targetTableId, cardinality: "multiple" }}::jsonb, ${10 + index})`;
     const fields = await listByTable(fixture.sourceTableId);
-    const read = async (fieldIds: string[], recordIds: string[], filtered: boolean) => {
+    const read = async (fieldIds: string[], recordIds: string[], filter?: (index: number) => string) => {
       let labels: Record<string, string> = {};
       const statements = await meter.during(async () => {
         labels = await initialFormRelationLabels({
           form: {
             tableId: fixture.sourceTableId,
             config: {
-              fields: fieldIds.map((fieldId) => ({
+              fields: fieldIds.map((fieldId, index) => ({
                 kind: "user_input" as const,
                 fieldId,
                 defaultValue: recordIds,
-                ...(filtered ? { relationFilter: { fieldId: fixture.targetNameFieldId, op: "startsWith" as const, value: "Public" } } : {}),
+                ...(filter
+                  ? { relationFilter: { fieldId: fixture.targetNameFieldId, op: "startsWith" as const, value: filter(index) } }
+                  : {}),
               })),
             },
           },
@@ -384,26 +386,33 @@ postgresTest("a public form names every linked default, and its queries do not g
           viewer: { userId, userGroups: [], serviceAccountId: null },
         });
       });
-      return { labels, statements };
+      return { labels, statements: statements.length };
     };
-    // more defaults than one lookup answers, each with its title
+    const first = relations.slice(0, 1);
+    const ids = records.map((record) => record.id);
     const all = Object.fromEntries(records.map((record, index) => [record.shortId, `Public ${index}`]));
-    for (const filtered of [false, true])
-      expect(
-        (
-          await read(
-            relations.slice(0, 1),
-            records.map((record) => record.id),
-            filtered,
-          )
-        ).labels,
-      ).toEqual(all);
-    // unfiltered relations share their queries; each filtered one adds its own, and nothing else
-    const one = [records[0]!.id];
-    expect((await read(relations, one, false)).statements).toHaveLength((await read(relations.slice(0, 1), one, false)).statements.length);
-    const single = (await read(relations.slice(0, 1), one, true)).statements.length;
-    expect((await read(relations, one, true)).statements).toHaveLength(single + relations.length - 1);
-    expect(single).toBeLessThanOrEqual(5);
+    const same = () => "Public";
+    // more defaults than one lookup answers, each with its title
+    for (const filter of [undefined, same]) expect((await read(first, ids, filter)).labels).toEqual(all);
+    // unfiltered relations to one table cost what one costs, for one default and for 51, and as much for either
+    const one = (await read(first, ids.slice(0, 1))).statements;
+    expect(one).toBeLessThanOrEqual(5);
+    for (const [fieldIds, recordIds] of [
+      [first, ids],
+      [relations, ids.slice(0, 1)],
+      [relations, ids],
+    ] as const)
+      expect((await read([...fieldIds], [...recordIds])).statements).toBe(one);
+    // so do relations with the same filter: 51 defaults are a second lookup, however many relations have them
+    const lookup = (await read(first, ids.slice(0, 1), same)).statements;
+    expect(lookup).toBeLessThanOrEqual(5);
+    expect((await read(relations, ids.slice(0, 1), same)).statements).toBe(lookup);
+    expect((await read(first, ids, same)).statements).toBe(lookup + 1);
+    const repeated = await read(relations, ids, same);
+    expect(repeated.statements).toBe(lookup + 1);
+    expect(repeated.labels).toEqual(all);
+    // a filter of its own is a lookup of its own, and nothing else
+    expect((await read(relations, ids.slice(0, 1), (index) => "Public".slice(0, 1 + (index % 6)))).statements).toBe(lookup + 5);
   } finally {
     await meter.close();
     await sql`DELETE FROM grids.bases WHERE id = ${fixture.baseId}::uuid`;
