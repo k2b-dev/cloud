@@ -963,6 +963,48 @@ for (const mode of ["list", "table", "tree"] as const)
     });
   });
 
+for (const mode of ["list", "table"] as const)
+  test(`${mode}: a position belongs to the address it was read under, also when the app replaces the address in place`, async () => {
+    await withPage({ mode, initial: 100, total: 100 }, async (page) => {
+      const table = mode === "table";
+      const at = (offset: number) =>
+        page.waitForFunction(
+          ([selector, top]) => window.__virtualHydrated && document.querySelector(selector as string)!.scrollTop === top,
+          [table ? ".k2-table-scroll" : ".k2-pane > .k2-scroll", offset] as const,
+        );
+      const stored = () =>
+        page.evaluate(() =>
+          Object.fromEntries(
+            Object.entries(sessionStorage)
+              .filter(([key]) => key.startsWith("k2-virtual:"))
+              .map(([key, value]) => [key, (JSON.parse(value) as { offset: number }).offset]),
+          ),
+        );
+      await scroll(page, 1000, table);
+      // a press sorts: the view changes in place, its address with it
+      await page.evaluate(() => {
+        document.body.click();
+        history.replaceState(null, "", "/list?sort=name");
+      });
+      // what stands now is the new view's, without another scroll
+      await page.reload();
+      await at(1000);
+      await scroll(page, 2000, table);
+      await page.reload();
+      await at(2000);
+      // the first view still has its own place
+      await page.goto("https://virtual.test/list");
+      await at(1000);
+      // the app's router leaves: the address is the next page's before the list goes, and keeps its own place
+      await scroll(page, 1500, table);
+      await page.evaluate(() => {
+        history.pushState(null, "", "/list?sort=name");
+        window.__virtual.remove();
+      });
+      expect(Object.values(await stored()).toSorted((left, right) => left - right)).toEqual([1500, 2000]);
+    });
+  });
+
 test("a Table whose scroller changes draws every frame's window and keeps its saved offset", async () => {
   await withPage({ mode: "table", initial: 100, total: 100 }, async (page) => {
     await page.evaluate(() => {

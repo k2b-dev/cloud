@@ -173,8 +173,8 @@ export const useVirtualRows = (options: {
   let scroller: HTMLElement | undefined;
   let core: ReturnType<typeof createVirtualizer> | undefined;
   let frame = 0;
-  let storageKey: string | undefined;
-  let saved: { offset: number; count: number } | undefined;
+  /** The position and the address it was read under: it is only ever stored for that view. */
+  let saved: { offset: number; count: number; key: string | undefined } | undefined;
   let recycling = false;
   let recycleVersion = 0;
   let retainedFocus: HTMLElement | undefined;
@@ -236,23 +236,35 @@ export const useVirtualRows = (options: {
     const reserve = restore() ? restore()!.offset + view().height : 0;
     return Math.max(total(), reserve) - (last ? last.start + last.size : 0);
   };
+  /** The view in the address; the app may replace its search in place, so it is read whenever a position is. */
+  const viewKey = () => {
+    const key = options.restoreKey?.();
+    return key && `k2-virtual:${location.pathname}${location.search}:${key}`;
+  };
   const read = () => {
     frame = 0;
     if (!scroller) return;
     setView({ top: Math.max(0, scroller.scrollTop - origin), height: scroller.clientHeight });
-    saved = { offset: scroller.scrollTop, count: options.count() };
+    saved = { offset: scroller.scrollTop, count: options.count(), key: viewKey() };
     sync();
   };
   const schedule = () => {
     if (!frame) frame = requestAnimationFrame(read);
   };
   const save = () => {
-    if (!storageKey || !saved || restore()) return;
+    if (!saved?.key || restore()) return;
     try {
-      sessionStorage.setItem(storageKey, JSON.stringify(saved));
+      sessionStorage.setItem(saved.key, JSON.stringify({ offset: saved.offset, count: saved.count }));
     } catch {
       /* Storage is optional. */
     }
+  };
+  // The address can have changed in place since the last scroll (a sort or a filter through replaceState): what stands
+  // now belongs to the view that shows now. A form that is hidden has no position of its own.
+  const keep = () => {
+    if (!visible()) return;
+    read();
+    save();
   };
   onMount(() => {
     // An initially empty Table has no root yet. Its later client-only rows must start bounded,
@@ -304,12 +316,12 @@ export const useVirtualRows = (options: {
         if (next === scroller) return;
         disconnect?.();
         target?.removeEventListener("scroll", onScroll);
-        target?.removeEventListener("scrollend", save);
+        target?.removeEventListener("scrollend", keep);
         scroller = next;
         target = next === document.documentElement ? window : next;
         disconnect = core?.connect(next);
         target.addEventListener("scroll", onScroll, { passive: true });
-        target.addEventListener("scrollend", save);
+        target.addEventListener("scrollend", keep);
       };
       const place = () => {
         const shown = root.getClientRects().length > 0;
@@ -327,11 +339,10 @@ export const useVirtualRows = (options: {
         connect(chooseScroller());
         place();
       };
-      const key = options.restoreKey?.();
+      const key = viewKey();
       if (key) {
-        storageKey = `k2-virtual:${location.pathname}${location.search}:${key}`;
         try {
-          const value: unknown = JSON.parse(sessionStorage.getItem(storageKey) ?? "null");
+          const value: unknown = JSON.parse(sessionStorage.getItem(key) ?? "null");
           if (
             value &&
             typeof value === "object" &&
@@ -352,9 +363,9 @@ export const useVirtualRows = (options: {
       const stop = core?.subscribe(sync);
       measure();
       setMounted(true);
-      window.addEventListener("pagehide", save);
+      window.addEventListener("pagehide", keep);
       window.addEventListener("resize", measure);
-      document.addEventListener("click", save, true);
+      document.addEventListener("click", keep, true);
       // Connecting observes the new scroller. Begun inside a delivery, a scroller above the delivered boxes stays
       // undelivered ("ResizeObserver loop completed with undelivered notifications"), so it waits for the next frame.
       // Until then the window, the saved offset and a pending restore stay as they are: nothing reads the old scroller.
@@ -389,6 +400,7 @@ export const useVirtualRows = (options: {
         retainedOffset = undefined;
         recycling = false;
         setVisible(false);
+        // the address may already be another page's: what was read last is stored for the view it was read under
         save();
         if (frame) cancelAnimationFrame(frame);
         cancelAnimationFrame(reconnect);
@@ -396,10 +408,10 @@ export const useVirtualRows = (options: {
         disconnect?.();
         stop?.();
         target?.removeEventListener("scroll", onScroll);
-        target?.removeEventListener("scrollend", save);
-        window.removeEventListener("pagehide", save);
+        target?.removeEventListener("scrollend", keep);
+        window.removeEventListener("pagehide", keep);
         window.removeEventListener("resize", measure);
-        document.removeEventListener("click", save, true);
+        document.removeEventListener("click", keep, true);
         root.removeEventListener("focusin", focusIn);
         root.removeEventListener("focusout", focusOut);
         core = undefined;
