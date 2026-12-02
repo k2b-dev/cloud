@@ -110,6 +110,27 @@ describe("Datensatz", () => {
     }
   }, 60_000);
 
+  test("the grid keeps its approved measures: rows of 32 px with their line, a square ring in the focus, 49 px on the phone", async () => {
+    const heights = (rows: Element[]) => rows.map((row) => row.getBoundingClientRect().height);
+    const desk = await openV2(wide, MIA);
+    try {
+      expect(await desk.tab.locator(".gv-grid tbody tr").evaluateAll(heights)).toEqual([32, 32, 32, 32]);
+      await cell(desk.tab, "Menge", 1).focus();
+      expect(await cell(desk.tab, "Menge", 1).evaluate((input) => getComputedStyle(input).borderRadius)).toBe("0px");
+      expect(await desk.tab.locator(".gv-grid tbody tr").evaluateAll(heights)).toEqual([32, 32, 32, 32]);
+      expect(desk.errors).toEqual([]);
+    } finally {
+      await desk.context.close();
+    }
+    const hand = await openV2(phone, MIA);
+    try {
+      expect(await hand.tab.locator(".gv-pr").evaluateAll(heights)).toEqual([49, 49, 49]);
+      expect(hand.errors).toEqual([]);
+    } finally {
+      await hand.context.close();
+    }
+  }, 60_000);
+
   test("up and down move between the rows of a column; Enter in the last row adds one", async () => {
     const { context, tab, errors } = await openV2(wide, MIA);
     try {
