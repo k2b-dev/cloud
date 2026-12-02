@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { decryptValue, encryptValue } from "@k2b/cloud/services/settings/crypto";
 import { SQL } from "bun";
 import { createDisposableDatabase, databaseSuite } from "../../../../../scripts/fixtures/test-infra";
-import { migrateAccountAdmins } from "./account-admins";
+import { migrateAccountAdmins, migrateAccountAdminSchema } from "./account-admins";
 
 databaseSuite()("account admin expansion beside last-release readers and writers", () => {
   let original: Awaited<ReturnType<typeof createDisposableDatabase>>;
@@ -143,6 +143,23 @@ databaseSuite()("account admin expansion beside last-release readers and writers
       expect(await local`SELECT 1 FROM settings.migrations WHERE name='account-admin-fields-v1'`).toHaveLength(0);
     } finally {
       await local.close();
+      await isolated.drop();
+    }
+  });
+
+  test("a phase-two failure preserves committed schema, local authority and legacy readers", async () => {
+    const isolated = await createDisposableDatabase("account_admins_two_phase", original.name);
+    const connection = new SQL(isolated.url);
+    try {
+      await migrateAccountAdminSchema(connection);
+      await connection`UPDATE settings.entries SET value='unreadable' WHERE key='freeipa.groups.admin'`;
+      await expect(migrateAccountAdmins(connection)).rejects.toThrow("freeipa.groups.admin is unreadable");
+      expect(await legacyAdmins(connection, ["directory-admins"])).toEqual(previous);
+      expect(await admins(connection)).toEqual([{ uid: "local-admin" }]);
+      expect(await connection`SELECT 1 FROM settings.migrations WHERE name='account-admin-fields-v1'`).toHaveLength(0);
+      expect(await connection`SELECT 1 FROM audit.events`).toHaveLength(0);
+    } finally {
+      await connection.close();
       await isolated.drop();
     }
   });

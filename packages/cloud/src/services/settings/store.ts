@@ -393,7 +393,7 @@ export const deleteKey = async (key: string, db?: SqlClient): Promise<void> => {
   const def = SETTINGS_MAP.get(key);
   // Keep the new source mapping durable when an older release cleans up keys
   // it does not know. A current reset writes the default instead of deleting it.
-  if (key === "freeipa.admin_groups") return writeKey(key, resolveFallback(def), db);
+  if (key === "freeipa.admin_groups") return writeKey(key, resolveFallback(def), db, { replaceUnreadable: true });
   const remove = async (tx: SqlClient) => {
     if (touchesLegalDocuments([key])) await lockLegalDocuments(tx);
     await lockSettingChanges(tx, key);
