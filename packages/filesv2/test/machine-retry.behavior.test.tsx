@@ -51,7 +51,7 @@ const picked = (id: string): PickedPrincipal => ({
   display: { displayName: id, serviceAccountKind: "agent" },
 });
 
-describe("machine mutation retries keep their original intent", () => {
+describe("machine forms retry the current draft; revocations keep their confirmed intent", () => {
   if (isServer) {
     test.skip("requires the package DOM runner", () => {});
     return;
@@ -63,6 +63,8 @@ describe("machine mutation retries keep their original intent", () => {
     pickers.length = 0;
   });
   const mount = async () => {
+    const { Workspace } = await import("@k2b/ui/v2");
+    await import(new URL("./v2/attach-live.js", import.meta.resolve("@k2b/ui")).href);
     const { createMachines } = await import("../src/frontend/admin-v2/Machines");
     const { AdminLocationSchema } = await import("../src/frontend/admin-location");
     const [location, setLocation] = createSignal<AdminLocation>(AdminLocationSchema.parse({ view: "machines", open: "A" }));
@@ -77,7 +79,12 @@ describe("machine mutation retries keep their original intent", () => {
         creating,
         onCreating: setCreating,
       });
-      return createComponent(machines.Dialogs, {});
+      const Dialogs = machines.Dialogs;
+      return createComponent(Workspace, {
+        get children() {
+          return createComponent(Dialogs, {});
+        },
+      });
     }, dom.root);
     cleanup = async () => {
       dispose();
@@ -85,6 +92,7 @@ describe("machine mutation retries keep their original intent", () => {
       await dom.cleanup();
     };
     await settle();
+    expect(dom.document.querySelector("[data-k2-toaster]")).not.toBeNull();
     return {
       dom,
       machines: machines!,
@@ -93,7 +101,7 @@ describe("machine mutation retries keep their original intent", () => {
     };
   };
 
-  test.each(["grant", "create"])("a failed %s never retries the next storage or principal", async (kind) => {
+  test.each(["grant", "create"])("a failed %s retries the current fields and closes its own form", async (kind) => {
     const { dom, machines, select, setCreating } = await mount();
     if (kind === "grant") machines.startGrant();
     else setCreating(true);
@@ -101,22 +109,91 @@ describe("machine mutation retries keep their original intent", () => {
     const picker = kind === "grant" ? pickers.find((entry) => entry.target?.id === "A")! : pickers.find((entry) => !entry.target)!;
     picker.onChange([picked("principal-a")]);
     await settle();
-    const dialog = () => [...dom.document.querySelectorAll<HTMLElement>('[role="dialog"]')].at(-1)!;
-    button(dialog(), kind === "grant" ? "Grant access" : "Create storage").click();
+    const dialog = [...dom.document.querySelectorAll<HTMLElement>('[role="dialog"]')].at(-1)!;
+    const submit = button(dialog, kind === "grant" ? "Grant access" : "Create storage");
+    submit.click();
     await settle();
-    const agreed = calls[0]!.input;
     calls[0]!.resolve(Response.json({ code: "unavailable", message: "Offline" }, { status: 503 }));
     await settle();
-    select("B");
+    picker.onChange([picked("principal-b")]);
+    if (kind === "grant") {
+      const input = dialog.querySelector<HTMLInputElement>('input[placeholder="/"]')!;
+      input.value = "corrected/path";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      await import(new URL("./v2/select-live.js", import.meta.resolve("@k2b/ui")).href);
+      dialog.querySelector<HTMLButtonElement>('[role="combobox"]')!.click();
+      await settle();
+      [...dom.document.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((option) => option.textContent?.trim() === "Read and write")!
+        .click();
+      // The form still belongs to A when the surrounding selection changes.
+      select("B");
+    }
     await settle();
-    (kind === "grant" ? pickers.find((entry) => entry.target?.id === "B")! : picker).onChange([picked("principal-b")]);
     button(dom.document, "Try again").click();
     await settle();
     expect(calls).toHaveLength(2);
-    expect(calls[1]!.input).toEqual(agreed);
+    expect(calls[1]!.input).toEqual(
+      kind === "grant"
+        ? {
+            param: { id: "A" },
+            json: { principal: picked("principal-b").principal, path: "corrected/path", permission: "write" },
+          }
+        : { json: { ownerId: "principal-b", area: "cloud" } },
+    );
     calls[1]!.resolve(Response.json({}));
     await settle();
+    expect(submit.isConnected).toBe(false);
+    expect(dom.document.querySelector('[role="dialog"]')).toBeNull();
   });
+
+  test.each(["grant", "create"])("cancelling a failed %s unmounts its bound button", async (kind) => {
+    const { dom, machines, setCreating } = await mount();
+    if (kind === "grant") machines.startGrant();
+    else setCreating(true);
+    await settle();
+    const picker = kind === "grant" ? pickers.find((entry) => entry.target?.id === "A")! : pickers.find((entry) => !entry.target)!;
+    picker.onChange([picked("principal-a")]);
+    await settle();
+    const dialog = [...dom.document.querySelectorAll<HTMLElement>('[role="dialog"]')].at(-1)!;
+    const submit = button(dialog, kind === "grant" ? "Grant access" : "Create storage");
+    submit.click();
+    await settle();
+    calls[0]!.resolve(Response.json({ code: "unavailable", message: "Offline" }, { status: 503 }));
+    await settle();
+    button(dialog, "Cancel").click();
+    await settle();
+    expect(submit.isConnected).toBe(false);
+    expect(calls).toHaveLength(1);
+  });
+
+  test.skip.each(["grant", "create"])(
+    "#5201 platform refusal: cancelling a failed %s unmounts its button and refuses Retry",
+    async (kind) => {
+      const { dom, machines, setCreating } = await mount();
+      if (kind === "grant") machines.startGrant();
+      else setCreating(true);
+      await settle();
+      const picker = kind === "grant" ? pickers.find((entry) => entry.target?.id === "A")! : pickers.find((entry) => !entry.target)!;
+      picker.onChange([picked("principal-a")]);
+      await settle();
+      const dialog = [...dom.document.querySelectorAll<HTMLElement>('[role="dialog"]')].at(-1)!;
+      const submit = button(dialog, kind === "grant" ? "Grant access" : "Create storage");
+      submit.click();
+      await settle();
+      calls[0]!.resolve(Response.json({ code: "unavailable", message: "Offline" }, { status: 503 }));
+      await settle();
+      button(dialog, "Cancel").click();
+      await settle();
+      expect(submit.isConnected).toBe(false);
+      const retry = button(dom.document, "Try again");
+      expect(retry).toBeDefined();
+      retry.click();
+      await settle();
+      expect(calls).toHaveLength(1);
+      expect(dom.document.body.textContent).toContain("This cannot be tried again here now.");
+    },
+  );
 
   test("independent grant revocations both run and keep the first busy across another completion", async () => {
     const { dom, machines } = await mount();
@@ -151,36 +228,32 @@ describe("machine mutation retries keep their original intent", () => {
     await settle();
   });
 
-  test.each(["grant", "create"])("a failed %s stays retryable when another change is running", async (kind) => {
+  test("create and grant forms run independently and close only their own form", async () => {
     const { dom, machines, setCreating } = await mount();
-    if (kind === "grant") machines.startGrant();
-    else setCreating(true);
+    machines.startGrant();
     await settle();
-    const picker = kind === "grant" ? pickers.find((entry) => entry.target?.id === "A")! : pickers.find((entry) => !entry.target)!;
-    const dialog = () => [...dom.document.querySelectorAll<HTMLElement>('[role="dialog"]')].at(-1)!;
-    const submit = () => button(dialog(), kind === "grant" ? "Grant access" : "Create storage");
-    picker.onChange([picked("principal-a")]);
+    pickers.find((entry) => entry.target?.id === "A")!.onChange([picked("grant-principal")]);
     await settle();
-    submit().click();
+    const grantButton = button(dom.document, "Grant access");
+    grantButton.click();
     await settle();
-    const agreed = calls[0]!.input;
-    calls[0]!.resolve(Response.json({ code: "unavailable", message: "Offline" }, { status: 503 }));
+    setCreating(true);
     await settle();
-    picker.onChange([picked("principal-b")]);
+    pickers.find((entry) => !entry.target)!.onChange([picked("create-owner")]);
     await settle();
-    submit().click();
+    const createButton = button(dom.document, "Create storage");
+    createButton.click();
     await settle();
-    button(dom.document, "Try again").click();
+    expect(calls.map((call) => call.kind)).toEqual(["grant", "create"]);
+    expect(grantButton.getAttribute("aria-busy")).toBe("true");
+    expect(createButton.getAttribute("aria-busy")).toBe("true");
+    calls[0]!.resolve(Response.json({}));
     await settle();
-    expect(calls).toHaveLength(2);
-    expect(button(dom.document, "Try again")).toBeDefined();
+    expect(grantButton.isConnected).toBe(false);
+    expect(createButton.isConnected).toBe(true);
+    expect(createButton.getAttribute("aria-busy")).toBe("true");
     calls[1]!.resolve(Response.json({}));
     await settle();
-    button(dom.document, "Try again").click();
-    await settle();
-    expect(calls).toHaveLength(3);
-    expect(calls[2]!.input).toEqual(agreed);
-    calls[2]!.resolve(Response.json({}));
-    await settle();
+    expect(createButton.isConnected).toBe(false);
   });
 });

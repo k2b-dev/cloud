@@ -47,48 +47,6 @@ export const createMachines = (props: {
   const open = () => (props.location().open ? props.storages().items.find((storage) => storage.id === props.location().open) : undefined);
   const levelWord = (level: string) => (level === "admin" ? t().levelAdmin : level === "write" ? t().levelWrite : t().levelRead);
   const stateWord = (state: string) => (state === "active" ? t().machineReady : t().machineSettingUp);
-  type Change =
-    | { kind: "create"; ownerId: string }
-    | { kind: "grant"; id: string; principal: MachineGrant["principal"]; path: string; permission: Level };
-  const change = mutation.create({
-    // Dialog values can change after failure; the retry repeats the captured call, not the current form.
-    onError: (error, _context, run) => {
-      const retry = async () => {
-        if ((await run.retry()) === "dropped") toast(error.message, { status: "bad", retry });
-      };
-      toast(error.message, { status: "bad", retry });
-    },
-    mutation: async (input: Change, { abortSignal }) => {
-      const options = { init: { signal: abortSignal } };
-      if (input.kind === "create")
-        await read(await endpoint.$post({ json: { ownerId: input.ownerId, area: "cloud" } }, options), t().failed);
-      else if (input.kind === "grant")
-        await read(
-          await endpoint[":id"].grants.$post(
-            { param: { id: input.id }, json: { principal: input.principal, path: input.path, permission: input.permission } },
-            options,
-          ),
-          t().failed,
-        );
-      toast(t().done, { status: "ok" });
-      const currentOwner = owner()[0]?.principal;
-      if (input.kind === "create" && currentOwner?.type === "service_account" && currentOwner.serviceAccountId === input.ownerId) {
-        setOwner([]);
-        props.onCreating(false);
-      } else if (
-        input.kind === "grant" &&
-        open()?.id === input.id &&
-        who()[0]?.principal === input.principal &&
-        path().trim() === input.path
-      ) {
-        setGranting(false);
-        setWho([]);
-        setPath("");
-        setLevel("read");
-      }
-      refreshCurrentPath();
-    },
-  });
   const createRevocation = () =>
     mutation.create({
       onError: (error, _context, run) => toast(error.message, { status: "bad", retry: run.retry }),
@@ -108,111 +66,123 @@ export const createMachines = (props: {
     }
     return revocation;
   };
-  const busy = () => change.loading();
-
-  // a new storage: its owner, an agent or a standalone service account
-  const [owner, setOwner] = createSignal<PickedPrincipal[]>([]);
-  const create = async () => {
-    if (busy()) return;
-    const picked = owner()[0];
-    if (
-      !picked ||
-      picked.principal.type !== "service_account" ||
-      !["agent", "standalone"].includes(picked.display.serviceAccountKind ?? "")
-    ) {
-      toast(t().wrongOwner, { status: "bad" });
-      return;
-    }
-    const ownerId = picked.principal.serviceAccountId;
-    await change.mutate({ kind: "create", ownerId });
-  };
-
-  // a permission on a path of the open storage
-  const [granting, setGranting] = createSignal(false);
-  const [who, setWho] = createSignal<PickedPrincipal[]>([]);
-  const [path, setPath] = createSignal("");
-  const [level, setLevel] = createSignal<Level>("read");
-  const grant = async (storage: MachineStorage) => {
-    if (busy()) return;
-    const picked = who()[0];
-    if (!picked) return;
-    const principal = picked.principal;
-    if (principal.type !== "user" && principal.type !== "group" && principal.type !== "service_account") return;
-    // a Code account never manages: the level stops at write, as in every share dialog
-    const permission = picked.display.serviceAccountKind === "code" && level() === "admin" ? "write" : level();
-    await change.mutate({ kind: "grant", id: storage.id, principal, path: path().trim(), permission });
-  };
-  const revoke = async (storage: MachineStorage, entry: MachineGrant) => {
-    const revocation = revocationFor(storage.id, entry.id);
-    if (revocation.loading()) return;
-    const name = entry.displayName ?? t().unknownAccount;
-    if (
-      !(await confirm({
-        title: t().revokeGrantQuestion({ name }),
-        description: entry.path || "/",
-        confirm: t().revokeGrant,
-        cancel: t().cancel,
-      }))
-    )
-      return;
-    await revocation.mutate({ id: storage.id, accessId: entry.id });
-  };
-  const Dialogs = () => (
-    <>
-      <Show when={open()}>
-        {(storage) => (
-          <Dialog
-            title={t().grantAccess}
-            open={granting()}
-            onOpenChange={(next) => !next && !busy() && setGranting(false)}
-            foot={
-              <>
-                <Button disabled={busy()} onClick={() => setGranting(false)}>
-                  {t().cancel}
-                </Button>
-                <Button variant="primary" mutation={change} failed={false} disabled={who().length === 0} action={() => grant(storage())}>
-                  {t().grantAccess}
-                </Button>
-              </>
-            }
-          >
-            <PrincipalPicker
-              label={t().who}
-              single
-              value={who()}
-              onChange={setWho}
-              target={{ type: "filesv2.storage", id: storage().id }}
-              allowPublic={false}
-              allowAuthenticated={false}
-              allowServiceAccounts={true}
-            />
-            <Field label={t().relativePath} hint={t().relativePathHint} optional="optional">
-              <Input value={path()} onInput={setPath} spellcheck={false} placeholder="/" />
-            </Field>
-            <Field label={t().level}>
-              <Select
-                options={[
-                  { value: "read", label: t().levelRead },
-                  { value: "write", label: t().levelWrite },
-                  { value: "admin", label: t().levelAdmin },
-                ]}
-                value={level()}
-                onChange={(next) => setLevel(next === "admin" || next === "write" ? next : "read")}
-              />
-            </Field>
-          </Dialog>
-        )}
-      </Show>
+  // Form state and its mutation belong to one open dialog; Retry reads that draft.
+  const [granting, setGranting] = createSignal<string>();
+  const GrantDialog = (dialog: { storageId: string }) => {
+    const [who, setWho] = createSignal<PickedPrincipal[]>([]);
+    const [path, setPath] = createSignal("");
+    const [level, setLevel] = createSignal<Level>("read");
+    const grant = mutation.create({
+      mutation: async (_: void, { abortSignal }) => {
+        const id = dialog.storageId;
+        const picked = who()[0];
+        if (!id || !picked) throw new Error(t().failed);
+        const principal = picked.principal;
+        if (principal.type !== "user" && principal.type !== "group" && principal.type !== "service_account") throw new Error(t().failed);
+        // A Code account never manages: the same ceiling as the initial form submission.
+        const permission = picked.display.serviceAccountKind === "code" && level() === "admin" ? "write" : level();
+        await read(
+          await endpoint[":id"].grants.$post(
+            { param: { id }, json: { principal, path: path().trim(), permission } },
+            { init: { signal: abortSignal } },
+          ),
+          t().failed,
+        );
+        setGranting(undefined);
+        setWho([]);
+        setPath("");
+        setLevel("read");
+        toast(t().done, { status: "ok" });
+        refreshCurrentPath();
+      },
+    });
+    return (
       <Dialog
-        title={t().newMachineStorageTitle}
-        open={props.creating()}
-        onOpenChange={(next) => !next && !busy() && props.onCreating(false)}
+        title={t().grantAccess}
+        open
+        onOpenChange={(next) => !next && !grant.loading() && setGranting(undefined)}
         foot={
           <>
-            <Button disabled={busy()} onClick={() => props.onCreating(false)}>
+            <Button disabled={grant.loading()} onClick={() => setGranting(undefined)}>
               {t().cancel}
             </Button>
-            <Button variant="primary" mutation={change} failed={false} disabled={owner().length === 0} action={create}>
+            <Button
+              variant="primary"
+              mutation={grant}
+              failed={(error) => error.message}
+              disabled={who().length === 0}
+              action={() => grant.mutate()}
+            >
+              {t().grantAccess}
+            </Button>
+          </>
+        }
+      >
+        <PrincipalPicker
+          label={t().who}
+          single
+          value={who()}
+          onChange={setWho}
+          target={{ type: "filesv2.storage", id: dialog.storageId }}
+          allowPublic={false}
+          allowAuthenticated={false}
+          allowServiceAccounts={true}
+        />
+        <Field label={t().relativePath} hint={t().relativePathHint} optional="optional">
+          <Input value={path()} onInput={setPath} spellcheck={false} placeholder="/" />
+        </Field>
+        <Field label={t().level}>
+          <Select
+            options={[
+              { value: "read", label: t().levelRead },
+              { value: "write", label: t().levelWrite },
+              { value: "admin", label: t().levelAdmin },
+            ]}
+            value={level()}
+            onChange={(next) => setLevel(next === "admin" || next === "write" ? next : "read")}
+          />
+        </Field>
+      </Dialog>
+    );
+  };
+  const CreateDialog = () => {
+    const [owner, setOwner] = createSignal<PickedPrincipal[]>([]);
+    const creation = mutation.create({
+      mutation: async (_: void, { abortSignal }) => {
+        const picked = owner()[0];
+        if (
+          !picked ||
+          picked.principal.type !== "service_account" ||
+          !["agent", "standalone"].includes(picked.display.serviceAccountKind ?? "")
+        )
+          throw new Error(t().wrongOwner);
+        await read(
+          await endpoint.$post({ json: { ownerId: picked.principal.serviceAccountId, area: "cloud" } }, { init: { signal: abortSignal } }),
+          t().failed,
+        );
+        setOwner([]);
+        props.onCreating(false);
+        toast(t().done, { status: "ok" });
+        refreshCurrentPath();
+      },
+    });
+    return (
+      <Dialog
+        title={t().newMachineStorageTitle}
+        open
+        onOpenChange={(next) => !next && !creation.loading() && props.onCreating(false)}
+        foot={
+          <>
+            <Button disabled={creation.loading()} onClick={() => props.onCreating(false)}>
+              {t().cancel}
+            </Button>
+            <Button
+              variant="primary"
+              mutation={creation}
+              failed={(error) => error.message}
+              disabled={owner().length === 0}
+              action={() => creation.mutate()}
+            >
               {t().createStorage}
             </Button>
           </>
@@ -231,16 +201,40 @@ export const createMachines = (props: {
         />
         <Text muted>{t().ownerHint}</Text>
       </Dialog>
+    );
+  };
+  const revoke = async (storage: MachineStorage, entry: MachineGrant) => {
+    const revocation = revocationFor(storage.id, entry.id);
+    if (revocation.loading()) return;
+    const name = entry.displayName ?? t().unknownAccount;
+    if (
+      !(await confirm({
+        title: t().revokeGrantQuestion({ name }),
+        description: entry.path || "/",
+        confirm: t().revokeGrant,
+        cancel: t().cancel,
+      }))
+    )
+      return;
+    await revocation.mutate({ id: storage.id, accessId: entry.id });
+  };
+  const Dialogs = () => (
+    <>
+      <Show when={granting()} keyed>
+        {(storageId) => <GrantDialog storageId={storageId} />}
+      </Show>
+      <Show when={props.creating()}>
+        <CreateDialog />
+      </Show>
     </>
   );
   return {
     open,
     levelWord,
     stateWord,
-    busy,
     revoking: (id: string, accessId: string) => revocationFor(id, accessId).loading(),
     revoke,
-    startGrant: () => setGranting(true),
+    startGrant: () => setGranting(open()?.id),
     Dialogs,
   };
 };

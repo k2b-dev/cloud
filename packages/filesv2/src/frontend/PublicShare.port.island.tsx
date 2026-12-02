@@ -181,12 +181,28 @@ export default function PublicShareList(props: { token: string; share: PublicSha
           <Show
             when={current() || !pages.error()}
             fallback={
-              <div class="fp-entries">
-                <Failed text={failedMessage()} onRetry={() => setRevision((value) => value + 1)} />
-                <Button variant="text" icon="arrow-left" onClick={() => browse(committedPath)}>
-                  {p().back}
-                </Button>
-              </div>
+              <PublicEntries
+                label={folder()}
+                loading={false}
+                open
+                back={
+                  <Button variant="text" icon="arrow-left" onClick={() => browse(committedPath)}>
+                    {p().back}
+                  </Button>
+                }
+                path={folder()}
+                notices={null}
+                failure={
+                  <div class="fp-failed">
+                    <Failed text={failedMessage()} onRetry={() => setRevision((value) => value + 1)} />
+                  </div>
+                }
+                filled={false}
+                rows={null}
+                empty=""
+                hasMore={false}
+                more={null}
+              />
             }
           >
             <PublicEntries

@@ -401,6 +401,39 @@ test.each([1440, 390])(
 );
 
 test.each([1440, 390])(
+  "a failed folder keeps Back in its loaded position and aligns Failed with the rows (%s)",
+  async (width) => {
+    const page = await open("share", width);
+    try {
+      await page.route("**/share/filesv2/s/test-token/api?*", async (route) => {
+        const path = new URL(route.request().url()).searchParams.get("path");
+        await route.fulfill(
+          path === "Docs"
+            ? { json: { path: "Docs", items: [{ path: "Docs/Missing", name: "Missing", size: 0, directory: true }], next: null } }
+            : { status: 404, json: { code: "not_found", message: "Folder offline" } },
+        );
+      });
+      await page.getByRole("button", { name: "Docs Folder" }).click();
+      await page.getByRole("button", { name: "Missing Folder" }).waitFor();
+      await settled(page);
+      const back = await page.getByRole("button", { name: "Back", exact: true }).boundingBox();
+      const rows = await page.locator(".fp-rows").boundingBox();
+      await page.getByRole("button", { name: "Missing Folder" }).click();
+      await page.getByText("Folder offline", { exact: true }).waitFor();
+      await settled(page);
+      expect(await page.getByRole("button", { name: "Back", exact: true }).boundingBox()).toEqual(back);
+      const sign = await page.locator('[data-k2-part="Failed"] > .k2-sign').boundingBox();
+      expect(sign!.x).toBe(rows!.x);
+      expect(sign!.x).toBe(width === 1440 ? 400 : 16);
+      expect(await page.locator(".fp-rows").count()).toBe(0);
+    } finally {
+      await page.close();
+    }
+  },
+  60_000,
+);
+
+test.each([1440, 390])(
   "a failed load more keeps its rows and the focused retry strip while it runs (%s)",
   async (width) => {
     const page = await open("share", width);

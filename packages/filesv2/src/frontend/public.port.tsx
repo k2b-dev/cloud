@@ -133,6 +133,7 @@ export function PublicEntries(props: {
   back: JSX.Element;
   path: string;
   notices: JSX.Element;
+  failure?: JSX.Element;
   filled: boolean;
   rows: JSX.Element;
   empty: string;
@@ -156,27 +157,36 @@ export function PublicEntries(props: {
         </div>
       </Show>
       {props.notices}
-      <Show when={props.status}>
-        {(label) => (
-          <span class="fp-loading-status" role="status">
-            {label()}
-          </span>
-        )}
-      </Show>
-      <Show when={props.filled || props.loading} fallback={<p class="fp-empty">{props.empty}</p>}>
-        <ul class="fp-rows" aria-label={props.loading ? undefined : props.label}>
-          {props.rows}
-        </ul>
-      </Show>
-      <Show when={props.hasMore}>
-        <div
-          class="fp-more"
-          data-loading={props.loading ? "" : undefined}
-          aria-hidden={props.loading ? "true" : undefined}
-          inert={props.loading}
-        >
-          <Show when={!props.loading}>{props.more}</Show>
-        </div>
+      <Show
+        when={props.failure}
+        fallback={
+          <>
+            <Show when={props.status}>
+              {(label) => (
+                <span class="fp-loading-status" role="status">
+                  {label()}
+                </span>
+              )}
+            </Show>
+            <Show when={props.filled || props.loading} fallback={<p class="fp-empty">{props.empty}</p>}>
+              <ul class="fp-rows" aria-label={props.loading ? undefined : props.label}>
+                {props.rows}
+              </ul>
+            </Show>
+            <Show when={props.hasMore}>
+              <div
+                class="fp-more"
+                data-loading={props.loading ? "" : undefined}
+                aria-hidden={props.loading ? "true" : undefined}
+                inert={props.loading}
+              >
+                <Show when={!props.loading}>{props.more}</Show>
+              </div>
+            </Show>
+          </>
+        }
+      >
+        {(failure) => failure()}
       </Show>
     </div>
   );
