@@ -212,7 +212,7 @@ describe("Files administration on UI v2", () => {
     buttonNamed(lastDialog(dom), "Revoke")!.click();
     await settle();
     const detail = dom.root.querySelector(".fa-det")!;
-    const closeButton = detail.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!;
+    const closeButton = detail.querySelector<HTMLAnchorElement>('a[aria-label="Close"]')!;
     closeButton.focus();
     setData({ ...data(), shares: { ...initial.shares, items: initial.shares.items.map((share) => ({ ...share })) } });
     await settle();
