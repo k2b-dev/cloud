@@ -35,7 +35,9 @@ export const receptionContrast = async (page: Page, samples: Sample[]): Promise<
           const ground = document.querySelector(sample.ground);
           if (!element || !ground) throw new Error(`Missing contrast sample: ${sample.name}`);
           const style = getComputedStyle(element);
-          if (sample.property === "borderTopColor" && style.borderTopStyle === "none") return [sample.name, 1];
+          // a border that is not drawn stands out from nothing, whatever its colour says
+          const side = sample.property === "borderTopColor" ? "Top" : sample.property === "borderBottomColor" ? "Bottom" : undefined;
+          if (side && (style[`border${side}Style`] === "none" || parseFloat(style[`border${side}Width`]) === 0)) return [sample.name, 1];
           const box = ground.getBoundingClientRect();
           const x = (sample.outside ? box.left - 2 : box.left + 3) * devicePixelRatio;
           const y = (sample.property === "borderBottomColor" ? box.bottom - 1 : box.top + box.height / 2) * devicePixelRatio;
