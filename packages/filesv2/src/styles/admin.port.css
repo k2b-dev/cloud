@@ -421,10 +421,24 @@
   border-bottom: 1px solid var(--k2-line);
   padding-top: 10px;
 }
-.fa-t tr[data-day] td span {
+.fa-t tr[data-day] td span:not(.fa-day-label) {
   font-weight: 400;
   color: var(--k2-n500);
   margin-left: 6px;
+}
+.fa-t[data-loading] tr[data-day] td > span {
+  position: relative;
+  visibility: hidden;
+}
+.fa-t[data-loading] tr[data-day] td > span::after {
+  content: "";
+  position: absolute;
+  visibility: visible;
+  inset-inline: 0;
+  top: calc(50% - 5px);
+  height: 10px;
+  border-radius: 2px;
+  background: var(--k2-n100);
 }
 .fa-t tbody tr:not([data-day], [data-sel]):hover td {
   background: var(--k2-n50);
@@ -989,30 +1003,38 @@ button.fa-open.fa-ttl {
   .fa-prow:last-child {
     border-bottom: 0;
   }
-  .fa-prow[data-loading] {
-    position: relative;
+  .fa-actor {
+    display: inline-flex;
+    flex: none;
   }
-  .fa-prow[data-loading] > * {
+  .fa-prow[data-loading] .fa-actor:empty {
+    width: 24px;
+    height: 24px;
+  }
+  .fa-prow[data-loading] .fa-time[data-blank] {
+    min-width: 5ch;
+  }
+  .fa-prow[data-loading] :is(.fa-actor, .fa-l1, .fa-l2, .fa-time) {
+    position: relative;
     visibility: hidden;
   }
-  .fa-prow[data-loading]::before,
-  .fa-prow[data-loading]::after {
+  .fa-prow[data-loading] :is(.fa-actor, .fa-l1, .fa-l2, .fa-time)::after {
     content: "";
     position: absolute;
     border-radius: 2px;
     background: var(--k2-n100);
+    visibility: visible;
+    inset-inline: 0;
+    top: calc(50% - 5px);
+    height: 10px;
   }
-  .fa-prow[data-loading]::before {
-    left: 16px;
-    top: calc(50% - 11px);
-    width: 22px;
-    height: 22px;
+  .fa-prow[data-loading] .fa-actor::after {
+    inset: 0;
+    height: auto;
+    border-radius: 6px;
   }
-  .fa-prow[data-loading]::after {
-    left: 50px;
-    right: 16px;
-    top: calc(50% - 10px);
-    height: 20px;
+  .fa-prow[data-loading] .fa-actor[data-person]::after {
+    border-radius: 50%;
   }
   .fa-l1 {
     font-weight: 500;
@@ -1075,4 +1097,9 @@ button.fa-open.fa-ttl {
   .fa-versions .fa-t :is(td, th) {
     padding-inline: 10px;
   }
+}
+
+/* Footer controls reserve their space without showing a prior result during a new source read. */
+.fa[data-loading] :is(.fa-lfoot, .fa-lnote) {
+  visibility: hidden;
 }

@@ -327,7 +327,7 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
     >
       <Pane label={t().activity} scrollKey="files-admin-activity">
         <Canvas label={t().activity} height="fill">
-          <div class="fa" aria-busy={pages.loading() || pages.refreshing()}>
+          <div class="fa" aria-busy={pages.loading() || pages.refreshing()} data-loading={placeholders() ? "" : undefined}>
             <Show when={chips().length > 0}>
               <div class="fa-fbar">
                 <For each={chips()}>
@@ -429,7 +429,7 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                         <>
                           <tr data-day="">
                             <td colSpan={6}>
-                              {group.label}
+                              <span class="fa-day-label">{group.label}</span>
                               <Show when={group.detail}>
                                 <span>{group.detail}</span>
                               </Show>
@@ -505,10 +505,14 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                   each={groups()}
                   fallback={
                     <div class="fa-prow" data-loading="" aria-hidden="true">
+                      <span class="fa-actor" data-person="" />
                       <div class="fa-pb">
-                        <div class="fa-l1"> </div>
-                        <div class="fa-l2"> </div>
+                        <div class="fa-l1">&nbsp;</div>
+                        <div class="fa-l2">&nbsp;</div>
                       </div>
+                      <span class="fa-small fa-tab fa-time" data-blank="">
+                        &nbsp;
+                      </span>
                     </div>
                   }
                 >
@@ -527,16 +531,18 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                             data-loading={placeholders() ? "" : undefined}
                             aria-hidden={placeholders() ? "true" : undefined}
                           >
-                            <Show
-                              when={signOf(row.lead).person}
-                              fallback={
-                                <span class="fa-sign" data-kind={signOf(row.lead).tone} aria-hidden="true">
-                                  <Icon name={signOf(row.lead).icon} />
-                                </span>
-                              }
-                            >
-                              {(name) => <Avatar name={name()} decorative />}
-                            </Show>
+                            <span class="fa-actor" data-person={signOf(row.lead).person ? "" : undefined}>
+                              <Show
+                                when={signOf(row.lead).person}
+                                fallback={
+                                  <span class="fa-sign" data-kind={signOf(row.lead).tone} aria-hidden="true">
+                                    <Icon name={signOf(row.lead).icon} />
+                                  </span>
+                                }
+                              >
+                                {(name) => <Avatar name={name()} decorative />}
+                              </Show>
+                            </span>
                             <div class="fa-pb">
                               <div class="fa-l1">{adminItem(row, a()) ?? "–"}</div>
                               <div class="fa-l2">
@@ -544,7 +550,7 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                                 {adminWhat(row, a())} · {adminWho(row.lead, h(), a(), env())} · {baseOf(row)}
                               </div>
                             </div>
-                            <span class="fa-muted fa-small fa-tab">{adminTime(row.lead, locale(), env())}</span>
+                            <span class="fa-muted fa-small fa-tab fa-time">{adminTime(row.lead, locale(), env())}</span>
                           </div>
                         )}
                       </For>
@@ -554,10 +560,14 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                 <For each={pages.loadingMore() ? Array.from({ length: moreCount() }, (_, index) => index) : []}>
                   {() => (
                     <div class="fa-prow" data-loading="" aria-hidden="true">
+                      <span class="fa-actor" data-person="" />
                       <div class="fa-pb">
-                        <div class="fa-l1"> </div>
-                        <div class="fa-l2"> </div>
+                        <div class="fa-l1">&nbsp;</div>
+                        <div class="fa-l2">&nbsp;</div>
                       </div>
+                      <span class="fa-small fa-tab fa-time" data-blank="">
+                        &nbsp;
+                      </span>
                     </div>
                   )}
                 </For>
@@ -570,7 +580,7 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                   </div>
                 </Show>
                 <Show when={pages.hasMore() || pages.error()}>
-                  <div class="fa-lfoot">
+                  <div class="fa-lfoot" aria-hidden={placeholders() ? "true" : undefined} inert={placeholders()}>
                     <Button busy={pages.loadingMore()} onClick={() => void (pages.hasMore() ? pages.loadMore() : retry())}>
                       {pages.error() ? h().retry : h().loadOlder}
                     </Button>

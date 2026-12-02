@@ -1,5 +1,5 @@
 import { query } from "@k2b/stdlib/solid";
-import { Button, Failed, Loading, Notice } from "@k2b/ui/v2";
+import { Button, Failed, Notice } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { PublicShare, UploadSession } from "../contracts";
 import {
@@ -11,8 +11,9 @@ import {
 } from "../upload-transfer";
 import { useBrowserMessages } from "./browser-messages";
 import { apiFailure } from "./file-preview";
+import { useFilesMessages } from "./messages";
 import { PublicUploads } from "./PublicUploads";
-import { PublicDrop, PublicHead, PublicHint, PublicNames, PublicNote, PublicTask } from "./public.port";
+import { PublicDrop, PublicHead, PublicHint, PublicNames, PublicNote, PublicRowsLoading, PublicTask } from "./public.port";
 import { publicClient } from "./public-client";
 import { usePublicMessages } from "./public-messages";
 import { browserUploadKey } from "./upload-key";
@@ -30,6 +31,7 @@ const carriesFiles = (event: DragEvent) => [...(event.dataTransfer?.types ?? [])
  */
 export default function PublicInbox(props: { token: string; share: PublicShare; meta: string }) {
   const b = useBrowserMessages();
+  const t = useFilesMessages();
   const u = useUploadMessages();
   const p = usePublicMessages();
   const param = { token: props.token };
@@ -231,7 +233,7 @@ export default function PublicInbox(props: { token: string; share: PublicShare; 
           names={received()}
           loadingMore={
             names.loadingMore() ? (
-              <Loading rows={Math.max(names.pages().at(-1)?.uploadedNames.length ?? 0, 1)} lines={1} lead="mark" />
+              <PublicRowsLoading rows={Math.max(names.pages().at(-1)?.uploadedNames.length ?? 0, 1)} label={t().loadingFiles} />
             ) : undefined
           }
           icon="file"

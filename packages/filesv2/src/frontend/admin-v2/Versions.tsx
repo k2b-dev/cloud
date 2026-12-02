@@ -128,7 +128,7 @@ export default function Versions(props: {
                   </th>
                 </tr>
               </thead>
-              <tbody aria-hidden={foreground() ? "true" : undefined}>
+              <tbody aria-hidden={foreground() ? "true" : undefined} inert={foreground()}>
                 <For
                   each={currentVersions() ?? versions.data()?.items ?? []}
                   fallback={

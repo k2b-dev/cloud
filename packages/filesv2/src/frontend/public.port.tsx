@@ -70,6 +70,7 @@ export function PublicRow(props: {
   meta: string;
   end: JSX.Element;
   onOpen?: () => void;
+  loading?: boolean;
 }) {
   const body = (
     <>
@@ -84,7 +85,7 @@ export function PublicRow(props: {
     </>
   );
   return (
-    <li class="fp-row">
+    <li class="fp-row" data-loading={props.loading ? "" : undefined} aria-hidden={props.loading ? "true" : undefined} inert={props.loading}>
       <Show when={props.onOpen} fallback={<div class="fp-row-face">{body}</div>}>
         {(open) => (
           <button type="button" class="fp-row-face" onClick={() => open()()}>
@@ -117,7 +118,12 @@ export function PublicEntries(props: {
   return (
     <div class="fp-entries" aria-busy={props.loading ? "true" : undefined}>
       <Show when={props.open}>
-        <div class="fp-path">
+        <div
+          class="fp-path"
+          data-loading={props.loading ? "" : undefined}
+          aria-hidden={props.loading ? "true" : undefined}
+          inert={props.loading}
+        >
           {props.back}
           <span>{props.path}</span>
         </div>
@@ -129,7 +135,14 @@ export function PublicEntries(props: {
         </ul>
       </Show>
       <Show when={props.hasMore}>
-        <div class="fp-more">{props.more}</div>
+        <div
+          class="fp-more"
+          data-loading={props.loading ? "" : undefined}
+          aria-hidden={props.loading ? "true" : undefined}
+          inert={props.loading}
+        >
+          {props.more}
+        </div>
       </Show>
     </div>
   );
@@ -188,7 +201,33 @@ export function PublicHint(props: { text: string }) {
 }
 
 /** Pending entries retain the current row count and reserve the same file mark. */
-export const PublicRowsLoading = (props: { children: JSX.Element }) => <li>{props.children}</li>;
+export function PublicRowsLoading(props: { rows: number; label: string; meta?: boolean; end?: boolean }) {
+  return (
+    <>
+      <li class="fp-loading-status" role="status">
+        {props.label}
+      </li>
+      <For each={Array.from({ length: props.rows }, (_, index) => index)}>
+        {() => (
+          <li class="fp-row" data-loading="" aria-hidden="true">
+            <div class="fp-row-face">
+              <span class="fp-mark" />
+              <span class="fp-row-text">
+                <span class="fp-row-name">&nbsp;</span>
+                <Show when={props.meta}>
+                  <span class="fp-row-meta">&nbsp;</span>
+                </Show>
+              </span>
+            </div>
+            <Show when={props.end}>
+              <span class="fp-loading-end" />
+            </Show>
+          </li>
+        )}
+      </For>
+    </>
+  );
+}
 
 /** A titled list of names under a line, with "load more" under it while there is more. */
 export function PublicNames(props: {
@@ -204,7 +243,7 @@ export function PublicNames(props: {
     <section class="fp-names" aria-label={props.title}>
       <h2>{props.title}</h2>
       <ul class="fp-rows">
-        <Show when={!props.loading} fallback={<PublicRowsLoading>{props.loading}</PublicRowsLoading>}>
+        <Show when={!props.loading} fallback={props.loading}>
           <For each={props.names}>
             {(name) => (
               <li class="fp-row">
@@ -220,9 +259,7 @@ export function PublicNames(props: {
             )}
           </For>
         </Show>
-        <Show when={props.loadingMore}>
-          <PublicRowsLoading>{props.loadingMore}</PublicRowsLoading>
-        </Show>
+        <Show when={props.loadingMore}>{props.loadingMore}</Show>
       </ul>
       <Show when={props.hasMore}>
         <div class="fp-more">{props.more}</div>

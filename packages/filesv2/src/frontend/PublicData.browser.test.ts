@@ -204,26 +204,43 @@ test.each([1440, 390])(
       });
       expect(hydrationReads.get(page)).toEqual([]);
       const height = await page.locator(".fp-rows").evaluate((node) => node.getBoundingClientRect().height);
+      const shape = () =>
+        page.locator(".fp-row, .fp-row .fp-mark, .fp-row-text").evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const box = node.getBoundingClientRect();
+            return { x: box.x, y: box.y, width: box.width, height: box.height };
+          }),
+        );
+      const loaded = await shape();
       await page.getByRole("button", { name: "Docs Folder" }).click();
-      await page.locator('[data-k2-part="Loading"]').waitFor();
-      expect(await page.locator('[data-k2-part="Loading"] .k2-row:visible').count()).toBe(2);
+      await page.locator(".fp-row[data-loading]").first().waitFor();
+      expect(await page.locator(".fp-row[data-loading]:visible").count()).toBe(2);
       const pendingHeight = await page.locator(".fp-rows").evaluate((node) => node.getBoundingClientRect().height);
-      console.info(`public share geometry ${width}: loaded=${height}px placeholder=${pendingHeight}px gap=${pendingHeight - height}px`);
+      expect(pendingHeight).toBe(height);
+      expect(await shape()).toEqual(loaded);
+      expect(await page.locator(".fp-entries").getByRole("button").count()).toBe(0);
+      expect(
+        await page
+          .locator(".fp-rows")
+          .evaluate((node) =>
+            [...node.querySelectorAll(".fp-row-name, .fp-row-meta")].every((text) => getComputedStyle(text).color === "rgba(0, 0, 0, 0)"),
+          ),
+      ).toBe(true);
       await shot(page, "share-folder-placeholders", width);
       release();
       await page.getByText("a.txt", { exact: true }).waitFor();
       await page.getByRole("button", { name: "Load more" }).click();
-      await page.locator('[data-k2-part="Loading"]').waitFor();
+      await page.locator(".fp-row[data-loading]").first().waitFor();
       expect(await page.getByText("a.txt", { exact: true }).count()).toBe(1);
-      expect(await page.locator('[data-k2-part="Loading"] .k2-row:visible').count()).toBe(1);
+      expect(await page.locator(".fp-row[data-loading]:visible").count()).toBe(1);
       await shot(page, "share-folder-load-more", width);
       reply = { path: "Docs", items: [{ path: "Docs/b.txt", name: "b.txt", size: 2, directory: false }], next: "next-2" };
       release();
       await page.getByText("b.txt", { exact: true }).waitFor();
       expect(new URL(requests[1]!).searchParams.get("after")).toBe("next");
       await page.getByRole("button", { name: "Load more" }).click();
-      await page.locator('[data-k2-part="Loading"]').waitFor();
-      expect(await page.locator('[data-k2-part="Loading"] .k2-row:visible').count()).toBe(1);
+      await page.locator(".fp-row[data-loading]").first().waitFor();
+      expect(await page.locator(".fp-row[data-loading]:visible").count()).toBe(1);
       reply = { path: "Docs", items: [{ path: "Docs/c.txt", name: "c.txt", size: 3, directory: false }], next: null };
       release();
       await page.getByText("c.txt", { exact: true }).waitFor();
@@ -302,7 +319,7 @@ test("a download stays busy when an invalid pagination cursor replaces the folde
     });
     await page.getByRole("button", { name: "Load more" }).click();
     await restarted;
-    await page.locator('[data-k2-part="Loading"]').waitFor();
+    await page.locator(".fp-row[data-loading]").first().waitFor();
     releaseRead();
     await download.waitFor();
     expect(await original!.evaluate((node) => node.isConnected)).toBe(false);
@@ -413,15 +430,27 @@ test.each([1440, 390])(
       expect(hydrationReads.get(page)).toEqual([]);
       expect(calls).toBe(0);
       const names = page.getByRole("region", { name: "Received file names" });
+      const loadedRows = await names
+        .locator(".fp-row")
+        .evaluateAll((nodes) => nodes.map((node) => ({ height: node.getBoundingClientRect().height, text: "", mark: 32 })));
       await page.getByRole("button", { name: "Load more" }).click();
-      await names.locator('[data-k2-part="Loading"]').waitFor();
+      await names.locator(".fp-row[data-loading]").first().waitFor();
       expect(await names.getByText("Receipt.pdf", { exact: true }).count()).toBe(1);
-      expect(await names.locator('[data-k2-part="Loading"] .k2-row:visible').count()).toBe(2);
+      expect(await names.locator(".fp-row[data-loading]:visible").count()).toBe(2);
+      const pendingRows = await names.locator(".fp-row[data-loading]").evaluateAll((nodes) =>
+        nodes.map((node) => ({
+          height: node.getBoundingClientRect().height,
+          text: node.textContent?.trim(),
+          mark: node.querySelector(".fp-mark")!.getBoundingClientRect().width,
+        })),
+      );
+      expect(pendingRows).toEqual(loadedRows);
+      expect(await names.locator(".fp-row[data-loading]").getByRole("button").count()).toBe(0);
       gates[0]!.release();
       await names.getByText("Second.pdf", { exact: true }).waitFor();
       await page.getByRole("button", { name: "Load more" }).click();
-      await names.locator('[data-k2-part="Loading"]').waitFor();
-      expect(await names.locator('[data-k2-part="Loading"] .k2-row:visible').count()).toBe(1);
+      await names.locator(".fp-row[data-loading]").first().waitFor();
+      expect(await names.locator(".fp-row[data-loading]:visible").count()).toBe(1);
       gates[1]!.release();
       const notice = page.locator('[data-k2-part="Notice"][data-tone="bad"]');
       await notice.waitFor();
@@ -448,7 +477,7 @@ test.each([1440, 390])(
       expect(await receipt!.evaluate((node) => node.isConnected)).toBe(true);
       expect(Math.abs((await notice.boundingBox())!.height - height)).toBeLessThanOrEqual(1);
       expect(Math.abs((await names.boundingBox())!.height - rowsHeight)).toBeLessThanOrEqual(1);
-      expect(await names.locator('[data-k2-part="Loading"]').count()).toBe(0);
+      expect(await names.locator(".fp-row[data-loading]").count()).toBe(0);
       await shot(page, "inbox-names-retry", width);
       gates[2]!.release();
       await names.getByText("Recovered.pdf", { exact: true }).waitFor();

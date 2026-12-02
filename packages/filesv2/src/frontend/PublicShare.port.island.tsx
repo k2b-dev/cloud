@@ -1,7 +1,7 @@
 import { downloadArchive } from "@k2b/filegate/utils";
 import { fileIcons, text } from "@k2b/stdlib";
 import { mutation, query } from "@k2b/stdlib/solid";
-import { Button, Icon, Loading, Notice, useLocale } from "@k2b/ui/v2";
+import { Button, Icon, Notice, useLocale } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { ErrorSchema, type PublicShare } from "../contracts";
 import { entryPictureKind } from "../entry-picture";
@@ -196,51 +196,47 @@ export default function PublicShareList(props: { token: string; share: PublicSha
             filled={page().items.length > 0}
             rows={
               <>
-                <Show
-                  when={loading() && page().items.length > 0}
-                  fallback={
-                    <For each={page().items}>
-                      {(item) => {
-                        const download = downloadFor(item.path);
-                        return item.directory ? (
-                          <PublicRow
-                            sign={markOf(item)}
-                            name={item.name}
-                            meta={p().folder}
-                            onOpen={loading() ? undefined : () => void browse(item.path)}
-                            end={<Icon name="chevron-right" />}
-                          />
-                        ) : (
-                          <PublicRow
-                            sign={markOf(item)}
-                            picture={entryPictureKind(item.name) === "image" ? picture("small", item.path) : undefined}
-                            name={item.name}
-                            meta={bytes(item.size)}
-                            end={
-                              <Button
-                                variant="ghost"
-                                icon="download"
-                                label={p().downloadFile(item.name)}
-                                mutation={download}
-                                failed={p().downloadNotPrepared}
-                                disabled={loading()}
-                                action={() => download.mutate(item.path)}
-                              />
-                            }
-                          />
-                        );
-                      }}
-                    </For>
-                  }
-                >
-                  <PublicRowsLoading>
-                    <Loading rows={page().items.length} lines={2} lead="mark" />
-                  </PublicRowsLoading>
+                <Show when={loading()}>
+                  <li class="fp-loading-status" role="status">
+                    {t().loadingFiles}
+                  </li>
                 </Show>
+                <For each={page().items}>
+                  {(item) => {
+                    const download = downloadFor(item.path);
+                    return item.directory ? (
+                      <PublicRow
+                        loading={loading()}
+                        sign={markOf(item)}
+                        name={item.name}
+                        meta={p().folder}
+                        onOpen={loading() ? undefined : () => void browse(item.path)}
+                        end={<Icon name="chevron-right" />}
+                      />
+                    ) : (
+                      <PublicRow
+                        loading={loading()}
+                        sign={markOf(item)}
+                        picture={entryPictureKind(item.name) === "image" ? picture("small", item.path) : undefined}
+                        name={item.name}
+                        meta={bytes(item.size)}
+                        end={
+                          <Button
+                            variant="ghost"
+                            icon="download"
+                            label={p().downloadFile(item.name)}
+                            mutation={download}
+                            failed={p().downloadNotPrepared}
+                            disabled={loading()}
+                            action={() => download.mutate(item.path)}
+                          />
+                        }
+                      />
+                    );
+                  }}
+                </For>
                 <Show when={pages.loadingMore() && page().items.length > 0}>
-                  <PublicRowsLoading>
-                    <Loading rows={Math.max(pages.pages().at(-1)?.items.length ?? 0, 1)} lines={2} lead="mark" />
-                  </PublicRowsLoading>
+                  <PublicRowsLoading rows={Math.max(pages.pages().at(-1)?.items.length ?? 0, 1)} label={t().loadingFiles} meta end />
                 </Show>
               </>
             }

@@ -199,6 +199,9 @@ test.each([1440, 390])(
       await loaded;
       const dialog = page.getByRole("dialog", { name: "Versionen", exact: true });
       await dialog.getByRole("cell", { name: /Alte Fassung/ }).waitFor();
+      await page.setViewportSize({ width, height: 900 });
+      await settled(page);
+      await shot(page, "versions-loaded", width);
       const row = await dialog.getByRole("cell", { name: /Alte Fassung/ }).elementHandle();
       await dialog.getByRole("button", { name: /^Version vom/ }).click();
       await dialog.getByRole("textbox").fill((await dialog.locator("code").textContent())!);
@@ -292,6 +295,51 @@ test("a failed server activity read waits for Retry and reports a failed retry i
   }
 }, 60_000);
 
+test.each([1440, 390])(
+  "opening versions reserves its exact table rows without real values (%s)",
+  async (width) => {
+    const page = await open("ablagen-inhalt");
+    let release = () => {};
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    try {
+      await page.route("**/api/filesv2/admin/versions*", async (route) => {
+        await pending;
+        await route.fulfill({
+          json: [{ id: "v1", created: "2026-11-29T12:00:00Z", size: 42, pinned: false, comment: "Alte Fassung", author: "Mira" }],
+        });
+      });
+      const versions = page.getByRole("button", { name: /^Versionen von/, includeHidden: true }).first();
+      await versions.locator("xpath=ancestor::tr").hover();
+      await versions.click();
+      const dialog = page.getByRole("dialog", { name: "Versionen", exact: true });
+      await dialog.locator("table[data-loading]").waitFor();
+      await page.setViewportSize({ width, height: 900 });
+      await settled(page);
+      const table = dialog.locator("table");
+      const before = (await table.boundingBox())!;
+      expect(await table.locator("tbody").textContent()).toBe("");
+      expect(await table.getByRole("button").count()).toBe(0);
+      const bars = await table.locator("tbody td").evaluateAll((nodes) =>
+        nodes.map((node) => ({
+          width: Number.parseFloat(getComputedStyle(node, "::after").width),
+          height: Number.parseFloat(getComputedStyle(node, "::after").height),
+        })),
+      );
+      expect(bars.every((bar) => bar.width > 0 && bar.height === 10)).toBe(true);
+      release();
+      await dialog.getByRole("cell", { name: /Alte Fassung/ }).waitFor();
+      await settled(page);
+      expect((await table.boundingBox())!.height).toBe(before.height);
+    } finally {
+      release();
+      await page.close();
+    }
+  },
+  60_000,
+);
+
 const activityLoading = async (width: number) => {
   const page = await open("aktivitaet");
   let release = () => {};
@@ -309,6 +357,15 @@ const activityLoading = async (width: number) => {
         }),
       );
     const loaded = await shape();
+    const slots = () =>
+      page.locator(".fa-prow:visible :is(.fa-actor, .fa-l1, .fa-l2, .fa-time)").evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const box = node.getBoundingClientRect();
+          return { x: box.x, y: box.y, width: box.width, height: box.height };
+        }),
+      );
+    const loadedSlots = await slots();
+    await shot(page, "activity-loaded", width);
     const count = await page.locator(selector).count();
     const columns = await page.locator("table th").evaluateAll((nodes) =>
       nodes.map((node) => {
@@ -349,15 +406,60 @@ const activityLoading = async (width: number) => {
         }),
       ),
     ).toEqual(columns);
-    const bar = await page
-      .locator(width === 1440 ? "table tbody tr:not([data-day]) td" : ".fa-prow")
-      .first()
-      .evaluate((node) => {
-        const style = getComputedStyle(node, "::after");
-        return { width: Number.parseFloat(style.width), height: Number.parseFloat(style.height) };
-      });
-    expect(bar.width).toBeGreaterThan(1);
-    expect(bar.height).toBeGreaterThan(1);
+    const paintedText = await page.locator(width === 1440 ? "table tbody" : ".fa-prow:visible").evaluateAll((nodes) =>
+      nodes.flatMap((node) => {
+        const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        const visible: string[] = [];
+        for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+          const parent = text.parentElement!;
+          const style = getComputedStyle(parent);
+          if (
+            text.textContent?.trim() &&
+            parent.getBoundingClientRect().height > 0 &&
+            style.visibility === "visible" &&
+            style.color !== "rgba(0, 0, 0, 0)"
+          )
+            visible.push(text.textContent.trim());
+        }
+        return visible;
+      }),
+    );
+    expect(paintedText).toEqual([]);
+    if (width === 390) {
+      expect(await slots()).toEqual(loadedSlots);
+      const rows = await page.locator(".fa-prow:visible").evaluateAll((nodes) =>
+        nodes.map((node) => ({
+          height: node.getBoundingClientRect().height,
+          bars: [...node.querySelectorAll(".fa-l1, .fa-l2, .fa-time")].map((slot) => {
+            const style = getComputedStyle(slot, "::after");
+            return { width: Number.parseFloat(style.width), height: Number.parseFloat(style.height) };
+          }),
+          person: node.querySelector(".fa-actor[data-person]")
+            ? {
+                width: node.querySelector(".fa-actor")!.getBoundingClientRect().width,
+                height: node.querySelector(".fa-actor")!.getBoundingClientRect().height,
+                radius: getComputedStyle(node.querySelector(".fa-actor")!, "::after").borderRadius,
+              }
+            : null,
+        })),
+      );
+      for (const row of rows) {
+        expect(row.height).toBe(56);
+        expect(row.bars).toHaveLength(3);
+        expect(row.bars.every((bar) => bar.width > 0 && bar.height === 10)).toBe(true);
+        if (row.person) expect(row.person).toEqual({ width: 24, height: 24, radius: "50%" });
+      }
+    } else {
+      const bars = await page.locator("table [data-day] td > span").evaluateAll((nodes) =>
+        nodes.map((node) => ({
+          visibility: getComputedStyle(node).visibility,
+          width: Number.parseFloat(getComputedStyle(node, "::after").width),
+          height: Number.parseFloat(getComputedStyle(node, "::after").height),
+        })),
+      );
+      expect(bars.length).toBeGreaterThan(0);
+      expect(bars.every((bar) => bar.visibility === "hidden" && bar.width > 0 && bar.height === 10)).toBe(true);
+    }
     await shot(page, "activity-placeholders", width);
     release();
     await page.getByText("Nichts gefunden", { exact: true }).waitFor();
