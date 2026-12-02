@@ -60,7 +60,8 @@ export const mountRail = (aside: HTMLElement, seam: HTMLElement, host: HTMLEleme
   }
 
   // An open menu of the sidebar closes as its place moves. A focus on what this state does not show (a fold, a symbol's
-  // menu, on the phone the whole sidebar) goes to the seam, to a place that stands, or to the host's own way to them.
+  // menu, on the phone the whole sidebar) goes to the seam, to a place that stands, to the phone's menu button, or to the
+  // host's own way to them.
   const settle = (lost: Element | null = null) => {
     hold(lost);
     const menu = aside.querySelector<HTMLElement>('[data-slot$="-trigger"][aria-haspopup][aria-expanded="true"]');
@@ -71,7 +72,8 @@ export const mountRail = (aside: HTMLElement, seam: HTMLElement, host: HTMLEleme
     const places = aside.querySelectorAll<HTMLElement>('[aria-current="page"], a[href], button:not([disabled])');
     const navigation = document.querySelector<HTMLElement>("[data-k2-workspace-layout]")?.dataset.navigation;
     const beyond = navigation ? document.querySelectorAll<HTMLElement>(navigation) : [];
-    const target = [seam, ...places, ...beyond].find(shown);
+    const own = aside.parentElement?.querySelectorAll<HTMLElement>(':scope > .k2-ws-main > [data-slot="head"] > .k2-ws-toggle') ?? [];
+    const target = [seam, ...places, ...own, ...beyond].find(shown);
     const hand = () => {
       const now = document.activeElement ?? document.body;
       if (now === document.body || now === from) target?.focus();

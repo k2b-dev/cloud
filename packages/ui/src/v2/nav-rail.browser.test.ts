@@ -399,30 +399,34 @@ test("without a main action the other actions keep their order, for the eye and 
   });
 });
 
-test("the phone takes the rail with the focus it held: the host's way to the places has it then", async () => {
-  await withPage(async (page) => {
-    await page.evaluate(() => {
-      const button = document.createElement("button");
-      button.className = "host-menu";
-      button.textContent = "Auftrag";
-      button.style.cssText = "position: fixed; left: 8px; top: 8px";
-      const mark = document.createElement("span");
-      mark.hidden = true;
-      mark.dataset.k2WorkspaceLayout = "";
-      mark.dataset.navigation = ".host-menu";
-      document.body.append(button, mark);
+for (const host of [true, false])
+  test(`the phone takes the rail with the focus it held: ${host ? "the host's way to the places" : "the workspace's menu button"} has it then`, async () => {
+    await withPage(async (page) => {
+      await page.evaluate((host) => {
+        if (!host) return;
+        // the host has a phone bar of its own, as Cloud's layout says
+        document.body.dataset.k2HostNavigation = "";
+        const button = document.createElement("button");
+        button.className = "host-menu";
+        button.textContent = "Auftrag";
+        button.style.cssText = "position: fixed; left: 8px; top: 8px";
+        const mark = document.createElement("span");
+        mark.hidden = true;
+        mark.dataset.k2WorkspaceLayout = "";
+        mark.dataset.navigation = ".host-menu";
+        document.body.append(button, mark);
+      }, host);
+      const fold = page.getByRole("button", { name: "Rechnungsausgang" });
+      await fold.click();
+      await page.getByRole("menu").waitFor({ state: "visible" });
+      await page.keyboard.press("Escape");
+      await page.getByRole("menu").waitFor({ state: "detached" });
+      await settled(page);
+      expect(await fold.evaluate((button) => button === document.activeElement)).toBe(true);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.waitForFunction((way) => document.activeElement?.matches(way) === true, host ? ".host-menu" : ".k2-ws-toggle");
     });
-    const fold = page.getByRole("button", { name: "Rechnungsausgang" });
-    await fold.click();
-    await page.getByRole("menu").waitFor({ state: "visible" });
-    await page.keyboard.press("Escape");
-    await page.getByRole("menu").waitFor({ state: "detached" });
-    await settled(page);
-    expect(await fold.evaluate((button) => button === document.activeElement)).toBe(true);
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.waitForFunction(() => document.activeElement?.matches(".host-menu") === true);
   });
-});
 
 test("an ordinary menu keeps its heading as it was, however long: only the rail's menu is one line", async () => {
   await withPage(

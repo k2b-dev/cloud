@@ -190,6 +190,7 @@ test("no button puts the sidebar away: its seam is a separator that says how, an
   await withPage(390, async (page) => {
     await page.locator('[data-k2-part="Nav"]').first().waitFor({ state: "attached" });
     await page.locator(SEAM).waitFor({ state: "hidden" });
+    await page.locator(".k2-ws-toggle").waitFor({ state: "visible" });
   });
 });
 
@@ -343,9 +344,17 @@ test("a command of the page narrows and opens the sidebar as its seam does, and 
     await page.locator(".k2-ws-toggle").waitFor({ state: "hidden" });
     expect(await page.evaluate(() => window.__toggleSidebar())).toBe(false);
   });
-  // on the phone the sidebar leaves: there is nothing to hide
+  // on the phone the sidebar is a sheet of the menu button: there is nothing to narrow
   await withRail(390, async (page) => {
     expect(await page.evaluate(() => window.__toggleSidebar())).toBe(false);
+    await page.locator(".k2-ws-toggle").click();
+    const sheet = page.locator('.k2-drawer[data-presentation="sheet"]');
+    await sheet.waitFor();
+    expect(await sheet.locator('[data-k2-part="Nav"]').count()).toBe(1);
+    expect(await page.evaluate(() => window.__toggleSidebar())).toBe(false);
+    await page.keyboard.press("Escape");
+    await sheet.waitFor({ state: "detached" });
+    expect(await page.evaluate(() => window.__collapsed)).toEqual([]);
   });
 });
 
@@ -889,7 +898,7 @@ for (const part of ["rail-hints.tsx", "rail-base.ts"])
         if (name === "")
           return route.fulfill({
             contentType: "text/html",
-            body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body><button class="host" style="position:fixed;left:8px;top:8px;z-index:9">Auftrag</button>${rail}<span hidden data-k2-workspace-layout data-navigation=".host"></span><script type="module" src="/${built.entry}"></script></body></html>`,
+            body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body data-k2-host-navigation><button class="host" style="position:fixed;left:8px;top:8px;z-index:9">Auftrag</button>${rail}<span hidden data-k2-workspace-layout data-navigation=".host"></span><script type="module" src="/${built.entry}"></script></body></html>`,
           });
         if (name === built.liveChunk) return route.abort();
         return route.fulfill({ contentType: "text/javascript", body: readFileSync(join(built.directory, name), "utf8") });
