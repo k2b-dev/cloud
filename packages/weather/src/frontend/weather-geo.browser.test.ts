@@ -108,7 +108,7 @@ beforeAll(async () => {
       }
       const asset = assets.get(url.pathname.slice(1));
       if (asset) return new Response(asset, { headers: { "Content-Type": "application/javascript" } });
-      // the shell's fonts (plex.css) and logo; its other assets are not part of these pictures
+      // the shell's fonts (onest.css) and logo; its other assets are not part of these pictures
       if (url.pathname.startsWith("/ui/")) return new Response(Bun.file(resolve(ui, "dist", url.pathname.slice(4))));
       if (url.pathname === "/branding/logo") return new Response(Bun.file(resolve(ui, "../cloud/public/logo.svg")));
       if (/\.[a-z0-9]+$/.test(url.pathname)) return new Response(null, { status: 404 });
@@ -126,7 +126,7 @@ beforeAll(async () => {
           page
             .replace(
               "</head>",
-              '<link rel="stylesheet" href="/ui/plex.css"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/tabler-icons.css"></head>',
+              '<link rel="stylesheet" href="/ui/onest.css"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/tabler-icons.css"></head>',
             )
             .replace(
               "</body>",

@@ -27,10 +27,7 @@ afterAll(async () => {
 });
 
 // WebKit on Linux finds a local face by its family name only, so it has no bold fallback to measure
-for (const { family, weights } of [
-  { family: "Onest", weights: browserName === "webkit" ? [400, 500] : [400, 500, 600, 700] },
-  { family: "Geist Mono", weights: [400] },
-])
+for (const { family, weights } of [{ family: "Onest", weights: browserName === "webkit" ? [400, 500] : [400, 500, 600, 700] }])
   for (const weight of weights)
     test(`${family} ${weight}: its fallback keeps the width and the line of a text`, async () => {
       const page = await browser.newPage();
@@ -56,7 +53,7 @@ for (const { family, weights } of [
           },
           { family, weight, texts },
         );
-        // needs an Arial and a Courier New, or their metric copies (Liberation, Arimo, Cousine)
+        // needs an Arial or one of its metric copies (Liberation Sans, Arimo)
         expect(sizes.loaded).toEqual([true, true]);
         for (const [index, face] of sizes.face.entries()) {
           const fallback = sizes.fallback[index]!;

@@ -8,7 +8,7 @@ const ui = resolve(import.meta.dir, "../..");
 const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8");
 // The shipped faces, so text widths are the same in Chromium and WebKit.
 const assets = "http://k2b-ui.test/";
-const fonts = readFileSync(resolve(ui, "dist/plex.css"), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, `url($1${assets}`);
+const fonts = readFileSync(resolve(ui, "dist/onest.css"), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, `url($1${assets}`);
 // A long label overflows one line in any engine at the 240 px sidebar.
 const long = "Rückmeldung zum Projekt Alpha Nord mit allen Anhängen und Notizen";
 const TEST_TIMEOUT = 20_000;
@@ -101,9 +101,7 @@ const load = async () => {
   );
   // A face that arrives late changes text widths, which is not the row's doing.
   await page.evaluate(() =>
-    Promise.all(
-      ["400 12px 'IBM Plex Sans'", "500 13px 'IBM Plex Sans'", "600 12px 'IBM Plex Sans'"].map((font) => document.fonts.load(font)),
-    ),
+    Promise.all(["400 12px 'Onest'", "500 13px 'Onest'", "600 12px 'Onest'"].map((font) => document.fonts.load(font))),
   );
   await page.addScriptTag({ content: script });
   await page.locator('[href="#short"]').waitFor();

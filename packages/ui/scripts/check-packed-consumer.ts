@@ -264,7 +264,7 @@ try {
   const cssOutput = await Bun.file(join(cssOut, "global.css")).text();
   for (const [label, pattern] of [
     ["UI scope", /\.k2b-ui/],
-    ["IBM Plex preset", /IBM Plex Sans/],
+    ["Onest preset", /Onest/],
     ["Tabler preset", /font-family:\s*tabler-icons/],
   ] as const) {
     if (!pattern.test(cssOutput)) throw new Error(`packed global stylesheet is missing ${label}`);

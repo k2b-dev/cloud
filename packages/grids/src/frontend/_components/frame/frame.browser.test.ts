@@ -70,7 +70,7 @@ const gridsAppearance = { accent: "#008f4c" } as const;
 let css: string;
 let harness: Awaited<ReturnType<typeof buildHarness>>;
 let icons: { css: string; font: string };
-// the real type of Cloud (IBM Plex) instead of the system fallback, so the pictures count as evidence
+// the real type of Cloud (Onest) instead of the system fallback, so the pictures count as evidence
 let plex: { css: string; dir: string };
 beforeAll(async () => {
   harness = await buildHarness();
@@ -79,7 +79,7 @@ beforeAll(async () => {
   const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
   if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
   icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
-  const plexCss = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/plex.css"));
+  const plexCss = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css"));
   plex = { css: (await Bun.file(plexCss).text()).replaceAll("./fonts/", "/fonts/"), dir: join(plexCss, "..", "fonts") };
   const v2Css = readFileSync(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css")), "utf8");
   css = [
@@ -116,7 +116,7 @@ const page = async (address: string, variant: FixtureVariant) => {
       .replace("<html", `<html data-variant="${variant}"`)
       .replace(
         "</head>",
-        `<link rel="stylesheet" href="${origin}/plex.css"><link rel="stylesheet" href="${origin}/tabler-icons.css"><style>${css}</style></head>`,
+        `<link rel="stylesheet" href="${origin}/onest.css"><link rel="stylesheet" href="${origin}/tabler-icons.css"><style>${css}</style></head>`,
       )
       .replace("</body>", `<script type="module" src="${harness.entry}"></script></body>`)
   );
@@ -181,7 +181,7 @@ const open = async (view: View, address: string, variant: FixtureVariant = "plai
     const script = harness.scripts.get(url.pathname);
     if (script !== undefined) return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: script });
     if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
-    if (url.pathname === "/plex.css") return route.fulfill({ contentType: "text/css", body: plex.css });
+    if (url.pathname === "/onest.css") return route.fulfill({ contentType: "text/css", body: plex.css });
     if (url.pathname.startsWith("/fonts/")) return route.fulfill({ path: join(plex.dir, url.pathname.slice("/fonts/".length)) });
     if (url.pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
     return route.fulfill({ status: 404, json: { message: "Not found" } });

@@ -14,7 +14,7 @@ import { FONT_FALLBACK_HEAD, FONT_PRELOAD_LINKS } from "./font-preloads";
 // It does not show WebKit's mix itself (#4619): this small page never makes WebKit take a late face. The Code page test
 // with the fonts a second late (packages/core/src/code/page.browser.test.ts) is the guard for that.
 
-const presetPath = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/plex.css"));
+const presetPath = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css"));
 /** The preset's faces with `swap`, as an app outside Cloud or a test fixture serves them, and as Core serves them. */
 const swapFonts = (await readFile(presetPath, "utf8")).replaceAll("./fonts/", "/public/fonts/");
 const fonts = swapFonts.replace(/font-display:\s*swap/g, "font-display:optional");
@@ -31,7 +31,7 @@ const block = (style = "") =>
     ...words.map(
       ([weight, text]) => `<p class="k2-text" style="font-weight:${weight}; margin:0 0 8px; width:max-content; ${style}">${text}</p>`,
     ),
-    `<p style="font-family:'IBM Plex Sans',monospace; margin:0; width:max-content; ${style}">Achsenbeschriftung 2026</p>`,
+    `<p style="font-family:'Onest',monospace; margin:0; width:max-content; ${style}">Achsenbeschriftung 2026</p>`,
   ].join("");
 const page = `<!doctype html><html lang="de"><head><meta charset="utf-8">${FONT_PRELOAD_LINKS}${FONT_FALLBACK_HEAD}<link rel="stylesheet" href="/public/fonts.css"><style>${v2}</style><script>
   // every frame from the first one: the boxes of the server's words, to a tenth of a pixel

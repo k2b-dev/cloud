@@ -212,7 +212,7 @@ beforeAll(async () => {
   const icons = await Bun.file(resolve(uiDist, "tabler.css")).text();
   const iconFont = /tabler-icons-[\w-]+\.woff2/.exec(icons)![0];
   const fonts = [
-    (await Bun.file(resolve(uiDist, "plex.css")).text()).replaceAll("./fonts/", "/fonts/"),
+    (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "/fonts/"),
     icons.replace(/\.\/tabler-icons-[\w-]+\.woff2/, `/${iconFont}`),
   ];
   const css = ["@layer properties, theme, base, components, utilities;", ...fonts, ...outputs, v2].join("\n");

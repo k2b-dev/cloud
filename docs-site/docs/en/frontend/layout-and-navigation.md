@@ -337,23 +337,23 @@ of signed-in pages and the document of anonymous pages, except full-page and
 focus-mode surfaces. Switching between short and long pages or tabs therefore
 does not shift the content sideways where scrollbars take layout space.
 
-Every Cloud page, with any layout, preloads the Latin IBM Plex Sans faces at
+Every Cloud page, with any layout, preloads the Latin Onest faces at
 weights 400, 500, and 600 next to its stylesheets, and Core serves every face
 with `font-display: optional`. A face that is ready for the first frame is the
 one the page shows. A face that arrives later never replaces the fallback on a
 page already shown, so text does not re-wrap and no button changes its width.
 WebKit can set text it lays out later in such a face, such as an island's
 first render, so the page head checks the first frame before it is painted,
-in Chromium and WebKit: if one of the three preloaded faces (Latin IBM Plex
-Sans at 400, 500 and 600, normal) is missing, the page takes the IBM Plex Sans
+in Chromium and WebKit: if one of the three preloaded faces (Latin
+Onest at 400, 500 and 600, normal) is missing, the page takes the Onest
 faces out of its stylesheets and stays in the fallback, the faces that made
-the frame included. Every font stack then goes on to what follows Plex in it,
+the frame included. Every font stack then goes on to what follows Onest in it: first a local Arial with the width and line of Onest,
 so an app's own font stays as it is. Other faces are not checked. The next
 full page load finds the faces in the browser cache. A page that swaps
 its content in place, such as with `@k2b/ssr/nav` or the accounts page swap,
 keeps the document, so a face that missed the first frame stays in the fallback
 there until the next full load. Other faces load when a page first uses them:
-bold (700), italic, IBM Plex Mono, IBM Plex Sans Condensed, and scripts outside
+bold (700), Geist Mono, IBM Plex Sans Condensed, and scripts outside
 Latin. On a first visit they can stay in the fallback font until the next full
 load. The `@k2b/ui` preset itself keeps `font-display: swap` for
 applications outside Cloud that do not preload its faces.

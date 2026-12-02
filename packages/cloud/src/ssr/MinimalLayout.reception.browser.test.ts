@@ -84,7 +84,7 @@ beforeAll(async () => {
   const v2 = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../styles/v2-page.css")] });
   if (!v2.success) throw new AggregateError(v2.logs, "Could not build v2.css.");
   css = await v2.outputs[0]!.text();
-  fontCss = (await Bun.file(resolve(import.meta.dir, "../../../ui/dist/plex.css")).text())
+  fontCss = (await Bun.file(resolve(import.meta.dir, "../../../ui/dist/onest.css")).text())
     .replaceAll("./fonts/", "/fonts/")
     .replace(/font-display:\s*swap/g, "font-display:optional");
   let embeddedFonts = fontCss;
@@ -499,7 +499,7 @@ describe("MinimalLayout reception", () => {
               }),
             );
           const first = await geometry();
-          expect(await tab.evaluate(() => document.fonts.check('600 30px "IBM Plex Sans"'))).toBe(true);
+          expect(await tab.evaluate(() => document.fonts.check('600 30px "Onest"'))).toBe(true);
           const mounted = await tab.evaluate(async () => {
             const wrappers = [...document.querySelectorAll<HTMLElement>("solid-island")].filter((element) =>
               element.querySelector("[data-footer-preferences]"),

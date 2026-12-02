@@ -47,16 +47,7 @@
   descent-override: 30.09%;
   line-gap-override: 0%;
 }
-@font-face {
-  font-family: "Geist Mono Fallback";
-  src: local("Courier New"), local("CourierNewPSMT"), local("Liberation Mono"), local("Cousine");
-  size-adjust: 99.98%;
-  ascent-override: 100.52%;
-  descent-override: 29.5%;
-  line-gap-override: 0%;
-}
-
 .k2b-ui {
   --k2b-font-sans: "Onest", "Onest Fallback", ui-sans-serif, system-ui, sans-serif;
-  --k2b-font-mono: "Geist Mono", "Geist Mono Fallback", ui-monospace, monospace;
+  --k2b-font-mono: "Geist Mono", ui-monospace, monospace;
 }

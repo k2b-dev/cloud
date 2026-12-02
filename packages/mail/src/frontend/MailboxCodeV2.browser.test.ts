@@ -78,7 +78,7 @@ afterAll(async () => {
 });
 
 const head = () =>
-  `<link rel="stylesheet" href="${origin}/ui/plex.css"><link rel="stylesheet" href="${origin}/tabler-icons.css"><style>${css}</style>`;
+  `<link rel="stylesheet" href="${origin}/ui/onest.css"><link rel="stylesheet" href="${origin}/tabler-icons.css"><style>${css}</style>`;
 const page = async (address: string) => {
   if (shell)
     return (await shell.page(address, [{ title: "Kontakt", href: "/app/mail/Mb4kd2" }, { title: "Code" }]))

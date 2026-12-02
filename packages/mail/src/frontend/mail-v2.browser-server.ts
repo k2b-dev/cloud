@@ -148,7 +148,7 @@ export const startMailV2Server = async (options: { port?: number; hostname?: str
       createComponent(Fixture, { source: `${url.pathname}${url.search}`, locale, now: now(), cloudUrl: url.origin }),
     );
     // The shell runs once the body is parsed (it appends to it), and before the islands, as the module below waits.
-    return `<!doctype html><html lang="${locale}" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mail v2</title><link rel="stylesheet" href="/ui/plex.css"><link rel="stylesheet" href="/ui/tabler.css"><link rel="stylesheet" href="/mail-v2.css"><style>${frame}</style><script defer src="/mail-v2-shell.js"></script></head><body class="k2b-ui app-accent-scope" data-theme="light" style="${appAccentStyle("#0f766e")}">${url.searchParams.has("rail") ? `<div class="v2-rail">${rail()}</div>` : ""}<div class="v2-shell"><main class="k2-ui">${html}</main></div><script type="module">
+    return `<!doctype html><html lang="${locale}" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mail v2</title><link rel="stylesheet" href="/ui/onest.css"><link rel="stylesheet" href="/ui/tabler.css"><link rel="stylesheet" href="/mail-v2.css"><style>${frame}</style><script defer src="/mail-v2-shell.js"></script></head><body class="k2b-ui app-accent-scope" data-theme="light" style="${appAccentStyle("#0f766e")}">${url.searchParams.has("rail") ? `<div class="v2-rail">${rail()}</div>` : ""}<div class="v2-shell"><main class="k2-ui">${html}</main></div><script type="module">
 await document.fonts.ready;
 await Promise.all(Array.from(document.querySelectorAll('main solid-island'),e=>import('/_ssr/'+e.dataset.id+'.js')));
 await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
@@ -174,7 +174,7 @@ document.documentElement.dataset.mailV2Ready='true';
         return new Response(Bun.file(join(ssr, url.pathname.slice("/_ssr/".length))));
       if (url.pathname.startsWith("/ui/")) return new Response(Bun.file(join(ui, url.pathname.slice(4))));
       // Cloud's shared typeface as Core serves it; the message frame (a sandboxed document) loads it across origins.
-      if (url.pathname === "/public/fonts.css") return new Response(Bun.file(join(ui, "plex.css")));
+      if (url.pathname === "/public/fonts.css") return new Response(Bun.file(join(ui, "onest.css")));
       if (url.pathname.startsWith("/public/fonts/") && !url.pathname.includes(".."))
         return new Response(Bun.file(join(ui, "fonts", url.pathname.slice("/public/fonts/".length))), {
           headers: { "Access-Control-Allow-Origin": "*" },

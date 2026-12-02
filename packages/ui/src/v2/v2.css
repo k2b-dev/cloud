@@ -123,9 +123,9 @@
   --k2-ink-mix: #000000;
 
   /* the four type roles and three weights */
-  --k2-font: "IBM Plex Sans", system-ui, sans-serif;
+  --k2-font: "Onest", "Onest Fallback", system-ui, sans-serif;
   --k2-font-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
-  --k2-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --k2-font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --k2-t-meta: 400 12px/16px var(--k2-font);
   --k2-t-row: 400 13px/20px var(--k2-font);
   --k2-t-body: 400 14px/20px var(--k2-font);

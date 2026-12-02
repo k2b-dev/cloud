@@ -151,7 +151,7 @@ beforeAll(async () => {
     }),
   );
   // Icons and the typeface load from @k2b/ui's build, so a status glyph shows and measures as it does in Cloud.
-  const fonts = ["plex.css", "tabler.css"]
+  const fonts = ["onest.css", "tabler.css"]
     .map((file) => readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, "url($1/ui/"))
     .join("\n");
   css = [fonts, "@layer properties, theme, base, components, utilities;", ...outputs].join("\n");

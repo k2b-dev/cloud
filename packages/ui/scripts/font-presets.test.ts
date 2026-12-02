@@ -11,7 +11,7 @@ const presets = [
     preset: "onest",
     families: ["Onest", "Geist Mono"],
     italics: ["Geist Mono"],
-    fallbacks: ["Onest Fallback", "Geist Mono Fallback"],
+    fallbacks: ["Onest Fallback"],
   },
 ] as const;
 

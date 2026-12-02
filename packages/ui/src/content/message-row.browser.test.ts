@@ -10,7 +10,7 @@ const ui = resolve(import.meta.dir, "../..");
 const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8");
 // Fonts load from the build through a routed origin, so heights and screenshots use the real type and icons.
 const assets = "http://k2b-ui.test/";
-const fonts = ["plex.css", "tabler.css"]
+const fonts = ["onest.css", "tabler.css"]
   .map((file) => readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, `url($1${assets}`))
   .join("\n");
 
@@ -316,12 +316,12 @@ const open = async (
     );
     await Promise.all(
       [
-        "400 15px 'IBM Plex Sans'",
-        "italic 400 15px 'IBM Plex Sans'",
-        "500 15px 'IBM Plex Sans'",
-        "600 15px 'IBM Plex Sans'",
-        "700 15px 'IBM Plex Sans'",
-        "400 13px 'IBM Plex Mono'",
+        "400 15px 'Onest'",
+        "italic 400 15px 'Onest'",
+        "500 15px 'Onest'",
+        "600 15px 'Onest'",
+        "700 15px 'Onest'",
+        "400 13px 'Geist Mono'",
         "16px tabler-icons",
       ].map((font) => document.fonts.load(font)),
     );

@@ -7,7 +7,7 @@ import { hoverInPlace, launchBrowser, settled } from "../../test/browser";
 const ui = resolve(import.meta.dir, "../..");
 const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8");
 const assets = "http://k2b-ui.test/";
-const fonts = readFileSync(resolve(ui, "dist/plex.css"), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, `url($1${assets}`);
+const fonts = readFileSync(resolve(ui, "dist/onest.css"), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, `url($1${assets}`);
 const TEST_TIMEOUT = 20_000;
 const entry = resolve(import.meta.dir, "selection-colors.fixture.ts");
 const fixture = `
@@ -222,7 +222,7 @@ describe("selection colors in the browser", () => {
             .k2b-app-workspace__sidebar{--k2b-workspace-sidebar-width:240px}</style></head>
             <body class="k2b-ui" data-theme="${theme}" style="margin:0">
             ${colors ? `<div id="scope" style="${hooks}">` : ""}<div id="app"></div>${colors ? "</div>" : ""}</body></html>`);
-            await page.evaluate(() => Promise.all([400, 500, 600].map((weight) => document.fonts.load(`${weight} 14px 'IBM Plex Sans'`))));
+            await page.evaluate(() => Promise.all([400, 500, 600].map((weight) => document.fonts.load(`${weight} 14px 'Onest'`))));
             await page.addScriptTag({ content: script });
             await page.locator(".k2b-settings__tabs button").first().waitFor();
             await page.mouse.move(1400, 1100);
