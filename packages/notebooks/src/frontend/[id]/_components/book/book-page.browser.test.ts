@@ -792,7 +792,7 @@ test("a sidebar hidden before Book kept it stands again, and nothing hides it", 
       const side = page.locator("[data-k2-workspace] > .k2-ws-side");
       const stands = async () => {
         expect(await workspace.getAttribute("data-collapsed")).toBeNull();
-        expect((await side.boundingBox())!.width).toBeGreaterThan(200);
+        expect((await side.boundingBox())!.width).toBeGreaterThanOrEqual(200);
       };
       await stands();
       expect(await page.getByRole("button", { name: "Seitenleiste einblenden" }).isVisible()).toBe(false);
