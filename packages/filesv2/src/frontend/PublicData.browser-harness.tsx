@@ -1,9 +1,7 @@
 import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
 import type { PublicShare } from "../contracts";
-import PublicInbox from "./PublicInbox.port.island";
-import PublicShareList from "./PublicShare.port.island";
-import PublicShareUnlock from "./PublicShareUnlock.port.island";
+import { PublicShareView } from "./PublicShareView";
 
 const state = new URL(location.href).searchParams.get("state");
 const share: PublicShare = {
@@ -28,13 +26,13 @@ const share: PublicShare = {
 render(
   () => (
     <LocaleProvider locale="en">
-      {state === "unlock" ? (
-        <PublicShareUnlock token="test-token" kind="inbox" />
-      ) : state === "inbox" ? (
-        <PublicInbox token="test-token" share={share} meta="Files up to 10 MB" />
-      ) : (
-        <PublicShareList token="test-token" share={share} meta="2 entries" />
-      )}
+      <PublicShareView
+        token="test-token"
+        kind={state === "inbox" || state === "unlock" ? "inbox" : "download"}
+        share={state === "unlock" ? "locked" : share}
+        meta={state === "inbox" ? "Files up to 10 MB" : "2 entries"}
+        locale="en"
+      />
     </LocaleProvider>
   ),
   document.getElementById("app")!,

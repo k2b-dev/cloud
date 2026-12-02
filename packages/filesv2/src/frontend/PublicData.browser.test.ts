@@ -1,8 +1,37 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { basename, resolve } from "node:path";
+import { withCoreStylesheet } from "@k2b/cloud/ssr/testing";
 import type { Browser, Page } from "playwright";
+import { createComponent } from "solid-js";
+import { Dynamic, renderToString } from "solid-js/web";
 import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+
+registerSsrTestPlugin({ dev: true, rootDir: resolve(import.meta.dir, "../..") });
+const { MinimalLayout } = await import("@k2b/cloud/ssr");
+
+// Render the application's actual reception frame, then mount the interactive task inside it.
+const frame = (state: string) => {
+  const page = {};
+  const c = {
+    get: (key: string) =>
+      key === "page" ? page : key === "runtime" ? { apps: [] } : key === "settings" ? { app: { name: "Project Cloud" } } : undefined,
+    req: { raw: { headers: new Headers({ "Accept-Language": "en" }), url: "https://cloud.example.test/share/filesv2/s/test-token" } },
+  } as unknown as Parameters<typeof MinimalLayout>[0]["c"];
+  return withCoreStylesheet(() =>
+    renderToString(() =>
+      createComponent(MinimalLayout, {
+        c,
+        ui: "v2",
+        reception: { width: state === "unlock" ? "form" : "document", align: state === "unlock" ? "center" : "start" },
+        get children() {
+          return createComponent(Dynamic, { component: "div", id: "app" });
+        },
+      }),
+    ),
+  );
+};
 
 let browser: Browser;
 let server: ReturnType<typeof Bun.serve>;
@@ -38,18 +67,32 @@ beforeAll(async () => {
   });
   if (!built.success) throw new AggregateError(built.logs, "Public data fixture build failed");
   const assets = new Map(await Promise.all(built.outputs.map(async (asset) => [basename(asset.path), await asset.arrayBuffer()] as const)));
-  const styles =
-    (await Bun.file(resolve(ui, "src/v2/v2.css")).text()) + (await Bun.file(resolve(import.meta.dir, "../styles/public.port.css")).text());
+  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", ui))).default;
+  const stylesheets = await Promise.all(
+    [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../styles.css")].map((entry) =>
+      Bun.build({ entrypoints: [entry], plugins: [tailwind] }),
+    ),
+  );
+  for (const sheet of stylesheets) if (!sheet.success) throw new AggregateError(sheet.logs, "Public frame styles failed");
+  const styles = [
+    "@layer properties, theme, base, components, utilities;",
+    ...(await Promise.all(stylesheets.map((sheet) => sheet.outputs[0]!.text()))),
+    await Bun.file(resolve(ui, "src/v2/v2.css")).text(),
+  ].join("\n");
+  const frames = new Map<string, string>();
+  for (const state of ["share", "parallel", "inbox", "unlock"]) frames.set(state, await frame(state));
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     fetch(request) {
       const url = new URL(request.url);
       if (url.pathname === "/styles.css") return new Response(styles, { headers: { "Content-Type": "text/css" } });
+      if (url.pathname.startsWith("/ui/")) return new Response(Bun.file(resolve(ui, "dist", url.pathname.slice(4))));
+      if (url.pathname === "/branding/logo") return new Response(Bun.file(resolve(ui, "../cloud/public/logo.svg")));
       const asset = assets.get(url.pathname.slice(1));
       if (asset) return new Response(asset, { headers: { "Content-Type": "application/javascript" } });
       return new Response(
-        `<!doctype html><html lang="en" class="light"><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/styles.css"></head><body style="margin:0"><main id="app" class="k2-ui" style="max-width:740px;margin:32px auto;padding:24px"></main><script type="module" src="/entry.js"></script></body></html>`,
+        `<!doctype html><html lang="en" class="light"><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/ui/plex.css"><link rel="stylesheet" href="/ui/tabler.css"><link rel="stylesheet" href="/styles.css"></head><body class="k2b-ui k2-ui">${frames.get(url.searchParams.get("state") ?? "share")}<script type="module" src="/entry.js"></script></body></html>`,
         { headers: { "Content-Type": "text/html" } },
       );
     },
@@ -62,8 +105,10 @@ afterAll(async () => {
 });
 
 const hydrationReads = new WeakMap<Page, string[]>();
+const mountErrors = new WeakMap<Page, string[]>();
 const open = async (state: string, width = 1440) => {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
+  mountErrors.set(page, pageErrors(page));
   const reads: string[] = [];
   hydrationReads.set(page, reads);
   page.on("request", (request) => {
@@ -78,6 +123,30 @@ const shot = async (page: Page, name: string, width: number) => {
   mkdirSync(shots, { recursive: true });
   await page.screenshot({ path: resolve(shots, `${name}-light-${width}.png`), fullPage: true });
 };
+
+for (const state of ["share", "inbox", "unlock"])
+  test.each([1440, 390])(
+    `${state} mounts its interaction inside the reception frame (%s)`,
+    async (width) => {
+      const page = await open(state, width);
+      try {
+        const reception = page.locator("main[data-reception]");
+        expect(await reception.getAttribute("data-reception")).toBe(state === "unlock" ? "form" : "document");
+        expect(await reception.locator(".minimal-reception-task .fp-task").count()).toBe(1);
+        expect(await reception.locator(".minimal-reception-house").textContent()).toBe("Project Cloud");
+        const column = await page.locator(".minimal-reception-col").boundingBox();
+        expect(Math.round(column!.width)).toBe(Math.min(state === "unlock" ? 360 : 640, width - 32));
+        expect(await reception.evaluate((node) => getComputedStyle(node, "::before").backgroundImage)).toContain("linear-gradient");
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+        expect(hydrationReads.get(page)).toEqual([]);
+        expect(mountErrors.get(page)).toEqual([]);
+        await shot(page, `reception-${state}`, width);
+      } finally {
+        await page.close();
+      }
+    },
+    60_000,
+  );
 
 test("unlock preserves password and rate-limit feedback, and stays busy until the reload leaves", async () => {
   const page = await open("unlock");
@@ -147,6 +216,7 @@ test.each([1440, 390])(
       await page.locator('[data-k2-part="Loading"]').waitFor();
       expect(await page.getByText("a.txt", { exact: true }).count()).toBe(1);
       expect(await page.locator('[data-k2-part="Loading"] .k2-row:visible').count()).toBe(1);
+      await shot(page, "share-folder-load-more", width);
       reply = { path: "Docs", items: [{ path: "Docs/b.txt", name: "b.txt", size: 2, directory: false }], next: "next-2" };
       release();
       await page.getByText("b.txt", { exact: true }).waitFor();
@@ -219,42 +289,46 @@ test("two file downloads prepare their own leases concurrently", async () => {
   }
 }, 60_000);
 
-test("download busy state and one failure toast retry exactly the pressed file", async () => {
-  const page = await open("share");
-  try {
-    let calls = 0;
-    let release = () => {};
-    await page.route("**/share/filesv2/s/test-token/api/download", async (route) => {
-      calls++;
-      expect(route.request().postDataJSON()).toEqual({ path: "Report.txt" });
-      await new Promise<void>((resolve) => {
-        release = resolve;
+test.each([1440, 390])(
+  "download busy state and one failure toast retry exactly the pressed file (%s)",
+  async (width) => {
+    const page = await open("share", width);
+    try {
+      let calls = 0;
+      let release = () => {};
+      await page.route("**/share/filesv2/s/test-token/api/download", async (route) => {
+        calls++;
+        expect(route.request().postDataJSON()).toEqual({ path: "Report.txt" });
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        await route.fulfill({ status: 503, json: { code: "unavailable", message: "Offline" } });
       });
-      await route.fulfill({ status: 503, json: { code: "unavailable", message: "Offline" } });
-    });
-    const download = page.getByRole("button", { name: "Download Report.txt" });
-    await download.click();
-    await page.waitForFunction(
-      () => document.querySelector('button[aria-label="Download Report.txt"]')?.getAttribute("aria-busy") === "true",
-    );
-    expect(await page.getByRole("button", { name: "Download all as ZIP" }).getAttribute("aria-busy")).toBeNull();
-    await download.click({ force: true });
-    expect(calls).toBe(1);
-    await shot(page, "download-busy", 1440);
-    release();
-    await page.getByText("The download could not be prepared.", { exact: true }).waitFor();
-    expect(await page.locator('[data-k2-part="Toast"]').count()).toBe(1);
-    await shot(page, "download-failure", 1440);
-    await page.getByRole("button", { name: "Try again" }).click();
-    await page.waitForFunction(
-      () => document.querySelector('button[aria-label="Download Report.txt"]')?.getAttribute("aria-busy") === "true",
-    );
-    expect(calls).toBe(2);
-    release();
-  } finally {
-    await page.close();
-  }
-}, 60_000);
+      const download = page.getByRole("button", { name: "Download Report.txt" });
+      await download.click();
+      await page.waitForFunction(
+        () => document.querySelector('button[aria-label="Download Report.txt"]')?.getAttribute("aria-busy") === "true",
+      );
+      expect(await page.getByRole("button", { name: "Download all as ZIP" }).getAttribute("aria-busy")).toBeNull();
+      await download.click({ force: true });
+      expect(calls).toBe(1);
+      await shot(page, "download-busy", width);
+      release();
+      await page.getByText("The download could not be prepared.", { exact: true }).waitFor();
+      expect(await page.locator('[data-k2-part="Toast"]').count()).toBe(1);
+      await shot(page, "download-failure", width);
+      await page.getByRole("button", { name: "Try again" }).click();
+      await page.waitForFunction(
+        () => document.querySelector('button[aria-label="Download Report.txt"]')?.getAttribute("aria-busy") === "true",
+      );
+      expect(calls).toBe(2);
+      release();
+    } finally {
+      await page.close();
+    }
+  },
+  60_000,
+);
 
 test("inbox names keep their initial snapshot, append placeholders and show a failed read with retry", async () => {
   const page = await open("inbox");
