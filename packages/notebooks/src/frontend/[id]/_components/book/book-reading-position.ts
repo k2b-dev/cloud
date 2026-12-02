@@ -54,9 +54,9 @@ export const keepBookReadingPosition = (article: HTMLElement, scroller: HTMLElem
 };
 
 /**
- * Keeps the text at the top of Book's scroll port in place whenever the article's width changes: the workspace hides
- * or shows its sidebar (its button or Mod+Alt+S), a grip moves, the window narrows. The position is read after each
- * scroll; a new width puts it back in the same frame, after layout and before paint. Returns the stop.
+ * Keeps the text at the top of Book's scroll port in place whenever the article's width changes: a grip moves, the
+ * window narrows. The position is read after each scroll; a new width puts it back in the same frame, after layout and
+ * before paint. Returns the stop.
  */
 export const followBookReadingPosition = (article: HTMLElement, scroller: HTMLElement): (() => void) => {
   let restore = keepBookReadingPosition(article, scroller);

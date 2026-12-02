@@ -642,6 +642,11 @@ permission, and a limit from `1` to `500`. It does not expand `public` or
 `authenticated` into every account.
 Search results list exact login-name matches first, then exact display-name
 matches, so a limit never hides them.
+Search also matches the sorted, space-separated list of distinct granting group
+names, preserving word order within each name. Each name occurs once even when
+several grants target the same root, a person belongs to several of its
+subgroups, multiple inheritance paths reach that person, or different roots
+share the same name. A search phrase can span two different names in this list.
 
 For a bounded machine-recipient query, use
 `recursiveServiceAccountGroupIdsSubquery(serviceAccountId)` from
