@@ -330,11 +330,6 @@ for (const virtual of [false, true])
         "#r1",
         "#r2",
       ]);
-      expect(await rows.evaluateAll((all) => all.map((row) => [row.ariaPosInSet, row.ariaSetSize]))).toEqual([
-        ["1", "3"],
-        ["2", "3"],
-        ["3", "3"],
-      ]);
       const open = () => page.evaluate(() => document.activeElement?.closest("tr")?.querySelector("a")?.getAttribute("href"));
       await rows.nth(1).focus();
       await page.keyboard.press("ArrowDown");
@@ -343,6 +338,11 @@ for (const virtual of [false, true])
       expect(await open()).toBe("#r1");
       await page.keyboard.press("ArrowUp");
       expect(await open()).toBe("#r0");
+      expect(await rows.evaluateAll((all) => all.map((row) => [row.ariaPosInSet, row.ariaSetSize]))).toEqual([
+        ["1", "3"],
+        ["2", "3"],
+        ["3", "3"],
+      ]);
     });
   });
 

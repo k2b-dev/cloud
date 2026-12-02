@@ -357,10 +357,10 @@ export const useVirtualRows = (options: {
       document.addEventListener("click", save, true);
       // Connecting observes the new scroller. Begun inside a delivery, a scroller above the delivered boxes stays
       // undelivered ("ResizeObserver loop completed with undelivered notifications"), so it waits for the next frame.
+      // Until then the window, the saved offset and a pending restore stay as they are: nothing reads the old scroller.
       let reconnect = 0;
       const observer = new ResizeObserver(() => {
-        place();
-        if (chooseScroller() === scroller) return;
+        if (chooseScroller() === scroller) return place();
         cancelAnimationFrame(reconnect);
         reconnect = requestAnimationFrame(measure);
       });
