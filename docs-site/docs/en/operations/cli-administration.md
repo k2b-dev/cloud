@@ -135,13 +135,6 @@ permission, and actions still require their normal CLI confirmation.
 
 ## Upgrade note
 
-Assistant's typed chat-owner storage retains the existing person columns and
-adds separate service-account FKs and replay keys. It does not enable
-agent-owned HTTP chats by itself. Keep these columns and keys on a rollback;
-do not translate an account owner into a person's UUID. Before running an older
-worker after account-owned turns have been enabled, stop those turns and drain
-their pending work. An older worker cannot safely resume them.
-
 Update Core, OAuth, Gateway Ops and the affected applications together, then
 update the installed CLI modules with `cld plugins update --all`. Existing
 normal logins retain their scopes and gain the corrected administrator read

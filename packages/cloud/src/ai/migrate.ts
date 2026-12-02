@@ -2142,6 +2142,7 @@ export const migrateCloudAi = async (): Promise<void> => {
       IF TG_OP = 'DELETE' OR (TG_OP = 'UPDATE' AND (
         OLD.archived_at IS DISTINCT FROM NEW.archived_at
         OR OLD.created_by_user_id IS DISTINCT FROM NEW.created_by_user_id
+        OR OLD.created_by_service_account_id IS DISTINCT FROM NEW.created_by_service_account_id
       )) THEN
         PERFORM events.enqueue(
           gen_random_uuid(), 'core', 'live', 'ai.conversation:' || row_data.id::text,

@@ -182,6 +182,10 @@ databaseSuite()("typed conversation ownership", () => {
       await sql`DELETE FROM auth.service_accounts WHERE id=${id}::uuid`;
       const [row] = await sql`SELECT created_by_user_id,created_by_service_account_id FROM ai.conversations WHERE id=${chat!.id}::uuid`;
       expect(row).toEqual({ created_by_user_id: null, created_by_service_account_id: null });
+      expect(
+        await sql`SELECT id FROM events.outbox
+        WHERE ordering_key=${`ai.conversation:${chat!.id}`} AND payload->>'a'='true'`,
+      ).toHaveLength(1);
       expect(await sql`SELECT 1 FROM ai.conversation_creations WHERE conversation_id=${chat!.id}::uuid`).toHaveLength(0);
     } finally {
       await sql`DELETE FROM ai.conversations WHERE id=${chat!.id}::uuid`;

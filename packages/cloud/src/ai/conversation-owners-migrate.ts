@@ -32,21 +32,43 @@ export const migrateAiConversationOwners = async (db: SQL): Promise<void> => {
       tx`DO $$ BEGIN
       IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='ai.conversations'::regclass AND conname='ai_conversations_typed_owner') THEN
         ALTER TABLE ai.conversations ADD CONSTRAINT ai_conversations_typed_owner
-          CHECK (num_nonnulls(created_by_user_id, created_by_service_account_id) <= 1);
+          CHECK (num_nonnulls(created_by_user_id, created_by_service_account_id) <= 1) NOT VALID;
       END IF;
     END $$`.simple(),
     );
   }
   if (!state?.creation_ready) {
     await withTableLock(db, "ai.conversation_creations", (tx) =>
-      tx`DO $$ BEGIN
+      tx`DO $$ DECLARE primary_key TEXT; BEGIN
       IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='ai.conversation_creations'::regclass AND conname='ai_conversation_creations_typed_owner') THEN
-        ALTER TABLE ai.conversation_creations DROP CONSTRAINT conversation_creations_pkey;
+        SELECT conname INTO primary_key FROM pg_constraint
+          WHERE conrelid='ai.conversation_creations'::regclass AND contype='p';
+        IF primary_key IS NOT NULL THEN
+          EXECUTE format('ALTER TABLE ai.conversation_creations DROP CONSTRAINT %I', primary_key);
+        END IF;
         ALTER TABLE ai.conversation_creations ALTER COLUMN owner_user_id DROP NOT NULL;
         ALTER TABLE ai.conversation_creations ADD CONSTRAINT ai_conversation_creations_typed_owner
-          CHECK (num_nonnulls(owner_user_id, owner_service_account_id) = 1);
+          CHECK (num_nonnulls(owner_user_id, owner_service_account_id) = 1) NOT VALID;
       END IF;
     END $$`.simple(),
     );
+  }
+  // Validate outside the strong lock that adds a constraint. A large history
+  // can be scanned while ordinary readers and writers keep using the table.
+  const pending = await db<{ table_name: "ai.conversations" | "ai.conversation_creations"; name: string }[]>`
+    SELECT conrelid::regclass::text AS table_name, conname AS name FROM pg_constraint
+    WHERE (conrelid='ai.conversations'::regclass AND conname='ai_conversations_typed_owner'
+      OR conrelid='ai.conversation_creations'::regclass AND conname='ai_conversation_creations_typed_owner')
+      AND NOT convalidated`;
+  for (const constraint of pending) {
+    if (constraint.table_name === "ai.conversations") {
+      await withTableLock(db, "ai.conversations", (tx) =>
+        tx`ALTER TABLE ai.conversations VALIDATE CONSTRAINT ai_conversations_typed_owner`.simple(),
+      );
+    } else {
+      await withTableLock(db, "ai.conversation_creations", (tx) =>
+        tx`ALTER TABLE ai.conversation_creations VALIDATE CONSTRAINT ai_conversation_creations_typed_owner`.simple(),
+      );
+    }
   }
 };
