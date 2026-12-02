@@ -256,11 +256,13 @@ can hide it. Do not use `yours` to imitate selection.
 
 The server fills every initial table, list and record. No client-side first
 load and no loading state on first paint; the island starts from that snapshot.
-Every later load (filter change, next page, refetch, opening a detail inside
-an island, retry) shows placeholders in the exact shape of its result: the
-same row count, row heights, columns, lead slots and reserved bands. When the
-data arrives, nothing moves. Reserve the result's space before starting it;
-if its shape is unknown, name that gap rather than guess a smaller skeleton.
+Every later load (filter change, next page, a refresh the person asked for,
+opening a detail inside an island, a retry of data that never loaded) shows
+placeholders in the exact shape of its result: the same row count, row
+heights, columns, lead slots and reserved bands. When the data arrives,
+nothing moves. A refresh that only confirms what is on screen,
+and the retry of a failed one, keep the content: [failed loads](data.md#failed-loads).
+Reserve the result's space before starting it; if its shape is unknown, name that gap rather than guess a smaller skeleton.
 
 Draw the shape that will arrive, with no visible real labels, numbers,
 buttons, "N of M · Load more", or group heads in the loading list/detail.
@@ -288,7 +290,8 @@ In Cloud, seed `query.create({ initial: { source, data }, ... })` or
 `query.createInfinite({ initial: { source, pages }, ... })` from SSR
 (`@k2b/stdlib/solid`). A matching source avoids a mount fetch; `refreshing()`
 retains previous data, while `loading()` means no snapshot. Drive later-load
-placeholders from both, plus `loadingMore()` for infinite queries; retained
+placeholders from both (not for a quiet refresh), plus `loadingMore()` for
+infinite queries; retained
 data describes the shape, not fresh results for a different source. Queries
 do not reserve UI space or know the next result's row count.
 Mark later loads `data-v2-load="later"` and rows, columns, leads and bands

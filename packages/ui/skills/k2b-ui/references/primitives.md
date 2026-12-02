@@ -869,7 +869,7 @@ screens. Compact buttons keep 28 px.
   Bind `mutation.create()` from `@k2b/stdlib/solid`: `<Button mutation={save} action={() => save.mutate(vars)}>Speichern</Button>`.
   Pending/loading is busy; each new failure reports once in the page toaster (a detached region without Workspace).
   `failed="Nicht gespeichert"` sets the sentence, `failed={(error) => error.message}` shows the server's words; `failed={false}` leaves a fixable error at its place.
-  Rows may share one mutation: only the pressed button is busy and reports, and Retry repeats that row.
+  A row deed that runs on its own (delete, revoke) gets one mutation per row id (kept in a map by id); rows share one only when one call at a time is right (only the pressed button is busy and reports, a press on another row is dropped).
   A submit button binds the same mutation as the form onSubmit; retry uses action, else mutation.retry().
   Do not toast again in onError when a Button reports. A dialog's Cancel calls mutation.abort().
 - `Setting`: `label`, `name`, `hint`, `error`, `was` ("12 Std.": an unsaved
@@ -1462,8 +1462,9 @@ status row above it never move.
   `avatar`, matching their lead so its size and the text edge stay in place). It stands where the
   `List` will stand; a `Table` takes `loading` itself.
 - `Failed`: `text` (what could not be loaded and what stays as it is),
-  `onRetry`; the button says "Erneut versuchen". Only for data that failed
-  to load once, in its place. Never in a status row: a connection that
+  `onRetry`; the button says "Erneut versuchen". Only for data that never
+  loaded, in its place; beside content that stays, a `Notice` strip with a
+  retry ([failed loads](data.md#failed-loads)). Never in a status row: a connection that
   retries on its own says so in the `StatusRow` without a button, and
   something a person must fix is a `Notice` that names the deed.
 

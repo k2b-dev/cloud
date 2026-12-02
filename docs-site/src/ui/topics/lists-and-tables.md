@@ -142,7 +142,7 @@ Reorder by dragging. Until it ships, use the nearest part and write `// k2b-ui g
 
 - Draw your own lines between rows or around a table.
 - Open entries with `onClick` when they have an address.
-- Put "Erneut versuchen" anywhere but `Failed`.
+- Put `Failed` beside rows that stay; a `Notice` with a retry says that a refresh or the next page failed.
 - Shrink columns on the phone; `drop` them.
 
 ## Next

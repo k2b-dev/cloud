@@ -16,7 +16,7 @@ Every state keeps these rules:
 
 - **In place.** The state stands where the rows will stand. The head and the status row stay; only the place of the data changes.
 - **No layout shift.** `Loading` gets as many `rows` and the same `lines` as the rows that usually come, plus `lead="mark"` or `lead="avatar"` when they have a lead, so nothing moves when they arrive. A `Table` takes `loading` and `empty` itself and keeps its head.
-- **A way out.** `Empty` names the one next deed ("Einlieferung erfassen", "Filter zurücksetzen"); `Failed` loads again. "Erneut versuchen" belongs to `Failed` only.
+- **A way out.** `Empty` names the one next deed ("Einlieferung erfassen", "Filter zurücksetzen"); `Failed` loads again. A failed load has "Erneut versuchen" in two places: `Failed` where data never loaded, and a `Notice` beside content that stays.
 - **The right sentence.** "Heute ist noch nichts angekommen." is not "Keine Einlieferung an Tor 2.": say whether nothing exists or the filter found nothing.
 
 ## Empty, failed or notice?
@@ -29,12 +29,13 @@ Every state keeps these rules:
 
 ### Failed
 
-- Data that failed to load once, in the place of that data.
+- Data that never loaded, in the place of that data.
 - Its sentence says what stays as it is; its button loads again.
 
 ### Notice
 
 - Something a person must know or do while the page works on: a device that does not answer, a conflict, a waiting approval.
+- A failed refresh or "load more" beside content that stays: a band with "Erneut versuchen" in `actions`, above the content or after the last row. It stays, also while its retry runs, until a read works, so nothing moves.
 - It names the deed ("Schlüssel prüfen"); `tone` says what it is: `bad`, `warn`, `note` or `ai`.
 - Without a title, the sign and any deed beside the text align with its first line, including when the message wraps. On the phone, a deed below the text leaves the sign beside the first line. A short band keeps its words vertically centred.
 - In a reading column, such as the summary by AI or an internal note above a conversation, it stands as a card with `inset`: on the text edges, framed all round in its tone over its tint, rounded like a control. A card whose title says what it is, such as an internal note, takes `icon={false}`: its words start at its inner edge. Elsewhere it is a band from edge to edge with a line under it.
@@ -57,7 +58,7 @@ Skeleton rows where the list will stand, as high as the rows that will come. Set
 
 ### Failed
 
-Data that failed to load once, with "Erneut versuchen" in the language of the page.
+Data that never loaded, with "Erneut versuchen" in the language of the page.
 
 <Props of="Failed" />
 
@@ -89,7 +90,7 @@ A placeholder for content that is no list, such as `Facts` or `Cells`: `Loading`
 ### Don't
 
 - Put a box, a frame or a big picture around a state.
-- Put "Erneut versuchen" for data that failed to load anywhere but `Failed`.
+- Put `Failed` beside rows or fields that stay on screen; a `Notice` with a retry says it there.
 - Show a toast for a problem that stays at a place.
 - Use one sentence for "nothing yet" and "nothing behind this filter".
 
