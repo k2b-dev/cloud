@@ -173,7 +173,6 @@ packages/mail/src/frontend/_components/MailMessageCard.tsx | untitled | error in
 packages/mail/src/frontend/_components/MailOperationalSettings.tsx | untitled | lastCommand() === "sync_mailbox" ? messages().mailboxSyncQueued : lastCommand() === "verify_binding" ? messages().providerVerificationStarted : messages().folderDiscoveryStarted
 packages/mail/src/frontend/_components/MailOperationalSettings.tsx | untitled | messages().operatorActionQueued
 packages/mail/src/frontend/_components/MailRemoteContentRulesDialog.tsx | untitled | messages().remoteImagePreferenceSaved
-packages/mail/src/frontend/_components/MailResponsePolicySettings.tsx | untitled | messages().referenceSettingsSaved
 packages/mail/src/frontend/_components/MailSearchBuilder.tsx | untitled | updated ? messages().savedViewUpdated : messages().savedViewCreated
 packages/mail/src/frontend/_components/MailSenderMessageActions.tsx | untitled | t().reportSubmitted
 packages/mail/src/frontend/_components/MailSubscriptionDialog.tsx | untitled | error instanceof Error ? error.message : messages().mailingListsRefreshFailed
