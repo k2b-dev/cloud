@@ -751,12 +751,19 @@ test("the event's start opens a calendar with its time", async () => {
 
 // ── Webhook tester: the main paths on the invented fixture ──
 
+const watched = new WeakSet<Page>();
 const webhooks = (page: Page, address: string) => {
   // below the test's own limit, so a step that hangs names itself in the log
   page.setDefaultTimeout(10_000);
   // a page whose bundle did not load or run stays empty after its load event: the log says why
-  page.on("requestfailed", (request) => console.error(`request failed: ${request.url()} ${request.failure()?.errorText}`));
-  page.on("pageerror", (error) => console.error(`page error: ${error.message}`));
+  if (!watched.has(page)) {
+    watched.add(page);
+    const errors = pageErrors(page);
+    page.on("requestfailed", (request) => console.error(`request failed: ${request.url()} ${request.failure()?.errorText}`));
+    page.on("close", () => {
+      if (errors.length > 0) console.error(`page errors: ${errors.join(" | ")}`);
+    });
+  }
   return page.goto(new URL(address, server.url).href);
 };
 // the head of the requests: their count and the statement of what matters now
