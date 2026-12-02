@@ -167,7 +167,7 @@ describe("the runs list on v2", () => {
     }
   }, 60_000);
 
-  test("a later read holds exactly the visible run rows on desktop and phone, then reports failures with Retry", async () => {
+  test("a later read keeps the custom run rows until shared Loading fits, then reports failures with Retry", async () => {
     for (const view of [desktop, { width: 390, height: 844, touch: true }]) {
       const { context, tab, errors, calls } = await open(view, "/admin/observability/runs?kind=job", {
         answer: (call) => ({ delay: 500, ...(call === 1 ? { status: 503 } : {}) }),
@@ -182,17 +182,17 @@ describe("the runs list on v2", () => {
         const requested = tab.waitForRequest(listRequest);
         await search.press("Enter");
         await requested;
-        const placeholders = view === desktop ? ".gw-rn-tbl tr[data-loading]" : '.gw-rn-rows > li > [data-k2-part="Loading"]';
-        expect(await tab.locator(placeholders).count()).toBe(count);
-        // settled: this is the deliberately held loading state, including the visible line inside each row.
-        expect((await tab.locator(`${placeholders} .k2-row-l1 .k2-skel`).first().boundingBox())!.width).toBeGreaterThan(0);
-        // settled: the deliberately held later read is the subject; measure its placeholders before the answer.
-        expect(Math.abs((await tab.locator(row).first().boundingBox())!.height - height)).toBeLessThanOrEqual(1);
+        // Shared Loading has a zero-width title line here and different row heights (#5096).
+        // Until that primitive fits, the custom Canvas keeps its rows during the read.
+        expect(await tab.locator('.gw-rn-tbl tr[data-loading], .gw-rn-rows [data-k2-part="Loading"]').count()).toBe(0);
+        expect(await tab.locator(row).count()).toBe(count);
+        // settled: the deliberately held later read retains the rows in their original places.
+        expect((await tab.locator(row).first().boundingBox())!.height).toBe(height);
         await shoot(tab, `later-load-light-${view.width}`);
         await tab.locator('[data-k2-part="Failed"]').waitFor();
         await shoot(tab, `failure-light-${view.width}`);
         await tab.getByRole("button", { name: "Retry" }).click();
-        await tab.waitForFunction(() => !window.document.querySelector('[data-k2-part="Failed"], .gw-rn-tbl tr[data-loading]'));
+        await tab.waitForFunction(() => !window.document.querySelector('[data-k2-part="Failed"], [aria-busy="true"]'));
         expect(calls).toHaveLength(2);
         expect(errors).toEqual([]);
       } finally {

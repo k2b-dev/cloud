@@ -14,7 +14,6 @@ import {
   HeadSearch,
   Icon,
   ListOrder,
-  Loading,
   Menu,
   type NavProps,
   Notice,
@@ -651,6 +650,7 @@ export default function RunsScreen(props: RunsScreenProps) {
             <span>{lead()}</span>
             <ListOrder query={query()} state={state()} onChange={change} />
           </div>
+          {/* Shared Loading cannot yet fit these custom rows (#5096). Keep their content during reads. */}
           <Show when={!failed()} fallback={<Failed text={t().unavailable({ kind: t().runs })} onRetry={() => void load(state())} />}>
             <Show
               when={rows().length > 0}
@@ -687,10 +687,8 @@ export default function RunsScreen(props: RunsScreenProps) {
                         <Show when={parts().length > 1}>
                           <tr class="gw-rn-grp">
                             <td colSpan={props.run ? 3 : 5}>
-                              <Show when={!loading()} fallback={<Loading rows={1} lines={1} />}>
-                                <b>{kindLabel(group.kind)}</b>
-                                {group.count}
-                              </Show>
+                              <b>{kindLabel(group.kind)}</b>
+                              {group.count}
                             </td>
                           </tr>
                         </Show>
@@ -699,39 +697,26 @@ export default function RunsScreen(props: RunsScreenProps) {
                             const app = appOf(row.appId);
                             const tone = toneOf(row.status);
                             return (
-                              <Show
-                                when={!loading()}
-                                fallback={
-                                  <tr data-loading="">
-                                    <td colSpan={props.run ? 3 : 5}>
-                                      <Loading rows={1} lines={1} />
-                                    </td>
-                                  </tr>
-                                }
-                              >
-                                <tr aria-current={current(row) ? "true" : undefined}>
-                                  <td>
-                                    <a class="gw-rn-cellnm" href={openOf(row).href}>
-                                      <span class="gw-mark" style={{ "--gw-c": app.color }} aria-hidden="true">
-                                        <Icon name={app.icon} />
-                                      </span>
-                                      <b>{row.name}</b>
-                                      <span class="gw-rn-meta gw-rn-wide">{[row.detail, mailLine(row)].filter(Boolean).join(" · ")}</span>
-                                    </a>
-                                  </td>
-                                  <td>
-                                    <span class="gw-state" data-tone={tone}>
-                                      <span class="gw-dot" data-tone={tone} />
-                                      {statusLabel(row.status)}
+                              <tr aria-current={current(row) ? "true" : undefined}>
+                                <td>
+                                  <a class="gw-rn-cellnm" href={openOf(row).href}>
+                                    <span class="gw-mark" style={{ "--gw-c": app.color }} aria-hidden="true">
+                                      <Icon name={app.icon} />
                                     </span>
-                                  </td>
-                                  <td class="gw-rn-wide gw-rn-hide-m">{app.label}</td>
-                                  <td class="gw-mono gw-rn-at">{startedAt(row.at)}</td>
-                                  <td class="gw-rn-wide gw-rn-num">
-                                    {row.durationMs === null ? "—" : (duration()(row.durationMs) ?? "—")}
-                                  </td>
-                                </tr>
-                              </Show>
+                                    <b>{row.name}</b>
+                                    <span class="gw-rn-meta gw-rn-wide">{[row.detail, mailLine(row)].filter(Boolean).join(" · ")}</span>
+                                  </a>
+                                </td>
+                                <td>
+                                  <span class="gw-state" data-tone={tone}>
+                                    <span class="gw-dot" data-tone={tone} />
+                                    {statusLabel(row.status)}
+                                  </span>
+                                </td>
+                                <td class="gw-rn-wide gw-rn-hide-m">{app.label}</td>
+                                <td class="gw-mono gw-rn-at">{startedAt(row.at)}</td>
+                                <td class="gw-rn-wide gw-rn-num">{row.durationMs === null ? "—" : (duration()(row.durationMs) ?? "—")}</td>
+                              </tr>
                             );
                           }}
                         </For>
@@ -746,10 +731,8 @@ export default function RunsScreen(props: RunsScreenProps) {
                     <>
                       <Show when={parts().length > 1}>
                         <li class="gw-rn-rgrp">
-                          <Show when={!loading()} fallback={<Loading rows={1} lines={1} />}>
-                            <b>{kindLabel(group.kind)}</b>
-                            {group.count}
-                          </Show>
+                          <b>{kindLabel(group.kind)}</b>
+                          {group.count}
                         </li>
                       </Show>
                       <For each={group.rows}>
@@ -758,23 +741,19 @@ export default function RunsScreen(props: RunsScreenProps) {
                           const tone = toneOf(row.status);
                           return (
                             <li>
-                              <Show when={!loading()} fallback={<Loading rows={1} lines={2} lead="mark" />}>
-                                <a class="gw-rn-r" href={openOf(row).href} aria-current={current(row) ? "true" : undefined}>
-                                  <span class="gw-mark" data-size="28" style={{ "--gw-c": app.color }} aria-hidden="true">
-                                    <Icon name={app.icon} />
-                                  </span>
-                                  <span class="gw-rn-r-main">
-                                    <b>{row.name}</b>
-                                    <span class="gw-rn-r-meta">
-                                      {[app.label, startedAt(row.at), row.detail].filter(Boolean).join(" · ")}
-                                    </span>
-                                  </span>
-                                  <span class="gw-state" data-tone={tone}>
-                                    <span class="gw-dot" data-tone={tone} />
-                                    {statusLabel(row.status)}
-                                  </span>
-                                </a>
-                              </Show>
+                              <a class="gw-rn-r" href={openOf(row).href} aria-current={current(row) ? "true" : undefined}>
+                                <span class="gw-mark" data-size="28" style={{ "--gw-c": app.color }} aria-hidden="true">
+                                  <Icon name={app.icon} />
+                                </span>
+                                <span class="gw-rn-r-main">
+                                  <b>{row.name}</b>
+                                  <span class="gw-rn-r-meta">{[app.label, startedAt(row.at), row.detail].filter(Boolean).join(" · ")}</span>
+                                </span>
+                                <span class="gw-state" data-tone={tone}>
+                                  <span class="gw-dot" data-tone={tone} />
+                                  {statusLabel(row.status)}
+                                </span>
+                              </a>
                             </li>
                           );
                         }}
