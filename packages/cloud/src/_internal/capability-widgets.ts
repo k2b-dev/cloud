@@ -5,7 +5,7 @@ import {
   type CapabilityWidgetManifest,
   CapabilityWidgetManifestSchema,
 } from "../contracts/capabilities";
-import { DASHBOARD_WIDGET_SIZES, WIDGET_SETTING_TEXT_MAX_LENGTH, WIDGET_SETTINGS_MAX_FIELDS } from "../contracts/widgets";
+import { DASHBOARD_WIDGET_SIZES, WIDGET_SETTING_TEXT_MAX_LENGTH, WIDGET_SETTINGS_MAX_FIELDS } from "../contracts/widget-limits";
 import { localSchemaRef } from "./capability-sentences";
 
 const text = z.string().trim().min(1).max(80);

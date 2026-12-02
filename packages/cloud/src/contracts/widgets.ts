@@ -1,6 +1,9 @@
 import { z } from "zod";
 import type { BoundBlockView } from "../blocks/schema";
 import { CAPABILITY_QUALIFIED_ID_MAX_LENGTH, CLOUD_RESOURCE_ID_MAX_LENGTH, type CloudResourceRef } from "./resource-reference";
+import { DASHBOARD_WIDGET_SIZES, type DashboardWidgetSize, WIDGET_SETTINGS_MAX_FIELDS } from "./widget-limits";
+
+export * from "./widget-limits";
 
 /**
  * Widget JSON contract — what an app's widget endpoint must return when the
@@ -54,14 +57,6 @@ export type DashboardWidgetPresentation = {
   defaultSpan?: DashboardWidgetSpan;
 };
 
-/**
- * The three sizes a widget can take on the dashboard board, which has four columns on wider screens and two on
- * phones: `small` is one column and one row, `medium` two columns and one row, and `large` two columns and two rows.
- * On a phone, `small` takes half the width and `medium` and `large` the full width.
- */
-export const DASHBOARD_WIDGET_SIZES = ["small", "medium", "large"] as const;
-export type DashboardWidgetSize = (typeof DASHBOARD_WIDGET_SIZES)[number];
-
 /** Longest declared widget title, in characters, the same bound as a shortcut title. */
 export const WIDGET_TITLE_MAX_LENGTH = 80;
 /** Longest declared widget description, in characters: one sentence in the widget gallery. */
@@ -74,14 +69,10 @@ export const WIDGET_ID_MAX_LENGTH = 188;
 /** `<appId>/<widgetId>`; the invocation token's audience rule limits app IDs to 80 characters. */
 export const WIDGET_KEY_MAX_LENGTH = 80 + 1 + WIDGET_ID_MAX_LENGTH;
 
-/** Maximum settings a widget can declare. */
-export const WIDGET_SETTINGS_MAX_FIELDS = 4;
 /** Maximum setting name length, matching /^[a-z][a-zA-Z0-9]{0,31}$/. */
 export const WIDGET_SETTING_NAME_MAX_LENGTH = 32;
 /** Maximum options in a choice setting; at least one is required. */
 export const WIDGET_SETTING_MAX_OPTIONS = 6;
-/** Maximum text setting length, also used when no maxLength is declared. */
-export const WIDGET_SETTING_TEXT_MAX_LENGTH = 200;
 /** Maximum board entries in one widget stream request. */
 export const WIDGET_REQUEST_MAX_ENTRIES = 100;
 /** Maximum board entry identifier length, in characters. */

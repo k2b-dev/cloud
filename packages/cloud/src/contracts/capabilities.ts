@@ -39,7 +39,12 @@ import { CommandPathSchema } from "./commands";
 import { type PlatformPermission, PlatformPermissionSchema } from "./outgoing-mail";
 import type { AccessSubject, RequestActor, User } from "./shared";
 import { AuthenticatedPrincipalSchema } from "./shared";
-import { DASHBOARD_WIDGET_SIZES, type DashboardWidgetSize, WIDGET_SETTING_TEXT_MAX_LENGTH, WIDGET_SETTINGS_MAX_FIELDS } from "./widgets";
+import {
+  DASHBOARD_WIDGET_SIZES,
+  type DashboardWidgetSize,
+  WIDGET_SETTING_TEXT_MAX_LENGTH,
+  WIDGET_SETTINGS_MAX_FIELDS,
+} from "./widget-limits";
 
 export const CAPABILITY_PROTOCOL_VERSION = 2 as const;
 /** Dashboard tile size transported by Core as invocation metadata, outside the Query input. */
