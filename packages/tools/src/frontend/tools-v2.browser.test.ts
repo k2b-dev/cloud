@@ -1011,13 +1011,25 @@ test("after a failed server read a change the person made is read back, and an o
       // an open request whose list could not be read never counts as gone
       await webhooks(page, `/tools/webhooks?fixture=error&request=${FIRST_REQUEST}`);
       const detail = page.locator('[data-k2-part="Pane"][data-detail]');
-      await detail.getByText("konnten nicht geladen werden", { exact: false }).waitFor();
-      expect(await detail.getByText("steht nicht mehr in der Liste", { exact: false }).count()).toBe(0);
+      const retries = page.getByRole("button", { name: "Erneut versuchen" });
+      await page.getByText("konnten nicht geladen werden", { exact: false }).waitFor();
+      // one statement with one way to try again, and nothing beside it
+      expect({ width, retries: await retries.count(), details: await detail.count() }).toEqual({ width, retries: 1, details: 0 });
+      expect(await page.getByText("steht nicht mehr in der Liste", { exact: false }).count()).toBe(0);
+      // the requests are back, only the endpoints are not: the open request says so once, also on the phone
       await page.evaluate(() => {
         window.webhookNetwork.failReads = false;
+        window.webhookNetwork.failEndpoints = true;
+      });
+      await retries.click();
+      await openRequest(page).waitFor();
+      await detail.getByText("Die Endpunkte konnten nicht geladen werden.", { exact: false }).waitFor();
+      expect({ width, retries: await retries.count() }).toEqual({ width, retries: 1 });
+      await page.evaluate(() => {
+        window.webhookNetwork.failEndpoints = false;
       });
       await detail.getByRole("button", { name: "Erneut versuchen" }).click();
-      await openRequest(page).waitFor();
+      await detail.getByText("Die Endpunkte konnten nicht geladen werden.", { exact: false }).waitFor({ state: "detached" });
     } finally {
       await page.close();
     }

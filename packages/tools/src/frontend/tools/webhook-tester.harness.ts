@@ -6,7 +6,7 @@ import type { WebhookLog } from "./webhook-queries";
 import { fixtureData, fixtureStore, selectLogs, type WebhookFixture } from "./webhook-tester.fixture";
 
 /** How the harness's network answers: whether reads fail, how many it got, and holding every answer until released. */
-export type WebhookNetwork = { failReads: boolean; reads: number; hold: () => void; release: () => void };
+export type WebhookNetwork = { failReads: boolean; failEndpoints: boolean; reads: number; hold: () => void; release: () => void };
 declare global {
   interface Window {
     webhookNetwork: WebhookNetwork;
@@ -25,6 +25,7 @@ export const webhookHarness = () => {
   let held: Promise<void> | undefined;
   const network: WebhookNetwork = {
     failReads: fixture === "error",
+    failEndpoints: false,
     reads: 0,
     hold: () => {
       held = new Promise((resolve) => {
@@ -43,7 +44,7 @@ export const webhookHarness = () => {
     const method = init?.method ?? "GET";
     // a moment of network, so a refresh shows its mark
     if (method === "GET") network.reads += 1;
-    const fails = network.failReads && method === "GET";
+    const fails = method === "GET" && (network.failReads || (network.failEndpoints && path === "/endpoints"));
     await new Promise((resolve) => setTimeout(resolve, 40));
     await held;
     if (fails) return Response.json({ message: "Testverbindung unterbrochen" }, { status: 503 });

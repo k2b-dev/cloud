@@ -169,6 +169,8 @@ function Received(props: { data: WebhookTesterData }) {
   // endpoints that could not be read are not "none yet": the section says it failed and offers to read again
   const endpointsFailed = queries.endpoints.state.neverLoaded;
   const waiting = createWaiting(queries.logs);
+  // a list that could not be read says so with its retry and opens nothing beside it
+  const open = () => Boolean(request()) && !failed();
   const listAddress = () => query().serialize(state());
   const href = (id: string | null) => addressOf("receive", listAddress(), id);
   const urlOf = (endpoint: Endpoint) => `${props.data.origin}${endpoint.urlPath}`;
@@ -297,7 +299,7 @@ function Received(props: { data: WebhookTesterData }) {
     <ToolsScreen
       tool="webhooks"
       views={views(t(), "receive", { received: receivedCount(endpoints()), sent: props.data.sentCount })}
-      detail={request() ? DETAIL_WIDTH : undefined}
+      detail={open() ? DETAIL_WIDTH : undefined}
       primary={{ label: t().newEndpoint, icon: "plus", onClick: openCreate }}
       end={
         <>
@@ -327,7 +329,7 @@ function Received(props: { data: WebhookTesterData }) {
                 unknown={!queries.logs.data()}
                 direction="incoming"
                 when={when()}
-                endpointOf={endpointName}
+                endpointOf={queries.endpoints.data() ? endpointName : undefined}
                 loading={queries.logs.state.busy()}
                 onRefresh={() => void queries.logs.state.reload()}
               />
@@ -339,9 +341,8 @@ function Received(props: { data: WebhookTesterData }) {
             when={queries.logs.state.refreshFailed() || queries.endpoints.state.refreshFailed()}
             onRetry={retryFailed}
           />
-          {/* with a request open the list is only the requests: the request beside it says where it came from; endpoints
-              that could not be read keep their statement and its retry */}
-          <Show when={!request() || endpointsFailed()}>
+          {/* with a request open the list is only the requests: the request beside it says where it came from */}
+          <Show when={!open()}>
             <Show
               when={!endpointsFailed() && endpoints().length >= 2 && endpoints().length <= 4}
               fallback={
@@ -458,11 +459,11 @@ function Received(props: { data: WebhookTesterData }) {
             </Text>
           </Band>
         </Pane>
-        <Show when={request()}>
+        <Show when={open()}>
           <RequestPane
             log={openLog()}
             waiting={queries.logs.state.waiting()}
-            failed={failed() ? { text: endpointsFailed() ? t().bothLoadFailed : t().loadFailed, onRetry: retryFailed } : undefined}
+            notice={queries.endpoints.data() ? undefined : { text: t().endpointsLoadFailed, onRetry: retryFailed }}
             t={t()}
             locale={locale()}
             mark={endpointMark(openLog())}
@@ -559,11 +560,10 @@ const RequestStatus = (props: {
   const facts = (): { value?: string; after?: string }[] => {
     const last = newest();
     if (props.unknown || !last) return [];
-    const from =
-      props.direction === "incoming"
-        ? props.t.arrivedFrom({ name: props.endpointOf?.(last) ?? "" })
-        : props.t.sentTo({ time: props.when(last.createdAt), host: hostOf(last) });
-    return [{ after: from }, { value: countOf(props.t, props.logs.length) }];
+    const count = { value: countOf(props.t, props.logs.length) };
+    if (props.direction === "outgoing") return [{ after: props.t.sentTo({ time: props.when(last.createdAt), host: hostOf(last) }) }, count];
+    // without the endpoints nothing is known about where it came in
+    return props.endpointOf ? [{ after: props.t.arrivedFrom({ name: props.endpointOf(last) }) }, count] : [count];
   };
   return (
     <Bar
@@ -608,6 +608,8 @@ function Sent(props: { data: WebhookTesterData }) {
   const logs = () => queries.logs.data() ?? [];
   const failed = queries.logs.state.neverLoaded;
   const waiting = createWaiting(queries.logs);
+  // a list that could not be read says so with its retry and opens nothing beside it
+  const open = () => Boolean(request()) && !failed();
   const href = (id: string | null) => addressOf("send", query().serialize(state()), id);
   const search = (text: string) => {
     const next = query().set(state(), "q", text.trim());
@@ -686,7 +688,7 @@ function Sent(props: { data: WebhookTesterData }) {
     <ToolsScreen
       tool="webhooks"
       views={views(t(), "send", { received: receivedCount(props.data.endpoints), sent: props.data.sentCount + sentHere() })}
-      detail={request() ? DETAIL_WIDTH : undefined}
+      detail={open() ? DETAIL_WIDTH : undefined}
       primary={{ label: t().sendRequestTitle, icon: "send", onClick: () => setComposing(true) }}
       end={
         <>
@@ -752,11 +754,10 @@ function Sent(props: { data: WebhookTesterData }) {
             </Text>
           </Band>
         </Pane>
-        <Show when={request()}>
+        <Show when={open()}>
           <RequestPane
             log={openLog()}
             waiting={queries.logs.state.waiting()}
-            failed={failed() ? { text: t().loadFailed, onRetry: () => void queries.logs.state.retry() } : undefined}
             t={t()}
             locale={locale()}
             when={when()}
