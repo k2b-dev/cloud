@@ -311,6 +311,10 @@ as described in [mockups](mockups.md#2-build-a-mockup-that-ports). Compare
 loaded/loading states in one run: `shoot.mjs` warns above 1 px of drift.
 Load-more and empty-reload marks and checks are in the same mockup guide.
 
+A `RecordHead wrap` in a head bar shows its full name at every width.
+The head grows with the name, with the same height before and after
+hydration. Break between words; break a token only when it cannot fit.
+
 ### 5. The open object has a tinted head
 
 The object a person opened gets a head in the owner tint:
