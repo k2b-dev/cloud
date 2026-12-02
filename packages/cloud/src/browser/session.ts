@@ -1,10 +1,14 @@
 import { apiClient } from "../clients/core";
 import { IDLE_SIGN_OUT_STORAGE_KEY, type IdleSignOutRecord } from "./idle-sign-out";
+import { clearUserSessionStorage, userEpochKey, userStoragePrefix } from "./user-storage";
+
+export { watchUserSignOut } from "./user-storage";
 
 /** Fence and remove application-owned entries in the authenticated user's browser namespace. */
 const clearUserStorage = (userId: string): void => {
-  const prefix = `cloud:user:${userId}:`;
-  localStorage.setItem(`cloud:user-epoch:${userId}`, crypto.randomUUID());
+  const prefix = userStoragePrefix(userId);
+  localStorage.setItem(userEpochKey(userId), crypto.randomUUID());
+  clearUserSessionStorage(userId);
   if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("cloud:user-storage-invalidated", { detail: { userId } }));
   const keys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index));
   for (const key of keys) if (key?.startsWith(prefix)) localStorage.removeItem(key);

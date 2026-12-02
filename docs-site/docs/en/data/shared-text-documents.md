@@ -809,8 +809,9 @@ sign-out controls use `signOutBrowserSession(userId, errorMessage)` from
 `@k2b/cloud/browser/session`: it fences storage before and after revoking the
 server credential. It binds logout to the rendered account; a changed account
 requires reopening the page before retrying. Keep a visible retry if either
-step fails. App-owned localStorage entries use `cloud:user:<userId>:`. Logout
-removes this namespace and changes `cloud:user-epoch:<userId>`; capture that
+step fails. App-owned localStorage and sessionStorage entries use
+`cloud:user:<userId>:`. Logout removes this namespace, the sessionStorage part in
+every open Cloud tab, and changes `cloud:user-epoch:<userId>`; capture that
 token when opening authenticated storage and check it before every read/write.
 The same page receives `cloud:user-storage-invalidated` with `{ userId }`;
 other tabs receive the native storage event. Keep the epoch tombstone, and do

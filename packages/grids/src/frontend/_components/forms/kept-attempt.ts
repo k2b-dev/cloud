@@ -22,7 +22,8 @@ const MAX_STORED_CHARACTERS = 500_000;
  * table exists, so a kept one never outlives it.
  *
  * Only a reload brings it up again, for the same visitor and the same form (`signature`); any other visit ends it, and
- * so does signing out, as it ends the account's other browser data (its epoch).
+ * so does signing out, as it ends the account's other browser data: Cloud clears the account's namespace in every tab
+ * (`watchUserSignOut`), and a kept epoch no longer matches.
  */
 export const createKeptAttempt = (input: {
   token: string;
@@ -31,6 +32,8 @@ export const createKeptAttempt = (input: {
   restore: (attempt: KeptAttempt) => void;
   /** The form's author changed it since the send; the attempt is gone. */
   changed: () => void;
+  /** The browser showed the page again from its back-forward cache; the attempt is gone. */
+  returned: () => void;
 }) => {
   const storageKey = keptAttemptKey(input.token, input.visitor);
   const epochKey = input.visitor ? `cloud:user-epoch:${input.visitor}` : undefined;
@@ -49,14 +52,17 @@ export const createKeptAttempt = (input: {
     const onSignOut = (event: Event) => {
       if (event instanceof CustomEvent && event.detail?.userId === input.visitor) drop();
     };
-    const onStorage = (event: StorageEvent) => {
-      if (event.key !== null && event.key === epochKey) drop();
+    // the browser shows a page it kept whole: a way back, which keeps nothing
+    const onShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      drop();
+      input.returned();
     };
     window.addEventListener("cloud:user-storage-invalidated", onSignOut);
-    window.addEventListener("storage", onStorage);
+    window.addEventListener("pageshow", onShow);
     onCleanup(() => {
       window.removeEventListener("cloud:user-storage-invalidated", onSignOut);
-      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("pageshow", onShow);
     });
     try {
       epoch = epochNow();

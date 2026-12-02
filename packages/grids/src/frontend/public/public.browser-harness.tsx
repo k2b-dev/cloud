@@ -1,3 +1,4 @@
+import { watchUserSignOut } from "@k2b/cloud/browser/session";
 import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
 import { PublicDocumentShare } from "./documents/[token]/PublicDocumentShare";
@@ -5,6 +6,8 @@ import EndKeptAttempts from "./forms/[token]/EndKeptAttempts.island";
 import { PublicFormScreen, PublicFormUnavailable } from "./forms/[token]/PublicFormScreen";
 import { publicFormFixture, publicHouse } from "./public-fixtures";
 
+// what every Cloud page runs (its layout runtime)
+watchUserSignOut();
 const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");
 const search = new URLSearchParams(location.search);

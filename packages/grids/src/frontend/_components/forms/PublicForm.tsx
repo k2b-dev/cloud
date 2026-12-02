@@ -158,9 +158,13 @@ export default function PublicForm(props: PublicFormProps) {
     signature: props.signature,
     restore: bringBack,
     changed: () => setRefusal({ title: p().formChanged }),
+    returned: () => startOver(),
   });
   const toast = useToast();
+  /** Counts the attempts: an Undo belongs to the one it was offered for. */
+  let generation = 0;
   const startOver = () => {
+    generation += 1;
     messageFrame(false);
     setDirty(false);
     fill(initialValues(), {});
@@ -180,10 +184,11 @@ export default function PublicForm(props: PublicFormProps) {
   const discard = () => {
     const attempt = snapshot(pending());
     again();
+    const offered = generation;
     if (attempt)
       toast(p().discarded, {
         undo: () => {
-          if (pending()) return;
+          if (generation !== offered || pending()) return;
           setUnkept(!attempts.keep(attempt));
           bringBack(attempt);
         },
@@ -234,6 +239,7 @@ export default function PublicForm(props: PublicFormProps) {
         .map((entry) => fieldsById.get(entry.fieldId))
         .filter((field): field is FrontendField => Boolean(field && !field.deletedAt));
       const retrying = pending() !== null;
+      if (!retrying) generation += 1;
       const idempotencyKey = crypto.randomUUID();
       const payload = pending() ?? buildFormSubmitPayload(fields, values(), inlineCreates(), { omitEmpty: true, idempotencyKey });
       setPending(payload);
@@ -241,9 +247,9 @@ export default function PublicForm(props: PublicFormProps) {
       if (attempt) setUnkept(!attempts.keep(attempt));
       const response = await apiClient.forms.public[":token"].submit.$post({ param: { token: props.publicToken }, json: payload });
       if (!response.ok) {
-        // answers the form does not take are for the person to change, also after a retry; a form that lets nobody in is
-        // final for a first send; anything else keeps this exact attempt for a retry
-        if ([400, 409, 422].includes(response.status) || (!retrying && [401, 403, 404].includes(response.status))) {
+        // a refused first send made nothing, so the person may change the answers; the server checks the answers before
+        // their key, so a refused retry may follow a first send that arrived: it keeps this exact attempt and its key
+        if (!retrying && [400, 401, 403, 404, 409, 422].includes(response.status)) {
           setPending(null);
           attempts.drop();
         }
