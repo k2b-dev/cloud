@@ -248,6 +248,20 @@ test.each([1440, 390])(
       reply = { path: "Docs", items: [{ path: "Docs/c.txt", name: "c.txt", size: 3, directory: false }], next: null };
       release();
       await page.getByText("c.txt", { exact: true }).waitFor();
+      const pathBox = await page.locator(".fp-path").boundingBox();
+      const rowsY = (await page.locator(".fp-rows").boundingBox())!.y;
+      const parentRead = page.waitForRequest((request) => {
+        const url = new URL(request.url());
+        return url.pathname === "/share/filesv2/s/test-token/api" && url.searchParams.get("path") === "";
+      });
+      await page.getByRole("button", { name: "Back", exact: true }).click();
+      await parentRead;
+      expect(await page.locator(".fp-path[data-loading]").boundingBox()).toEqual(pathBox);
+      expect((await page.locator(".fp-rows").boundingBox())!.y).toBe(rowsY);
+      expect(await page.locator(".fp-entries").innerHTML()).not.toContain("c.txt");
+      reply = { path: "", items: [], next: null };
+      release();
+      await page.getByText("This folder is empty.", { exact: true }).waitFor();
       expect(errors).toEqual([]);
     } finally {
       await page.close();
@@ -255,6 +269,79 @@ test.each([1440, 390])(
   },
   60_000,
 );
+
+test("an empty folder leaves no empty-state text while its parent loads", async () => {
+  const page = await open("share");
+  let release = () => {};
+  try {
+    await page.route("**/share/filesv2/s/test-token/api?*", async (route) => {
+      const path = new URL(route.request().url()).searchParams.get("path");
+      if (path === "Docs") return route.fulfill({ json: { path: "Docs", items: [], next: null } });
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await route.fulfill({ json: { path: "", items: [], next: null } });
+    });
+    await page.getByRole("button", { name: "Docs Folder" }).click();
+    await page.getByText("This folder is empty.", { exact: true }).waitFor();
+    const requested = page.waitForRequest("**/share/filesv2/s/test-token/api?*");
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await requested;
+    expect(await page.locator(".fp-row[data-loading]").count()).toBe(1);
+    expect(await page.locator(".fp-entries").textContent()).not.toContain("This folder is empty.");
+    expect(await page.locator(".fp-entries").getByRole("status").count()).toBe(1);
+    release();
+    await page.getByText("This folder is empty.", { exact: true }).waitFor();
+  } finally {
+    release();
+    await page.close();
+  }
+}, 60_000);
+
+test("a download failure remains visible and retryable while its folder row is unmounted", async () => {
+  const page = await open("share");
+  let releaseDownload = () => {};
+  let releaseRead = () => {};
+  let acceptRetry = () => {};
+  const retried = new Promise<void>((resolve) => {
+    acceptRetry = resolve;
+  });
+  const heldDownload = new Promise<void>((resolve) => {
+    releaseDownload = resolve;
+  });
+  try {
+    const paths: string[] = [];
+    await page.route("**/share/filesv2/s/test-token/api/download", async (route) => {
+      paths.push(route.request().postDataJSON().path);
+      if (paths.length === 2) acceptRetry();
+      await heldDownload;
+      await route.fulfill({ status: 503, json: { code: "unavailable", message: "Offline" } });
+    });
+    await page.route("**/share/filesv2/s/test-token/api?*", async (route) => {
+      await new Promise<void>((resolve) => {
+        releaseRead = resolve;
+      });
+      await route.fulfill({ status: 503, json: { code: "unavailable", message: "Folder offline" } });
+    });
+    await page.getByRole("button", { name: "Download Report.txt" }).click();
+    const requested = page.waitForRequest("**/share/filesv2/s/test-token/api?*");
+    await page.getByRole("button", { name: "Docs Folder" }).click();
+    await requested;
+    expect(await page.getByRole("button", { name: "Download Report.txt" }).count()).toBe(0);
+    releaseDownload();
+    await page.getByText("The download could not be prepared.", { exact: true }).waitFor();
+    expect(await page.locator('[data-k2-part="Toast"]').count()).toBe(1);
+    await page.getByRole("button", { name: "Try again" }).click();
+    await retried;
+    expect(paths).toEqual(["Report.txt", "Report.txt"]);
+    releaseRead();
+    await page.getByText("Folder offline", { exact: true }).waitFor();
+  } finally {
+    releaseDownload();
+    releaseRead();
+    await page.close();
+  }
+}, 60_000);
 
 test("a failed folder read retains the rows and reopening it retries without using the previous cursor", async () => {
   const page = await open("share");

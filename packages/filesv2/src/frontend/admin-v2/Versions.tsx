@@ -139,8 +139,8 @@ export default function Versions(props: {
                   when={!foreground()}
                   fallback={
                     <For each={Array.from({ length: pendingCount() }, (_, index) => index)}>
-                      {() => (
-                        <tr aria-hidden="true">
+                      {(index) => (
+                        <tr aria-hidden="true" style={{ height: `${layout.shape().heights[index] ?? 40}px` }}>
                           <td />
                           <td />
                           <td />

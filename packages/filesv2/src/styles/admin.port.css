@@ -1024,10 +1024,6 @@ button.fa-open.fa-ttl {
   .fa-prow[data-loading] :is(.fa-l1, .fa-l2) {
     height: 20px;
   }
-  .fa-prow[data-loading] .fa-time::after {
-    left: auto;
-    width: 48px;
-  }
   .fa-prow[data-loading] :is(.fa-actor, .fa-l1, .fa-l2, .fa-time) {
     position: relative;
     visibility: hidden;
@@ -1046,6 +1042,10 @@ button.fa-open.fa-ttl {
     inset: 0;
     height: auto;
     border-radius: 6px;
+  }
+  .fa-prow[data-loading] .fa-time::after {
+    left: auto;
+    width: 48px;
   }
   .fa-prow[data-loading] .fa-actor[data-person]::after {
     border-radius: 50%;

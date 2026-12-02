@@ -1,7 +1,7 @@
 import { downloadArchive } from "@k2b/filegate/utils";
 import { fileIcons, text } from "@k2b/stdlib";
 import { mutation, query } from "@k2b/stdlib/solid";
-import { Button, Icon, Notice, useLocale } from "@k2b/ui/v2";
+import { Button, Icon, Notice, useLocale, useToast } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { ErrorSchema, type PublicShare } from "../contracts";
 import { entryPictureKind } from "../entry-picture";
@@ -46,6 +46,7 @@ export default function PublicShareList(props: { token: string; share: PublicSha
   const t = useFilesMessages();
   const p = usePublicMessages();
   const locale = useLocale();
+  const toast = useToast();
   const bytes = (value: number) => text.pprintBytes(value, { mode: "si", locale: locale() });
   const param = { token: props.token };
   const [folder, setFolder] = createSignal(props.share.path);
@@ -99,8 +100,10 @@ export default function PublicShareList(props: { token: string; share: PublicSha
       setRevision((value) => value + 1);
     }
   };
-  const createDownload = () =>
+  const createDownload = (row = false) =>
     mutation.create({
+      // Row controls leave during navigation; the island owns their error and retry.
+      onError: row ? (_error, _context, run) => toast(p().downloadNotPrepared, { status: "bad", retry: run.retry }) : undefined,
       mutation: async (path: string | null, { abortSignal }) => {
         const options = { init: { signal: abortSignal } };
         if (path === null) {
@@ -126,7 +129,7 @@ export default function PublicShareList(props: { token: string; share: PublicSha
   const downloadFor = (path: string) => {
     let download = downloads.get(path);
     if (!download) {
-      download = createDownload();
+      download = createDownload(true);
       downloads.set(path, download);
     }
     return download;
@@ -196,10 +199,13 @@ export default function PublicShareList(props: { token: string; share: PublicSha
             filled={page().items.length > 0}
             rows={
               <>
-                <Show when={loading()}>
+                <Show when={loading() && page().items.length > 0}>
                   <li class="fp-loading-status" role="status">
                     {t().loadingFiles}
                   </li>
+                </Show>
+                <Show when={loading() && page().items.length === 0}>
+                  <PublicRowsLoading rows={1} label={t().loadingFiles} meta end />
                 </Show>
                 <For each={page().items}>
                   {(item) => {
@@ -226,7 +232,7 @@ export default function PublicShareList(props: { token: string; share: PublicSha
                             icon="download"
                             label={p().downloadFile(item.name)}
                             mutation={download}
-                            failed={p().downloadNotPrepared}
+                            failed={false}
                             disabled={loading()}
                             action={() => download.mutate(item.path)}
                           />

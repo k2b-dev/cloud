@@ -371,7 +371,13 @@ describe("Files administration history", () => {
     expect(text()).toContain("Nichts gefunden");
     expect(text()).toContain("In allen Ablagen gab es mit diesen Filtern in den letzten 30 Tagen nichts.");
     buttonNamed(dom.root, "Filter zurücksetzen")!.click();
+    await flush();
     expect(changes()).toEqual([{}]);
+    expect(dom.root.querySelector('table[aria-busy="true"]')).not.toBeNull();
+    expect(text()).not.toContain("Nichts gefunden");
+    expect(text()).not.toContain("Noch keine Aktivität");
+    loads[2]!.reply.resolve(page([]));
+    await flush();
 
     cleanup();
     dom = createDomTestHarness();

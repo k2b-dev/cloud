@@ -12,6 +12,10 @@ const states = {
   ...fixtures.activityStates,
 };
 const state = new URL(location.href).searchParams.get("state") ?? "ablagen";
+const data = (states[(state === "aktivitaet-grenzen" ? "aktivitaet" : state) as keyof typeof states] ?? fixtures.storageStates.ablagen!)();
+if (state === "aktivitaet-grenzen" && data.view === "activity" && data.initial) {
+  data.initial.page = { ...data.initial.page, next: "older", exhausted: false, searchLimitReached: true };
+}
 render(
   () => (
     <LocaleProvider locale="de">
@@ -22,7 +26,7 @@ render(
           groups: [{ label: "Einstellungen je App", items: [{ label: "Dateien", icon: "folder", href: "/admin/filesv2", current: true }] }],
         }}
         clock={{ now: fixtures.fixtureNow, dateConfig: { locale: "de", timeZone: "Europe/Berlin" } }}
-        data={(states[state as keyof typeof states] ?? fixtures.storageStates.ablagen!)()}
+        data={data}
       />
     </LocaleProvider>
   ),

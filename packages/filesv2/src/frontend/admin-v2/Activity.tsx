@@ -161,7 +161,10 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
     describePlace: adminPlaceDescriber(byBinding(), a(), locale()),
   }));
   const rows = createMemo(() => historyRows(entries(), { batches: true }));
-  const limited = () => visiblePages().some((page) => page.searchLimitReached);
+  const limited = () =>
+    placeholders()
+      ? pages.pages().some((result) => result.page?.searchLimitReached)
+      : visiblePages().some((page) => page.searchLimitReached);
   const unavailable = () => filters().baseId?.startsWith("freeipa:") || isHistoryUnavailable(pages.error());
 
   const labelsFailed = createMemo<boolean>(
@@ -286,9 +289,13 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
       ? known.map((group) => ({
           day: true,
           detail: Boolean(group.detail),
-          rows: group.rows.map((row) => ({ person: Boolean(signOf(row.lead).person), time: layout.shape().times[index++] ?? 69 })),
+          rows: group.rows.map((row) => ({
+            person: Boolean(signOf(row.lead).person),
+            height: layout.shape().heights[index] ?? 40,
+            time: layout.shape().times[index++] ?? 69,
+          })),
         }))
-      : [{ day: false, detail: false, rows: [{ person: true, time: 69 }] }];
+      : [{ day: false, detail: false, rows: [{ person: true, height: 40, time: 69 }] }];
   });
   /** The tone of what happened: a final deletion is bad, a deviation waits. */
   const whatTone = (row: ReturnType<typeof rows>[number]) =>
@@ -385,7 +392,7 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                   </div>
                 </div>
               </Match>
-              <Match when={knownEmpty() || (!placeholders() && visiblePages().length > 0 && rows().length === 0)}>
+              <Match when={!placeholders() && (knownEmpty() || (visiblePages().length > 0 && rows().length === 0))}>
                 <div class="fa-empty">
                   <span class="fa-ic">
                     <Icon name="history" />
@@ -446,8 +453,8 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                                 </tr>
                               </Show>
                               <For each={group.rows}>
-                                {() => (
-                                  <tr aria-hidden="true">
+                                {(row) => (
+                                  <tr aria-hidden="true" style={{ height: `${row.height}px` }}>
                                     <td />
                                     <td />
                                     <td />
@@ -648,7 +655,10 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                   </div>
                 </Show>
                 <Show when={limited()}>
-                  <p class="fa-hint fa-small fa-lnote">
+                  <p
+                    class="fa-hint fa-small fa-lnote"
+                    style={{ height: placeholders() && layout.shape().noteHeight ? `${layout.shape().noteHeight}px` : undefined }}
+                  >
                     <Show when={!placeholders()} fallback={<span class="fa-loading-note" aria-hidden="true" />}>
                       {h().searchLimit}
                     </Show>

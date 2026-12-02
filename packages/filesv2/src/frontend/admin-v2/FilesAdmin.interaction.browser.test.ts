@@ -336,6 +336,106 @@ test.each([1440, 390])(
   60_000,
 );
 
+test.each([1440, 390])(
+  "reopening versions preserves wrapped author heights without retaining its words (%s)",
+  async (width) => {
+    const page = await open("ablagen-inhalt");
+    let release = () => {};
+    try {
+      await page.setViewportSize({ width, height: 900 });
+      const author = "Mira Sommer aus der Abteilung für die gemeinsame Projektverwaltung ".repeat(4);
+      let calls = 0;
+      await page.route("**/api/filesv2/admin/versions*", async (route) => {
+        if (calls++ > 0)
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        await route.fulfill({
+          json: [{ id: "v1", created: "2026-11-29T12:00:00Z", size: 42, comment: "Alte Fassung", author, pinned: false }],
+        });
+      });
+      const versions = page.getByRole("button", { name: /^Versionen von/, includeHidden: true }).first();
+      await versions.evaluate((node: HTMLButtonElement) => node.click());
+      const dialog = page.getByRole("dialog", { name: "Versionen", exact: true });
+      await dialog.getByRole("cell", { name: /Alte Fassung/ }).waitFor();
+      const table = dialog.locator("table");
+      const row = table.locator("tbody tr");
+      await settled(page);
+      const loaded = await row.boundingBox();
+      expect(loaded!.height).toBeGreaterThan(40);
+      await dialog.getByRole("button", { name: "Schließen", exact: true }).last().click();
+      await dialog.waitFor({ state: "hidden" });
+      await versions.evaluate((node: HTMLButtonElement) => node.click());
+      await dialog.locator("table[data-loading]").waitFor();
+      await settled(page);
+      expect(await row.boundingBox()).toEqual(loaded);
+      expect(await table.innerHTML()).not.toContain("gemeinsame Projektverwaltung");
+      expect(await table.locator("tbody").textContent()).toBe("");
+      release();
+      await dialog.getByRole("cell", { name: /Alte Fassung/ }).waitFor();
+    } finally {
+      release();
+      await page.close();
+    }
+  },
+  60_000,
+);
+
+test.each([1440, 390])(
+  "activity footers retain their boxes and remove every prior word during a source read (%s)",
+  async (width) => {
+    const page = await open("aktivitaet-grenzen");
+    let release = () => {};
+    try {
+      await page.setViewportSize({ width, height: 900 });
+      await settled(page);
+      const footers = page.locator(".fa-lfoot, .fa-lnote");
+      expect(await footers.count()).toBe(2);
+      const boxes = () =>
+        footers.evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const { x, y, width, height } = node.getBoundingClientRect();
+            return { x, y, width, height };
+          }),
+        );
+      const loaded = await boxes();
+      await page.route("**/api/filesv2/activity*", async (route) => {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        await route.fulfill({
+          json: {
+            items: [],
+            next: null,
+            visibleCount: 0,
+            batches: [],
+            exhausted: true,
+            scanLimitReached: false,
+            searchLimitReached: false,
+          },
+        });
+      });
+      const requested = page.waitForRequest("**/api/filesv2/activity*");
+      await page.getByRole("searchbox").fill("Missing file");
+      await page.getByRole("searchbox").press("Enter");
+      await requested;
+      await settled(page);
+      expect(await footers.count()).toBe(2);
+      expect(await boxes()).toEqual(loaded);
+      expect(await footers.allTextContents()).toEqual(["", ""]);
+      const markup = (await footers.evaluateAll((nodes) => nodes.map((node) => node.outerHTML))).join("");
+      expect(markup).not.toContain("Ältere Einträge");
+      expect(markup).not.toContain("200 Treffer");
+      release();
+      await page.getByText("Nichts gefunden", { exact: true }).waitFor();
+    } finally {
+      release();
+      await page.close();
+    }
+  },
+  60_000,
+);
+
 const activityLoading = async (width: number) => {
   const page = await open("aktivitaet");
   let release = () => {};
@@ -405,8 +505,8 @@ const activityLoading = async (width: number) => {
     expect(await page.locator("table tbody, .fa-prow[data-loading], .fa-lfoot, .fa-lnote").allTextContents()).toEqual(
       Array.from({ length: await page.locator("table tbody, .fa-prow[data-loading], .fa-lfoot, .fa-lnote").count() }, () => ""),
     );
-    expect(await page.locator(".fa").textContent()).not.toContain("Ansicht Front Eiche.jpg");
-    expect(await page.locator(".fa").textContent()).not.toContain("Mira Sommer");
+    expect(await page.locator(".fa").innerHTML()).not.toContain("Ansicht Front Eiche.jpg");
+    expect(await page.locator(".fa").innerHTML()).not.toContain("Mira Sommer");
     if (width === 390) {
       expect(await slots()).toEqual(loadedSlots);
       const rows = await page.locator(".fa-prow:visible").evaluateAll((nodes) =>
@@ -414,7 +514,12 @@ const activityLoading = async (width: number) => {
           height: node.getBoundingClientRect().height,
           bars: [...node.querySelectorAll(".fa-l1, .fa-l2, .fa-time")].map((slot) => {
             const style = getComputedStyle(slot, "::after");
-            return { width: Number.parseFloat(style.width), height: Number.parseFloat(style.height) };
+            return {
+              width: Number.parseFloat(style.width),
+              height: Number.parseFloat(style.height),
+              left: Number.parseFloat(style.left),
+              slotWidth: slot.getBoundingClientRect().width,
+            };
           }),
           person: node.querySelector(".fa-actor[data-person]")
             ? {
@@ -429,6 +534,8 @@ const activityLoading = async (width: number) => {
         expect(row.height).toBe(56);
         expect(row.bars).toHaveLength(3);
         expect(row.bars.every((bar) => bar.width > 0 && bar.height === 10)).toBe(true);
+        // Computed-style decimals round the layout engine's 1/64 px coordinates.
+        expect(row.bars[2]!.left + row.bars[2]!.width).toBeCloseTo(row.bars[2]!.slotWidth, 3);
         if (row.person) expect(row.person).toEqual({ width: 24, height: 24, radius: "50%" });
       }
     } else {

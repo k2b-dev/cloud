@@ -155,7 +155,7 @@ export function PublicEntries(props: {
         </div>
       </Show>
       {props.notices}
-      <Show when={props.filled} fallback={<p class="fp-empty">{props.empty}</p>}>
+      <Show when={props.filled || props.loading} fallback={<p class="fp-empty">{props.empty}</p>}>
         <ul class="fp-rows" aria-label={props.loading ? undefined : props.label}>
           {props.rows}
         </ul>
