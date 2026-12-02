@@ -168,7 +168,7 @@ describe("the access dialog on v2", () => {
       const foot = () => tab.locator('[data-k2-part="Dialog"] [data-slot="foot"]').boundingBox();
       const before = await foot();
       // the level for new entries is chosen beside the field, before adding
-      await dialog.getByRole("button", { name: /^View/ }).first().click();
+      await dialog.getByRole("button", { name: /^as View/ }).click();
       await tab.getByRole("menuitemradio", { name: /Edit/ }).click();
       await dialog.getByRole("searchbox").fill("noah");
       await dialog.getByRole("button", { name: /Noah Becker/ }).click();
@@ -479,14 +479,22 @@ describe("the access dialog on v2", () => {
       try {
         await row(dialog, "Mia Hoffmann").first().waitFor();
         expect(await dialog.getByText(/Postfach|Base/).count()).toBe(0);
-        // the search field's words fit, in the size of its text
-        const field = await dialog.getByRole("searchbox").evaluate((input: HTMLInputElement) => ({
-          fits: input.scrollWidth <= input.clientWidth,
-          placeholder: getComputedStyle(input, "::placeholder").fontSize,
-          text: getComputedStyle(input).fontSize,
-          words: input.placeholder,
-        }));
-        expect(field.fits, field.words).toBe(true);
+        // the add field's words fit beside its level, in the size of its text; a placeholder never widens its input, so
+        // its words are measured in the placeholder's font against the room inside the input
+        const field = await dialog.getByRole("searchbox").evaluate((input: HTMLInputElement) => {
+          const style = getComputedStyle(input, "::placeholder");
+          const context = document.createElement("canvas").getContext("2d")!;
+          context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+          const own = getComputedStyle(input);
+          return {
+            width: Math.ceil(context.measureText(input.placeholder).width),
+            room: input.clientWidth - parseFloat(own.paddingLeft) - parseFloat(own.paddingRight),
+            placeholder: style.fontSize,
+            text: own.fontSize,
+            words: input.placeholder,
+          };
+        });
+        expect(field.width, `${field.words}: ${field.width} px in ${field.room} px`).toBeLessThanOrEqual(field.room);
         expect(field.placeholder).toBe(field.text);
         await clean(tab);
         if (shots) await tab.screenshot({ path: join(shots, `03-notebook-${view.name}.png`) });

@@ -20,6 +20,7 @@ import {
   UnsavedBar,
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, type JSX, onCleanup, Show } from "solid-js";
+import { isServer } from "solid-js/web";
 import { type AccessEntry, CODE_ACCOUNT_HANDLE_PATTERN, type Principal } from "../contracts/shared";
 import type { AccessDialogProps, AccessInheritance } from "./AccessDialog";
 import { type AccessMark, createAccessDialogState, isCodeAccount } from "./access-dialog-state";
@@ -116,6 +117,8 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
     searchAbort?.abort();
   });
   const canFindHandle = () => state.canAddObjectAccounts();
+  // The dialog opens in the browser; on the v2 phone the field beside the level holds only the short words.
+  const phone = !isServer && matchMedia("not all and (min-width: 768px)").matches;
   const searchable = (value: string) => value.trim().length >= 2 || (canFindHandle() && CODE_ACCOUNT_HANDLE_PATTERN.test(value.trim()));
   const searchMode = () => searchable(query());
   const listed = () => state.rows().filter((row) => row.next);
@@ -447,7 +450,7 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
         },
       ]}
     >
-      {addLevelLabel()}
+      {t().addAs({ level: addLevelLabel() })}
     </Menu>
   );
 
@@ -470,9 +473,9 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
       <Show when={state.canEdit() && state.loadState() !== "failed"}>
         <Input
           type="search"
-          icon="search"
+          icon="user-plus"
           label={canFindHandle() ? t().searchWithHandle : t().search}
-          placeholder={canFindHandle() ? t().searchWithHandleShort : t().search}
+          placeholder={phone ? t().addPlaceholderShort : t().search}
           value={query()}
           disabled={state.saving() || state.loading()}
           onInput={search}
@@ -511,7 +514,7 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
                           // the second line says what it is; a listed one says its level, a new one the level it gets
                           meta={already() ? t().alreadyHas({ level: state.levelLabel(already()!.principal, already()!.next) }) : undefined}
                           onOpen={() => pick(entry)}
-                          end={already() ? undefined : <Text type="meta">{`+ ${addLevelLabel()}`}</Text>}
+                          end={already() ? undefined : <Text type="meta">{`+ ${t().addAs({ level: addLevelLabel() })}`}</Text>}
                         />
                       );
                     }}
