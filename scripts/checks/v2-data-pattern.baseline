@@ -78,7 +78,6 @@ packages/ipa-hosts/src/frontend/_components/HostsScreen.tsx | 1
 packages/notebooks/src/frontend/[id]/_components/detail/NoteDetails.tsx | 2
 packages/notebooks/src/frontend/_components/overview/NewNotebookDialog.tsx | 1
 packages/oauth/src/frontend/_components/OAuthScreen.tsx | 1
-packages/proxy-auth/src/frontend/_components/ProxyAuthScreen.tsx | 1
 packages/spaces/src/frontend/SpacesOverview.island.tsx | 1
 packages/spaces/src/frontend/[id]/_components/calendar/Calendar.port.tsx | 1
 packages/spaces/src/frontend/[id]/_components/detail/EventInvitations.port.tsx | 2
