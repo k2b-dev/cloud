@@ -253,6 +253,13 @@
   background: var(--k2-surface);
 }
 
+/* the dark surface is darker than the wash and has no hue: there the blue tint carries the change */
+@media screen {
+  :is(.dark, [data-theme="dark"]) .core-visit .cv-changed {
+    background: var(--k2-blue-tint);
+  }
+}
+
 .core-visit .cv-changed + .cv-changed {
   margin-top: 8px;
 }

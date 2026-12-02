@@ -12,9 +12,16 @@
   /* Opaque surfaces and soft accent hairlines separate the status from the reception wash; signs keep their tint. */
   --vg-tint: color-mix(in srgb, var(--vg-c) 16%, var(--k2-surface));
   --vg-edge: color-mix(in srgb, var(--vg-c) 30%, var(--k2-surface));
+  --vg-card: var(--k2-surface);
   --vg-bar: var(--vg-ink);
   font: var(--k2-t-row);
   color: var(--k2-text);
+}
+/* the dark surface is darker than the wash and has no hue: there the venue's own tint carries the status */
+@media screen {
+  :is(.dark, [data-theme="dark"]) .venue-guest {
+    --vg-card: var(--k2-app-tint);
+  }
 }
 .venue-guest :where(h1, h2, p, ul) {
   margin: 0;
@@ -69,7 +76,7 @@
   padding: 15px 17px;
   border: 1px solid var(--vg-edge);
   border-radius: 12px;
-  background: var(--k2-surface);
+  background: var(--vg-card);
 }
 .venue-guest .vg-big {
   display: flex;
@@ -249,7 +256,7 @@
 .venue-guest .vg-hr.vg-today {
   padding: 0 7px;
   border: 1px solid var(--vg-edge);
-  background: var(--k2-surface);
+  background: var(--vg-card);
   font-weight: 500;
 }
 .venue-guest .vg-day {
