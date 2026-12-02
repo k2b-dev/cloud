@@ -1,4 +1,4 @@
-import { type Accessor, batch, createRoot, createSignal, getOwner, onCleanup, runWithOwner } from "solid-js";
+import { type Accessor, batch, createRoot, createSignal, getOwner, onCleanup } from "solid-js";
 
 const normalizeError = (err: unknown): Error => (err instanceof Error ? err : new Error(String(err)));
 
@@ -159,10 +159,11 @@ type MutationOptions<T, V, C = unknown> = {
   now?: () => number;
 
   /**
-   * Created inside a SolidJS owner (a component), the mutation ends with it: after the owner is disposed, a running
-   * call still finishes its request, but nothing of it reaches the page any more (no signal changes, no `onSuccess`,
-   * `onError` or `onAbort`; `onFinally` still runs), and new calls resolve `dropped`. With `abortOnCleanup: true` the
-   * running call is also aborted then. Default `false`: a write the server may already have accepted finishes there.
+   * The mutation ends with the SolidJS owner it was created in (a component): when the owner is disposed, a running
+   * call is aborted and nothing of it reaches the page any more (no signal changes, no `onSuccess`, `onError` or
+   * `onAbort`; `onFinally` still runs), and new calls resolve `dropped`. For a deed that belongs to its component
+   * alone, such as a read or a command whose follow-up only that component shows. Default `false`: the call finishes
+   * and its hooks run, so a failure is never lost while the page shows the list or the parent it reports to.
    */
   abortOnCleanup?: boolean;
 
@@ -241,8 +242,7 @@ const ABORTED: unique symbol = Symbol("aborted");
  * By default a call made while another one is pending or loading is dropped
  * (`concurrency: "drop"`). Use `concurrency: "replace"` when the newest call must win.
  *
- * Created inside a SolidJS owner, it ends with that owner (see `abortOnCleanup`): the running request finishes, but no
- * hook except `onFinally` runs and no signal changes after the owner is disposed. Without an owner it never ends.
+ * It registers no owner-bound cleanup unless `abortOnCleanup` is set: then it ends with the owner it was created in.
  * Create a mutation that belongs to a row of a list with `mutation.keyed()` in the list's component, so a row that is
  * rendered again keeps its call.
  *
@@ -662,12 +662,12 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
     return runMutation(lastInvocation.vars, lastInvocation.baseCtx);
   };
 
-  if (getOwner())
+  if (options.abortOnCleanup && getOwner())
     onCleanup(() => {
       disposed = true;
       // the restore listener holds this mutation only while it runs; it is over now
       restoreAborts.delete(abort);
-      if (options.abortOnCleanup) abort();
+      abort();
     });
 
   return { data, error, failure: () => (disposed ? null : failure()), loading, status, settledAt, mutate, abort, retry };
@@ -676,33 +676,38 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
 /**
  * One mutation per key, such as the delete of each row of a list: `const removals = mutation.keyed((id: string) => ({
  * mutation: … }))` once in the list's component, then `removals(row.id)` wherever the row is drawn. Each key's mutation
- * is created at its first use, but in the owner `keyed()` was called in, so a row that is rendered again (a refresh
- * brings new row objects) keeps its running call, and the mutation ends with the list, not with the row. Rows run in
+ * is created at its first use in a root of its own that ends with the list, so a row that is rendered again (a refresh
+ * brings new row objects) keeps its running call, and `abortOnCleanup` ends it with the list, not with the row. Rows run in
  * parallel, each with its own state. A key whose rows are all gone is let go once its call has ended, so a long list
  * does not keep a mutation for every row it ever showed; its next use starts a fresh one.
  */
 const keyed = <K, T, V, C = unknown>(options: (key: K) => MutationOptions<T, V, C>): ((key: K) => MutationResult<T, V, C>) => {
-  const owner = getOwner();
-  const entries = new Map<K, { mutation: MutationResult<T, V, C>; uses: number }>();
-  // the list is gone: a key used after it gets a mutation that has ended too
+  // Each key's mutation lives in a root of its own, disposed when the key is let go or the list ends, so a long list
+  // leaves nothing behind on its own owner for the keys it let go.
+  const entries = new Map<K, { mutation: MutationResult<T, V, C>; uses: number; dispose: () => void }>();
   let ended = false;
-  if (owner)
+  if (getOwner())
     onCleanup(() => {
       ended = true;
+      for (const entry of entries.values()) entry.dispose();
+      entries.clear();
     });
   const running = (entry: { mutation: MutationResult<T, V, C> }) => ["pending", "loading"].includes(entry.mutation.status());
   // after the current task, so a row that is drawn again (its old render ends before the new one starts) keeps it
   const letGo = (key: K) =>
     queueMicrotask(() => {
       const entry = entries.get(key);
-      if (entry && entry.uses === 0 && !running(entry)) entries.delete(key);
+      if (!entry || entry.uses > 0 || running(entry)) return;
+      entries.delete(key);
+      entry.dispose();
     });
   return (key) => {
     let entry = entries.get(key);
     if (!entry) {
       const own = options(key);
-      const make = () =>
-        create({
+      const made = createRoot((dispose) => ({
+        dispose,
+        mutation: create({
           ...own,
           onFinally: (ctx) => {
             try {
@@ -711,16 +716,15 @@ const keyed = <K, T, V, C = unknown>(options: (key: K) => MutationOptions<T, V, 
               letGo(key);
             }
           },
-        });
-      const created = ended
-        ? createRoot((dispose) => {
-            const made = make();
-            dispose();
-            return made;
-          })
-        : (runWithOwner(owner, make) as MutationResult<T, V, C>);
-      entry = { mutation: created, uses: 0 };
-      entries.set(key, entry);
+        }),
+      }));
+      // the list is gone: a key used after it gets a mutation that has ended too
+      if (ended) made.dispose();
+      else {
+        entry = { ...made, uses: 0 };
+        entries.set(key, entry);
+      }
+      if (!entry) return made.mutation;
     }
     const used = entry;
     // a use from a row lasts as long as the row; one from an event handler only until its call ended

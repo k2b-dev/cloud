@@ -152,13 +152,13 @@ A deed that asked first does not ask again on Retry: it repeats exactly the
 confirmed target. What must happen after a success, also after a retry, belongs in
 the mutation function or `onSuccess`, not behind `await mutate()`.
 
-A mutation created inside a component ends with it. When the component is
-disposed, a running request still finishes, but no signal changes and neither
-`onSuccess`, `onError` nor `onAbort` runs (`onFinally` does); new calls resolve
-`"dropped"`. With `abortOnCleanup: true` the request is aborted too. So put
-follow-up work, such as a confirming read, a toast or a navigation, into
-`onSuccess`: it stops with the page. Code after an `await` in the mutation
-function still runs.
+A mutation outlives the component it was created in: a running call finishes
+and its hooks run, so a failure still reaches the list or parent that shows it.
+A deed whose follow-up only its own component shows, such as a command that
+then reads its outcome, sets `abortOnCleanup: true`: when the component is
+disposed, the call is aborted, no signal changes, neither `onSuccess`, `onError`
+nor `onAbort` runs (`onFinally` does), and new calls resolve `"dropped"`. Put
+that follow-up into `onSuccess`, so it stops with the component.
 
 A deed that each row of a list runs on its own belongs to the list, not to the
 row: create it in the list's component with `mutation.keyed`, which gives one
