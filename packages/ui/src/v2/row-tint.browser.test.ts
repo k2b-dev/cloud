@@ -71,6 +71,7 @@ for (const theme of ["light", "dark"])
               fill: getComputedStyle(row).backgroundColor,
               height: row.getBoundingClientRect().height,
               border: getComputedStyle(row).borderTopWidth,
+              divider: `${getComputedStyle(row).borderBottomWidth} ${getComputedStyle(row).borderBottomColor}`,
               mark: row.querySelector("[data-k2-part=Mark]") !== null,
             })),
           };
@@ -81,6 +82,10 @@ for (const theme of ["light", "dark"])
         expect(look.rows[1]!.height).toBe(look.rows[2]!.height);
         expect(look.rows[0]!.border).toBe(look.rows[2]!.border);
         expect(look.rows.every((row) => row.mark)).toBe(true);
+        expect(look.rows[0]!.divider).toBe(look.rows[2]!.divider);
+        expect(look.rows[1]!.divider).toBe(look.rows[2]!.divider);
+        expect(look.rows[0]!.divider.startsWith("1px ")).toBe(true);
+        expect(await rows.nth(3).evaluate((row) => getComputedStyle(row).borderBottomWidth)).toBe("0px");
       } finally {
         await page.close();
       }

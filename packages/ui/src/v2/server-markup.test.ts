@@ -2,9 +2,11 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { mutation } from "@k2b/stdlib/solid";
 import { createComponent, type JSX } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
+import type { ButtonMutation } from "./index";
 
 // What the server sends for a primitive is what the browser shows on its first render: these cases differed (#4147,
 // #4148). The v2 modules are Solid modules (`.tsx`), compiled by the registered plugin, so they are imported after it.
@@ -14,7 +16,8 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { Pane, Tiles, Workspace } = await import("./layout");
 const { Check, Choice, Field, Input, Select } = await import("./controls");
 const { List, Row, Table, Text } = await import("./content");
-const { CodeFigure, Tabs } = await import("./components");
+const { CodeFigure, Nav, Tabs } = await import("./components");
+const { readWidthCookie, retainedWidth } = await import("./width-cookie");
 const { Button } = await import("./button");
 const { Empty } = await import("./states");
 const { Heat } = await import("./heat");
@@ -23,6 +26,143 @@ const { SectionLevel } = await import("./section-level");
 const { Reactions } = await import("./reactions");
 const { checkReactionMessages } = await import("./reaction-messages");
 const { Demo: FieldOverflowDemo, MarkedLabel, longLabel } = await import("../../test/v2-field-overflow.demo");
+
+test("a real mutation result binds without a cast and renders loading on the server", async () => {
+  const result = Promise.withResolvers<{ name: string }>();
+  const save = mutation.create({
+    now: () => 1_798_761_600_000,
+    mutation: (_vars: { id: string }) => result.promise,
+  });
+  const binding: ButtonMutation = save;
+  const run = save.mutate({ id: "report" });
+  const markup = renderToString(() => createComponent(Button, { mutation: save, type: "submit", children: "Speichern" }));
+  expect(binding.status()).toBe("loading");
+  expect(markup).toContain('aria-busy="true"');
+  expect(markup).toContain('aria-disabled="true"');
+  expect(markup).toContain("data-busy");
+  expect(markup).toContain("k2-btn-busy");
+  expect(markup).not.toContain("k2-toast");
+  result.resolve({ name: "Bericht" });
+  expect(await run).toBe("success");
+});
+
+test("Nav sends hints as descriptions on places and closed folds with unique ids", () => {
+  const markup = renderToString(() =>
+    createComponent(Nav, {
+      title: "Mail",
+      icon: "mail",
+      groups: [
+        {
+          items: [
+            { label: "Inbox", spokenLabel: "Inbox for all mailboxes", hint: "New messages", icon: "inbox", href: "#inbox" },
+            { label: "More", hint: "Archived messages", items: [{ label: "Archive", icon: "archive", href: "#archive" }] },
+          ],
+        },
+      ],
+    }),
+  );
+  const ids = [...markup.matchAll(/aria-describedby="([^"]+)"/g)].map((match) => match[1]);
+  expect(ids).toHaveLength(2);
+  expect(new Set(ids).size).toBe(2);
+  for (const [index, hint] of ["New messages", "Archived messages"].entries())
+    expect(markup).toContain(`id="${ids[index]}" aria-hidden="true">${hint}</span>`);
+  expect(markup).toContain('aria-expanded="false"');
+  expect(markup).toContain('aria-label="Inbox for all mailboxes"');
+});
+
+test("persistent panes keep their own slots across conditional siblings", () => {
+  const render = (optional: boolean, lastIndex?: number) =>
+    renderToString(() =>
+      createComponent(Pane.Split, {
+        persist: { key: "conditional", max: 600, widths: [300, 350, 450] },
+        get children() {
+          return [
+            createComponent(Pane, { width: { min: 240, default: 320 }, persistIndex: 0 }),
+            optional ? createComponent(Pane, { width: { min: 240, default: 320 }, persistIndex: 1 }) : undefined,
+            createComponent(Pane, { width: { min: 240, default: 320 }, persistIndex: lastIndex }),
+          ];
+        },
+      }),
+    );
+  expect(render(false, 2).match(/--k2-pane-w:\s*\d+px/g)).toEqual(["--k2-pane-w:300px", "--k2-pane-w:450px"]);
+  expect(render(true, 2).match(/--k2-pane-w:\s*\d+px/g)).toEqual(["--k2-pane-w:300px", "--k2-pane-w:350px", "--k2-pane-w:450px"]);
+  for (const index of [undefined, -1, 0.5, 64]) {
+    expect(render(false, index)).not.toContain("450px");
+    expect(render(false, index)).toContain("--k2-pane-w:320px");
+  }
+});
+
+test("persisted widths are validated and clamped before the server renders panes and columns", () => {
+  const widths = readWidthCookie("other=private; k2_widths_orders=%5B420%5D", "orders");
+  const persist = { key: "orders", max: 600, widths };
+  const pane = renderToString(() =>
+    createComponent(Pane.Split, {
+      persist,
+      get children() {
+        return [createComponent(Pane, { width: { min: 240, default: 320 }, persistIndex: 0, label: "List" }), createComponent(Pane, {})];
+      },
+    }),
+  );
+  expect(pane).toMatch(/--k2-pane-w:\s*420px/);
+  const table = renderToString(() =>
+    createComponent(Table<string>, {
+      persist,
+      rows: ["Order"],
+      columns: [
+        { title: "Name", width: { min: 120, default: 200 }, cell: (row) => row },
+        { title: "State", cell: () => "Open" },
+      ],
+    }),
+  );
+  expect(table).toMatch(/<col[^>]*width:\s*420px/);
+  const rest = renderToString(() =>
+    createComponent(Table<string>, {
+      persist,
+      rows: ["Order"],
+      columns: [
+        { title: "Name", rest: true, width: { min: 120, default: 200 }, cell: (row) => row },
+        { title: "State", width: { fixed: 100 }, cell: () => "Open" },
+      ],
+    }),
+  );
+  expect(rest).toMatch(/--k2-table-least:\s*300px/);
+  expect(rest).not.toContain("420px");
+  for (const raw of [
+    "%broken",
+    "%5B%22wide%22%5D",
+    "%5Bnull%2C%7B%7D%5D",
+    encodeURIComponent(JSON.stringify(Array(65).fill(200))),
+    "1".repeat(2049),
+  ])
+    expect(readWidthCookie(`k2_widths_orders=${raw}`, "orders")).toBeUndefined();
+  expect(readWidthCookie(undefined, "orders")).toBeUndefined();
+  expect(retainedWidth({ ...persist, widths: [-100] }, 0, { min: 240, default: 320 })).toBe(240);
+  expect(retainedWidth({ ...persist, widths: [1e30] }, 0, { min: 240, default: 320 })).toBe(600);
+  expect(retainedWidth({ ...persist, max: 600.6, widths: [1e30] }, 0, { min: 240, default: 320 })).toBe(600.6);
+  expect(retainedWidth({ ...persist, widths: [-100] }, 0, { min: 240.4, default: 320 })).toBe(240.4);
+  expect(retainedWidth(persist, 0, { fixed: 300 })).toBeUndefined();
+});
+
+test("NavFold opens every ancestor of a current descendant on the server and leaves unrelated folds closed", () => {
+  const markup = renderToString(() =>
+    createComponent(Nav, {
+      title: "Invoices",
+      icon: "receipt",
+      groups: [
+        {
+          items: [
+            { label: "More", items: [{ label: "Invoices", items: [{ label: "Open", icon: "receipt", href: "/open", current: true }] }] },
+            { label: "Archive", items: [{ label: "2025", icon: "archive", href: "/archive" }] },
+          ],
+        },
+      ],
+    }),
+  );
+  expect(markup.match(/aria-expanded="true"/g)).toHaveLength(2);
+  expect(markup.match(/aria-expanded="false"/g)).toHaveLength(1);
+  expect(markup).toContain('aria-current="page"');
+  expect(markup.match(/data-holds-current/g)).toHaveLength(2);
+});
 
 test("Reactions sends its chips, counts, pressed state and add button, without an open picker", () => {
   expect(checkReactionMessages()).toEqual([]);

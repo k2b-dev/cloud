@@ -103,12 +103,11 @@ const cloudV2Parts = (workspaceRoot: string): Map<string, Set<string>> => {
 
 const isV2Screen = (path: string, source: string) => /\/v2\//.test(path) || usesV2Source(path, source);
 
-/** Every finding in the workspace's v2 screens, by file relative to the workspace. */
-export const collectV2FormControlFindings = (workspaceRoot: string): Map<string, Finding[]> => {
+/** The application sources both v2 migration rules treat as screens. */
+export const v2Screens = (workspaceRoot: string): { file: string; source: string }[] => {
   const packages = join(workspaceRoot, "packages");
-  const byFile = new Map<string, Finding[]>();
-  if (!isDirectory(packages)) return byFile;
-  const v2Parts = cloudV2Parts(workspaceRoot);
+  const screens: { file: string; source: string }[] = [];
+  if (!isDirectory(packages)) return screens;
   for (const name of readdirSync(packages)) {
     if (name === "ui") continue;
     const src = join(packages, name, "src");
@@ -116,21 +115,29 @@ export const collectV2FormControlFindings = (workspaceRoot: string): Map<string,
     for (const path of listFiles(src, /\.tsx$/)) {
       if (isTestFile(path) || SKIP.test(path)) continue;
       const source = readFileSync(path, "utf8");
-      if (!isV2Screen(path, source)) continue;
-      const file = relative(workspaceRoot, path);
-      const controls: Control[] = [
-        ...rawFormControls(source).map(({ line, tag }) => ({
-          line,
-          message: `raw <${tag}> in a v2 screen; use ${tag === "textarea" ? "Input multiline" : "Select"} from @k2b/ui/v2, which carries its value in the server's first picture`,
-        })),
-        ...v1FormControls(source, v2Parts),
-      ];
-      if (controls.length)
-        byFile.set(
-          file,
-          controls.map((control) => ({ file, ...control })),
-        );
+      if (isV2Screen(path, source)) screens.push({ file: relative(workspaceRoot, path), source });
     }
+  }
+  return screens;
+};
+
+/** Every finding in the workspace's v2 screens, by file relative to the workspace. */
+export const collectV2FormControlFindings = (workspaceRoot: string): Map<string, Finding[]> => {
+  const byFile = new Map<string, Finding[]>();
+  const v2Parts = cloudV2Parts(workspaceRoot);
+  for (const { file, source } of v2Screens(workspaceRoot)) {
+    const controls: Control[] = [
+      ...rawFormControls(source).map(({ line, tag }) => ({
+        line,
+        message: `raw <${tag}> in a v2 screen; use ${tag === "textarea" ? "Input multiline" : "Select"} from @k2b/ui/v2, which carries its value in the server's first picture`,
+      })),
+      ...v1FormControls(source, v2Parts),
+    ];
+    if (controls.length)
+      byFile.set(
+        file,
+        controls.map((control) => ({ file, ...control })),
+      );
   }
   return byFile;
 };
