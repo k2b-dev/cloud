@@ -94,12 +94,12 @@
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: var(--k2-n200);
+  background: var(--k2-n100);
 }
 .nb-versions .nb-vbar {
   display: block;
   color: transparent;
-  background: linear-gradient(var(--k2-n200), var(--k2-n200)) left center / 100% 8px no-repeat;
+  background: linear-gradient(var(--k2-n100), var(--k2-n100)) left center / 100% 8px no-repeat;
 }
 .nb-versions .nb-vm > .nb-vbar {
   width: 120px;
