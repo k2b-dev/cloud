@@ -85,11 +85,14 @@
   width: 340px;
   border-right: 1px solid var(--k2-line);
   overflow: auto;
+  /* a column that starts to scroll (a failure notice above it) keeps its width: its scrollbar has its room from the start */
+  scrollbar-gutter: stable;
 }
 .spd-main {
   flex: 1;
   min-width: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
 }
 
 /* ── the gauge and the duration (mockup .meas .gauge) ── */
