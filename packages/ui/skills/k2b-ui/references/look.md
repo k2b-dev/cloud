@@ -112,6 +112,40 @@ and one short word, such as "offen" or "unbekannt". The sentence and the
 one way out belong to `Empty` or `Failed` in the data's place; never repeat
 the state's explanation in the hero or its meta line.
 
+### Content links
+
+Every value that points to something (a person, contract, place, document
+or address) is a quiet underlined link: `Text href` keeps the text's ink
+and draws the underline. Link the value, not its label; do not turn it blue
+or give it a button frame. A value with no destination stays text.
+
+Every overview number, in a hero or a strip of figures, leads to what it
+counts with a quiet “›” after it. These limits apply to both rules:
+
+- A state is not a reference: keep its dot and word in its tone, including
+  a state count or `Chip`. Never turn it into a link. The enclosing tile
+  or its head carries the target and quiet “›”.
+- No “›” when its target is already visible on this page, such as a count
+  whose list stands right below it. Keep that number plain.
+- No inner link in a row with its own `href`: the row is the link. Keep
+  references inside it plain, including navigation buttons. Ordinary deeds
+  such as a menu, selection or editing in place may remain.
+- Link each thing only once per screen. Choose the most useful place;
+  later mentions stay text. A summary and its `Section more` must not both
+  link to the same list. Controls that close/cancel or offer a deed are
+  not extra content references.
+
+Use the real APIs: `Cells.Cell href` stretches its label's link across
+the cell and draws a quiet chevron at the end; put no reference links
+inside it. A secondary `Figure.link` (`label`, `href`, `onNavigate?`)
+draws quiet words followed by “›” beside the value; the value itself is
+plain. `Figures`' main value has no `href`, and `StatusRow` has no link
+prop for its lead or numeric facts. Name those gaps where a target is needed;
+do not invent props. In a mockup or an approved `Canvas` port, draw the
+number link and its quiet “›” without changing its type or reserved room.
+`Section more` is the one way to a fuller list elsewhere, with its `href`;
+omit it when all of the target is already shown here.
+
 ### 2. The app's colour says whose thing it is
 
 The shell's tint (page background, rail) says where you are. The app's
@@ -174,14 +208,18 @@ Codes such as `B-05-1` and `EP-2023` use the row's font and size, with
 tabular figures. Monospace is for reading or copying sign by sign, such as
 a `Facts` value with `mono` and `copy`, not for another voice in a row.
 
-An amount in a table is right-aligned in the row font, with tabular figures
-and its sign. For direction, `Chip amount="in"` / `"out"` may stand in a row:
-as a badge, or `variant="mark"` for the arrow in a circle and the number
-without a badge ground. Both keep the row's weight, so colour adds no third
-type style. The host may set `--k2-amount-in` and `--k2-amount-out` as readable
-inks for each theme; the badge derives a 10% tint. Without them, incoming is
-text on the surface and outgoing secondary text on n100. The arrow names
-the direction in the inherited locale.
+An amount in a table defaults to a plain right-aligned number in the row
+font, with tabular figures and its sign. If direction needs colour, use
+colour OR weight, never both. `Chip amount="in"` or `"out"` normally marks
+a single amount in a head or headline. One exception: an app with an
+approved money-direction language may use amount chips in rows, as a badge
+or as `variant="mark"` for the arrow in a circle and the number without a
+badge ground. Both keep the row's type and weight, never larger, so colour
+adds no third type style. The host sets `--k2-amount-in` and
+`--k2-amount-out` as readable inks for each theme; the badge derives a 10%
+tint. Without them, incoming is text on the surface and outgoing secondary
+text on n100. The arrow names the direction in the inherited locale.
+Mockups opt in with the [direction-language mark](mockups.md).
 
 Codes and names stay whole: never `EP-20…`. For a long table name, use
 free width first (`Table` column `rest`), then drop a secondary column,
@@ -431,12 +469,12 @@ wider list, never an empty half.
 **A list of sign-in clients.** The head holds the views and "Neuer
 Client". Under it the hero: "178 aktive Verbindungen", "97 Personen · 23
 neu in 7 Tagen", beside it 30 days of new connections as bars, today in
-the app colour; below, two exceptions: "2 selbst registriert · Claude Code
-neu seit Mo." and "● 1 ungenutzt seit 30 Tagen · MCP Inspector". The table
+the app colour; below, two exceptions: "2 selbst registriert · Terminal
+neu seit Mo." and "● 1 ungenutzt seit 30 Tagen · Testzugang". The table
 shows each client with its letter mark, its kind as a quiet badge, who may
 use it, a stack of the people connected, the count and the last use. The
-open client, Paperless, has its row in the tint and a tinted head: its
-sign, "Paperless", "Belegablage der Buchhaltung · vertraulich" and three
+open client, Belegablage, has its row in the tint and a tinted head: its
+sign, "Belegablage", "Belege der Buchhaltung · vertraulich" and three
 facts: "Verbunden 6 von 6", "Zuletzt vor 1 Std", "Angelegt 02.10.2026". On
 a large screen the detail shows people per day, access and technical facts
 on the left, the connected people and the history on the right.
