@@ -54,5 +54,5 @@ export const recordLoadedList = async (name: string, root: Locator, page: Page) 
       }),
     };
   });
-  await Bun.write(`notebooks-validation/${name}.json`, JSON.stringify(record, null, 2));
+  await Bun.write(`notebooks-validation/${name}.json`, `${JSON.stringify(record, null, 2)}\n`);
 };
