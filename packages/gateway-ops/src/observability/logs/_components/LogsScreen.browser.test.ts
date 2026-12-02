@@ -602,12 +602,12 @@ describe("the log list on v2", () => {
       await tab.waitForFunction(() => window.document.body.innerText.includes("the log store does not answer"), undefined, {
         timeout: 12_000,
       });
-      expect(await row.isVisible()).toBe(true);
+      expect(await visibleCount(row)).toBe(1);
       expect(await tab.locator('[data-k2-part="Failed"]').count()).toBe(0);
       const next = await tab.waitForRequest(listRequest, { timeout: 20_000 });
       expect(new URL(next.url()).searchParams.has("group")).toBe(false);
       await tab.waitForFunction(() => !window.document.body.innerText.includes("the log store does not answer"));
-      expect(await row.isVisible()).toBe(true);
+      expect(await visibleCount(row)).toBe(1);
       expect(calls).toHaveLength(2);
       expect(errors).toEqual([]);
     } finally {
