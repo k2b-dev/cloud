@@ -5355,6 +5355,19 @@
 .k2-ui .k2-btn[data-menu] {
   padding-right: 8px;
 }
+/* a menu named by its chosen value: every option lies in the label's one place, only the chosen one shows, so the
+   button is as wide as the longest and a new choice moves nothing beside it */
+.k2-ui .k2-btn-label[data-reserve] {
+  display: inline-grid;
+  justify-items: start;
+  text-align: start;
+}
+.k2-ui .k2-btn-label[data-reserve] > * {
+  grid-area: 1 / 1;
+}
+.k2-ui .k2-btn-label[data-reserve] > [aria-hidden] {
+  visibility: hidden;
+}
 /* the place picks the control height, so the air above and below is equal and at least 6 px:
    head 56 → 36, status row 52 → 36, bar 40 → 28, a row → 28. A control never turns square in a band. */
 /* A button a bar or `Tools` makes small (28 px, below) still gives a finger 44 px on a touch screen: a hit area around

@@ -1487,7 +1487,9 @@ For a button whose only deed is its menu, use `Menu` with words or an
   `label`), the chosen one carries the tick, choosing another closes the
   menu and calls `onChoose`, choosing the ticked one only closes it. A
   choice whose options say enough by themselves may have the `title` ""
-  (no heading). Lines around sections and before the
+  (no heading). A menu whose words are the chosen option's label
+  ("Monat ▾") keeps the width of the longest option, so a new choice moves
+  nothing beside it. Lines around sections and before the
   first `danger` entry come by themselves. The menu lines up with
   its button; there is no `align`. On the phone it is a sheet from the
   bottom with entries of 44 px; a submenu is the sheet's next step under

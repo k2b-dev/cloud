@@ -178,12 +178,29 @@ export const menuEntries = (entries: readonly MenuEntry[]): MenuEntry[] => {
   return out;
 };
 
-/** The inside of a menu's or popover's button, as `Button` draws it. */
-export const TriggerFace = (props: { icon?: string; label: JSX.Element; iconOnly: boolean; chevron: boolean }) => (
+/**
+ * The inside of a menu's or popover's button, as `Button` draws it. `reserve`: the other words it can show (the options
+ * of the choice that names it), laid unseen into the same place, so the button is as wide as the longest from the first
+ * paint and a new choice moves nothing beside it.
+ */
+export const TriggerFace = (props: {
+  icon?: string;
+  label: JSX.Element;
+  iconOnly: boolean;
+  chevron: boolean;
+  reserve?: readonly string[];
+}) => (
   <>
     <Show when={props.icon}>{(name) => <Icon name={name()} />}</Show>
     <Show when={!props.iconOnly}>
-      <span class="k2-btn-label">{props.label}</span>
+      <Show when={props.reserve} fallback={<span class="k2-btn-label">{props.label}</span>}>
+        {(reserve) => (
+          <span class="k2-btn-label" data-reserve="">
+            <span>{props.label}</span>
+            <For each={reserve()}>{(words) => <span aria-hidden="true">{words}</span>}</For>
+          </span>
+        )}
+      </Show>
     </Show>
     <Show when={props.chevron}>
       <Icon name="chevron-down" />
@@ -496,6 +513,15 @@ const MenuRoot = (props: MenuRootProps) => {
     const folded = fold && trigger && fold.host() === trigger ? fold.entries() : [];
     return folded.length ? [...folded, "separator", ...props.items] : props.items;
   };
+  // A menu named by its chosen value ("Monat ▾"): its button keeps the width of the longest option of that choice.
+  const reserve = () => {
+    const shown = words();
+    if (typeof shown !== "string") return undefined;
+    for (const entry of props.items)
+      if (entry !== "separator" && isSection(entry) && entry.choice !== undefined && entry.items.some((item) => item.label === shown))
+        return entry.items.map((item) => item.label);
+    return undefined;
+  };
   const [align, setAlign] = createSignal<"start" | "end">("end");
   const phone = usePhone();
   const level = useMenuLevels(() => ({
@@ -531,7 +557,13 @@ const MenuRoot = (props: MenuRootProps) => {
         tabindex={props.pointerOnly ? -1 : undefined}
         aria-hidden={props.pointerOnly ? "true" : undefined}
       >
-        <TriggerFace icon={props.icon ?? (iconOnly() ? "dots" : undefined)} label={words()} iconOnly={iconOnly()} chevron={!iconOnly()} />
+        <TriggerFace
+          icon={props.icon ?? (iconOnly() ? "dots" : undefined)}
+          label={words()}
+          iconOnly={iconOnly()}
+          chevron={!iconOnly()}
+          reserve={reserve()}
+        />
       </level.Trigger>
       <level.Popup class="k2-menu" data-k2-part="Menu" side="bottom" align={align()} sideOffset={4} collisionPadding={edgeRoom}>
         <Entries level={level} entries={items()} />
