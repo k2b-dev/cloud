@@ -441,5 +441,5 @@ messages.
   the view as text.
 
 `bindView`, `validateBlocks`, `checkFormValues`, `formInput`, `blocksText`, `blocksSummary`, `untitledBlockReferences`, and `nameBlockReferences` come from
-`@k2b/cloud/blocks`; the renderer `BlockTree` comes from
-`@k2b/cloud/blocks/ui`.
+`@k2b/cloud/blocks`; the renderers `BlockTree` and, for a
+dashboard tile, `WidgetBlockTree` come from `@k2b/cloud/blocks/ui`.

@@ -1,4 +1,4 @@
-import { BlockTree } from "@k2b/cloud/blocks/ui";
+import { WidgetBlockTree } from "@k2b/cloud/blocks/ui";
 import type { WidgetBlock, WidgetFigureBlock, WidgetListItem } from "@k2b/cloud/contracts";
 import { Avatar, Chip, DayBar, Empty, Facts, Failed, Inline, List, Loading, Row, Text, Ticks, useLocale } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, type JSX, Match, on, onCleanup, Show, Switch } from "solid-js";
@@ -223,13 +223,7 @@ export function WidgetBody(props: {
               }
             >
               {(view) => (
-                <BlockTree
-                  host="widget"
-                  blocks={view().blocks}
-                  locale={locale()}
-                  timeZone={props.timeZone}
-                  accent={props.widget.appAccent}
-                />
+                <WidgetBlockTree blocks={view().blocks} locale={locale()} timeZone={props.timeZone} accent={props.widget.appAccent} />
               )}
             </Show>
           </>

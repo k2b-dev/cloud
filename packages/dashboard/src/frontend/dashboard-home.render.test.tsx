@@ -114,7 +114,7 @@ test("widgets the server render has show at once, and the page renders the same 
   expect(render(JSON.parse(JSON.stringify(input)))).toBe(html);
 });
 
-test("a capability widget renders its bound view through BlockTree in SSR and hydration props", () => {
+test("a capability widget renders its bound view through WidgetBlockTree in SSR and hydration props", () => {
   const input = {
     ...props([{ id: "spaces/today", key: "spaces/today", size: "large" }]),
     answered: {

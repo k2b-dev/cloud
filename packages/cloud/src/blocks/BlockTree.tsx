@@ -69,10 +69,8 @@ export type BlockDraftState = {
 
 export type BlockTreeProps = {
   blocks: readonly Block[];
-  /** `result` in the conversation, `review` inside an approval, `preview` in search, `widget` in a dashboard tile. */
-  host: "result" | "review" | "preview" | "widget";
-  /** Owning application's accent for a dashboard tile. */
-  accent?: string;
+  /** `result` in the conversation, `review` inside an approval, `preview` in search; a tile uses `WidgetBlockTree`. */
+  host: "result" | "review" | "preview";
   locale: string;
   timeZone: string;
   choice?: BlockChoiceState;
@@ -80,7 +78,7 @@ export type BlockTreeProps = {
 };
 
 type Leaf<K extends Block["kind"]> = Extract<Block, { kind: K }>;
-type Host = BlockTreeProps["host"];
+type Host = BlockTreeProps["host"] | "widget";
 
 const text = (value: unknown): string =>
   value === undefined || value === null
@@ -731,7 +729,7 @@ function DraftBlock(props: { block: Leaf<"Draft">; draft?: BlockDraftState }) {
 const WIDTH_SPANS = { third: "2", half: "3", twoThirds: "4", full: "6" } as const;
 const widthOf = (block: Block): string | undefined => ("width" in block && block.width ? WIDTH_SPANS[block.width] : undefined);
 
-function Leaf(props: {
+export function BlockLeaf(props: {
   block: Block;
   host: Host;
   locale: string;
@@ -889,14 +887,12 @@ function Blocks(props: {
     props.blocks.forEach((block, index) => {
       const previous = props.blocks[index - 1];
       if (props.host === "review" && block.kind === "Detail" && previous?.kind === "Image") result.at(-1)!.push(block);
-      // In a tile, neighbours of the same scope stand together: the v2 kinds directly in its body, the others in one column.
-      else if (props.host === "widget" && previous && isV2Block(previous) === isV2Block(block)) result.at(-1)!.push(block);
       else result.push([block]);
     });
     return result;
   });
   const leaf = (block: Block) => (
-    <Leaf
+    <BlockLeaf
       block={block}
       host={props.host}
       locale={props.locale}
@@ -906,26 +902,6 @@ function Blocks(props: {
       draft={props.draft}
     />
   );
-  // A dashboard tile lays out its own body from top to bottom: the v2 kinds stand in it one after another, exactly as
-  // the tile's own rows; every other block stands on the tile's text edge, without the six-column grid.
-  if (props.host === "widget")
-    return (
-      <For each={groups()}>
-        {(group) => (
-          <Show when={!isV2Block(group[0]!)} fallback={<For each={group}>{leaf}</For>}>
-            <div class="cloud-blocks" data-host="widget">
-              <For each={group}>
-                {(block) => (
-                  <div class="cloud-blocks__cell" data-kind={block.kind}>
-                    {leaf(block)}
-                  </div>
-                )}
-              </For>
-            </div>
-          </Show>
-        )}
-      </For>
-    );
   return (
     <div class="cloud-blocks" data-host={props.host}>
       <For each={groups()}>
@@ -957,7 +933,6 @@ export function BlockTree(props: BlockTreeProps): JSX.Element {
         host={props.host}
         locale={props.locale}
         timeZone={props.timeZone}
-        accent={props.accent}
         choice={props.choice}
         draft={props.draft}
       />

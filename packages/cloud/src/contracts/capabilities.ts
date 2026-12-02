@@ -1209,75 +1209,52 @@ const CapabilityOperationManifestBaseSchema = z
   })
   .strict();
 
+/** Base-locale copy of a widget setting. */
+const widgetCopy = z.string().trim().min(1).max(80);
+/** What every widget setting names. */
+const widgetSetting = {
+  /** Top-level input field name. */
+  name: z.string().min(1),
+  /** Base-locale setting label. */
+  label: widgetCopy,
+};
+/** Input schema default of a text-valued setting, when declared. */
+const widgetTextDefault = z.string().optional();
 /** Normalized widget fields retain input order and never contain executable application code. */
 const CapabilityWidgetSettingManifestSchema = z.discriminatedUnion("kind", [
-  z
-    .object({
-      /** Top-level input field name. */
-      name: z.string().min(1),
-      /** A string enum rendered as a choice. */
-      kind: z.literal("choice"),
-      /** Base-locale setting label. */
-      label: z.string().trim().min(1).max(80),
-      /** Labeled choices in input enum order. */
-      options: z
-        .array(
-          z
-            .object({
-              /** Stable enum value sent to the Query. */
-              value: z.string(),
-              /** Base-locale option label. */
-              label: z.string().trim().min(1).max(80),
-            })
-            .strict(),
-        )
-        .min(1),
-      /** Input schema default, when declared. */
-      default: z.string().optional(),
-    })
-    .strict(),
-  z
-    .object({
-      /** Top-level input field name. */
-      name: z.string().min(1),
-      /** A boolean rendered as a toggle. */
-      kind: z.literal("toggle"),
-      /** Base-locale setting label. */
-      label: z.string().trim().min(1).max(80),
-      /** Input schema default, when declared. */
-      default: z.boolean().optional(),
-    })
-    .strict(),
-  z
-    .object({
-      /** Top-level input field name. */
-      name: z.string().min(1),
-      /** A bounded string rendered as text input. */
-      kind: z.literal("text"),
-      /** Base-locale setting label. */
-      label: z.string().trim().min(1).max(80),
-      /** Maximum text length from the input schema. */
-      maxLength: z.number().int().nonnegative().max(WIDGET_SETTING_TEXT_MAX_LENGTH),
-      /** Optional base-locale input hint. */
-      placeholder: z.string().trim().min(1).max(80).optional(),
-      /** Input schema default, when declared. */
-      default: z.string().optional(),
-    })
-    .strict(),
-  z
-    .object({
-      /** Top-level input field name. */
-      name: z.string().min(1),
-      /** A resource ID string declared through inputRefs. */
-      kind: z.literal("resource"),
-      /** Base-locale setting label. */
-      label: z.string().trim().min(1).max(80),
-      /** Qualified resource type ID, including the owning application. */
-      type: CapabilityQualifiedIdSchema,
-      /** Input schema default, when declared. */
-      default: z.string().optional(),
-    })
-    .strict(),
+  z.strictObject({
+    ...widgetSetting,
+    /** A string enum rendered as a choice. */
+    kind: z.literal("choice"),
+    /** Labeled choices in input enum order: the stable enum value sent to the Query and its base-locale label. */
+    options: z.array(z.strictObject({ value: z.string(), label: widgetCopy })).min(1),
+    default: widgetTextDefault,
+  }),
+  z.strictObject({
+    ...widgetSetting,
+    /** A boolean rendered as a toggle. */
+    kind: z.literal("toggle"),
+    /** Input schema default, when declared. */
+    default: z.boolean().optional(),
+  }),
+  z.strictObject({
+    ...widgetSetting,
+    /** A bounded string rendered as text input. */
+    kind: z.literal("text"),
+    /** Maximum text length from the input schema. */
+    maxLength: z.number().int().nonnegative().max(WIDGET_SETTING_TEXT_MAX_LENGTH),
+    /** Optional base-locale input hint. */
+    placeholder: widgetCopy.optional(),
+    default: widgetTextDefault,
+  }),
+  z.strictObject({
+    ...widgetSetting,
+    /** A resource ID string declared through inputRefs. */
+    kind: z.literal("resource"),
+    /** Qualified resource type ID, including the owning application. */
+    type: CapabilityQualifiedIdSchema,
+    default: widgetTextDefault,
+  }),
 ]);
 
 /** Normalized dashboard declaration carried by Query manifests and the capability catalog. */

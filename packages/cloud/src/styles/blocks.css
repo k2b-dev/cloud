@@ -26,6 +26,11 @@
   padding-inline: var(--k2-edge);
 }
 
+/* The blocks of a section in a tile stand on the edge the section already stands on. */
+.k2b-ui .cloud-blocks[data-host="widget"] .cloud-blocks__section {
+  --k2-edge: 0px;
+}
+
 .k2b-ui .cloud-blocks__cell[data-span="2"] {
   grid-column: span 2;
 }
