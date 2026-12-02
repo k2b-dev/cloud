@@ -322,7 +322,7 @@ describe("the bases overview on v2", () => {
         expect(await cancel.isDisabled()).toBe(true);
         await name.press("Enter");
         await tab.keyboard.press("Escape");
-        expect(await dialog.isVisible()).toBe(true);
+        await dialog.waitFor({ state: "visible" });
         await shoot(tab, `grids-data-${choice}-busy-light-1440`);
         await requestReached.promise;
         await answer();
