@@ -34,6 +34,12 @@ The sign-in settings of an app: a field that goes back to its default through th
 
 <Example recipe="settings" height="760" />
 
+## Rows of several fields
+
+The positions of an offer: each row is one box in field height, quiet vertical lines part its fields, and space parts the rows. A state (filled by AI, missing, wrong, locked) stands on its cell; a long text makes its cell grow. Tab goes from cell to cell, Enter in the last cell of the last row adds a row, and Alt+Up or Alt+Down moves a row. The editor follows the width of its column. Use it for two or more fields per row that people add and move; one value per row is a `Field`, and data to read is a `Table`. Until v2 has this part, the recipe draws it in a `Canvas` with the real `Input` and `Select`.
+
+<Example recipe="row-box" height="480" default="Positions" />
+
 ## Errors, conflicts and saving
 
 - **At the field:** a server error or "Pflichtfeld." goes into the `error` of its field. It replaces the hint and marks the control.

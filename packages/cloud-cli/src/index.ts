@@ -6,6 +6,7 @@ import { createInterface } from "node:readline/promises";
 import { setTimeout as sleepWithSignal } from "node:timers/promises";
 import { promisify } from "node:util";
 import type {
+  CloudCliAuthRequiredError,
   CloudCliClientCredentialsProfile,
   CloudCliContext,
   CloudCliFlags,
@@ -207,6 +208,10 @@ class CliError extends Error {
   localizedMessage(locale: string): string {
     return this.germanMessage ? text(locale, this.message, this.germanMessage) : this.message;
   }
+}
+
+class CliAuthRequiredError extends CliError implements CloudCliAuthRequiredError {
+  readonly code = "cloud_cli_auth_required";
 }
 
 // All output goes through the process streams, never `console.log`/`console.error`.
@@ -604,14 +609,14 @@ const loginCommand = (
 const assertLoginNotExpired = (profileName: string, server: string, session: OAuthSessionConfig): void => {
   if (session.loginExpiresAt && Date.parse(session.loginExpiresAt) <= Date.now()) {
     const command = loginCommand(profileName, server, session.login ?? { method: "browser" }, session.refreshTokenFd0);
-    throw new CliError(`Login expired, sign in again: ${command}`, 1, `Login abgelaufen, melde dich neu an: ${command}`);
+    throw new CliAuthRequiredError(`Login expired, sign in again: ${command}`, 1, `Login abgelaufen, melde dich neu an: ${command}`);
   }
 };
 
 const readOAuthRefreshToken = async (session: OAuthSessionConfig): Promise<string> => {
   if (session.refreshToken) return session.refreshToken;
   if (session.refreshTokenFd0) return readFd0Token(session.refreshTokenFd0.name, session.refreshTokenFd0.scope);
-  throw new CliError("OAuth profile has no refresh token. Run `cld login` again.");
+  throw new CliAuthRequiredError("OAuth profile has no refresh token. Run `cld login` again.");
 };
 
 const writeOAuthRefreshToken = async (session: OAuthSessionConfig, refreshToken: string): Promise<OAuthSessionConfig> => {
@@ -710,7 +715,7 @@ const refreshOAuthSession = async (profileName: string, server: string, force = 
     const config = await loadConfig();
     const profile = config.profiles?.[profileName];
     const session = profile?.oauth;
-    if (!profile || !session) throw new CliError(`Profile "${profileName}" is not logged in with OAuth.`);
+    if (!profile || !session) throw new CliAuthRequiredError(`Profile "${profileName}" is not logged in with OAuth.`);
     assertLoginNotExpired(profileName, server, session);
     if (!force && isOAuthAccessTokenFresh(session)) return session.accessToken;
 
@@ -726,6 +731,11 @@ const refreshOAuthSession = async (profileName: string, server: string, force = 
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body,
     });
+    if (response.status === 400 || response.status === 401) {
+      const { error } = await oauthErrorCode(response.clone());
+      if (error === "invalid_grant" || error === "invalid_client")
+        throw new CliAuthRequiredError("Cloud rejected the refresh token. Run `cld login` again.");
+    }
     const token = await readOAuthTokenResponse(response);
     if (!token.refresh_token) throw new CliError("OAuth server did not rotate the refresh token.");
 
@@ -769,7 +779,7 @@ const refreshOAuthSession = async (profileName: string, server: string, force = 
 const readClientSecret = async (credentials: ClientCredentialsConfig): Promise<string> => {
   if (credentials.clientSecret) return credentials.clientSecret;
   if (credentials.clientSecretFd0) return readFd0Token(credentials.clientSecretFd0.name, credentials.clientSecretFd0.scope);
-  throw new CliError(
+  throw new CliAuthRequiredError(
     "Profile has client credentials without a secret. Run `cld admin agents rotate-secret` from an administrator profile.",
   );
 };
@@ -780,7 +790,7 @@ const obtainClientCredentialsToken = async (profileName: string, server: string,
     const config = await loadConfig();
     const profile = config.profiles?.[profileName];
     const credentials = profile?.clientCredentials;
-    if (!profile || !credentials) throw new CliError(`Profile "${profileName}" has no client credentials.`);
+    if (!profile || !credentials) throw new CliAuthRequiredError(`Profile "${profileName}" has no client credentials.`);
     if (!force && profile.oauth && isOAuthAccessTokenFresh(profile.oauth)) return profile.oauth.accessToken;
 
     const secret = await readClientSecret(credentials);
@@ -795,9 +805,9 @@ const obtainClientCredentialsToken = async (profileName: string, server: string,
       body,
     });
     if (response.status === 400 || response.status === 401) {
-      const payload = (await response.json().catch(() => null)) as { error?: string } | null;
-      if (payload?.error === "invalid_client") {
-        throw new CliError(
+      const { error } = await oauthErrorCode(response.clone());
+      if (error === "invalid_client" || error === "invalid_grant") {
+        throw new CliAuthRequiredError(
           `Cloud rejected the client credentials of profile "${profileName}". The agent may be disabled or its secret rotated; an administrator can run \`cld admin agents rotate-secret\`.`,
         );
       }
@@ -902,13 +912,13 @@ const resolveAuth = async (
   if (profile.fd0) return { token: await readFd0Token(profile.fd0.name, profile.fd0.scope) };
   if (profile.tokenCommand) return { token: await readCommandToken(profile.tokenCommand) };
   if (config.profiles && Object.keys(config.profiles).length === 0) {
-    throw new CliError(
+    throw new CliAuthRequiredError(
       "No login configured. Run `cld login --server <url>`.",
       1,
       "Keine Anmeldung konfiguriert. Führe `cld login --server <URL>` aus.",
     );
   }
-  throw new CliError(
+  throw new CliAuthRequiredError(
     "No token configured. Pass --token, set CLD_TOKEN, or configure a profile.",
     1,
     "Kein Token konfiguriert. Übergib --token, setze CLD_TOKEN oder konfiguriere ein Profil.",

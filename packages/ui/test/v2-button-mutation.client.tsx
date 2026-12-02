@@ -15,6 +15,9 @@ declare global {
       copy: (copy: string | false) => void;
       unmount: () => void;
       names: () => string[];
+      select: (name: string) => void;
+      disable: (disabled: boolean) => void;
+      occupy: (busy: boolean) => void;
     };
   }
 }
@@ -25,6 +28,9 @@ const main = async () => {
     mode === "silent" ? false : mode === "custom" ? "Nicht gespeichert" : undefined,
   );
   const [shown, setShown] = createSignal(true);
+  const [selected, setSelected] = createSignal("A");
+  const [disabled, setDisabled] = createSignal(false);
+  const [busy, setBusy] = createSignal(false);
   let before: (() => void) | undefined;
   let resolve: ((value: string) => void) | undefined;
   let reject: ((error: Error) => void) | undefined;
@@ -54,7 +60,7 @@ const main = async () => {
   });
   const action = () => {
     actions++;
-    return save.mutate({ name: "Bericht" });
+    return save.mutate({ name: mode === "selection" ? selected() : "Bericht" });
   };
 
   window.__buttonMutation = {
@@ -66,6 +72,9 @@ const main = async () => {
     copy: setCopy,
     unmount: () => setShown(false),
     names: () => [...names],
+    select: setSelected,
+    disable: setDisabled,
+    occupy: setBusy,
   };
 
   // A fresh island can bind a mutation that already failed without reporting that old failure on mount.
@@ -79,6 +88,8 @@ const main = async () => {
         mutation={save}
         action={mode === "form" ? undefined : action}
         failed={copy()}
+        disabled={disabled()}
+        busy={busy()}
         type={mode === "form" ? "submit" : "button"}
         onClick={() => {
           clicks++;
