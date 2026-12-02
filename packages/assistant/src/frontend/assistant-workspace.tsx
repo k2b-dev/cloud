@@ -99,7 +99,6 @@ import type { AssistantProjectContextSnapshot } from "../project-context";
 import type { SecretTitles } from "../secret-titles";
 import type { AssistantSidebarChat, AssistantSidebarSnapshot } from "../sidebar";
 import type { WaitingAutomation } from "../waiting-automations";
-import AssistantApprovalsView from "./AssistantApprovalsView";
 import AssistantAuthoringStop from "./AssistantAuthoringStop";
 import {
   AssistantChatContextContent,
@@ -167,7 +166,6 @@ import { resolveChatFileLink } from "./chat-file-link";
 import { revealChatDelivery } from "./chat-sidebar-layout";
 import { chatSidebarMessages } from "./chat-sidebar-messages";
 import { AssistantCodeDecisionEntry } from "./code-decision-deferred";
-import { AssistantCodeDetail, AssistantCodeView } from "./code-deferred-views";
 import type { CodeOverviewPage } from "./code-overview";
 import { AssistantCodeVersionCard } from "./code-version-card-deferred";
 import { createCodeVersionCardStore } from "./code-version-card-store";
@@ -201,6 +199,7 @@ import { assistantMessages } from "./messages";
 import { createAssistantNextMessage } from "./next-message";
 import { placeMessages } from "./place-messages";
 import { quotaText } from "./quota-messages";
+import { openAssistantPrefsModal } from "./rare-dialogs";
 import { finishedPlanShown, shownTasks, type TaskHostChoice, taskHostOpen } from "./task-host";
 import { useAssistantCopy, useAssistantText } from "./ui-copy";
 import { type ChatPanelActions, ChatPanelV2 } from "./v2/ChatPanelV2";
@@ -1381,8 +1380,9 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     setProjectView(null);
     setMainView(null);
     const result = await chat.openConversation(conversationId);
-    if (result === "failed") throw new Error(t().openConversationFailed);
+    // Superseded first: a failure that comes after a newer navigation is nobody's anymore.
     if (result === "stale" || requestId !== navigationRequest) return false;
+    if (result === "failed") throw new Error(t().openConversationFailed);
     if (chat.activeConversationId() === conversationId) focusComposer();
     return true;
   };
@@ -1484,11 +1484,15 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     const project = projects().find((item) => item.id === projectId);
     if (!project) throw new Error(t().projectNotFound);
     const requestId = ++navigationRequest;
-    const [page, context] = await Promise.all([
+    const loaded = await Promise.all([
       assistantApi.listConversationsPage({ projectId, page: 1, perPage: 20 }),
       assistantApi.loadProjectContext(projectId),
-    ]);
-    if (requestId !== navigationRequest) return false;
+    ]).catch((error: unknown) => {
+      if (requestId !== navigationRequest) return null;
+      throw error;
+    });
+    if (!loaded || requestId !== navigationRequest) return false;
+    const [page, context] = loaded;
     // Another Project, or the same one again: its settings open only when asked, and never with the server's seed,
     // which belongs to the settings page the server rendered. One batch, so no picture shows the new Project with the
     // old page or the old Project with the new settings.
@@ -1528,6 +1532,15 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     }
   };
 
+  // A Skill's Cloud link (`?skill=<id>`) opens that Skill once, on the page and in the panel; the address forgets it.
+  onMount(() => {
+    const url = new URL(window.location.href);
+    const skillId = url.searchParams.get("skill");
+    if (!skillId) return;
+    url.searchParams.delete("skill");
+    window.history.replaceState(window.history.state, "", url);
+    void openAssistantPrefsModal("skills", { skillId });
+  });
   onMount(() => {
     onCleanup(() => {
       revealRequest++;
@@ -3566,43 +3579,8 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     <>
       <PanelTop />
       <Show
+        // The views beside the chat (Waiting for you, Code, the settings) are the frames' own.
         when={!mainView()}
-        fallback={
-          <>
-            <Show
-              when={codeOpen()}
-              fallback={
-                <AssistantApprovalsView
-                  initial={approvalsRendered() ? props.approvals.page : undefined}
-                  questions={() => waiting().entries}
-                  questionsPage={openQuestions}
-                  onJump={(question) => void jumpToQuestion(question)}
-                  initialAutomations={approvalsRendered() ? props.initialAutomations : undefined}
-                  timeZone={props.timeZone}
-                />
-              }
-            >
-              <Show
-                when={codeRendered() && props.code?.detail}
-                fallback={
-                  <AssistantCodeView
-                    userId={props.userId}
-                    timeZone={props.timeZone}
-                    initial={codeRendered() ? props.code?.page : undefined}
-                    onCreateInChat={createFromCodeView}
-                  />
-                }
-              >
-                {(detail) => <AssistantCodeDetail data={detail()} />}
-              </Show>
-            </Show>
-            <Show when={props.embedded}>
-              <div class="mx-auto w-full max-w-3xl shrink-0 px-[var(--ui-space-section)] pb-[var(--ui-space-section)]">
-                <PanelRow />
-              </div>
-            </Show>
-          </>
-        }
       >
         <Show
           keyed
@@ -3873,6 +3851,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     artifactWorkspace,
     artifactCopy,
     MainContent,
+    PanelRow,
     TabsContent,
     codeHref,
     activeConversation,

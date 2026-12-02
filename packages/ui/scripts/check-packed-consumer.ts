@@ -74,6 +74,8 @@ try {
     "map-glyphs/OFL.txt",
     "dist/licenses/ibm-plex-sans.txt",
     "dist/licenses/ibm-plex-mono.txt",
+    "dist/licenses/onest.txt",
+    "dist/licenses/geist-mono.txt",
     "dist/licenses/tabler-icons.txt",
     "dist/licenses/emojibase-data.txt",
   ]) {
@@ -266,6 +268,15 @@ try {
     ["Tabler preset", /font-family:\s*tabler-icons/],
   ] as const) {
     if (!pattern.test(cssOutput)) throw new Error(`packed global stylesheet is missing ${label}`);
+  }
+
+  // the second font preset, which the global stylesheet does not import
+  const onestEntry = join(consumer, "onest.css");
+  await Bun.write(onestEntry, '@import "@k2b/ui/fonts/onest.css";\n');
+  const onestBuild = await Bun.build({ entrypoints: [onestEntry], outdir: cssOut });
+  if (!onestBuild.success) throw new Error(`packed Onest preset build failed\n${onestBuild.logs.join("\n")}`);
+  if (!/font-family:\s*"?Geist Mono/.test(await Bun.file(join(cssOut, "onest.css")).text())) {
+    throw new Error("packed Onest preset is missing its faces");
   }
 
   const baseStyles = import.meta.resolve("@k2b/ui/base.css", join(consumer, "index.ts"));
