@@ -439,12 +439,21 @@ export type RowProps = {
    * Shift+arrow): the app sets every row from the anchor (the last one changed without Shift) up to this one to
    * `selected`. Shift+arrow reaches the next row that can be chosen among this row's siblings, so the rows stand side
    * by side (as `List` renders them). Open and selected combine: a selected row stays blue, and stays the open one.
+   * `unavailable` gives the reason why its box cannot be chosen: as its tip (hover, keyboard focus, a tap) and its accessible description. The box
+   * appears like every other selection box, selection keys skip it, and the row still opens. The app must remove
+   * selected keys that become unavailable, and skip unavailable rows when applying a range.
    * With `mode: "tint"`, only the selection tint shows, without a box or selection keys; `aria-current` identifies
    * the row currently chosen for pairing. The application owns changing that choice, with no `onChange` here.
    */
   select?:
-    | { selected: boolean; onChange: (selected: boolean, how: { range: boolean }) => void; active?: boolean; mode?: never }
-    | { selected: boolean; mode: "tint"; onChange?: never; active?: never };
+    | {
+        selected: boolean;
+        onChange: (selected: boolean, how: { range: boolean }) => void;
+        active?: boolean;
+        mode?: never;
+        unavailable?: string;
+      }
+    | { selected: boolean; mode: "tint"; onChange?: never; active?: never; unavailable?: never };
   /**
    * The row can be dragged with the pointer onto a place that takes it (`Nav` item `drop`), such as a mail onto a
    * folder: the place receives `data` (for a chosen row, the app may pass the whole selection), and `label` names
@@ -549,6 +558,8 @@ export const Row = (props: RowProps) => {
   const marks = resolveChildren(() => props.marks);
   const states = resolveChildren(() => props.states);
   const title = createUniqueId();
+  const reason = createUniqueId();
+  const whyNot = () => (chosen()?.unavailable !== undefined ? reason : undefined);
   // Shift held on the click that changes the box (read on the lead before the box changes)
   let shift = false;
   // Space on the row chooses it; Shift+Down or Shift+Up chooses the row beside it as well, as part of a range
@@ -561,13 +572,14 @@ export const Row = (props: RowProps) => {
     if (event.target !== open && event.target !== row.querySelector(":scope > .k2-row-lead .k2-mark-input")) return;
     if (event.key === " " && event.target === open) {
       event.preventDefault();
-      if (!event.repeat) select.onChange(!select.selected, { range: event.shiftKey });
+      if (!event.repeat && select.unavailable === undefined) select.onChange(!select.selected, { range: event.shiftKey });
       return;
     }
     const step = event.key === "ArrowDown" ? "nextElementSibling" : event.key === "ArrowUp" ? "previousElementSibling" : undefined;
     if (!event.shiftKey || !step) return;
     let next = row[step];
-    while (next && !(next.hasAttribute("data-select") && chooseInRange.has(next))) next = next[step];
+    while (next && !(next.hasAttribute("data-select") && !next.hasAttribute("data-select-unavailable") && chooseInRange.has(next)))
+      next = next[step];
     if (!next) return;
     event.preventDefault();
     chooseInRange.get(row)?.(false);
@@ -612,9 +624,12 @@ export const Row = (props: RowProps) => {
       data-selected={selection()?.selected ? "" : undefined}
       data-select={chosen() ? "" : undefined}
       data-selecting={chosen()?.active ? "" : undefined}
+      data-select-unavailable={chosen()?.unavailable !== undefined ? "" : undefined}
       ref={(row) =>
         chooseInRange.set(row, (range) => {
-          if (range || !chosen()?.selected) chosen()?.onChange(true, { range });
+          const select = chosen();
+          if (!select || select.unavailable !== undefined) return;
+          if (range || !select.selected) select.onChange(true, { range });
         })
       }
       onKeyDown={keys}
@@ -647,6 +662,7 @@ export const Row = (props: RowProps) => {
               type="button"
               class="k2-row-open"
               aria-labelledby={title}
+              aria-describedby={whyNot()}
               draggable={props.drag ? false : undefined}
               onClick={() => props.onOpen?.()}
             />
@@ -659,6 +675,7 @@ export const Row = (props: RowProps) => {
             draggable={props.drag ? false : undefined}
             href={props.href ?? ""}
             aria-labelledby={title}
+            aria-describedby={whyNot()}
             onNavigate={props.onNavigate}
             onClick={() => props.onOpen?.()}
           />
@@ -749,7 +766,13 @@ export const Row = (props: RowProps) => {
         {/* the box stands over the symbol, the person or the dot (CSS shows one of them) */}
         <Show when={chosen()}>
           {(select) => (
-            <MarkCheck labelledBy={title} checked={select().selected} onChange={(on) => select().onChange(on, { range: shift })} />
+            <MarkCheck
+              labelledBy={title}
+              reasonId={reason}
+              checked={select().selected}
+              unavailable={select().unavailable}
+              onChange={(on) => select().onChange(on, { range: shift })}
+            />
           )}
         </Show>
       </span>
@@ -904,6 +927,8 @@ type KeyedTable<T> = {
     /** The name of the box of all rows and of one row, such as "Alle Aufträge" and the row's title. */
     all: string;
     row: (row: T) => string;
+    /** A reason why this row cannot be selected; select-all skips it. The app removes keys that become unavailable. */
+    unavailable?: (row: T) => string | undefined;
   };
   /** The key of the open row, in the tint of the app. */
   current?: string;
@@ -1617,12 +1642,14 @@ export const Table = <T,>(props: TableProps<T>) => {
     if (!step && event.key !== "Home" && event.key !== "End") return;
     const list = phone ? phoneItems() : items();
     let index = event.key === "Home" ? 0 : event.key === "End" ? list.length - 1 : Number(row.dataset.virtualIndex) + step;
-    while (list[index] && !("row" in list[index]!)) index += event.key === "End" ? -1 : step || 1;
+    const extend = phone && step !== 0 && event.shiftKey;
+    const skipped = (item: TableItem<T>) => !("row" in item) || (extend && selection()?.unavailable?.(item.row) !== undefined);
+    while (list[index] && skipped(list[index]!)) index += event.key === "End" ? -1 : step || 1;
     if (index < 0 || index >= list.length) return;
     event.preventDefault();
     (phone ? phoneWindow : windowed).scrollToIndex(index);
     const target = (phone ? phoneBody : body)?.querySelector<HTMLElement>(`[data-virtual-index="${index}"]`);
-    if (phone && step && event.shiftKey) {
+    if (extend) {
       const current = row.querySelector(".k2-row");
       const next = target?.querySelector(".k2-row");
       if (current && next) {
@@ -1668,13 +1695,32 @@ export const Table = <T,>(props: TableProps<T>) => {
     // a plain click is handed on to the link or button, which decides (`onNavigate`, `onOpen`, or the browser)
     open.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window, detail: event.detail }));
   };
+  const eligibleKeys = createMemo(
+    () =>
+      new Set(
+        selection()
+          ? shownRows().flatMap((entry, index) => (selection()?.unavailable?.(entry.row) === undefined ? [key(entry.row, index)] : []))
+          : [],
+      ),
+  );
   const all = (): boolean | "mixed" => {
-    const count = selection()?.selected.length ?? 0;
-    return count === 0 ? false : count === shownRows().length && !continuation()?.hasMore() ? true : "mixed";
+    const eligible = eligibleKeys();
+    const chosen = new Set(selection()?.selected);
+    if (chosen.size === 0) return false;
+    const whole = [...eligible].every((rowKey) => chosen.has(rowKey));
+    return whole && chosen.size === eligible.size && !continuation()?.hasMore() ? true : "mixed";
+  };
+  const toggleAll = () => {
+    const select = selection();
+    if (!select) return;
+    const eligible = [...eligibleKeys()];
+    const chosen = new Set(select.selected);
+    // with no row to choose (an empty filter, only unavailable rows) it clears what is still selected
+    if (eligible.length > 0 || chosen.size > 0) select.onChange(eligible.every((rowKey) => chosen.has(rowKey)) ? [] : eligible);
   };
   const toggle = (rowKey: string, on: boolean) => {
     const select = selection();
-    if (!select) return;
+    if (!select || !eligibleKeys().has(rowKey)) return;
     select.onChange(on ? [...select.selected, rowKey] : select.selected.filter((selectedKey) => selectedKey !== rowKey));
   };
   const span = () => props.columns.length + (selection() ? 1 : 0);
@@ -1854,11 +1900,8 @@ export const Table = <T,>(props: TableProps<T>) => {
                     <MarkCheck
                       label={select().all}
                       checked={all()}
-                      onChange={() => {
-                        const keys = shownRows().map((entry, index) => key(entry.row, index));
-                        const selected = new Set(select().selected);
-                        select().onChange(keys.every((key) => selected.has(key)) ? [] : keys);
-                      }}
+                      disabled={shownRows().length > 0 && eligibleKeys().size === 0 && select().selected.length === 0}
+                      onChange={toggleAll}
                     />
                   </th>
                 )}
@@ -1997,6 +2040,8 @@ export const Table = <T,>(props: TableProps<T>) => {
                         const current = createMemo(() => item.row);
                         const target = createMemo(() => props.open?.(current()));
                         const selectLabel = createMemo(() => selection()?.row(current()));
+                        const unavailable = createMemo(() => selection()?.unavailable?.(current()));
+                        const reason = createUniqueId();
                         // Paging or virtual can change while the keyed row stays mounted. Dispose the old mode's
                         // cell computations and read the current mode's cache without retaining the initial choice.
                         const rowCells = createMemo(() => (virtualized() ? cellsFor(current) : () => values().get(item)!));
@@ -2022,6 +2067,7 @@ export const Table = <T,>(props: TableProps<T>) => {
                               aria-expanded={at()?.branch ? (at()?.expanded ? "true" : "false") : undefined}
                               aria-selected={inTree && selection() ? (selected(current(), item.index) ? "true" : "false") : undefined}
                               aria-busy={inTree && busy().includes(rowKey) ? "true" : undefined}
+                              aria-describedby={inTree && unavailable() !== undefined ? reason : undefined}
                               onKeyDown={inTree ? (event) => treeKey(event, rowKey) : undefined}
                               onFocusIn={inTree ? () => setFocused(rowKey) : undefined}
                               style={inTree ? custom({ "--k2-tree-level": String(at()?.level ?? 1) }) : undefined}
@@ -2031,6 +2077,8 @@ export const Table = <T,>(props: TableProps<T>) => {
                                   <MarkCheck
                                     label={selectLabel() ?? ""}
                                     checked={selected(current(), item.index)}
+                                    unavailable={unavailable()}
+                                    reasonId={reason}
                                     onChange={(on) => toggle(rowKey, on)}
                                     // in a tree the row takes the focus and Space selects it
                                     focusable={inTree ? false : undefined}
@@ -2211,6 +2259,7 @@ export const Table = <T,>(props: TableProps<T>) => {
                                       selection()
                                         ? {
                                             selected: selected(current(), item.index),
+                                            unavailable: selection()?.unavailable?.(current()),
                                             onChange: (on) => toggle(key(current(), item.index), on),
                                             // the phone's rows show their box always, as the table's boxes do
                                             active: true,
@@ -2272,9 +2321,30 @@ export const Table = <T,>(props: TableProps<T>) => {
     </>
   );
 
+  // The head's box goes with the table: while something is selected, the empty state offers to clear it, after its own
+  // way out.
+  const clearing = (state: EmptyProps): Pick<EmptyProps, "action" | "secondary"> => {
+    const select = selection();
+    if (!select || select.selected.length === 0) return {};
+    const clear = {
+      label: t().clearSelection,
+      onClick: () => {
+        const place = document.activeElement?.closest<HTMLElement>('[data-k2-part="Empty"]');
+        select.onChange([]);
+        // the button goes with the selection: the focus stays in the state, on its own way out or on the state itself
+        queueMicrotask(() => {
+          if (!place?.isConnected || !focusLost()) return;
+          const way = place.querySelector<HTMLElement>("a[href], button:not(:disabled)");
+          if (!way) place.tabIndex = -1;
+          (way ?? place).focus({ preventScroll: true });
+        });
+      },
+    };
+    return state.action ? { secondary: clear } : { action: clear };
+  };
   return (
     <Show when={empty()} fallback={table()}>
-      {(state) => <Empty {...state()} />}
+      {(state) => <Empty {...state()} {...clearing(state())} />}
     </Show>
   );
 };
