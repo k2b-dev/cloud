@@ -195,7 +195,7 @@ place: [primitives](references/primitives.md).
 6. **Link once per screen.** References use quiet underlined `Text href`; overview numbers lead to their target with quiet “›”. States keep their dot, word and tone; their tile/head links. No “›” to content already here, no inner link in a linked row ([rules and API gaps](references/look.md#content-links)). Copy whole-screen recipes.
 7. **Rows share one baseline and at most two type styles** (font, size,
    weight). An accent is colour OR weight, never both; codes use the row
-   font, numbers tabular, units the same size, only quiet; icons centre on
+   font, numbers in a column tabular, units the same size, only quiet; icons centre on
    the text. Names: free width first, then `drop` a secondary column, then wrap between words: two lines are the aim, a longer name wraps and is never cut.
    `drop` is phone-only; the screen chooses columns for data-dependent hiding. Wide tables get `phone(row)` ([row type and wrap gap](references/look.md#4-rows-keep-one-height)).
 8. **Round is what you press; square is what structures.** Buttons, chips,
