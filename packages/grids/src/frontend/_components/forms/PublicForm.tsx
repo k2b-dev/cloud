@@ -257,10 +257,8 @@ export default function PublicForm(props: PublicFormProps) {
           refused = true;
           throw new Error(unconfirmed ? p().notConfirmed : p().notSent);
         }
+        // the send is confirmed: nothing is kept for a reload; while a redirect loads, the form stays as it was sent
         attempts.drop();
-        setSubmissionAttempt(null);
-        setLocked(false);
-        setRefusal(null);
         setDirty(false);
         const redirect = props.form.config.redirectUrl;
         if (redirect) {
@@ -268,6 +266,9 @@ export default function PublicForm(props: PublicFormProps) {
           window.location.href = redirect;
           return new Promise<never>(() => {});
         }
+        setSubmissionAttempt(null);
+        setLocked(false);
+        setRefusal(null);
         const data = payload.data;
         setReceipt(
           publicFormReceipt({
