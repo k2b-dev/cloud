@@ -834,7 +834,8 @@ test("the seam of an island works before its frame has loaded; the page hears it
       if (name === islandSplit.liveChunk) await held;
       return route.fulfill({ contentType: "text/javascript", body: readFileSync(join(islandSplit.directory, name), "utf8") });
     });
-    await page.goto("https://k2.test/");
+    // WebKit holds the load event back for the slow chunk
+    await page.goto("https://k2.test/", { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => window.__mounted === true);
     await page.evaluate(() => window.__collapsible(true));
     await page.locator(".k2-ws[data-collapsible]").waitFor({ state: "attached" });
