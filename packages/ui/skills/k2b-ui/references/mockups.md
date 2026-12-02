@@ -101,8 +101,8 @@ A mockup ports mechanically when it already speaks the library's language.
   Mark navigation `data-v2="Nav"`, each entry (including a fold's toggle
   and children) `data-v2="Nav.Item"`; an optional `"Nav.Label"` wraps its
   name, `"Nav.Count"` its count. A short domain hint may be a quiet 12/16
-  second line marked `"Nav.Hint"` (port: `NavItem hint` from the release
-  after #5059); no paragraph or group description/worded action.
+  second line marked `"Nav.Hint"` (port: `NavItem hint`); no paragraph or
+  group description/worded action.
   `shoot.mjs` warns on repeated names in
   one nav, including hidden entries and ignoring counts and icons.
   Mark an amount chip `data-v2="Chip amount=in"` or `"Chip amount=out"`:

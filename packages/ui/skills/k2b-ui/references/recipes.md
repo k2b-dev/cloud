@@ -467,17 +467,14 @@ empty (`Empty` with "Text schreiben"), loading (`Loading` rows) and failed
   `style={{ height: "100%" }}`. Inside `.k2-ui` it takes the v2 font, the
   meta role (12 px), the v2 inks and lines, the surface as separator in
   both themes, the text edge in a `Canvas`, and a tooltip like a v2
-  overlay. It needs the `@k2b/ui` stylesheet and a `.k2b-ui` ancestor, which
-  every Cloud page has; with `v2.css` alone a chart has no size (gap), so
-  this recipe draws its plan itself.
+  overlay. `v2.css` alone is enough. This recipe draws a plan of its own.
 - A state timeline (`kind="stateTimeline"`) takes `now` from the page (the
   server's request time, never a clock in the component) and draws it as a
   thin line with "Jetzt" on its time axis; runs of seconds stay 3 units wide, centred on their
   start; a start still to come has `planned: true` and is an outline that
   says "geplant".
-- With no data, put `Empty` in place of the `Canvas`. `Loading` and
-  `Failed` hold rows, not the height of a drawing, so the page moves while a
-  chart loads (gap).
+- While it loads, fails or has no data, put `Loading`, `Failed` or `Empty`
+  inside the `Canvas`: with a `height` it keeps that height, so nothing moves.
 
 ## public-page.tsx: a page for visitors
 

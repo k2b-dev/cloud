@@ -10,7 +10,7 @@ hand-made busy signal beside a raw `fetch`/`$post`, and a query without
 | --- | --- |
 | data the page shows when it opens | the server loads it; the island gets it as `query.create({ source, initial: { source, data }, load })` |
 | data that only an interaction asks for (a dialog, a detail inside the island) | `query.create({ …, enabled: () => open() })` |
-| a long list that grows | `query.createInfinite({ source, initial: { source, pages: [firstPage] }, loadPage, getNextCursor })` |
+| a long list that grows | `query.createInfinite({ source, initial: { source, pages: [firstPage] }, loadPage, getNextCursor })`, given as `paging` to `VirtualList` or `Table virtual` |
 | a change: save, delete, run | `mutation.create({ mutation: (vars, { abortSignal }) => … })` bound to `<Button mutation={m} action={() => m.mutate(vars)}>` |
 | a form | `onSubmit` calls `m.mutate(values)`; `<Button type="submit" mutation={m}>` |
 | a change that shows at once | `optimistic.create` from `@k2b/stdlib/solid`, its `onError` offering `failure.retry()` |
