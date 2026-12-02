@@ -40,7 +40,7 @@ import {
   wakeExpiredWorkflowRuns,
 } from "@k2b/cloud/workflows/store";
 import { err, fail, type Result } from "@k2b/stdlib";
-import { CursorMismatchError, RetentionGapError, type Worker } from "@k2b/sync";
+import { ConflictError, CursorMismatchError, RetentionGapError, type Worker } from "@k2b/sync";
 import type { SQL } from "bun";
 import { app } from "../config";
 import type { WorkflowRunEventScope } from "../lib/workflow-run-events";
@@ -88,18 +88,37 @@ const workflowScheduler = lazySync((sync) =>
 let scheduleWorker: Worker | undefined;
 const RECONCILE_INTERVAL_MS = 60_000;
 const SCHEDULE_PREFIX = "grids:workflow:";
+const pendingScheduleDeletes = new Map<string, object>();
+
+const deleteWorkflowSchedule = async (id: string): Promise<void> => {
+  const attempt = {};
+  pendingScheduleDeletes.set(id, attempt);
+  try {
+    await workflowScheduler().delete({ id });
+  } catch (error) {
+    if (error instanceof ConflictError && pendingScheduleDeletes.get(id) === attempt) pendingScheduleDeletes.delete(id);
+    throw new Error(`Could not delete workflow schedule ${id}: ${errorMessage(error)}`, { cause: error });
+  }
+  if (pendingScheduleDeletes.get(id) === attempt) pendingScheduleDeletes.delete(id);
+};
 
 const workflowScheduleId = (workflow: Pick<GridsWorkflow, "id" | "revision">): string => `${SCHEDULE_PREFIX}${workflow.id}`;
 
 const workflowScheduleIdPrefix = (workflowId: string): string => `${SCHEDULE_PREFIX}${workflowId}:revision:`;
 
 const deleteWorkflowSchedules = async (workflowId: string): Promise<void> => {
+  const failures: unknown[] = [];
   const prefix = workflowScheduleIdPrefix(workflowId);
-  await Promise.all(
-    (await workflowScheduler().list())
-      .filter((schedule) => schedule.id === `${SCHEDULE_PREFIX}${workflowId}` || schedule.id.startsWith(prefix))
-      .map((schedule) => workflowScheduler().delete({ id: schedule.id })),
-  );
+  const ids = new Set([...pendingScheduleDeletes.keys(), ...(await workflowScheduler().list()).map((schedule) => schedule.id)]);
+  for (const id of ids) {
+    if (id === `${SCHEDULE_PREFIX}${workflowId}` || id.startsWith(prefix))
+      try {
+        await deleteWorkflowSchedule(id);
+      } catch (error) {
+        failures.push(error);
+      }
+  }
+  if (failures.length) throw new AggregateError(failures, failures.map(errorMessage).join("; "));
 };
 
 const workflowScheduleMetadata = (workflow: Pick<GridsWorkflow, "id" | "name" | "revision">) => ({
@@ -547,7 +566,9 @@ const registerSchedule = async (workflowId: string): Promise<void> => {
   const workflow = await getWorkflow(workflowId);
   const schedule = workflow ? workflowScheduleConfig(workflow) : null;
   if (!workflow?.enabled || !schedule) {
-    await deleteWorkflowSchedules(workflowId);
+    await deleteWorkflowSchedules(workflowId).catch((error) =>
+      log.error("Workflow schedule cleanup failed; reconciliation will retry", { workflowId, error: errorMessage(error) }),
+    );
     const refreshed = await getWorkflow(workflowId);
     if (refreshed?.enabled && workflowScheduleConfig(refreshed)) await registerSchedule(workflowId);
     return;
@@ -555,6 +576,14 @@ const registerSchedule = async (workflowId: string): Promise<void> => {
   const trigger = workflow.plan.triggers.find((item) => item.kind === "schedule");
   if (!trigger) return;
   const scheduleId = workflowScheduleId(workflow);
+  if (pendingScheduleDeletes.has(scheduleId)) {
+    try {
+      await deleteWorkflowSchedule(scheduleId);
+    } catch (error) {
+      log.error("Workflow schedule cleanup failed; reconciliation will retry", { workflowId, error: errorMessage(error) });
+      return;
+    }
+  }
   await workflowScheduler().create({
     id: scheduleId,
     cron: schedule.cron,
@@ -613,6 +642,7 @@ const registerSchedule = async (workflowId: string): Promise<void> => {
       );
     },
   });
+  pendingScheduleDeletes.delete(scheduleId);
 };
 
 const registerWorkflowSchedules = async (
@@ -631,19 +661,31 @@ const registerWorkflowSchedules = async (
 export const reconcileWorkflowRuntime = async (): Promise<void> => {
   // Only the deadline needs a nudge; whatever this re-queues the worker claims
   // on its next pass, the same as a run that was never parked.
-  await wakeExpiredWorkflowRuns(100, { appId: GRIDS_APP_ID });
-  const workflows = await listScheduledWorkflows();
-  await registerWorkflowSchedules(workflows);
-  // Snapshot the registrations BEFORE deriving the active set. A workflow another
-  // pod enables in between then lands in `activeIds` (kept) rather than only in
-  // `registered` (deleted). The reverse order drops a just-registered schedule.
-  const registered = await workflowScheduler().list();
-  const activeIds = new Set((await listScheduledWorkflows()).map(workflowScheduleId));
-  for (const item of registered) {
-    if (!item.id.startsWith(SCHEDULE_PREFIX) || activeIds.has(item.id)) continue;
-    await workflowScheduler().delete({ id: item.id });
+  const failures: unknown[] = [];
+  try {
+    await wakeExpiredWorkflowRuns(100, { appId: GRIDS_APP_ID });
+    const workflows = await listScheduledWorkflows();
+    await registerWorkflowSchedules(workflows);
+    // Snapshot before re-reading active IDs so a newer registration is kept.
+    const registered = new Set([...pendingScheduleDeletes.keys(), ...(await workflowScheduler().list()).map((item) => item.id)]);
+    const activeIds = new Set((await listScheduledWorkflows()).map(workflowScheduleId));
+    for (const id of registered) {
+      if (!id.startsWith(SCHEDULE_PREFIX) || activeIds.has(id)) continue;
+      try {
+        await deleteWorkflowSchedule(id);
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+  } catch (error) {
+    failures.push(error);
   }
-  await workflowRecordEvents.reconcile();
+  try {
+    await workflowRecordEvents.reconcile();
+  } catch (error) {
+    failures.push(error);
+  }
+  if (failures.length) throw new AggregateError(failures, failures.map(errorMessage).join("; "));
 };
 
 // ─── Lifecycle ───────────────────────────────────────────────────────────────
@@ -698,7 +740,9 @@ const workflowRuntimeLifecycle = createRuntimeLifecycle({
       log.warn("Could not initialize workflow runtime event reader", { error: errorMessage(error) });
       return null;
     });
-    await reconcileWorkflowRuntime();
+    await reconcileWorkflowRuntime().catch((error) =>
+      log.error("Workflow runtime reconcile failed; retrying", { error: errorMessage(error) }),
+    );
     await workflowScheduler().create({
       id: "grids:evidence-export-cleanup",
       cron: "17 * * * *",
