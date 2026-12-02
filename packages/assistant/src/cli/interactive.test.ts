@@ -1,4 +1,4 @@
-import { expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,6 +17,19 @@ import type { LineReader } from "./line-reader";
 import * as localBash from "./local-bash";
 import { discoverLocalContext } from "./local-context";
 import { validateLocalAttachments } from "./turn";
+
+let callState: string;
+let previousState: string | undefined;
+beforeEach(() => {
+  previousState = process.env.XDG_STATE_HOME;
+  callState = mkdtempSync(join(tmpdir(), "assistant-interactive-state-"));
+  process.env.XDG_STATE_HOME = callState;
+});
+afterEach(() => {
+  if (previousState === undefined) delete process.env.XDG_STATE_HOME;
+  else process.env.XDG_STATE_HOME = previousState;
+  rmSync(callState, { recursive: true, force: true });
+});
 
 test("cld describes an HTTP request in the same words as the approval card", async () => {
   const printed: string[] = [];

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -19,6 +19,7 @@ import type { CloudCliContext } from "@k2b/cloud/cli";
 import module from "../cli";
 import { createAcpAgent, runAcpConnection } from "./acp";
 import { createAcpSessionStore } from "./acp-sessions";
+import { createLocalCallRecovery } from "./local-call-recovery";
 
 const resources: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -92,8 +93,13 @@ const harness = async (
   resources.push(() => rm(cwd, { recursive: true, force: true }));
   let conversation = initialConversation();
   let sequence = 0;
+  const pendingLocal = new Map<string, { type: "frontend_tool"; callId: string; name: string }>();
   const wire = () => ({ v: 1 as const, conversationId: "chat", turnId: "turn", attempt: 1, seq: ++sequence });
-  const block = (value: AiTurnBlock): AiStreamSseEvent => ({ ...wire(), type: "block_set", block: value });
+  const block = (value: AiTurnBlock): AiStreamSseEvent => {
+    if (value.kind === "tool" && value.status === "awaiting_client")
+      pendingLocal.set(value.callId, { type: "frontend_tool", callId: value.callId, name: value.name });
+    return { ...wire(), type: "block_set", block: value };
+  };
   const done = (): Extract<AiStreamSseEvent, { type: "turn_finished" }> => ({
     ...wire(),
     type: "turn_finished",
@@ -216,9 +222,12 @@ const harness = async (
           [delta("Hello "), delta("thinking", true), delta("world"), done()].map((e) => `data: ${JSON.stringify(e)}\n\n`).join(""),
         );
       }
-      if (path.includes("/pending-actions/")) return Response.json(options.actions ?? (options.action ? [options.action] : []));
-      if (path.includes("/actions/"))
+      if (path.includes("/pending-actions/"))
+        return Response.json([...(options.actions ?? (options.action ? [options.action] : [])), ...pendingLocal.values()]);
+      if (path.includes("/actions/")) {
+        if (!options.post403) pendingLocal.delete(decodeURIComponent(path.split("/").at(-1)!));
         return options.post403 ? Response.json({ error: "Approve this request in Cloud." }, { status: 403 }) : Response.json({});
+      }
       if (path.endsWith("/abort") || path.endsWith("/viewed")) return Response.json({});
       if (path.endsWith("/files") && init?.body instanceof FormData) {
         const file = init.body.get("file");
@@ -272,7 +281,8 @@ const harness = async (
   const state = await mkdtemp(join(tmpdir(), "cld-acp-state-"));
   resources.push(() => rm(state, { recursive: true, force: true }));
   const store = createAcpSessionStore(ctx.options, state);
-  const bridge = createAcpAgent(ctx, { sessions: store });
+  const callDirectory = join(state, "calls");
+  const bridge = createAcpAgent(ctx, { sessions: store, calls: createLocalCallRecovery(ctx.options, callDirectory) });
   const connection = app.connect(bridge.app);
   resources.push(async () => {
     connection.close();
@@ -318,6 +328,7 @@ const harness = async (
     connection,
     bridge,
     store,
+    callDirectory,
   };
 };
 
@@ -1194,6 +1205,78 @@ describe("ACP turn outcome and cancellation", () => {
   });
 });
 
+for (const recovered of ["result", "unknown"])
+  test(`a local append survives a fresh bridge with ${recovered} outcome`, async () => {
+    let failDelivery = true;
+    const append = tool("local_write", "awaiting_client", { path: "notes.md", mode: "append", content: "X" });
+    const h = await harness({
+      activeTurn: true,
+      intercept: (path, method) => {
+        if (path.includes("/pending-actions/")) return Response.json([{ type: "frontend_tool", name: "local_write", callId: "call" }]);
+        if (method === "POST" && path.includes("/actions/") && failDelivery) {
+          failDelivery = false;
+          return Response.json({}, { status: 503 });
+        }
+        if (method === "GET" && path.endsWith("/conversations/chat"))
+          return Response.json({ conversation: initialConversation(), activeTurn: { turnId: "turn", status: "waiting_for_action" } });
+      },
+    });
+    await writeFile(join(h.cwd, "notes.md"), "");
+    h.streams.push([h.block(append)]);
+    await expect(h.send("Append")).rejects.toThrow("503");
+    h.connection.close();
+    await h.connection.closed;
+    await h.bridge.close();
+    if (recovered === "unknown") await writeFile(join(h.callDirectory, (await readdir(h.callDirectory))[0]!), "{");
+    const bridge = createAcpAgent(h.ctx, { sessions: h.store, calls: createLocalCallRecovery(h.ctx.options, h.callDirectory) });
+    const notices: string[] = [];
+    const connection = client()
+      .onNotification("session/update", ({ params }) => {
+        if (params.update.sessionUpdate === "agent_message_chunk" && params.update.content.type === "text")
+          notices.push(params.update.content.text);
+      })
+      .onRequest("session/request_permission", () => ({ outcome: { outcome: "selected", optionId: "once" } }))
+      .connect(bridge.app);
+    resources.push(async () => {
+      connection.close();
+      await connection.closed;
+      await bridge.close();
+    });
+    await connection.agent.request("initialize", { protocolVersion: 1, clientCapabilities: {} });
+    await connection.agent.request("session/resume", { sessionId: h.session.sessionId, cwd: h.cwd, mcpServers: [] });
+    h.streams.push([h.block(append), h.done()]);
+    expect(
+      await connection.agent.request("session/prompt", { sessionId: h.session.sessionId, prompt: [{ type: "text", text: "Continue" }] }),
+    ).toEqual({ stopReason: "end_turn" });
+    expect(await Bun.file(join(h.cwd, "notes.md")).text()).toBe("X");
+    expect(h.requests.filter((r) => r.method === "POST" && r.path.includes("/actions/")).at(-1)?.body).toMatchObject({
+      result: { status: recovered === "unknown" ? "failed" : "completed" },
+    });
+    if (recovered === "unknown") expect(notices.join("\n")).toContain("Outcome unknown");
+    expect(await readdir(h.callDirectory)).toEqual([]);
+  });
+
+for (const status of [404, 409, 400, 413])
+  test(`local result delivery handles HTTP ${status} without repeating the effect`, async () => {
+    let posts = 0;
+    const h = await harness({
+      activeTurn: true,
+      intercept: (path, method) => {
+        if (method === "POST" && path.includes("/actions/") && ++posts === 1) return Response.json({}, { status });
+      },
+    });
+    await writeFile(join(h.cwd, "notes.md"), "");
+    h.streams.push([h.block(tool("local_write", "awaiting_client", { path: "notes.md", mode: "append", content: "X" })), h.done()]);
+    expect(await h.send("Append")).toEqual({ stopReason: "end_turn" });
+    expect(await Bun.file(join(h.cwd, "notes.md")).text()).toBe("X");
+    expect(posts).toBe(status === 400 || status === 413 ? 2 : 1);
+    if (posts === 2)
+      expect(h.requests.filter((r) => r.method === "POST" && r.path.includes("/actions/")).at(-1)?.body).toMatchObject({
+        result: { status: "failed" },
+      });
+    expect(await readdir(h.callDirectory)).toEqual([]);
+  });
+
 test("a local append whose result did not reach Cloud is sent again after resume, never run twice", async () => {
   let failDelivery = true;
   let followAgain = false;
@@ -1501,6 +1584,7 @@ const ctx = {
     if (path.endsWith("/draft")) return Response.json({ content: [], revision: 1, updatedAt: null });
     if (path.endsWith("/turns")) return Response.json({ turn: { id: "turn", status: "running", modelId: null } });
     if (path.endsWith("/stream")) return new Response("data: " + JSON.stringify({ ...wire(), type: "block_set", block: bash }) + "\\n\\n" + ": open\\n\\n");
+    if (path.includes("/pending-actions/")) return Response.json([{ type: "frontend_tool", name: bash.name, callId: bash.callId }]);
     if (path.includes("/actions/")) {
       process.stderr.write("RESULT" + JSON.parse(init.body).result.outputPath + "\\n");
       return new Promise(() => {});

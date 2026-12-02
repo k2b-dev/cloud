@@ -20,6 +20,7 @@ let session: ReturnType<typeof createLocalSessionFolder>;
 let approve: boolean;
 let questions: Array<{ lines: string[]; question: string; kind: string }>;
 let beforeAnswer: (() => Promise<void>) | undefined;
+let beforeEffect: ((signal: AbortSignal) => Promise<boolean>) | undefined;
 let beforeUpload: ((signal?: AbortSignal | null) => Promise<void>) | undefined;
 let deadlineMs: number | undefined;
 let uploads: Array<{ name: string; directory: FormDataEntryValue | null }>;
@@ -65,6 +66,7 @@ beforeEach(async () => {
   uploads = [];
   uploadedContents = [];
   beforeAnswer = undefined;
+  beforeEffect = undefined;
   beforeUpload = undefined;
   deadlineMs = undefined;
   mode = "ask";
@@ -90,6 +92,7 @@ const run = (name: string, args: unknown, freeReadRoots: string[] = [], signal =
       mode,
       sessionFolder: session,
       printBash: () => {},
+      beforeEffect,
       ask: async (lines, question, kind) => {
         questions.push({ lines, question, kind });
         await beforeAnswer?.();
@@ -99,6 +102,43 @@ const run = (name: string, args: unknown, freeReadRoots: string[] = [], signal =
     signal,
     deadlineMs,
   );
+
+test.each([
+  ["local_bash", { command: "printf X > notes.md" }],
+  ["local_write", { path: "notes.md", mode: "append", content: "X" }],
+  ["local_download", { path: "/chat.txt", to: "notes.md", replace: true }],
+  ["local_move", { moves: [{ from: "notes.md", to: "other.md" }] }],
+])("%s claims only after approval and can skip its effect", async (name, args) => {
+  await writeFile(join(workspace, "notes.md"), "original");
+  let claims = 0;
+  beforeEffect = async () => {
+    expect(questions).toHaveLength(1);
+    claims++;
+    return false;
+  };
+  expect(await run(String(name), args)).toBeUndefined();
+  expect(claims).toBe(1);
+  expect(await readFile(join(workspace, "notes.md"), "utf8")).toBe("original");
+  expect(await Bun.file(join(workspace, "other.md")).exists()).toBe(false);
+});
+
+test("denial and cancellation during approval never claim a local effect", async () => {
+  let claims = 0;
+  beforeEffect = async () => {
+    claims++;
+    return true;
+  };
+  approve = false;
+  expect(await run("local_bash", { command: "printf X > notes.md" })).toMatchObject({ status: "denied" });
+  const abort = new AbortController();
+  approve = true;
+  beforeAnswer = async () => {
+    abort.abort();
+  };
+  expect(await run("local_bash", { command: "printf X > notes.md" }, [], abort.signal)).toMatchObject({ status: "failed" });
+  expect(claims).toBe(0);
+  expect(await Bun.file(join(workspace, "notes.md")).exists()).toBe(false);
+});
 
 test.each(["subfolder/AGENTS.md", ".agents/skills/x/SKILL.md", "subfolder/agents.MD", ".AGENTS/skills/x/SKILL.md"])(
   "creating instruction path %s asks once and can be declined",
@@ -225,6 +265,19 @@ test("moves cannot relocate an ancestor of the real cld config directory", async
   } finally {
     if (previousXdg === undefined) delete process.env.XDG_CONFIG_HOME;
     else process.env.XDG_CONFIG_HOME = previousXdg;
+  }
+});
+
+test("moves cannot relocate an ancestor of the execution receipts", async () => {
+  const previousState = process.env.XDG_STATE_HOME;
+  process.env.XDG_STATE_HOME = join(workspace, "state");
+  try {
+    await mkdir(join(workspace, "state/cloud/cld/local-calls/v1"), { recursive: true });
+    expect(await run("local_move", { moves: [{ from: "state", to: "notes" }] })).toMatchObject({ status: "denied", moved: [] });
+    expect(questions).toEqual([]);
+  } finally {
+    if (previousState === undefined) delete process.env.XDG_STATE_HOME;
+    else process.env.XDG_STATE_HOME = previousState;
   }
 });
 

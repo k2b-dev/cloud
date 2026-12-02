@@ -1,0 +1,367 @@
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { CloudCliContext } from "@k2b/cloud/cli";
+import { createLocalCallRecovery, LOCAL_CALL_UNKNOWN, redeliveredLocalResult } from "./local-call-recovery";
+import { CLIENT_CALL_RECEIPTS_MAX, type ClientCallReceipts, keepClientCallReceipt, streamAssistantTurn } from "./stream";
+
+const NOW = Date.parse("2026-01-01T00:00:00Z");
+const call = { conversationId: "chat", turnId: "turn", callId: "call", name: "local_write" };
+const result = { status: "completed", path: "notes.md", mode: "append", size: 1 };
+let root: string;
+let directory: string;
+let clock: number;
+let timer: ReturnType<typeof spyOn<typeof Date, "now">>;
+let effects: number;
+let queries: number;
+let isPending: boolean;
+let notices: string[];
+let ctx: CloudCliContext;
+const signal = () => new AbortController().signal;
+beforeEach(async () => {
+  root = await fs.mkdtemp(join(tmpdir(), "local-call-recovery-"));
+  directory = join(root, "claims");
+  clock = NOW;
+  timer = spyOn(Date, "now").mockImplementation(() => clock);
+  effects = 0;
+  queries = 0;
+  isPending = true;
+  notices = [];
+  ctx = {
+    args: [],
+    flags: {},
+    options: { server: "https://cloud.test", profile: "test", token: "fixture-token", output: "text" },
+    getDefault: async () => undefined,
+    setDefault: async () => {},
+    createApiClient: () => {
+      throw new Error("Unused");
+    },
+    fetch: async () => {
+      queries++;
+      return Response.json(isPending ? [{ type: "frontend_tool", name: call.name, callId: call.callId }] : []);
+    },
+    readJson: async (response) => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.json();
+    },
+    print: () => {},
+    write: async () => {},
+    error: () => {},
+    json: () => {},
+    jsonLine: () => {},
+    table: () => {},
+  };
+});
+afterEach(async () => {
+  timer.mockRestore();
+  await fs.rm(root, { recursive: true, force: true });
+});
+const recovery = () => createLocalCallRecovery(ctx.options, directory);
+const notice = async (value: string) => {
+  notices.push(value);
+};
+const execute = async (beforeEffect: (signal: AbortSignal) => Promise<boolean>) => {
+  if (!(await beforeEffect(signal()))) return;
+  effects++;
+  return result;
+};
+const run = (store = recovery(), extra: Partial<Parameters<typeof store.run>[0]> = {}) =>
+  store.run({ ctx, call, signal: signal(), execute, notice, ...extra });
+const entries = async () => fs.readdir(directory).catch(() => []);
+const entry = async () => join(directory, (await entries()).find((name) => name.endsWith(".json"))!);
+
+test("claim follows approval, precedes the pending check, and stores the result privately", async () => {
+  const store = recovery();
+  await run(store, { execute: async () => ({ status: "denied", error: "Declined" }) });
+  expect(await entries()).toEqual([]);
+  ctx.fetch = async () => {
+    const stored = JSON.parse(await fs.readFile(await entry(), "utf8"));
+    expect(stored).toMatchObject({ state: "running", pid: process.pid, at: NOW });
+    expect(stored).not.toHaveProperty("token");
+    expect(stored).not.toHaveProperty("args");
+    return Response.json([{ type: "frontend_tool", name: call.name, callId: call.callId }]);
+  };
+  expect(await run(store)).toEqual({ result, tracked: true });
+  expect(JSON.parse(await fs.readFile(await entry(), "utf8"))).toMatchObject({ state: "result", result });
+  expect((await fs.stat(directory)).mode & 0o777).toBe(0o700);
+  expect((await fs.stat(await entry())).mode & 0o777).toBe(0o600);
+});
+
+test("a stored result is reused across instances and profiles", async () => {
+  await run();
+  const otherOptions = { ...ctx.options, profile: "another" };
+  expect(await run(createLocalCallRecovery(otherOptions, directory))).toEqual({ result, tracked: true });
+  expect(effects).toBe(1);
+  expect(queries).toBe(1);
+});
+
+test("a settled call releases a new claim and never executes a stale snapshot", async () => {
+  isPending = false;
+  expect(await run()).toBeUndefined();
+  expect(effects).toBe(0);
+  expect(await entries()).toEqual([]);
+  expect(await run()).toBeUndefined();
+  expect(effects).toBe(0);
+});
+
+test("a call settled elsewhere during approval does not execute", async () => {
+  expect(
+    await run(recovery(), {
+      execute: async (beforeEffect) => {
+        // Another editor declines while this editor's question remains open.
+        isPending = false;
+        if (!(await beforeEffect(signal()))) return;
+        effects++;
+        return result;
+      },
+    }),
+  ).toBeUndefined();
+  expect(effects).toBe(0);
+  expect(await entries()).toEqual([]);
+});
+
+test("simultaneous claim attempts execute the effect only once", async () => {
+  const release = Promise.withResolvers<void>();
+  let arrived = 0;
+  const attempt = () =>
+    run(recovery(), {
+      execute: async (beforeEffect) => {
+        // Both initial reads see no claim; then both try wx.
+        if (++arrived === 2) release.resolve();
+        await release.promise;
+        return execute(beforeEffect);
+      },
+    });
+  const outcomes = await Promise.all([attempt(), attempt()]);
+  expect(outcomes.filter((outcome) => outcome?.result && JSON.stringify(outcome.result) === JSON.stringify(result))).toHaveLength(1);
+  expect(effects).toBe(1);
+  expect(queries).toBe(1);
+});
+
+test.each(["other-host", "EPERM"])("%s ownership waits before reporting unknown", async (kind) => {
+  await run();
+  const path = await entry();
+  await fs.writeFile(
+    path,
+    JSON.stringify({ ...call, server: ctx.options.server, state: "running", at: NOW, pid: process.pid, host: "other-host" }),
+  );
+  const kill =
+    kind === "EPERM"
+      ? spyOn(process, "kill").mockImplementation(() => {
+          throw Object.assign(new Error("Denied"), { code: "EPERM" });
+        })
+      : undefined;
+  try {
+    if (kind === "EPERM") {
+      const { hostname } = await import("node:os");
+      const record = JSON.parse(await fs.readFile(path, "utf8"));
+      await fs.writeFile(path, JSON.stringify({ ...record, host: hostname() }));
+    }
+    expect(await run()).toBeUndefined();
+    clock += 150_000;
+    expect(await run()).toMatchObject({ result: { status: "failed", error: LOCAL_CALL_UNKNOWN } });
+    expect(effects).toBe(1);
+  } finally {
+    kill?.mockRestore();
+  }
+});
+
+test("failure to write a claim fails closed and names its path", async () => {
+  await fs.writeFile(directory, "not a directory");
+  expect(await run()).toMatchObject({ result: { status: "failed", error: expect.stringContaining(directory) }, tracked: false });
+  expect(effects).toBe(0);
+});
+
+test("a result storage failure still returns the result from memory and removes its staging file", async () => {
+  const rename = spyOn(fs, "rename").mockRejectedValue(Object.assign(new Error("Disk full"), { code: "ENOSPC" }));
+  try {
+    expect(await run()).toEqual({ result, tracked: true });
+    expect(effects).toBe(1);
+    expect(notices.join("\n")).toContain("sending it from memory");
+    expect((await entries()).every((name) => name.endsWith(".json"))).toBe(true);
+  } finally {
+    rename.mockRestore();
+  }
+});
+
+test("Stop before the claim leaves no receipt; Stop after the claim records an unknown outcome", async () => {
+  const abort = new AbortController();
+  abort.abort();
+  expect(
+    await run(recovery(), {
+      signal: abort.signal,
+      execute: async () => {
+        throw abort.signal.reason;
+      },
+    }),
+  ).toBeUndefined();
+  expect(await entries()).toEqual([]);
+  const later = new AbortController();
+  expect(
+    await run(recovery(), {
+      signal: later.signal,
+      execute: async (beforeEffect) => {
+        await beforeEffect(later.signal);
+        later.abort();
+        throw later.signal.reason;
+      },
+    }),
+  ).toMatchObject({ result: { status: "failed", error: LOCAL_CALL_UNKNOWN }, tracked: true });
+  expect(notices.join("\n")).toContain(LOCAL_CALL_UNKNOWN);
+  expect(await run()).toMatchObject({ result: { status: "failed", error: LOCAL_CALL_UNKNOWN } });
+  expect(effects).toBe(0);
+});
+
+test("a malformed claim fails closed as an unknown outcome", async () => {
+  await run();
+  await fs.writeFile(await entry(), "{");
+  expect(await run()).toMatchObject({ result: { status: "failed", error: LOCAL_CALL_UNKNOWN } });
+  expect(effects).toBe(1);
+});
+
+test("old entries are removed only after Cloud proves the call is no longer pending", async () => {
+  const store = recovery();
+  await run(store);
+  clock += 150_001;
+  await store.sweep(ctx, signal());
+  expect(await entries()).toHaveLength(1);
+  isPending = false;
+  await recovery().sweep(ctx, signal());
+  expect(await entries()).toEqual([]);
+});
+
+test("Bash redelivery omits the deleted session output path everywhere", () => {
+  const previous = {
+    status: "completed",
+    exitCode: 0,
+    stdout: "full output: /old/output.txt",
+    stderr: "",
+    truncated: true,
+    outputPath: "/old/output.txt",
+  };
+  const resent = redeliveredLocalResult("local_bash", previous);
+  expect(resent).not.toHaveProperty("outputPath");
+  expect(JSON.stringify(resent)).not.toContain("/old/output.txt");
+  expect(resent).toMatchObject({ stderr: expect.stringContaining("no longer available") });
+});
+
+test("evicting a delivered in-memory receipt cannot execute an old stream snapshot again", async () => {
+  const receipts: ClientCallReceipts = new Map();
+  const store = recovery();
+  const block = { id: "block", kind: "tool", status: "awaiting_client", name: call.name, callId: call.callId, args: {} };
+  ctx.fetch = async (path, init) => {
+    if (path.includes("/pending-actions/"))
+      return Response.json(isPending ? [{ type: "frontend_tool", name: call.name, callId: call.callId }] : []);
+    if (init?.method === "POST") {
+      isPending = false;
+      return Response.json({});
+    }
+    return new Response(
+      [
+        { type: "block_set", conversationId: "chat", turnId: "turn", block },
+        { type: "turn_finished", conversationId: "chat", turnId: "turn", status: "completed", error: null, messages: [] },
+      ]
+        .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+        .join(""),
+    );
+  };
+  const follow = () =>
+    streamAssistantTurn({
+      ctx,
+      conversationId: "chat",
+      turnId: "turn",
+      signal: signal(),
+      clientTools: {
+        names: new Set([call.name]),
+        receipts,
+        recovery: store,
+        run: async (_call, workSignal, beforeEffect) => {
+          if (!(await beforeEffect?.(workSignal))) return;
+          effects++;
+          return result;
+        },
+      },
+    });
+  await follow();
+  for (let i = 0; i <= CLIENT_CALL_RECEIPTS_MAX; i++) keepClientCallReceipt(receipts, `other-${i}`, { state: "delivered" });
+  expect(receipts.has("chat:turn:call")).toBe(false);
+  await follow();
+  expect(effects).toBe(1);
+  expect(await entries()).toEqual([]);
+});
+
+const child = async (phase: string) => {
+  const source = join(root, "call-child.ts");
+  await fs.writeFile(
+    source,
+    `
+    import { appendFile, writeFile } from "node:fs/promises";
+    import { createLocalCallRecovery } from ${JSON.stringify(new URL("./local-call-recovery.ts", import.meta.url).href)};
+    Date.now = () => ${NOW};
+    const [directory, phase, output, ready] = process.argv.slice(2);
+    const call = ${JSON.stringify(call)};
+    const signal = new AbortController().signal;
+    const ctx = { fetch: async () => Response.json([{ type: "frontend_tool", name: call.name, callId: call.callId }]), readJson: r => r.json() };
+    await createLocalCallRecovery({ server: "https://cloud.test" }, directory).run({ ctx, call, signal, notice: async () => {}, execute: async beforeEffect => {
+      if (phase === "before") process.exit(0);
+      if (!(await beforeEffect(signal))) throw new Error("Did not claim");
+      await writeFile(ready, "ready");
+      if (phase === "intent") process.exit(0);
+      if (phase === "wait") await new Response(Bun.stdin.stream()).text();
+      await appendFile(output, "X");
+      if (phase === "effect") process.exit(0);
+      return ${JSON.stringify(result)};
+    } });
+  `,
+  );
+  const proc = Bun.spawn({
+    cmd: [process.execPath, source, directory, phase, join(root, "effect.txt"), join(root, "ready")],
+    stdin: "pipe",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const output = Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+  return { proc, output };
+};
+for (const phase of ["before", "intent", "effect", "result"])
+  test(`a process crash at ${phase} never repeats a claimed effect`, async () => {
+    const { proc, output } = await child(phase);
+    try {
+      const [exit, , stderr] = await output;
+      expect(exit, stderr).toBe(0);
+      const recovered = await run();
+      if (phase === "intent" || phase === "effect") {
+        expect(recovered).toMatchObject({ result: { status: "failed", error: LOCAL_CALL_UNKNOWN } });
+        expect(effects).toBe(0);
+      } else expect(recovered).toEqual({ result, tracked: true });
+      if (phase !== "before") expect(effects).toBe(0);
+      expect(await fs.readFile(join(root, "effect.txt"), "utf8").catch(() => "")).toBe(["effect", "result"].includes(phase) ? "X" : "");
+    } finally {
+      if (proc.exitCode === null) proc.kill();
+      await output;
+    }
+  });
+
+test("another process waits for a live owner, then reports unknown after 150 seconds without taking over", async () => {
+  const { proc, output } = await child("wait");
+  try {
+    const deadline = AbortSignal.timeout(3_000);
+    while (!(await Bun.file(join(root, "ready")).exists())) {
+      deadline.throwIfAborted();
+      await Bun.sleep(10);
+    }
+    expect(await run()).toBeUndefined();
+    expect(effects).toBe(0);
+    clock += 150_000;
+    expect(await run()).toMatchObject({ result: { status: "failed", error: LOCAL_CALL_UNKNOWN } });
+    expect(effects).toBe(0);
+    proc.stdin.end();
+    const [exit, , stderr] = await output;
+    expect(exit, stderr).toBe(0);
+    expect(await fs.readFile(join(root, "effect.txt"), "utf8")).toBe("X");
+  } finally {
+    if (proc.exitCode === null) proc.kill();
+    await output;
+  }
+});

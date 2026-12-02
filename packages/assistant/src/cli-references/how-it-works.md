@@ -76,6 +76,28 @@ reports conflicts and partial progress. No tool deletes local files; Bash can
 delete them only after its command is approved. Every local tool except Bash
 stops after 120 seconds of work; time spent on a question does not count.
 
+For Bash, writes, downloads, and moves, cld saves an execution claim after
+approval and a result before sending it to Cloud. The same call does not run
+again after a restart or in two terminal or editor processes sharing your OS
+account and state folder. A lost result is sent again. If cld stops after the
+claim but before saving the result, it reports **Outcome unknown** and sends a
+failed result. Check the files or command before repeating anything: it may
+have run partly, fully, or still be running. Assistant can request a new call;
+another computer, OS account, state folder, or an older cld is not covered.
+Restart your editors after updating.
+
+Claims and undelivered results live under
+`$XDG_STATE_HOME/cloud/cld/local-calls/v1`, or
+`~/.local/state/cloud/cld/local-calls/v1` when unset, across profiles. The folder
+is private to your OS account (0700; files 0600). Results can contain command
+output. cld removes entries after delivery or after Cloud confirms the call
+has ended; age alone never removes them. Keep this folder when recovering a
+chat. File tools refuse it and moves of its ancestors; approved Bash still
+has your OS account's access. Resent Bash results omit the previous session's
+full output file, which may have been removed. If a claim cannot be saved,
+the step fails before running and names its storage path. If only saving the
+result fails, cld warns and still sends it from memory.
+
 Paths are checked by real target, including symlinks; new files are checked by
 their parent. Reads, uploads, attachments, and AGENTS.md send the file that was
 checked, even if the path names another file after its question; a checked file
