@@ -2326,7 +2326,20 @@ export const Table = <T,>(props: TableProps<T>) => {
   const clearing = (state: EmptyProps): Pick<EmptyProps, "action" | "secondary"> => {
     const select = selection();
     if (!select || select.selected.length === 0) return {};
-    const clear = { label: t().clearSelection, onClick: () => select.onChange([]) };
+    const clear = {
+      label: t().clearSelection,
+      onClick: () => {
+        const place = document.activeElement?.closest<HTMLElement>('[data-k2-part="Empty"]');
+        select.onChange([]);
+        // the button goes with the selection: the focus stays in the state, on its own way out or on the state itself
+        queueMicrotask(() => {
+          if (!place?.isConnected || !focusLost()) return;
+          const way = place.querySelector<HTMLElement>("a[href], button:not(:disabled)");
+          if (!way) place.tabIndex = -1;
+          (way ?? place).focus({ preventScroll: true });
+        });
+      },
+    };
     return state.action ? { secondary: clear } : { action: clear };
   };
   return (

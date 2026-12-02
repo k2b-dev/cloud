@@ -144,6 +144,18 @@ for (const width of [1440, 390])
       expect(await clear.count()).toBe(0);
       await settled(page);
       expect(await place()).toEqual(stands);
+      // the button is gone: the focus stays in the state, or goes to its own way out
+      expect(await state.evaluate((element) => element === document.activeElement)).toBe(true);
+      await page.getByRole("button", { name: "Only last invoice", exact: true }).click();
+      await all.click();
+      await page.getByText("Table keys: c", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "Empty state with a way out", exact: true }).click();
+      await page.getByRole("button", { name: "No invoice", exact: true }).click();
+      await clear.focus();
+      await page.keyboard.press("Enter");
+      await page.getByText("Table keys: none", { exact: true }).waitFor();
+      const way = state.getByRole("button", { name: "Reset filter", exact: true });
+      expect(await way.evaluate((element) => element === document.activeElement)).toBe(true);
       await page.getByRole("button", { name: "Only last invoice", exact: true }).click();
       const tip = page.locator(".k2-tip:visible");
       const lockedRow = page.getByRole("button", { name: "List Stadtwerke Auental", exact: true });
