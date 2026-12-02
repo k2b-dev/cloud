@@ -31,6 +31,7 @@ test("resize provenance records the native loop and keeps the page error, also a
       );
       // Chromium dispatches window.error for native resize loops without a Playwright pageerror.
       const failure = browserName === "webkit" ? page.waitForEvent("pageerror") : undefined;
+      // settled: native resize delivery and its error are the subject; install the read guards before either occurs.
       const earlyReads = await page.evaluate((disconnect) => {
         const sample = document.querySelector<HTMLElement>("#sample")!;
         let reads = 0;
