@@ -10,6 +10,9 @@ export type Figure = {
   label: string;
   /** The figure, such as "10" or "3 warten". */
   value: string | number;
+  /** The number's target. Leave out for a state or a target already shown on this page. */
+  href?: string;
+  onNavigate?: OnNavigate;
   /** Quiet words after the value, such as "von 12" or "p95 4,2 s". */
   unit?: string;
   /** The value in the colour of its state with its dot, such as "3 warten" in `warn`; the words carry the meaning. */
@@ -39,11 +42,24 @@ const FigureList = (props: FigureListProps) => (
         <div class="k2-figure" data-wide={figure.wide ? "" : undefined}>
           <dt>{figure.label}</dt>
           <dd data-status={figure.status}>
-            <b>{figure.value}</b>
+            <b>
+              <Show when={figure.href !== undefined && !figure.status} fallback={figure.value}>
+                <Dynamic
+                  component={linkOr(figure.href, "span")}
+                  class="k2-number-link"
+                  href={figure.href}
+                  onNavigate={figure.onNavigate}
+                  aria-label={`${figure.label}: ${figure.value}`}
+                >
+                  <span class="k2-number-link-value">{figure.value}</span>
+                  <span aria-hidden="true">›</span>
+                </Dynamic>
+              </Show>
+            </b>
             <Show when={figure.unit}>
               <span class="k2-figure-unit">{figure.unit}</span>
             </Show>
-            <Show when={figure.link}>
+            <Show when={figure.href !== undefined ? undefined : figure.link}>
               {(link) => (
                 <Dynamic component={linkOr(link().href, "span")} class="k2-figure-link" href={link().href} onNavigate={link().onNavigate}>
                   {link().label}
@@ -61,6 +77,9 @@ const FigureList = (props: FigureListProps) => (
 export type FiguresProps = {
   /** The main figure, such as 311. */
   value: string | number;
+  /** The main number's target, unless its content already stands on this page. */
+  href?: string;
+  onNavigate?: OnNavigate;
   /** What the main figure counts, under it, such as "Serverfehler". */
   label: string;
   /** A quiet line under the label, such as "0,68 % von 45.530 Anfragen". */
@@ -87,7 +106,18 @@ const FiguresBand = (props: FiguresProps) => (
     <div class="k2-figures-main">
       <span class="k2-figures-words">
         <span class="k2-figures-value k2-t-figure" data-tone={props.tone}>
-          {props.value}
+          <Show when={props.href !== undefined} fallback={props.value}>
+            <Dynamic
+              component={linkOr(props.href, "span")}
+              class="k2-number-link"
+              href={props.href}
+              onNavigate={props.onNavigate}
+              aria-label={`${props.label}: ${props.value}`}
+            >
+              <span class="k2-number-link-value">{props.value}</span>
+              <span aria-hidden="true">›</span>
+            </Dynamic>
+          </Show>
         </span>
         <span class="k2-figures-label">{props.label}</span>
         <Show when={props.meta}>

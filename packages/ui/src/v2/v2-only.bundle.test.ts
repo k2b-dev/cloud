@@ -120,6 +120,9 @@ test("an island with a Workspace, a Nav and a Menu loads no tree and no menu pan
         "surfaces/person-color.ts",
         "v2/board.tsx",
         "v2/behavior/board.tsx",
+        "v2/behavior/virtual.ts",
+        "v2/virtual-list.tsx",
+        "v2/virtual-messages.ts",
       ].includes(module),
     ),
   ).toEqual([]);
@@ -155,6 +158,14 @@ test("HeadSearch brings the head search along", async () => {
     `import { HeadSearch, Menu, Nav, Workspace } from ${v2Index};\nconsole.log(HeadSearch, Menu, Nav, Workspace);\n`,
   );
   expect(modules["v2/head-search.tsx"]).toBeGreaterThan(0);
+}, 60_000);
+
+test("Cells brings its cells along, and an island without Cells loads none of them", async () => {
+  const [light, cells] = await Promise.all([
+    islandModules(lean),
+    islandModules(`import { Cells, Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Cells, Menu, Nav, Workspace);\n`),
+  ]);
+  expect(cells["v2/layout.tsx"]! - (light["v2/layout.tsx"] ?? 0)).toBeGreaterThan(0);
 }, 60_000);
 
 // A field (its frame: label line, deed, message) and a setting ("geändert · vorher …", its catalog) come with `Field`
@@ -196,6 +207,11 @@ test("navDrop brings the drop of a sidebar place along", async () => {
 
 test("a List of Rows that can be dragged loads no drop of a sidebar place", async () => {
   const modules = await islandModules(`import { List, Row } from ${v2Index};\nconsole.log(List, Row);\n`);
+  const total = Object.values(modules).reduce((sum, bytes) => sum + bytes, 0);
+  console.info(`List and Row: ${total} bytes of packages/ui/src`);
+  expect(modules["v2/behavior/virtual.ts"]).toBeUndefined();
+  expect(modules["v2/virtual-list.tsx"]).toBeUndefined();
+  expect(modules["v2/virtual-messages.ts"]).toBeUndefined();
   expect(modules["v2/nav-drop.ts"]).toBeUndefined();
   expect(modules["v2/row-drag.ts"]).toBeGreaterThan(0);
 }, 60_000);

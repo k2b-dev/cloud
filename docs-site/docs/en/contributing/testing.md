@@ -1541,6 +1541,12 @@ measurements; Chromium runs inside the unit suites. Equal weights use the suite
 name to order suites; the least-loaded shard wins, with suite count and shard
 index breaking load ties. No unit suite weighs more than nine tenths of the
 15-minute target; a larger one splits into `test:part:*` scripts of its package.
+The unit runner also checks this 810-second planning cap against each completed
+suite's observed time. An overrun emits a warning naming the suite, its elapsed
+time, the cap and the weight-refresh hint before the next suite starts. It does
+not change the exit code or stop the shard because runner speeds vary.
+Runner tests verify that UI, Spaces and Notebooks parts cover every test file exactly once,
+including behavior tests and files inside bracketed route directories.
 A shard names each suite that ran more than 1.2 times its weight, so the table
 is refreshed before the shard reaches its budget. Each suite runs in a session of
 its own. A process that is still running in that session after the suite
@@ -1709,6 +1715,17 @@ its required version must reach the configured age, or the upstream dependency
 range must be corrected. The check stays failed because consumer validation is
 incomplete. It does not retry, skip validation, or relax the age policy.
 
+The Cloud consumer install uses `scripts/ci-install.ts` with its isolated
+environment and captured output. In CI (`CI=true`), it gets two minutes per
+attempt and one retry only after exceeding that total-time limit. Local runs
+keep the existing 300-second limit and do not retry. A CI retry removes that consumer's partial `node_modules`, retaining
+the tarballs, manifest, age policy and download cache. Ordinary failures,
+including age blocks, fail immediately. Eight recent green packed jobs measured
+p50 1.50 s and p95/max 5.60 s from the install label to the next step, including
+the intervening isolation checks. Other packed commands keep their existing
+bounds. After exhausting the permitted attempts, the error explicitly names
+the install stall and preserves the captured Bun output.
+
 The release checks parse with the `release-please` root devDependency, which
 `bun install` provides, so they need no download. The `release-please-version`
 check keeps it on the version that the comment of `main.yml`'s
@@ -1739,6 +1756,36 @@ buffer to 8 MiB, so a slow browser cannot stall a test server's response; see
 [When a page never fires load](#when-a-page-never-fires-load). The
 `ci-install` check rejects direct dependency installs in workflows. Only the release workflow keeps a plain `bun ci`, because it can
 finish an older release from a commit without the install action.
+
+Dockerfiles copy the same standalone helper and run
+`bun scripts/ci-install.ts --image --ignore-scripts`, followed by their
+existing production or workspace filters. Image mode uses
+`bun install --frozen-lockfile`. Image installs have no total-time limit by
+default, preserving source and development builds on slow operator networks.
+The optional `INSTALL_LIMIT_SECONDS` build argument opts into a limit, with
+integer seconds from 1 to 2,147,483 to stay within the timer's supported range.
+CI image builds, including nightly browser smoke, explicitly pass `120`.
+The argument declared in the dependencies stage is inherited by `deps-dev`;
+independent build stages declare their own. CI measurements support that
+CI-only bound: 38 uncached layers across eight green runs took p50 7.8 s,
+p95 12.9 s and at most 16.2 s. They do not bound operator installs.
+Only an attempt exceeding the opted-in limit is retried once, after removing
+partial workspace installs while retaining the download cache. Other failures
+stop at once. Warning/error markers inside BuildKit are plain build-log text,
+not GitHub annotations, because BuildKit prefixes their output.
+The `ci-image-builds` rule requires the explicit CI build argument on build-push
+actions and literal `docker build` / `docker buildx build` commands at the start
+of a run-step command. The `ci-install` rule also requires an
+`ARG INSTALL_LIMIT_SECONDS` declaration in each Dockerfile using the image helper.
+Its install detection strips leading Docker RUN `--flag` words, then checks
+literal first command words: `bun` (or a path ending in `/bun`) followed by `ci`,
+`install` or `i`, optionally after assignment words. It checks JSON exec forms,
+plain `sh -c` / `bash -c` command strings, and shell heredocs with no command or
+an explicit `sh` / `bash` prefix. Commands after shell separators are checked;
+comments and echo/data arguments are ignored. Continuations require a backslash
+at the end of the line, with no trailing whitespace. This is not a full shell
+interpreter: control words such as `if`, `env` / `exec` prefixes, other `sh -c`
+forms, variable-expanded commands and npm can remain outside detection.
 
 The standalone `cld` test compiles the release target. On Linux x64, Bun
 downloads that target's runtime into its install cache on first use. The

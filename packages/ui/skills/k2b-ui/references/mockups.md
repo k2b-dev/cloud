@@ -36,10 +36,10 @@ A mockup ports mechanically when it already speaks the library's language.
   `--k2-warn-ink`), the edge `--k2-edge`, the heights `--k2-h-head` (56),
   `--k2-h-status` (52), `--k2-h-bar` (40), `--k2-h-row` (40), the widths
   `--k2-w-side` and `--k2-w-list`, the radii `--k2-r-control`,
-  `--k2-r-round`. Newer releases add `--k2-t-figure`, `--k2-line-subtle`,
-  `--k2-hairline-subtle`, `--k2-h-row-mark` and `--k2-font-mono`: read
-  them with their value as fallback (`var(--k2-t-figure, 600 30px/34px
-  var(--k2-font))`) until the app's version has them. Check a name in the
+  `--k2-r-round`. Since 0.67.0 also `--k2-t-figure`, `--k2-line-subtle`,
+  `--k2-hairline-subtle`, `--k2-h-row-mark` and `--k2-font-mono`; for an
+  older version read them with their value as fallback
+  (`var(--k2-t-figure, 600 30px/34px var(--k2-font))`). Check a name in the
   package's `dist/v2.css` before you use it.
 - **The system's numbers.** Five type steps (12/16, 13/20, 14/20, 18/24,
   30/34 once per screen), weights 400, 500 and 600, 1 px lines in two
@@ -51,10 +51,31 @@ A mockup ports mechanically when it already speaks the library's language.
   figures; units stay the same size, only quiet. Reserve `--k2-font-mono`
   for sign-by-sign reading/copying in a `Facts` value. Centre icons on the
   text. Table names get free width first, then lose a secondary column,
-  then wrap at word boundaries to at most two lines (look rule 4);
-  never cut mid-word. Mark rows `data-v2="Row"`; `shoot.mjs` warns on baseline drift
+  then wrap between words: two lines are the aim, a longer name wraps and
+  is never cut (look rule 4). Mark rows `data-v2="Row"`; `shoot.mjs` warns on baseline drift
   over 0.5 px per physical line or more than two type styles (family, size, weight)
   across the row.
+- **Row and head marks.** These dotted roles are mockup marks, not component
+  exports. Titles (`data-v2="Row.Title"`) wrap between words and are never
+  cut; two lines are the aim. Mark a multi-line row's amount
+  `"Row.Amount"` and its action `"Row.Action"`: they keep separate columns,
+  beside each other on desktop and phone. Mark the complete record name
+  `"RecordHead.Name"`; it wraps without clipping at every width.
+  `shoot.mjs` warns on a title's locale-segmented word split across lines
+  although it fits on one, a clipped record name, or stacked/overlapping amount and
+  action boxes. Text split across nested inline elements and language-specific
+  sensible breaks need visual review; these marks cannot prove those.
+  Cross-row column alignment stays a visual check: rows can belong to
+  unrelated grids, so comparing every marked amount's x-coordinate is unsafe.
+  Mark drawer/collapsed navigation `"Nav drawer"` and its head-row create
+  action `"Nav.Primary"` inside `"Bar head"`: at 768–1279 px the check
+  requires that action visibly inside the head. Mark a standalone frame
+  `"Workspace standalone"`, its head menu `"Nav.Toggle"`, and its sheet
+  `"Sheet navigation"` (closed is fine); below 768 px it warns when either
+  is missing. In a detail keep the menu beside the back control. The sheet's
+  actual opening, focus and return need an interaction check, not a presence
+  warning. All are non-fatal `console.warn` checks; missing marks hide gaps.
+  See look rules 4, 5 and 11 for the current primitive limits (#5059 35–39).
 - **The structure it will have.** One root per screen with a short scope
   class (`.ao`), short class names for its blocks. Draw the frame at the
   sizes of `Workspace`, `Nav`, `Pane` and the head `Bar`. Mark every block
@@ -64,15 +85,15 @@ A mockup ports mechanically when it already speaks the library's language.
   heads `data-v2="ListGroup"`, its rows `data-v2="Row"`, which the rhythm
   check of `shoot.mjs` reads): the port swaps
   exactly those and keeps the rest as markup.
-- **Text-edge rhythm.** Marked heads keep a fixed 43 px box (the normal
+- **Text-edge rhythm.** Marked list group heads keep a fixed 43 px box (the normal
   one-line `ListGroup` size), with only quiet text-link actions, no button
   or hint inside. `shoot.mjs` measures visible first/last text lines:
   before a head ≥ 1.5 × the median gap between adjacent rows in a group,
   after it ≤ 0.75 ×; heads in one list differ by at most 1 px. The same
   rule covers padded rows and centred 44 px table rows (look rule 6).
-  Detail sub-heads use 16/4 spacing; hero padding is 16/12. Section heads
-  use the actual main/context primitive values, with their differences
-  from the requested uniform 13/600, 52 px head named in look rule 9.
+  Detail sub-heads use 16/4 spacing; the hero has its
+  primitive's padding (`Band` 12/12, `Figures` 16/16), section heads the
+  main/context primitive values (look rule 9).
 - **Marks for large-app checks.** Mark the frame `data-v2="Workspace"`,
   content columns `data-v2="Pane"` (also `"Pane detail"`), and the phone
   head `data-v2="Bar head"`. Menu, short location and `data-v2="Tabs"`
@@ -80,8 +101,8 @@ A mockup ports mechanically when it already speaks the library's language.
   Mark navigation `data-v2="Nav"`, each entry (including a fold's toggle
   and children) `data-v2="Nav.Item"`; an optional `"Nav.Label"` wraps its
   name, `"Nav.Count"` its count. A short domain hint may be a quiet 12/16
-  second line marked `"Nav.Hint"` (port: `NavItem hint` from the release
-  after #5059); no paragraph or group description/worded action.
+  second line marked `"Nav.Hint"` (port: `NavItem hint`); no paragraph or
+  group description/worded action.
   `shoot.mjs` warns on repeated names in
   one nav, including hidden entries and ignoring counts and icons.
   Mark an amount chip `data-v2="Chip amount=in"` or `"Chip amount=out"`:
@@ -91,9 +112,9 @@ A mockup ports mechanically when it already speaks the library's language.
   type and weight, never larger. Silence this warning only for that exception with
   `data-v2="Chip amount=out direction-language"` (also `in`) on the chip,
   or `data-v2="Table direction-language"` on its enclosing table. The
-  mockup sets `--k2-amount-in` / `--k2-amount-out` and draws out as a mark.
-  Porting these tokens and out `variant="mark"` is a gap until #5059
-  item 20 lands: they are absent from the current `Chip` API. A mark records approval; it does not grant
+  mockup sets `--k2-amount-in` / `--k2-amount-out` and draws out as a mark;
+  a port sets the same tokens and uses `Chip amount variant="mark"`. The
+  opt-in records approval; it does not grant
   it or check the colours, size or weight. At phone widths it warns
   on stacked head `Bar`s or two full-width 44 px rows before the content
   panes. These are `console.warn` diagnostics, like rhythm and row type;
@@ -135,14 +156,22 @@ A mockup ports mechanically when it already speaks the library's language.
 - **SSR first, later loads only.** The server fills every initial table,
   list and record: no client-side first load and no loading state on first
   paint. A mockup never draws a first-paint loading screen. Its loading
-  scenes represent later loads: filter change, next page, refetch, opening
-  a detail inside an island, or retry. Set `data-v2-load="later"` on the
-  loading scene's body or data region (`#loading`, `#loading-detail`).
-  Each later load shows placeholders in the exact shape of its result:
+  scenes represent later loads: filter/source/page change, explicit reload,
+  opening a detail inside an island, or retry. Quiet refetches after a save,
+  a timer or a live invalidation keep content visible, with no placeholders.
+  Use `#refetch` for a quiet scene; reserve `#loading` for replacement scenes.
+  Load-more keeps existing rows and appends placeholders after them; an
+  empty result stays empty while loading again, with no guessed rows.
+  Set `data-v2-load="later"` on the loading scene's body or data region
+  (`#loading`, `#loading-detail`).
+  Each replacement of a nonempty result shows placeholders in its exact shape:
   same rows, heights, columns, lead slots and reserved bands; nothing moves
-  on arrival. In a loading hash the `Pane` data area contains blank placeholders only:
-  no visible real text, buttons, pagination or `ListGroup`s. App/nav chrome
-  stays outside it; the loading announcement is screen-reader-only.
+  on arrival. In a replacement loading hash the `Pane` data area contains
+  blank placeholders only: no visible real text, buttons, pagination or
+  `ListGroup`s. App/nav chrome stays outside the data placeholders; marked
+  `Nav.Toggle` / `Nav.Primary` controls stay reachable in the head while data
+  loads (the loading-content check excludes those controls, not other
+  buttons). The loading announcement is screen-reader-only.
   `shoot.mjs` warns on that real content. Reserve the bands that arrive
   later and mark what follows with a unique `data-v2-anchor="rows"`
   (the starter also has `"detail-body"`). In one run include `default,loading`
@@ -161,11 +190,27 @@ A mockup ports mechanically when it already speaks the library's language.
   Differences above 1 px or missing counterparts produce non-fatal
   `console.warn` diagnostics with the first differences, like the existing
   anchor check. Include both states in one run; missing marks can hide drift.
-  Use `Loading rows lines lead`, `Table loading={{ rows, lines }}`, `Facts loading`
-  and `Cells.Cell loading` where their shape fits. Query snapshots retain
-  previous values for refetch geometry; table lead shapes, whole-pane
-  blanking and unknown result sizes are gaps to name, not invented props. See
+  Use `Loading` (with the rows' slots), `Table loading={{ rows, lines }}`, `Facts loading`
+  and `Cells.Cell loading` where their shape fits. Query `initial` seeds SSR;
+  `refreshing()` retains data but does not distinguish quiet refetch from
+  replacement. The screen owns that decision. `loadingMore()` means append
+  placeholders after `pages()`. An empty first page belongs in `initial.pages`
+  (not zero pages). Query snapshots retain values for replacement geometry;
+  table lead shapes, whole-pane blanking and unknown result sizes are gaps
+  to name, not invented props. See
   [loading limits](look.md#loading-without-real-content).
+- **Load-more and empty-reload proof.** For `default,loading-more` (or
+  `detail,loading-more-detail`, either order), mark the result region with a
+  unique `data-v2-anchor` in both scenes and `data-v2-load="more"` while
+  appending. Mark every retained `data-v2="Row"` with a stable unique
+  `data-v2-row-key`, and every appended `Row` with `data-v2-placeholder`.
+  `shoot.mjs` compares retained keys/order, visibility and x/y/width/height
+  within 1 px, and warns if placeholders precede or overlap retained rows.
+  For an empty result loading again, put `data-v2-result="empty"` and
+  `data-v2-load="later"` on its data region; the empty message stays visible.
+  Any measurable `Row` with `data-v2-placeholder`, or a `Loading` block in
+  that region, warns. These marks describe mockup scenes, not component APIs.
+  Missing marks or an omitted comparison scene can hide findings.
 - **Behaviour is not designed anew.** Menus, dialogs, popovers, form
   fields, pickers, toasts, focus rings and long lists are drawn in their v2
   look (take it from a recipe or the UI pages in Fibel) and marked.
@@ -220,11 +265,9 @@ Start from the kit beside the skill, not from an empty file:
 after `document.fonts.ready` and on resize. If they would be cut with
 the code column in place, it hides that lesser column whole; it restores
 the column when the names fit again. Measure before fitting names and
-before taking screenshots. Table names wrap to at most two lines, then
-shorten at a word boundary with "…"; their full name stays in the title
-of the static mockup and in the detail of a port. Table names wrap only at word boundaries;
-an unbreakable name that cannot fit is a layout gap, with the full name
-available in the detail. A single over-long word in a list wraps. In a port,
+before taking screenshots. Table names and list titles wrap between words
+and are never cut: two lines are the aim, a longer name wraps on. Only a
+word wider than the whole line wraps inside. In a port,
 mark the lesser `Table` column `drop` for its phone behaviour; when data
 needs the room at other widths, the owning screen chooses which columns
 to pass. `drop` itself is a phone rule, not a content measurement.
@@ -233,7 +276,6 @@ to pass. `drop` itself is a phone rule, not a content measurement.
 host's v2 scope; it sets the app colour and readable ink there, where the
 package derives `--k2-app-text` and `--k2-app-tint`. The current package's
 `--k2-app-tint-mix` is 7 % on the surface in light and 18 % in dark.
-The starter pins these mixes for the older 0.66.0 stylesheet it loads.
 In Cloud, declare `appearance.accent` in `defineApp` and use
 `Layout ui="v2"`: the layout resolves the app's appearance, supplies its
 readable ink for each theme, and Cloud's stylesheet maps them to the v2
@@ -248,7 +290,7 @@ Before you show it, clear [the 12/10 bar](gold.md) and run its self-review.
 
 ## 3. Port it
 
-The port needs the first `@k2b/ui` release after 0.66.0 (`Mark`, `Menu`,
+The port needs `@k2b/ui` 0.67.0 or later (`Mark`, `Menu`,
 `Dialog`, `attachWorkspaces`, `Chip quiet`, `@k2b/ui/v2/list-query`). Run
 `node <skill>/port/check.mjs` in the app's folder first: it says "Ready to
 port" or names what the installed version lacks, instead of compile errors

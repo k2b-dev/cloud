@@ -6,6 +6,7 @@ import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { renderCloudShell } from "../../../../../tests/fixtures/cloud-shell";
 import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
+import { recordResizeObservers } from "../../../../ui/test/resize-observers";
 
 /**
  * The Grids v2 screens in a real browser inside the real Cloud shell: the harness (v2.browser-harness.tsx) mounts the
@@ -142,6 +143,7 @@ export const openV2 = async (view: View, address: string, configure?: (tab: Page
     colorScheme: "light",
   });
   const tab = await context.newPage();
+  await recordResizeObservers(tab);
   tab.setDefaultTimeout(10_000);
   const errors = pageErrors(tab);
   await tab.route(`${origin}/**`, async (route) => {

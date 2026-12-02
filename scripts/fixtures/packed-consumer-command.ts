@@ -1,3 +1,34 @@
+import { INSTALL_LIMIT_MS, install } from "../ci-install";
+
+/** Use the runner's bound and stall-only retry without inheriting repository credentials. */
+export const installPackedConsumer = async ({
+  cmd,
+  cwd,
+  env,
+  label,
+  ci = process.env.CI === "true",
+  log,
+  schedule,
+}: {
+  cmd: string[];
+  cwd: string;
+  env: Record<string, string | undefined>;
+  label: string;
+  ci?: boolean;
+  log?: (message: string) => void;
+  schedule?: NonNullable<Parameters<typeof install>[0]>["schedule"];
+}): Promise<string> => {
+  const limitMs = ci ? INSTALL_LIMIT_MS : 300_000;
+  const result = await install({ command: cmd, cwd, env, captureOutput: true, limitMs, retryStall: ci, log, schedule });
+  if (result.stalled) {
+    throw new Error(
+      `${label} stalled: ${ci ? "both CI attempts" : "the local attempt"} exceeded ${limitMs / 1000} seconds. No retries remain.\n${result.stdout}\n${result.stderr}`,
+    );
+  }
+  if (result.code !== 0) throw packedConsumerCommandError({ cmd, ...result, label });
+  return result.stdout;
+};
+
 /** Keep dependency-policy failures distinct from failures of the installed package. */
 export const packedConsumerCommandError = ({
   cmd,

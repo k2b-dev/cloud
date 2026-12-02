@@ -30,6 +30,7 @@ import { CloudChartBlock, CloudExplorerView } from "#chat-charts";
 import { importOnDemand } from "../browser/reload";
 import { type DescriptionObject, descriptionTable } from "../descriptions/description-table";
 import { formatDescriptionChange, formatDescriptionNumber } from "../descriptions/format";
+import { isV2Block, V2Block } from "./BlockKinds";
 import { DetailPanel, StatsPanel } from "./BlockPanels";
 import { BlockActions, useBlockFrame } from "./block-actions";
 import { blockFileName, figuresCopy, saveBlob, tableCopy, tableCsv, wholeTable } from "./block-copy";
@@ -68,7 +69,7 @@ export type BlockDraftState = {
 
 export type BlockTreeProps = {
   blocks: readonly Block[];
-  /** `result` in the conversation, `review` inside an approval, `preview` in search. */
+  /** `result` in the conversation, `review` inside an approval, `preview` in search; a tile uses `WidgetBlockTree`. */
   host: "result" | "review" | "preview";
   locale: string;
   timeZone: string;
@@ -728,9 +729,23 @@ function DraftBlock(props: { block: Leaf<"Draft">; draft?: BlockDraftState }) {
 const WIDTH_SPANS = { third: "2", half: "3", twoThirds: "4", full: "6" } as const;
 const widthOf = (block: Block): string | undefined => ("width" in block && block.width ? WIDTH_SPANS[block.width] : undefined);
 
-function Leaf(props: { block: Block; host: Host; locale: string; timeZone: string; choice?: BlockChoiceState; draft?: BlockDraftState }) {
+export function BlockLeaf(props: {
+  block: Block;
+  host: Host;
+  locale: string;
+  timeZone: string;
+  choice?: BlockChoiceState;
+  draft?: BlockDraftState;
+}) {
   const words = () => blockWords(props.locale);
   const block = props.block;
+  // The v2 kinds stand in a v2 scope of their own: their parts read v2's tokens, which every Cloud page loads.
+  if (isV2Block(block))
+    return (
+      <div class="k2-ui cloud-blocks__v2">
+        <V2Block block={block} locale={props.locale} />
+      </div>
+    );
   switch (block.kind) {
     case "Section":
       return (
@@ -845,7 +860,7 @@ function Leaf(props: { block: Block; host: Host; locale: string; timeZone: strin
         </Show>
       );
     default:
-      // Forms, buttons and actions belong to Code pages; the contract keeps them out of every other host.
+      // Code controls render on their pages. View forms are a contract until their submission flow is available.
       return null;
   }
 }
@@ -883,7 +898,7 @@ function Blocks(props: {
           >
             <For each={group}>
               {(block) => (
-                <Leaf
+                <BlockLeaf
                   block={block}
                   host={props.host}
                   locale={props.locale}

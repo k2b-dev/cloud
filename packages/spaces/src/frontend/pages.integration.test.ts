@@ -206,6 +206,7 @@ const paths = (fixture: Fixture) => ({
   day: `/app/spaces/${fixture.main}?view=calendar&cv=day`,
   "list with item": `/app/spaces/${fixture.main}?view=list&item=${fixture.item}`,
   settings: `/app/spaces/${fixture.main}/settings`,
+  "settings integrations": `/app/spaces/${fixture.main}/settings?tab=integrations`,
   calendar: "/app/spaces/calendar",
   "calendar month": "/app/spaces/calendar?view=month",
 });
@@ -241,6 +242,8 @@ const STATEMENTS = {
   "list with item": 56,
   // +1 for the reader who may delete the Space: one statement counts what deleting takes away (open, done, tags, templates)
   settings: 28,
+  // Only Integrations reads destination columns: fixed for 6 or 100 reachable Spaces.
+  "settings integrations": 34,
   calendar: 9,
   "calendar month": 9,
   // main's v2 administration (#4839): the page, its summary and its Spaces' activity, also at the worst scale
@@ -285,8 +288,9 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     month: 51_015,
     week: 46_954,
     day: 47_342,
-    "list with item": 73_254,
+    "list with item": 73_288,
     settings: 7_392,
+    "settings integrations": 9_319,
     calendar: 9_663,
     "calendar month": 16_197,
     admin: 6_660,
@@ -304,8 +308,9 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     month: 808_098,
     week: 705_465,
     day: 674_518,
-    "list with item": 137_244,
+    "list with item": 137_278,
     settings: 31_550,
+    "settings integrations": 73_691,
     calendar: 179_043,
     "calendar month": 316_185,
     admin: 73_766,

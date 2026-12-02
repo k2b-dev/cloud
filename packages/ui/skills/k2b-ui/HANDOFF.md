@@ -27,16 +27,30 @@ page first, then the skill.
 
 ## Two phases
 
-- **Mockup (works today with any published `@k2b/ui`, also 0.66.0):**
+- **Mockup (works with any published `@k2b/ui`):**
   `mockup/starter.html` needs only `v2.css`, `plex.css` and `tabler.css`;
   `mockup/shoot.mjs` needs Playwright. This is where the work starts.
-- **Port (needs the first `@k2b/ui` release after 0.66.0):** the frame and
+- **Port (needs `@k2b/ui` 0.67.0 or later):** the frame and
   marked blocks become `@k2b/ui/v2` components (`Workspace`, `Nav`, `Mark`,
   `Menu`, `Dialog`, `Chip quiet`, `attachWorkspaces`, `@k2b/ui/v2/list-query`).
   Check first, in the app's folder:
   `node node_modules/@k2b/ui/skills/k2b-ui/port/check.mjs`. It prints "Ready to
   port" or names what the installed version lacks and exits 1; then keep to
   the mockup until the app can upgrade.
+
+### Newer than 0.67.0
+
+The recipes compile with 0.67.0. These parts come with the next release; until
+then draw what 0.67.0 has and name the gap:
+
+- `href` on the number of `Figures`, a `StatusRow` lead or fact, a `TileStat`;
+- `VirtualList`, `Table virtual` and `paging`;
+- `busy` on an `Action`;
+- `count` and `current` of `Cells.Cell`;
+- in `Loading`: `lead="icon"`, `marks`, `time`, `action`, `groups`;
+- a step with `state: "late"` and its `reason`;
+- a row's `action` in its own column beside its time or in three-line rows;
+- `RecordHead wrap` on the desktop.
 
 ## How to start a screen
 

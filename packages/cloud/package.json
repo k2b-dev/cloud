@@ -45,6 +45,10 @@
       "browser": "./src/blocks/view-schema-light.ts",
       "default": "./src/blocks/view-schema.ts"
     },
+    "#capability-widget-manifest": {
+      "browser": "./src/contracts/capability-widget-manifest-light.ts",
+      "default": "./src/contracts/capability-widget-manifest.ts"
+    },
     "#chat-work-list": {
       "browser": "./src/ai/chat/work-list-lazy.tsx",
       "default": "./src/ai/chat/work-list-eager.tsx"
@@ -221,7 +225,7 @@
     "@k2b/ssr": "0.24.0",
     "@k2b/ui": "0.67.0",
     "@k2b/stdlib": "0.37.0",
-    "@k2b/sync": "7.1.1",
+    "@k2b/sync": "7.2.0",
     "@nats-io/jetstream": "3.4.0",
     "@nats-io/transport-node": "3.4.0",
     "@modelcontextprotocol/sdk": "1.32.2",

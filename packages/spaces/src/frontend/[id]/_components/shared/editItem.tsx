@@ -31,18 +31,21 @@ type EditItemParams = {
 };
 
 /** Creates one item in the given Space; a refusal throws the server's reason, or `failure` when it gives none. */
-export const createSpaceItem = async (spaceId: string, data: ItemFormData, failure: string): Promise<SpaceItem> => {
-  const res = await apiClient[":id"].items.$post({
-    param: { id: spaceId },
-    json: {
-      ...data,
-      location: data.location ?? undefined,
-      url: data.url ?? undefined,
-      priority: data.priority ?? undefined,
-      recurrence: data.recurrence ?? undefined,
-      estimatedDurationMinutes: data.estimatedDurationMinutes ?? undefined,
+export const createSpaceItem = async (spaceId: string, data: ItemFormData, failure: string, signal?: AbortSignal): Promise<SpaceItem> => {
+  const res = await apiClient[":id"].items.$post(
+    {
+      param: { id: spaceId },
+      json: {
+        ...data,
+        location: data.location ?? undefined,
+        url: data.url ?? undefined,
+        priority: data.priority ?? undefined,
+        recurrence: data.recurrence ?? undefined,
+        estimatedDurationMinutes: data.estimatedDurationMinutes ?? undefined,
+      },
     },
-  });
+    { init: { signal: signal } },
+  );
   if (!res.ok) throw new Error(await readResponseError(res, failure));
   return res.json();
 };
@@ -63,24 +66,28 @@ export const saveItemFormData = async (params: {
   data: ItemFormData;
   claim?: ClaimFields;
   locale?: string;
+  signal?: AbortSignal;
 }): Promise<void> => {
   const { t } = spaceMessages.resolve(params.locale ? [params.locale] : []);
-  const res = await apiClient[":id"].items[":itemId"].$patch({
-    param: { id: params.spaceId, itemId: params.itemId },
-    json: {
-      ...params.data,
-      ...(params.data.addAssigneeIds !== undefined || params.data.removeAssigneeIds !== undefined ? { assigneeIds: undefined } : {}),
-      description: params.data.description ?? null,
-      location: params.data.location ?? null,
-      url: params.data.url ?? null,
-      priority: params.data.priority ?? null,
-      deadline: params.data.deadline ?? null,
-      estimatedDurationMinutes: params.data.estimatedDurationMinutes ?? null,
-      startsAt: params.data.startsAt ?? null,
-      endsAt: params.data.endsAt ?? null,
-      ...params.claim,
+  const res = await apiClient[":id"].items[":itemId"].$patch(
+    {
+      param: { id: params.spaceId, itemId: params.itemId },
+      json: {
+        ...params.data,
+        ...(params.data.addAssigneeIds !== undefined || params.data.removeAssigneeIds !== undefined ? { assigneeIds: undefined } : {}),
+        description: params.data.description ?? null,
+        location: params.data.location ?? null,
+        url: params.data.url ?? null,
+        priority: params.data.priority ?? null,
+        deadline: params.data.deadline ?? null,
+        estimatedDurationMinutes: params.data.estimatedDurationMinutes ?? null,
+        startsAt: params.data.startsAt ?? null,
+        endsAt: params.data.endsAt ?? null,
+        ...params.claim,
+      },
     },
-  });
+    { init: { signal: params.signal } },
+  );
   if (!res.ok) throw new Error(await readResponseError(res, t.itemUpdateFailed));
 };
 
@@ -91,23 +98,27 @@ const saveOccurrenceOverride = async (params: {
   recurrenceId: string;
   data: ItemFormData;
   locale?: string;
+  signal?: AbortSignal;
 }): Promise<void> => {
   const { t } = spaceMessages.resolve(params.locale ? [params.locale] : []);
-  const res = await apiClient[":id"].items.$post({
-    param: { id: params.spaceId },
-    json: {
-      ...params.data,
-      description: params.data.description ?? undefined,
-      location: params.data.location ?? undefined,
-      url: params.data.url ?? undefined,
-      priority: params.data.priority ?? undefined,
-      estimatedDurationMinutes: params.data.estimatedDurationMinutes ?? undefined,
-      // an override repeats nothing of its own
-      recurrence: undefined,
-      recurringEventId: params.seriesItemId,
-      recurrenceId: params.recurrenceId,
+  const res = await apiClient[":id"].items.$post(
+    {
+      param: { id: params.spaceId },
+      json: {
+        ...params.data,
+        description: params.data.description ?? undefined,
+        location: params.data.location ?? undefined,
+        url: params.data.url ?? undefined,
+        priority: params.data.priority ?? undefined,
+        estimatedDurationMinutes: params.data.estimatedDurationMinutes ?? undefined,
+        // an override repeats nothing of its own
+        recurrence: undefined,
+        recurringEventId: params.seriesItemId,
+        recurrenceId: params.recurrenceId,
+      },
     },
-  });
+    { init: { signal: params.signal } },
+  );
   if (!res.ok) throw new Error(await readResponseError(res, t.itemUpdateFailed));
 };
 
@@ -118,6 +129,7 @@ const saveOccurrenceOverride = async (params: {
 export const openEditItemDialog = async (params: EditItemParams): Promise<ItemFormData | null> => {
   const locale = params.dateConfig?.locale;
   const { t } = spaceMessages.resolve(locale ? [locale] : []);
+  let claim: ClaimFields = {};
   return (
     (await openDialog<ItemFormData | null>(locale ?? (document.documentElement.lang || "en"), (close) => (
       <ItemForm
@@ -125,12 +137,16 @@ export const openEditItemDialog = async (params: EditItemParams): Promise<ItemFo
         item={params.item}
         columns={params.columns}
         tags={params.tags}
-        onSubmit={async (data) => {
+        beforeSubmit={async (data) => {
           // Removing the person who works on the task asks as in the details; declining keeps the dialog open.
-          const claim = data.assigneeIds
+          const nextClaim = data.assigneeIds
             ? await resolveAssigneeClaim(params.item.claim, params.currentUserId, params.item.assignees ?? [], data.assigneeIds, t)
             : {};
-          if (!claim) return;
+          if (!nextClaim) return false;
+          claim = nextClaim;
+          return true;
+        }}
+        onSubmit={async (data, signal) => {
           if (params.occurrence)
             await saveOccurrenceOverride({
               spaceId: params.spaceId,
@@ -138,8 +154,9 @@ export const openEditItemDialog = async (params: EditItemParams): Promise<ItemFo
               // unchanged people stay the series' people: the form sends them only when they change
               data: { ...data, assigneeIds: data.assigneeIds ?? (params.item.assignees ?? []).map((assignee) => assignee.id) },
               locale,
+              signal,
             });
-          else await saveItemFormData({ spaceId: params.spaceId, itemId: params.item.id, data, claim, locale });
+          else await saveItemFormData({ spaceId: params.spaceId, itemId: params.item.id, data, claim, locale, signal });
           close(data);
         }}
         onCancel={() => close(null)}

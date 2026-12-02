@@ -532,10 +532,12 @@ export function AssistantSkillEditor(props: {
 }) {
   const text = useAssistantText();
   const copy = useAssistantCopy();
-  const [detail] = createResource(
+  const [loaded] = createResource(
     () => props.request.skillId,
     (skillId) => assistantApi.getSkill(skillId),
   );
+  // Reading a resource that failed throws; without its Skill the editor says why in its body.
+  const detail = () => (loaded.error ? undefined : loaded());
   const imported = props.request.imported;
   const initialFields = imported ? fieldsFromImport(imported) : emptySkill();
   const [fields, setFields] = createSignal<SkillFields>(initialFields);
@@ -610,10 +612,10 @@ export function AssistantSkillEditor(props: {
         closeDisabled={saving()}
       />
       <PanelDialog.Body scrollPreserveKey="assistant-skill-editor">
-        <Show when={!detail.loading} fallback={<Placeholder state="loading" title={text("Loading skill")} />}>
+        <Show when={!loaded.loading} fallback={<Placeholder state="loading" title={text("Loading skill")} />}>
           <Show
-            when={!detail.error}
-            fallback={<Placeholder state="error" title={text("Could not load skill")} description={detail.error?.message} />}
+            when={!loaded.error}
+            fallback={<Placeholder state="error" title={text("Could not load skill")} description={loaded.error?.message} />}
           >
             <div class="flex min-h-[32rem] flex-1 flex-col gap-4">
               <Show
@@ -745,7 +747,7 @@ export function AssistantSkillEditor(props: {
               variant="primary"
               onClick={() => void save()}
               loading={saving()}
-              disabled={invalid() || !dirty() || detail.loading}
+              disabled={invalid() || !dirty() || loaded.loading}
             >
               {text(props.request.skillId ? "Save skill" : "Create skill")}
             </Button>

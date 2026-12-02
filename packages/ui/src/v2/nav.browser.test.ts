@@ -392,6 +392,19 @@ test("an entry that runs turns a spinner in the place of its dot and says so", a
     });
     expect(mark.width).toBe(mark.dot);
     expect(mark.turns).toBe("k2-spin");
+    // something new is a signal and stays green, unlike an OK state on its own
+    const colours = await page
+      .locator('.k2-ni .k2-dot[data-status="new"]')
+      .first()
+      .evaluate((dot) => {
+        const probe = document.createElement("span");
+        probe.style.background = "var(--k2-ok-dot)";
+        dot.parentElement!.append(probe);
+        const green = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return [getComputedStyle(dot).backgroundColor, green];
+      });
+    expect(colours[0]).toBe(colours[1]);
   });
 });
 
