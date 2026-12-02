@@ -73,8 +73,10 @@ their chosen path only after the write finishes. A failed download leaves no
 partial file at that path. Creating never replaces a file that appears
 meanwhile. Creating requires a filesystem that supports hard links; if the
 folder does not support them, choose another folder. Replacement reviews the
-current size and modification time, then
-writes a temporary file before replacing the old one. `local_move` reviews the
+current size and modification time, then writes a temporary file before
+replacing the old one. Appending checks for edits since review and uses the
+filesystem's append mode so simultaneous appends do not overwrite each other.
+Network filesystems may not provide that guarantee. `local_move` reviews the
 whole batch, stays inside the start folder, and
 reports conflicts and partial progress. No tool deletes local files; Bash can
 delete them only after its command is approved. Every local tool except Bash

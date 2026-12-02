@@ -167,6 +167,13 @@ Stop always ends the editor's turn, also without a connection; the turn may
 then keep running in Cloud until you stop it in the web chat. A Stop before
 the message reaches Cloud sends nothing.
 
+If your login expires while Assistant reconnects, the editor asks you to sign
+in again. The turn may keep running in Cloud; check the web chat before
+starting it again. Run `cld login` in a terminal, then start a new thread.
+Temporary connection, maintenance and token-refresh failures keep reconnecting.
+Older cld hosts without a distinct sign-in error also keep retrying; use Stop
+if the connection cannot recover.
+
 A downloaded file appears at its chosen local path only after the download
 finishes. A failed download leaves no partial file there, and a file created at
 that path during the download is preserved.

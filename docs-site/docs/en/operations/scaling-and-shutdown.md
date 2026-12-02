@@ -73,6 +73,89 @@ heartbeat. Restarting the application republishes immediately. Catalog cleanup
 uses registry changes and pending deletion deadlines; an early timer firing
 re-arms the remaining grace period.
 
+## Diagnose silent HTTP requests
+
+Application servers use a 10-second connection idle timeout. A GET that computes
+without sending data beyond that interval loses its connection unless its
+handler calls `setRequestTimeout(c, seconds)` before the work, then restores
+`REQUEST_IDLE_TIMEOUT_SECONDS` in `finally`. The timer is coarse; elapsed time
+can exceed the configured interval. The gateway's separate 240-second response-header
+deadline starts after the upload (immediately for bodyless requests) and
+does not raise the app's timeout. Code routes also bound the upload phase to
+240 seconds before that header budget begins. See [Answer slow requests](/en/docs/server/http#answer-slow-requests)
+for the public helper and a GET example. Stream with regular traffic or use a
+background job when the work exceeds the 240-second synchronous budget.
+
+The gateway does not replay requests on a closed keep-alive connection. With
+Bun 1.4.4, it opens a fresh upstream connection for requests without a body;
+streamed request bodies keep connection reuse because Bun cannot replay them.
+Bodyless POST and PATCH requests deliberately use fresh connections too.
+This adds a TCP connection per bodyless request and a TLS handshake for HTTPS
+upstreams. The gateway also sends `Connection: close` so a Bun app initiates
+closure rather than waiting for the gateway to close. This reduces TCP
+TIME_WAIT ownership on the gateway's ephemeral ports. The client-to-gateway
+connection can still be reused.
+
+If the gateway closes first, a default Linux ephemeral range of 32768–60999
+provides 28,232 ports per source IP and upstream IP:port. With 60 seconds in
+TIME_WAIT and no eligible port reuse, that is about **470 bodyless requests
+per second** sustained to that destination. Concurrent open requests reduce
+that budget. Check the actual port range, TIME_WAIT ownership and reuse policy
+on the operator's network; loopback measurements can hide exhaustion. Sending
+`Connection: close` shifts most successful-response TIME_WAIT to the app, but
+Bun fetch can race the app's FIN when it finishes reading the response. It
+does not eliminate gateway TIME_WAIT, even with Bun apps. Failures and other
+upstream servers can also leave the gateway closing first.
+
+A Bun 1.4.4 test on a non-loopback IPv4 address sent 2,000 bodyless requests
+per case at concurrency 1, 8 and 32. Without the close header, the gateway had
+2,000/2,000/1,990 TIME_WAIT sockets; with it, 50/296/69. The app held
+1,966/1,993/2,000 instead. The gateway and app can both enter TIME_WAIT after
+a simultaneous close. Client connections stayed at 1/8/32. These were short
+bursts, not a sustained-capacity test.
+
+Bun's `keepalive: false` also disables its approximately 70-second TCP
+keepalive probe detection. Before response headers, half-open connections
+instead rely on the gateway's 240-second JavaScript deadline. After headers,
+Bun's configured 240-second upstream body idle timer can take 240–300 seconds
+to fire; application and client idle timers may close the connection sooner.
+Code attachment streams use their operator deadline instead. HTTPS and
+half-open network behaviour need validation for the operator's deployment.
+
+Bun 1.4.4 [pads a 240-second fetch timeout to 300 seconds](https://github.com/oven-sh/bun/blob/bun-v1.4.4/src/http/lib.rs#L340-L365)
+on its 60-second timer wheel. That native timer cannot enforce a 240-second
+header deadline ahead of the gateway's 255-second client idle setting. The
+gateway therefore uses its own header timer and clears it on headers, failure
+or cancellation; Bun's timer remains the coarse upstream body idle limit.
+
+Before response headers, failures have these outcomes:
+
+| Failure | HTTP status | Telemetry `errorKind` | App availability |
+| --- | --- | --- | --- |
+| Upstream closes the connection, including an app idle timeout | 503 | `upstream_connection_closed` | Unchanged |
+| Gateway's upstream wait expires | 504 | `upstream_timeout` | Unchanged |
+| App cannot be reached, such as a refused connection, DNS failure or kernel connect timeout | 503 | `upstream_unavailable` | Temporarily unavailable |
+| Gateway runs out of local ports or file descriptors (`EADDRNOTAVAIL`, `EMFILE`, `ENFILE`) | 503 | `gateway_resource_exhausted` | Unchanged |
+| Client disconnects | 499 in telemetry | `null` | Unchanged |
+
+Bun reports an app idle close as `ECONNRESET`. The gateway cannot distinguish
+that close from a process crash or another peer reset; correlate the event
+with app logs and health. A connection close alone does not mark the whole app
+down. An already-started response stream can fail after its status was sent;
+the gateway cannot replace that status with 503 or 504. Request telemetry
+records the status at response headers and does not revise it after a later
+body failure. A request without a registered route still returns 502.
+
+While the app remains registered, peer closes, gateway wait expiry and local
+resource exhaustion return a static HTML page for navigations or
+`application/problem+json` with the corresponding telemetry code for other
+requests. They carry no `X-Cloud-Unavailable` or `Retry-After` header. The
+maintenance notice does not hold or resend these reads. Page navigation can
+still fall back to a full load after a non-200 page-swap response. If the app
+left the registry during the request, the normal app-unavailable page and client signal take over. Only maintenance
+and app-unavailable responses mean `cld` exit code 75; a failed individual
+request remains an ordinary error. See [Maintenance mode](/en/docs/operations/maintenance-mode#what-people-and-programs-see).
+
 ## Allow synchronous capability responses
 
 Synchronous capability Queries now have a shared 45-second dispatch budget,
@@ -82,8 +165,8 @@ Actions at 30 seconds. See [Deadlines and cancellation](/en/docs/platform/capabi
 The framework's JSON invocation handlers keep their request idle timeout at
 the operation budget plus 10 seconds of transport headroom and restore the
 normal 10 seconds after answering or failing. The gateway still waits up to
-240 seconds for upstream response headers; its client-side idle maximum stays
-255 seconds. An operator-owned reverse proxy must allow the synchronous
+240 seconds for upstream response headers after the upload, enforced by a
+JavaScript timer; its client-side idle maximum stays 255 seconds. An operator-owned reverse proxy must allow the synchronous
 response to arrive. App-owned query limits, queues, and cancellation cleanup
 still bound the underlying work; the larger transport budget adds no SQL
 execution time and requires no new environment variable.
@@ -176,7 +259,7 @@ a container memory limit of at least 1.5 GiB; see
 While a single Mail
 replica restarts, for example after an out-of-memory kill
 ([#1549](https://github.com/k2b-dev/cloud/issues/1549)), Mail pages and API
-requests return **Bad Gateway**. The number of replicas in production is your
+requests return **503 Service Unavailable**. The number of replicas in production is your
 decision.
 
 ## Scale stateless request handling
@@ -258,7 +341,7 @@ registered; the last replica's clean stop removes it at once. A crashed
 instance stops renewing its liveness key, which ages out after 180 seconds.
 Until then, the crashed instance counts as live. If the last running replica
 stops cleanly in that time, the shared entries stay until their own 180-second
-TTL ends, and the gateway answers the app's routes with 502 upstream errors.
+TTL ends, and the gateway answers the app's routes with 503 upstream errors.
 Shared entries also expire after 180 seconds if no replica renews them.
 
 During a rollout, the most recently started live instance's entry wins.
@@ -375,7 +458,7 @@ runs. Short windows remain; see
 
 - within 180 seconds after a replica crashed, a clean stop of the last running
   replica keeps the shared entries until their own 180-second TTL ends, and the
-  gateway answers the app's routes with `502` meanwhile;
+  gateway answers the app's routes with `503` meanwhile;
 - while replicas of the previous version run, during the rollout to this
   release and during a rollback, a stopping replica can delete the shared entry
   once; surviving replicas restore it within 60 seconds;
@@ -396,7 +479,7 @@ lifecycle stop hooks and release its dependencies, ending with Sync.
 
 An unfinished response body can still break at the deadline, so streaming
 clients must reconnect. A request without response headers can still become a
-gateway 502 when its connection is forced closed. Drain at the ingress before
+gateway 503 when its connection is forced closed. Drain at the ingress before
 sending `SIGTERM` when endpoint propagation would otherwise send new traffic
 to the departing replica; new connections to its closed listener cannot be
 served. Readiness is 503 as soon as shutdown begins, including requests on an
