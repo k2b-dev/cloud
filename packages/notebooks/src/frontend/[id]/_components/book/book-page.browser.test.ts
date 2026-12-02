@@ -662,14 +662,19 @@ for (const width of [1440, 390])
       // three entries of the box, one column
       expect(measured.columns).toHaveLength(3);
       expect(new Set(measured.columns).size).toBe(1);
-      // a strike is painted, not computed, by the entries around it: what is open paints the same without any strike
+      // A strike is painted, not computed, by the entries around it: what is open paints the same without any strike.
+      // The picture with the strikes is taken before and after the one without: only when the two agree has nothing but
+      // the strike changed in between (a scroll to the entry paints late), else the three are taken again.
+      const noStrikes = "#notebook-book-content * { text-decoration-line: none !important; }";
       const paint = async (words: string) => {
         const entry = page.locator("#notebook-book-content li", { hasText: new RegExp(`^\\s*${words}\\s*$`) });
-        const struck = await entry.screenshot();
-        const off = await page.addStyleTag({ content: "#notebook-book-content * { text-decoration-line: none !important; }" });
-        const plain = await entry.screenshot();
-        await off.evaluate((tag) => (tag as Element).remove());
-        return struck.equals(plain) ? "plain" : "struck";
+        for (;;) {
+          const before = await entry.screenshot();
+          const off = await page.addStyleTag({ content: noStrikes });
+          const plain = await entry.screenshot();
+          await off.evaluate((tag) => (tag as Element).remove());
+          if (before.equals(await entry.screenshot())) return before.equals(plain) ? "plain" : "struck";
+        }
       };
       for (const words of ["Darin offen", "Locker darin offen", "Im Zitat offen", "Im lockeren Zitat offen", "Im Kasten offen"])
         expect([words, await paint(words)]).toEqual([words, "plain"]);
