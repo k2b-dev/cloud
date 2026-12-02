@@ -1,5 +1,6 @@
 import { withAccountAdminTransaction, listUsableAdmins, lockAdmins, losesAdminInvariant } from "../accounts/admin-guard";
 import { audit } from "../audit";
+import { applySourceAdmins, type SourceAdminReport } from "../accounts/source-admins";
 import { coreUserEventPublisher } from "../../events/core-user-created";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
@@ -306,7 +307,8 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
       leaseHeartbeats += 1;
     },
   });
-  const config = await getFreeIpaConfig();
+  // Administrator mapping must be readable and durable: never infer a grant from a cached fallback.
+  const config = await getFreeIpaConfig(sql);
   if (!config.enabled) {
     log.info("Sync skipped", { reason: "freeipa_disabled" });
     return;
@@ -353,6 +355,15 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
   const allRawUsers = readCompleteIpaList({ response: usersRes, entity: "users" });
   const allUsers = allRawUsers.map(transformSyncUser);
   const allRawGroups = readCompleteIpaList({ response: groupsRes, entity: "groups" });
+  // Check names and references before any local write, including excluded groups and user-side memberships.
+  if (
+    [...allRawGroups, ...allRawUsers].some((row) =>
+      Object.entries(row).some(
+        ([key, value]) => (key === "cn" || key.endsWith("_group")) && Array.isArray(value) && value.includes("cloud:admin"),
+      ),
+    )
+  )
+    throw new Error("FreeIPA returned the reserved Cloud administrator group name");
   const effectiveGroupsByUid = buildEffectiveIpaGroupsByUid(allRawGroups.map((raw) => transformSyncGroup(raw)));
   const users = allUsers.filter((user) => {
     const effectiveGroups = effectiveGroupsByUid.get(user.uid) ?? [];
@@ -492,7 +503,7 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
   await runCheckpoint(true);
   const transactionStartedAt = Date.now();
   const adminsBeforeSync = await listUsableAdmins(sql);
-  await sql.begin(async (tx) => {
+  const syncedUserIdByUid = await sql.begin(async (tx) => {
     // 1. Upsert active IPA users by directory identity (entry ID, else username for an unbound account).
     //    Email never selects an account: a shared or reused address is reported as a conflict instead.
     const claimedRowIds = new Set<string>();
@@ -856,11 +867,34 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
     if (managerGroupRows.length > 0) {
       await tx`INSERT INTO auth.group_manager_groups_v2 ${sql(managerGroupRows, "group_id", "manager_group_id")} ON CONFLICT DO NOTHING`;
     }
+    return syncedUserIdByUid;
   });
-  // Directory effects are authoritative. Account and group reconciliation must
-  // not monopolize the administrator lock; serialize only the final assessment.
+  // A crash between transactions is repaired by the next full run. Sign-in sync never reports administrators.
   await sql.begin(async (tx) => {
     await lockAdmins(tx);
+    const candidates = activeUsers.flatMap((user) => {
+      const id = syncedUserIdByUid.get(user.uid);
+      return id
+        ? [
+            {
+              id,
+              uid: user.uid,
+              entryId: user.entryId,
+              admin: config.adminGroups.some((group) => (effectiveGroupsByUid.get(user.uid) ?? []).includes(group)),
+              observedAt,
+            },
+          ]
+        : [];
+    });
+    const reports = await tx<SourceAdminReport[]>`SELECT r.id,r.admin,r."observedAt"
+      FROM jsonb_to_recordset(${JSON.stringify(candidates)}::text::jsonb)
+        AS r(id uuid,uid text,"entryId" text,admin boolean,"observedAt" text)
+      JOIN auth.users u ON u.id=r.id LEFT JOIN auth.user_ipa_data ui ON ui.user_id=u.id
+      WHERE u.source='freeipa' AND ui.ipa_entry_id IS NOT DISTINCT FROM r."entryId"
+        AND (r."entryId" IS NOT NULL OR u.uid=r.uid)`;
+    await applySourceAdmins(tx, "freeipa", reports);
+    // Directory effects are authoritative. Only the reports and final assessment
+    // share the administrator lock; account/group reconciliation has already committed.
     const after = await listUsableAdmins(tx);
     if (losesAdminInvariant(adminsBeforeSync, after) || (expiredAdminTransition && !after.length))
       await audit.record(

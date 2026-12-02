@@ -29,6 +29,40 @@ a FreeIPA lock mirrored by synchronization. Neither replaces authentication,
 expiry checks or resource authorization. Authorization reads the durable policy without relying on the
 settings cache; invalid stored policy fails closed.
 
+## Administrator authority and account sources
+
+Core stores administrator authority on each person account. Guests keep the
+stored field but do not receive the administrator role. Agents, service accounts
+and applications cannot become administrators. A person's API key continues to
+act with that person's current role and its credential scopes.
+
+Core owns the field for Core accounts and for sources whose **May determine
+administrators** switch is off. When the switch is on, the source owns it and
+manual changes return `ADMIN_SOURCE_MANAGED`. Turning the switch off preserves
+every account field, including when the source is unavailable.
+
+These administrator-only Core endpoints supply the source state:
+
+| Endpoint under `/api/admin/core/settings` | Result or input |
+| --- | --- |
+| `GET /account-sources` | `sources[{id,maySetAdmin}]`, `protectedReports[{id,source,uid,displayName,observedAt}]`, `noneLeft`, `hasPermanentUsableAdmin`, `upgradePending` |
+| `GET /account-sources/:source/preview` | `{granted:[id],revoked:[id]}` for taking source ownership |
+| `PUT /account-sources/:source` | `{enabled,confirmed?:{granted:[id],revoked:[id]}}`; success is `204` |
+
+Turning a switch on requires the exact preview in `confirmed`. If that list
+changed, `409 ADMIN_PREVIEW_CHANGED` requires a new preview and confirmation.
+The change is atomic: `409 LAST_ADMIN` preserves both the switch and all account
+fields. Both switch directions require a direct human browser sign-in from the
+last ten minutes. App sessions, API keys, agents and service accounts cannot
+change source ownership. `403 REAUTHENTICATE` asks for a fresh sign-in;
+`409 ADMIN_UPGRADE_PENDING` asks the person to wait until six minutes after the
+upgrade. Core itself has no source-ownership switch.
+
+`cld admin accounts sources list` reads the same state; JSON output includes
+the individual protected reports and warnings. It does not change ownership.
+For rollout timing and recovery, see
+[Administrator upgrade](/en/docs/operations/account-admin-upgrade).
+
 ## Linux identity API
 
 ### Read identities from an application

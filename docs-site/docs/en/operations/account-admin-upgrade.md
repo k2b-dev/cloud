@@ -36,6 +36,10 @@ where the last-administrator safeguard retains a withdrawal.
 Manual FreeIPA administrator changes and source-ownership changes are blocked
 for six minutes after the migration. Source reports continue during that wait.
 A delayed, older report cannot restore authority removed by a newer report.
+Equal observation times also leave the stored report unchanged. Source reports
+cannot remove the last usable administrator without an expiry date while only
+temporary administrators remain. All affected withdrawals stay protected and
+are listed with their latest source observation; Core does not select a survivor.
 Use Operations to verify that synchronization succeeds; a failed sync or a
 longer configured schedule extends the convergence window.
 

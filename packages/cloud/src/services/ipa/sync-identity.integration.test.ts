@@ -21,6 +21,7 @@ const config = {
   "freeipa.url": "ipa.example.test",
   "freeipa.service_user": "example",
   "freeipa.service_password": "fictional",
+  "freeipa.admin_groups": ["admins"],
   "freeipa.groups.base_sync": ["cloud"],
   "freeipa.groups.base_ipa_realm": ["people"],
   "freeipa.user_match_mode": "ignore",
@@ -81,6 +82,7 @@ suiteFor(
     directory = [];
     teams = {};
     teamEntries = {};
+    await sql`UPDATE auth.sources SET may_set_admin=false WHERE id='freeipa'`;
     for (const [key, value] of Object.entries(config)) await settings.set(key, value);
     ipaSession = spyOn(freeipa.session, "getServiceSession").mockResolvedValue("fictional-session");
     rpc = spyOn(freeipa.client, "call").mockImplementation(async ({ method, args }) => {
@@ -139,6 +141,8 @@ suiteFor(
   test("an ordinary login sync does not wait on the global administrator lock and has a fixed SQL budget", async () => {
     directory = [{ uid: "sync-ordinary", mail: "ordinary@example.test", entry: "entry-ordinary" }];
     await syncFromIpa();
+    // Full sync reads durable configuration directly; warm the separate sign-in settings cache explicitly.
+    expect(await syncUser("sync-ordinary")).toMatchObject({ status: "synced" });
     const meter = await meterSql();
     const ready = Promise.withResolvers<void>(),
       release = Promise.withResolvers<void>();
@@ -308,6 +312,54 @@ suiteFor(
     });
     await syncFromIpa();
     expect((await sql`SELECT external_id FROM auth.groups WHERE name='cloud'`)[0]?.external_id).toBe("ipauniqueid:group-cloud");
+  });
+
+  test("full sync reports excluded administrator groups, while login sync never changes the claim or observation", async () => {
+    await sql`UPDATE auth.sources SET may_set_admin=true WHERE id='freeipa'`;
+    directory = [{ uid: "ada", mail: "ada@example.test", entry: "entry-ada" }];
+    teams = { admins: ["ada"] };
+    await syncFromIpa();
+    const [before] = await sql`SELECT admin_claim,is_admin,admin_observed_at::text AS observation FROM auth.users WHERE uid='ada'`;
+    expect(before).toMatchObject({ admin_claim: true, is_admin: true });
+    expect(await sql`SELECT 1 FROM auth.groups WHERE name='admins'`).toHaveLength(0);
+    rpc.mockResolvedValueOnce(list(directory.map(record))).mockResolvedValueOnce(
+      list([
+        { cn: ["cloud"], member_user: ["ada"] },
+        { cn: ["people"], member_user: ["ada"] },
+        { cn: ["admins"], member_group: ["nested-admins"] },
+        { cn: ["nested-admins"], member_user: ["ada"] },
+      ]),
+    );
+    await syncFromIpa();
+    expect((await sql`SELECT admin_claim,is_admin FROM auth.users WHERE uid='ada'`)[0]).toMatchObject({
+      admin_claim: true,
+      is_admin: true,
+    });
+    const [beforeLogin] = await sql`SELECT admin_claim,is_admin,admin_observed_at::text AS observation FROM auth.users WHERE uid='ada'`;
+    expect(await syncUser("ada")).toMatchObject({ status: "synced" });
+    expect((await sql`SELECT admin_claim,is_admin,admin_observed_at::text AS observation FROM auth.users WHERE uid='ada'`)[0]).toEqual(
+      beforeLogin,
+    );
+    // Keep an independent Core administrator so this directory withdrawal may take effect.
+    await sql`INSERT INTO auth.users(uid,source,profile,is_admin,mail) VALUES ('core-admin','core','user',true,'core@example.test')`;
+    teams = { admins: [], "nested-admins": [] };
+    await syncFromIpa();
+    expect((await sql`SELECT admin_claim,is_admin FROM auth.users WHERE uid='ada'`)[0]).toMatchObject({
+      admin_claim: false,
+      is_admin: false,
+    });
+  });
+
+  test("unreadable administrator mapping and reserved directory names fail before any local change", async () => {
+    directory = [{ uid: "ada", mail: "ada@example.test", entry: "entry-ada" }];
+    await sql`INSERT INTO settings.entries(key,value) VALUES ('freeipa.admin_groups','unreadable')
+      ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value`;
+    await expect(syncFromIpa()).rejects.toMatchObject({ key: "freeipa.admin_groups" });
+    expect(await sql`SELECT 1 FROM auth.users`).toHaveLength(0);
+    await settings.set("freeipa.admin_groups", ["admins"], undefined, { replaceUnreadable: true });
+    teams = { "cloud:admin": ["ada"] };
+    await expect(syncFromIpa()).rejects.toThrow("reserved Cloud administrator group");
+    expect(await sql`SELECT 1 FROM auth.users`).toHaveLength(0);
   });
 
   test("group external IDs follow the directory and survive an omitted ID", async () => {

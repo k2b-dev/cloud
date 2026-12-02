@@ -29,6 +29,10 @@ import { lockLegalDocuments, touchesLegalDocuments } from "../services/settings/
 import { invalidateSettingsCacheForAdmin } from "../services/settings/store";
 import { assertSettingVersions } from "../services/settings/versions";
 import { adminSettingsEnvRoutes } from "./admin-settings-env";
+import { changeSourceAdminOwner, listAdminSources, previewSourceAdminOwner } from "../services/accounts/admin-sources";
+
+const SourceAdminPreviewSchema = z.object({ granted: z.array(z.uuid()), revoked: z.array(z.uuid()) }).strict();
+const SourceOwnerSchema = z.object({ enabled: z.boolean(), confirmed: SourceAdminPreviewSchema.optional() }).strict();
 
 const BulkUpdatesSchema = z
   .object({
@@ -75,6 +79,84 @@ const liveSettingKeys = async () => (await listApps()).flatMap((app) => [...(app
 
 const app = new Hono<AuthContext>()
   .route("/env", adminSettingsEnvRoutes)
+  .get(
+    "/account-sources",
+    auth.requireRole("admin"),
+    describeRoute({
+      tags: ["Administration"],
+      summary: "Read administrator ownership and protected source reports",
+      ...requiresAdmin,
+      responses: {
+        200: jsonResponse(
+          z.object({
+            sources: z.array(z.object({ id: z.string(), maySetAdmin: z.boolean() })),
+            protectedReports: z.array(
+              z.object({
+                id: z.uuid(),
+                source: z.string(),
+                uid: z.string(),
+                displayName: z.string().nullable(),
+                observedAt: z.string(),
+              }),
+            ),
+            noneLeft: z.boolean(),
+            hasPermanentUsableAdmin: z.boolean(),
+            upgradePending: z.boolean(),
+          }),
+          "Current source ownership and administrator protection",
+        ),
+      },
+    }),
+    async (c) => {
+      c.header("Cache-Control", "no-store");
+      return c.json(await listAdminSources(auth.getAuthority(c)));
+    },
+  )
+  .get(
+    "/account-sources/:source/preview",
+    auth.requireRole("admin"),
+    describeRoute({
+      tags: ["Administration"],
+      summary: "Preview administrator authority determined by a source",
+      ...requiresAdmin,
+      responses: {
+        200: jsonResponse(SourceAdminPreviewSchema, "Accounts gaining or losing administrator authority"),
+        404: { description: "Account source not found" },
+      },
+    }),
+    async (c) => {
+      c.header("Cache-Control", "no-store");
+      return c.json(await previewSourceAdminOwner(auth.getAuthority(c), c.req.param("source")));
+    },
+  )
+  .put(
+    "/account-sources/:source",
+    auth.requireRole("admin"),
+    describeRoute({
+      tags: ["Administration"],
+      summary: "Choose whether a source determines administrators",
+      ...requiresAdmin,
+      responses: {
+        204: { description: "Administrator ownership changed" },
+        403: { description: "A recent direct administrator browser sign-in is required" },
+        404: { description: "Account source not found" },
+        409: jsonResponse(
+          z.object({
+            message: z.string(),
+            code: z.enum(["LAST_ADMIN", "ADMIN_PREVIEW_CHANGED", "ADMIN_UPGRADE_PENDING"]),
+          }),
+          "Refresh the preview, preserve a usable administrator, or wait for the upgrade",
+        ),
+      },
+    }),
+    v("json", SourceOwnerSchema),
+    async (c) => {
+      const body = c.req.valid("json");
+      const result = await changeSourceAdminOwner(auth.getAuthority(c), c.req.param("source")!, body.enabled, body.confirmed);
+      if (!result.ok) return c.json({ message: result.error, code: result.code }, result.status ?? 400);
+      return c.body(null, 204);
+    },
+  )
   .get("/web-vitals", auth.requireRole("admin"), async (c) =>
     c.json({ enabled: (await settings.get("observability.web_vitals.enabled")) === true }),
   )
