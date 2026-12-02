@@ -742,11 +742,14 @@ function Leaf(props: {
 }) {
   const words = () => blockWords(props.locale);
   const block = props.block;
-  // The v2 kinds stand in a v2 scope of their own: their parts read v2's tokens, which every Cloud page loads.
+  // The v2 kinds stand in a v2 scope of their own: their parts read v2's tokens, which every Cloud page loads. A
+  // dashboard tile is a v2 place already, with its own text edge and app colour.
   if (isV2Block(block))
-    return (
+    return props.host === "widget" ? (
+      <V2Block block={block} accent={props.accent} locale={props.locale} />
+    ) : (
       <div class="k2-ui cloud-blocks__v2">
-        <V2Block block={block} locale={props.locale} />
+        <V2Block block={block} accent={props.accent} locale={props.locale} />
       </div>
     );
   switch (block.kind) {
@@ -886,10 +889,43 @@ function Blocks(props: {
     props.blocks.forEach((block, index) => {
       const previous = props.blocks[index - 1];
       if (props.host === "review" && block.kind === "Detail" && previous?.kind === "Image") result.at(-1)!.push(block);
+      // In a tile, neighbours of the same scope stand together: the v2 kinds directly in its body, the others in one column.
+      else if (props.host === "widget" && previous && isV2Block(previous) === isV2Block(block)) result.at(-1)!.push(block);
       else result.push([block]);
     });
     return result;
   });
+  const leaf = (block: Block) => (
+    <Leaf
+      block={block}
+      host={props.host}
+      locale={props.locale}
+      timeZone={props.timeZone}
+      accent={props.accent}
+      choice={props.choice}
+      draft={props.draft}
+    />
+  );
+  // A dashboard tile lays out its own body from top to bottom: the v2 kinds stand in it one after another, exactly as
+  // the tile's own rows; every other block stands on the tile's text edge, without the six-column grid.
+  if (props.host === "widget")
+    return (
+      <For each={groups()}>
+        {(group) => (
+          <Show when={!isV2Block(group[0]!)} fallback={<For each={group}>{leaf}</For>}>
+            <div class="cloud-blocks" data-host="widget">
+              <For each={group}>
+                {(block) => (
+                  <div class="cloud-blocks__cell" data-kind={block.kind}>
+                    {leaf(block)}
+                  </div>
+                )}
+              </For>
+            </div>
+          </Show>
+        )}
+      </For>
+    );
   return (
     <div class="cloud-blocks" data-host={props.host}>
       <For each={groups()}>
@@ -900,19 +936,7 @@ function Blocks(props: {
             data-kind={group[0]!.kind}
             data-media-row={group.length > 1 ? "" : undefined}
           >
-            <For each={group}>
-              {(block) => (
-                <Leaf
-                  block={block}
-                  host={props.host}
-                  locale={props.locale}
-                  timeZone={props.timeZone}
-                  accent={props.accent}
-                  choice={props.choice}
-                  draft={props.draft}
-                />
-              )}
-            </For>
+            <For each={group}>{leaf}</For>
           </div>
         )}
       </For>

@@ -188,7 +188,12 @@ export function validateBlocks(value: unknown, host: BlockHost, ctx: BlockContex
       if (++rawNodes > nodeLimit || depth > BLOCK_LIMITS.depth) throw new Error("blocks_limit");
       const kind = blockDataAtPath(entry, ["kind"]);
       if (widgetLimits) {
-        const rows = kind === "Table" ? blockDataAtPath(entry, ["rows"]) : kind === "Cards" ? blockDataAtPath(entry, ["items"]) : undefined;
+        const rows =
+          kind === "Table"
+            ? blockDataAtPath(entry, ["rows"])
+            : kind === "Cards" || kind === "List"
+              ? blockDataAtPath(entry, ["items"])
+              : undefined;
         if (Array.isArray(rows)) rawRows += rows.length;
         const columns = kind === "Table" ? blockDataAtPath(entry, ["columns"]) : undefined;
         if (rawRows > widgetLimits.rows || (Array.isArray(columns) && columns.length > widgetLimits.columns))

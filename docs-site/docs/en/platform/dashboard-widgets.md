@@ -117,7 +117,7 @@ headline under the dashboard greeting.
 | `medium` | 8 | 3 | 4 | 3 |
 | `large` | 16 | 8 | 6 | 6 |
 
-Rows count Table rows and Cards items across all sections. Blocks stand one
+Rows count Table rows, Cards items and List items across all sections. Blocks stand one
 after another in a tile. Links follow the result place's rules: app routes,
 Cloud resource links and HTTPS links. A view Form may be declared within the
 field budget; dashboard form submission is not available yet. Choice,

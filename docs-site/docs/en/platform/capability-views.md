@@ -216,7 +216,7 @@ its `cause` lists each rule with its place, such as
 Dashboard views use the `widget` place. Its tile budget overrides the general
 node, row, column and form field limits below:
 
-| Widget size | Nodes | Total Table rows and Cards items | Table columns | Form fields |
+| Widget size | Nodes | Total Table rows, Cards items and List items | Table columns | Form fields |
 | --- | --- | --- | --- | --- |
 | `small` | 6 | 3 | 2 | 2 |
 | `medium` | 8 | 3 | 4 | 3 |

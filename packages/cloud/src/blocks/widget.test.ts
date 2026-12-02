@@ -14,6 +14,11 @@ const cards = (count: number) => ({
   items: Array.from({ length: count }, (_, index) => ({ id: String(index), name: "Vase" })),
   card: { id: ["id"], title: ["name"] },
 });
+const list = (count: number) => ({
+  kind: "List",
+  items: Array.from({ length: count }, (_, index) => ({ id: String(index), name: "Vase" })),
+  row: { id: ["id"], title: ["name"] },
+});
 const form = (count: number) => ({
   kind: "Form",
   id: "search",
@@ -31,6 +36,7 @@ for (const size of ["small", "medium", "large"] as const)
     test("accepts the exact row, column, node and form budgets without shortening", () => {
       expect(check([table(limits.rows, limits.columns)])[0]).toMatchObject({ rows: table(limits.rows).rows });
       expect(check([cards(limits.rows)])[0]).toMatchObject({ items: cards(limits.rows).items });
+      expect(check([list(limits.rows)])[0]).toMatchObject({ items: list(limits.rows).items });
       expect(check([form(limits.formFields)])[0]).toMatchObject({ fields: form(limits.formFields).fields });
       expect(check(Array.from({ length: limits.nodes }, () => ({ kind: "Text", text: "Hello" })))).toHaveLength(limits.nodes);
     });
@@ -39,6 +45,8 @@ for (const size of ["small", "medium", "large"] as const)
         [table(limits.rows + 1)],
         [table(1, limits.columns + 1)],
         [cards(limits.rows + 1)],
+        [list(limits.rows + 1)],
+        [list(limits.rows), cards(1)],
         [table(201, 21)],
         [cards(201)],
         [form(limits.formFields + 1)],
