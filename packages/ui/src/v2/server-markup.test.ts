@@ -23,9 +23,58 @@ const { Empty } = await import("./states");
 const { Heat } = await import("./heat");
 const { Section } = await import("./structure");
 const { SectionLevel } = await import("./section-level");
+const { Figures } = await import("./figures");
+const { StatusRow } = await import("./components");
 const { Reactions } = await import("./reactions");
 const { checkReactionMessages } = await import("./reaction-messages");
 const { Demo: FieldOverflowDemo, MarkedLabel, longLabel } = await import("../../test/v2-field-overflow.demo");
+
+test("number targets arrive once with readable names before JavaScript", () => {
+  const markup = renderToString(() => [
+    createComponent(Figures, {
+      value: 0,
+      label: "Accounts",
+      href: "/accounts",
+      figures: [
+        { value: 3, label: "Documents", href: "/documents", link: { label: "Documents again", href: "/documents" } },
+        { value: "2 late", label: "Delayed", status: "warn", href: "/delayed" },
+      ],
+    }),
+    createComponent(StatusRow, {
+      lead: "7 unread",
+      href: "/unread",
+      facts: [{ before: "Today", value: 0, after: "processed", href: "/today" }],
+    }),
+    createComponent(Tiles, {
+      variant: "card",
+      items: [{ title: "Projects", icon: "folder", href: "/projects", stats: [{ label: "4 active", href: "/active" }] }],
+    }),
+  ]);
+  for (const href of ["/accounts", "/documents", "/unread", "/today", "/projects"])
+    expect(markup.match(new RegExp(`href="${href}"`, "g"))).toHaveLength(1);
+  expect(markup).toContain('aria-label="Accounts: 0"');
+  expect(markup).toContain('aria-label="Today 0 processed"');
+  expect(markup).not.toContain('href="/delayed"');
+  expect(markup).not.toContain('href="/active"');
+});
+
+test("numbers without targets retain bare values and empty targets retain their chevrons", () => {
+  const render = (href?: string) =>
+    renderToString(() => [
+      createComponent(Figures, { value: 1, label: "Accounts", href, figures: [{ value: 2, label: "Documents", href }] }),
+      createComponent(StatusRow, { lead: "3 unread", href, facts: [{ value: 4, href }] }),
+      createComponent(Tiles, { variant: "card", items: [{ title: "Inventory", icon: "table", stats: [{ label: "5 tables", href }] }] }),
+    ]).replace(/<!--.*?-->/g, "");
+  const plain = render();
+  expect(plain).not.toContain("k2-number-link");
+  expect(plain).toContain(">2</b>");
+  expect(plain).toContain(">3 unread</span>");
+  expect(plain).toContain(">4</b>");
+  expect(plain).toContain(">5 tables</span>");
+  const linked = render("");
+  expect(linked.match(/href=""/g)).toHaveLength(5);
+  expect(linked.match(/aria-hidden="true">›/g)).toHaveLength(5);
+});
 
 test("an overdue step arrives with its warning and reason before JavaScript", () => {
   const markup = renderToString(() =>
