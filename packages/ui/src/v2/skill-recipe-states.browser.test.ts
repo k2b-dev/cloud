@@ -150,6 +150,47 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
         }
       }
     }, 60_000);
+  for (const width of [1440, 390])
+    test(`a row box moves and removes its rows from their menu at ${width} px`, async () => {
+      const { page, errors } = await open(width, { name: "row-box.tsx" });
+      try {
+        const texts = () => page.locator(".zk textarea").evaluateAll((areas) => areas.map((area) => (area as HTMLTextAreaElement).value));
+        const before = await texts();
+        const choose = async (row: number, entry: string) => {
+          await press(page, `Weitere Aktionen, Position ${row}`);
+          await page.getByRole("menuitem", { name: entry }).click();
+          await settled(page);
+        };
+        await choose(2, "Nach oben");
+        expect(await texts()).toEqual([before[1]!, before[0]!, before[2]!, before[3]!]);
+        await choose(1, "Nach unten");
+        expect(await texts()).toEqual(before);
+        await press(page, "Weitere Aktionen, Position 1");
+        expect(await page.getByRole("menuitem", { name: "Nach oben" }).getAttribute("aria-disabled")).toBe("true");
+        await page.keyboard.press("Escape");
+        await settled(page);
+        await choose(3, "Entfernen");
+        expect(await texts()).toEqual([before[0]!, before[1]!, before[3]!]);
+        await press(page, "Rückgängig");
+        expect(await texts()).toEqual(before);
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 30_000);
+  test("a row box moves a row by its grip", async () => {
+    const { page, errors } = await open(1440, { name: "row-box.tsx" });
+    try {
+      const texts = () => page.locator(".zk textarea").evaluateAll((areas) => areas.map((area) => (area as HTMLTextAreaElement).value));
+      const before = await texts();
+      await page.locator(".zk-lead").first().dragTo(page.locator(".zk-lead").nth(2));
+      await settled(page);
+      expect(await texts()).toEqual([before[1]!, before[2]!, before[0]!, before[3]!]);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
   test("a row box is written with the keyboard alone", async () => {
     const { page, errors } = await open(1440, { name: "row-box.tsx" });
     try {
