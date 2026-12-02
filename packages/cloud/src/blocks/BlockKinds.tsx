@@ -82,7 +82,7 @@ const AgendaRows = (props: { rows: readonly ListRow[] }) => (
           <span class="bar" aria-hidden="true" />
           <span>
             <Title row={row} class="nm" />
-            <Show when={row.subtitle ?? row.meta}>{(sub) => <span class="sub">{sub()}</span>}</Show>
+            <Show when={row.subtitle}>{(sub) => <span class="sub">{sub()}</span>}</Show>
           </span>
           <span>
             <Show when={row.people.length > 0}>
@@ -124,17 +124,17 @@ const UnitRows = (props: { rows: readonly ListRow[]; accent?: string; locale: st
   </div>
 );
 
-/** Rows by what they carry: units read as filled places, a time as an agenda, everything else as v2 rows. */
+/** Rows by what their mapping names: units read as filled places, a time as an agenda, everything else as v2 rows. */
 const ListBlock = (props: { block: Leaf<"List">; accent?: string; locale: string }) => {
   const rows = createMemo(() => props.block.items.map((item) => listRow(props.block, item)));
   const label = () => props.block.title ?? rows()[0]?.title ?? "";
   return (
     <Show when={rows().length > 0} fallback={<Text type="meta">{props.block.empty ?? blockWords(props.locale).noItems}</Text>}>
       <Show
-        when={rows().every((row) => row.units)}
+        when={props.block.row.units}
         fallback={
           <Show
-            when={rows().some((row) => row.time)}
+            when={props.block.row.time}
             fallback={
               <List label={props.block.title}>
                 <For each={rows()}>
@@ -146,8 +146,8 @@ const ListBlock = (props: { block: Leaf<"List">; accent?: string; locale: string
                         : row.icon || row.color
                           ? { mark: { icon: iconName(row.icon) ?? "point", color: row.color ?? props.accent } }
                           : {})}
-                      meta={row.meta}
-                      current={row.state === "current" ? true : undefined}
+                      // a person who is not the row's title is named, not only shown as a face
+                      meta={[row.person === row.title ? undefined : row.person, row.meta].filter(Boolean).join(" · ") || undefined}
                       href={row.href}
                       action={row.action}
                       end={row.people.length > 0 ? <Avatar.Stack people={row.people} /> : undefined}

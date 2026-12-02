@@ -128,8 +128,9 @@ function checkList(node: Extract<Block, { kind: "List" }>, host: BlockHost, ctx:
           value.length <= LIST_PEOPLE &&
           value.every((name) => typeof name === "string" && blockLabel.safeParse(name).success && name.trim() !== ""),
       );
-    if (row.units)
-      optional(mapped(item, row.units), (value) => {
+    if (row.units) {
+      const value = mapped(item, row.units);
+      const places = (() => {
         const filled = blockDataAtPath(value, ["filled"]);
         const total = blockDataAtPath(value, ["total"]);
         return (
@@ -142,7 +143,10 @@ function checkList(node: Extract<Block, { kind: "List" }>, host: BlockHost, ctx:
           total <= 24 &&
           filled <= total
         );
-      });
+      })();
+      // a list of filled places has places in every row
+      if (!places) throw new Error("blocks_mapping");
+    }
     if (row.href) optional(mapped(item, row.href), link);
     if (row.action) optional(mapped(item, row.action.href), link);
   }
@@ -223,8 +227,9 @@ export function validateBlocks(value: unknown, host: BlockHost, ctx: BlockContex
   const check = (node: Block, depth: number): void => {
     if (++nodes > nodeLimit || depth > BLOCK_LIMITS.depth) throw new Error("blocks_limit");
     if (node.kind === "Section") node.children.forEach((child) => check(child, depth + 1));
-    // The widget kinds belong to results, approvals and search previews; a Code page draws its own panels.
-    if (host === "page" && ["Timeline", "List", "Figure", "Ticks", "Status", "Links"].includes(node.kind)) throw new Error("blocks_host");
+    // The widget kinds belong to results and search previews; Code pages and approvals take other blocks.
+    if ((host === "page" || host === "review") && ["Timeline", "List", "Figure", "Ticks", "Status", "Links"].includes(node.kind))
+      throw new Error("blocks_host");
     if (node.kind === "Links") node.items.forEach((item) => validateCloudLink(item.href, host, ctx));
     if (node.kind === "List") checkList(node, host, ctx);
     if (node.kind === "Explorer") {

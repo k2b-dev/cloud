@@ -8,6 +8,7 @@ import { parseWidgetSettings } from "../_internal/widget-settings";
 import { bindView } from "../blocks/bind";
 import { validateBlocks } from "../blocks/validate";
 import { CAPABILITY_MAX_RESULT_BYTES, capabilityResultSchema } from "../contracts/capabilities";
+import { CAPABILITY_VIEW_LEVEL } from "../contracts/capability-view-level";
 import {
   type DashboardWidgetSize,
   fitWidgetSize,
@@ -134,6 +135,7 @@ const callProvider = async (options: {
           input,
           locale: preferredLocale(c.req.raw.headers),
           widget: { size },
+          viewLevel: CAPABILITY_VIEW_LEVEL,
         }),
         signal,
       );

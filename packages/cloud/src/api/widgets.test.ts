@@ -509,6 +509,7 @@ describe("capability widgets", () => {
           origin: "http",
           locale: "de",
           widget: { size: "medium" },
+          viewLevel: 2,
           input: { place: "berlin", done: false, note: "Hello", space: "one" },
           authority: { actor: { kind: "user", user }, accessSubject: { type: "user", userId: user.id } },
         });

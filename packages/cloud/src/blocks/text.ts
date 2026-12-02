@@ -209,7 +209,13 @@ export function blocksText(blocks: readonly Block[], options: TextOptions = {}):
           .filter(Boolean)
           .join("\n");
       case "Timeline":
-        return [node.label, ...node.spans.map((span) => `${hours(span.start)}–${hours(span.end)} ${span.label}`)].join("\n");
+        // As on screen: a span outside the bar's hours is not there.
+        return [
+          node.label,
+          ...node.spans
+            .filter((span) => span.end > node.from && span.start < node.to)
+            .map((span) => `${hours(span.start)}–${hours(span.end)} ${span.label}`),
+        ].join("\n");
       case "List":
         return [
           node.title,

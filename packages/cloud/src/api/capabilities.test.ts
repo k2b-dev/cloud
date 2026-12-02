@@ -545,6 +545,33 @@ describe("capability API", () => {
     expect(forwarded?.get("x-cloud-capability-schema-hash")).toBe(compiled.manifest.queries[0]?.schemaHash);
   });
 
+  test("names the view level of the caller, and Core's own where Core draws the answer", async () => {
+    const sent = async (level: string | undefined) => {
+      let forwarded: Headers | undefined;
+      const routes = createCapabilityRoutes({
+        getCapability: async () => entry(),
+        authenticate,
+        fetch: async (_input, init) => {
+          forwarded = new Headers(init?.headers);
+          return Response.json({ data: { id: "one" } });
+        },
+      });
+      const response = await routes.request("/capabilities/v1/queries/demo/get", {
+        method: "POST",
+        headers: { "content-type": "application/json", ...(level === undefined ? {} : { "x-cloud-view-level": level }) },
+        body: JSON.stringify({ input: { id: "one" } }),
+      });
+      expect(response.status).toBe(200);
+      return forwarded?.get("x-cloud-view-level");
+    };
+    // a caller from a release without the header reads the blocks of level 1; nobody gets more than this Core knows
+    expect(await sent(undefined)).toBe("1");
+    expect(await sent("nonsense")).toBe("1");
+    expect(await sent("0")).toBe("1");
+    expect(await sent("2")).toBe("2");
+    expect(await sent("99")).toBe("2");
+  });
+
   test("exchanges the source credential for one exact target invocation in jwt mode", async () => {
     let forwarded: Headers | undefined;
     let signed: Parameters<typeof signInvocationToken>[0] | null = null;

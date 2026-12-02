@@ -96,6 +96,31 @@ test("any other list draws v2 rows: a face, a mark, a quiet note and one framed 
   expect(count(html, />Prüfen</g)).toBe(2);
 });
 
+test("every text field a list accepts is on screen", () => {
+  const agenda = draw({
+    kind: "List",
+    items: [
+      { id: "a", t: "Teamrunde", s: "Raum 2", at: "08:30" },
+      { id: "b", t: "Ganztägig", s: "Werk 2" },
+    ],
+    row: { id: ["id"], title: ["t"], subtitle: ["s"], time: ["at"] },
+  });
+  for (const word of ["Teamrunde", "Raum 2", "08:30", "Ganztägig", "Werk 2"]) expect(agenda).toContain(`>${word}<`);
+  const rows = draw({
+    kind: "List",
+    items: [{ id: "a", t: "Angebot", s: "Zeile zwei", m: "gestern", p: "Ada Lenz", h: "/app/spaces/a" }],
+    row: {
+      id: ["id"],
+      title: ["t"],
+      subtitle: ["s"],
+      meta: ["m"],
+      person: ["p"],
+      action: { label: "Prüfen", href: ["h"] },
+    },
+  });
+  for (const word of ["Angebot", "Zeile zwei", "Ada Lenz · gestern", "Prüfen"]) expect(rows).toContain(word);
+});
+
 test("an empty list says so in the reader's language unless the app words it", () => {
   const empty = { kind: "List", items: [], row: { id: ["id"], title: ["t"] } } as Block;
   expect(draw(empty)).toContain("Nichts zu zeigen.");

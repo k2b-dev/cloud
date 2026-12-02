@@ -1,3 +1,4 @@
+import { resultForViewLevel } from "../blocks/view-level";
 import { capabilityToolInputSchema, normalizeCapabilityCall } from "../capabilities/calls";
 import type { AppEventDefinition, AppEventSubscriptionDefinition } from "../contracts/app-events";
 import { appStatusIssues } from "../contracts/app-status";
@@ -306,7 +307,7 @@ const providerPayload = (code: string, message: string, details?: Record<string,
 /** Serializes one framework-owned provider response exactly once and enforces the public byte bound. */
 export const serializeCapabilityProviderResult = (
   result: CapabilityProviderResult,
-  options: { nonIdempotentAction?: boolean; review?: boolean } = {},
+  options: { nonIdempotentAction?: boolean; review?: boolean; viewLevel?: number; locale?: string } = {},
 ): { body: string; status: number } => {
   if (options.nonIdempotentAction && !result.ok && result.error.code === CAPABILITY_FRAMEWORK_ERROR_CODES.invalidAppResponse) {
     const unknown = providerPayload(
@@ -316,7 +317,11 @@ export const serializeCapabilityProviderResult = (
     );
     return { body: JSON.stringify(unknown), status: 502 };
   }
-  const payload = result.ok ? result.data : providerPayload(result.error.code, result.error.message, result.error.details);
+  const payload = !result.ok
+    ? providerPayload(result.error.code, result.error.message, result.error.details)
+    : !options.review && "data" in result.data
+      ? resultForViewLevel(result.data, options.viewLevel ?? 1, options.locale)
+      : result.data;
   try {
     const body = JSON.stringify(payload);
     if (

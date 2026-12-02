@@ -28,18 +28,21 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  height: 30px;
+  min-width: 0;
+  min-height: 30px;
   /* without a text edge of its own (a result, a preview) the first sign stands on the host's edge */
   padding: 0 10px 0 min(5px, var(--k2-edge));
   border-radius: var(--k2-r-control);
   color: var(--k2-text);
   font-weight: 500;
-  white-space: nowrap;
+  /* a long name wraps between its words, and a word longer than the line breaks: the whole name stays readable */
+  overflow-wrap: anywhere;
 }
 .cb-place {
   display: inline-flex;
   align-items: center;
-  height: 30px;
+  min-width: 0;
+  min-height: 30px;
 }
 .cb-short a:hover {
   background: var(--k2-n100);
@@ -100,8 +103,9 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* quieter, still 4.5:1: the mockup's n400 reads at 2.6:1 on white */
 .cb-ev[data-state="past"] :is(.nm, .t) {
-  color: var(--k2-n400);
+  color: var(--k2-subtle);
 }
 .cb-ev[data-state="past"] .bar {
   opacity: 0.35;
