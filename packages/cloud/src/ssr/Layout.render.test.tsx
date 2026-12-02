@@ -166,6 +166,7 @@ const server = new Hono()
           title: [{ title: "Badges", href: "/app/badges" }, { title: c.req.query("title") ?? "Badges" }],
           focusMode: c.req.query("focusMode") === "true",
           printHint: c.req.query("printHint"),
+          ui: c.req.query("ui") === "v2" ? "v2" : undefined,
           children: "Signed-in content",
         }),
     ),
@@ -484,6 +485,22 @@ describe("Cloud layouts SSR", () => {
     expect(chrome).toContain(`href="/auth/login?redirectTo=${encodeURIComponent("/layout?mode=fullWidth&view=list")}"`);
     expect(chrome).toContain(">Sign in</span></a>");
     expect(html).not.toContain('class="cloud-tab-bar"');
+  });
+
+  test("a plain v2 Layout with a rail marks its scope as the phone bar owner", async () => {
+    const spies = [
+      spyOn(railSnapshot, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
+      spyOn(settingsMiddleware, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
+    ];
+    try {
+      const html = await (await server.request("/signed-in?ui=v2")).text();
+      const main = html.match(/<main\b[^>]*\bk2-ui\b[^>]*>/)?.[0];
+      expect(main).toContain('data-k2-host-navigation=""');
+      expect(main).toContain('data-k2-host-search=""');
+      expect(html).toContain('class="layout-rail ');
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
   });
 
   test("signed-in pages trade the header for the rail from md and publish the page trail", async () => {
