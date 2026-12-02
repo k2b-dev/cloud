@@ -89,9 +89,10 @@ Bun 1.4.4, it opens a fresh upstream connection for requests without a body;
 streamed request bodies keep connection reuse because Bun cannot replay them.
 Bodyless POST and PATCH requests deliberately use fresh connections too.
 This adds a TCP connection per bodyless request and a TLS handshake for HTTPS
-upstreams. The gateway also sends `Connection: close` so a Bun app closes first,
-moving normal TCP TIME_WAIT ownership to the app rather than the gateway's
-ephemeral ports. The client-to-gateway connection can still be reused.
+upstreams. The gateway also sends `Connection: close` so a Bun app initiates
+closure rather than waiting for the gateway to close. This reduces TCP
+TIME_WAIT ownership on the gateway's ephemeral ports. The client-to-gateway
+connection can still be reused.
 
 If the gateway closes first, a default Linux ephemeral range of 32768–60999
 provides 28,232 ports per source IP and upstream IP:port. With 60 seconds in
@@ -99,9 +100,17 @@ TIME_WAIT and no eligible port reuse, that is about **470 bodyless requests
 per second** sustained to that destination. Concurrent open requests reduce
 that budget. Check the actual port range, TIME_WAIT ownership and reuse policy
 on the operator's network; loopback measurements can hide exhaustion. Sending
-`Connection: close` shifts normal successful-response closure to the app, but
-does not guarantee which peer closes first on every failure or with other
-upstream servers.
+`Connection: close` shifts most successful-response TIME_WAIT to the app, but
+Bun fetch can race the app's FIN when it finishes reading the response. It
+does not eliminate gateway TIME_WAIT, even with Bun apps. Failures and other
+upstream servers can also leave the gateway closing first.
+
+A Bun 1.4.4 test on a non-loopback IPv4 address sent 2,000 bodyless requests
+per case at concurrency 1, 8 and 32. Without the close header, the gateway had
+2,000/2,000/1,990 TIME_WAIT sockets; with it, 50/296/69. The app held
+1,966/1,993/2,000 instead. The gateway and app can both enter TIME_WAIT after
+a simultaneous close. Client connections stayed at 1/8/32. These were short
+bursts, not a sustained-capacity test.
 
 Bun's `keepalive: false` also disables TCP keepalive probes. A half-open
 bodyless response therefore relies on the gateway's 240-second idle budget
