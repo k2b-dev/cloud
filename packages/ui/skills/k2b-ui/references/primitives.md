@@ -39,7 +39,8 @@ The working surface of an app: one per screen.
 
 - `sidebar` (usually `Nav`), `sidebarWidth` (default 200–248), `sidebarLabel`
   (name of its grip).
-- `head`: a `Bar` across the main column (56 px).
+- `head`: a `Bar` across the main column (56 px; a standalone phone
+  navigation row with a sidebar is 44 px).
 - `top`: the page as a whole across every column, under the head and
   above a list and its open detail alike (a mirror's figure, its last sync
   and its exceptions; a `Band` or a port's `Canvas`). It keeps its place
@@ -85,7 +86,20 @@ The working surface of an app: one per screen.
   whole, such as a `Heat` with a line that sums it up.
 - Tablet: where the sidebar at its default does not fit beside every column
   at its minimum, it becomes a drawer with a button at the start of the head.
-- Phone (< 768 px): the sidebar leaves, every head action stays; only the
+- Phone (< 768 px): a standalone workspace with a sidebar shows its menu
+  button beside the location and views in one 44 px head. It opens the
+  sidebar in the existing navigation sheet; Escape, a swipe or picking an
+  entry closes it. Search, folds and scroll keep their state. A host that
+  supplies a phone bar marks the v2 scope with `data-k2-host-search`,
+  `data-k2-host-menu` or `data-k2-host-navigation`, so workspaces inside it,
+  including nested `k2-ui` scopes, add no second menu button. Use
+  `data-k2-host-navigation` when the host offers neither search nor a page menu. The server already sends the
+  sidebar room and trigger; the phone head has its final height before
+  the browser attaches its behaviour.
+  Put the location and `Tabs` in `Bar start` inside an `Inline`: the active
+  view's mark meets the head's line. The location-to-view gap is 16 px on
+  the phone, 12 px on the desktop, as in the starter's phone head.
+  The sidebar column leaves, every head action stays; only the
   `floats` twin of `primary` leaves the head. In a head narrower than
   600 px, an action with a symbol and words keeps only its symbol (its
   words stay its name), a worded `Menu` with a symbol too, without its
@@ -113,10 +127,6 @@ The working surface of an app: one per screen.
   Cloud page with `ui: "v2"` has the entry; a standalone app renders one
   `.client.tsx` on the page:
   `export default () => { onMount(() => onCleanup(attachWorkspaces())); return null; }`.
-  **Phone navigation gap (#5059 item 39):** `Workspace` has no phone menu
-  button or navigation sheet; attaching it does not supply them. A
-  standalone mockup draws both; the host owns them during the port until
-  v2 provides them (look rule 11, separate from the 44 px head-height gap).
 
 ### Pane
 
@@ -541,7 +551,7 @@ link; this content rule deliberately uses only the row's link. A `Row`:
   (the list's length when all are earlier). Assistive technology hears it as
   an entry "Jetzt, 10:40".
 - `select: { selected, mode: "tint" }`: the row currently chosen for pairing, with the selection tint and `aria-current`, without a checkbox, selection keys or `onChange`.
-- `select: { selected, onChange(selected, { range }), active? }`: the row
+- `select: { selected, onChange(selected, { range }), active?, unavailable? }`: the row
   can be chosen (pair it with `StatusRow select` and `selection`). Give it
   to every row that can be chosen, always. A box named by the title stands
   over the symbol, person or dot, in its place, so nothing moves when it
@@ -556,6 +566,11 @@ link; this content rule deliberately uses only the row's link. A `Row`:
   rows of a list side by side (as `List` renders them). A selected row is
   blue, also while it is
   `current`; `yours` and `selected` share that blue tint on purpose.
+  `unavailable` is the reason a row cannot be selected. Its disabled box
+  appears like other boxes, with a tip (hover, keyboard focus of the box or its row, tap)
+  and an accessible description; the row still opens. Space does nothing and Shift+arrow skips it. When applying a
+  range in the app, skip unavailable rows too. If a selected row becomes
+  unavailable, the app must remove its key from the controlled selection.
 - `drag: { data, label }`: the row can be dragged with the mouse onto a
   `Nav` place with `drop: navDrop(…)` (a mail onto a folder); it stays quiet in the list
   meanwhile. For a chosen row pass the whole selection as `data`. Not on a
@@ -654,7 +669,7 @@ then 44 px, as the mockup's lists), its
 takes a `mark` as well.
 
 A large table (Grids, a work list) adds, all optional: `rowKey(row)` (needed
-for the next three), `select: { selected, onChange, all, row }` (a box
+for the next three), `select: { selected, onChange, all, row, unavailable? }` (a box
 column; pair it with `StatusRow selection`), `current` (the open row's key,
 tinted), `sticky` (first column stays while scrolling sideways), `group(row)
 => { key, head: () => JSX, meta?, count?, action? }` (tinted group rows;
@@ -663,6 +678,11 @@ direction }` (the column sorted now: an arrow and darker words in its head,
 `aria-sort` on it), `phone(row) => { lines, avatar?, time?, marks?
 }` (on the phone each row becomes a two-line row instead: `time` top right,
 `marks` at the end of the second line, such as the entry's state chip).
+
+`select.unavailable(row)` returns a reason or `undefined`. Its disabled
+box has that reason as a tip and accessible description. Select-all
+replaces the selection with eligible visible keys; clearing it clears the
+selection. The app removes selected keys that become unavailable.
 
 Give every table whose column widths add up to more than a phone (about
 350 px after the dropped ones) a `phone(row)`; otherwise its last columns
