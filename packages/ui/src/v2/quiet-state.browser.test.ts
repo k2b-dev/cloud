@@ -59,6 +59,7 @@ for (const width of [1440, 1024, 390])
         return {
           ink,
           neutral: tone("--k2-n400"),
+          okDot: tone("--k2-ok-dot"),
           warn: tone("--k2-warn-ink"),
           bad: tone("--k2-bad"),
           states: chips.map((chip) => {
@@ -87,8 +88,13 @@ for (const width of [1440, 1024, 390])
       expect([verzug!.color, verzug!.weight]).toEqual([found.warn, "400"]);
       expect([gestoppt!.color, gestoppt!.weight]).toEqual([found.bad, "400"]);
       expect(found.warn).not.toBe(found.ink);
-      // the full chip beside them keeps its tinted round
+      // the full chip beside them keeps its tinted round, and its dot the green of that ground: one mark, one system
       expect(loud!.background).not.toBe("rgba(0, 0, 0, 0)");
+      expect(loud!.dot).toBe(found.okDot);
+      // an unread row is a signal, not an OK state: its dot is green
+      expect(
+        await page.locator(".k2-row[data-unread] > .k2-row-lead > .k2-dot").evaluate((dot) => getComputedStyle(dot).backgroundColor),
+      ).toBe(found.okDot);
       // the word carries the meaning: the dot says nothing of its own
       expect(await page.getByText("Verzug", { exact: true }).count()).toBe(1);
       expect(
@@ -118,6 +124,28 @@ for (const width of [1440, 1024, 390])
     });
   });
 
+test("the dot of a full OK chip keeps its green in light and dark themes", async () => {
+  await withPage(1440, async (page) => {
+    for (const theme of ["light", "dark"]) {
+      await page.locator("body").evaluate((body, theme) => {
+        body.dataset.theme = theme;
+      }, theme);
+      const colours = await page
+        .locator('.k2-chip[data-status="ok"]:not([data-quiet]) .k2-dot')
+        .first()
+        .evaluate((dot) => {
+          const probe = document.createElement("span");
+          probe.style.background = "var(--k2-ok-dot)";
+          dot.parentElement!.append(probe);
+          const green = getComputedStyle(probe).backgroundColor;
+          probe.remove();
+          return { dot: getComputedStyle(dot).backgroundColor, green };
+        });
+      expect(colours.dot).toBe(colours.green);
+    }
+  });
+});
+
 test("the OK dot stays neutral in light and dark themes", async () => {
   await withPage(1440, async (page) => {
     for (const theme of ["light", "dark"]) {
@@ -125,7 +153,7 @@ test("the OK dot stays neutral in light and dark themes", async () => {
         body.dataset.theme = theme;
       }, theme);
       const colours = await page
-        .locator('.k2-chip[data-status="ok"] .k2-dot')
+        .locator('.k2-chip[data-quiet][data-status="ok"] .k2-dot')
         .first()
         .evaluate((dot) => {
           const probe = document.createElement("span");
