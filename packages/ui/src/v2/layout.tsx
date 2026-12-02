@@ -181,7 +181,7 @@ export type WorkspaceProps = {
    * right width. Inside `WorkspaceLayout` it comes from there when not set.
    */
   sidebarCollapsed?: boolean;
-  /** The head across the main column: a `Bar` (56 px here) with tabs or a path and the actions. */
+  /** The head across the main column: a `Bar` with tabs or a path and actions; 56 px, or 44 px with standalone phone navigation. */
   head?: JSX.Element;
   /**
    * What stands across every column under the head, above a list and its open detail alike: the page as a whole, such
@@ -285,7 +285,7 @@ const HeadBlockContext = createContext<HeadBlock>();
  * The sidebar stands beside the columns while the workspace holds it at its default width and every column at its
  * minimum, with the lines between them; a detail it declares (`detail`) counts also while it is closed. Where it does
  * not (a tablet, a narrow window), the sidebar is a drawer from the start of the window, opened by a button at the
- * start of the head; picking an entry in it closes it. The stylesheet decides this from the workspace's own width, on
+ * start of the head; on a standalone phone the same sidebar opens as a sheet. Picking an entry closes it. The stylesheet decides this from the workspace's own width, on
  * the server's page too, so nothing moves when the page comes alive. The drawer holds the sidebar's own nodes while it
  * is open, so its scroll position and open folds stay. The rule is a `<style>` of the workspace; a page whose content
  * security policy allows no inline style keeps the sidebar as a column.
@@ -352,7 +352,7 @@ export const Workspace = (props: WorkspaceProps) => {
     `@media (min-width: 768px) { .k2-ui [data-k2-ws="${id}"] > .k2-ws-side { max-width: calc(100% - ${room() - width().default}px); } ` +
     `@container k2-ws-${id} (width < ${room()}px) { ` +
     `.k2-ui [data-k2-ws="${id}"] > :is(.k2-ws-side, .k2-ws-side + .k2-seam) { display: none; } ` +
-    `.k2-ui [data-k2-ws="${id}"] > .k2-ws-main { --k2-ws-toggle: inline-flex; --k2-ws-collapse: none; --k2-ws-drawer: 1; } } }`;
+    `.k2-ui [data-k2-ws="${id}"] > .k2-ws-main { --k2-ws-toggle: inline-flex; --k2-ws-collapse: none; --k2-ws-drawer: 1; --k2-ws-away: 1; } } }`;
   let element: HTMLDivElement | undefined;
   // The sidebar's width while its grip has moved it; its default until then. It gives the columns at most what they
   // need beyond their minimum (the room above without the sidebar's default).

@@ -3,7 +3,6 @@ import { type AuthContext, auth, middleware } from "@k2b/cloud/server";
 import { Hono } from "hono";
 import { websocket } from "hono/bun";
 import apiRoutes from "./api";
-import { recentNotesWidgetHandler } from "./api/widgets";
 import { notebooksCapabilities } from "./capabilities";
 import { app, ssr } from "./config";
 import pageRoutes, { adminPages as adminPageRoutes } from "./frontend";
@@ -27,7 +26,6 @@ const result = await app.start({
   capabilities: notebooksCapabilities,
   fetch: router.fetch,
   openapi: apiRoutes,
-  widgets: { recent: recentNotesWidgetHandler },
   lifecycle: {
     setup: async () => {
       await migrate();
