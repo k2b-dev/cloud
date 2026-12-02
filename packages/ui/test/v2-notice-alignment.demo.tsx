@@ -3,7 +3,7 @@ import { Notice } from "../src/v2";
 
 const cases = (["note", "ai", "bad", "warn"] as const).flatMap((tone) =>
   [false, true].flatMap((inset) =>
-    [false, true].flatMap((deeds) =>
+    ([false, true, "primary"] as const).flatMap((deeds) =>
       [false, true].flatMap((bare) =>
         [false, true].flatMap((wrap) => [false, true].map((titled) => ({ tone, inset, deeds, bare, wrap, titled }))),
       ),
@@ -24,7 +24,8 @@ export function Demo() {
             inset={item.inset}
             icon={item.bare ? false : undefined}
             title={item.titled ? "Connection status" : undefined}
-            actions={item.deeds ? [{ label: "Details", onClick: () => undefined }] : undefined}
+            actions={item.deeds ? [{ label: "Erneut versuchen", onClick: () => undefined }] : undefined}
+            primary={item.deeds === "primary" ? { label: "Neu laden", onClick: () => undefined } : undefined}
           >
             {item.wrap
               ? "The connection is available. The next update includes delivery information, the latest activity and all repair instructions for the workshop and the accounting team."

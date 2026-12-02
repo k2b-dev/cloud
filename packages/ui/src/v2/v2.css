@@ -7295,10 +7295,6 @@
 .k2-ui .k2-notice[data-tone="note"] {
   --k2-notice-ink: var(--k2-note-ink);
 }
-/* without a title its words stand in the middle beside the sign and the deeds */
-.k2-ui .k2-notice[data-inset]:not([data-title]) > .k2-notice-text {
-  grid-row: 1 / span 2;
-}
 /* An untitled notice has one text row. Its sign and adjacent deeds follow the first line, rather than centring
    across an empty second row or a wrapped paragraph. Negative deed margins keep their control height out of the
    text track; the band's minimum and an inset's deed minimum still reserve the same outer height. */
@@ -7311,9 +7307,11 @@
 .k2-ui .k2-notice:not([data-title]):is([data-tone="note"], [data-tone="ai"]) {
   --k2-notice-line: 20px;
 }
-.k2-ui .k2-notice:not([data-title]):has(> .k2-notice-end > .k2-btn[data-variant="secondary"]) {
+.k2-ui .k2-notice:not([data-title]):has(> .k2-notice-end > .k2-btn:not([data-variant="text"])) {
   --k2-notice-deed: var(--k2-h-control);
-  min-height: calc(var(--k2-h-control) + 17px);
+}
+.k2-ui .k2-notice:not([data-title], [data-inset]):has(> .k2-notice-end) {
+  min-height: max(var(--k2-h-row2), calc(var(--k2-notice-deed) + 17px));
 }
 .k2-ui .k2-notice[data-inset]:not([data-title]):has(> .k2-notice-end) {
   min-height: calc(var(--k2-notice-deed) + 18px);

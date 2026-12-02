@@ -56,22 +56,24 @@ for (const width of [1440, 390])
             line,
             icon: sign,
             end: box(notice.querySelector(".k2-notice-end")),
+            deeds: [...notice.querySelectorAll(".k2-notice-end > .k2-btn")].map((element) => box(element)!),
             title: box(notice.querySelector(".k2-notice-title")),
             delta: sign ? sign.y + sign.height / 2 - (words.y + line / 2) : null,
           };
         }),
       );
-      expect(metrics).toHaveLength(128);
+      expect(metrics).toHaveLength(192);
       for (const found of metrics) {
         if (found.titled) continue;
         if (found.delta !== null) expect(Math.abs(found.delta)).toBeLessThanOrEqual(0.5);
         if (found.end) {
-          if (width >= 768 || found.bare)
-            expect(Math.abs(found.end.y + found.end.height / 2 - (found.text.y + found.line / 2))).toBeLessThanOrEqual(0.5);
-          else expect(found.end.y).toBeGreaterThanOrEqual(found.text.y + found.text.height);
+          if (width >= 768 || found.bare) {
+            for (const deed of found.deeds)
+              expect(Math.abs(deed.y + deed.height / 2 - (found.text.y + found.line / 2))).toBeLessThanOrEqual(0.5);
+          } else expect(found.end.y).toBeGreaterThanOrEqual(found.text.y + found.text.height);
         }
         if (!found.inset && (!found.end || width >= 768 || found.bare) && found.text.height <= found.line + 0.5) {
-          expect(found.height).toBe(52);
+          expect(found.height).toBe(Math.max(52, (found.end?.height ?? 0) + 17));
           expect(Math.abs(found.text.y + found.line / 2 - found.height / 2)).toBeLessThanOrEqual(0.5);
         }
       }
