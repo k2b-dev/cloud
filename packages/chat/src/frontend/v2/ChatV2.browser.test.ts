@@ -472,6 +472,9 @@ for (const [width, height] of [
       // reload keeps the discussion that the address names
       await page.goBack();
       await page.waitForURL(new RegExp(`/c/${place}/t/${threads[1]}`));
+      // the way back has drawn its discussion before the reload: in WebKit the history step can still be loading when
+      // the address has changed, and a reload then interrupts it ("Frame load interrupted")
+      await detail.locator('[data-k2-part="RecordHead"]', { hasText: "Besichtigung" }).waitFor();
       await page.reload();
       await detail.locator('[data-k2-part="RecordHead"]', { hasText: "Besichtigung" }).waitFor();
       expect(errors).toEqual([]);

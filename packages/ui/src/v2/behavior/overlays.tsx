@@ -119,7 +119,7 @@ const holdSheetBottom = (element: HTMLElement) => {
  * host. A tap scrolls nothing, so the scroll its press starts (a calendar's step that scrolls its day into view) is a
  * script's and is put back. Only touch moves the host: a wheel or the keys on a touch screen are put back too.
  */
-const holdSheetOpen = (element: HTMLElement) => {
+export const holdSheetOpen = (element: HTMLElement) => {
   const doc = element.ownerDocument;
   const view = doc.defaultView;
   if (!view) return;

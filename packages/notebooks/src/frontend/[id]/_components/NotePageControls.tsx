@@ -2,12 +2,16 @@ import { cloudAvatarSource } from "@k2b/cloud/account/ui";
 import type { NotebookPresenceParticipant } from "@k2b/cloud/contracts";
 import { Dropdown, type DropdownItem, useLocale } from "@k2b/ui";
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import type { NoteLook } from "../../../lib/note-appearance";
 import { navigateToNotebookNote } from "../../lib/soft-navigation";
 import { buildNoteUrl, buildVersionsUrl } from "../../params";
 import { notebookWorkspaceMessages } from "../messages";
 import { bookMessages } from "./book/messages";
 import { commentMessages } from "./comments/messages";
 import { DETAIL_PANEL_STATE_EVENT, DETAIL_PANEL_TOGGLE_EVENT, PRESENCE_EVENT } from "./detail/events";
+import { noteLookMessages } from "./look/messages";
+import { NoteSymbolGlyph } from "./look/NoteLook";
+import { type LookPicker, NOTE_LOOK_OPEN_EVENT } from "./look/note-look";
 import { PageFaces } from "./NotePageFaces";
 import NoteViewMenu from "./NoteViewMenu";
 
@@ -22,6 +26,8 @@ export type NotePageProps = {
   initialDetailsOpen: boolean;
   fullWidth: boolean;
   initialRich: boolean;
+  /** The note's symbol and cover: in Write the phone's sheet offers to change them (look/NoteLook.tsx). */
+  look?: () => NoteLook;
 };
 
 /** The note's open comments and how to open them; only the editor knows them. */
@@ -132,7 +138,11 @@ export function NotePageSheet(props: NotePageProps & { comments?: NoteComments; 
   const views = useViews(props);
   const t = views.t;
   const locale = useLocale();
+  const look = () => noteLookMessages.resolve([locale()]).t;
   let button: HTMLButtonElement | undefined;
+  // the sheet closes first; the picker then opens over the note, and the focus comes back to this button
+  const openLook = (picker: LookPicker) =>
+    requestAnimationFrame(() => window.dispatchEvent(new CustomEvent(NOTE_LOOK_OPEN_EVENT, { detail: { picker } })));
   const items = (): DropdownItem[] => [
     {
       sectionLabel: t().view,
@@ -148,6 +158,23 @@ export function NotePageSheet(props: NotePageProps & { comments?: NoteComments; 
     ...(props.writing?.() ?? []),
     {
       items: [
+        // the phone has no pointer over the title: the sheet offers the note's symbol and cover (cloud-dev/notebooks-editor-pill v4, 5g)
+        ...(props.look && props.mode === "edit" && props.canEdit
+          ? [
+              {
+                label: look().symbol,
+                icon: "ti ti-mood-smile",
+                trailing: props.look().icon ? <NoteSymbolGlyph icon={props.look().icon} /> : undefined,
+                action: () => openLook("symbol"),
+              },
+              {
+                label: look().cover,
+                icon: "ti ti-photo",
+                trailing: props.look().cover ? (props.look().cover?.kind === "image" ? look().image : look().colour) : undefined,
+                action: () => openLook("cover"),
+              },
+            ]
+          : []),
         ...(props.hasDetails ? [{ label: t().details, icon: "ti ti-layout-sidebar-right", action: toggleDetails }] : []),
         ...(props.comments
           ? [
@@ -173,16 +200,45 @@ export function NotePageSheet(props: NotePageProps & { comments?: NoteComments; 
   );
 }
 
+/** The editor's frequent tools in its pill's order (EditorToolbar `tools`); the wide ones leave beside the open details. */
+const ROOM_TOOLS: { icon: string; wideOnly?: boolean }[] = [
+  { icon: "ti-bold" },
+  { icon: "ti-italic" },
+  { icon: "ti-link" },
+  { icon: "ti-list", wideOnly: true },
+  { icon: "ti-checkbox" },
+  { icon: "ti-table" },
+  { icon: "ti-paperclip", wideOnly: true },
+  { icon: "ti-message-circle", wideOnly: true },
+  { icon: "ti-dots-vertical" },
+];
+
 /**
  * The pill as the server draws it, and in Read the only one: the page half, and in Write the room the editor's tools
  * take once it has loaded (the editor then draws the whole pill), so the pill keeps its width and place.
  */
 export default function NotePillRow(props: NotePageProps) {
+  const locale = useLocale();
+  const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
   return (
     <div class="notebooks-editor-toolbar nb-pillrow">
       <div class="k2b-pill nb-pill" data-mode={props.mode}>
         <Show when={props.mode === "edit"}>
-          <span class="nb-pill-tools-room" aria-hidden="true" />
+          {/* The editor's writing tools as the server draws them, asleep: the same signs in the same places, so the pill
+              shows its whole self at once, as the mockup does; the editor's live tools take their place once it loads. */}
+          <span class="nb-pill-tools-room" aria-hidden="true">
+            <span class="nb-room-style">
+              {t().normalText}
+              <i class="ti ti-chevron-down" />
+            </span>
+            <For each={ROOM_TOOLS}>
+              {(tool) => (
+                <span class="nb-room-tool" data-wide-only={tool.wideOnly ? "" : undefined}>
+                  <i class={`ti ${tool.icon}`} />
+                </span>
+              )}
+            </For>
+          </span>
           <span class="nb-sep" aria-hidden="true" />
         </Show>
         <NotePagePill {...props} />

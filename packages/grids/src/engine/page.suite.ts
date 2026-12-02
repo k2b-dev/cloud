@@ -1,0 +1,75 @@
+import { describe, expect, test } from "bun:test";
+import { GridsBase } from "./base";
+import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
+import { tablePage } from "./page";
+import { GridsDbError, type Host } from "./store";
+
+const code = async (p: Promise<unknown>) =>
+  p.then(
+    () => "ok",
+    (e: unknown) => (e instanceof GridsDbError ? e.code : Promise.reject(e)),
+  );
+
+/** A page of a table: filtered, ordered, grouped and summed in the base, bounded, on every host. */
+export function pageSuite(host: Host) {
+  describe(`table pages on ${host.kind}`, () => {
+    let n = 0;
+    const invoices = async () => {
+      const base = await GridsBase.create(host, `pg${n++}`, invoicesSchema, frozenClock());
+      const mia = await base.insert(anna, "customer", { name: "Mia" });
+      const tom = await base.insert(anna, "customer", { name: "Tom" });
+      const ids: number[] = [];
+      for (const [customer, day] of [
+        [mia, "2026-11-02"],
+        [tom, "2026-11-10"],
+        [mia, "2026-11-20"],
+        [tom, "2026-11-28"],
+      ] as const)
+        ids.push(await base.insert(anna, "invoice", { customer_id: customer, issue_date: day, kind: "invoice", lines: sampleLines }));
+      await base.finalise(ben, "invoice", ids[0]!, { vat_total: 4055, gross_total: 25787, pdf: "file:a", einvoice: "file:b" });
+      return { base, mia, tom, ids };
+    };
+
+    test("filters, order and pages; groups count and sum over all their records, not only the page", async () => {
+      const { base, mia, tom, ids } = await invoices();
+      const all = await tablePage(base, "invoice", { sort: { field: "issue_date", direction: "asc" } });
+      expect([all.total, all.matching, all.rows.map((r) => r.id)]).toEqual([4, 4, ids]);
+      expect(all.titles.customer_id).toEqual({ [mia]: "Mia", [tom]: "Tom" });
+
+      const mias = await tablePage(base, "invoice", { filters: [{ field: "customer_id", in: [mia] }] });
+      expect([mias.matching, mias.rows.map((r) => r.id)]).toEqual([2, [ids[2], ids[0]]]);
+      const late = await tablePage(base, "invoice", { filters: [{ field: "issue_date", min: "2026-11-15" }] });
+      expect(late.matching).toBe(2);
+
+      const grouped = await tablePage(base, "invoice", { group: "state", limit: 1, sort: { field: "issue_date", direction: "asc" } });
+      expect(grouped.rows).toHaveLength(1);
+      expect(grouped.groups.map((g) => [g.key, g.count])).toEqual([
+        ["draft", 3],
+        ["final", 1],
+      ]);
+      const net = all.rows.reduce((sum, row) => sum + Number(row.net_total), 0);
+      expect(grouped.groups.reduce((sum, g) => sum + g.sums.net_total!, 0)).toBe(net);
+      expect(grouped.groups[1]!.sums.gross_total).toBe(25787);
+    });
+
+    test("a record someone changed since a screen read it is not overwritten", async () => {
+      const { base, ids } = await invoices();
+      const draft = ids[1]!;
+      const seen = Number((await base.get("invoice", draft))!.revision);
+      await base.update(anna, "invoice", draft, { issue_date: "2026-11-11" }, { expectRevision: seen });
+      expect(await code(base.update(ben, "invoice", draft, { issue_date: "2026-11-12" }, { expectRevision: seen }))).toBe("changed");
+      expect((await base.get("invoice", draft))!.issue_date).toBe("2026-11-11");
+    });
+
+    test("only what the table has, within bounds: anything else is a query error", async () => {
+      const { base } = await invoices();
+      expect(await code(tablePage(base, "invoice", { filters: [{ field: "nope", in: [1] }] }))).toBe("query");
+      expect(await code(tablePage(base, "invoice", { group: "issue_date" }))).toBe("query");
+      expect(await code(tablePage(base, "invoice", { filters: [{ field: "lines", in: [1] }] }))).toBe("query");
+      expect(await code(tablePage(base, "invoice", { offset: 1_000_000 }))).toBe("query");
+      const many = Array.from({ length: 21 }, () => ({ field: "kind", in: ["invoice"] }));
+      expect(await code(tablePage(base, "invoice", { filters: many }))).toBe("query");
+      expect((await tablePage(base, "invoice", { limit: 5000 })).rows.length).toBeLessThanOrEqual(1000);
+    });
+  });
+}

@@ -14,6 +14,17 @@ Cloud has two kinds of tests. Unit, render, and behavior tests run anywhere.
 Integration tests need real infrastructure and run only when you point them at
 it explicitly.
 
+Unit tests must also pass with no `CLOUD_TEST_*` targets. CI supplies Valkey,
+so its infrastructure preload initializes the platform clients; without a
+target, it deliberately leaves them uninitialized. Tests that construct SQL
+fragments or spy on native client methods must call `initializeTestPlatform()`
+from `scripts/fixtures/platform.ts` in their setup and close their clients in
+teardown. This creates native handles without requiring a server; database
+executions still need a stub or a gated integration suite. Partial module mocks
+must preserve the real module's other exports instead of relying on the preload
+having loaded them. `scripts/fixtures/platform-offline.test.ts` checks these
+fixtures with all infrastructure targets removed, including in CI.
+
 ## Run every check
 
 ```bash
@@ -253,6 +264,21 @@ instead. The `one-shot-visibility` check rejects new one-shot visibility
 assertions in browser tests, suites, and harnesses. Known findings live in
 `scripts/checks/one-shot-visibility.baseline`. Its counts can only decrease;
 `bun scripts/check.ts one-shot-visibility --fix` lowers them.
+
+Count what a person sees, not what the DOM holds. A component can keep parts it
+does not draw at the current size: a table keeps its phone rows beside its
+table, and a month cell keeps rows for other heights. A raw `count()` or
+`querySelectorAll(…).length` counts those too, so the test passes or fails for
+the wrong reason. Count with `visibleCount(locator)` and read with
+`visibleTexts(locator)` from `@k2b/ui/v2/testing`, or use a `:visible` selector
+or `locator.filter({ visible: true })`. The `visible-counts` check rejects new
+raw counts of rows, items, and segments (`.k2-row`, `__row`, `__item`,
+`__segment`, `__more`, `-item` classes, and the `row`, `listitem`, and `option`
+roles) in browser tests, suites, and harnesses. A line comment
+`// all-forms: <reason>` on the statement or directly above allows a count of
+every form on purpose, such as the size of the DOM. Known findings live in
+`scripts/checks/visible-counts.baseline`. Its counts can only decrease;
+`bun scripts/check.ts visible-counts --fix` lowers them.
 
 Scroll-driven animations, such as the navigation label fade in `@k2b/ui`,
 keep running and never finish. Before waiting for page animations to stop or
@@ -1364,8 +1390,10 @@ deterministic per process; the `o` mark never appears in `readableId()` output,
 so fixture IDs stay apart from service-generated IDs.
 
 Never cut a random UUID or `Math.random()` to short-ID length: the small space
-repeats and fails a unique index at random. `bun run check` flags this with the
-`test-short-ids` rule.
+repeats and fails a unique index at random. Truncated SQL hashes such as
+`substr(md5(seed || row_id), 1, 6)` have the same collision risk, even with
+distinct inputs. The `test-short-ids` rule flags both forms, including SQL
+hash inputs split across template interpolations.
 
 ### Statement budgets for hot paths
 
@@ -1468,6 +1496,28 @@ boot smoke, run when
 their inputs changed. The gate runs on the pull request and again in the merge
 queue, and its result is authoritative.
 
+On a pull request, the unit, WebKit, and integration shards test only the
+affected workspaces: the changed ones, every workspace that depends on them
+through its `package.json`, and every workspace whose source names a path in
+them. A workspace whose tests walk every workspace (through `packageIds()`,
+`appIds()`, `workspacePackages()` or a `packages/*` glob), such as Cloud's
+capability catalog test, runs with every selection. A moved file counts at its old and
+its new path. WebKit also runs when the selection holds a workspace with
+browser tests. The workspace root suites under `tests/` and `scripts/` always run.
+The full set runs when a change touches a shared workspace (`packages/cloud`,
+`packages/core`, `packages/editor`, `packages/gateway`, `packages/ssr`,
+`packages/stdlib`, `packages/ui`) or any path outside a workspace, and always
+in the merge queue, on `workflow_dispatch` and in nightly runs. Rule files
+under `scripts/checks/` are the exception: the `check` job runs every rule,
+and their tests are in the `scripts` root suite, so a changed rule runs only
+the workspaces whose source imports it. `scripts/affected-workspaces.ts`
+prints the selection and the shard counts the matrices use:
+
+```bash
+git diff --name-only origin/main HEAD | bun scripts/affected-workspaces.ts
+bun run test --workspaces "packages/mail packages/chat"
+```
+
 `gate` runs with `always()` and rejects draft PR events before aggregation,
 so a light result for the same head SHA cannot authorize a PR after it becomes
 ready. Full runs aggregate every job and require `mirror`, `unit`, and
@@ -1476,8 +1526,15 @@ optional jobs; failed or cancelled jobs fail the full gate. The `ci-gate`
 rule and its tests check the job list, exact draft and path conditions,
 the red draft gate, skip allowances, event triggers, and concurrency policy.
 
-Unit tests run in fifteen shards, WebKit tests in twenty-six, and integration
-tests in six. Each mode uses its own measured seconds per suite in
+The full test set uses at least fifteen unit shards and thirty WebKit shards,
+and six integration shards. Unit and WebKit counts follow the total measured
+weight, reserving 15% of aggregate capacity for growth. The actual plan must
+still fit the existing 15-minute unit or 11-minute WebKit target on every shard.
+CI discovers the actual suites, so new files also contribute
+their table's median weight. The minimum counts preserve existing headroom;
+the 20-minute execution budgets stay unchanged. A suite that exceeds the
+target on its own still needs to split or have its measurement refreshed;
+adding shards cannot divide it. Each mode uses its measured seconds per suite in
 `scripts/test-weights.json`, assigning the longest suites first. An unknown
 suite counts as the median of its table. The browser table contains WebKit
 measurements; Chromium runs inside the unit suites. Equal weights use the suite
@@ -1559,6 +1616,12 @@ budget unchanged. Refresh after browser suites grow or timings drift, even
 when the jobs still pass. An outdated table can balance predicted times while
 leaving actual times far apart.
 
+Each completed green suite immediately reports when it exceeds its planning
+weight by more than 20%, including the median estimate used for a new or
+renamed suite. The annotation remains available if a later suite exhausts the
+shard budget. Refresh those measurements before queueing the change; a new
+suite's median estimate is not evidence that a long browser flow fits it.
+
 The runner tests check that every unit, WebKit, and integration suite is
 assigned exactly once and each predicted shard fits its target. WebKit must
 fit 55% of its 20-minute execution budget. They also cover deterministic
@@ -1637,6 +1700,14 @@ with Docker and npm available:
 bun run --cwd packages/ui build
 bun --no-env-file scripts/heavy.ts bun scripts/check-cloud-packed-consumer.ts --release
 ```
+
+Both the Cloud and UI packed-consumer installs inherit the repository's minimum
+release age. If Bun explicitly blocks dependency resolution on that policy, the
+check reports `PACKED_CONSUMER_RELEASE_AGE_BLOCKED` and retains Bun's original
+output with the package, required range, and age limit. Inspect that dependency:
+its required version must reach the configured age, or the upstream dependency
+range must be corrected. The check stays failed because consumer validation is
+incomplete. It does not retry, skip validation, or relax the age policy.
 
 The release checks parse with the `release-please` root devDependency, which
 `bun install` provides, so they need no download. The `release-please-version`
@@ -1880,7 +1951,7 @@ NODE_ENV=production APP_ID=grids bun run packages/cloud/scripts/build.ts
 ```
 
 `bun run test` runs the browser tests in Chromium. The gate's `webkit` job runs
-them again in WebKit in thirty shards with `bun run test --browser`, against
+them again in WebKit in at least thirty full-set shards with `bun run test --browser`, against
 the Playwright image as in [Run WebKit locally](#run-webkit-locally). It runs
 when a workspace with browser tests or a shared input such as `packages/cloud`
 or `scripts/` changed. At its end, it lists every process that crashed on the

@@ -7,7 +7,7 @@ import { renderToString } from "solid-js/web";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 
 /**
- * Serves Mail's mailbox on the v2 pilot with the mockup's data (mail-v2.browser-fixture.tsx): server render, the real
+ * Serves Mail's mailbox on the v2 with the mockup's data (mail-v2.browser-fixture.tsx): server render, the real
  * island bundle, and the few Mail APIs the open page calls. The frame is the one the v2 mockup and the Fibel screen
  * tests measure in: a 56 px rail and an 8 px card inset from 768 px, the phone bar of 52 px below.
  */
@@ -37,6 +37,10 @@ const buildIslands = () =>
   })());
 
 const { default: Fixture, mailV2Data, mailV2ReceivedPerDay, MAIL_V2_SIGNATURE } = await import("./mail-v2.browser-fixture");
+// Cloud's app bar for the images (`?rail=1`), loaded after the SSR plugin like the fixture
+const { default: LayoutRail } = await import("@k2b/cloud/ssr/LayoutRail");
+const { ShellDataProvider } = await import("@k2b/cloud/ssr/shell-data");
+const { default: LayoutHeader } = await import("@k2b/cloud/ssr/LayoutHeader");
 const ui = resolve(import.meta.dir, "../../../ui/dist");
 const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", resolve(import.meta.dir, "../../../cloud")))).default;
 
@@ -44,8 +48,12 @@ export const MAIL_V2_PATH = "/app/mail/Box001";
 
 const frame = `html,body{margin:0;height:100%}
 .v2-shell{position:fixed;inset:8px 8px 8px 56px;display:flex}
+.v2-rail{position:fixed;inset:0 auto 0 0;width:56px;display:flex}.v2-rail>aside{height:100%}.v2-rail>header{display:none}
+@media (max-width:767px){.v2-rail{inset:0 0 auto 0;width:auto;height:52px}.v2-rail>header{display:flex;flex:1}body:has([data-k2-part="Back"]) .v2-rail{display:none}}
 .v2-shell>main{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column}
 @media (max-width:767px){.v2-shell{inset:52px 0 0 0}}
+/* as Cloud's shell on the phone (cloud/styles/global.css): an open detail's way back takes the phone bar's row */
+@media (max-width:767px){.v2-shell:has([data-k2-part="Back"]){inset:0}}
 solid-island,solid-client{display:contents}`;
 
 export type MailV2Server = {
@@ -97,15 +105,52 @@ export const startMailV2Server = async (options: { port?: number; hostname?: str
     return { ...shown, listItems: [...fresh.reverse(), ...shown.listItems] };
   };
 
+  // `?rail=1` (images): Cloud's own app bar in the place the frame keeps for it, as server markup without its runtime
+  const rail = () =>
+    renderToString(() =>
+      createComponent(ShellDataProvider, {
+        skipScript: true,
+        data: {
+          apps: [
+            ["home", "Start", "/", "ti ti-home"],
+            ["mail", "Mail", "/app/mail", "ti ti-mail"],
+            ["spaces", "Kalender", "/app/spaces", "ti ti-calendar"],
+            ["files", "Dateien", "/app/files", "ti ti-files"],
+            ["grids", "Grids", "/app/grids", "ti ti-table"],
+            ["notebooks", "Notebooks", "/app/notebooks", "ti ti-notebook"],
+            ["chat", "Chat", "/app/chat", "ti ti-message"],
+          ].map(([id, label, href, iconClass]) => ({
+            id: id!,
+            label: label!,
+            href: href!,
+            match: href!,
+            iconClass: iconClass!,
+            defaultVisible: true,
+          })),
+          rail: { revision: 1, visibility: {}, shortcuts: [], showNames: false },
+          profile: { name: "Mira Solberg" },
+          theme: "light",
+          legalLinks: [],
+          searchLinks: {},
+        },
+        get children() {
+          // the app bar on wide screens, the phone bar below 768 px, each in the place the frame keeps for it
+          return [
+            createComponent(LayoutRail, { currentPath: MAIL_V2_PATH, name: "Cloud" }),
+            createComponent(LayoutHeader, { authenticated: true, pageSearch: true, title: "Mail", launchpad: true }),
+          ];
+        },
+      }),
+    );
   const page = (url: URL) => {
     const locale = url.searchParams.get("locale") === "en" ? "en" : "de";
     const html = renderToString(() =>
       createComponent(Fixture, { source: `${url.pathname}${url.search}`, locale, now: now(), cloudUrl: url.origin }),
     );
     // The shell runs once the body is parsed (it appends to it), and before the islands, as the module below waits.
-    return `<!doctype html><html lang="${locale}" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mail v2</title><link rel="stylesheet" href="/ui/plex.css"><link rel="stylesheet" href="/ui/tabler.css"><link rel="stylesheet" href="/mail-v2.css"><style>${frame}</style><script defer src="/mail-v2-shell.js"></script></head><body class="k2b-ui app-accent-scope" data-theme="light" style="${appAccentStyle("#0f766e")}"><div class="v2-shell"><main class="k2-ui">${html}</main></div><script type="module">
+    return `<!doctype html><html lang="${locale}" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mail v2</title><link rel="stylesheet" href="/ui/plex.css"><link rel="stylesheet" href="/ui/tabler.css"><link rel="stylesheet" href="/mail-v2.css"><style>${frame}</style><script defer src="/mail-v2-shell.js"></script></head><body class="k2b-ui app-accent-scope" data-theme="light" style="${appAccentStyle("#0f766e")}">${url.searchParams.has("rail") ? `<div class="v2-rail">${rail()}</div>` : ""}<div class="v2-shell"><main class="k2-ui">${html}</main></div><script type="module">
 await document.fonts.ready;
-await Promise.all(Array.from(document.querySelectorAll('solid-island'),e=>import('/_ssr/'+e.dataset.id+'.js')));
+await Promise.all(Array.from(document.querySelectorAll('main solid-island'),e=>import('/_ssr/'+e.dataset.id+'.js')));
 await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 document.documentElement.dataset.mailV2Ready='true';
 </script></body></html>`;
@@ -117,6 +162,12 @@ document.documentElement.dataset.mailV2Ready='true';
     async fetch(request, host) {
       const url = new URL(request.url);
       if (url.pathname === "/api/mail/live" && host.upgrade(request, { data: undefined })) return;
+      // the operator's logo at the top of the app bar
+      if (url.pathname === "/branding/logo")
+        return new Response(
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><rect width="20" height="20" rx="6" fill="#111"/><text x="10" y="14.5" font-family="sans-serif" font-size="12" font-weight="700" fill="#fff" text-anchor="middle">C</text></svg>',
+          { headers: { "content-type": "image/svg+xml" } },
+        );
       if (url.pathname === "/mail-v2.css") return new Response(css, { headers: { "content-type": "text/css" } });
       if (url.pathname === "/mail-v2-shell.js") return new Response(shell, { headers: { "content-type": "text/javascript" } });
       if (url.pathname.startsWith("/_ssr/") && !url.pathname.includes(".."))
@@ -137,6 +188,8 @@ document.documentElement.dataset.mailV2Ready='true';
         });
       }
       if (url.pathname.endsWith("/received-per-day")) return Response.json(mailV2ReceivedPerDay(url, now()));
+      // the composer's preview of what it would send (an empty message, as the seed page's composer starts)
+      if (url.pathname.endsWith("/compose-preview")) return Response.json({ html: "", text: "", formattingWarnings: [] });
       // The open conversation's part of the page, as Mail's detail route answers it.
       const detail = /\/workspace-detail\/([^/]+)$/.exec(url.pathname);
       if (detail) {

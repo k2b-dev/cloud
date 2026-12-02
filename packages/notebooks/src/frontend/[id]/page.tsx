@@ -176,6 +176,7 @@ export default ssr<AuthContext>(async (c) => {
           ctx={ctx}
           noteId={selectedNote?.id ?? selectedNoteId}
           noteTitle={selectedNote?.title ?? ""}
+          noteIcon={selectedNote?.icon ?? null}
           noteCreatedAt={selectedNote?.createdAt}
           isLocked={!!selectedNote?.lockedAt}
           currentContentMd={selectedNote?.contentMd ?? null}
@@ -250,8 +251,11 @@ export default ssr<AuthContext>(async (c) => {
                       backlinksTotal,
                       relations,
                       namedBlocks,
+                      look: { icon: selectedNote.icon ?? null, cover: selectedNote.cover ?? null },
                     },
                   },
+                  look: { icon: selectedNote.icon ?? null, cover: selectedNote.cover ?? null },
+                  images: panelAttachments.filter((attachment) => attachment.kind === "image"),
                   preview: {
                     text: selectedNote.contentMd ?? "",
                     annotations: initialAnnotations ?? null,
@@ -279,6 +283,7 @@ export default ssr<AuthContext>(async (c) => {
                         notebookId: notebook.id,
                         noteId: selectedNote.id,
                         noteTitle: selectedNote.title,
+                        noteIcon: selectedNote.icon,
                         contentMd: selectedNote.contentMd,
                         createdAt: selectedNote.createdAt,
                         updatedAt: selectedNote.updatedAt,

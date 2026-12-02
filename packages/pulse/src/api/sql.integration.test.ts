@@ -285,11 +285,19 @@ suite("SQL HTTP and agent capability share the base read boundary", () => {
       );
       const usage = await sqlAdmission.usage(base.id);
       const counted = await listSources(base.id, { id: person.id }, { now: new Date("2099-06-01T12:00:00.000Z") });
+      // today's counts and the input per hour of the last 24, oldest first: 21:59 UTC is 15 hours before 12:00, 22:00
+      // is 14 (a sample, an event and a state in each); the source without values draws a flat line. One assertion:
+      // Bun's toMatchObject writes its matchers into the object it checked, so a second one would see those.
       expect(counted).toMatchObject({
         ok: true,
         data: expect.arrayContaining([
-          expect.objectContaining({ id: sourceId, seriesCount: 1, todayCount: 3 }),
-          expect.objectContaining({ id: emptySource, seriesCount: 0, todayCount: 0 }),
+          expect.objectContaining({
+            id: sourceId,
+            seriesCount: 1,
+            todayCount: 3,
+            hourly: Array.from({ length: 24 }, (_, index) => (index === 8 || index === 9 ? 3 : 0)),
+          }),
+          expect.objectContaining({ id: emptySource, seriesCount: 0, todayCount: 0, hourly: Array.from({ length: 24 }, () => 0) }),
         ]),
       });
       expect(await sqlAdmission.usage(base.id)).toEqual(usage);

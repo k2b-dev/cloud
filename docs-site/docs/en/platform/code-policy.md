@@ -39,6 +39,7 @@ The values are `automatic` (**Automatisch**), `admin` (**Admin gibt frei**) and
 | External requests and public endpoints | `internet` | Admin approval |
 | Pages reachable without sign-in | `public_routes` | Admin approval |
 | Pages that show the owner's data to every member | `owner_data` | Admin approval |
+| Pages that run their own scripts | `page_scripts` | Admin approval |
 
 **Off** (`off`, **Aus**) sets every row to `never`. **Open** (`open`, **Offen**)
 sets every eligible row to `automatic`. Applying a preset replaces group overrides too.
@@ -117,6 +118,21 @@ Existing installations receive `owner_data` from their stored preset: Off
 stays `never`, Open becomes `automatic`, and Admin or a custom table becomes
 `admin`. Existing `owner_data` rules are preserved on restart.
 
+## Pages with their own scripts
+
+A route with `{ scripts: true }` lets its pages run their own JavaScript in
+the sealed frame. A version with such a route carries `page_scripts`.
+Approved scripts can send data out: browsers do not yet enforce the frame's
+`webrtc 'block'`, so a script may reach another server through a peer
+connection, even though Cloud removes peer connections and nested frames before
+the page's scripts run. Requests through Cloud still reach only the Code's own
+routes, as the viewer. The Admin preset requires approval, Open runs it
+automatically and Off forbids it.
+Without the row, the page is HTML and CSS: links and forms work, its scripts and
+event handlers do not run. Existing installations receive `page_scripts` from
+their stored preset as for `owner_data`. A page with approved scripts says
+**Own scripts** in its label outside the frame.
+
 ## Resolve groups
 
 Personal Code uses its owner's current memberships, including local parent
@@ -182,8 +198,14 @@ most 50 membership snapshots.
 
 ## Recognize a policy pause
 
+A policy pause stops all execution, including pages and routes. It differs
+from a manual automation pause, which keeps pages reachable under the same
+approval and access checks. See [pause and resume](/en/docs/platform/code-versions#list-pause-and-resume).
+
 Saving atomically commits the new table, its revision and a durable pause
-job. Core scans at most 50 active versions per transaction. It records
+job. Core scans at most 50 active versions per transaction, including versions
+whose automations were manually paused. A policy pause replaces a manual pause
+and closes the pages as well. It records
 `state: "paused"`, `pauseReason: "policy_changed"`, `pauseRows` and
 `pausePolicyRevision` on affected Code. The existing Code read and list Queries
 include those fields. A used row of `never` pauses even an approved version;

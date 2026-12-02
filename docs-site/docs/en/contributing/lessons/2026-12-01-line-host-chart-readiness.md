@@ -1,0 +1,6 @@
+### Wait for a chart adapter's state instead of resettling the catalog
+
+- **What happened:** The line-chart host compatibility cases at 1440 and 390 pixels exceeded their default five-second deadline in WebKit (#5041); teardown then closed a page under a pending evaluate.
+- **Root cause:** Each case rendered the full line demo catalog before mounting five real application adapters, then called page-wide `settled()` 30 times while inspecting those adapters. VM phase timings reproduced both timeouts: setup alone took 1.35–3.63 seconds; repeated resize/animation/frame waits consumed the remaining budget even when the expected legend state was already available.
+- **Error class:** A focused browser contract pays for unrelated fixture work and repeated page-wide rendering waits.
+- **Guard:** The host fixture mode mounts only its adapters. `hostLegendReady()` waits for the expected initial, Home, End and restored values; tooltip visibility owns inspection readiness. The `settle-reads` rule checks readiness before geometry reads. Both widths retain all five adapters and all original assertions. Only these keyboard/legend/geometry cases request reduced motion; the rest of the file keeps its normal-motion context. No retries or deadline changes.

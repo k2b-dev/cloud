@@ -935,14 +935,21 @@ describe("capability v1 compilation", () => {
       run: async () => ok({ data: [] }),
     };
     const manifest = compileCapabilities("example", defineCapabilities({ protocolVersion: 2, queries: { search } })).manifest;
-    const untypedView = CloudResourceViewSchema.omit({ group: true }).extend({
+    // the shapes of earlier releases, all before result Actions
+    const beforeActions = CloudResourceViewSchema.omit({ actions: true, location: true });
+    const untypedView = beforeActions.omit({ group: true }).extend({
       metadata: z
         .array(z.object({ label: z.string().min(1).max(120), value: z.string().max(1000) }).strict())
         .max(20)
         .optional()
         .describe("Small structured metadata shown with the result."),
     });
-    for (const view of [CloudResourceViewSchema.omit({ group: true }), untypedView, untypedView.omit({ context: true, status: true })]) {
+    for (const view of [
+      beforeActions,
+      beforeActions.omit({ group: true }),
+      untypedView,
+      untypedView.omit({ context: true, status: true }),
+    ]) {
       const copy = structuredClone(manifest);
       const query = copy.queries[0]!;
       query.dataSchema = projectSchema(z.array(view).max(100), "Universal Search data", "output");
@@ -959,6 +966,48 @@ describe("capability v1 compilation", () => {
     expect(capabilityHash(projectSchema(z.array(untypedView).max(100), "Universal Search data", "output"))).toBe(
       "ee85e1db41be2f7f916468539134714faa4b2e594fad0887bb4cae5bc93d0a88",
     );
+  });
+
+  test("keeps the Universal Search of an app built before lookups, and allows lookups only on the current input", () => {
+    const search = {
+      title: "Search items",
+      description: "Finds items for the global search surface.",
+      input: UniversalSearchInputSchema,
+      data: UniversalSearchDataSchema,
+      openWorld: false,
+      universalSearch: { tags: [{ tag: "item", title: "Items", description: "Search test items." }] },
+      run: async () => ok({ data: [] }),
+    };
+    const send = (lookup: boolean) => {
+      const manifest = compileCapabilities(
+        "example",
+        defineCapabilities({
+          protocolVersion: 2,
+          queries: { search: { ...search, universalSearch: { ...search.universalSearch, lookup } } },
+        }),
+      ).manifest;
+      const query = manifest.queries[0]!;
+      // the input of the release before `refs`, as such an app declared it
+      query.inputSchema = projectSchema(UniversalSearchInputSchema.omit({ refs: true }), "Universal Search input", "input");
+      query.schemaHash = capabilityHash({ inputSchema: query.inputSchema, dataSchema: query.dataSchema });
+      const { manifestHash: _previous, ...base } = manifest;
+      return () => parseCapabilityManifest({ ...base, manifestHash: capabilityHash(base) }, "example");
+    };
+    expect(send(false)().queries[0]?.universalSearch).toEqual(search.universalSearch);
+    // a lookup on the earlier input is a Query this release cannot use: it is left out
+    expect(send(true)().queries).toEqual([]);
+    // one Query per app answers lookups, so a lookup of an app's resources is one request
+    const lookup = { ...search, universalSearch: { ...search.universalSearch, lookup: true } };
+    expect(() =>
+      compileCapabilities("example", defineCapabilities({ protocolVersion: 2, queries: { search: lookup, again: lookup } })),
+    ).toThrow("Only one Universal Search Query may declare lookup; found search, again");
+    const one = compileCapabilities("example", defineCapabilities({ protocolVersion: 2, queries: { search: lookup } })).manifest;
+    const { manifestHash: _hash, ...twice } = { ...one, queries: [one.queries[0]!, { ...one.queries[0]!, localId: "again" }] };
+    expect(() => parseCapabilityManifest({ ...twice, manifestHash: capabilityHash(twice) }, "example")).toThrow(
+      "Only one Universal Search Query may declare lookup",
+    );
+    // the input before `refs` had exactly the four fields
+    expect(Object.keys(UniversalSearchInputSchema.omit({ refs: true }).shape)).toEqual(["query", "tags", "scope", "limit"]);
   });
 
   test("leaves out only the entries this release cannot use", () => {

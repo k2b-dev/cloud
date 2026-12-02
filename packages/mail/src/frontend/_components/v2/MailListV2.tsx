@@ -12,7 +12,7 @@ import type { MailV2Text } from "./mail-v2-messages";
 import { mailV2RowTime } from "./mail-v2-time";
 
 /**
- * The conversation list of Mail's v2 pilot: one `Row` of three lines per conversation, as in the mockup. Each row is
+ * The conversation list of Mail's v2: one `Row` of three lines per conversation, as in the mockup. Each row is
  * a real link to its conversation, which a plain click opens in place (`onOpen`).
  */
 export default function MailListV2(props: {
@@ -117,6 +117,8 @@ export default function MailListV2(props: {
                 <Row
                   href={buildMailSelectionHref(requestUrl(), item)}
                   onNavigate={(nav) => props.onOpen(nav, item)}
+                  // the mockup's rows with a face: who wrote, in their colour (PORT, mailbox screen)
+                  avatar={{ name: sender(item) }}
                   lines={[sender(item), item.subject || t().noSubject, item.preview || " "]}
                   meta={item.selectionKind === "conversation" && item.messageCount > 1 ? String(item.messageCount) : undefined}
                   time={mailV2RowTime(item.latestMessageAt, props.dateConfig)}

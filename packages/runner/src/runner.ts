@@ -1,4 +1,4 @@
-import { CODE_OUTPUT_OPERATION, type CodeRouteResponse } from "@k2b/cloud/code";
+import { CODE_OUTPUT_OPERATION, CODE_REQUEST_LIMITS, type CodeRouteResponse } from "@k2b/cloud/code";
 import type { RunnerBridge, RunnerCallResponse, RunnerConfig, RunnerLease, RunnerLeaseProof, RunnerOutcome } from "@k2b/cloud/code/runner";
 import {
   RunnerCallError,
@@ -188,6 +188,7 @@ export class Runner {
     }, proof(lease));
     let outcome: RunnerOutcome = "failed";
     let response: CodeRouteResponse | undefined;
+    let calls = 0;
     let expiresAt = lease.leaseExpiresAt;
     let heartbeat: ReturnType<typeof setTimeout> | undefined;
     let expiry: ReturnType<typeof setTimeout> | undefined;
@@ -251,7 +252,11 @@ export class Runner {
               await output.write(input);
               return null;
             }
-            result = await this.bridge.call({ ...proof(lease), operation, input }, controller.signal);
+            try {
+              result = await this.bridge.call({ ...proof(lease), operation, input }, controller.signal);
+            } finally {
+              calls++;
+            }
           } catch (error) {
             if (error instanceof RunnerLeaseLostError && !controller.signal.aborted) {
               outcome = "lease_lost";
@@ -275,8 +280,55 @@ export class Runner {
       if (!controller.signal.aborted) {
         outcome = typeof result === "string" ? result : result.outcome;
         if (typeof result !== "string" && lease.kind === "request") response = result.response;
+        if (typeof result !== "string" && result.file) {
+          if (!this.bridge.file || !response || response.kind !== "file") throw new Error("runner_file_transport_missing");
+          await this.bridge.file({ ...proof(lease), seq: 0, calls, head: response }, controller.signal);
+          const reader = result.file.getReader();
+          let seq = 0;
+          try {
+            while (true) {
+              controller.signal.throwIfAborted();
+              const idle = AbortSignal.any([controller.signal, AbortSignal.timeout(this.#config.transportMs)]);
+              const abort = () => {
+                void reader.cancel().catch(() => undefined);
+              };
+              idle.addEventListener("abort", abort, { once: true });
+              const part = await (async () => {
+                try {
+                  if (idle.aborted) abort();
+                  const value = await reader.read();
+                  idle.throwIfAborted();
+                  return value;
+                } finally {
+                  idle.removeEventListener("abort", abort);
+                }
+              })();
+              if (part.done) break;
+              for (let offset = 0; offset < part.value.byteLength; offset += CODE_REQUEST_LIMITS.fileChunkBytes) {
+                await this.bridge.file(
+                  {
+                    ...proof(lease),
+                    seq: ++seq,
+                    calls,
+                    chunk: Buffer.from(part.value.subarray(offset, offset + CODE_REQUEST_LIMITS.fileChunkBytes)).toString("base64"),
+                  },
+                  controller.signal,
+                );
+              }
+            }
+            await this.bridge.file({ ...proof(lease), seq: ++seq, calls, end: true }, controller.signal);
+          } catch (error) {
+            if (!controller.signal.aborted) outcome = "failed";
+            controller.abort();
+            throw error;
+          } finally {
+            void reader.cancel().catch(() => undefined);
+            reader.releaseLock();
+          }
+        }
       }
     } catch (error) {
+      outcome = controller.signal.aborted ? outcome : "failed";
       this.#isolationFailure(error);
       if (error instanceof RunnerLeaseLostError && !controller.signal.aborted) outcome = "lease_lost";
       /* A failed attempt is recorded without bundle exceptions or payloads. */

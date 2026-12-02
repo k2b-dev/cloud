@@ -2,7 +2,6 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import type { CloudRuntime, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import * as cloudServices from "@k2b/cloud/services";
-import * as layoutHelp from "@k2b/cloud/ssr/help";
 import { serializeAppWorkspaceLayoutState } from "@k2b/ui";
 import { Hono } from "hono";
 import { fromJSON } from "seroval";
@@ -71,7 +70,6 @@ afterEach(() => {
 let railSnapshot: ReturnType<typeof stubRailSnapshot>;
 beforeEach(() => {
   railSnapshot = stubRailSnapshot();
-  spies.push(spyOn(layoutHelp, "preloadLayoutHelp").mockResolvedValue(null));
 });
 afterEach(() => railSnapshot.mockRestore());
 
@@ -483,6 +481,9 @@ const renderEditorPage = async (
     versions?: { id: string; createdAt: string }[];
     /** More of the address, such as `&version=…`. */
     query?: string;
+    /** The note's symbol and cover. */
+    icon?: string;
+    cover?: { kind: "color" | "gradient" | "image"; value: string };
   } = {},
 ) => {
   const note = {
@@ -502,6 +503,8 @@ const renderEditorPage = async (
     createdAt: timestamp,
     updatedAt: timestamp,
     lockedAt: options.locked ? timestamp : null,
+    icon: options.icon ?? null,
+    cover: options.cover ?? null,
   };
   spies.push(spyOn(cloudServices, "get").mockResolvedValue("https://cloud.example.test"));
   spies.push(spyOn(notebooksService.notebook, "getByShortId").mockResolvedValue(notebook));
@@ -562,6 +565,49 @@ const renderEditorPage = async (
   expect(response.status).toBe(200);
   return response.text();
 };
+
+test("a note's symbol and cover stand in the first HTML above its text, outside it, with writers' controls", async () => {
+  const html = await renderEditorPage({ icon: "emoji:📦", cover: { kind: "image", value: "Att001" } });
+  const [look, ...others] = await select(html, "#notebook-note-preview .nb-look");
+  expect(others).toEqual([]);
+  expect(look?.attributes["data-cover"]).toBe("");
+  expect(look?.attributes["data-symbol"]).toBe("");
+  // the cover image is decoration; the symbol is the writer's button to change it
+  const [image] = await select(html, "#notebook-note-preview .nb-cover-img");
+  expect(image?.attributes.alt).toBe("");
+  expect(image?.attributes.src).toBe("/api/notebooks/book01/attachments/Att001/content?v=1");
+  const [symbol] = await select(html, "#notebook-note-preview button.nb-pageicon");
+  expect(symbol?.text).toBe("📦");
+  expect(symbol?.attributes["aria-label"]).toBe("Symbol ändern");
+  expect((await select(html, "#notebook-note-preview .nb-cover-act button")).map((button) => button.text)).toEqual([
+    "Titelbild ändern",
+    "Entfernen",
+  ]);
+  // with both set there is nothing to offer, and the title stays the first line of the text
+  expect(await select(html, ".nb-offers")).toEqual([]);
+  expect((await select(html, "#notebook-note-preview .notebook-note-preview__line"))[0]?.text).toBe("Wochenplan");
+});
+
+test("a note without a look offers a symbol and a cover to writers, and readers get no look at all", async () => {
+  const html = await renderEditorPage();
+  expect((await select(html, "#notebook-note-preview .nb-offers .nb-offer")).map((offer) => offer.text)).toEqual([
+    "Symbol hinzufügen",
+    "Titelbild hinzufügen",
+  ]);
+  expect(await select(await renderEditorPage({ mode: "readonly" }), ".nb-look")).toEqual([]);
+});
+
+test.each([{ mode: "readonly" as const }, { locked: true }])(
+  "readers see the symbol and the cover without any control (%j)",
+  async (options) => {
+    const html = await renderEditorPage({ ...options, icon: "ti:truck-loading", cover: { kind: "gradient", value: "sky" } });
+    const [symbol] = await select(html, "#notebook-note-preview .nb-pageicon");
+    expect(symbol?.attributes["aria-hidden"]).toBe("true");
+    expect(await select(html, "#notebook-note-preview .nb-pageicon i.ti-truck-loading")).toHaveLength(1);
+    expect(await select(html, '#notebook-note-preview .nb-cover[data-value="sky"]')).toHaveLength(1);
+    expect(await select(html, ".nb-look button")).toEqual([]);
+  },
+);
 
 test("a saved writable note has readable server text before its editor mounts", async () => {
   const html = await renderEditorPage();
@@ -961,4 +1007,8 @@ test.each(["write", "readonly"] as const)("%s: the note's pill holds the views a
   expect(await select(html, '.nb-fab button[aria-label="Notiz: Schreiben, Ansicht, Details"]')).toHaveLength(1);
   expect(await select(html, '[data-k2-part="Tabs"]')).toEqual([]);
   expect(await select(html, ".k2b-app-workspace__head")).toEqual([]);
+  // the writing half is drawn by the server too, never an empty stretch before the editor loads; Read has none
+  const room = await select(html, ".nb-pill .nb-pill-tools-room .nb-room-tool");
+  expect(room).toHaveLength(mode === "write" ? 9 : 0);
+  if (mode === "write") expect((await select(html, ".nb-pill .nb-room-style"))[0]?.text.trim()).toBe("Normal");
 });

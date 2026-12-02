@@ -46,6 +46,19 @@ describe("describeV2", () => {
     expect(text).toContain('StatusRow "12 Notizbücher" [bad "1 ohne Zugriff"] · 3 geteilt');
   });
 
+  test("a status row's sign stands before its statement in the server's markup, seen and not read, and the outline names its state", async () => {
+    const { StatusRow } = await import("./index");
+    const html = renderToString(() =>
+      createComponent(StatusRow, { status: "warn", lead: "2 Quellen brauchen dich", facts: [{ value: 14, after: "aktuell" }] }),
+    );
+    expect(html).toMatch(
+      /<span class="k2-status-sign" data-status="warn"><i [^>]*aria-hidden="true"[^>]*><\/i><\/span><span class="k2-status-lead"/,
+    );
+    expect(outline(html)).toContain('StatusRow warn "2 Quellen brauchen dich" · 14 aktuell');
+    // without a state no sign and no place for one
+    expect(renderToString(() => createComponent(StatusRow, { lead: "12 Quellen" }))).not.toContain("k2-status-sign");
+  });
+
   test("a status row draws no chip group and no end for marks and filters that hold nothing", async () => {
     const { StatusRow } = await import("./index");
     for (const empty of [false, null, [false, null], undefined]) {
@@ -154,6 +167,18 @@ describe("describeV2", () => {
     expect(text).toContain('- Group "Im Band" stands in a Band');
     expect(text).toContain('- Button "Eins" stands alone in Pane');
     expect(text).toContain('- 2 primary buttons ("Eins", "Zwei")');
+  });
+
+  // W3 (#4671): the FilterBar names its statements and its end for tests (`data-slot`); a button in its end is one of
+  // the bar's deeds, not a button that stands alone in the column
+  test("a button in a FilterBar's end stands in the bar, not alone in the column", () => {
+    const text = outline(
+      `<section class="k2-pane" data-k2-part="Pane" aria-label="Liste"><div class="k2-scroll">` +
+        `<div class="k2-fbar" data-k2-part="FilterBar"><div class="k2-fbar-flow" data-slot="statements"></div>` +
+        `<div class="k2-fbar-tail" data-slot="end"><button class="k2-btn" data-k2-part="Button">Nach Tag</button></div></div>` +
+        `</div></section>`,
+    );
+    expect(text).not.toContain("stands alone");
   });
 
   test("counts the primary action per surface: an open dialog has its own beside the page's", () => {

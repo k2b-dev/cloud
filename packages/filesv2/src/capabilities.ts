@@ -7,7 +7,6 @@ import {
   UniversalSearchInputSchema,
 } from "@k2b/cloud/contracts";
 import { coreSettings } from "@k2b/cloud/services";
-import { previewSourceKind } from "@k2b/cloud/shared";
 import { FilegateError } from "@k2b/filegate";
 import { dates, err, fail, fileIcons, ok } from "@k2b/stdlib";
 import { z } from "zod";
@@ -21,6 +20,7 @@ import { type DirectoryResult, SEARCH_WORD_LIMIT, type SearchResult } from "./co
 import { entryRef } from "./data/references";
 import { discussionQueries } from "./discussion-capabilities";
 import { markdownRevision } from "./document-assets";
+import { entryPictureKind } from "./entry-picture";
 import { fileActions, fileQueries } from "./file-capabilities";
 import { capabilityCall } from "./files-call";
 import { filesUrl } from "./frontend/urls";
@@ -176,19 +176,19 @@ export const filesCapabilities = defineCapabilities({
           const t = filesCapabilityMessages(context.locale);
           const resourceContext = result.entry.directory ? t.folderInFolder({ folder }) : t.fileInFolder({ folder });
           const revision = markdownRevision(result.entry);
-          // A picture comes from Files' own route, which checks the reader's access again on every request. Its 4:3
-          // place stands while the picture loads and when it cannot be shown.
-          const image =
-            !result.entry.directory && previewSourceKind(result.entry.name) === "image"
-              ? [
-                  {
-                    kind: "Image" as const,
-                    src: `/api/filesv2/entries/${encodeURIComponent(input.id)}/image?${new URLSearchParams({ rev: revision })}`,
-                    alt: result.entry.name,
-                    ratio: 4 / 3,
-                  },
-                ]
-              : [];
+          // A picture comes from Files' own route, which checks the reader's access again on every request. Its place
+          // (4:3 for an image, an upright A4 page for a document's first page) stands while it loads and when it fails.
+          const picture = result.entry.directory ? null : entryPictureKind(result.entry.name);
+          const image = picture
+            ? [
+                {
+                  kind: "Image" as const,
+                  src: `/api/filesv2/entries/${encodeURIComponent(input.id)}/image?${new URLSearchParams({ rev: revision })}`,
+                  alt: picture === "page" ? t.firstPage({ name: result.entry.name }) : result.entry.name,
+                  ratio: picture === "page" ? 210 / 297 : 4 / 3,
+                },
+              ]
+            : [];
           const view: BlockView = {
             version: 1,
             blocks: [
@@ -225,7 +225,13 @@ export const filesCapabilities = defineCapabilities({
                 context: resourceContext.replace(/\s+/g, " ").trim().slice(0, 200),
               },
             ],
-            links: [{ rel: "open", href: `/app/filesv2/ref/${encodeURIComponent(input.id)}` }],
+            links: [
+              { rel: "open", href: `/app/filesv2/ref/${encodeURIComponent(input.id)}` },
+              // The download route checks access again when the person follows it; the view carries no lease.
+              ...(result.entry.directory
+                ? []
+                : [{ rel: "download" as const, href: `/api/filesv2/entries/${encodeURIComponent(input.id)}/download` }]),
+            ],
             data: {
               id: input.id,
               base: { id: result.base.id, name: result.base.name, area: result.base.area },

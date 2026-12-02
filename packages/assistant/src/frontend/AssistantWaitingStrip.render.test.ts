@@ -72,14 +72,13 @@ test("the server renders the waiting row of every case as the first client frame
       }),
     );
     expect([name, waitingStripSummary(html)]).toEqual([name, fixture.server]);
-    // Chats with an open question carry the dot from the first paint, in the list, the collapsed rail's chat menu, and
-    // the phone menu's data.
+    // Chats with an open question carry the dot from the first paint, in the v2 sidebar (the phone menu reads the same
+    // entries), and "Wartet auf dich" counts every question.
     if (name === "three") {
-      expect(html.match(/<span class="assistant-chat-marker" data-tone="attention"[^>]*><i class="assistant-chat-waiting"/g)?.length).toBe(
-        2,
-      );
-      expect(html.match(/<i class="assistant-chat-waiting"/g)?.length).toBe(4);
-      expect(html.match(/"status":\{"icon":"assistant-chat-waiting"/g)?.length).toBe(2);
+      const marked = html
+        .match(/<a[^>]*k2-ni[^>]*>(?:(?!<\/a>)[\s\S])*?data-status="warn"(?:(?!<\/a>)[\s\S])*?<\/a>/g)
+        ?.map((row) => row.replace(/<[^>]+>/g, "|").replace(/\|+/g, "|"));
+      expect(marked).toEqual(["|Wartet auf dich|3|", "|Wartung Oktober|", "|Team Ops Wochenplanung|"]);
     }
   }
 });

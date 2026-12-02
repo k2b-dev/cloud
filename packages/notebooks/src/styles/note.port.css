@@ -85,6 +85,42 @@
 .nb-note[data-detail-open] .nb-pill-tools-room {
   width: 291px;
 }
+/* The tools as the server draws them, asleep: the editor's own sizes (a 32 px control, 2 px apart, the style menu
+   first), so nothing moves when its live tools take their place. */
+.nb-note .nb-pill-tools-room {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-left: 1px;
+  overflow: hidden;
+  color: var(--k2-n800);
+}
+.nb-note .nb-room-style {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  font-weight: 500;
+}
+.nb-note .nb-room-style i {
+  font-size: 14px;
+  color: var(--k2-n600);
+}
+.nb-note .nb-room-tool {
+  display: grid;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+}
+.nb-note .nb-room-tool i {
+  font-size: 16px;
+}
+.nb-note[data-detail-open] .nb-room-tool[data-wide-only] {
+  display: none;
+}
 
 /* ── the page half: views, people here, Details, ⋯ ── */
 .nb-note .nb-pill-page {
@@ -185,6 +221,11 @@
   font: var(--k2-t-meta);
   white-space: nowrap;
   transform: translateX(-50%);
+}
+/* "Saving …" after edits stayed on their way for 2 s: the same place, quiet, no sign */
+.nb-note .nb-pill-status[data-tone="quiet"] {
+  background: var(--k2-n100);
+  color: var(--k2-n600);
 }
 .nb-note .nb-done,
 .nb-note .nb-fab {

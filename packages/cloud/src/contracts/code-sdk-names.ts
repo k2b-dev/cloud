@@ -3,6 +3,10 @@ import { z } from "zod";
 export const reservedCodeSdkExports = new Set([
   "chat",
   "logger",
+  "datevCsv",
+  "DatevCsvHeader",
+  "CodeDatevCsv",
+  "DatevPosting",
   "atob",
   "decodeURIComponent",
   "constructor",
@@ -33,6 +37,7 @@ export const reservedCodeSdkExports = new Set([
   "arguments",
   "ai",
   "db",
+  "kv",
   "secrets",
   "http",
   "sheet",

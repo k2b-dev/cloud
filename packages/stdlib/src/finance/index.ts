@@ -19,8 +19,20 @@ export type {
   CamtXmlElement,
 } from "./camt-types";
 export type { FinanceError, FinanceIssue, FinanceResult } from "./common";
-export { type DatevFile, datev } from "./datev";
+export { type DatevFile, datev, datevCsv } from "./datev";
 export type { DatevBatch, DatevHeader, DatevPosting } from "./datev-contracts";
+export { DatevCsvHeaderSchema, DatevPostingSchema } from "./datev-contracts";
+export type { DatevEncoding } from "./datev-csv";
+export type { DatevMasterDataFile, DatevParsedFile, DatevParseIssue } from "./datev-master";
+export type {
+  DatevAccountLabel,
+  DatevAccountLabelsBatch,
+  DatevMasterDataBatch,
+  DatevMasterDataHeader,
+  DatevMasterDataRow,
+  DatevParsedAccountLabel,
+  DatevParsedHeader,
+} from "./datev-master-contracts";
 export { type DatevXmlFile, type DatevXmlFileDocument, datevXml } from "./datev-xml";
 export type {
   DatevXmlAccountsPayable,

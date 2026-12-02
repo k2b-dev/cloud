@@ -43,8 +43,7 @@ Rebuild and deploy applications that declare
 [`appearance.primary: "ai"`](/en/docs/build/define-app#use-the-ai-primary-colour)
 with the matching Cloud and `@k2b/ui` packages. The application emits the
 primary scope; the UI stylesheet supplies the AI colours. Deploy Core with
-the matching shared stylesheet and Help panel renderer so that an AI app's
-Help panel also follows its primary colour inside other applications.
+the matching shared stylesheet so that an AI app follows its primary colour.
 
 The existing registry appearance metadata carries the optional field. No
 database migration or operator configuration is needed. Applications that
@@ -622,7 +621,7 @@ no Skills. Afterwards, open **Administration > AI Skills**:
   **Restore** installs them again.
 
 App Skills are offered only to people who may open the app, by the same rule
-as Help. Guests no longer see the Skills of apps that require a full account,
+as app access. Guests no longer see the Skills of apps that require a full account,
 such as Grids, Mail, Contacts, Spaces, and Weather. See
 [Ship Assistant Skills](/en/docs/platform/assistant-skills#who-can-use-an-app-skill).
 
@@ -636,9 +635,7 @@ See the [service migration](/en/docs/reference/deprecations-and-migrations#proje
 
 ## Enable panel providers
 
-Core now declares Help as a panel provider. Every signed-in reader has the
-slot on Layout pages unless the page sets `panel={false}`. Other applications
-can declare their own providers through optional `panel` registry metadata.
+Applications can declare panel providers through optional `panel` registry metadata.
 During a mixed rollout, pages served by an application built against an older `@k2b/cloud` show no slot; they ignore the
 new field.
 
@@ -646,7 +643,7 @@ Keep same-origin iframes allowed on provider routes. An operator's reverse
 proxy or security headers must not set `X-Frame-Options: DENY` or a
 `frame-ancestors` policy that blocks `'self'`. The provider remains responsible
 for authorization: panel visibility grants no route or resource access.
-Blocked framing prevents Help from becoming ready; the slot shows **The panel
+Blocked framing prevents a provider from becoming ready; the slot shows **The panel
 did not load** with **Try again**.
 See [Offer a panel](/en/docs/platform/panels).
 
@@ -664,11 +661,6 @@ when it reports unsaved work; the provider owns saving and recovery. Deploy
 the host and editable provider against this contract together. Older hosts
 do not consult the guard. It does not replace application persistence or
 guarantee recovery after browser termination.
-
-`defineApp()` now rejects a `panel.href` at or below the application's
-`<basePath>/help` path, because the framework's Help redirects would shadow
-it. An application with such a provider route must move it before it upgrades,
-or it fails at startup.
 
 ### Panel context consent after the upgrade
 

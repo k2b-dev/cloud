@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderMarkdownInfoBlock, renderSafeMarkdown } from "@k2b/ui";
 import { sanitizeEmailHtml } from "../email-html";
-import { markdown, renderHelpMarkdown, renderMarkdown, renderMarkdownSync } from ".";
+import { markdown, renderMarkdown, renderMarkdownSync } from ".";
 
 const types = ["note", "info", "success", "warning", "danger"] as const;
 
@@ -14,14 +14,12 @@ describe("Markdown info blocks", () => {
       expect(html).toBe(renderMarkdownInfoBlock({ type, bodyHtml: "<p>Body</p>\n" }));
       expect(html).toBe(renderSafeMarkdown(source));
       expect(renderMarkdown(source)).toBe(html);
-      expect(renderHelpMarkdown(source)).toBe(html);
     }
   });
 
   test("the screen-reader type name follows the requested locale", () => {
     expect(renderMarkdownSync(":::warning\nBody\n:::")).toContain('<span class="k2b-sr-only">Warning: </span>');
     expect(renderMarkdownSync(":::warning\nBody\n:::", { locale: "de" })).toContain('<span class="k2b-sr-only">Warnung: </span>');
-    expect(renderHelpMarkdown(":::danger\nBody\n:::", { locale: "de" })).toContain('<span class="k2b-sr-only">Gefahr: </span>');
     // Any tag a request may send resolves to the catalog that serves it.
     expect(renderMarkdownSync(":::warning\nBody\n:::", { locale: "de-x-000001" })).toContain('<span class="k2b-sr-only">Warnung: </span>');
     expect(renderMarkdownSync(":::warning\nBody\n:::", { locale: "fr-x-000001" })).toContain('<span class="k2b-sr-only">Warning: </span>');
@@ -89,11 +87,10 @@ describe("Markdown info blocks", () => {
     expect(html).toBe("<p>Vor dem Löschen</p><div><p>Das lässt sich nicht rückgängig machen.</p>\n</div>");
   });
 
-  test("Help and plain-link rendering produce the same block", () => {
+  test("standard and plain-link rendering produce the same block", () => {
     const source = ":::info Who can delete\nOnly **managers**.\n:::";
     const expected = renderMarkdownSync(source);
 
-    expect(renderHelpMarkdown(source)).toBe(expected);
     expect(renderMarkdownSync(source, { links: "plain" })).toBe(expected);
   });
 });

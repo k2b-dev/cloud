@@ -1,6 +1,7 @@
 import { AppWorkspace, Button, createNavigation, type NavigationItem, NoticeCard, Placeholder, useLocale } from "@k2b/ui";
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { bookPager } from "../../../../lib/book-pager";
+import { noteEmoji, noteSignClass } from "../../../../lib/note-appearance";
 import { withPresentationMode } from "../../../../lib/presentation-url";
 import type { SidebarTreeState } from "../../../../lib/sidebar-tree";
 import { buildGraphUrl, buildNoteUrl, buildTagPageUrl } from "../../../params";
@@ -35,6 +36,18 @@ export type BookNavigatorProps = {
   /** The way into the workspace at the top; Book's own head offers the views instead. On by default. */
   workspaceEntry?: boolean;
 };
+
+/** A page's title; a page whose symbol is an emoji shows it first, in the place of the row's icon. */
+const BookRowLabel = (props: { title: string; emoji: string | null }) => (
+  <Show when={props.emoji} fallback={props.title}>
+    <span class="flex min-w-0 items-center gap-1.5">
+      <span class="nb-row-emoji" aria-hidden="true">
+        {props.emoji}
+      </span>
+      <span class="k2b-truncate-fade">{props.title}</span>
+    </span>
+  </Show>
+);
 
 /**
  * One level of the reading order as far as it is loaded, with rows that load earlier or more pages. A branch that has
@@ -74,7 +87,10 @@ function BookTreeLevel(props: { parentId: string | null; tree: SidebarTree; note
         {(node) => (
           <AppWorkspace.NavTree.Item
             id={node.id}
-            label={node.title}
+            // the reading order lists its chapters by name (cloud-dev/notebooks-v2-mockup v1, screen 6); a chapter that
+            // carries a symbol of its own shows it (notebooks-editor-pill v4)
+            label={<BookRowLabel title={node.title} emoji={noteEmoji(node.icon)} />}
+            icon={node.icon && !noteEmoji(node.icon) ? noteSignClass(node.icon, "ti ti-file-text") : undefined}
             href={withPresentationMode(buildNoteUrl(props.notebookId, node.id), "book")}
             hasChildren={node.hasChildren}
           >
@@ -267,10 +283,11 @@ export function useBookNavigator(props: BookNavigatorProps) {
         : []),
     ];
   };
-  const noteEntry = (node: { id: string; title: string; hasChildren: boolean }): NavigationItem => ({
+  const noteEntry = (node: { id: string; title: string; hasChildren: boolean; icon?: string | null }): NavigationItem => ({
     id: `note:${node.id}`,
-    // the reading order lists its chapters by name alone, as the mockup does (cloud-dev/notebooks-v2-mockup v1, screen 6)
-    label: node.title,
+    // by name, as the mockup does, with the chapter's own symbol when it has one
+    label: [noteEmoji(node.icon), node.title].filter(Boolean).join(" "),
+    icon: node.icon && !noteEmoji(node.icon) ? noteSignClass(node.icon, "ti ti-file-text") : undefined,
     ...readingPage(withPresentationMode(buildNoteUrl(props.notebookId, node.id), "book")),
     active: currentNoteId() === node.id,
     // The sheet shows the same folds as the sidebar tree and hands its toggles back to this island.

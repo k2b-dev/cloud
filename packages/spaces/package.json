@@ -29,6 +29,7 @@
   "devDependencies": {
     "@nats-io/transport-node": "catalog:",
     "@types/bun": "catalog:",
+    "axe-core": "catalog:",
     "bun-plugin-tailwind": "catalog:",
     "playwright": "catalog:",
     "typescript": "catalog:"

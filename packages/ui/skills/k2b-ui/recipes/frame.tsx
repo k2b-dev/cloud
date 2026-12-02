@@ -49,6 +49,7 @@ export default function WorkshopOrders(props: Props) {
       sidebarLabel="Breite der Seitenleiste"
       sidebar={
         <Nav
+          primary={{ label: "Neuer Auftrag", icon: "plus", href: "#neu" }}
           title="Werkstatt"
           icon="tool"
           groups={[
@@ -56,7 +57,7 @@ export default function WorkshopOrders(props: Props) {
               items: [
                 { label: "Aufträge", icon: "clipboard-list", current: true, count: rows.length, href: "#auftraege" },
                 { label: "Termine", icon: "calendar", count: 3, dot: "warn", href: "#termine" },
-                { label: "Kunden", icon: "users", href: "#kunden" },
+                { label: "Kunden", hint: "Kontakte und ihre Aufträge", icon: "users", href: "#kunden" },
               ],
             },
             {
@@ -67,6 +68,7 @@ export default function WorkshopOrders(props: Props) {
                 { label: "Transporter", icon: "truck", href: "#transporter" },
                 {
                   label: "Mehr",
+                  hint: "Abgeschlossene und gelöschte Einträge",
                   items: [
                     { label: "Archiv", icon: "archive", href: "#archiv" },
                     { label: "Papierkorb", icon: "trash", href: "#papierkorb" },
@@ -98,11 +100,6 @@ export default function WorkshopOrders(props: Props) {
                 },
               ]}
             />
-          }
-          end={
-            <Button variant="primary" floats icon="plus" href="#neu">
-              Neuer Auftrag
-            </Button>
           }
         />
       }
@@ -185,11 +182,16 @@ export default function WorkshopOrders(props: Props) {
                 items={[
                   { label: "Nummer", value: open.number, copy: open.number },
                   { label: "Arbeit", value: open.work },
-                  { label: "Monteur", value: "Jonas Wehrle" },
+                  { label: "Monteur", value: <Text href="/people/jonas">Jonas Wehrle</Text> },
                 ]}
               />
             </Section>
-            <Section icon="history" title="Verlauf" count={2} more={{ label: "Ganzer Verlauf", forward: true }}>
+            <Section
+              icon="history"
+              title="Verlauf"
+              count={2}
+              more={{ label: "Ganzer Verlauf", href: `/orders/${open.id}/history`, forward: true }}
+            >
               <Row icon="package" lines={["Ersatzteil bestellt", "Lieferung am 27. Nov."]} time="gestern" />
               <Row icon="message" lines={["Kunde informiert", "per Telefon"]} time="Mo." />
             </Section>
