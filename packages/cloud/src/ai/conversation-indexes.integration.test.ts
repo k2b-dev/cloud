@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { databaseSuite, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
-import { createIndexIfMissing } from "../services/concurrent-index";
+import { createIndexes } from "../services/migration-ddl";
 import { AI_CONVERSATION_SIDEBAR_INDEX } from "./conversation-indexes";
 
 // The sidebar's query (`listSidebarConversations` in store.ts): its table, filter and order. The order is checked against
@@ -63,7 +63,7 @@ databaseSuite()("the sidebar's chat index", () => {
     const before = await sidebarPlan(owner, 41);
     // What the first deploy costs: the migration builds it in its transaction, while writes of the table wait.
     const startedAt = performance.now();
-    await sql.begin((tx) => createIndexIfMissing(tx, AI_CONVERSATION_SIDEBAR_INDEX));
+    await sql.begin((tx) => createIndexes(tx, "ai.conversations", [AI_CONVERSATION_SIDEBAR_INDEX]));
     const buildMs = Math.round(performance.now() - startedAt);
     await sql`ANALYZE ai.conversations`.simple();
     const after = await sidebarPlan(owner, 41);
@@ -79,7 +79,7 @@ databaseSuite()("the sidebar's chat index", () => {
   });
 
   test("a repeated migration takes no lock once the index exists, even while a build holds the table", async () => {
-    await sql.begin((tx) => createIndexIfMissing(tx, AI_CONVERSATION_SIDEBAR_INDEX));
+    await sql.begin((tx) => createIndexes(tx, "ai.conversations", [AI_CONVERSATION_SIDEBAR_INDEX]));
     const holder = await sql.reserve();
     try {
       // SHARE UPDATE EXCLUSIVE, as a concurrent build holds it; a plain CREATE INDEX IF NOT EXISTS would wait for it.
@@ -87,7 +87,7 @@ databaseSuite()("the sidebar's chat index", () => {
       await holder`LOCK TABLE ai.conversations IN SHARE UPDATE EXCLUSIVE MODE`.simple();
       await sql.begin(async (tx) => {
         await tx`SET LOCAL lock_timeout = '2s'`.simple();
-        await createIndexIfMissing(tx, AI_CONVERSATION_SIDEBAR_INDEX);
+        await createIndexes(tx, "ai.conversations", [AI_CONVERSATION_SIDEBAR_INDEX]);
       });
     } finally {
       await holder`ROLLBACK`.simple();

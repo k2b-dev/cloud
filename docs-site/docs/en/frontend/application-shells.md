@@ -91,7 +91,7 @@ detail after reload. See
 child, possibly through a Solid island wrapper.
 Keep geometry IDs stable. Do not add another grid or resize handle.
 
-From 768 px, signed-in layouts expose Help and Search through the app bar.
+From 768 px, signed-in layouts expose the panel and Search through the app bar.
 Their header controls exist only on phones.
 
 ## Offer a page beside other apps
@@ -239,11 +239,30 @@ group's single icon button and a submenu stay in the sidebar. A tap opens an
 entry the way the sidebar does: in place through its `onNavigate`, otherwise
 as a page; an entry without a link runs its `onClick`.
 
+When the page works inside one container that the person can switch, such as
+a base or a notebook, pass `switcher` as well: an accessor of the same
+`AppWorkspaceSidebarSwitcherProps` that
+[Layout and navigation](/en/docs/frontend/layout-and-navigation) describes. The phone menu
+then shows that switcher above the entries and calls its `onLoad` when it is
+first reached.
+
 A long navigation stays light. The page carries the first 40 entries and the
 way to the open one, for a menu opened before the island runs; the island
 gives the menu every entry once it runs, and builds them only when the menu
 first opens. Outside an island the menu keeps those 40 entries, so render
 `V2WorkspaceNavigation` inside the application island.
+
+A page with its own menu "…" in its head passes the same label and entries as
+`menu`, and marks that head menu `hosted`. On a phone the bar then shows the
+"…" beside its search, from the server's first frame on, and the head lets its
+own go, so the head keeps its room for its views. On a wide screen the "…"
+stays in the head. Before the island runs, the bar's menu opens its links; its
+actions wait for the island.
+
+```tsx
+<V2WorkspaceNavigation label="Projekt Nord" groups={groups()} menu={{ label: "More actions", items: spaceMenu() }} />
+<Workspace head={<Bar start={<Tabs …/>} end={<Menu label="More actions" hosted items={spaceMenu()} />} />} …>
+```
 
 Keep permission filtering, labels, counts, URLs, and actions application-owned.
 The provider emits an SSR snapshot, binds handlers on mount, and unregisters on

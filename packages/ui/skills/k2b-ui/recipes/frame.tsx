@@ -49,6 +49,7 @@ export default function WorkshopOrders(props: Props) {
       sidebarLabel="Breite der Seitenleiste"
       sidebar={
         <Nav
+          primary={{ label: "Neuer Auftrag", icon: "plus", href: "#neu" }}
           title="Werkstatt"
           icon="tool"
           groups={[
@@ -56,7 +57,7 @@ export default function WorkshopOrders(props: Props) {
               items: [
                 { label: "Aufträge", icon: "clipboard-list", current: true, count: rows.length, href: "#auftraege" },
                 { label: "Termine", icon: "calendar", count: 3, dot: "warn", href: "#termine" },
-                { label: "Kunden", icon: "users", href: "#kunden" },
+                { label: "Kunden", hint: "Kontakte und ihre Aufträge", icon: "users", href: "#kunden" },
               ],
             },
             {
@@ -67,6 +68,7 @@ export default function WorkshopOrders(props: Props) {
                 { label: "Transporter", icon: "truck", href: "#transporter" },
                 {
                   label: "Mehr",
+                  hint: "Abgeschlossene und gelöschte Einträge",
                   items: [
                     { label: "Archiv", icon: "archive", href: "#archiv" },
                     { label: "Papierkorb", icon: "trash", href: "#papierkorb" },
@@ -98,11 +100,6 @@ export default function WorkshopOrders(props: Props) {
                 },
               ]}
             />
-          }
-          end={
-            <Button variant="primary" icon="plus" href="#neu">
-              Neuer Auftrag
-            </Button>
           }
         />
       }
@@ -164,7 +161,7 @@ export default function WorkshopOrders(props: Props) {
                     <Button icon="pencil" href={`#${open.id}/bearbeiten`}>
                       Bearbeiten
                     </Button>
-                    <Button variant="ghost" icon="x" label="Schließen" href="#offen" />
+                    <Button variant="ghost" icon="x" label="Schließen" href="#offen" closes />
                   </>
                 }
               />

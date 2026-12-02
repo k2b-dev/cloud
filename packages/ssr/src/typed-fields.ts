@@ -22,6 +22,12 @@ export const TYPED_INPUT_SCRIPT = `addEventListener("input",e=>{e.isTrusted&&(gl
  * Whether a composition (an input method building a character, say for Japanese) runs inside `root`. Rendering over it
  * would cancel the person's unfinished character, so the island waits for `compositionend`.
  */
+/** The field with an input method composition in progress, if any. */
+export const composingField = (): Element | undefined => {
+  const target = (globalThis as { [COMPOSING]?: unknown })[COMPOSING];
+  return target instanceof Element ? target : undefined;
+};
+
 export const composingIn = (root: Element): boolean => {
   const target = (globalThis as { [COMPOSING]?: unknown })[COMPOSING];
   return target instanceof Node && root.contains(target);
@@ -45,6 +51,16 @@ const textFields = (root: Element): Map<string, TextField[]> => {
     else fields.set(key, [field]);
   }
   return fields;
+};
+
+/** Whether `node` is a text field the person typed into and whose text differs from the server's. */
+export const typedField = (node: Element): boolean => {
+  const typed = (globalThis as { [TYPED]?: WeakSet<EventTarget> })[TYPED];
+  return (
+    typed?.has(node) === true &&
+    (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement) &&
+    node.value !== node.defaultValue
+  );
 };
 
 /** Before the island renders: the text typed into its server fields, and the selection of the focused one. */

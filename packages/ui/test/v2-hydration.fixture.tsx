@@ -17,10 +17,12 @@ import {
   ImageInput,
   Input,
   List,
+  Nav,
   Pane,
   Prose,
   Row,
   Section,
+  SegmentedControl,
   Select,
   Slider,
   Table,
@@ -68,6 +70,25 @@ export function Fixture() {
   globalThis.__k2FactsLoading = setLoading;
   return (
     <Workspace
+      // a sidebar: its grip's room is written on the server and must stay the same in the browser
+      sidebar={
+        <Nav
+          title="Ordner"
+          icon="folder"
+          groups={[
+            {
+              items: [
+                { label: "Posteingang", icon: "inbox", hint: "Neue Nachrichten, die noch auf eine Antwort warten.", href: "#inbox" },
+                {
+                  label: "Mehr",
+                  hint: "Archiv und gelöschte Nachrichten",
+                  items: [{ label: "Archiv", icon: "archive", href: "#archive" }],
+                },
+              ],
+            },
+          ]}
+        />
+      }
       head={
         <Bar
           start={<Text weight="strong">Probe</Text>}
@@ -190,6 +211,15 @@ export function Fixture() {
             </Field>
             <Field name="accent" label="Akzentfarbe">
               <ColorInput value="#0f766e" swatches={["#0f766e", "#1d4ed8"]} />
+            </Field>
+            <Field name="format" label="Format">
+              <SegmentedControl
+                value="webp"
+                options={[
+                  { value: "jpeg", label: "JPEG" },
+                  { value: "webp", label: "WebP" },
+                ]}
+              />
             </Field>
             <Disclosure title="Was gilt für laufende Sitzungen?">
               <Text type="body">Sie laufen bis zu ihrem Ende.</Text>

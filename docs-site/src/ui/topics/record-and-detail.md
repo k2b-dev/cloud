@@ -23,6 +23,7 @@ The deliveries of the same customer. A `Band` in a tone carries the one statemen
 ### Section
 
 - A titled part of the page: "Anstehend", "Vorgänge", "Kontakt". A long title, such as a question, wraps.
+- `meta` adds a quiet note after the count, such as the day of a day list ("Today 5 Mon 30 Nov"). Where the line has no room it is cut with "…" before the deeds, which keep their place.
 - Rows, `Facts`, a `Digest` or groups stand directly in it.
 - One line at its end, none under its head or between its entries.
 
@@ -38,15 +39,33 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### RecordHead
 
-The identity of the record in the head `Bar start`: picture, name, kinds and identifiers that give way when room is short. On the phone, picture, name and the head's actions stay in one row and the name is cut with "…". Kinds sum up; whatever a kind says also stands in the facts, because on the phone kinds give way to the name: a kind that finds no room beside the name leaves the head.
+As the `head` of a record's pane, `RecordHead` is the record's own head: on the app's tint, its sign of 40 px, the name in 18/600 with one quiet line under it, its deeds at the end, up to four facts with their label over their value (no box, no line between them), the record's one problem, and its tabs as the last line of the head, standing on its bottom edge. What follows the name starts where the name starts. On the phone the facts stand two by two and deeds with a symbol keep only the symbol. This is the default for a record's page; put no strip of figures under it.
 
-<Props of="RecordHead RecordId" />
+In the head `Bar start`, such as a record opened beside a list, it is the identity in the bar's line: picture, name, kinds and identifiers that give way when room is short. A person leads with a round `avatar`; a place or thing, such as a venue, with a square `mark`: its symbol on its colour, or its logo. On the phone, picture, name and the head's actions stay in one row and the name is cut with "…". With `wrap`, for a page whose name is its whole identity such as a place's visitor page, a name too long for one line takes a second line on the phone, then it is cut with "…". Loading never moves the head, but with `wrap` renaming a record from a name of one line to one of two moves the content below by 16 px. Kinds sum up; whatever a kind says also stands in the facts, because on the phone kinds give way to the name: a kind that finds no room beside the name leaves the head.
+
+<Props of="RecordHead RecordFact RecordId" />
+
+### PaneName
+
+The name of an open object in its pane's head: while the object's own head (the first part of the pane) is in sight, the place shows what it holds, such as "4 von 12"; once that head scrolled away, the object's name stands there, cut with "…". Both share one place, so the head never moves. Put it in the head `Bar`'s `start` of a `Pane detail`.
+
+<Props of="PaneName" />
 
 ### Cells
 
 Two to four key statements side by side, with the area's colour; one under the other on the phone.
 
 <Props of="Cells Cells.Cell" />
+
+### Figures
+
+The head of a page whose question is a number: how many server errors in the last 24 hours, how many accounts. One figure in the figure step (600 30px/34px) with its label and a quiet line under it, optionally its short history as bars beside it with what they count between their first and last time (`trend`: `label` "Serverfehler je Stunde", `from`, `to`; on the phone only the times), and up to three figures at the end with a line between them. A figure with a `status` takes the state's colour after its dot, and `link` adds a quiet way to what it counts ("prüfen ›"). The figures stand 24 px on each side of the line between them, their label 12/20 above their value 18/24, as the approved statements draw them. A figure marked `wide` leaves in a pane narrower than 1180 px, where the figures move to 16 px and the lines stay between the figures shown. In a pane narrower than 600 px (the phone, or a narrow column beside a sidebar) the others stand under the main figure in equal columns, and a unit that does not fit beside its value goes under it.
+
+`Figures.List` is the same figures on their own, for a statement that a screen ported from its mockup draws itself in a `Canvas` (its own main figure and words): place it at the end of the statement's row.
+
+Use it only where the figure answers the question the page is for, once per screen, at its top. It is never decoration: a page without such a question starts with its `Section`s, and the key statements of a record are `Cells`.
+
+<Props of="Figures" />
 
 ### Section
 
@@ -68,7 +87,7 @@ One statement that stands out in a column, in a tone; free height and one line b
 
 ### Facts
 
-Labels with their values; `copy` for what people paste elsewhere, `mono` for keys and IDs, `inline` for one line.
+Labels with their values; `copy` for what people paste elsewhere, `mono` for keys and IDs, `inline` for one line. The sections of one record give their `Facts` `fixedLabels`, so all values stand on one edge; `quote` shows a person's own words, such as a customer's wish.
 
 <Props of="Facts Fact" />
 
@@ -92,7 +111,7 @@ Nothing is known to be missing for records. If a record needs something these pa
 
 ### Do
 
-- Put `RecordHead` in the head `Bar start` and the record's areas in `Tabs` as the head of its pane.
+- Give a record's page `RecordHead` as its pane's `head`, with its facts and its areas in `tabs`; in a list's detail, put it in the head `Bar start`.
 - Show what needs this person first (`Row yours`, `Chip yours`) and the history after.
 - Mark one area with one colour, the same in cells, sections and groups.
 - Let a part that loads on its own show its state in its own section.

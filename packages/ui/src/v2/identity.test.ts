@@ -60,6 +60,23 @@ test("a spark scales its bars to the highest value and keeps a sliver for a zero
   expect(spark.match(/--k2-v:(\d+)%/g)).toEqual(["--k2-v:8%", "--k2-v:50%", "--k2-v:100%"]);
   // nothing at all: every bar a sliver, never a division by zero
   expect(html(Spark, { values: [0, 0], label: "Nichts" }).match(/--k2-v:(\d+)%/g)).toEqual(["--k2-v:8%", "--k2-v:8%"]);
+
+  // the history of a thing in the colour of its owner: soft bars and an ink last bar, a colour that is none is dropped
+  const owned = html(Spark, { values: [1, 2], label: "Verbindungen", color: "#4338ca" });
+  expect(owned).toContain("--k2-c:#4338ca");
+  expect(owned).toContain("--k2-c-soft:");
+  expect(owned).toContain("--k2-c-ink:");
+  expect(html(Spark, { values: [1], label: "x", color: "url(x)" })).not.toContain("url(x)");
+  expect(html(Spark, { values: [1], label: "Ohne" })).not.toContain("--k2-c");
+});
+
+test("sparks that share a max give the same value the same height, and a value above it stands at the top", () => {
+  const bars = (values: number[], max?: number) => html(Spark, { values, label: "Änderungen", max }).match(/--k2-v:(\d+)%/g);
+  expect(bars([10, 20], 40)).toEqual(["--k2-v:25%", "--k2-v:50%"]);
+  expect(bars([20, 5], 40)).toEqual(["--k2-v:50%", "--k2-v:13%"]);
+  expect(bars([30, 80], 40)).toEqual(["--k2-v:75%", "--k2-v:100%"]);
+  // a max of nothing is a spark with nothing to show: slivers, never a division by zero
+  expect(bars([3, 4], 0)).toEqual(["--k2-v:8%", "--k2-v:8%"]);
 });
 
 test("a card sends its mark, figures, people, history and the card that makes a new thing", () => {
@@ -104,7 +121,7 @@ test("a row leads with the thing's mark; a person or a box in a selection takes 
   expect(person).not.toContain("data-mark");
 });
 
-test("an activity sends the person, the sentence as the link of the thing, and where and when", () => {
+test("an activity sends the person, the sentence as the link of the thing, and when and where", () => {
   const activity = html(Digest, {
     label: "Aktivität",
     activity: [
@@ -114,8 +131,31 @@ test("an activity sends the person, the sentence as the link of the thing, and w
   });
   expect(activity).toContain('aria-label="Felix Thal"');
   expect(activity).toContain('href="/t/auftraege"');
-  expect(activity).toContain("Werkstatt · 09:42");
+  expect(activity).toContain("09:42 · Werkstatt");
   expect(activity.match(/data-activity/g)?.length).toBe(2);
+});
+
+test("initials come from the first and the last word of a name, skip suffixes, and never split a character", async () => {
+  const { initialsOf } = await import("./types");
+  const of = (name: string) => initialsOf({ name });
+  expect(of("Charles Augustus Montgomery III")).toBe("CM");
+  expect(of("Ölaf Ärger Jr.")).toBe("ÖÄ");
+  expect(of("José María García")).toBe("JG");
+  expect(of("Mira")).toBe("M");
+  // Jun and Sen are surnames; only "jun." and "sen." with their dot are suffixes
+  expect(of("Li Jun")).toBe("LJ");
+  expect(of("Amartya Sen")).toBe("AS");
+  expect(of("Karl Weber sen.")).toBe("KW");
+  // words without a letter give none, so two signs always fit the circle; a name of signs alone shows its first one,
+  // whole, never half of it
+  expect(of("🦊 Fuchs Bau")).toBe("FB");
+  expect(of("👩‍🔧 Jana Berger")).toBe("JB");
+  expect(of("🎉🎉🎉 Festkomitee Sommerfest – Planung 🎉🎉🎉")).toBe("FP");
+  expect(of("„Mira“ Solberg")).toBe("MS");
+  expect(of("👩‍🔧 🦊")).toBe("👩‍🔧");
+  expect(of("Éva Ångström")).toBe("ÉÅ");
+  expect(of("Éva Nagy")).toBe("ÉN");
+  expect(initialsOf({ name: "Felix Thal", initials: "FX" })).toBe("FX");
 });
 
 test("a key number with its history that is loading: the bar on the value, the history keeps its place", () => {

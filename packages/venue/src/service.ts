@@ -30,9 +30,10 @@ import { stripImageDataUrlMetadata } from "@k2b/cloud/services/image-metadata";
 import { parsePgJsonRecord } from "@k2b/cloud/services/postgres";
 import { publicCloudOrigin } from "@k2b/cloud/shared";
 import { dates } from "@k2b/stdlib";
+import type { SQLQuery } from "bun";
 import type { z } from "zod";
 import { permissionFromVenueScopes, type VenueAccessScope } from "./access-control";
-import { buildPublicAvailability, templateOccursOn } from "./availability";
+import { buildPublicAvailability, OPEN_STATE_DAYS, openStateAt, templateOccursOn } from "./availability";
 import type {
   DateOverride,
   DateOverrideInput,
@@ -51,23 +52,47 @@ import type {
   ShiftTemplate,
   ShiftTemplateInput,
   TemplateSignupInputSchema,
+  UpcomingShifts,
   UpcomingSlot,
   Venue,
   VenueDashboard,
   VenueInput,
+  VenueOpenState,
   VenueTemplateCreateInput,
   VenueTemplateSummary,
 } from "./contracts";
 import {
+  FEEDBACK_LOW_RATING,
   FEEDBACK_PAGE_SIZE,
+  MAX_PUBLIC_MENU_ITEMS,
+  MAX_PUBLIC_SECTIONS,
+  MENU_IMAGE_INVALID,
+  MENU_ITEM_LIMIT,
   PUBLIC_EXCEPTION_DAYS,
+  PUBLIC_SECTION_LIMIT,
   PublicSectionInputSchema,
+  publicMenuItemCount,
   SCHEDULE_OUTLOOK_DAYS,
   ShiftTemplateInputSchema,
+  VENUE_PAGE_MAX,
 } from "./contracts";
 import { withShortIdDb } from "./lib/short-id";
 import { venueMessages } from "./messages";
-import { filterPublicMenuSections } from "./public-menu";
+import { capPublicSections, filterPublicMenuSections } from "./public-menu";
+import {
+  enqueueMenuImageCleanup,
+  foreignMenuImageIndex,
+  keepMenuImageUploads,
+  type MenuImageLocation,
+  menuImageLocation,
+  menuImagePrefix,
+  notifyMenuImageCleanup,
+  releaseMenuImages,
+  sectionImageKeys,
+  storeMenuImages,
+  unreferencedMenuImageKeys,
+  withMenuImageAddresses,
+} from "./service/menu-images";
 import * as publicProjection from "./service/public-projection";
 import { resolvePublicId, resolvePublicIds, resolveVenuePublicId } from "./service/public-resources";
 import { getVenueTemplate, listVenueTemplates as localizedVenueTemplates } from "./templates";
@@ -481,9 +506,30 @@ const getPermission = async (venueId: string, subjectInput: UserLike | VenueAcce
   return grantedPermission(venueId, subject);
 };
 
-const listVenues = async (subjectInput: UserLike | VenueAccessSubject): Promise<Venue[]> => {
+const venueSearchPattern = (query: string | null | undefined): string | null => {
+  const value = query?.trim();
+  return value ? `%${value.replace(/([\\%_])/g, "\\$1")}%` : null;
+};
+
+/**
+ * One page of the venues the subject can read, each with the subject's permission on it, in one statement
+ * whatever the page size. The permission is the highest of the subject's grants on the venue, capped by a service
+ * account's scopes, as `getPermission()` answers for one venue.
+ */
+const readAccessibleVenues = async (
+  subjectInput: UserLike | VenueAccessSubject,
+  page: {
+    search: (pattern: string) => SQLQuery;
+    order: () => SQLQuery;
+    summary: boolean;
+    query?: string | null;
+    limit: number;
+    offset: number;
+  },
+): Promise<Venue[]> => {
   const subject = toAccessSubject(subjectInput);
-  if (!(await mayReadAcrossVenues(subject))) return [];
+  const cap = subject.subject.type === "service_account" ? permissionFromVenueScopes(subject.serviceAccountScopes) : "admin";
+  if (cap === "none" || !(await mayReadAcrossVenues(subject))) return [];
 
   const principalMatch = buildAccessPrincipalCondition({
     subject: subject.subject,
@@ -498,25 +544,47 @@ const listVenues = async (subjectInput: UserLike | VenueAccessSubject): Promise<
     subject.subject.type === "service_account" && subject.serviceAccountResourceId
       ? sql`v.id = ${subject.serviceAccountResourceId}::uuid`
       : sql`true`;
-
-  const rows = await sql<DbVenue[]>`
-    SELECT DISTINCT v.*
-    FROM venue.venues v
-    JOIN venue.venue_access va ON va.venue_id = v.id
-    JOIN auth.access a ON a.id = va.access_id
-    WHERE
-      a.permission <> 'none'
-      AND ${principalMatch}
-      AND ${bindingMatch}
-    ORDER BY v.name
+  const pattern = venueSearchPattern(page.query);
+  const images = page.summary ? sql`NULL::text AS logo_base64, NULL::text AS banner_base64` : sql`v.logo_base64, v.banner_base64`;
+  const rows = await sql<(DbVenue & { permission: PermissionLevel })[]>`
+    WITH granted AS (
+      SELECT va.venue_id, max(CASE a.permission WHEN 'admin' THEN 3 WHEN 'write' THEN 2 WHEN 'read' THEN 1 END) AS rank
+      FROM venue.venue_access va
+      JOIN auth.access a ON a.id = va.access_id
+      WHERE a.permission <> 'none' AND ${principalMatch}
+      GROUP BY va.venue_id
+    )
+    SELECT
+      v.id, v.slug, v.name, v.icon, v.description, v.timezone, v.open_mode, v.signup_mode,
+      v.public_enabled, v.feedback_enabled, v.accent_color, ${images}, v.created_at, v.updated_at,
+      (ARRAY['read', 'write', 'admin'])[g.rank] AS permission
+    FROM granted g
+    JOIN venue.venues v ON v.id = g.venue_id
+    WHERE ${bindingMatch}
+      AND ${pattern === null ? sql`true` : page.search(pattern)}
+    ORDER BY ${page.order()}
+    LIMIT ${page.limit}
+    OFFSET ${page.offset}
   `;
-
-  const venues: Venue[] = [];
-  for (const row of rows) {
-    venues.push(mapVenue(row, await getPermission(row.id, subject)));
-  }
-  return venues.filter((venue) => venue.permission && venue.permission !== "none");
+  return rows.map((row) => mapVenue(row, minPermission(row.permission, cap)));
 };
+
+/**
+ * One page of the venues the subject can read, newest first. The order rests on what never changes, so paging
+ * with `offset` misses and repeats no venue while venues are renamed or edited. `summary` leaves out the images.
+ */
+const listVenues = (
+  subject: UserLike | VenueAccessSubject,
+  page: { limit: number; offset?: number; query?: string | null; summary?: boolean },
+): Promise<Venue[]> =>
+  readAccessibleVenues(subject, {
+    search: (pattern) => sql`(v.name ILIKE ${pattern} ESCAPE '\\' OR v.slug ILIKE ${pattern} ESCAPE '\\')`,
+    order: () => sql`v.created_at DESC, v.id`,
+    summary: page.summary ?? false,
+    query: page.query,
+    limit: Math.min(VENUE_PAGE_MAX, Math.max(1, page.limit)),
+    offset: Math.max(0, page.offset ?? 0),
+  });
 
 type VenueDiscoveryOptions = {
   query?: string | null;
@@ -524,54 +592,16 @@ type VenueDiscoveryOptions = {
   offset?: number;
 };
 
-const venueSearchPattern = (query: string | null | undefined): string | null => {
-  const value = query?.trim();
-  return value ? `%${value.replace(/([\\%_])/g, "\\$1")}%` : null;
-};
-
-const discoverVenues = async (subjectInput: UserLike | VenueAccessSubject, options: VenueDiscoveryOptions = {}): Promise<Venue[]> => {
-  const subject = toAccessSubject(subjectInput);
-  if (!(await mayReadAcrossVenues(subject))) return [];
-
-  const principalMatch = buildAccessPrincipalCondition({
-    subject: subject.subject,
-    columns: {
-      userId: sql`a.user_id`,
-      groupId: sql`a.group_id`,
-      serviceAccountId: sql`a.service_account_id`,
-      authenticatedOnly: sql`a.authenticated_only`,
-    },
+const discoverVenues = (subject: UserLike | VenueAccessSubject, options: VenueDiscoveryOptions = {}): Promise<Venue[]> =>
+  readAccessibleVenues(subject, {
+    search: (pattern) =>
+      sql`(v.name ILIKE ${pattern} ESCAPE '\\' OR v.slug ILIKE ${pattern} ESCAPE '\\' OR COALESCE(v.description, '') ILIKE ${pattern} ESCAPE '\\')`,
+    order: () => sql`v.name, v.id`,
+    summary: true,
+    query: options.query,
+    limit: Math.min(101, Math.max(1, options.limit ?? 25)),
+    offset: Math.max(0, options.offset ?? 0),
   });
-  const bindingMatch =
-    subject.subject.type === "service_account" && subject.serviceAccountResourceId
-      ? sql`v.id = ${subject.serviceAccountResourceId}::uuid`
-      : sql`true`;
-  const pattern = venueSearchPattern(options.query);
-  const limit = Math.min(101, Math.max(1, options.limit ?? 25));
-  const offset = Math.max(0, options.offset ?? 0);
-  const rows = await sql<DbVenue[]>`
-    SELECT DISTINCT
-      v.id, v.slug, v.name, v.icon, v.description, v.timezone, v.open_mode, v.signup_mode,
-      v.public_enabled, v.feedback_enabled, v.accent_color,
-      NULL::text AS logo_base64, NULL::text AS banner_base64,
-      v.created_at, v.updated_at
-    FROM venue.venues v
-    JOIN venue.venue_access va ON va.venue_id = v.id
-    JOIN auth.access a ON a.id = va.access_id
-    WHERE a.permission <> 'none'
-      AND ${principalMatch}
-      AND ${bindingMatch}
-      AND (${pattern}::text IS NULL OR v.name ILIKE ${pattern} ESCAPE '\\' OR v.slug ILIKE ${pattern} ESCAPE '\\'
-        OR COALESCE(v.description, '') ILIKE ${pattern} ESCAPE '\\')
-    ORDER BY v.name, v.id
-    LIMIT ${limit}
-    OFFSET ${offset}
-  `;
-
-  const venues: Venue[] = [];
-  for (const row of rows) venues.push(mapVenue(row, await getPermission(row.id, subject)));
-  return venues.filter((venue) => venue.permission && venue.permission !== "none");
-};
 
 const discoverPublicVenues = async (options: VenueDiscoveryOptions = {}): Promise<Venue[]> => {
   const pattern = venueSearchPattern(options.query);
@@ -813,7 +843,83 @@ const stripSectionImages = (input: PublicSectionInput): PublicSectionInput => {
   };
 };
 
-const createSectionInTx = async (tx: SqlClient, venueId: string, input: PublicSectionInput): Promise<Result<PublicSection>> => {
+/**
+ * The Venue's stored sections and menu items, drafts included, without the section `exceptId`. Locks the Venue
+ * row first, so two saves at the same time count one after the other and never pass a limit together.
+ */
+const lockSectionTotals = async (tx: SqlClient, venueId: string, exceptId: string | null = null) => {
+  await tx`SELECT 1 FROM venue.venues WHERE id = ${venueId}::uuid FOR NO KEY UPDATE`;
+  const [row] = await tx<{ sections: number; items: number }[]>`
+    SELECT count(*)::int AS sections,
+           coalesce(sum(CASE WHEN kind = 'menu' AND jsonb_typeof(content->'items') = 'array'
+             THEN jsonb_array_length(content->'items') ELSE 0 END), 0)::int AS items
+    FROM venue.public_sections
+    WHERE venue_id = ${venueId}::uuid AND (${exceptId}::uuid IS NULL OR id <> ${exceptId}::uuid)
+  `;
+  return row ?? { sections: 0, items: 0 };
+};
+
+const venueShortIdOf = async (venueId: string): Promise<string | null> => {
+  const [row] = await sql<{ short_id: string }[]>`SELECT short_id FROM venue.venues WHERE id = ${venueId}::uuid`;
+  return row?.short_id ?? null;
+};
+
+/** The images a save wrote that its saved content shows; the saving transaction keeps them. */
+const keptUploads = (location: MenuImageLocation, uploaded: readonly string[], content: Record<string, unknown>): string[] => {
+  const shown = new Set(sectionImageKeys(location, content));
+  return uploaded.filter((key) => shown.has(key));
+};
+
+/**
+ * Runs a save that may have written menu images. The save keeps the images it shows in its own transaction
+ * ({@link keepMenuImageUploads}); a refused or failed save, and images a concurrent edit dropped, are deleted at once.
+ * A process that stops before that still deletes them once their grace time ends.
+ */
+const withStoredImages = async <T>(
+  location: MenuImageLocation,
+  uploaded: readonly string[],
+  save: () => Promise<Result<T>>,
+  kept: (value: T) => Record<string, unknown>,
+): Promise<Result<T>> => {
+  let result: Result<T>;
+  try {
+    result = await save();
+  } catch (error) {
+    await releaseMenuImages(uploaded);
+    throw error;
+  }
+  if (!result.ok) await releaseMenuImages(uploaded);
+  else if (uploaded.length > 0) {
+    const used = new Set(keptUploads(location, uploaded, kept(result.data)));
+    await releaseMenuImages(uploaded.filter((key) => !used.has(key)));
+  }
+  return result;
+};
+
+const sectionLimitReached = (locale?: string) =>
+  fail({
+    code: PUBLIC_SECTION_LIMIT,
+    status: 422 as const,
+    message: venueMessages.resolve(locale ? [locale] : []).t.sectionLimitReached({ max: MAX_PUBLIC_SECTIONS }),
+  });
+
+const menuItemLimitReached = (count: number, locale?: string) =>
+  fail({
+    code: MENU_ITEM_LIMIT,
+    status: 422 as const,
+    message: venueMessages.resolve(locale ? [locale] : []).t.menuItemLimitReached({ max: MAX_PUBLIC_MENU_ITEMS, count }),
+  });
+
+const createSectionInTx = async (
+  tx: SqlClient,
+  venueId: string,
+  input: PublicSectionInput,
+  locale?: string,
+): Promise<Result<PublicSection>> => {
+  const totals = await lockSectionTotals(tx, venueId);
+  if (totals.sections >= MAX_PUBLIC_SECTIONS) return sectionLimitReached(locale);
+  const items = totals.items + publicMenuItemCount(input);
+  if (items > MAX_PUBLIC_MENU_ITEMS && publicMenuItemCount(input) > 0) return menuItemLimitReached(items, locale);
   input = stripSectionImages(input);
   const rows = await withShortIdDb(
     tx,
@@ -856,12 +962,15 @@ const updateVenue = async (id: string, input: VenueInput): Promise<Result<Venue>
   return row ? ok(mapVenue(row)) : fail(err.notFound("Venue"));
 };
 
+/** Deletes a Venue with its data and, once that commits, every menu image below its prefix. */
 const deleteVenue = async (id: string): Promise<Result<void>> => {
-  const result = await sql`
-    DELETE FROM venue.venues
-    WHERE id = ${id}::uuid
-  `;
-  if (result.count === 0) return fail(err.notFound("Venue"));
+  const deleted = await sql.begin(async (tx) => {
+    const [venue] = await tx<{ short_id: string | null }[]>`DELETE FROM venue.venues WHERE id = ${id}::uuid RETURNING short_id`;
+    if (venue?.short_id) await enqueueMenuImageCleanup(tx, { venueShortId: venue.short_id }, [menuImagePrefix(venue.short_id)], true);
+    return Boolean(venue);
+  });
+  if (!deleted) return fail(err.notFound("Venue"));
+  notifyMenuImageCleanup();
 
   await serviceAccounts.deleteForResource({
     appId: VENUE_APP_ID,
@@ -1557,23 +1666,88 @@ const getPersonalAssignmentById = async (assignmentId: string, userId: string): 
   return row ? { ...mapAssignment(row), venueName: row.venue_name, venueTimezone: row.venue_timezone } : null;
 };
 
+/**
+ * Every section for the workspace, also past the limits of a page saved before them, so admins can edit it down;
+ * the public page reads only its first {@link MAX_PUBLIC_SECTIONS} visible ones.
+ */
 const listSections = async (venueId: string, onlyEnabled = false): Promise<PublicSection[]> => {
   const rows = await sql<DbPublicSection[]>`
     SELECT * FROM venue.public_sections
     WHERE venue_id = ${venueId}::uuid
       AND (${!onlyEnabled} OR enabled = true)
-    ORDER BY position, created_at
+    ORDER BY position, created_at, id
+    LIMIT ${onlyEnabled ? MAX_PUBLIC_SECTIONS : null}
   `;
   return rows.map(mapSection);
 };
 
-const createSection = async (venueId: string, input: PublicSectionInput): Promise<Result<PublicSection>> => {
-  return createSectionInTx(sql, venueId, input);
+/**
+ * Saves a new section with its menu images moved to the object store, within the Venue's section and menu item
+ * caps.
+ */
+const createSection = async (venueId: string, input: PublicSectionInput, locale?: string): Promise<Result<PublicSection>> => {
+  const venueShortId = await venueShortIdOf(venueId);
+  if (!venueShortId) return fail(err.notFound("Venue"));
+  const images = await storeMenuImages({ id: venueId, shortId: venueShortId }, input, [], locale);
+  if (!images.ok) return images;
+  const { addresses, uploaded } = images.data;
+  const location = await menuImageLocation(venueShortId);
+  const prepared = { ...input, content: withMenuImageAddresses(input.content, addresses) };
+  return withStoredImages(
+    location,
+    uploaded,
+    () =>
+      sql.begin(async (tx) => {
+        const created = await createSectionInTx(tx, venueId, prepared, locale);
+        if (created.ok) await keepMenuImageUploads(tx, keptUploads(location, uploaded, created.data.content));
+        return created;
+      }),
+    (section) => section.content,
+  );
 };
 
-/** Applies only the fields `patch` names; visibility and position stay as stored unless the patch sets them. */
-const updateSection = async (venueId: string, id: string, patch: PublicSectionPatch): Promise<Result<PublicSection>> =>
+/**
+ * Applies only the fields `patch` names; visibility and position stay as stored unless the patch sets them. A menu
+ * may gain items only within {@link MAX_PUBLIC_MENU_ITEMS}; a change that adds none always saves, so a page saved
+ * before the limits can still be edited down. Every save moves the section's image data to the object store, and
+ * images it no longer uses are deleted once it commits.
+ */
+const updateSection = async (venueId: string, id: string, patch: PublicSectionPatch, locale?: string): Promise<Result<PublicSection>> => {
+  const [stored] = await sql<{ kind: PublicSection["kind"]; content: unknown; venue_short_id: string }[]>`
+    SELECT s.kind, s.content, v.short_id AS venue_short_id
+    FROM venue.public_sections s JOIN venue.venues v ON v.id = s.venue_id
+    WHERE s.venue_id = ${venueId}::uuid AND s.id = ${id}::uuid
+  `;
+  if (!stored) return fail(err.notFound("Public section"));
+  const kind = patch.kind ?? stored.kind;
+  const storedContent = parsePgJsonRecord(stored.content) ?? {};
+  const content = patch.content ?? storedContent;
+  const venueShortId = stored.venue_short_id;
+  const location = await menuImageLocation(venueShortId);
+  const storedItems = Array.isArray(storedContent.items) ? storedContent.items : [];
+  const images = await storeMenuImages({ id: venueId, shortId: venueShortId }, { kind, content }, storedItems, locale);
+  if (!images.ok) return images;
+  const { addresses, uploaded } = images.data;
+  const result = await withStoredImages(
+    location,
+    uploaded,
+    () => updateSectionInTx(venueId, id, patch, { addresses, location, uploaded }, locale),
+    (saved) => saved.section.content,
+  );
+  if (!result.ok) return result;
+  if (result.data.removedImages > 0) notifyMenuImageCleanup();
+  return ok(result.data.section);
+};
+
+const updateSectionInTx = async (
+  venueId: string,
+  id: string,
+  patch: PublicSectionPatch,
+  images: { addresses: ReadonlyMap<string, string>; location: MenuImageLocation; uploaded: readonly string[] },
+  locale?: string,
+): Promise<Result<{ section: PublicSection; removedImages: number }>> =>
   sql.begin(async (tx) => {
+    const others = await lockSectionTotals(tx, venueId, id);
     const [row] = await tx<DbPublicSection[]>`
       SELECT * FROM venue.public_sections WHERE venue_id = ${venueId}::uuid AND id = ${id}::uuid FOR UPDATE
     `;
@@ -1582,13 +1756,25 @@ const updateSection = async (venueId: string, id: string, patch: PublicSectionPa
     const merged = PublicSectionInputSchema.safeParse({
       kind: patch.kind ?? current.kind,
       title: patch.title ?? current.title,
-      content: patch.content ?? current.content,
+      content: withMenuImageAddresses(patch.content ?? current.content, images.addresses),
       enabled: patch.enabled ?? current.enabled,
       position: patch.position ?? current.position,
     });
     if (!merged.success) {
       return fail(err.badInput(merged.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join(", ")));
     }
+    // The external-image check before the uploads read the section without a lock; repeat it on the locked row, so
+    // an edit that changed an item meanwhile cannot carry another address through.
+    const mergedItems = Array.isArray(merged.data.content.items) ? merged.data.content.items : [];
+    const currentItems = Array.isArray(current.content.items) ? current.content.items : [];
+    const foreign = foreignMenuImageIndex(images.location, mergedItems, currentItems);
+    if (foreign !== null) {
+      const { t } = venueMessages.resolve(locale ? [locale] : []);
+      return fail({ code: MENU_IMAGE_INVALID, status: 422 as const, message: t.menuImageExternal({ position: foreign + 1 }) });
+    }
+    const addedItems = publicMenuItemCount(merged.data) - publicMenuItemCount(current);
+    const items = others.items + publicMenuItemCount(merged.data);
+    if (addedItems > 0 && items > MAX_PUBLIC_MENU_ITEMS) return menuItemLimitReached(items, locale);
     const input = stripSectionImages(merged.data);
     const [updated] = await tx<DbPublicSection[]>`
       UPDATE venue.public_sections
@@ -1601,7 +1787,13 @@ const updateSection = async (venueId: string, id: string, patch: PublicSectionPa
       WHERE venue_id = ${venueId}::uuid AND id = ${id}::uuid
       RETURNING *
     `;
-    return updated ? ok(mapSection(updated)) : fail(err.notFound("Public section"));
+    if (!updated) return fail(err.notFound("Public section"));
+    const saved = mapSection(updated);
+    await keepMenuImageUploads(tx, keptUploads(images.location, images.uploaded, saved.content));
+    const before = sectionImageKeys(images.location, current.content);
+    const removed = await unreferencedMenuImageKeys(tx, venueId, images.location, before);
+    await enqueueMenuImageCleanup(tx, images.location, removed);
+    return ok({ section: saved, removedImages: removed.length });
   });
 
 /**
@@ -1632,8 +1824,23 @@ const reorderSections = async (venueId: string, ids: string[]): Promise<Result<P
     return ok(updated.map(mapSection));
   });
 
+/** Deletes a section and, once that commits, the menu images no other section of the Venue uses. */
 const deleteSection = async (venueId: string, id: string): Promise<Result<void>> => {
-  await sql`DELETE FROM venue.public_sections WHERE venue_id = ${venueId}::uuid AND id = ${id}::uuid`;
+  const venueShortId = await venueShortIdOf(venueId);
+  if (!venueShortId) return ok();
+  const location = await menuImageLocation(venueShortId);
+  const removed = await sql.begin(async (tx) => {
+    await lockSectionTotals(tx, venueId);
+    const [deleted] = await tx<{ content: unknown }[]>`
+      DELETE FROM venue.public_sections WHERE venue_id = ${venueId}::uuid AND id = ${id}::uuid RETURNING content
+    `;
+    if (!deleted) return [];
+    const before = sectionImageKeys(location, parsePgJsonRecord(deleted.content) ?? {});
+    const keys = await unreferencedMenuImageKeys(tx, venueId, location, before);
+    await enqueueMenuImageCleanup(tx, location, keys);
+    return keys;
+  });
+  if (removed.length > 0) notifyMenuImageCleanup();
   return ok();
 };
 
@@ -1674,8 +1881,9 @@ const feedbackSummary = async (
   const days = Math.max(1, Math.min(30, options.days ?? 30));
   const today = localDateKey(new Date(), venue.timezone);
   const windowStart = instantFor(dateKeyAfterDays(today, -(days - 1), venue.timezone), "00:00", venue.timezone);
-  const [summary] = await sql<{ count: number; average_rating: number | null; comment_count: number }[]>`
-    SELECT COUNT(*)::int AS count, ROUND(AVG(rating)::numeric, 2)::float AS average_rating, COUNT(comment)::int AS comment_count
+  const [summary] = await sql<{ count: number; average_rating: number | null; comment_count: number; low_count: number }[]>`
+    SELECT COUNT(*)::int AS count, ROUND(AVG(rating)::numeric, 2)::float AS average_rating, COUNT(comment)::int AS comment_count,
+      COUNT(*) FILTER (WHERE rating <= ${FEEDBACK_LOW_RATING})::int AS low_count
     FROM venue.feedback_entries
     WHERE venue_id = ${venue.id}::uuid AND created_at >= ${windowStart}
   `;
@@ -1718,6 +1926,7 @@ const feedbackSummary = async (
       count: summary?.count ?? 0,
       averageRating: summary?.average_rating ?? null,
       commentCount: summary?.comment_count ?? 0,
+      lowCount: summary?.low_count ?? 0,
       buckets: buckets.map((bucket) => ({ date: toDateKey(bucket.date), count: bucket.count, averageRating: bucket.average_rating })),
     },
     entries: entries.map(mapFeedback),
@@ -1731,9 +1940,12 @@ const feedbackSummary = async (
  */
 const canSeeInternal = (venue: Venue): boolean => hasPermission(venue.permission ?? "none", "write");
 
-/** The sections the public page shows on the Venue-local date of `now`: enabled ones, with menus cut to available items. */
+/**
+ * The sections the public page shows on the Venue-local date of `now`: enabled ones, with menus cut to available
+ * items, within the page's limits.
+ */
 const publicSections = async (venue: Venue, now: Date): Promise<PublicSection[]> =>
-  filterPublicMenuSections(await listSections(venue.id, true), localDateKey(now, venue.timezone));
+  capPublicSections(filterPublicMenuSections(await listSections(venue.id, true), localDateKey(now, venue.timezone)));
 
 const statusForVenue = async (venue: Venue, now = new Date(), includeSections = true, locale?: string): Promise<PublicStatus> => {
   const { t } = venueMessages.resolve(locale ? [locale] : []);
@@ -1802,6 +2014,186 @@ export type VenueDashboardOptions = {
   feedbackPage?: number;
 };
 
+/** How many shifts the caller holds at a venue, for the count beside "Meine Schichten". */
+const countMyShifts = async (venue: Venue, user: UserLike | null) =>
+  user
+    ? sql<{ count: number }[]>`
+      SELECT COUNT(*)::int AS count
+      FROM venue.shift_assignments
+      WHERE venue_id = ${venue.id}::uuid
+        AND user_id = ${user.id}::uuid
+    `.then((rows) => rows[0]?.count ?? 0)
+    : 0;
+
+/**
+ * The person's next shifts over every venue they still reach: those that have not ended and start within `days`,
+ * soonest first, at most `limit`, each with up to four of the people in it (a shift's others in the same slot; free
+ * time's others at the venue while it lasts, from sign-ups that began at most a day before) and how many they are.
+ * `total` and `venues` count the whole window, also past the limit. One statement for all venues and faces: the
+ * person's sign-ups read by `idx_venue_shift_assignments_user_time`, the faces by the template or the venue index.
+ */
+const myUpcomingShifts = async (user: UserLike, now: Date, options: { days: number; limit: number }): Promise<UpcomingShifts> => {
+  const principalMatch = buildAccessPrincipalCondition({
+    subject: toAccessSubject(user).subject,
+    columns: {
+      userId: sql`a.user_id`,
+      groupId: sql`a.group_id`,
+      serviceAccountId: sql`a.service_account_id`,
+      authenticatedOnly: sql`a.authenticated_only`,
+    },
+  });
+  const horizon = new Date(now.getTime() + options.days * 86_400_000);
+  const rows = await sql<
+    {
+      short_id: string;
+      starts_at: Date;
+      ends_at: Date;
+      title: string | null;
+      venue_short_id: string;
+      venue_name: string;
+      venue_icon: string;
+      venue_accent_color: string;
+      venue_timezone: string;
+      total: number;
+      venues: number;
+      coworker_names: string[];
+      coworker_count: number;
+      next_venue_short_id: string | null;
+      next_venue_name: string | null;
+    }[]
+  >`
+    WITH mine AS (
+      SELECT sa.id, sa.short_id, sa.venue_id, sa.template_id, sa.starts_at, sa.ends_at
+      FROM venue.shift_assignments sa
+      WHERE sa.user_id = ${user.id}::uuid
+        AND sa.ends_at > ${now}
+        AND sa.starts_at < ${horizon}
+        AND EXISTS (
+          SELECT 1 FROM venue.venue_access va JOIN auth.access a ON a.id = va.access_id
+          WHERE va.venue_id = sa.venue_id AND a.permission <> 'none' AND ${principalMatch}
+        )
+    ), shown AS (
+      SELECT * FROM mine ORDER BY starts_at, id LIMIT ${options.limit}
+    )
+    SELECT s.short_id, s.starts_at, s.ends_at, st.title,
+      v.short_id AS venue_short_id, v.name AS venue_name, v.icon AS venue_icon, v.accent_color AS venue_accent_color,
+      v.timezone AS venue_timezone,
+      (SELECT count(*) FROM mine)::int AS total,
+      (SELECT count(DISTINCT venue_id) FROM mine)::int AS venues,
+      COALESCE(w.names, '{}') AS coworker_names,
+      COALESCE(w.count, 0)::int AS coworker_count,
+      nv.short_id AS next_venue_short_id, nv.name AS next_venue_name
+    FROM shown s
+    JOIN venue.venues v ON v.id = s.venue_id
+    LEFT JOIN venue.venues nv ON nv.id = (SELECT venue_id FROM mine ORDER BY starts_at, id OFFSET ${options.limit} LIMIT 1)
+    LEFT JOIN venue.shift_templates st ON st.id = s.template_id
+    LEFT JOIN LATERAL (
+      SELECT (array_agg(p.name ORDER BY p.name))[1:4] AS names, count(*) AS count
+      FROM (
+        SELECT DISTINCT o.user_id, COALESCE(NULLIF(u.display_name, ''), u.uid) AS name
+        FROM (
+          SELECT o.user_id FROM venue.shift_assignments o
+          WHERE s.template_id IS NOT NULL AND o.template_id = s.template_id AND o.starts_at = s.starts_at
+          UNION ALL
+          SELECT o.user_id FROM venue.shift_assignments o
+          WHERE s.template_id IS NULL AND o.venue_id = s.venue_id
+            AND o.starts_at >= s.starts_at - INTERVAL '1 day' AND o.starts_at < s.ends_at AND o.ends_at > s.starts_at
+        ) o
+        JOIN auth.users u ON u.id = o.user_id
+        WHERE o.user_id <> ${user.id}::uuid
+      ) p
+    ) w ON true
+    ORDER BY s.starts_at, s.id
+  `;
+  return {
+    entries: rows.map((row) => ({
+      id: row.short_id,
+      venue: {
+        id: row.venue_short_id,
+        name: row.venue_name,
+        icon: row.venue_icon,
+        accentColor: row.venue_accent_color,
+        timezone: row.venue_timezone,
+      },
+      startsAt: row.starts_at.toISOString(),
+      endsAt: row.ends_at.toISOString(),
+      title: row.title,
+      coworkers: { names: row.coworker_names, count: row.coworker_count },
+    })),
+    total: rows[0]?.total ?? 0,
+    venues: rows[0]?.venues ?? 0,
+    next:
+      rows[0]?.next_venue_short_id && rows[0].next_venue_name
+        ? { venueId: rows[0].next_venue_short_id, venueName: rows[0].next_venue_name }
+        : null,
+  };
+};
+
+/**
+ * How each venue stands now by its regular hours and date exceptions (see `openStateAt`): one read of the hours of all
+ * given venues and their exceptions in the days that can matter, by `idx_venue_opening_rules_venue_weekday` and
+ * `idx_venue_date_overrides_venue_date`. Keyed by venue id.
+ */
+const openStates = async (venues: readonly Venue[], now: Date): Promise<Map<string, VenueOpenState>> => {
+  if (venues.length === 0) return new Map();
+  const ids = sql.array(
+    venues.map((venue) => venue.id),
+    "UUID",
+  );
+  // every time zone's today lies within a day of UTC's
+  const from = dates.formatDateKey(new Date(now.getTime() - 86_400_000), { timeZone: "UTC" });
+  const to = dates.formatDateKey(new Date(now.getTime() + (OPEN_STATE_DAYS + 1) * 86_400_000), { timeZone: "UTC" });
+  const rows = await sql<
+    {
+      venue_id: string;
+      date: string | null;
+      kind: "rule" | "open" | "closed";
+      weekday: number | null;
+      start_time: string | null;
+      end_time: string | null;
+    }[]
+  >`
+    SELECT venue_id, NULL::text AS date, 'rule' AS kind, weekday,
+      to_char(start_time, 'HH24:MI') AS start_time, to_char(end_time, 'HH24:MI') AS end_time
+    FROM venue.opening_rules
+    WHERE venue_id = ANY(${ids})
+    UNION ALL
+    SELECT venue_id, to_char(date, 'YYYY-MM-DD'), kind, NULL,
+      to_char(start_time, 'HH24:MI'), to_char(end_time, 'HH24:MI')
+    FROM venue.date_overrides
+    WHERE venue_id = ANY(${ids}) AND date >= ${from}::date AND date <= ${to}::date
+  `;
+  return new Map(
+    venues.map((venue) => {
+      const own = rows.filter((row) => row.venue_id === venue.id);
+      return [
+        venue.id,
+        openStateAt({
+          venue,
+          now,
+          openingRules: own.flatMap((row) =>
+            row.kind === "rule" && row.weekday !== null && row.start_time && row.end_time
+              ? [{ weekday: row.weekday, startTime: row.start_time, endTime: row.end_time }]
+              : [],
+          ),
+          overrides: own.flatMap((row) =>
+            row.kind !== "rule" && row.date ? [{ date: row.date, kind: row.kind, startTime: row.start_time, endTime: row.end_time }] : [],
+          ),
+        }),
+      ];
+    }),
+  );
+};
+
+/** The figures a venue's sidebar shows on every page (my shifts, feedback), without the schedule a dashboard loads. */
+const navFacts = async (venue: Venue, user: UserLike | null) => {
+  const [myShiftCount, feedback] = await Promise.all([
+    countMyShifts(venue, user),
+    canSeeInternal(venue) ? feedbackSummary(venue, { includeEntries: false }) : null,
+  ]);
+  return { myShiftCount, feedback: feedback?.summary ?? null };
+};
+
 /**
  * Loads the workspace view of a Venue resolved for its caller. The Venue's
  * `permission` decides what the view contains; see {@link canSeeInternal}.
@@ -1826,14 +2218,7 @@ const dashboard = async (venue: Venue, user: UserLike | null, options: VenueDash
           page: options.feedbackPage,
         })
       : Promise.resolve(null),
-    user
-      ? sql<{ count: number }[]>`
-      SELECT COUNT(*)::int AS count
-      FROM venue.shift_assignments
-      WHERE venue_id = ${venue.id}::uuid
-        AND user_id = ${user.id}::uuid
-    `.then((rows) => rows[0]?.count ?? 0)
-      : Promise.resolve(0),
+    countMyShifts(venue, user),
   ]);
   const [{ slots, otherAssignments }, outlook] = await Promise.all([
     slotWindow(venue, { startDate: options.slotStartDate, days: slotDays }),
@@ -1858,15 +2243,26 @@ const dashboard = async (venue: Venue, user: UserLike | null, options: VenueDash
   };
 };
 
+/**
+ * The person's calendar token in one statement: read when it exists, written only the first time. Every venue page
+ * shows the calendar link, so a page view never writes. Two first views at once: the second reads what the first wrote.
+ */
 const getOrCreateIcalToken = async (userId: string): Promise<string> => {
   const [row] = await sql<{ token: string }[]>`
-    INSERT INTO venue.user_ical_tokens (user_id)
-    VALUES (${userId}::uuid)
-    ON CONFLICT (user_id) DO UPDATE SET user_id = EXCLUDED.user_id
-    RETURNING token
+    WITH existing AS (
+      SELECT token FROM venue.user_ical_tokens WHERE user_id = ${userId}::uuid
+    ), created AS (
+      INSERT INTO venue.user_ical_tokens (user_id)
+      SELECT ${userId}::uuid WHERE NOT EXISTS (SELECT 1 FROM existing)
+      ON CONFLICT (user_id) DO NOTHING
+      RETURNING token
+    )
+    SELECT token FROM existing UNION ALL SELECT token FROM created
   `;
-  if (!row) throw new Error("Failed to create iCal token");
-  return row.token;
+  if (row) return row.token;
+  const [raced] = await sql<{ token: string }[]>`SELECT token FROM venue.user_ical_tokens WHERE user_id = ${userId}::uuid`;
+  if (!raced) throw new Error("Failed to create iCal token");
+  return raced.token;
 };
 
 /** The subscription URL of a calendar token on the Cloud's public origin, so it works when copied into a calendar app. */
@@ -1975,6 +2371,9 @@ export const venueService = {
   status: statusForVenue,
   publicStatus,
   dashboard,
+  navFacts,
+  myUpcomingShifts,
+  openStates,
   publicResources: { resolve: resolvePublicId, resolveMany: resolvePublicIds, resolveOwned: resolveVenuePublicId, ...publicProjection },
   ical: {
     getOrCreateToken: getOrCreateIcalToken,

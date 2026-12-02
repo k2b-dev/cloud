@@ -16,6 +16,7 @@ import {
   squashMessage,
   verifyReleaseData,
 } from "./release-pr-body";
+import { readReleasePrJson } from "./release-pr-body-api";
 
 const root = resolve(import.meta.dir, "..");
 const run = promisify(execFile);
@@ -54,6 +55,8 @@ async function command(file: string, args: string[], cwd = root, timeout = 30_00
   }
 }
 
+const githubJson = (endpoint: string) => readReleasePrJson(endpoint, (timeout) => command("gh", ["api", endpoint], root, timeout));
+
 function collectingLogger(messages: string[]) {
   const collect = (...values: unknown[]) => {
     messages.push(values.map(String).join(" "));
@@ -86,9 +89,25 @@ async function parser() {
   if ((await readFile(join(root, "release-please-config.json"), "utf8")).includes("changelog-sections")) {
     throw new Error("release-please-config.json sets changelog-sections; pass them to filterCommits in parseCommits");
   }
-  const parseBody = (body: string) => {
+  const overflowModule: unknown = require(join(directory, "build/src/util/pull-request-overflow-handler.js"));
+  if (!isRecord(overflowModule) || typeof overflowModule.FilePullRequestOverflowHandler !== "function") {
+    throw new Error("release-please module does not export FilePullRequestOverflowHandler");
+  }
+  const overflowHandler = overflowModule.FilePullRequestOverflowHandler;
+  /**
+   * Parses the body as release-please does for a merged release PR: an oversized body only links
+   * release-notes.md on the notes branch, and release-please parses that file instead (#4103).
+   */
+  const parseBody = async (body: string, readNotes: (file: string, branch: string) => Promise<string>) => {
     const messages: string[] = [];
-    const result: unknown = parse(body, collectingLogger(messages));
+    const github = { getFileContentsOnBranch: async (file: string, branch: string) => ({ parsedContent: await readNotes(file, branch) }) };
+    const handler: unknown = Reflect.construct(overflowHandler, [github, collectingLogger(messages)]);
+    if (!isRecord(handler) || typeof handler.parseOverflow !== "function") throw new Error("Invalid release-please overflow handler");
+    const parsed: unknown = await handler.parseOverflow({ body });
+    // Like findMergedReleasePullRequests, skip a body that does not parse; each strategy's
+    // buildRelease then parses the serialized body again.
+    const text = parsed === undefined ? body : String(parsed);
+    const result: unknown = parsed === undefined ? undefined : parse(text, collectingLogger(messages));
     const releases: ReleaseData[] = [];
     if (result !== undefined) {
       if (!isRecord(result) || !Array.isArray(result.releaseData)) throw new Error("Parser returned invalid releaseData");
@@ -103,7 +122,7 @@ async function parser() {
         });
       }
     }
-    return { releases, messages };
+    return { releases, messages: [...new Set(messages)], text };
   };
   // With a pull request body, the parser reads its BEGIN_COMMIT_OVERRIDE block as release-please does on main.
   const parseCommits = (message: string, pullRequestBody?: string) => {
@@ -203,7 +222,7 @@ function messageFindings(parseCommits: CommitParser, title: string, number: stri
 
 async function checkMessage(number: string): Promise<boolean> {
   const { parseCommits } = await parser();
-  const pr = json(await command("gh", ["api", `repos/${repositoryName()}/pulls/${number}`]));
+  const pr = await githubJson(`repos/${repositoryName()}/pulls/${number}`);
   if (!isRecord(pr) || typeof pr.title !== "string" || (pr.body !== null && typeof pr.body !== "string")) {
     throw new Error("Invalid pull request response: expected title and body");
   }
@@ -220,7 +239,7 @@ async function checkMessage(number: string): Promise<boolean> {
 async function checkPr(number: string, bodyFile?: string): Promise<boolean> {
   const { parseBody } = await parser();
   const repository = repositoryName();
-  const pr = json(await command("gh", ["api", `repos/${repository}/pulls/${number}`]));
+  const pr = await githubJson(`repos/${repository}/pulls/${number}`);
   if (!isRecord(pr) || !isRecord(pr.head) || typeof pr.head.ref !== "string")
     throw new Error("Invalid pull request response: missing head.ref");
   if (!pr.head.ref.startsWith("release-please--")) {
@@ -235,27 +254,31 @@ async function checkPr(number: string, bodyFile?: string): Promise<boolean> {
   ) {
     throw new Error("Invalid pull request response: expected base/head SHA and body");
   }
-  const readManifest = async (sha: string) => {
-    if (!/^[0-9a-f]{40}$/i.test(sha)) throw new Error("Invalid pull request SHA");
-    const value = json(await command("gh", ["api", `repos/${repository}/contents/.release-please-manifest.json?ref=${sha}`]));
+  const readText = async (path: string, ref: string) => {
+    const value = await githubJson(`repos/${repository}/contents/${path}?ref=${encodeURIComponent(ref)}`);
     if (
       !isRecord(value) ||
       value.encoding !== "base64" ||
       typeof value.content !== "string" ||
       !/^[A-Za-z0-9+/=\s]+$/.test(value.content)
     ) {
-      throw new Error(`Invalid manifest contents response at ${sha}`);
+      throw new Error(`Invalid ${path} contents response at ${ref}`);
     }
-    return manifest(json(Buffer.from(value.content, "base64").toString("utf8")));
+    return Buffer.from(value.content, "base64").toString("utf8");
+  };
+  const readManifest = async (sha: string) => {
+    if (!/^[0-9a-f]{40}$/i.test(sha)) throw new Error("Invalid pull request SHA");
+    return manifest(json(await readText(".release-please-manifest.json", sha)));
   };
   const configuration = await config();
   const before = await readManifest(pr.base.sha);
   const after = await readManifest(pr.head.sha);
   const body = bodyFile ? await readFile(bodyFile, "utf8") : (pr.body ?? "");
-  const { releases, messages } = parseBody(body);
+  // release-please takes the branch from the linked URL and reads the file in its own repository.
+  const { releases, messages, text } = await parseBody(body, (file, branch) => readText(file, branch));
   for (const release of releases) console.log(`${release.component ?? "(unnamed)"} ${release.version ?? "(missing version)"}`);
   const findings = verifyReleaseData(bumpedComponents(configuration, before, after), releases);
-  if (findings.length) report(body, findings, messages);
+  if (findings.length) report(text, findings, messages);
   else console.log(`PR #${number}: release body passes.`);
   return findings.length === 0;
 }
@@ -289,19 +312,31 @@ async function selfTest(): Promise<boolean> {
   let passed = await bundledVersionMatches();
   const configuration = await config();
   const fixture = (name: string) => readFile(join(root, "scripts/fixtures/release-pr-body", name), "utf8");
-  for (const [name, manifests, missingCloud] of [
-    ["1248-as-merged.md", "1248", true],
-    ["1248-recovered.md", "1248", false],
-    ["1195.md", "1195", false],
+  // An oversized release PR body only links release-notes.md on the notes branch; release-please
+  // reads the release data from that file when the PR is merged (#4103).
+  const notesBranch = "release-please--branches--main--release-notes";
+  const overflowBody = `This release is too large to preview in the pull request body. View the full release notes here: https://github.com/k2b-dev/cloud/blob/${notesBranch}/release-notes.md`;
+  for (const [name, manifests, missingCloud, overflow] of [
+    ["1248-as-merged.md", "1248", true, false],
+    ["1248-recovered.md", "1248", false, false],
+    ["1195.md", "1195", false, false],
+    ["1195.md", "1195", false, true],
+    ["1248-as-merged.md", "1248", true, true],
   ] as const) {
-    const body = await fixture(name);
+    const notes = await fixture(name);
     const before = manifest(json(await fixture(`${manifests}-manifest-before.json`)));
     const after = manifest(json(await fixture(`${manifests}-manifest-after.json`)));
-    const { releases, messages } = parseBody(body);
+    const body = overflow ? overflowBody : notes;
+    const { releases, messages, text } = await parseBody(body, async (file, branch) => {
+      if (file !== "release-notes.md" || branch !== notesBranch) throw new Error(`Unexpected notes file ${file} on ${branch}`);
+      return notes;
+    });
     const findings = verifyReleaseData(bumpedComponents(configuration, before, after), releases);
     const ok = missingCloud ? findings.some((finding) => finding.startsWith("Missing cloud ")) : findings.length === 0;
-    console.log(`${ok ? "PASS" : "FAIL"} ${name}${missingCloud ? " (expected failure: missing cloud)" : ""}`);
-    if (findings.length || !ok) report(body, findings, messages);
+    console.log(
+      `${ok ? "PASS" : "FAIL"} ${name}${overflow ? " linked from an oversized body" : ""}${missingCloud ? " (expected failure: missing cloud)" : ""}`,
+    );
+    if (findings.length || !ok) report(text, findings, messages);
     passed &&= ok;
   }
   for (const [name, message, expectMarkup] of [
@@ -398,7 +433,8 @@ async function main(): Promise<boolean> {
        bun scripts/check-release-pr-body.ts --message [<number>]
        bun scripts/check-release-pr-body.ts --help
 
---pr: check a live release-please PR. --body checks an edited file.
+--pr: check a live release-please PR. --body checks an edited file. An oversized body links
+      release-notes.md on a notes branch; like release-please, --pr parses that file instead.
 --self-test: check historical fixtures with the parser pinned in main.yml.
 --message: fetch the live PR title and body, check markup copied into release notes, and parse
       the squash message that the merge will write, wrapped at 72 columns, as release-please does.

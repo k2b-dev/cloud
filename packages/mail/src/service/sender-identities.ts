@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { audit } from "@k2b/cloud/services";
+import { audit, toPgUuidArray } from "@k2b/cloud/services";
 import { err, fail, isServiceError, ok, type Result } from "@k2b/stdlib";
 import { z } from "zod";
 import {
@@ -23,6 +23,7 @@ import { auditActorFromRequest, type MailRequestContext } from "./auth";
 import { queueSenderVerification } from "./commands";
 import { resolveRoleFolder } from "./folders";
 import { enqueueMailInvalidation, mailLive } from "./live";
+import { listMailboxes } from "./mailboxes";
 import { attemptSenderVerification } from "./sender-verification";
 
 const internalCreateSenderIdentityInputSchema = createSenderIdentityInputSchema.extend({
@@ -446,6 +447,38 @@ export const listSenderIdentities = async (context: MailRequestContext, mailboxI
     ORDER BY si.is_default DESC, lower(si.label), si.id
   `;
   return ok(mapIdentities(rows));
+};
+
+/** A sender in a mailbox the caller may write to, for the compose "From" picker across mailboxes. */
+export type WritableSenderIdentity = SenderIdentity & { mailboxName: string };
+
+/**
+ * The senders of every mailbox in which the caller has mailbox-wide write: the "From" picker offers them, and picking
+ * one of another mailbox moves the draft there. Unverified senders are included with their status, disabled ones
+ * are not. Ordered by mailbox name, then the default sender, then label. At most 200 mailboxes with mailbox-wide write.
+ */
+export const listWritableSenderIdentities = async (context: MailRequestContext): Promise<Result<{ items: WritableSenderIdentity[] }>> => {
+  // Assigned-only write reaches single conversations, never a new message or a moved draft.
+  const mailboxes = await listMailboxes(context, 200, undefined, undefined, "write", undefined, "mailbox");
+  if (!mailboxes.ok) return mailboxes;
+  const writable = mailboxes.data;
+  if (writable.length === 0) return ok({ items: [] });
+  const names = new Map(writable.map((mailbox) => [mailbox.id, mailbox.name]));
+  const rows = await sql<DbIdentity[]>`
+    SELECT ${identityColumns()}
+    FROM mail.sender_identities si
+    WHERE si.mailbox_id = ANY(${toPgUuidArray([...names.keys()])}::uuid[]) AND si.status <> 'disabled'
+  `;
+  const items = mapIdentities(rows).map((identity) => ({ ...identity, mailboxName: names.get(identity.mailboxId) ?? "" }));
+  items.sort(
+    (a, b) =>
+      a.mailboxName.localeCompare(b.mailboxName) ||
+      a.mailboxId.localeCompare(b.mailboxId) ||
+      Number(b.isDefault) - Number(a.isDefault) ||
+      a.label.localeCompare(b.label) ||
+      a.id.localeCompare(b.id),
+  );
+  return ok({ items });
 };
 
 export const updateSenderIdentity = async (params: {

@@ -969,6 +969,8 @@ const runSearch = async (params: {
   lapsedAssignees: readonly LapsedAssignee[];
   sendProblems: boolean;
   denseWords: ReadonlySet<string>;
+  /** Only these messages: a lookup of known mails that the search shows as it shows its hits. */
+  messageIds?: readonly string[];
 }): Promise<DbSearchHit[]> => {
   const predicate = compileSearchExpression(
     params.expression,
@@ -1099,6 +1101,7 @@ const runSearch = async (params: {
       : sql``;
   const candidateFilter = (seedCoversExpression: boolean) => sql`
     ${messageVisibleTo(params.access, sql`mc.id`)}
+    AND ${params.messageIds ? sql`mc.id IN (SELECT value::uuid FROM jsonb_array_elements_text(${params.messageIds}::jsonb))` : sql`true`}
     AND ${candidateVisibility}
     AND ${aggregatedScope(sql`cm.conversation_id`)}
     AND (${useConversationSeed || seedCoversExpression ? sql`true` : predicate})
@@ -1672,6 +1675,7 @@ const executeSearchWithFallback = async (params: {
   lapsedAssignees: readonly LapsedAssignee[];
   sendProblems: boolean;
   deadline: number;
+  messageIds?: readonly string[];
 }): Promise<Result<{ rows: DbSearchHit[]; backend: SearchCursor["backend"] }>> => {
   try {
     const rows = await executeSearch(params);
@@ -1712,6 +1716,8 @@ export const searchMessages = async (params: {
   aggregatedView?: boolean;
   /** The longest the search may run, at most the default of five seconds; its statements share this time. */
   timeoutMs?: number;
+  /** Only these messages of the mailbox, such as the ones a person opened recently: a lookup, shown as hits. */
+  messageIds?: readonly string[];
 }): Promise<Result<MessageSearchPage>> => {
   const deadline = Date.now() + Math.max(1, Math.min(Math.floor(params.timeoutMs ?? SEARCH_TIMEOUT_MS), SEARCH_TIMEOUT_MS));
   const expression = params.request.expression;
@@ -1740,6 +1746,7 @@ export const searchMessages = async (params: {
     excludedFolderIds,
     ...(sendProblems ? { sendProblems } : {}),
     ...(aggregatedView ? { aggregatedView } : {}),
+    ...(params.messageIds ? { messageIds: params.messageIds } : {}),
   });
   const cursor = decodeCursor(params.request.cursor, sort, queryHash);
   if (!cursor.ok) return cursor;
@@ -1768,6 +1775,7 @@ export const searchMessages = async (params: {
     lapsedAssignees,
     sendProblems,
     deadline,
+    ...(params.messageIds ? { messageIds: params.messageIds } : {}),
   });
   if (!execution.ok) return execution;
   const rows = execution.data.rows;

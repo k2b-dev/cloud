@@ -21,7 +21,7 @@ import {
   toast,
   useLocale,
 } from "@k2b/ui";
-import { createEffect, createResource, createSignal, For, onCleanup, Show } from "solid-js";
+import { createEffect, createResource, createSignal, For, type JSX, onCleanup, Show } from "solid-js";
 import { assistantApi } from "../api/client";
 import { openAssistantMemoryLearningActivity } from "./AssistantMemoryLearningActivity";
 import { AssistantSkillEditor, type AssistantSkillEditorRequest, AssistantSkillsSettings } from "./AssistantSkillsSettings";
@@ -34,7 +34,9 @@ const MEMORY_MAX_CHARS = 500;
 type AssistantPrefsTab = "personalization" | "chat" | "skills" | "system-prompt" | "approvals" | "api-access";
 
 /** Present only while the operator offers the OpenAI-compatible API. */
-type OpenAiApiAccess = { baseUrl: string; models: import("@k2b/cloud/ai").AiPeopleModels["options"] };
+export type OpenAiApiAccess = { baseUrl: string; models: import("@k2b/cloud/ai").AiPeopleModels["options"] };
+/** What Gustav's settings page shows first: the person's settings and, when it is on, the OpenAI-compatible API. */
+export type AssistantPrefsSeed = { prefs: AiUserPrefs; access: OpenAiApiAccess | null };
 
 const readApiError = async (response: Pick<Response, "json">, fallback: string): Promise<string> => {
   const body = (await response.json().catch(() => null)) as { message?: unknown } | null;
@@ -47,7 +49,7 @@ const loadApprovalPreferences = async (): Promise<AiApprovalPreferenceView[]> =>
   return (await response.json()).approvals;
 };
 
-function ApprovalPreferences() {
+export function ApprovalPreferences() {
   const text = useAssistantText();
   const copy = useAssistantCopy();
   const [approvals, { refetch }] = createResource(loadApprovalPreferences);
@@ -123,7 +125,7 @@ function ApprovalPreferences() {
 }
 
 /** The tab shows where to connect; keys stay in the profile, so there is one place to review and revoke them. */
-const loadOpenAiApiAccess = async (): Promise<OpenAiApiAccess | null> => {
+export const loadOpenAiApiAccess = async (): Promise<OpenAiApiAccess | null> => {
   const response = await coreClient.ai.status.$get();
   if (!response.ok) return null;
   const status = await response.json();
@@ -134,7 +136,7 @@ const loadOpenAiApiAccess = async (): Promise<OpenAiApiAccess | null> => {
   };
 };
 
-function ApiAccessPanel(props: { access: OpenAiApiAccess }) {
+export function ApiAccessPanel(props: { access: OpenAiApiAccess }) {
   const text = useAssistantText();
   return (
     <div class="flex flex-col gap-6">
@@ -158,7 +160,7 @@ function ApiAccessPanel(props: { access: OpenAiApiAccess }) {
             <p class="text-sm font-medium text-primary">{text("API key")}</p>
             <p class="text-xs text-dimmed">{text("In your profile, create a key with the access “AI models only”.")}</p>
           </div>
-          <ButtonLink href="/me/developer" size="sm" variant="secondary" class="shrink-0">
+          <ButtonLink href="/me/security" size="sm" variant="secondary" class="shrink-0">
             <i class="ti ti-key" aria-hidden="true" /> {text("Create API key")}
           </ButtonLink>
         </div>
@@ -187,7 +189,7 @@ function ApiAccessPanel(props: { access: OpenAiApiAccess }) {
   );
 }
 
-function SystemPromptPanel() {
+export function SystemPromptPanel() {
   const text = useAssistantText();
   const [prompt, { refetch }] = createResource(() => assistantApi.getSystemPromptPreview());
   return (
@@ -284,10 +286,13 @@ const openAddPersonalizationDialog = (): Promise<{ kind: EditableMemoryKind; con
     { title: assistantBrowserText("Add personalization"), icon: "ti ti-user-cog", size: "large" },
   );
 
-function MemorySettings(props: { prefs: AiUserPrefs; onDirtyChange: (dirty: boolean) => void }) {
+/**
+ * Gustav's saved personalization for a settings surface: the list with its search, and adding, editing, pinning and
+ * deleting an entry. v1's dialog and v2's page draw the same state.
+ */
+export const createPersonalization = () => {
   const text = useAssistantText();
   const copy = useAssistantCopy();
-  const locale = useLocale();
   const [query, setQuery] = createSignal("");
   const [hasSavedPersonalization, setHasSavedPersonalization] = createSignal<boolean>();
   const [memories, { refetch }] = createResource(query, async (q) => {
@@ -295,52 +300,8 @@ function MemorySettings(props: { prefs: AiUserPrefs; onDirtyChange: (dirty: bool
     if (!q.trim()) setHasSavedPersonalization(items.length > 0);
     return items;
   });
-  const loadError = () => (
-    <Placeholder
-      state="error"
-      title={text("Could not load personalization")}
-      description={memories.error?.message}
-      action={
-        <Button size="xs" variant="secondary" loading={memories.loading} onClick={() => void refetch()}>
-          {text("Retry")}
-        </Button>
-      }
-    />
-  );
-  const [memoryEnabled, setMemoryEnabled] = createSignal(props.prefs.memoryEnabled);
-  const [learningEnabled, setLearningEnabled] = createSignal(props.prefs.memoryLearningEnabled);
-  const [savedPreferences, setSavedPreferences] = createSignal({
-    memoryEnabled: props.prefs.memoryEnabled,
-    learningEnabled: props.prefs.memoryLearningEnabled,
-  });
   const [busyId, setBusyId] = createSignal<string | null>(null);
-  const changeCount = () =>
-    Number(memoryEnabled() !== savedPreferences().memoryEnabled) + Number(learningEnabled() !== savedPreferences().learningEnabled);
-  const discardSettings = () => {
-    setMemoryEnabled(savedPreferences().memoryEnabled);
-    setLearningEnabled(savedPreferences().learningEnabled);
-  };
-  createEffect(() => props.onDirtyChange(changeCount() > 0));
-  onCleanup(() => props.onDirtyChange(false));
-
-  const saveSettings = async () => {
-    setBusyId("settings");
-    try {
-      // Send only what changed: saving one switch must not record a choice for the other.
-      const saved = savedPreferences();
-      await assistantApi.updatePrefs({
-        ...(memoryEnabled() !== saved.memoryEnabled ? { memoryEnabled: memoryEnabled() } : {}),
-        ...(learningEnabled() !== saved.learningEnabled ? { memoryLearningEnabled: learningEnabled() } : {}),
-      });
-      setSavedPreferences({ memoryEnabled: memoryEnabled(), learningEnabled: learningEnabled() });
-      toast.success(text("Personalization settings saved"));
-    } catch (error) {
-      await prompts.error(error instanceof Error ? error.message : text("Failed to save personalization settings"));
-    } finally {
-      setBusyId(null);
-    }
-  };
-
+  const busy = () => Boolean(busyId());
   const addMemory = async () => {
     if (busyId()) return;
     const value = await openAddPersonalizationDialog();
@@ -418,22 +379,101 @@ function MemorySettings(props: { prefs: AiUserPrefs; onDirtyChange: (dirty: bool
     }
   };
 
+  return {
+    query,
+    setQuery,
+    memories,
+    refetch,
+    hasSavedPersonalization,
+    busyId,
+    setBusyId,
+    busy,
+    addMemory,
+    editMemory,
+    togglePinned,
+    removeMemory,
+  };
+};
+
+export function MemorySettings(props: {
+  prefs: AiUserPrefs;
+  onDirtyChange: (dirty: boolean) => void;
+  /** Where Discard and Save stand: the dialog's footer by default; v2's page places them itself. */
+  placeFooter?: (footer: JSX.Element) => JSX.Element;
+}) {
+  const text = useAssistantText();
+  const locale = useLocale();
+  const {
+    query,
+    setQuery,
+    memories,
+    refetch,
+    hasSavedPersonalization,
+    busyId,
+    setBusyId,
+    addMemory,
+    editMemory,
+    togglePinned,
+    removeMemory,
+  } = createPersonalization();
+  const loadError = () => (
+    <Placeholder
+      state="error"
+      title={text("Could not load personalization")}
+      description={memories.error?.message}
+      action={
+        <Button size="xs" variant="secondary" loading={memories.loading} onClick={() => void refetch()}>
+          {text("Retry")}
+        </Button>
+      }
+    />
+  );
+  const [memoryEnabled, setMemoryEnabled] = createSignal(props.prefs.memoryEnabled);
+  const [learningEnabled, setLearningEnabled] = createSignal(props.prefs.memoryLearningEnabled);
+  const [savedPreferences, setSavedPreferences] = createSignal({
+    memoryEnabled: props.prefs.memoryEnabled,
+    learningEnabled: props.prefs.memoryLearningEnabled,
+  });
+  const changeCount = () =>
+    Number(memoryEnabled() !== savedPreferences().memoryEnabled) + Number(learningEnabled() !== savedPreferences().learningEnabled);
+  const discardSettings = () => {
+    setMemoryEnabled(savedPreferences().memoryEnabled);
+    setLearningEnabled(savedPreferences().learningEnabled);
+  };
+  createEffect(() => props.onDirtyChange(changeCount() > 0));
+  onCleanup(() => props.onDirtyChange(false));
+
+  const saveSettings = async () => {
+    setBusyId("settings");
+    try {
+      // Send only what changed: saving one switch must not record a choice for the other.
+      const saved = savedPreferences();
+      await assistantApi.updatePrefs({
+        ...(memoryEnabled() !== saved.memoryEnabled ? { memoryEnabled: memoryEnabled() } : {}),
+        ...(learningEnabled() !== saved.learningEnabled ? { memoryLearningEnabled: learningEnabled() } : {}),
+      });
+      setSavedPreferences({ memoryEnabled: memoryEnabled(), learningEnabled: learningEnabled() });
+      toast.success(text("Personalization settings saved"));
+    } catch (error) {
+      await prompts.error(error instanceof Error ? error.message : text("Failed to save personalization settings"));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
     <>
       <div class="flex flex-col gap-6" aria-busy={Boolean(busyId()) || memories.loading}>
-        <SettingsGroup
-          title={text("Use personalization")}
-          description={text("Choose how Gustav uses and learns durable context about you.")}
-        >
+        <SettingsGroup title={text("Usage")} description={text("Choose how Gustav uses and learns durable context about you.")}>
           <Switch
-            label={text("Use personalization in Gustav chats")}
+            label={text("Use in Gustav chats")}
             description={text("Relevant personal facts, preferences, and workflow defaults are added to new turns.")}
             value={memoryEnabled}
             onValueChange={setMemoryEnabled}
             disabled={Boolean(busyId())}
           />
           <Switch
-            label={text("Learn personalization from private chats")}
+            label={text("Learn from private chats")}
             description={text(
               "While this is on, Gustav may save durable facts, preferences, and repeated Cloud workflow defaults from your private chats that are not archived; review or delete them under Saved personalization.",
             )}
@@ -576,21 +616,21 @@ function MemorySettings(props: { prefs: AiUserPrefs; onDirtyChange: (dirty: bool
           </Show>
         </SettingsGroup>
       </div>
-      <SettingsModal.Footer>
+      {(props.placeFooter ?? ((footer: JSX.Element) => <SettingsModal.Footer>{footer}</SettingsModal.Footer>))(
         <SettingsPanelFooter
           changeCount={changeCount}
           loading={() => busyId() === "settings"}
           onDiscard={discardSettings}
           onSave={() => void saveSettings()}
-        />
-      </SettingsModal.Footer>
+        />,
+      )}
     </>
   );
 }
 
 /** Chat helpers that apply at once, as a switch does; a failed save turns the switch back and says so. The dialog owns
  *  the choice, so leaving the tab and coming back shows what was saved. */
-function ChatSettings(props: { suggest: boolean; onSuggestChange: (next: boolean) => void }) {
+export function ChatSettings(props: { suggest: boolean; onSuggestChange: (next: boolean) => void }) {
   const text = useAssistantText();
   const [saving, setSaving] = createSignal(false);
   const change = async (next: boolean) => {

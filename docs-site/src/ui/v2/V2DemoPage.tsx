@@ -1,5 +1,6 @@
 import { LocaleProvider } from "@k2b/ui";
 import { For, type JSX, Show } from "solid-js";
+import { AccountRecordScreen, GroupRecordScreen } from "./account-screens";
 import FilterScreen from "./FilterScreen.island";
 import FormScreen from "./FormScreen.island";
 import KeysScreen from "./KeysScreen.island";
@@ -159,6 +160,24 @@ export const v2Screens = {
     query: "?role=member,guest&group=groups",
     render: (search) => <FilterScreen list="people" search={search} />,
   },
+  "account-record": {
+    title: "Akte · Konto",
+    description:
+      "An account's record: its own head on the app's tint with the person, one quiet line, the deeds, four facts label over value and the tabs as the head's last line; under it what the account is and, beside it, what happened.",
+    mockup: "accounts-v2-mockup v4 (1 · Kontoakte)",
+    app: "#2563eb",
+    phone: { app: "Zugänge" },
+    render: () => <AccountRecordScreen />,
+  },
+  "group-record": {
+    title: "Akte · Gruppe",
+    description:
+      "A group's record: its own head with the group's sign, the facts with the faces of who manages it, and tabs with the view's own controls at the end of their line; under it the members and, beside it, the details and what happened.",
+    mockup: "accounts-v2-mockup v4 (2 · Gruppenakte)",
+    app: "#2563eb",
+    phone: { app: "Zugänge" },
+    render: () => <GroupRecordScreen />,
+  },
 } satisfies Record<string, V2Screen>;
 
 export type V2ScreenName = keyof typeof v2Screens;
@@ -203,7 +222,7 @@ export const PhoneBar = (props: V2Screen["phone"]) => (
 
 /**
  * The rail of the Cloud shell beside the app (56 px), drawn as the mockup has it: the logo, the apps with the open one
- * marked, search and help at the foot. A picture of the shell, not part of v2, so assistive technology skips it.
+ * marked and search at the foot. A picture of the shell, not part of v2, so assistive technology skips it.
  */
 export const RailPicture = (props: NonNullable<V2Screen["rail"]>) => (
   <div class="ui-v2-rail" aria-hidden="true">
@@ -218,9 +237,6 @@ export const RailPicture = (props: NonNullable<V2Screen["rail"]>) => (
     <span class="ui-v2-rail__fill" />
     <span class="ui-v2-rail__app">
       <i class="ti ti-search" />
-    </span>
-    <span class="ui-v2-rail__app">
-      <i class="ti ti-help" />
     </span>
   </div>
 );

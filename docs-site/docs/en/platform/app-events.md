@@ -5,7 +5,7 @@ section: Platform services
 order: 556
 description: Declare versioned application facts and consume service events with retryable handlers.
 tags: [events, capabilities, subscriptions, automation]
-updated: 2026-11-07
+updated: 2026-12-01
 ---
 
 # App events
@@ -470,6 +470,16 @@ event key, and `{ subject, data, requestId? }`, where `subject` is the subject
 ID. For an event with a place, also pass its ID as `place`. Cloud derives both
 Type IDs, the event type and version, and the source app from the declaration;
 `requestId` becomes `cause.requestId` in the envelope.
+
+An optional fourth argument `{ id }` names the event with an ID of your own,
+unique per app. Use it when the fact can be published again after a crash, for
+example by a worker that reads changes from another store and moves its cursor
+only after the commit. Derive the ID from the fact, so the retry names the same
+event: a named event still waiting in the outbox stays as it is, and Cloud
+drops one that was already sent when it arrives again. Cloud scopes the ID to
+the publishing app: the envelope's `id` is a UUID derived from both, so another
+app that picks the same ID publishes an event of its own. Without `{ id }`,
+every call is a new event.
 
 ```ts
 import { sql } from "@k2b/cloud";

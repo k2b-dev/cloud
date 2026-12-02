@@ -43,6 +43,8 @@ export const blockMessages = i18n.define({
       kindTable: "Table",
       kindChart: "Chart",
       kindFigures: "Key figures",
+      points: "pp",
+      unavailable: "Not available",
     },
     de: {
       yes: "Ja",
@@ -81,6 +83,8 @@ export const blockMessages = i18n.define({
       kindTable: "Tabelle",
       kindChart: "Diagramm",
       kindFigures: "Kennzahlen",
+      points: "Pp.",
+      unavailable: "Nicht verfügbar",
     },
   },
 });

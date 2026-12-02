@@ -15,7 +15,7 @@ Incoming goods of a workshop. Switch the state: "Empty" and "Filtered" are two d
 Every state keeps these rules:
 
 - **In place.** The state stands where the rows will stand. The head and the status row stay; only the place of the data changes.
-- **No layout shift.** `Loading` gets as many `rows` and the same `lines` as the rows that usually come, so nothing moves when they arrive. A `Table` takes `loading` and `empty` itself and keeps its head.
+- **No layout shift.** `Loading` gets as many `rows` and the same `lines` as the rows that usually come, plus `lead="mark"` or `lead="avatar"` when they have a lead, so nothing moves when they arrive. A `Table` takes `loading` and `empty` itself and keeps its head.
 - **A way out.** `Empty` names the one next deed ("Einlieferung erfassen", "Filter zurücksetzen"); `Failed` loads again. "Erneut versuchen" belongs to `Failed` only.
 - **The right sentence.** "Heute ist noch nichts angekommen." is not "Keine Einlieferung an Tor 2.": say whether nothing exists or the filter found nothing.
 
@@ -24,7 +24,7 @@ Every state keeps these rules:
 ### Empty
 
 - The data loaded, and there is nothing (yet), or nothing that matches the filter.
-- One sentence and one way out.
+- One sentence and one way out; a second, quieter one only when a person often needs it, such as "Ganzes Notizbuch zeigen" after "Filter zurücksetzen".
 - A place that holds nothing because something went wrong or waits, and that cannot be loaded again from there, such as an error page: `tone="bad"` or `tone="warn"` colours its sign. It shows no retry; that is `Failed`.
 
 ### Failed
@@ -36,6 +36,7 @@ Every state keeps these rules:
 
 - Something a person must know or do while the page works on: a device that does not answer, a conflict, a waiting approval.
 - It names the deed ("Schlüssel prüfen"); `tone` says what it is: `bad`, `warn`, `note` or `ai`.
+- In a reading column, such as the summary by AI or an internal note above a conversation, it stands as a card with `inset`: on the text edges, framed all round in its tone over its tint, rounded like a control. A card whose title says what it is, such as an internal note, takes `icon={false}`: its words start at its inner edge. Elsewhere it is a band from edge to edge with a line under it.
 
 ## Parts
 
@@ -43,13 +44,13 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### Empty
 
-Nothing to show (yet): a round sign, one sentence, the one way out.
+Nothing to show (yet): a round sign, one sentence, the way out, and at most a second, quieter one after it.
 
 <Props of="Empty" />
 
 ### Loading
 
-Placeholder rows where the list will stand, as high as the rows that will come.
+Skeleton rows where the list will stand, as high as the rows that will come. Set `lead="mark"` or `lead="avatar"` to reserve the real lead size and text edge at every width; omit it for rows without a lead.
 
 <Props of="Loading" />
 
@@ -64,6 +65,12 @@ Data that failed to load once, with "Erneut versuchen" in the language of the pa
 A band with a sign, a sentence and its consequence, and at most two deeds; a deed that cannot be taken now is `disabled`, and the sentence says why.
 
 <Props of="Notice" />
+
+### ErrorScreen
+
+A whole page that could not open (403, 404, 5xx), alone in its pane and without a head: the code large as an outline, alone, then the title, one sentence and two ways out in the middle of the page, and a quiet foot such as the waiting game. With `compact` it stands in a narrow column of words, such as the Empfang frame of a page outside the shell: at the column's start, the code smaller, the title in the lead size and the ways out over the column's whole width. `ErrorScreen.Invite` draws the key its words name as a key cap when given `keyCap`, such as "Leertaste".
+
+<Props of="ErrorScreen" />
 
 ## Not in v2 yet
 

@@ -1,5 +1,6 @@
 import { chartTable } from "@k2b/editor/charts";
 import { formatDescriptionChange, formatDescriptionNumber } from "../descriptions/format";
+import { cloudAiExplorerControls, cloudAiExplorerState, cloudAiReferenceUnavailable, cloudAiViewCellFormatter } from "./explorer";
 import { blockDataAtPath } from "./path";
 import type { Block } from "./schema";
 
@@ -33,6 +34,12 @@ export function blocksText(blocks: readonly Block[], options: TextOptions = {}):
       notation: hint?.compact ? "compact" : "standard",
     }).format(value);
     return hint?.unit ? `${number} ${hint.unit}` : number;
+  };
+  /** A reference reads as its title; one without stands as the neutral word, never as its id. */
+  const reference = (value: unknown): string => {
+    if (value === undefined || value === null) return plain(value);
+    const title = blockDataAtPath(value, ["title"]);
+    return typeof title === "string" && title.trim() ? title : cloudAiReferenceUnavailable(locale);
   };
   const text = (node: Block): string => {
     switch (node.kind) {
@@ -81,22 +88,37 @@ export function blocksText(blocks: readonly Block[], options: TextOptions = {}):
           node.title,
           node.subtitle,
           node.columns.map((column) => column.label).join(" | "),
-          ...node.rows.map((row) => {
+          ...[...node.rows, ...(node.footer ? [node.footer] : [])].map((row) => {
             const cells = node.columns
               .map((column) => {
                 const value = blockDataAtPath(row, column.path ?? [column.key!]);
                 return column.type === "status"
                   ? (column.states?.[plain(value)]?.label ?? plain(value))
-                  : format(value, column.format, column.type);
+                  : column.type === "ref"
+                    ? reference(value)
+                    : format(value, column.format, column.type);
               })
               .join(" | ");
-            const href = node.rowHref ? blockDataAtPath(row, node.rowHref) : undefined;
+            const href = node.rowHref && row !== node.footer ? blockDataAtPath(row, node.rowHref) : undefined;
             return typeof href === "string" ? `${cells} | ${href}` : cells;
           }),
           node.rows.length === 0 ? (node.empty ?? "No rows.") : undefined,
         ]
           .filter(Boolean)
           .join("\n");
+      case "Explorer": {
+        // The rows a reader sees first: the last step with every filter value, as the browser starts.
+        const shown = cloudAiExplorerState(node, cloudAiExplorerControls(node, locale).initial, locale).rows;
+        const cell = cloudAiViewCellFormatter(node.columns, locale);
+        return [
+          node.title,
+          node.subtitle,
+          node.columns.map((column) => column.label ?? column.id).join(" | "),
+          ...shown.map((index) => node.columns.map((column) => cell(column.id, node.rows[index]!)).join(" | ")),
+        ]
+          .filter(Boolean)
+          .join("\n");
+      }
       case "Cards":
         return [
           node.title,
@@ -133,23 +155,47 @@ export function blocksText(blocks: readonly Block[], options: TextOptions = {}):
           .filter(Boolean)
           .join("\n");
       case "Form":
+        if ("then" in node)
+          return [
+            node.title,
+            node.description,
+            ...node.fields.map((field) => {
+              const selected = (value: string) =>
+                field.kind === "choice" ? (field.options.find((option) => option.value === value)?.label ?? value) : value;
+              const value =
+                field.kind === "choice" && field.value !== undefined
+                  ? Array.isArray(field.value)
+                    ? field.value.map(selected)
+                    : selected(field.value)
+                  : field.value;
+              return `${field.label} (${field.kind}): ${plain(value)}`;
+            }),
+            node.submit,
+          ]
+            .filter(Boolean)
+            .join("\n");
+        // Code page forms retain their existing text representation.
+        return [
+          node.title,
+          ...node.fields.map(
+            (field) =>
+              `${field.label}: ${plain(field.type === "select" ? (field.options?.find((option) => option.value === field.value)?.label ?? field.value) : field.value)}`,
+          ),
+        ].join("\n");
       case "Draft":
         return [
-          node.kind === "Form" ? node.title : undefined,
-          ...(node.kind === "Draft"
-            ? (node.context ?? []).map(
-                (entry) =>
-                  `${entry.label}: ${
-                    typeof entry.value === "string"
-                      ? entry.value
-                      : entry.value
-                          .map((person) =>
-                            person.name && person.address ? `${person.name} <${person.address}>` : person.name || person.address || "",
-                          )
-                          .join(", ")
-                  }`,
-              )
-            : []),
+          ...(node.context ?? []).map(
+            (entry) =>
+              `${entry.label}: ${
+                typeof entry.value === "string"
+                  ? entry.value
+                  : entry.value
+                      .map((person) =>
+                        person.name && person.address ? `${person.name} <${person.address}>` : person.name || person.address || "",
+                      )
+                      .join(", ")
+              }`,
+          ),
           ...node.fields.map(
             (field) =>
               `${field.label}: ${plain(field.type === "select" ? (field.options?.find((option) => option.value === field.value)?.label ?? field.value) : field.value)}`,
@@ -185,6 +231,9 @@ export function blocksSummary(blocks: readonly Block[]): string {
     switch (node.kind) {
       case "Cards":
         descriptions.push(`cards ${quote(node.title)} (${node.items.length})`);
+        break;
+      case "Explorer":
+        descriptions.push(`explorer ${quote(node.title)} (${node.rows.length} rows, ${node.views.length} charts)`);
         break;
       case "Table":
         descriptions.push(`table (${node.rows.length} rows)`);
@@ -222,7 +271,7 @@ export function blocksSummary(blocks: readonly Block[]): string {
         descriptions.push(`link ${quote(node.label)}`);
         break;
       case "Form":
-        descriptions.push(`form ${quote(node.title)}`);
+        descriptions.push("then" in node ? `open form ${quote(node.title)} (${node.fields.length} fields)` : `form ${quote(node.title)}`);
         break;
       case "Button":
         descriptions.push(`button ${quote(node.label)}`);

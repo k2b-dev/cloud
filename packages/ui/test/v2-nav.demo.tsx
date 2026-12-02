@@ -12,6 +12,7 @@ declare global {
     __openSpam?: () => void;
     __navDeeds?: string[];
     __newMail?: () => void;
+    __navHintAccessory?: (value: "both" | "count" | "status" | "none") => void;
   }
 }
 
@@ -22,12 +23,15 @@ const did = (deed: string) => () => {
 export function Demo() {
   const [current, setCurrent] = createSignal("Offen");
   const [unread, setUnread] = createSignal(7);
+  const [hintAccessory, setHintAccessory] = createSignal<"both" | "count" | "status" | "none">("both");
   if (typeof window !== "undefined") {
     window.__openSpam = () => setCurrent("Spam");
     window.__newMail = () => setUnread(unread() + 1);
+    window.__navHintAccessory = setHintAccessory;
   }
   const place = (label: string, icon: string) => ({
     label,
+    hint: label === "Posteingang" ? "Neue Nachrichten aller verbundenen Postfächer, die noch auf eine Antwort warten." : undefined,
     icon,
     nested: true,
     current: current() === label,
@@ -35,6 +39,7 @@ export function Demo() {
   });
   return (
     <Workspace
+      collapsible
       sidebar={
         <Nav
           title="Mail"
@@ -60,16 +65,23 @@ export function Demo() {
                     { label: "Ausblenden", icon: "eye-off", onClick: did("hide:kontakt") },
                   ],
                 },
-                place("Posteingang", "inbox"),
+                {
+                  ...place("Posteingang", "inbox"),
+                  count: ["both", "count"].includes(hintAccessory()) ? 3 : undefined,
+                  dot: ["both", "status"].includes(hintAccessory()) ? "ok" : undefined,
+                },
                 place("Gesendet", "send"),
                 {
                   label: "Mehr",
+                  hint: "Archiv, Papierkorb und Spam dieses Postfachs anzeigen und verwalten.",
                   nested: true,
                   items: [place("Archiv", "archive"), place("Papierkorb", "trash"), place("Spam", "alert-octagon")],
                 },
                 // a sync of the mailbox runs here, and one finished in "Rechnungen"
                 { ...place("Lieferanten", "folder"), dot: "running" },
                 { label: "Rechnungen", dot: "ok", items: [place("Offen", "folder"), place("Bezahlt", "folder")] },
+                // the rest of a long group in place: its words alone do not say what it shows, its spoken label does
+                { label: "12 weitere", icon: "dots", spokenLabel: "12 weitere Postfächer", onClick: did("more-mailboxes") },
               ],
             },
           ]}

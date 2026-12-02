@@ -1,23 +1,24 @@
 import { type AuthContext, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { MinimalLayout } from "@k2b/cloud/ssr";
-import type { JSX } from "solid-js";
 import { toPublicForm } from "../../../../api/form-api-shared";
 import { toPublicFields } from "../../../../api/public-dto";
 import { ssr } from "../../../../config";
 import { planFormComputedFields } from "../../../../form-computed-fields";
 import { gridsService } from "../../../../service";
 import { materializeFormRenderDefaults } from "../../../../service/form-render-defaults";
-import PublicFormSubmit from "../../../_components/forms/PublicFormSubmit.island";
 import { resolveGridsMessages } from "../../../messages";
+import { resolvePublicMessages } from "../../messages";
+import { publicOrg } from "../../public-org";
+import { PublicFormScreen, PublicFormUnavailable } from "./PublicFormScreen";
 
 /**
  * Public form rendering page. Anonymous, no auth required.
  * URL: /share/grids/forms/:token
  *
- * Bare layout — NO `<Layout>` chrome (no header / nav / sidebar). The
- * form page is a single self-contained surface optimised for mobile;
- * MinimalLayout's footer carries the legal links and the language and
- * theme settings.
+ * Bare layout — NO `<Layout>` chrome (no header / nav / sidebar): the
+ * installation's name stands at the top, the form in a reading column on
+ * v2 controls; MinimalLayout's footer carries the legal links and the
+ * language and theme settings.
  *
  * SSR fetches the form by its public token + the parent table's fields,
  * then hands both to the inline-submit island. The island POSTs the user
@@ -29,20 +30,17 @@ export default ssr<AuthContext>(async (c) => {
   const token = c.req.param("token")!;
   const locale = getLocale(c);
   const { t } = resolveGridsMessages(locale);
+  const org = publicOrg(c.get("settings"));
 
   const form = await gridsService.form.getByPublicToken(token);
   if (!form || !form.isActive) {
     c.status(404);
     c.header("Cache-Control", "private, no-store");
     c.get("page").title = t.formNotFound;
+    const gone = resolvePublicMessages(locale).t;
     return () => (
-      <MinimalLayout c={c}>
-        <PublicShell>
-          <div class="paper standalone-card p-8 text-center text-sm text-dimmed">
-            <i class="ti ti-alert-circle text-base mb-2 block" />
-            {t.formUnavailable}
-          </div>
-        </PublicShell>
+      <MinimalLayout c={c} ui="v2">
+        <PublicFormUnavailable org={org} title={gone.formGoneTitle} text={gone.formGoneText} />
       </MinimalLayout>
     );
   }
@@ -90,30 +88,23 @@ export default ssr<AuthContext>(async (c) => {
   // Mirrors the public API DTO: only form render config, no table ids,
   // share tokens, owner metadata, timestamps, or server-applied values.
   const safeForm = await toPublicForm(materializeFormRenderDefaults(form, internalFields, { dateConfig }));
+  // These existing rich controls still need the legacy island stylesheet, including inside inline-created records.
+  const v1Islands = [...fields, ...Object.values(inlineTargetFields).flat()].some(
+    (field) =>
+      ["object_list", "resource", "principal"].includes(field.type) ||
+      (field.type === "longtext" && (field.config as { markdown?: boolean }).markdown === true),
+  );
 
   return () => (
-    <MinimalLayout c={c}>
-      <PublicShell>
-        <PublicFormSubmit
-          publicToken={token}
-          form={safeForm}
-          fields={fields}
-          inlineTargetFields={inlineTargetFields}
-          dateConfig={dateConfig}
-        />
-      </PublicShell>
+    <MinimalLayout c={c} ui="v2" v1Islands={v1Islands}>
+      <PublicFormScreen
+        org={org}
+        publicToken={token}
+        form={safeForm}
+        fields={fields}
+        inlineTargetFields={inlineTargetFields}
+        dateConfig={dateConfig}
+      />
     </MinimalLayout>
   );
 });
-
-// =============================================================================
-// PublicShell — minimal page chrome shared by the form + the not-found state
-// =============================================================================
-
-function PublicShell(props: { children: JSX.Element }) {
-  return (
-    <div class="flex flex-1 flex-col bg-[var(--ui-canvas)]">
-      <main class="flex-1 w-full max-w-2xl mx-auto px-4 py-6 sm:py-10">{props.children}</main>
-    </div>
-  );
-}

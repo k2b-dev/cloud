@@ -3,7 +3,7 @@
 All primitives are imported from a single entry point:
 
 ```ts
-import { mutation, query, timed, hotkeys, dnd, detailPanel, localStore, clipboard, clickOutside, dropzone, a11y } from "@k2b/stdlib/solid";
+import { mutation, optimistic, query, timed, hotkeys, dnd, detailPanel, localStore, clipboard, clickOutside, dropzone, a11y } from "@k2b/stdlib/solid";
 ```
 
 ## Key Patterns
@@ -110,6 +110,63 @@ return (
 
 ---
 
+## optimistic
+
+Optimistic changes on server data: a change shows at once on top of the server's snapshot, reconciles with the server's answer, and rolls back visibly when it fails. It does not need a reactive owner; inside one, its timers end with it.
+
+### API
+
+```ts
+optimistic.create<T extends object>(options: OptimisticOptions<T>): Optimistic<T>
+```
+
+**OptimisticOptions<T>:**
+
+| Field | Type | Description |
+|---|---|---|
+| `key` | `(item: T) => string` | Identity of an item. |
+| `onError` | `(error: Error, failure: { key, patch, retry }) => void` | Required: shows the failure, for example a toast with the reason and `failure.retry()`. A change never fails silently. |
+| `revision?` | `(item: Partial<T>) => number \| undefined` | The item's revision, when the server counts changes. A saved change also ends when a snapshot has the answered revision or a newer one. |
+| `ttlMs?` | `number` | Longest a saved change stays visible without a confirming snapshot. Default 30 000. |
+| `now?` | `() => number` | Clock in ms. Default `Date.now`. |
+| `equals?` | `(snapshot, change) => boolean` | Field equality. Default: structural for plain objects, arrays and dates. |
+
+**Optimistic<T>:**
+
+| Field | Type | Description |
+|---|---|---|
+| `change` | `(key, patch, action: (signal) => Promise<Partial<T> \| void>) => { done, cancel }` | Shows `patch` at once and runs `action`. The action may resolve with the server's values of the changed fields (and the revision); they replace the patch. |
+| `apply` | `(items: readonly T[]) => T[]` | The snapshot with every pending change. Reactive. Unchanged items keep their identity. |
+| `item` | `(item: T) => T` | One item with its pending changes. Reactive. |
+| `pending` | `(key: string) => boolean` | The item has a change the server has not answered yet. Reactive. |
+
+`done` resolves with `"saved"`, `"failed"`, or `"cancelled"`, and never rejects. `cancel()` takes a change back before the server answered: the action's signal aborts and no error is shown. After the answer it does nothing.
+
+Rules:
+
+- Every field shows the newest change that set it. An older change that fails or is cancelled never takes back a newer choice; a newer one that fails or is cancelled shows the earlier accepted value again, not a stale snapshot.
+- Changes to one item reach the server one after another, in the order they were made. The first one starts at once.
+- A saved change stays until a snapshot shows its values (or the answered revision), at most `ttlMs`. A refetch that started before the save cannot flash the old value back.
+- A failed change goes back at once, then `onError` runs.
+
+### Example
+
+```tsx
+const tasks = optimistic.create<Task>({
+  key: (task) => task.id,
+  onError: (error, failure) => toast.error(error.message, { action: { label: "Retry", onClick: () => failure.retry() } }),
+});
+const shown = () => tasks.apply(serverTasks());
+
+const complete = (task: Task) =>
+  tasks.change(task.id, { done: true }, async (signal) => {
+    const saved = await api.complete(task.id, { signal });
+    return { done: saved.done };
+  });
+```
+
+---
+
 ## query
 
 Owner-local canonical reads with source changes, optional initial snapshots, last-good data,
@@ -190,6 +247,12 @@ loaded page count from page one, following newly returned cursors. The complete 
 committed atomically; an early terminal cursor may produce fewer pages. A source change loads only
 the new first page and keeps the old page chain renderable until that page commits. Setting
 `enabled` to false aborts an active load-more and preserves the last-good page chain.
+Initial data with zero pages counts as no initial data: the query loads the first page.
+
+A page whose next cursor is the cursor it was loaded with (compared with `Object.is`) fails
+with `error()` instead of loading itself again; the last-good pages stay. Longer cycles such as
+A → B → A are not detected. Empty pages are fine as long as their cursor advances. Use strings
+or numbers as cursors.
 
 stdlib never flattens or deduplicates page items. Pagination cursors remain separate from opaque
 invalidation metadata such as event cursors. Viewport observation, transport lifecycle,

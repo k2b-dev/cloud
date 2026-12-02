@@ -1,11 +1,21 @@
 import { LocaleProvider } from "@k2b/ui";
+import { overlayParent } from "@k2b/ui/v2";
 import { render } from "solid-js/web";
 import type { AccessDialogProps } from "./AccessDialog";
 import { AccessDialogV2 } from "./AccessDialogV2";
 
 export type { AccessDialogProps, FoundServiceAccount } from "./AccessDialog";
-export type { ResourceApiKey, ResourceApiKeyPermissionOption, ResourceApiKeysProps } from "./ResourceApiKeys";
-export { ResourceApiKeysV2 as ResourceApiKeys } from "./ResourceApiKeysV2";
+export { AccessSummaryV2 as AccessSummary } from "./AccessSummaryV2";
+export type { AccessSummaryProps } from "./access-summary";
+export type { PermissionEditorProps } from "./PermissionEditor";
+export { PermissionEditorV2 as PermissionEditor } from "./PermissionEditorV2";
+export {
+  type PickedPrincipal,
+  PrincipalPickerV2 as PrincipalPicker,
+  type PrincipalPickerV2Props as PrincipalPickerProps,
+} from "./PrincipalPickerV2";
+export type { ResourceApiKey, ResourceApiKeyPermissionOption } from "./ResourceApiKeys";
+export { ResourceApiKeysV2 as ResourceApiKeys, type ResourceApiKeysV2Props as ResourceApiKeysProps } from "./ResourceApiKeysV2";
 
 /**
  * Opens the access dialog for a page built with `@k2b/ui/v2` (its layout has `ui: "v2"`); resolves `true` when changes
@@ -17,7 +27,8 @@ export const openAccessDialog = (props: AccessDialogProps): Promise<boolean> =>
     const host = document.createElement("div");
     host.className = "k2-ui";
     host.style.display = "contents";
-    document.body.append(host);
+    // inside an open modal dialog when it opens from one (an app's settings): outside it would take no input
+    overlayParent().append(host);
     let settled = false;
     let stop = () => {};
     const close = (saved: boolean) => {

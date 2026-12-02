@@ -22,6 +22,7 @@ test("finance browser build cannot resolve WASM or the schema, without bundler e
   const result = await Bun.build({
     entrypoints: [
       new URL("../../examples/finance.ts", import.meta.url).pathname,
+      new URL("../../examples/datev-master-data.ts", import.meta.url).pathname,
       new URL("../../examples/camt.ts", import.meta.url).pathname,
       new URL("../../examples/einvoice.ts", import.meta.url).pathname,
       new URL("../../examples/datev-xml.ts", import.meta.url).pathname,

@@ -8,9 +8,15 @@ import { PWA_COOKIES, PWA_LIMITS, PWA_SCOPE } from "../contracts/pwa";
 import type { RailSnapshot } from "../contracts/rail-preferences";
 import type { SettingsFlat, Unflatten } from "../contracts/settings-types";
 import type { User } from "../contracts/shared";
+import { sessionGeneration } from "../services/session/generation";
 import type { CORE_SETTINGS } from "../services/settings/core-settings";
+
+/** The response header `@k2b/ssr/nav` compares with its generation cookie before it shows an early-fetched page. */
+const NAV_GENERATION_HEADER = "Nav-Generation";
+
 import type { CodeAdminCounts } from "../ssr/code-admin-counts";
 import { preloadDisplayApps } from "../ssr/runtime";
+import { readShellData, ShellDataNeeded } from "../ssr/shell-preload";
 import { measureServerPhase } from "./server-timing";
 
 type PageEnv<T extends object> = {
@@ -64,7 +70,17 @@ export const createStatusPreservingSsrHandler = <T extends object>(
         throw new Error("[ssr] ssr() render functions must be synchronous: return () => <Page />");
       }
 
-      const response = await measureServerPhase(context, "ssr_render", () => html(result, context.get("page") as T));
+      // The shell's data is read only for a page that shows the shell: its `Layout` stops the first render, before it
+      // drew anything, to ask for it (#4889). Both renders and the read are one measured phase, one Server-Timing entry.
+      const response = await measureServerPhase(context, "ssr_render", async () => {
+        try {
+          return await html(result, context.get("page") as T);
+        } catch (error) {
+          if (!(error instanceof ShellDataNeeded)) throw error;
+        }
+        await readShellData(context);
+        return html(result, context.get("page") as T);
+      });
       const headers: Record<string, string> = {};
       response.headers.forEach((value, key) => {
         headers[key] = value;
@@ -83,6 +99,9 @@ export const createStatusPreservingSsrHandler = <T extends object>(
       // explicit policy, a browser may show it again on Back from its HTTP
       // cache, even after sign-out. Handlers that set their own policy keep it.
       if (!document.headers.has("Cache-Control")) document.headers.set("Cache-Control", "private, no-store");
+      // The session generation this page was rendered under: an early request commits only while it is still current.
+      const generation = sessionGeneration(context);
+      if (generation) document.headers.set(NAV_GENERATION_HEADER, generation);
       return document;
     });
   };

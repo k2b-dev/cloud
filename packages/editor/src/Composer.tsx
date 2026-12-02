@@ -3,7 +3,10 @@ import { type JSX, Show } from "solid-js";
 export type ComposerProps = {
   /** What the composer writes, for assistive technology, such as "Reply to Holzwerk Brandt". */
   label: string;
-  /** The line above the text: to whom. */
+  /**
+   * The line above the text: to whom, such as a symbol, the quiet word "An" and the recipient. Its parts keep their
+   * width; only the last one (the recipient) gives way and is cut with "…" where the line is short.
+   */
   head?: JSX.Element;
   /** The end of that line: the sender, Cc and Bcc. */
   headEnd?: JSX.Element;

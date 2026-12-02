@@ -26,6 +26,7 @@ let mobileBuilds: Record<string, string> = {};
 export const registeredPwaBuilds = (): Record<string, string> => mobileBuilds;
 
 let coreRelease: string | undefined;
+let coreRoutes: readonly string[] = [];
 let initPromise: Promise<void> | undefined;
 let watcherTask: Promise<void> | undefined;
 let abort: AbortController | undefined;
@@ -35,11 +36,26 @@ const refresh = async () => {
   const capabilities = await listCapabilities(apps);
   current = buildRuntimeFromRegistry(apps, capabilities);
   mobileBuilds = pwaBuilds(apps);
-  coreRelease = apps.find((app) => app.id === "core")?.runtime?.release;
+  const core = apps.find((app) => app.id === "core");
+  coreRelease = core?.runtime?.release;
+  coreRoutes = core?.routes ?? [];
 };
 
 /** Core's release from the live registry, absent before initialization and after shutdown. */
 export const registeredCoreRelease = (): string | undefined => coreRelease;
+
+/** A test's stand-in for the registered Core's routes, set only through `withCoreStylesheet` (`@k2b/cloud/ssr/testing`). */
+let testCoreRoutes: readonly string[] | undefined;
+
+/** The URL prefixes the registered Core declares, such as its shared stylesheets; empty before initialization. */
+export const registeredCoreRoutes = (): readonly string[] => testCoreRoutes ?? coreRoutes;
+
+/** Test seam: replaces the registered Core's routes, `undefined` reads the registry again; returns the stand-in it replaced. */
+export const replaceRegisteredCoreRoutesForTest = (routes: readonly string[] | undefined): readonly string[] | undefined => {
+  const previous = testCoreRoutes;
+  testCoreRoutes = routes;
+  return previous;
+};
 
 export const ensureRuntimeWatcher = (): Promise<void> => {
   // Concurrent callers (start() + first request) wait on the same init —
@@ -110,6 +126,7 @@ export const stopRuntimeWatcher = async (): Promise<void> => {
   initPromise = undefined;
   current = undefined;
   coreRelease = undefined;
+  coreRoutes = [];
   mobileBuilds = {};
 };
 

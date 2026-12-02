@@ -12,10 +12,14 @@ Offers of a workshop. The head holds the views, a hint on the refresh button, a 
 
 <Example recipe="actions" height="560" default="List" />
 
-- One main action per page: the filled `primary` in the head, mirrored as `Workspace primary` so the phone shows it.
+- The main actions follow one rule: creating something new is `Nav primary`, the "+" beside the app's name, never a button in a head; an open object's main deed is the one filled button in its head with `floats`. `Workspace primary` mirrors what floats on the phone.
 - A deed that cannot be taken now is `disabled`, and a sentence beside it says why, such as the `Notice` "Freigabe fehlt".
 - A deed under way is `busy`: the button keeps its width, its look and the focus, and takes no second press.
 - A toggle is `pressed`: `true` on, `false` off. Never on a link or on the primary action.
+
+## On the phone
+
+Every control of a head stays on the phone, a `Popover` and a `Menu` alike. Only the twin of `Workspace primary` (`floats`) and a detail's close × beside its way back (`closes`) leave the head there, and the page's own "…" marked `Menu hosted` where the host repeats it in its bar (Cloud's phone bar, see `V2WorkspaceNavigation` `menu`).
 
 ## Menu or popover?
 
@@ -24,6 +28,7 @@ Offers of a workshop. The head holds the views, a hint on the refresh button, a 
 - The person picks one deed or one option, and the menu closes.
 - Entries, sections under a heading, a choice with a tick, toggles, a submenu, a red deed after a line.
 - The same entries go to the row's "…" and to its `Menu.Context`.
+- A deed with further choices, such as "Später" with its times in a selection's bar, is an `Action` with `items`: as a button it opens them as a menu, and where the bar folds it into its "…" it is a submenu there, on the phone the next step of the sheet.
 
 ### Popover
 
@@ -39,7 +44,35 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 The one button: `primary` once per page, framed by default, `ghost` and `text` for quiet places; `busy`, `pressed` and `disabled` for its state. `primary` takes the main colour of its app: blue, or plum for an app with `appearance.primary: "ai"`, such as the Assistant.
 
+Bind the mutation that changes the data, created with `mutation.create()` from `@k2b/stdlib/solid`:
+
+```tsx
+<Button mutation={save} action={() => save.mutate(vars)} failed="Nicht gespeichert">
+  Speichern
+</Button>
+```
+
+`action` runs on a press, alongside `onClick` when given. Pending and loading make the button busy, including when a form or hotkey starts the mutation. For a form, call `save.mutate(vars)` in `onSubmit` and bind `<Button type="submit" mutation={save}>Speichern</Button>`; leave `action` out so a press submits only once.
+
+Each new failure shows one toast with Retry: it runs `action` when given, otherwise `save.retry()`. The toast uses the page toaster, or a detached region when there is no Workspace. `failed` is the app's final sentence, or `(error) => error.message` to show the server's own words; without it the toast says "That did not work." ("Das hat nicht geklappt." in German). Success, abort and a failure already present at mount report nothing. Do not toast again in `onError` when a Button reports.
+
+Several buttons may bind one mutation, such as the delete of every row: only the pressed button turns busy, and its failure shows one toast whose Retry repeats that row. A call no button started (a form's Enter, a hotkey) makes every bound button busy and is reported once.
+
+A toast reports a deed; a fixable error belongs at its place. Set `failed={false}` when a field error or `Notice` reports it there. The Button never aborts work: a dialog's Cancel calls `save.abort()`.
+
 <Props of="Button" />
+
+### Tools
+
+The small place of deeds where no bar stands, such as the corner of a card or the head of a board's column: its icon buttons and menus stand at 28 px, as in a bar, and keep 44 px to touch on a touch screen. It has no height, padding or line of its own. A button takes its size from its place, never from a prop.
+
+<Props of="Tools" />
+
+### SplitButton
+
+A main way with a menu of the other ways beside it, such as "Neue Aufgabe" with "Neuer Termin" and templates: two buttons joined into one shape, each a Tab stop of its own; the chevron opens the menu. As the page's main action it is `primary` and `floats`: on the phone the floating button stands for the main way and the head keeps the other ways behind a "…", so no way is lost. A button whose only deed is its menu is a `Menu` with words instead.
+
+<Props of="SplitButton" />
 
 ### Menu
 
@@ -63,7 +96,7 @@ A panel behind a button: Escape and a press outside close it, the focus moves in
 
 ## Not in v2 yet
 
-A `Popover` in the head has no `keep`: on the phone it leaves with the other head actions, while a `Menu` in the head stays. A filter the phone needs is a `Menu` with ticked entries. Write `// k2b-ui gap: popover keep on the phone` at that place.
+A head whose controls do not fit beside its title folds the last ones into "…" with #4392. Until then, write `// k2b-ui gap: #4392 (bar fold)` where a head has more controls than room.
 
 ## Do and don't
 

@@ -113,8 +113,8 @@ export default app;
 
 This preserves literal plus signs, ampersands, spaces and Unicode. A
 hand-built `title=A+B` instead decodes as `A B`. Incoming page handlers read
-forms with `await c.req.formData()` and return `c.json()`, `c.text()` or
-`c.page()`; there is no `form()` response helper. In a [test
+forms with `await c.req.formData()` and return a page made with `html`,
+`c.json()` or `c.text()`; there is no `form()` response helper. In a [test
 fixture](/en/docs/platform/test-code), put the serialized string in
 `input.body` and set `input.contentType`; JSON cannot execute the expression.
 
@@ -201,7 +201,7 @@ Action. Read the `core` SDK declarations for the current inputs:
 | `sheet.toOds({ name, sheets })` | OpenDocument spreadsheet of plain cells. Worksheet names are unique, at most 31 characters. |
 | `finance.datev({ name, batch })` | DATEV CSV using stdlib's validation and exact amount strings. |
 | `finance.sepa({ name, batch })` | SEPA SCT XML using stdlib's validation and exact amount strings. |
-| `chart.render({ name, chart })` | SVG from the same checked chart description as Code pages, including a title. |
+| `chart.render({ name, chart })` | SVG from the same checked chart description as capability views, including a title. |
 
 Each helper is an alias of an ordinary versioned Core read Query under
 `core.file.*.v1`. The checker records its operation and `read` policy. File
@@ -318,52 +318,50 @@ This adds no URL, bearer credential or separate file-download endpoint.
 
 ## Return a page
 
-Start with a TSX page:
+Start with a page:
 
 ```sh
 cld code init --title 'Workshop' --owner-type work-shop.workshop --owner-id workshop-owner
 cld code sdk pull ./code/work-shop/workshop-owner
 cld code check ./code/work-shop/workshop-owner
 ```
- Resource- and app-owned projects start with
-`code.tsx`; personal projects start with a schedule and can add routes and pages
-the same way.
 
-Build a page from blocks and return it with `c.page(...)`. In a `.tsx` entry
-file, import `jsx` and the blocks from `@sdk`. The checker compiles TSX with
-this factory. The generated `tsconfig.json` includes `.ts` and `.tsx` files and
-sets `jsx: "react"` with `jsxFactory: "jsx"`. No React, Hono or Solid runtime is
-needed.
+Resource- and app-owned projects start with a page in `code.ts`; personal
+projects start with a schedule and can add routes and pages the same way.
+
+A page is HTML. Write it with the `html` tag from `@sdk` and return it from
+the route directly; there is no `c.html()` and no build step. The kit's classes
+style it, free `<style>` and `<script>` are allowed, and Cloud shows it in a
+sandboxed frame.
 
 <!-- code-page-example -->
-```tsx
-import { app, jsx, Page, Stats, Stat, Section, Chart, Table, Column, Form, Field, Option } from "@sdk";
+```ts
+import { app, html } from "@sdk";
 
 const items = [{ item: "Chair", status: "In repair", count: 2 }, { item: "Lamp", status: "Ready", count: 5 }];
 
-app.get("/", c => c.page(
-  <Page title="Workshop" subtitle="As of 09:40" icon="ti ti-tool" color="blue">
-    <Stats>
-      <Stat label="Received" value={128} delta={{ value: 0.12, better: "up" }} compare={{ label: "Last week", value: 114 }} />
-      <Stat label="Revenue" value={4610} format={{ style: "currency", currency: "EUR" }} />
-    </Stats>
-    <Section title="Today" icon="ti ti-calendar-event" color="blue">
-      <Chart.Bar width="twoThirds" title="Items per status" data={[{ label: "Received", value: 12 }, { label: "Ready", value: 4 }]} />
-      <Form width="third" title="Find an item" action="/find" submit="Find">
-        <Field.Scan name="barcode" label="Barcode" required />
-        <Field.Select name="status" label="Status" value="open">
-          <Option value="open" label="Open" />
-          <Option value="done" label="Done" />
-        </Field.Select>
-      </Form>
-      <Table title="Items" rows={items}>
-        <Column key="item" label="Item" />
-        <Column key="status" label="Status" />
-        <Column key="count" label="Count" />
-      </Table>
-    </Section>
-  </Page>
-));
+app.get("/", () => html`
+  <title>Workshop</title>
+  <main class="page">
+    <h1>Workshop</h1>
+    <p class="muted">As of 09:40</p>
+    <div class="stats">
+      <div class="stat"><span>Received</span><strong>128</strong><small>114 last week</small></div>
+      <div class="stat"><span>Ready</span><strong>${items.filter(row => row.status === "Ready").length}</strong></div>
+    </div>
+    <section class="section">
+      <h2>Items</h2>
+      <table class="table">
+        <thead><tr><th>Item</th><th>Status</th><th class="num">Count</th></tr></thead>
+        <tbody>${items.map(row => html`<tr><td>${row.item}</td><td>${row.status}</td><td class="num">${row.count}</td></tr>`)}</tbody>
+      </table>
+    </section>
+    <form method="post" action="./find" class="section row">
+      <label class="field"><span>Barcode</span><input name="barcode" required></label>
+      <button class="btn primary">Find</button>
+    </form>
+  </main>
+`);
 app.post("/find", async c => {
   const form = await c.req.formData();
   return c.redirect(`/items/${encodeURIComponent(String(form.get("barcode") ?? ""))}`);
@@ -371,193 +369,172 @@ app.post("/find", async c => {
 export default app;
 ```
 
-Blocks take typed props: an unknown prop or a value of the wrong type is a
-type error in your editor and in `cld code check`. An optional prop set to
-`undefined`, such as `error={errors.name}`, counts as absent. Data, such as a table's
-`rows` or a chart's `data`, is a prop; the parts of a block are its children.
-A part outside its block, or another element among a block's parts, fails
-`cld code check` with `code_page_child`; one kept in a variable fails when the
-route builds the page. Parts may come from data, such as
-`{statuses.map(status => <Option value={status} label={status} />)}`. Only
-pages built from blocks reach `c.page`; a hand-written object does not.
+Every `${value}` is escaped for text and quoted attributes. A value is text,
+a number, an `html` part or a list of them; `false`, `null` and `undefined`
+insert nothing. Objects, dates, promises and functions are type errors, and a
+route fails with `code_html_value` when one arrives anyway. `raw(text)` inserts
+markup the Code wrote itself without escaping. `inlineJson(value)` writes data
+that stays data inside `<script>`. A string is never a page. The page's own
+`<title>` names it in the Cloud header and the browser tab; without one, the
+Cloud's name stands there. A page is at most 128 KiB of HTML.
 
-Code pages share these blocks, their limits, and their renderer with
-[capability views](/en/docs/platform/capability-views), the results, approval
-details, and search previews of applications. Choices, drafts, cards, and images
-belong to those views; forms and buttons belong to Code pages.
+### The frame
 
-| Block | Props | Children |
-| --- | --- | --- |
-| `Page` | `title`, optional `eyebrow`, `subtitle`, `asOf`, `icon`, `color`, `follow`; the root of every page | blocks |
-| `Section` | `title`, optional `description`, `icon`, `color` | blocks |
-| `Stats` | none | 1–6 `Stat` |
-| `Stat` | `label`, `value` (number, text or `null`), optional `format`, `icon`, `tone`, `delta`, `compare`, `note`, `trend` | none |
-| `Text` | none | text |
-| `Heading` | optional `level: 2 \| 3 \| 4` | text |
-| `Table` | `title`, `rows` of scalar values, optional `subtitle`, `search`, `empty` text and `width` | 1–20 `Column` |
-| `Column` | `key` (the row field), `label`, optional `type`, `format`, `states`, `priority` | none |
-| `Detail` | `title`, optional `width` and `height` | up to 100 `Item` |
-| `Item` | `label`, `value`, optional number `format` (formats like `Stat`) | none |
-| `Form` | `title`, `action`, `submit`, optional `width`; always POST | 1–40 `Field.*` |
-| `Field.Text`, `Field.Email`, `Field.Textarea`, `Field.Scan` | `name`, `label`, optional text `value`, `required`, `error` | none |
-| `Field.Number` | as above, number `value` | none |
-| `Field.Checkbox` | as above, boolean `value` | none |
-| `Field.Select` | as above, text `value` | `Option` |
-| `Option` | `value`, `label` | none |
-| `Chart.Bar`, `Chart.Line`, … | the chart's own props, such as `title`, `data` or `series`, optional `width` and `height` | none |
-| `Chart.Empty` | `title`, `empty`, optional `width` and `height` | none |
-| `Link` | `label`, `href` | none |
-| `Button` | `label`, `action`, optional string `values`; always POST | none |
-| `Notice` | `title`, optional `text`, `tone: info \| success \| warning \| danger` | none |
+Cloud never serves the page as a document of its own origin. It puts the HTML
+into an `iframe` with `srcdoc` and `sandbox="allow-scripts allow-forms"`, so
+the page runs in an opaque origin: no Cloud cookie, storage or DOM, no popup,
+and no navigation of the Cloud window. Its policy comes before the page's
+first byte:
 
-Field names are unique; `_csrf` is reserved. On non-public pages, Cloud inserts
-the session-bound CSRF token into forms and actions and removes it before
-invoking the handler. Public forms and actions omit the token and must target
-public POST routes; open a non-public page before using its private actions.
-Links and POST destinations resolve inside `/code/<id>/`; they cannot leave that Code.
+```text
+default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' <kit> <fonts.css>;
+img-src data: blob:; font-src data: <fonts>; media-src data: blob:; connect-src 'none';
+form-action 'none'; frame-src 'none'; worker-src 'none'; object-src 'none';
+manifest-src 'none'; base-uri 'none'; webrtc 'block'
+```
 
-Core checks every page before drawing it, whatever produced it. Text is
-escaped. HTML, SVG, event handlers, functions, accessors, foreign links and
-anything not built from these blocks are rejected. `c.html()` is unavailable.
+`<kit>`, `<fonts.css>` and `<fonts>` are `/public/code-kit/`,
+`/public/fonts.css` and `/public/fonts/` of the public Cloud origin.
 
-### Lay out a page
+`webrtc 'block'` stops peer connections, which do not go through `connect-src`.
+Browsers ignore it until they support it; current Chromium and Firefox do not
+yet.
 
-A page reads like a Cloud dashboard: the head with the page's `icon` in a soft
-chip of its `color`, a short `eyebrow` that places the page (such as its
-source), the `title`, and a quiet line with the `subtitle` and when the data
-was read; then key figures, then sections. `asOf` is that read time as an ISO
-date-time, such as `new Date().toISOString()`; Cloud shows it in the reader's
-language and time zone. A `Section` names a topic with an optional `icon`, `color` and
-`description` beside its title.
+The page reaches no network of its own. Images are `data:` URLs or inline SVG. The frame
+sits in a wrapper document of the Cloud without scripts, whose policy is
+`frame-src 'none'`. So the frame cannot navigate itself anywhere either, and a
+blocked navigation sends no request. The gateway's `frame-ancestors 'self'`
+keeps every Cloud page out of the frame. The page's links, forms and `fetch`
+calls reach this Code's own routes as the viewer, through Cloud; nothing else
+leaves the frame.
 
-Blocks sit on a grid of six columns. Charts, `Table`, `Detail` and `Form`
-are framed panels; `width` gives a panel `third`, `half`, `twoThirds` or
-`full` (the default) of its row, and `height` gives a chart's or a detail's
-content `sm` (200 px), `md` (300 px) or `lg` (400 px); a table is as tall as its
-rows. Panels in one row share its height. The grid
-measures its own width: up to 1,000 px a third takes half a row and two thirds
-the whole row, up to 600 px every panel takes the row. All other blocks take
-the whole row.
+### Plain web code in the frame
 
-`Stats` shows up to six key figures in one row. A `Stat` has a `label` and a
-`value` (number, text or `null` for not counted), and optionally a `format`
-(the chart number format: `style`, `currency`, `unit`, `decimals`, `compact`;
-`unit: "B"` reads as a size, `2.4 MB`),
-a `delta` with the change since the comparison (`value` is a share,
-`0.082` for 8.2 %; with `unit: "points"` it is percentage points), its
-`better` direction (`up` or `down`, which colours the change), a `compare`
-with `label` and `value`, a `note` (one quiet line under the figure, up to 80
-characters), and a `trend` of up to 60 numbers. `icon` sits in a chip of its
-`tone` colour. In a capability view the key figures stand flat, without tiles,
-and a negative figure reads in the danger colour.
+A page is a plain web page: HTML, CSS and, with a script grant, JavaScript.
+There is no Cloud API to learn. Cloud's own script in the frame, which the page
+never calls, takes the page's requests to the Cloud page around the frame,
+which sends them to this Code's own routes as the viewer, with the session's
+CSRF token:
 
-A `Column`'s `type` says what it holds: `text`, `number`, `date`, `status`,
-`bar`, `amount`, `flow` or `delta`. It decides alignment, the shown text and
-sorting. A `status` column shows a badge from `states`, such as
-`{ sending: { label: "Sending", tone: "running" } }` (tones `info`, `ok`,
-`warning`, `error`, `degraded`, `running`, `neutral`); `amount` and `flow` show
-money in the column's `format` currency. A table's `format` has `style`,
-`currency`, `decimals` and `compact`; put a unit into the column's label. A column of numbers without a `type`
-reads as numbers. `priority` 2 or 3 lets a column give way on a narrow screen,
-and `search` puts a search field in the table's head.
+Addresses are relative to the page, as on any website: from `/code/<code-id>/`,
+`./orders` is this Code's `/orders`, and from `/code/<code-id>/orders/A100`,
+`../` leads back to its root. An address that starts with `/` names the
+Cloud's root, outside this Code. The Code's root without its slash moves to
+`/code/<code-id>/`.
 
-`icon` is a Tabler class such as `ti ti-package`. `color` is one of `zinc`,
-`blue`, `emerald`, `amber` and `red`; the AI colour is reserved. A chart needs
-at least one value, so a chart with nothing to draw yet is
-`<Chart.Empty title="Items per status" empty="No item arrived today." />`: the
-frame keeps its title and place and says why it is empty.
+- `fetch("./api/items")`, `fetch("./save", { method: "POST", body })`: a real
+  `Response` with its status, `content-type`, `url` and `redirected`. A route's
+  page answers as HTML text. Bodies are text, JSON, URL-encoded forms or a
+  `FormData`'s text fields, up to 8 KiB; answers up to 512 KiB, read whole, not
+  streamed. `AbortSignal` cancels.
+- `<a href="./orders">` and `<form method="get|post" action="./save">`, also
+  `form.submit()`: the browser validates the fields (`required`, `pattern`,
+  `min`, `maxlength` …); the answer becomes the next page, a redirect opens its
+  page, and Back returns. A data answer shows as text.
+- `<a href="./export.csv">` to a route that answers with
+  `c.file(body, { name, type })`: the browser downloads the file under its name.
+  A form answered with a file does the same. File bytes never enter the frame;
+  Cloud hands the existing run to the browser without executing the route again.
+  `fetch("./export.csv")` retains its answer bound and fails with
+  `code_answer_too_large` if the file is too large.
+- `<meta http-equiv="refresh" content="5">` loads the page again after five
+  seconds, for example while an export is prepared.
+- `confirm()` and `alert()` show Cloud's dialog and notice, which name the
+  page. `confirm()` returns `false` at once; when the viewer agrees, Cloud
+  repeats the click or submit that asked, and then it returns `true`. The yes
+  holds only for the request the page would have sent when it asked; if the page
+  changes it, Cloud sends nothing and says so. So ask
+  inside a click or submit handler, as in
+  `<form onsubmit="return confirm('Delete order A1?')">`. `prompt()` returns
+  `null`; ask with a form instead. The browser's own dialogs never open. Like
+  every handler, the question runs only on a route with `{ scripts: true }`;
+  without it the form sends without asking, so ask on a page of its own instead.
+- A link to another `https:` site opens in a new tab after the viewer agrees in
+  a Cloud dialog that names the page.
 
-Cloud draws every block with its shared components, on the server and again in
-the browser with the same result, in light and dark and at phone width. Key
-figures, charts, tables and details are the same panels Chat, Pulse and the
-chart catalog draw, with the same loading, empty and stale states: when a live
-reload fails, every panel keeps its data and says when it was read, with
-**Try again**. A chart can switch to its data table. There is one chart block
-per kind of the portable chart data of `@k2b/editor/chart-schema`, such as
-`Chart.Bar`, `Chart.Line`, `Chart.Area`, `Chart.Heatmap`, `Chart.Waterfall` or `Chart.Sankey`;
-a kind the chart data gains becomes a block of its own. A table sorts by any column
-and shows `empty`, or a default text, when it has no rows. Neighbouring
-`Button` blocks share one row.
+Every other address fails as a network error does: other sites, other Codes,
+other pages of the Cloud. A page's own calls to other services belong in its
+routes on the server. `location.href = …`, `location.assign()` and
+`location.reload()` do not navigate in the frame; use a link, a form or the
+refresh tag. `XMLHttpRequest`, `WebSocket` and `EventSource` stay closed.
+The frame is as tall as its content and follows the Cloud's theme.
 
-For nested counts, `Chart.Bar` also accepts `layout: "nested"`, `marks: "dots"`,
-a positive `total`, an even `dots` count and aligned `x`/`series`. Each later
-series must fit inside the preceding one; unused capacity stays grey. Dots remain
-part of the `bar` description in `CodeChartDescription`.
+Limits: 4 requests at a time and 60 per minute, plus hosting's own
+per-visitor limit; 10 Cloud notices per minute about failed navigations.
 
-Line charts support `forecast`, `marker`, `threshold`, `zero`, `step`, and
-`legendValues`. With forecast, zero, threshold, marker, or legendValues enabled,
-an observation's `y: null` leaves a gap.
+### The kit
 
-A `scan` field is a text field with a **Scan** button. The button opens the
-device camera in Cloud's QR code scanner; the read text goes into the field and
-nothing is sent until the form is submitted. Typing, or a handheld scanner that
-types, works the same way. When the camera cannot start, the field says why.
+Cloud loads the kit into every page's frame: Cloud's v2 design tokens on the
+root, light and dark, IBM Plex Sans and a dozen classes. Free `<style>` is
+allowed; use the tokens, such as `var(--k2-text)`, `var(--k2-muted)`,
+`var(--k2-line)` and `var(--k2-surface)`, so the page follows the theme.
 
-Forms and actions send without reloading the document. While a POST runs, its
-button shows that it is busy and nothing else on the page moves. A handler
-answers with a page or a redirect:
+| Class | Use |
+| --- | --- |
+| `page`, `page narrow` | The page's column, wide or at the reading measure |
+| `muted` | A quiet line |
+| `section` | A topic with an `h2`; a line parts it from the one before |
+| `grid` | Parts side by side while each keeps 280 px |
+| `stats`, `stat` | Key figures: `<div class="stat"><span>Label</span><strong>12</strong><small>Note</small></div>` |
+| `table`, `num`, `scroll` | A data table, right-aligned numbers, a wrapper that scrolls sideways |
+| `btn`, `btn primary`, `btn danger` | Buttons and link buttons |
+| `field`, `error`, `row` | A label around a field, the error under it, fields or buttons in one line |
+| `badge`, `notice` | A short state and a message, with `data-tone="ok"`, `warn`, `bad` or `info` |
 
-- `c.page(...)` replaces the page in place. To report invalid input, return
-  the form again with the submitted values and an `error` on each field.
-- `c.redirect(path)` opens that page of this Code; Back returns to the
-  previous one.
-- `c.json` or `c.text` count as done; Cloud then loads the current page again.
-
-A failed form keeps its input and names the problem beside its button; a failed
-action names it in a notification. When the answer is lost, the page says that
-the step may have run. Cloud never repeats a POST by itself. Focus continues at
-the first field with an `error`, or at the heading of a new page. Without
-JavaScript, forms and actions submit as normal HTML forms.
-
-`follow` lists up to eight event types, such as `grids.record.changed`, after
-which Cloud loads the page again for its viewer through the same route. Several
-events in a row lead to one load. While the viewer is typing in a form, Cloud
-offers the new data in a notification instead of replacing their input. A
-following page also loads again when its tab becomes visible. Delivery of
-platform events to open pages arrives with the event service; until then only
-the return to the tab reloads a following page.
-
-A page is limited to 64 KiB, 256 blocks and 12 levels of nesting. A table has at most
-200 rows and 20 columns; a form has at most 40 fields. Portable chart budgets
-are eight series, 200 values per series and 1,600 marks. Request and response
-limits still apply to the complete envelope.
+Core serves the kit below
+`/public/code-kit/` with content-hashed names, and the frame's policy allows
+exactly that path for styles, `/public/fonts.css` and `/public/fonts/` of the public Cloud
+origin (`app.url`).
 
 ### Where a page appears
 
-A page appears inside the Cloud layout, like every Cloud page, in the app card
-every app has from 768 px, without a sidebar. Signed-in people see it in their
-workspace, with the icon bar and their apps. Visitors
-who are not signed in, on a public route, see the signed-out header with the
-Cloud logo and **Sign in**, as on the legal pages; signing in returns to the
-page. Someone who opens a non-public page in a browser without a session goes
-to sign-in and comes back to it.
+Each route decides where its pages stand; there is no setting for the whole
+Code.
 
-Every Code page, with or without the layout, carries a label in a footer at
-the bottom edge. Cloud draws it outside the page, so a page cannot hide, move,
+- **A members' route** (without `public`) appears inside the Cloud layout, like
+  every Cloud page, in the app card every app has from 768 px, without a
+  sidebar. Signed-in members see it in their workspace, with the icon bar and
+  their apps. Someone who opens it in a browser without a session goes to
+  sign-in and comes back to it.
+- **A public route** (`{ public: true }`) stands in the frame of the Cloud's
+  visitor pages, the same one sign-in and shared files use, for everyone who
+  opens it, signed-in members included: the Cloud's logo and name on top, the
+  page as one card in a column up to 640 px wide (the full width less 16 px
+  edges on a phone) with the label as its top row, and the footer with the
+  legal links, language and theme. The page knows no viewer there (`c.user` is
+  `null`), so a member sees exactly what visitors see. The column starts right
+  under the frame's top edge, so an answer shorter or longer than its form
+  moves nothing above it.
+- **`{ layout: "plain" }`** draws the route's pages alone, filling the window,
+  with only the label floating over the page above its bottom edge: for a
+  screen you hand out or hang up, such as an information board, public or not.
+
+Every Code page, wherever it stands, carries a label: in a footer at the
+bottom edge of the workspace, floating at the bottom of a plain page, and as
+the card's top row in the visitor frame, so visitors read it before the page.
+Cloud draws it outside the page, so a page cannot hide, move,
 restyle or word it. It says whose page it is, decided per viewer on the server:
-members of the Cloud see the owner, a person by name, an app by its name, and a
-mailbox or place only by its type; visitors without an account and guests see
-that someone built the page. While a page has a form, the same label says not
-to enter passwords there, without a press. A press opens a card: what Cloud
+everyone sees an app by its name and a mailbox or place only by its type; a
+person's name only members of the Cloud see, while visitors without an account
+and guests see that someone built the page. On every Code page the same label says not to
+enter passwords there, without a press: any page can draw a field at any time. A press opens a card: what Cloud
 checks, the automation and its running version for people who may see the
 Code, what Cloud passes to the page about the account (nothing on a public
 route), and for members **Report page**, which reaches the Cloud's
 administrators and never the owner
 ([Reported pages](/en/docs/operations/code-administration#reported-pages)).
 The card asks Core when it opens, admitted like the page itself, and says so
-when a newer version runs by now. Fields have no password or masked type and no
-credential autocomplete, so a page cannot ask for passwords like a sign-in
-form.
+when a newer version runs by now. A page can draw any field, so the label and
+the frame's edge stay outside its reach; Cloud never asks for a password inside
+a Code page.
 
-`{ layout: "plain" }` on a route draws its pages alone, without the layout, for
-a page you hand out. There is no setting for the whole Code; each route
-decides. This public survey in personal Code files each answer as a Space task.
+This public survey in personal Code files each answer as a Space task.
 A public route has no visitor, so it checks something else, here the closing
 date; it reads and writes with the Code's rights and shows only the form:
 
 <!-- code-survey-example -->
-```tsx
-import { app, Field, Form, jsx, Notice, Option, Page, spaces } from "@sdk";
+```ts
+import { app, html, raw, spaces, type CodeHtml } from "@sdk";
 
 // Fictional Space ID; read the real one with spaces.space.list and keep it as a constant.
 const SPACE_ID = "Spc001";
@@ -566,36 +543,55 @@ const space = spaces.space(SPACE_ID);
 const CLOSES = "2026-12-31";
 const RATINGS = ["5", "4", "3", "2", "1"];
 type Answer = { rating: string; comment: string };
-const issue = (message?: string) => (message ? { error: message } : {});
 const isClosed = () => new Date().toISOString().slice(0, 10) > CLOSES;
 
-const survey = (token: string, answer: Answer, errors: Partial<Answer> = {}) => (
-  <Page title="How was the workshop?" subtitle="Two questions, no sign-in needed" icon="ti ti-message-star" color="blue">
-    <Form title="Your feedback" action={`/answer/${token}`} submit="Send">
-      <Field.Select name="rating" label="How useful was it? (5 = very)" value={answer.rating} {...issue(errors.rating)} required>
-        {RATINGS.map(rating => <Option value={rating} label={rating} />)}
-      </Field.Select>
-      <Field.Textarea name="comment" label="What should we change?" value={answer.comment} {...issue(errors.comment)} />
-    </Form>
-  </Page>
-);
-const closed = (
-  <Page title="How was the workshop?" icon="ti ti-message-star" color="blue">
-    <Notice tone="info" title="The survey has closed" text="Thank you for your interest." />
-  </Page>
-);
+// The page's own look on the visitor card: 24 px inside (16 px in a narrow frame), room between the questions, the
+// browser's own choices in the Cloud's accent colour and a text field for a few lines.
+const page = (body: CodeHtml) => html`
+  <title>How was the workshop?</title>
+  <style>
+    .page { padding: 24px 24px 28px; }
+    @media (max-width: 479px) { .page { padding: 20px 16px 28px; } }
+    .field + .field { margin-top: 20px; }
+    fieldset.field { min-width: 0; margin: 0; padding: 0; border: 0; }
+    legend { margin-bottom: 6px; padding: 0; color: var(--k2-text-2); font: 500 13px/20px var(--k2-font); }
+    .choices { display: grid; gap: 6px; }
+    .choices label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+    input[type="radio"], input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--k2-primary); }
+    textarea { min-height: 84px; }
+  </style>
+  <main class="page narrow">
+    <h1>How was the workshop?</h1>
+    ${body}
+  </main>
+`;
+const survey = (token: string, answer: Answer, errors: Partial<Answer> = {}) => page(html`
+  <p class="muted">Two questions, no sign-in needed</p>
+  <form method="post" action="./answer/${token}">
+    <fieldset class="field">
+      <legend>How useful was it? (5 = very)</legend>
+      <div class="choices">
+        ${RATINGS.map(rating => html`<label><input type="radio" name="rating" value="${rating}" required ${rating === answer.rating && raw("checked")}>${rating}</label>`)}
+      </div>
+      ${errors.rating && html`<small class="error">${errors.rating}</small>`}
+    </fieldset>
+    <label class="field"><span>What should we change? <small class="muted">optional</small></span>
+      <textarea name="comment" aria-invalid="${errors.comment ? "true" : "false"}">${answer.comment}</textarea>
+      ${errors.comment && html`<small class="error">${errors.comment}</small>`}
+    </label>
+    <button class="btn primary">Send</button>
+  </form>
+`);
+const closed = page(html`<p class="notice" data-tone="info">The survey has closed. Thank you for your interest.</p>`);
 
-// Public, without the Cloud layout: the page stands alone, like a form you hand out.
+// Public: the page stands in the frame of the Cloud's visitor pages, for everyone who opens it.
 // A public route never sees who is signed in: c.user is always null, also for signed-in visitors. A page that
 // recognises its visitors leaves out public; then every signed-in member sees it and c.user names them.
-app.get("/", c => c.page(isClosed() ? closed : survey(crypto.randomUUID(), { rating: "", comment: "" })), {
-  public: true,
-  layout: "plain",
-});
+app.get("/", () => (isClosed() ? closed : survey(crypto.randomUUID(), { rating: "", comment: "" })), { public: true });
 
 app.post("/answer/:token", async c => {
   // The check: answers count only while the survey is open.
-  if (isClosed()) return c.page(closed);
+  if (isClosed()) return closed;
   // A changed address starts a new form.
   const token = /^[0-9a-f-]{36}$/.test(c.req.param("token")) ? c.req.param("token") : crypto.randomUUID();
   const form = await c.req.formData();
@@ -603,18 +599,14 @@ app.post("/answer/:token", async c => {
   const errors: Partial<Answer> = {};
   if (!RATINGS.includes(answer.rating)) errors.rating = "Choose a rating.";
   if (answer.comment.length > 1000) errors.comment = "Keep it under 1,000 characters.";
-  if (Object.keys(errors).length) return c.page(survey(token, answer, errors));
+  if (Object.keys(errors).length) return survey(token, answer, errors);
   await space.task.create({
     title: `Workshop feedback: ${answer.rating} of 5`,
     ...(answer.comment ? { description: answer.comment } : {}),
     idempotencyKey: `survey:${token}`,
   });
-  return c.page(
-    <Page title="Thank you" icon="ti ti-message-star" color="blue">
-      <Notice tone="success" title="Your answer arrived" text="You can close this page." />
-    </Page>,
-  );
-}, { public: true, layout: "plain" });
+  return page(html`<p class="notice" data-tone="ok">Your answer arrived. You can close this page.</p>`);
+}, { public: true });
 
 export default app;
 ```
@@ -660,7 +652,7 @@ version, and Cloud refuses the answer. Pulse does this.
 
 ```ts
 // Every signed-in member sees this report, including people without access to the base.
-app.get("/report", c => c.page(report), { audience: "owner-data" });
+app.get("/report", () => report(), { audience: "owner-data" });
 ```
 
 ## Call operations on a handle
@@ -732,6 +724,12 @@ Names retain the app and path boundaries, independently of catalog order.
 Hyphens and underscores in IDs are encoded as `$h` and `$u`.
 The numbered `InputN` and `DataN` declarations remain compatibility aliases;
 prefer the named types because numbers depend on the selected catalog.
+
+Every Universal Search Query shares three declared types instead of its own copy:
+`CodeSearchResults` for its hits, `CodeSearchLookupInput` for a search Query
+that answers lookups (`refs`), and `CodeSearchInput`, the same input without
+`refs`, for every other search Query. The input type of a search Query
+therefore tells whether it can describe known resources.
 
 ## Read query results and follow cursors
 
@@ -1177,22 +1175,45 @@ app.post("/save", async c => {
 ```
 
 `get`, `post`, `put`, `delete` and `all` accept a handler and optional
-`{ public: true | false, layout: "plain" }`; `layout` is described in
+`{ public: true | false, layout: "plain", scripts: true }`; `scripts` lets the
+route's pages run their own JavaScript and needs the `page_scripts` policy row
+([Code policy](/en/docs/platform/code-policy#pages-with-their-own-scripts)); `layout` is described in
 [Where a page appears](#where-a-page-appears). Paths contain literal segments and named parameters
-such as `:id`; declarations match in order. `HEAD` uses the GET handler.
-Handlers return `c.json(value, status?)`, `c.text(text, status?)` or
+such as `:id`; declarations match in order. A literal segment may hold dots,
+such as `/export.csv`, but is never `.` or `..`. `HEAD` uses the GET handler.
+Handlers return a page (`` html`…` ``), `c.json(value, status?)`,
+`c.text(text, status?)`, `c.file(body, { name, type? })` or
 `c.redirect(path, status?)`. Redirects stay inside this Code's namespace;
-`/next` resolves to `/code/<code-id>/next`. Code cannot return arbitrary headers,
-cookies or HTML. Routes support `app.get(path, options, handler)` (and the same
+`/next` resolves to `/code/<code-id>/next`. Code cannot return arbitrary headers
+or cookies. Routes support `app.get(path, options, handler)` (and the same
 order for `post`, `put`, `delete` and `all`) so the handler stays last.
 `app.get(path, handler, options)` remains a compatibility overload.
+
+`c.file` accepts text, a `Uint8Array`, an `ArrayBuffer`, a
+`ReadableStream<string | Uint8Array>`, or a synchronous/asynchronous iterable
+of text and byte chunks. Yield rows as they become available and keep source
+queries paginated. Cloud applies backpressure and does not collect the file.
+The operator's `core.code.file_bytes` and `core.code.wall_clock_ms` bound the
+download; a limit, source failure or cancellation fails the transfer visibly
+in the browser. A file is always an attachment, including when its media type
+is HTML. There is no page download API: use a link to an own route.
+
+For DATEV CSV, import `datevCsv`, `DatevCsvHeader` and `DatevPosting` from `@sdk`.
+`const csv = datevCsv(header)` returns `csv.header` (BOM, batch header and
+column names) and `csv.row(posting)` (one CRLF-terminated row). Both use the
+stdlib DATEV 700/13 EUR serializer. Supply validated accounting data; the row
+formatter refuses invalid fixed-cent amounts, directions, dates outside the
+period and accounts longer than the configured length plus one. Yield the
+header, then one formatted row at a time through `c.file`.
+
 `c.req` provides `path`, `method`, `raw`, `param(name)`, `query(name)`, `json()`,
 `text()` and `formData()`. Core forwards only the request data and normalized content type, never
 incoming request headers, browser cookies or credentials.
 
 Non-public routes open for every signed-in member of the Cloud, for personal,
 resource and app Code alike. Guest accounts get 403 `code_members_only`
-before the Code runs. A person who opens a refused, missing or paused page in
+before the Code runs. A manual automation pause keeps routes reachable under
+the same checks. A person who opens a refused, missing or policy-paused page in
 the browser sees the Cloud's "not available" page instead of a code, the same
 one in every case; scripts and the page's own requests keep the JSON codes.
 These routes run with the Code account's authority; personal Code uses its
@@ -1246,7 +1267,9 @@ Requests share runner slots and Code concurrency limits. Their eight-second
 budget includes queueing; busy admission returns 503 and a deadline returns
 504. Mutations are never automatically retried. JSON, plain text and
 URL-encoded bodies are supported, up to 8 KiB (4 KiB for public routes).
-Responses are at most 128 KiB. Public requests share a 20-per-minute limit per
+Non-file responses are at most 128 KiB. Streamed files retain the runner slot
+until completion and use the operator's file-byte and wall-clock limits.
+Public requests share a 20-per-minute limit per
 client network and per Code. The Code page lists route entrypoints and their
 last results; request runs appear in Runs with their timing and capability
 calls. Visitor input and response payloads are transient.
@@ -1499,10 +1522,66 @@ The [Code checker](/en/docs/platform/code-checker) consumes this generation
 manifest to produce the immutable `CodeVersionManifest`, source locations,
 permission changes, and the runner's ESM bundle.
 
+## Key-value
+
+Data that people should see or edit belongs in Grids. State that only the Code
+remembers for itself, such as sync positions, processed IDs, small caches and
+counters, belongs in `kv`, or in `db` when it needs SQL.
+
+```ts
+import { app, kv } from "@sdk";
+
+app.schedule({ cron: "0 8 * * *", name: "remember-run" }, async () => {
+  const previous = await kv.get<string>("last-run");
+  console.log({ previous });
+  await kv.set("last-run", new Date().toISOString());
+});
+export default app;
+```
+
+| Method | Result |
+| --- | --- |
+| `kv.get<T>(key)` | The JSON value, or `undefined` for a missing key; `T` describes the expected value without validating it |
+| `kv.set(key, value)` | Stores or replaces a JSON value; returns `Promise<void>` |
+| `kv.delete(key)` | Removes a key, including when already absent; returns `Promise<void>` |
+| `kv.list(prefix?, { limit?, after? })` | Keys in UTF-8 byte order with a literal, case-sensitive prefix; omitted prefix matches all keys |
+
+Keys are nonempty strings of at most 512 UTF-16 code units, the same string
+budget as a Cloud resource ID. A list prefix may be empty. Serialized JSON
+values use at most 8,192 UTF-8 bytes, one quarter of Code's 32 KiB maximum
+call input budget, leaving space for JSON escaping, SQL and the key. Cycles,
+`undefined`, non-finite numbers and non-plain objects (Map, Set, Date and class
+instances) are rejected, including when nested. Use JSON scalars, arrays and
+objects whose prototype is `Object.prototype` or `null`. Lists default to at most 85
+keys and accept integer limits from 1 to 85. This cap fits the database's
+256 KiB result budget even with maximum-length, JSON-escaped keys. To continue,
+pass the last returned key as `after` with the same prefix; stop when a page
+has fewer keys than `limit` (85 by default). `after` has the same bounds as a
+key. Ordering is SQLite's binary UTF-8 byte order, which can differ from
+JavaScript's default string sort.
+Bound the total pages or items per run, just as for application Queries.
+Invalid keys, values and limits raise `CodeError` with `code_kv_key`,
+`code_kv_value` and `code_kv_limit` respectively.
+
+The first `kv.set` lazily creates the reserved table `code_kv` in this Code's existing
+database. `code_kv` is reserved: don't create, alter or drop a table with this
+name; read it only for debugging. Do not change its contents through SQL.
+It shares `db`'s storage quota, version lifetime, pause behavior, deletion and
+SQLite exports.
+`get`, `list` and `delete` first check whether the table exists: they use one
+database bridge call when absent and two when present. Missing values and
+tables return `undefined` or an empty list; deleting an absent table does nothing.
+Reads only issue queries, so a run that only reads `kv` keeps its ordinary
+automatic retry eligibility. The first `set` per run uses two bridge calls,
+then one for each later `set`. Lower administrator call-input limits
+still apply. Reads are separate from writes: `get` followed by `set` is not
+atomic. Use `db.batch` with your own table for atomic SQL changes. Temporary
+`code_run` projects have neither `kv` nor `db`.
+
 ## Database
 
 Every lasting Code, personal or resource-owned, has its own SQLite database.
-Import `db` from `@sdk`. Cloud creates the database on its first call; checking,
+Import `db` or `kv` from `@sdk`. Cloud creates the database on its first call; checking,
 submitting and opening the Code page do not create it. Data survives new Code
 versions. Deleting the Code, or deleting its owner, also deletes its database.
 Code pages and `cld code show <code>` show storage used, the current limit and

@@ -1,0 +1,479 @@
+import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { navigateTo } from "@k2b/ssr/nav";
+import { type DateContext, dates } from "@k2b/stdlib";
+import { useLocale } from "@k2b/ui";
+import type { NavProps, Person } from "@k2b/ui/v2";
+import { Avatar, Bar, Button, Canvas, Icon, Input, Mark, Menu, Pane, Tabs, Text, useToast } from "@k2b/ui/v2";
+import { For, onCleanup, Show } from "solid-js";
+import { describeNoteActivity } from "../activity-messages";
+import { notebooksAdminMessages } from "../admin-messages";
+import { openNotebooksAppSettings } from "./AdminNotebooksAppSettings";
+import { deleteNotebook, openPermissionDialog } from "./admin-notebook-actions";
+
+/** Who an access entry or a change names: a person, a group, an account, or everyone signed in. */
+export type AdminNotebookPrincipal = {
+  kind: "user" | "group" | "service_account" | "authenticated";
+  id: string | null;
+  name: string;
+  avatarHash: string | null;
+};
+
+export type AdminNotebookRow = {
+  id: string;
+  shortId: string;
+  name: string;
+  icon: string | null;
+  permissionCount: number;
+  noteCount: number;
+  /** When anything last happened in the notebook; unknown before the activity log reaches back. */
+  lastActivityAt: string | null;
+  /** The changes of the last 30 days. */
+  changes: number;
+  /** The first who have access, people first; `permissionCount` says how many there are in all. */
+  access: AdminNotebookPrincipal[];
+};
+
+/** The open notebook: what the detail beside the list shows. */
+export type AdminNotebookDetail = {
+  shortId: string;
+  name: string;
+  icon: string | null;
+  description: string | null;
+  createdAt: string;
+  noteCount: number;
+  lastActivityAt: string | null;
+  /** The changes on each of the last 30 days, oldest first; the last is today. */
+  changesPerDay: number[];
+  /** Who has access and how, up to the first 50; `accessTotal` says how many there are in all. */
+  access: { principal: AdminNotebookPrincipal; permission: string }[];
+  accessTotal: number;
+  /** The viewer may read the history: it names notes, so it needs their own access to the notebook. */
+  historyVisible: boolean;
+  /** Who changed it in the last 30 days, most changes first. */
+  writers: (AdminNotebookPrincipal & { changes: number; lastAt: string })[];
+  /** What happened last, newest first. */
+  history: { id: string; actor: AdminNotebookPrincipal; action: string; noteTitle: string | null; at: string }[];
+};
+
+/** The figures over every notebook the search matches, not only the page: the counts of the views. */
+export type AdminNotebooksSummary = {
+  total: number;
+  /** Notebooks nobody can reach. */
+  orphaned: number;
+  /** Notebooks with any change in the last 30 days; the others are the quiet view. */
+  active: number;
+};
+
+/** A view of the list beside all notebooks: those nobody can reach, those without a change for 30 days. */
+export type AdminNotebooksView = "noaccess" | "quiet";
+
+export type AdminNotebooksScreenProps = {
+  nav: NavProps;
+  /** The Notebooks colour: the notebooks belong to Notebooks, so their signs carry it. */
+  color?: string;
+  rows: AdminNotebookRow[];
+  total: number;
+  page: number;
+  pages: number;
+  search: string;
+  /** The view of the list (`?view=`); all notebooks without one. */
+  view?: AdminNotebooksView;
+  summary: AdminNotebooksSummary;
+  /** The notebook the address opens (`?open=`), beside the list. */
+  detail?: AdminNotebookDetail;
+  dateConfig: DateContext;
+  /** The moment the server read the activity, the base of every relative time. */
+  now: string;
+};
+
+/** A notebook's sign: its own icon, or the notebooks' one. */
+const notebookSign = (icon: string | null) => (icon ?? "ti ti-notebook").replace(/^ti ti-/, "");
+
+/** The address of the notebooks with the view, the search, the page and the open notebook; reload and back keep all. */
+const pageHref = (view: AdminNotebooksView | undefined, search: string, page: number, open?: string) => {
+  const params = new URLSearchParams();
+  if (view) params.set("view", view);
+  if (search) params.set("search", search);
+  if (page > 1) params.set("page", String(page));
+  if (open) params.set("open", open);
+  const query = params.toString();
+  return `/admin/notebooks${query ? `?${query}` : ""}`;
+};
+
+const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
+const DAY = 86_400_000;
+
+/**
+ * The notebooks of the installation for administrators, on v2.
+ *
+ * Screen brief (notebooks-v2-mockup, screen 5): an administrator checks which notebooks are in use, which nobody can
+ * reach, and what can be cleaned up. The exceptions are views in the head with their counts: all notebooks, those
+ * nobody can reach, those without a change for 30 days. Per notebook a row shows who has access, its notes, its
+ * changes of 30 days and its last change. A notebook opens beside the list under its tinted head: its facts, who has
+ * access, who writes in it and what happened, with its deeds (access, delete). No figure above the list.
+ *
+ * Ported from the approved mockup (MOCKUP-PORT standard, 29.11.): the list and the open notebook are the mockup's markup
+ * inside a Canvas, styled by styles/admin.port.css; @k2b/ui gives the frame and the behaviour.
+ */
+export default function AdminNotebooksScreen(props: AdminNotebooksScreenProps) {
+  const locale = useLocale();
+  const t = () => notebooksAdminMessages.resolve([locale()]).t;
+  const toast = useToast();
+  const when = (iso: string) => dates.formatDateTimeRelative(iso, { ...props.dateConfig, base: props.now });
+  /** A count in the digits and separators of the language, such as 12.480. */
+  const count = (value: number) => new Intl.NumberFormat(locale()).format(value);
+  const quiet = () => props.summary.total - props.summary.active;
+  /** No change for longer than the window: the last change says so in the waiting tone. */
+  const stale = (iso: string | null) => iso !== null && Date.parse(props.now) - Date.parse(iso) > 30 * DAY;
+  /** The last change, relative to the moment the server read it; unknown where the activity log does not reach back. */
+  const lastChange = (iso: string | null) =>
+    iso === null ? <Text muted>{t().unknown}</Text> : stale(iso) ? <Text tone="warn">{when(iso)}</Text> : when(iso);
+  /** The last change and, when it was in the last 30 days, who made it: the writer whose last change is the latest. */
+  const lastChangeBy = (detail: AdminNotebookDetail) => {
+    const writer = detail.writers.reduce<(typeof detail.writers)[number] | undefined>(
+      (latest, one) => (!latest || Date.parse(one.lastAt) > Date.parse(latest.lastAt) ? one : latest),
+      undefined,
+    );
+    const at = detail.lastActivityAt;
+    return writer && at && !stale(at) ? `${when(at)} · ${face(writer).name}` : lastChange(at);
+  };
+  /** A principal as a face: a person with their picture, a group or an account with its initials. */
+  const face = (principal: AdminNotebookPrincipal): Person => ({
+    name: principal.kind === "authenticated" ? t().everyone : principal.name,
+    image:
+      principal.kind === "user" && principal.id && principal.avatarHash
+        ? `/api/accounts/users/${encodeURIComponent(principal.id)}/avatar?rev=${encodeURIComponent(principal.avatarHash)}`
+        : undefined,
+  });
+  const kindWord = (kind: AdminNotebookPrincipal["kind"]) =>
+    ({ user: t().kindUser, group: t().kindGroup, service_account: t().kindAccount, authenticated: t().kindGroup })[kind];
+  const permissionWord = (permission: string) =>
+    permission === "admin" ? t().permissionAdmin : permission === "write" ? t().permissionWrite : t().permissionRead;
+  const listHref = () => pageHref(props.view, props.search, props.page);
+  // an access list still loading when the page goes opens no dialog over another page
+  const leaving = new AbortController();
+  onCleanup(() => leaving.abort());
+  const editAccess = (notebook: { shortId: string; name: string }) =>
+    openPermissionDialog({ notebookId: notebook.shortId, notebookName: notebook.name }, locale(), leaving.signal).catch(() => {
+      // a failure says so in fixed words; a load the leaving page cut short says nothing
+      if (leaving.signal.aborted) return;
+      toast(t().loadPermissionsFailed, { status: "bad" });
+    });
+  return (
+    <AdminWorkspace
+      nav={props.nav}
+      head={
+        <Bar
+          // the admin bar names the page (and the shell's title on the phone); the head holds the views and the deeds
+          start={
+            <Tabs
+              label={t().views}
+              items={[
+                { label: t().viewAll, count: count(props.summary.total), href: pageHref(undefined, props.search, 1), current: !props.view },
+                {
+                  label: t().viewNoAccess,
+                  count: count(props.summary.orphaned),
+                  href: pageHref("noaccess", props.search, 1),
+                  current: props.view === "noaccess",
+                },
+                {
+                  label: t().viewQuiet,
+                  count: count(quiet()),
+                  href: pageHref("quiet", props.search, 1),
+                  current: props.view === "quiet",
+                },
+              ]}
+            />
+          }
+          end={
+            <>
+              {/* k2b-ui gap: a head search that also works before the island runs (Input send, #4279); a desktop head
+                  search folded to its symbol (#4255) */}
+              <Input
+                type="search"
+                icon="search"
+                label={t().searchLabel}
+                placeholder={t().searchPlaceholder}
+                value={props.search}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter") return;
+                  event.preventDefault();
+                  navigateTo(pageHref(props.view, (event.currentTarget as HTMLInputElement).value.trim(), 1));
+                }}
+              />
+              {/* k2b-ui gap: Setting – the app's settings open in the v1 panel dialog until v2 has Setting (#4223) */}
+              <Button icon="settings" keep onClick={() => void openNotebooksAppSettings()}>
+                {t().settings}
+              </Button>
+            </>
+          }
+        />
+      }
+    >
+      <Pane.Split>
+        {/* The list and the open notebook are ported from the approved mockup (cloud-dev/notebooks-v2-mockup v1,
+            screen 5; styles in styles/admin.port.css). @k2b/ui gives the frame, the head, the menu, the buttons, the
+            marks and the faces; the markup and its look are the mockup's. */}
+        <Pane label={t().notebooks} width={props.detail ? { min: 520, default: 760 } : undefined} scrollKey="admin-notebooks">
+          <Canvas label={t().notebookRecords} height="fill">
+            <div class="nb-admin" style={{ "--nb-c": props.color ?? "var(--k2-app)" }}>
+              <Show
+                when={props.rows.length > 0}
+                fallback={
+                  <div class="nb-ad-empty">
+                    <Mark
+                      icon={
+                        props.search
+                          ? "filter-off"
+                          : props.view === "noaccess"
+                            ? "shield-check"
+                            : props.view === "quiet"
+                              ? "pencil"
+                              : "notebook"
+                      }
+                      color={props.color}
+                    />
+                    <p>
+                      {props.search
+                        ? t().noMatching({ search: props.search })
+                        : props.view === "noaccess"
+                          ? t().noneWithoutAccess
+                          : props.view === "quiet"
+                            ? t().noneQuiet
+                            : t().noNotebooks}
+                    </p>
+                    <Show when={props.search}>
+                      <Button icon="x" href={pageHref(props.view, "", 1)}>
+                        {t().resetSearch}
+                      </Button>
+                    </Show>
+                  </div>
+                }
+              >
+                <div class="nb-ad-tbl" role="table" aria-label={t().notebookRecords}>
+                  <div class="nb-ad-th" role="row">
+                    <span role="columnheader">{t().notebook}</span>
+                    <span role="columnheader">{t().access}</span>
+                    <span role="columnheader" class="nb-ad-num">
+                      {t().notes}
+                    </span>
+                    <span role="columnheader" class="nb-ad-num">
+                      {t().changes30}
+                    </span>
+                    <span role="columnheader">{t().lastChange}</span>
+                  </div>
+                  <For each={props.rows}>
+                    {(row) => (
+                      <div class="nb-ad-row" role="row" classList={{ "nb-ad-sel": row.shortId === props.detail?.shortId }}>
+                        <span role="cell" class="nb-ad-name">
+                          <span class="nb-ad-mark" aria-hidden="true">
+                            <Icon name={notebookSign(row.icon)} />
+                          </span>
+                          {/* the name opens the notebook; its press area is the whole row */}
+                          <a
+                            class="nb-ad-open"
+                            href={pageHref(props.view, props.search, props.page, row.shortId)}
+                            aria-current={row.shortId === props.detail?.shortId ? "true" : undefined}
+                          >
+                            {row.name}
+                          </a>
+                          {/* the phone's second line: notes, who has access, the last change */}
+                          <span class="nb-ad-pmeta">
+                            {row.permissionCount === 0 ? (
+                              <span class="nb-ad-bad">{t().nobodyHasAccess}</span>
+                            ) : (
+                              `${t().noteCount({ count: row.noteCount })} · ${t().withAccess({ count: row.permissionCount })}`
+                            )}
+                            {" · "}
+                            {lastChange(row.lastActivityAt)}
+                          </span>
+                        </span>
+                        <span role="cell" class="nb-ad-access">
+                          {row.permissionCount === 0 ? (
+                            <span class="nb-ad-nobody">
+                              <span class="nb-ad-dot" aria-hidden="true" />
+                              {t().nobody}
+                            </span>
+                          ) : (
+                            <>
+                              {/* the mockup's stack: the first faces the server sends, overlapping, and one "+n" after them for the rest */}
+                              <span class="nb-ad-stack" role="img" aria-label={t().withAccess({ count: row.permissionCount })}>
+                                <For each={row.access}>{(principal) => <Avatar {...face(principal)} decorative />}</For>
+                              </span>
+                              <Show when={row.permissionCount > row.access.length}>
+                                <span class="nb-ad-more">{`+${count(row.permissionCount - row.access.length)}`}</span>
+                              </Show>
+                            </>
+                          )}
+                        </span>
+                        <span role="cell" class="nb-ad-num">
+                          {count(row.noteCount)}
+                        </span>
+                        <span role="cell" class="nb-ad-num">
+                          {count(row.changes)}
+                        </span>
+                        <span role="cell" class="nb-ad-when">
+                          {lastChange(row.lastActivityAt)}
+                        </span>
+                      </div>
+                    )}
+                  </For>
+                </div>
+                <Show when={props.pages > 1}>
+                  <div class="nb-ad-pager">
+                    <span>{t().pageOf({ page: props.page, pages: props.pages })}</span>
+                    <Button icon="chevron-left" href={pageHref(props.view, props.search, props.page - 1)} disabled={props.page <= 1}>
+                      {t().previous}
+                    </Button>
+                    <Button href={pageHref(props.view, props.search, props.page + 1)} disabled={props.page >= props.pages} forward>
+                      {t().next}
+                    </Button>
+                  </div>
+                </Show>
+              </Show>
+            </div>
+          </Canvas>
+        </Pane>
+        <Show when={props.detail}>
+          {(detail) => (
+            <Pane
+              detail
+              label={detail().name}
+              // one way back: the head's × closes the notebook and returns to the list, also on the phone (no back row)
+            >
+              <Canvas label={detail().name} height="fill">
+                <div class="nb-admin nb-ad-detail" style={{ "--nb-c": props.color ?? "var(--k2-app)" }}>
+                  {/* the open notebook's tinted head: its sign, its name, one line about it, its deeds */}
+                  <div class="nb-ad-phead">
+                    <span class="nb-ad-mark nb-ad-m32" aria-hidden="true">
+                      <Icon name={notebookSign(detail().icon)} />
+                    </span>
+                    <div class="nb-ad-ptitle">
+                      <h2>{detail().name}</h2>
+                      <p>{detail().description ?? t().createdOn({ date: dates.formatDate(detail().createdAt, props.dateConfig) })}</p>
+                    </div>
+                    <span class="nb-ad-pacts">
+                      <Menu
+                        label={t().actionsFor({ name: detail().name })}
+                        items={[
+                          { label: t().permissions, icon: "shield", onClick: () => editAccess(detail()) },
+                          {
+                            label: t().delete,
+                            icon: "trash",
+                            danger: true,
+                            // the menu closes before the question; the question and the toast say the rest
+                            onClick: () =>
+                              void deleteNotebook({ notebookId: detail().shortId, notebookName: detail().name }, locale(), toast),
+                          },
+                        ]}
+                      />
+                      <Button variant="ghost" icon="x" label={t().close} href={listHref()} />
+                    </span>
+                  </div>
+                  <div class="nb-ad-pbody">
+                    {/* a problem stands right under the head */}
+                    <Show when={detail().accessTotal === 0}>
+                      <div class="nb-ad-alert" role="alert">
+                        <div>
+                          <b>{t().nobodyHasAccess}</b>
+                          <p>{t().nobodyHasAccessText}</p>
+                        </div>
+                        <Button icon="shield" onClick={() => editAccess(detail())}>
+                          {t().permissions}
+                        </Button>
+                      </div>
+                    </Show>
+                    <section class="nb-ad-sec">
+                      <dl class="nb-ad-fl">
+                        <dt>{t().notes}</dt>
+                        <dd>{`${count(detail().noteCount)} · ${t().createdOn({ date: dates.formatDate(detail().createdAt, props.dateConfig) })}`}</dd>
+                        <dt>{t().changesLabel}</dt>
+                        <dd>{t().changesValue({ total: sum(detail().changesPerDay), today: detail().changesPerDay.at(-1) ?? 0 })}</dd>
+                        <dt>{t().lastChange}</dt>
+                        <dd>{lastChangeBy(detail())}</dd>
+                      </dl>
+                    </section>
+                    <section class="nb-ad-sec" aria-labelledby="nb-ad-access">
+                      <h3 id="nb-ad-access">
+                        {t().access}
+                        <em>{count(detail().accessTotal)}</em>
+                        <span class="nb-ad-hact">
+                          <Button icon="shield" onClick={() => editAccess(detail())}>
+                            {t().permissions}
+                          </Button>
+                        </span>
+                      </h3>
+                      <Show when={detail().access.length > 0} fallback={<p class="nb-ad-quiet">{t().noAccessEntries}</p>}>
+                        <ul class="nb-ad-rows">
+                          <For each={detail().access}>
+                            {(entry) => (
+                              <li class="nb-ad-lrow">
+                                {entry.principal.kind === "user" ? (
+                                  <Avatar {...face(entry.principal)} decorative />
+                                ) : (
+                                  <span class="nb-ad-mark nb-ad-m22" aria-hidden="true">
+                                    <Icon name={entry.principal.kind === "service_account" ? "robot" : "users"} />
+                                  </span>
+                                )}
+                                <span class="nb-ad-lname">{face(entry.principal).name}</span>
+                                <span class="nb-ad-lmeta">{`${kindWord(entry.principal.kind)} · ${permissionWord(entry.permission)}`}</span>
+                              </li>
+                            )}
+                          </For>
+                        </ul>
+                      </Show>
+                    </section>
+                    <section class="nb-ad-sec" aria-labelledby="nb-ad-writers">
+                      <h3 id="nb-ad-writers">
+                        {t().writers}
+                        <Show when={detail().writers.length > 0}>
+                          <em>{count(detail().writers.length)}</em>
+                        </Show>
+                      </h3>
+                      <Show when={detail().writers.length > 0} fallback={<p class="nb-ad-quiet">{t().noWriters}</p>}>
+                        <ul class="nb-ad-rows">
+                          <For each={detail().writers}>
+                            {(writer) => (
+                              <li class="nb-ad-lrow">
+                                <Avatar {...face(writer)} decorative />
+                                <span class="nb-ad-lname">{writer.name}</span>
+                                <span class="nb-ad-lmeta">{`${t().writerChanges({ count: writer.changes })} · ${when(writer.lastAt)}`}</span>
+                              </li>
+                            )}
+                          </For>
+                        </ul>
+                      </Show>
+                    </section>
+                    <section class="nb-ad-sec" aria-labelledby="nb-ad-history">
+                      <h3 id="nb-ad-history">{t().history}</h3>
+                      <Show
+                        when={detail().history.length > 0}
+                        fallback={<p class="nb-ad-quiet">{detail().historyVisible ? t().noHistory : t().historyMembersOnly}</p>}
+                      >
+                        <ol class="nb-ad-tl">
+                          <For each={detail().history}>
+                            {(entry) => (
+                              <li class="nb-ad-tli">
+                                <Avatar {...face(entry.actor)} decorative />
+                                <div>
+                                  <p>
+                                    <b>{face(entry.actor).name}</b> {describeNoteActivity(entry.action, { self: false, locale: locale() })}
+                                  </p>
+                                  <small>{entry.noteTitle ? `${entry.noteTitle} · ${when(entry.at)}` : when(entry.at)}</small>
+                                </div>
+                              </li>
+                            )}
+                          </For>
+                        </ol>
+                      </Show>
+                    </section>
+                  </div>
+                </div>
+              </Canvas>
+            </Pane>
+          )}
+        </Show>
+      </Pane.Split>
+    </AdminWorkspace>
+  );
+}

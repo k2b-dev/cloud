@@ -29,7 +29,6 @@ test("the visible shell and runtime load panels only on open", async () => {
     "ssr/AppLaunchpadPanel.tsx",
     "ssr/MobileNavigation.tsx",
     "ssr/launchpad-surface.tsx",
-    "ssr/LayoutHelp.tsx",
     "ssr/GlobalSearchDialog.tsx",
     "ssr/RailEditor.tsx",
     "ssr/announcements-dialog.tsx",

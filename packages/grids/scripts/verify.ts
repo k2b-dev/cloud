@@ -12,6 +12,7 @@
  *   CLOUD_TEST_NATS_SERVERS   local NATS JetStream
  *   CLOUD_TEST_GOTENBERG_URL  local Gotenberg
  *   CLOUD_TEST_VALKEY_URL     Valkey for shared renderer admission
+ *   CLOUD_TEST_RSQL_URL       rsql for the engine's integration suites (token in RSQL_API_TOKEN)
  *   PDFTOTEXT                 optional path to Poppler pdftotext (phases `pdf` and
  *                             `database-and-standard` require it)
  *
@@ -31,7 +32,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { connections, createSql, sql } from "@k2b/cloud";
 import { jetstreamManager } from "@nats-io/jetstream";
-import { assertVerificationReport, localVerificationUrl, selectPhases } from "./verification";
+import { assertVerificationReport, localVerificationUrl, selectPhases, verificationSource } from "./verification";
 import { verificationPhases } from "./verification-phases";
 
 const root = resolve(import.meta.dir, "../../..");
@@ -59,7 +60,7 @@ if (argv.includes("--bootstrap")) {
 } else {
   const allPhases = await verificationPhases(root);
   const { connectTestNats, createDisposableDatabase, requireInfra, testInfra } = await import("../../../scripts/fixtures/test-infra");
-  await requireInfra("database", "nats", "gotenberg", "valkey");
+  await requireInfra("database", "nats", "gotenberg", "valkey", "rsql");
   const adminUrl = localVerificationUrl("PostgreSQL", testInfra.database);
   const syncUrl = localVerificationUrl("NATS", testInfra.nats);
   const pdfUrl = localVerificationUrl("Gotenberg", testInfra.gotenberg);
@@ -101,15 +102,14 @@ if (argv.includes("--bootstrap")) {
       throw new Error("Gotenberg version check failed", { cause });
     });
     if (!renderer.ok) throw new Error(`Gotenberg version check failed (${renderer.status})`);
-    const commit = Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd: root });
-    if (commit.exitCode !== 0) throw new Error("Cannot record verification commit");
+    const source = verificationSource(root);
     const poppler = Bun.which(pdftotext) ? Bun.spawnSync([pdftotext, "-v"]) : undefined;
     await Bun.write(
       join(reports, "environment.json"),
       JSON.stringify(
         {
-          commit: commit.stdout.toString().trim(),
-          dirty: Bun.spawnSync(["git", "status", "--porcelain"], { cwd: root }).stdout.toString().trim() !== "",
+          commit: source.commit,
+          dirty: source.dirty,
           bun: Bun.version,
           platform: process.platform,
           arch: process.arch,

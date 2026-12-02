@@ -13,8 +13,10 @@ export type EmptyProps = {
   icon: string;
   /** One sentence that says what is the matter: "Noch keine Einlieferung." is not "Keine Treffer mit diesem Filter." */
   text: string;
-  /** The one way out, such as "Einlieferung erfassen" or "Filter zurücksetzen". */
+  /** The way out, such as "Einlieferung erfassen" or "Filter zurücksetzen". */
   action?: Action;
+  /** A second, quieter way out after the first, such as "Ganzes Notizbuch zeigen"; a text button. */
+  secondary?: Action;
   /**
    * The sign in the colour of a state, for a place that holds nothing because something went wrong or waits and the
    * person cannot retry it here, such as a server's error page: `bad` for wrong, `warn` for waiting. Without it the
@@ -23,14 +25,22 @@ export type EmptyProps = {
   tone?: "bad" | "warn";
 };
 
-/** Nothing here: a round sign, one sentence, one way out, without a box (mockup: Notice · Empty). */
+/**
+ * Nothing here: a round sign, one sentence, a way out, without a box (mockup: Notice · Empty). A second way out stands
+ * after the first, quieter; the first stays first, so it is the one a focus that comes to the state reaches.
+ */
 export const Empty = (props: EmptyProps) => (
   <div class="k2-state" data-k2-part="Empty">
     <span class="k2-sign" data-tone={props.tone}>
       <Icon name={props.icon} />
     </span>
     <span class="k2-state-text">{props.text}</span>
-    <Show when={props.action}>{(action) => <ActionButton action={action()} />}</Show>
+    <Show when={props.action || props.secondary}>
+      <span class="k2-state-ways">
+        <Show when={props.action}>{(action) => <ActionButton action={action()} />}</Show>
+        <Show when={props.secondary}>{(secondary) => <ActionButton action={secondary()} variant="text" />}</Show>
+      </span>
+    </Show>
   </div>
 );
 
@@ -42,6 +52,8 @@ export type LoadingProps = {
   rows?: number;
   /** The lines of the rows that will come, so each placeholder is exactly as high as its row (40, 52 or 72). */
   lines?: 1 | 2 | 3;
+  /** Reserve the same lead mark or avatar as the rows that will arrive. Its place sets its size. */
+  lead?: "mark" | "avatar";
 };
 
 /**
@@ -54,7 +66,7 @@ export type LoadingProps = {
 export const Loading = (props: LoadingProps) => (
   <div class="k2-list k2-loading" data-k2-part="Loading">
     <LoadingStatus />
-    <PlaceholderRows rows={props.rows ?? 3} lines={props.lines ?? 1} />
+    <PlaceholderRows rows={props.rows ?? 3} lines={props.lines ?? 1} lead={props.lead} />
   </div>
 );
 
@@ -101,11 +113,23 @@ export const PlaceholderValue = (props: {
 };
 
 /** Rows of placeholders in the shape of `Row` (internal: `Loading` and the phone list of a loading `Table`). */
-export const PlaceholderRows = (props: { rows: number; lines: 1 | 2 | 3 }) => (
+export const PlaceholderRows = (props: { rows: number; lines: 1 | 2 | 3; lead?: LoadingProps["lead"] }) => (
   <Index each={Array.from({ length: Math.max(0, props.rows) })}>
     {() => (
-      <div class="k2-row" data-lines={String(props.lines)} aria-hidden="true">
-        <span class="k2-row-lead" />
+      <div
+        class="k2-row"
+        data-lines={String(props.lines)}
+        data-mark={props.lead === "mark" ? "" : undefined}
+        data-avatar={props.lead === "avatar" ? "" : undefined}
+        aria-hidden="true"
+      >
+        <span class="k2-row-lead">
+          <Show when={props.lead}>
+            <span class={props.lead === "mark" ? "k2-mk" : "k2-av"}>
+              <span class="k2-skel" />
+            </span>
+          </Show>
+        </span>
         <For each={(["k2-row-l1", "k2-row-l2", "k2-row-l3"] as const).slice(0, props.lines)}>
           {(line) => (
             <span class={line}>

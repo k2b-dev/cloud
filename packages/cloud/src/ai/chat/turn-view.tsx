@@ -529,7 +529,10 @@ function AiTurnResultView(props: {
             <AiMapToolBlock block={current()} />
           </Match>
           <Match when={current().name === "present"}>
-            <PresentToolBlock block={current()} />
+            <PresentToolBlock block={current()} turnId={props.turnId} live={props.live} />
+          </Match>
+          <Match when={current().name === "show" && hasCapabilityView(current())}>
+            <CapabilityViewBlock block={current()} turnId={props.turnId} live={props.live} {...gustavOrigin(current(), locale())} />
           </Match>
           <Match when={current().name === "code_present"}>
             {/* One host view per call: it reserves its frame while the call runs and keeps its session afterwards. */}

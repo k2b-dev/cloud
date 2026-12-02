@@ -1,0 +1,6 @@
+### A statement pin counted settings reads that another test file's write could cause
+
+- **What happened:** The AI admin integration test pinned the Budgets loader at 17 statements. Sometimes it counted 29 after its data grew. The pin failed in a merge group of #4247 although nothing in AI had changed (#4629).
+- **Root cause:** Settings are cache-aside in Valkey. All integration files of a run share one Valkey under the same keys, even though each file has its own database. When another file writes a setting, it empties the cache. The next Budgets load then reads every setting from Postgres, and twice, because two of its reads run in parallel. A probe showed that the extra statements were only `SELECT key, value FROM settings.entries …`.
+- **Error class:** A statement pin whose count depends on shared process-external state (a cache other test files write), not on the code it measures.
+- **Guard:** The pins in `admin-ai.integration.test.ts` count each loader's own statements and leave settings cache fills out. A second test clears the settings cache on purpose and requires that a cold load adds only settings reads and the same other statements. A pin for a cache-aside path either warms the cache in the same window or counts the fills separately; `testing.md` (statement pins) names it.

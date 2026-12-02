@@ -40,7 +40,8 @@ export type GripOptions = {
  * The behaviour of one column grip (a seam between panes, a table head): a separator that moves the width of one
  * column in px, while the columns around it give way by their own layout. ui-sdk's `bindDrag` follows the pointer
  * (capture, a drag outside the window, Escape puts the width back, no click on release); a lost capture ends the drag
- * where it is. Keys move 8 px (Shift 64), Home and End go to the minimum and the most, Enter back to the default. The
+ * where it is. Keys move 8 px (Shift 64), Home and End go to the minimum and the most, Enter and a double click back to
+ * the default. The
  * arrows and the pointer move the grip the way they point, also in a right-to-left page. `Resizable` does not fit
  * here: it lays out a flex group in percent, and these columns are px widths in a stylesheet, one of them in a table.
  *
@@ -92,6 +93,14 @@ export function useGrip(options: GripOptions) {
     else return;
     event.preventDefault();
     options.onChange(clamp(next, now.max));
+  };
+
+  // a double click puts the column back to its default, as Enter does
+  const dblclick = (event: MouseEvent) => {
+    const now = read();
+    if (!now) return;
+    event.preventDefault();
+    options.onChange(clamp(options.reset(), now.max));
   };
 
   const pointerdown = (event: PointerEvent) => {
@@ -154,7 +163,12 @@ export function useGrip(options: GripOptions) {
     get "data-dragging"() {
       return dragging() ? "" : undefined;
     },
+    // the default the grip goes back to, for a grip the server rendered, which `attachWorkspace` brings alive
+    get "data-reset"() {
+      return options.reset();
+    },
     onPointerDown: pointerdown,
     onKeyDown: keydown,
+    onDblClick: dblclick,
   };
 }

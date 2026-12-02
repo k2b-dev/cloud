@@ -1,7 +1,7 @@
 import type { NavigationController, NavigationItem } from "@k2b/ui";
 import { isServer } from "solid-js/web";
 import { markShellContent } from "./shell-content-state";
-import { holdsCurrent, provideWorkspaceNavigation } from "./workspace-navigation";
+import { holdsCurrent, type PageMenu, provideWorkspaceNavigation } from "./workspace-navigation";
 
 /** The first `limit` rows of the tree in reading order, and beyond them only the way to the open entry. */
 const firstRows = (items: readonly NavigationItem[], limit: number): NavigationItem[] => {
@@ -22,15 +22,26 @@ const firstRows = (items: readonly NavigationItem[], limit: number): NavigationI
  * entries for a menu opened before the island runs; `entries` bounds it to that many rows (and the way to the open
  * one), so a long navigation does not weigh on every page.
  */
-export default function WorkspaceNavigationProvider(props: { navigation: NavigationController; label: string; entries?: number }) {
+export default function WorkspaceNavigationProvider(props: {
+  navigation: NavigationController;
+  label: string;
+  entries?: number;
+  /** The page's menu "…", which the phone bar repeats beside its search (see `V2WorkspaceNavigation` `menu`). */
+  menu?: () => PageMenu | undefined;
+}) {
   let owner!: HTMLScriptElement;
-  // The phone header shows the navigation's menu instead of the app title.
-  if (isServer) markShellContent("workspaceNavigation");
-  provideWorkspaceNavigation(props.navigation, { label: () => props.label, owner: () => owner });
+  // The phone header shows the navigation's menu instead of the app title, and the page's menu beside its search.
+  if (isServer) {
+    markShellContent("workspaceNavigation");
+    if (props.menu?.()) markShellContent("pageMenu");
+  }
+  provideWorkspaceNavigation(props.navigation, { label: () => props.label, owner: () => owner, menu: () => props.menu?.() });
   const snapshot = () => {
     const switcher = props.navigation.switcher?.();
+    const menu = props.menu?.();
     return {
       label: props.label,
+      ...(menu ? { menu: { label: menu.label, items: menu.items } } : {}),
       items: props.entries === undefined ? props.navigation.items() : firstRows(props.navigation.items(), props.entries),
       ...(switcher
         ? {

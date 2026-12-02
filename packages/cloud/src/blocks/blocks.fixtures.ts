@@ -249,6 +249,48 @@ export const gridsView: Block[] = [
   },
 ];
 
+/**
+ * Gustav's own analysis in the chat, as `show` or a presented `cloud.view` file stores it: a chart and a table under
+ * one heading. His lines are straight with a point on every value (`gustavLine`).
+ */
+const months = ["2026-01-01", "2026-02-01", "2026-03-01", "2026-04-01", "2026-05-01", "2026-06-01"];
+export const gustavView: Block[] = [
+  {
+    kind: "Section",
+    title: "Umsatz erstes Halbjahr",
+    description: "EUR · Rechnungen aus Finanzen",
+    children: [
+      {
+        kind: "Chart",
+        width: "half",
+        description: {
+          kind: "line",
+          title: "Umsatz je Monat",
+          smooth: false,
+          points: true,
+          series: [{ label: "Umsatz", data: months.map((x, index) => ({ x, y: [8200, 7600, 9100, 10400, 9800, 11200][index]! })) }],
+        },
+      },
+      {
+        kind: "Table",
+        width: "half",
+        title: "Größte Kunden",
+        columns: [
+          { path: ["customer"], label: "Kunde" },
+          { path: ["amount"], label: "Umsatz", type: "amount", format: { style: "currency", currency: "EUR" } },
+          { path: ["share"], label: "Anteil", type: "number", format: { style: "percent", decimals: 1 }, priority: 2 },
+        ],
+        rows: [
+          { customer: "Galerie Albers", amount: 14200, share: 0.252 },
+          { customer: "Auktionshaus Brandt", amount: 11850, share: 0.21 },
+          { customer: "Sammlung Novak", amount: 9100, share: 0.161 },
+          { customer: "Antiquariat Lenz", amount: 6400, share: 0.113 },
+        ],
+      },
+    ],
+  },
+];
+
 /** The result scenes of the concept, each as its app answers it and with the state of its choice. */
 export type BlockScene = {
   name: string;
@@ -256,12 +298,57 @@ export type BlockScene = {
   blocks: Block[];
   choice?: { state: "open" | "busy" | "answered" | "superseded"; chosen?: string[]; answeredAt?: string };
 };
+/** The Grids record of the approved search mockup (cloud-dev/v2-global-search v9): its figures and its fields. */
+const recordView: Block[] = [
+  {
+    kind: "Stats",
+    items: [
+      { label: "Brutto", value: "16.993,20 €" },
+      { label: "Bezahlt", value: "8.500,00 €", note: "Anzahlung 15.10." },
+      { label: "Offen", value: "8.493,20 €", tone: "amber", note: "fällig seit 26.11." },
+    ],
+  },
+  {
+    kind: "Detail",
+    title: "Felder",
+    items: [
+      { label: "Rechnungsnr.", value: "2026-118" },
+      { label: "Kunde", value: "Sabine & Markus Berger" },
+      { label: "Projekt", value: "Küche Eiche massiv, Granit Nero Assoluto" },
+      { label: "Rechnungsdatum", value: "12.11.2026" },
+      { label: "Fällig", value: "26.11.2026" },
+      { label: "Status", value: "overdue", type: "status", states: { overdue: { label: "Überfällig", tone: "warning" } } },
+      { label: "Beleg", value: "Rechnung_2026-118.pdf" },
+    ],
+  },
+];
+
+/** A mail of the same mockup: who wrote to whom and when, then the message's text. */
+const messageView: Block[] = [
+  {
+    kind: "Detail",
+    title: "Nachricht",
+    items: [
+      { label: "Von", value: "Sabine Berger <s.berger@example.org>" },
+      { label: "An", value: "Buchhaltung <buchhaltung@example.org>" },
+      { label: "Datum", value: "29.11.2026, 09:14" },
+    ],
+  },
+  {
+    kind: "Text",
+    text: "Guten Morgen Frau Huber,\n\ndie Rechnung 2026-118 haben wir erhalten, vielen Dank. Die Restzahlung von 8.493,20 € überweisen wir bis Freitag.\n\nViele Grüße\nSabine Berger",
+  },
+];
+
 export const blockScenes: BlockScene[] = [
   { name: "01-kunst-offen", app: "/kunst", blocks: artView, choice: { state: "open" } },
   { name: "02-kunst-gewaehlt", app: "/kunst", blocks: artFollowUp },
   { name: "03-reise-gewaehlt", app: "/reisen", blocks: travelView, choice: { state: "answered", chosen: ["lucia"], answeredAt: "14:41" } },
   { name: "04-finanzen-uebersicht", app: "/finanzen", blocks: financeView },
   { name: "07-tabelle-grids", app: "/grids", blocks: gridsView },
+  { name: "08-gustav-auswertung", app: "/assistant", blocks: gustavView },
+  { name: "09-datensatz-grids", app: "/grids", blocks: recordView },
+  { name: "10-nachricht-mail", app: "/mail", blocks: messageView },
 ];
 
 /**

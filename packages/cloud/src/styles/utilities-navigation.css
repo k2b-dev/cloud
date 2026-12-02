@@ -1081,7 +1081,7 @@
   display: inline-flex;
 }
 
-/* The wrapper makes the menu button its first child; its touch area still stops at the help button beside it, as
+/* The wrapper makes the menu button its first child; its touch area still stops at the button beside it, as
    for every button that follows another. */
 .k2b-ui .cloud-launchpad-news:not(:first-child) > .k2b-button::after {
   inset-inline-start: 0;
@@ -1143,7 +1143,7 @@
   background: var(--app-selected-nav-dark);
 }
 
-/* The panel button is neutral like search and help; an open panel keeps a blue fill. */
+/* The panel button is neutral like search; an open panel keeps a blue fill. */
 .rail-item-panel[aria-expanded="true"],
 .rail-item-panel[aria-expanded="true"]:hover {
   color: var(--color-blue-600);
@@ -1319,16 +1319,6 @@
 
 @media (width < 48rem) {
   .cloud-theme-cycle__label[data-compact] { display: none; }
-}
-
-/* MinimalLayout stacks the page content and its footer in a column at least
-   one viewport tall, so the footer ends a short page and follows a long one.
-   Content that should fill the remaining height grows with flex-1. */
-.minimal-layout {
-  display: flex;
-  min-height: 100vh;
-  min-height: 100dvh;
-  flex-direction: column;
 }
 
 .minimal-layout-footer {

@@ -39,8 +39,6 @@ const HOUSEKEEPING_TOOLS = new Set([
   "load_tools",
   "search_tools",
   "list_apps",
-  "search_help",
-  "read_help",
   "search_project",
   "read_project_knowledge",
 ]);

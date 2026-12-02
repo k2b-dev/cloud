@@ -14,6 +14,11 @@ import { textEdge } from "./tokens";
 // starts body, head and group rows on one text edge; a phone row ends in the state of its entry.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+// the global base sheet and the shipped sheet of .k2b-ui, for a test that needs their rules too (their stop of motion
+// under reduced motion, as a v2 island in the Cloud shell gets them)
+const shellCss = ["../base/base.css", "../../dist/styles.css"]
+  .map((path) => readFileSync(resolve(import.meta.dir, path), "utf8"))
+  .join("\n");
 const testCss =
   "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0 auto 0 0; display: flex; } .ti { display: inline-block; width: 1em; height: 1em; }";
 
@@ -33,18 +38,40 @@ afterAll(async () => {
  */
 const withPage = async (
   run: (page: Page) => Promise<void>,
-  { width = 1440, column = width, host = false, path = false }: { width?: number; column?: number; host?: boolean; path?: boolean } = {},
+  {
+    width = 1440,
+    column = width,
+    host = false,
+    path = false,
+    bare = false,
+    shell = false,
+    reducedMotion = false,
+    hostReduced = false,
+  }: {
+    width?: number;
+    column?: number;
+    host?: boolean;
+    path?: boolean;
+    bare?: boolean;
+    shell?: boolean;
+    reducedMotion?: boolean;
+    hostReduced?: boolean;
+  } = {},
 ) => {
-  const page = await browser.newPage({ viewport: { width, height: 900 } });
+  const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: reducedMotion ? "reduce" : "no-preference" });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   try {
     await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"${host ? " data-k2-host-search" : ""}><div id="root" style="width: ${column}px"></div></body></html>`,
+      `<!doctype html><html lang="de"${hostReduced ? ' data-k2b-motion="reduced"' : ""}><head><meta charset="utf-8">${shell ? `<style>${shellCss}</style>` : ""}<style>${css}</style><style>${testCss}</style></head><body class="${shell ? "k2b-ui k2-ui" : "k2-ui"}"${host ? " data-k2-host-search" : ""}><div id="root" style="width: ${column}px"></div></body></html>`,
     );
     if (path)
       await page.evaluate(() => {
         window.__k2PathHead = true;
+      });
+    if (bare)
+      await page.evaluate(() => {
+        window.__k2BareHead = true;
       });
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
@@ -801,7 +828,34 @@ for (const column of [1440, 1024, 700])
     );
   });
 
-test("390 px: the search of the head stays as its symbol, opens over the head while it has the focus, and folds back", async () => {
+// The edge at a sticky column follows the person's own scroll on a scroll timeline: no motion of its own, so it works
+// the same under reduced motion, where the shell's sheets stop every timed animation (asked by the system or the host).
+for (const motion of ["full motion", "reduced motion", "motion reduced by the host"] as const)
+  test(`with ${motion}, the edge at a sticky column shows only while the table is scrolled sideways`, async () => {
+    await withPage(
+      async (page) => {
+        const edge = () =>
+          page.evaluate(() => {
+            const cell = document.querySelector('.k2-table[data-grid] tbody td[data-sticky="last"]')!;
+            return Number(getComputedStyle(cell, "::after").opacity);
+          });
+        const scroller = await page.evaluate(() => {
+          const table = document.querySelector<HTMLElement>(".k2-table[data-grid]")!.parentElement!;
+          return { scrolls: table.scrollWidth > table.clientWidth + 40, left: table.scrollLeft };
+        });
+        expect(scroller).toEqual({ scrolls: true, left: 0 });
+        expect(await edge()).toBe(0);
+        await page.evaluate(() => {
+          document.querySelector<HTMLElement>(".k2-table[data-grid]")!.parentElement!.scrollLeft = 40;
+        });
+        await settled(page);
+        expect(await edge()).toBe(1);
+      },
+      { column: 700, shell: true, reducedMotion: motion === "reduced motion", hostReduced: motion === "motion reduced by the host" },
+    );
+  });
+
+test("390 px: the search of the head stays as its symbol, opens over the head, keeps its words open and folds back once empty", async () => {
   await withPage(
     async (page) => {
       const search = page.getByRole("searchbox", { name: "Durchsuchen" });
@@ -819,7 +873,8 @@ test("390 px: the search of the head stays as its symbol, opens over the head wh
           };
         });
       const folded = await shape();
-      expect(folded).toEqual({ size: [36, 36], left: folded.left, right: folded.right, middle: 0, beforeMore: true });
+      // The phone field is 44 px high; its folded symbol keeps the head's 36 px width.
+      expect(folded).toEqual({ size: [36, 44], left: folded.left, right: folded.right, middle: 0, beforeMore: true });
       // a tap on the symbol is a tap into the field
       await page.mouse.click(folded.left + 18, (await page.locator('[data-slot="head"] > .k2-bar').boundingBox())!.y + 28);
       await settled(page);
@@ -828,22 +883,27 @@ test("390 px: the search of the head stays as its symbol, opens over the head wh
       expect({ left: open.left, right: open.right, height: open.size[1], middle: open.middle }).toEqual({
         left: textEdge.phone,
         right: textEdge.phone,
-        height: 36,
+        height: 44,
         middle: 0,
       });
       // the open field covers the views and draws no line of its own: the head keeps its one line
       expect((await measureV2Layout(page, { root: '[data-slot="head"] > .k2-bar' })).problems).toEqual([]);
+      // its words keep it open over the head (look rule 31); emptied, it folds back to its symbol
       await search.fill("Zeitüberschreitung");
       await search.blur();
       await settled(page);
-      expect(await shape()).toEqual(folded);
+      expect(await shape()).toEqual(open);
       expect(await search.inputValue()).toBe("Zeitüberschreitung");
+      await search.fill("");
+      await search.blur();
+      await settled(page);
+      expect(await shape()).toEqual(folded);
     },
     { width: 390 },
   );
 });
 
-test("390 px: Escape folds the open search of the head back and keeps its words, unless the app takes Escape", async () => {
+test("390 px: Escape leaves the open search of the head, which its words keep open, unless the app takes Escape", async () => {
   await withPage(
     async (page) => {
       const search = page.getByRole("searchbox", { name: "Durchsuchen" });
@@ -855,7 +915,8 @@ test("390 px: Escape folds the open search of the head back and keeps its words,
       await settled(page);
       expect(await search.evaluate((input) => document.activeElement === input)).toBe(false);
       expect(await search.inputValue()).toBe("Zeitüberschreitung");
-      expect(await width()).toBe(36);
+      // its words keep it open over the head (look rule 31)
+      expect(await width()).toBe(390 - 2 * textEdge.phone);
       // an app that takes Escape itself (onKeyDown with preventDefault) decides alone: the field stays open
       await page.evaluate(() => {
         window.__k2TakeEscape = true;
@@ -874,7 +935,7 @@ test("390 px: Escape folds the open search of the head back and keeps its words,
 
 // The Cloud shell offers the page's search in its phone bar (as the mockup draws Mail): the head keeps its tabs, and the
 // field opens over the head when the host focuses it.
-test("390 px in a host's bar: the folded search leaves the head to its tabs, opens over the head on focus, Escape folds it away", async () => {
+test("390 px in a host's bar: the folded search leaves the head to its tabs, opens over the head on focus, and folds away once empty", async () => {
   await withPage(
     async (page) => {
       const search = page.getByRole("searchbox", { name: "Durchsuchen" });
@@ -901,6 +962,11 @@ test("390 px in a host's bar: the folded search leaves the head to its tabs, ope
       await settled(page);
       expect(await search.evaluate((input) => document.activeElement === input)).toBe(false);
       expect(await search.inputValue()).toBe("Zeitüberschreitung");
+      // its words keep it open over the head (look rule 31); emptied, it folds away again
+      expect((await state()).field).toEqual([390 - 2 * textEdge.phone, textEdge.phone, textEdge.phone]);
+      await search.fill("");
+      await page.keyboard.press("Escape");
+      await settled(page);
       expect(await state()).toEqual(folded);
     },
     { width: 390, host: true },
@@ -939,7 +1005,8 @@ test("1440 px in a host's page: the search of the head stays in the Tab key's or
   );
 });
 
-// A head with a path gives way on the phone; its search opens over the content's first row, so nothing below moves.
+// A head with a path and nothing else but its search gives way on the phone; its search opens over the content's first
+// row, so nothing below moves. (A head that also holds a menu "…" keeps its height: phone-head-actions.browser.test.ts.)
 test("390 px in a host's bar with a path: the search opens over the status row and nothing below the head moves", async () => {
   await withPage(
     async (page) => {
@@ -961,32 +1028,39 @@ test("390 px in a host's bar with a path: the search opens over the status row a
       expect({ head: folded.head, status: folded.status }).toEqual({ head: 0, status: 0 });
       await search.focus();
       await settled(page);
-      expect(await state()).toEqual({ head: 0, status: 0, field: [390 - 2 * textEdge.phone, textEdge.phone, 8], onTop: true });
+      // The 44 px phone field stays centred in the unchanged 52 px status row: 4 px above and below.
+      expect(await state()).toEqual({ head: 0, status: 0, field: [390 - 2 * textEdge.phone, textEdge.phone, 4], onTop: true });
       await page.keyboard.press("Escape");
       await settled(page);
       expect({ ...(await state()), field: [], onTop: false }).toEqual({ head: 0, status: 0, field: [], onTop: false });
     },
-    { width: 390, host: true, path: true },
+    { width: 390, host: true, path: true, bare: true },
   );
 });
 
-test("1440 px: Escape in the search of the head is the browser's and the app's, the field is not folded", async () => {
+// review r2 of #4537: Escape leaves the head's search on every width and keeps its words, which keep its field in the row
+test("1440 px: Escape leaves the search of the head and keeps its words, its field stays in the row", async () => {
   await withPage(async (page) => {
     const search = page.getByRole("searchbox", { name: "Durchsuchen" });
     await search.focus();
     await page.keyboard.type("mail");
     await page.keyboard.press("Escape");
     await settled(page);
-    expect(await search.evaluate((input) => document.activeElement === input)).toBe(true);
+    expect(await search.evaluate((input) => document.activeElement === input)).toBe(false);
+    expect(await search.inputValue()).toBe("mail");
+    expect(await search.evaluate((input) => Math.round(input.parentElement!.getBoundingClientRect().width))).toBe(184);
   });
 });
 
-test("1440 px: the search of the head is its field of 184 px", async () => {
+// look rule 31 (Valentin 27.11.): the head's search is its symbol while it is empty, and its field of 184 px when pressed
+test("1440 px: the search of the head is its symbol, and its field of 184 px when pressed", async () => {
   await withPage(async (page) => {
-    const width = await page.evaluate(() =>
-      Math.round(document.querySelector('[data-slot="head"] .k2-input[data-search]')!.getBoundingClientRect().width),
-    );
-    expect(width).toBe(184);
+    const width = () =>
+      page.evaluate(() => Math.round(document.querySelector('[data-slot="head"] .k2-input[data-search]')!.getBoundingClientRect().width));
+    expect(await width()).toBe(36);
+    await page.locator('[data-slot="head"] .k2-input[data-search] > input').focus();
+    await settled(page);
+    expect(await width()).toBe(184);
   });
 });
 

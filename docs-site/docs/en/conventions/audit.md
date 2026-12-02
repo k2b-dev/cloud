@@ -17,7 +17,7 @@ application. Follow the canonical link whenever a row needs more context.
 
 Record the app ID, the version or revision you inspect, and its public
 surfaces: routes and prefixes, pages, API, CLI commands, capabilities,
-Assistant Skills, and Help. Note which surfaces the application does not have.
+and Assistant Skills. Note which surfaces the application does not have.
 
 ## 2. Run the checks that apply
 

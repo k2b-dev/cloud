@@ -1,4 +1,4 @@
-import { sql } from "@k2b/cloud";
+import { getApp, sql } from "@k2b/cloud";
 import { runAiStructured } from "@k2b/cloud/ai";
 import { getCapabilityCatalogApp } from "@k2b/cloud/capabilities/server";
 import type { CodeVersionReadModel } from "@k2b/cloud/contracts";
@@ -16,7 +16,7 @@ import { type CodeDatabaseUsage, readCodeDatabaseUsage } from "./database";
 import { listCodeCleanupJobs } from "./lifecycle";
 import type { CodeCleanupJob } from "./lifecycle-contracts";
 import { codeAdminPermissionChanges } from "./permission-changes";
-import { readCodePolicyGroups, readCodePolicySnapshot, requireCodePolicyAdmin } from "./policy";
+import { readCodePolicyGroups, readCodePolicyGroupsOf, readCodePolicySnapshot, requireCodePolicyAdmin } from "./policy";
 import {
   CODE_POLICY_ROWS,
   type CodePolicy,
@@ -26,7 +26,7 @@ import {
   type CodePolicyValue,
   CodePolicyValueSchema,
 } from "./policy-contracts";
-import { effective } from "./policy-effective";
+import { type CodePolicyGroups, effective } from "./policy-effective";
 import { storeCodeVersionExplanation } from "./read-model/explanation";
 import { codeReadModelMessages } from "./read-model/messages";
 import { readModelNames } from "./read-model/names";
@@ -159,6 +159,7 @@ export type CodeAdminCode = {
   state: Code["state"];
   status: CodeAdminCodeStatus;
   pauseReason: string | null;
+  pausedByName: string | null;
   lastRun: { at: string; state: CodeRun["state"] } | null;
 };
 export type CodeAdminCodeFilter = { status?: CodeAdminCodeStatus; app?: string; q?: string };
@@ -231,16 +232,42 @@ const parseEvidence = (value: unknown): CodeVersionEvidence | null => {
 
 const roleContext = (context: CodeContext) => ({ kind: "request" as const, authority: context.authority });
 
+/** Whose groups decide a version's rows: a personal owner's, otherwise the author's. */
+const policySubject = (owner: CodeOwner, authorId: string | null) => (owner.kind === "person" ? owner.userId : authorId);
+
+/** The rows of a version that need a Cloud admin under the policy, with the groups of the deciding rule by ID. */
+const adminRows = (owner: CodeOwner, rows: readonly CodePolicyRow[], policy: CodePolicy, groups: CodePolicyGroups) =>
+  rows.flatMap((row) => {
+    const result = effective(row, owner, policy.definition, groups);
+    return result.value === "admin" ? [{ row, source: result.source, groupIds: result.groupIds }] : [];
+  });
+
 /** The rows of a version that need a Cloud admin under the current policy, with the rule that decided. */
 async function whyRows(owner: CodeOwner, authorId: string | null, rows: readonly CodePolicyRow[]): Promise<CodeAdminWhyRow[]> {
   const policy = await readCodePolicySnapshot();
-  const groups = await readCodePolicyGroups(owner.kind === "person" ? owner.userId : authorId);
+  const groups = await readCodePolicyGroups(policySubject(owner, authorId));
   const names = await groupNames(groups.groups.map((group) => group.id));
-  return rows.flatMap((row) => {
-    const result = effective(row, owner, policy.definition, groups);
-    return result.value === "admin" ? [{ row, source: result.source, groups: result.groupIds.map((id) => names.get(id) ?? id) }] : [];
-  });
+  return adminRows(owner, rows, policy, groups).map(({ groupIds, ...row }) => ({
+    ...row,
+    groups: groupIds.map((id) => names.get(id) ?? id),
+  }));
 }
+
+/**
+ * The owner's name for a list row without a statement per row: a person's name from the list's own query, an app's
+ * name from the registry (what its owner reader answers), a place's title from its app's reader once per place.
+ */
+const listOwnerName = (context: CodeContext) => {
+  const places = new Map<string, Promise<string | null>>();
+  return async (owner: CodeOwner, personName: string | null): Promise<string | null> => {
+    if (owner.kind === "person") return personName;
+    if (owner.kind === "app") return (await getApp(owner.appId))?.name ?? null;
+    const key = `${owner.ref.type}\u0000${owner.ref.id}`;
+    const name = places.get(key) ?? reviewOwnerName(owner, context);
+    places.set(key, name);
+    return name;
+  };
+};
 
 async function groupNames(ids: readonly string[]): Promise<Map<string, string>> {
   if (!ids.length) return new Map();
@@ -252,6 +279,14 @@ async function userName(id: string | null): Promise<string | null> {
   if (!id) return null;
   const [row] = await sql<{ name: string }[]>`SELECT COALESCE(NULLIF(display_name,''),uid) AS name FROM auth.users WHERE id=${id}::uuid`;
   return row?.name ?? null;
+}
+
+async function userNames(ids: readonly string[]): Promise<Map<string, string>> {
+  const unique = [...new Set(ids)].filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+  if (!unique.length) return new Map();
+  const rows = await sql<{ id: string; name: string }[]>`SELECT id,COALESCE(NULLIF(display_name,''),uid) AS name
+    FROM auth.users WHERE id=ANY(${sql.array(unique, "uuid")})`;
+  return new Map(rows.map((row) => [row.id, row.name]));
 }
 
 /** Counts for the area column. */
@@ -288,6 +323,7 @@ export async function listCodeAdminApprovals(
       author_id: string | null;
       author_name: string | null;
       author_avatar: string | null;
+      owner_name: string | null;
       created_at: Date;
       cursor_time: string;
       source_files: CodeSourceFiles;
@@ -296,25 +332,31 @@ export async function listCodeAdminApprovals(
     }[]
   >`SELECT to_char(r.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_time,s.approval_id,s.code_id,s.version_id,v.number,c.title,c.owner_kind,c.owner_user_id,c.owner_type,c.owner_id,c.owner_app_id,
       v.created_by AS author_id,COALESCE(NULLIF(u.display_name,''),u.uid) AS author_name,u.avatar_hash AS author_avatar,r.created_at,v.source_files,v.manifest,
-      cmp.source_files AS comparison_files
+      COALESCE(NULLIF(o.display_name,''),o.uid) AS owner_name,cmp.source_files AS comparison_files
     FROM code.version_submissions s JOIN approvals.requests r ON r.id=s.approval_id
       JOIN code.versions v ON v.id=s.version_id JOIN code.codes c ON c.id=s.code_id
-      LEFT JOIN auth.users u ON u.id=v.created_by
+      LEFT JOIN auth.users u ON u.id=v.created_by LEFT JOIN auth.users o ON o.id=c.owner_user_id
       LEFT JOIN code.versions cmp ON cmp.id=(s.binding->>'comparisonVersionId')::uuid
     WHERE r.status='pending' AND r.expires_at>now()
       AND (${after?.at ?? null}::timestamptz IS NULL OR (r.created_at,r.id) < (${after?.at ?? null}::timestamptz,${after?.id ?? null}::uuid))
     ORDER BY r.created_at DESC,r.id DESC LIMIT ${PAGE + 1}`;
   const deadline = performance.now() + SUMMARY_BUDGET_MS;
+  const shown = rows.slice(0, PAGE).map((row) => ({ row, owner: ownerOf(row), manifest: parseManifest(row.manifest) }));
+  // One policy read and one membership read for the whole page, never one per row.
+  const judged = shown.filter((entry) => entry.manifest);
+  const policy = judged.length ? await readCodePolicySnapshot() : null;
+  const memberships = await readCodePolicyGroupsOf(judged.flatMap(({ owner, row }) => policySubject(owner, row.author_id) ?? []));
+  const ownerName = listOwnerName(context);
+  const texts = codeVersionMessages.resolve(context.locale ? [context.locale] : []).t;
+  const none: CodePolicyGroups = { groups: [], ancestors: [] };
   const items: CodeAdminApproval[] = [];
-  for (const row of rows.slice(0, PAGE)) {
-    const owner = ownerOf(row);
-    const manifest = parseManifest(row.manifest);
-    const why = manifest ? await whyRows(owner, row.author_id, manifest.policyRows) : [];
+  for (const { row, owner, manifest } of shown) {
+    const subject = policySubject(owner, row.author_id);
+    const why = manifest && policy ? adminRows(owner, manifest.policyRows, policy, (subject && memberships.get(subject)) || none) : [];
     const strictest = [...why].sort((a, b) => CODE_POLICY_ROWS.indexOf(b.row) - CODE_POLICY_ROWS.indexOf(a.row))[0];
-    const texts = codeVersionMessages.resolve(context.locale ? [context.locale] : []).t;
     items.push({
       owner,
-      ownerName: owner.kind === "person" ? await userName(owner.userId) : await reviewOwnerName(owner, context),
+      ownerName: await ownerName(owner, row.owner_name),
       mainChange: strictest ? texts.reviewReason({ row: strictest.row }) : texts.reviewRequired,
       reason: strictest ? { row: strictest.row, label: texts.reviewRequired } : null,
       approvalId: row.approval_id,
@@ -350,14 +392,17 @@ export async function listCodeAdminDecided(context: CodeContext): Promise<CodeAd
       author_id: string | null;
       author_name: string | null;
       author_avatar: string | null;
+      owner_name: string | null;
     })[]
   >`SELECT v.code_id,d.version_id,v.number,c.title,d.approved,d.outcome,d.sole_admin,d.decided_by AS decided_by_id,
       COALESCE(NULLIF(u.display_name,''),u.uid) AS decided_by,d.decided_at,
-      c.owner_kind,c.owner_user_id,c.owner_type,c.owner_id,c.owner_app_id,
+      c.owner_kind,c.owner_user_id,c.owner_type,c.owner_id,c.owner_app_id,COALESCE(NULLIF(o.display_name,''),o.uid) AS owner_name,
       v.created_by AS author_id,COALESCE(NULLIF(a.display_name,''),a.uid) AS author_name,a.avatar_hash AS author_avatar
     FROM code.version_decisions d JOIN code.versions v ON v.id=d.version_id JOIN code.codes c ON c.id=v.code_id
       LEFT JOIN auth.users u ON u.id=d.decided_by LEFT JOIN auth.users a ON a.id=v.created_by
+      LEFT JOIN auth.users o ON o.id=c.owner_user_id
     ORDER BY d.decided_at DESC,d.version_id DESC LIMIT ${PAGE}`;
+  const ownerName = listOwnerName(context);
   return Promise.all(
     rows.map(async (row) => {
       const owner = ownerOf(row);
@@ -371,7 +416,7 @@ export async function listCodeAdminDecided(context: CodeContext): Promise<CodeAd
         mine: row.decided_by_id === admin.id,
         author: { id: row.author_id, name: row.author_name, avatarHash: row.author_avatar },
         owner,
-        ownerName: owner.kind === "person" ? await userName(owner.userId) : await reviewOwnerName(owner, context),
+        ownerName: await ownerName(owner, row.owner_name),
         soleAdmin: row.sole_admin,
         decidedBy: row.decided_by,
         decidedAt: iso(row.decided_at),
@@ -444,15 +489,23 @@ export async function readCodeAdminApproval(versionId: string, context: CodeCont
       outcome: "approved" | "changes_requested" | "rejected" | null;
       comment: string | null;
       withdrawn: boolean;
+      revoked: boolean;
       origin: CodeSubmissionOrigin;
       author_avatar: string | null;
+      author_name: string | null;
+      owner_name: string | null;
       sole_admin: boolean | null;
       decided_by: string | null;
+      decided_by_name: string | null;
       decided_at: Date | null;
     })[]
   >`SELECT c.id AS code_id,c.title,c.state,c.owner_kind,c.owner_user_id,c.owner_type,c.owner_id,c.owner_app_id,
       v.number,v.created_by,v.created_at,v.manifest,s.binding,s.evidence,s.approval_id,s.origin,
       (SELECT avatar_hash FROM auth.users WHERE id=v.created_by) AS author_avatar,
+      (SELECT COALESCE(NULLIF(display_name,''),uid) FROM auth.users WHERE id=v.created_by) AS author_name,
+      (SELECT COALESCE(NULLIF(display_name,''),uid) FROM auth.users WHERE id=c.owner_user_id) AS owner_name,
+      (SELECT COALESCE(NULLIF(display_name,''),uid) FROM auth.users WHERE id=d.decided_by) AS decided_by_name,
+      EXISTS(SELECT 1 FROM code.version_revocations rev WHERE rev.version_id=v.id) AS revoked,
       EXISTS(SELECT 1 FROM code.version_withdrawals w WHERE w.version_id=v.id) AS withdrawn,r.status AS request_status,
       (SELECT e.text FROM code.version_explanations e WHERE e.version_id=v.id AND e.locale=${locale}) AS explanation,(r.expires_at>now()) AS unexpired,
       d.approved,d.outcome,d.comment,d.sole_admin,d.decided_by,d.decided_at
@@ -517,11 +570,9 @@ export async function readCodeAdminApproval(versionId: string, context: CodeCont
     context.locale ?? "en",
   );
   const comparedOperations = (comparisonEvidence?.trial?.calls ?? []).map((call) => ({ operation: call.operation, target: null }));
-  const [authorName, ownerName, decidedByName] = await Promise.all([
-    userName(row.created_by),
-    owner.kind === "person" ? userName(owner.userId) : reviewOwnerName(owner, context),
-    userName(row.decided_by),
-  ]);
+  const authorName = row.author_name;
+  const decidedByName = row.decided_by_name;
+  const ownerName = owner.kind === "person" ? row.owner_name : await reviewOwnerName(owner, context);
   const [previous] = await sql<{ version_id: string; number: number; comment: string }[]>`SELECT d.version_id,v.number,d.comment
     FROM code.version_decisions d JOIN code.versions v ON v.id=d.version_id
     WHERE v.code_id=${row.code_id} AND v.number=(SELECT max(number) FROM code.versions WHERE code_id=${row.code_id} AND number<${row.number}) AND d.outcome='changes_requested' AND d.decided_by=${admin.id}::uuid
@@ -547,19 +598,21 @@ export async function readCodeAdminApproval(versionId: string, context: CodeCont
           }
         : null,
     approvalId: row.approval_id,
-    status: row.withdrawn
-      ? "withdrawn"
-      : row.approved === true
-        ? "approved"
-        : row.approved === false
-          ? (row.outcome ?? "rejected")
-          : row.approval_id === null
-            ? "submitted"
-            : pending
-              ? "pending"
-              : row.request_status === "cancelled"
-                ? "superseded"
-                : "expired",
+    status: row.revoked
+      ? "revoked"
+      : row.withdrawn
+        ? "withdrawn"
+        : row.approved === true
+          ? "approved"
+          : row.approved === false
+            ? (row.outcome ?? "rejected")
+            : row.approval_id === null
+              ? "submitted"
+              : pending
+                ? "pending"
+                : row.request_status === "cancelled"
+                  ? "superseded"
+                  : "expired",
     code: { id: row.code_id, title: row.title, owner, state: row.state },
     ownerName,
     version: { id: versionId, number: row.number, submittedAt: iso(row.created_at), author: { id: row.created_by, name: authorName } },
@@ -640,6 +693,7 @@ type CodeListRow = OwnerRow & {
   title: string;
   state: Code["state"];
   pause_reason: string | null;
+  paused_by_name: string | null;
   owner_name: string | null;
   waiting: boolean;
   last_run_at: Date | null;
@@ -653,8 +707,9 @@ const mapListRow = (row: CodeListRow): CodeAdminCode => ({
   owner: ownerOf(row),
   ownerName: row.owner_name,
   state: row.state,
-  status: row.state === "deleting" ? "deleting" : row.waiting ? "waiting" : row.state,
+  status: row.state === "deleting" || row.state === "paused" ? row.state : row.waiting ? "waiting" : row.state,
   pauseReason: row.pause_reason,
+  pausedByName: row.paused_by_name,
   lastRun: row.last_run_at && row.last_run_state ? { at: iso(row.last_run_at), state: row.last_run_state } : null,
 });
 /** A Cloud-admin role grants no target context for a resource owner's title. */
@@ -664,6 +719,12 @@ const withPlaceNames = async (items: CodeAdminCode[], _context: CodeContext): Pr
 const codeListBase =
   () => sql`SELECT c.id,c.title,c.state,c.pause_reason,c.created_at,c.service_account_id,c.owner_kind,c.owner_user_id,c.owner_type,c.owner_id,c.owner_app_id,
     COALESCE(NULLIF(u.display_name,''),u.uid) AS owner_name,
+    CASE WHEN c.state='paused' AND c.pause_reason='manual' THEN (
+      SELECT COALESCE(NULLIF(trim(p.display_name),''),NULLIF(trim(concat_ws(' ',p.given_name,p.sn)),''))
+      FROM audit.events e JOIN auth.users p ON p.id=e.actor_user_id
+      WHERE e.target_type='code' AND e.target_id=c.id AND e.created_at=c.paused_at
+        AND e.action='core.code.paused' AND e.outcome='allowed' ORDER BY e.id DESC LIMIT 1
+    ) END AS paused_by_name,
     EXISTS(SELECT 1 FROM code.version_submissions s JOIN approvals.requests r ON r.id=s.approval_id
       WHERE s.code_id=c.id AND r.status='pending' AND r.expires_at>now()) AS waiting,
     last.created_at AS last_run_at,last.state AS last_run_state,active.number AS active_number
@@ -671,7 +732,7 @@ const codeListBase =
     LEFT JOIN LATERAL (SELECT created_at,state FROM code.runs r WHERE r.code_id=c.id ORDER BY created_at DESC,id DESC LIMIT 1) last ON true
     LEFT JOIN code.versions active ON active.id=c.active_version_id`;
 const codeListSelect =
-  () => sql`SELECT b.*,CASE WHEN b.state='deleting' THEN 'deleting' WHEN b.waiting THEN 'waiting' ELSE b.state END AS status
+  () => sql`SELECT b.*,CASE WHEN b.state IN ('deleting','paused') THEN b.state WHEN b.waiting THEN 'waiting' ELSE b.state END AS status
   FROM (${codeListBase()}) b`;
 
 /** All Code of this installation, title-ordered with an opaque cursor. Cloud admins see every Code (modell 7). */
@@ -967,37 +1028,78 @@ export async function readCodeAdminPolicyHistoryPage(
     Object.keys(metadata.success ? (metadata.data.changes ?? {}) : {}).filter((key) => key !== "default"),
   );
   const names = await groupNames([...new Set(groupIds)].filter((id) => /^[0-9a-f-]{36}$/i.test(id)));
-  const people = new Map<string, string | null>();
-  for (const { event } of parsed)
-    if (event.actor.userId && !people.has(event.actor.userId)) people.set(event.actor.userId, await userName(event.actor.userId));
-  const items = parsed.map(({ event, metadata }) => {
-    const data = metadata.success ? metadata.data : {};
-    return {
+  const people = await userNames(parsed.flatMap(({ event }) => event.actor.userId ?? []));
+  const items = parsed.map(({ event, metadata }) =>
+    policyChange({
       at: event.createdAt,
       by: (event.actor.userId ? people.get(event.actor.userId) : null) ?? event.actor.uid,
-      revision: data.revision ?? null,
-      preset:
-        data.preset && data.previousPreset && data.preset !== data.previousPreset
-          ? { before: data.previousPreset, after: data.preset }
-          : null,
-      changes: Object.entries(data.changes ?? {}).flatMap(([group, rows]) =>
-        Object.entries(rows).flatMap(([row, change]) => {
-          const parsedRow = CodePolicyRowSchema.safeParse(row);
-          return parsedRow.success
-            ? [
-                {
-                  group: group === "default" ? null : (names.get(group) ?? group),
-                  row: parsedRow.data,
-                  before: change.before,
-                  after: change.after,
-                },
-              ]
-            : [];
-        }),
-      ),
-    };
-  });
+      metadata,
+      groupName: (id) => names.get(id),
+    }),
+  );
   return { items, nextPage: page.hasNext ? pageNumber + 1 : null };
+}
+
+/** One audit entry of a policy change as the area reads it: who, when, the preset and each changed row. */
+function policyChange(entry: {
+  at: string;
+  by: string | null;
+  metadata: ReturnType<typeof PolicyAuditSchema.safeParse>;
+  groupName: (id: string) => string | undefined;
+}): CodeAdminPolicyChange {
+  const data = entry.metadata.success ? entry.metadata.data : {};
+  return {
+    at: entry.at,
+    by: entry.by,
+    revision: data.revision ?? null,
+    preset:
+      data.preset && data.previousPreset && data.preset !== data.previousPreset
+        ? { before: data.previousPreset, after: data.preset }
+        : null,
+    changes: Object.entries(data.changes ?? {}).flatMap(([group, rows]) =>
+      Object.entries(rows).flatMap(([row, change]) => {
+        const parsedRow = CodePolicyRowSchema.safeParse(row);
+        return parsedRow.success
+          ? [
+              {
+                group: group === "default" ? null : (entry.groupName(group) ?? group),
+                row: parsedRow.data,
+                before: change.before,
+                after: change.after,
+              },
+            ]
+          : [];
+      }),
+    ),
+  };
+}
+
+/**
+ * The newest policy changes beside the policy ("Zuletzt geändert"), in one statement: the entries walk
+ * `idx_audit_events_action (action, created_at DESC)`, the actor's name comes from a join and the names of the groups
+ * an entry changed from one subquery per entry over at most a handful of keys. No count, no paging: the page links
+ * to Verlauf for more.
+ */
+export async function readCodeAdminRecentPolicyChanges(context: CodeContext, limit = 3): Promise<CodeAdminPolicyChange[]> {
+  requireCodePolicyAdmin(context);
+  const rows = await sql<
+    { created_at: Date | string; metadata: unknown; by_name: string | null; group_names: Record<string, string> | null }[]
+  >`SELECT e.created_at,e.metadata,COALESCE(NULLIF(u.display_name,''),u.uid,e.actor_uid) AS by_name,
+      (SELECT jsonb_object_agg(g.id::text,g.name) FROM auth.groups g
+        WHERE g.id IN (SELECT k::uuid FROM jsonb_object_keys(CASE WHEN jsonb_typeof(e.metadata->'changes')='object'
+            THEN e.metadata->'changes' ELSE '{}'::jsonb END) k
+          WHERE k ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')) AS group_names
+    FROM audit.events e LEFT JOIN auth.users u ON u.id=e.actor_user_id
+    WHERE e.action='core.code.policy.updated'
+    ORDER BY e.created_at DESC,e.id DESC LIMIT ${Math.max(1, Math.min(limit, 10))}`;
+  return rows.map((row) =>
+    policyChange({
+      at: iso(row.created_at),
+      by: row.by_name,
+      metadata: PolicyAuditSchema.safeParse(row.metadata),
+      groupName: (id) => row.group_names?.[id],
+    }),
+  );
 }
 
 /** An unavailable owner must not hide the Code review; omit its name until its authorized reader answers. */

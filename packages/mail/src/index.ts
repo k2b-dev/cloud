@@ -5,7 +5,6 @@ import apiRoutes from "./api";
 import { stopMailDraftConnections } from "./api/draft-document-socket";
 import { mailCapabilities } from "./capabilities";
 import { app } from "./config";
-import { mailHelp } from "./help";
 import {
   buildActivityFeedIndex,
   buildActorAssignmentIndex,
@@ -25,6 +24,7 @@ import { createMailNotificationService } from "./notifications";
 import { router } from "./router";
 import { commandRuntime, mailRuntime } from "./service";
 import { applicationAiRuntime } from "./service/application-ai-runtime";
+import { startAttachmentFileBackfill, stopAttachmentFileBackfill } from "./service/attachment-file-index";
 import { startConversationSummaryRuntime, stopConversationSummaryRuntime } from "./service/conversation-summary-jobs";
 import { stopDraftDocumentPruning } from "./service/draft-document-log";
 import { startDraftDocumentLogPolicy, stopDraftDocumentLogPolicy } from "./service/draft-document-log-policy";
@@ -44,6 +44,7 @@ const stopMailRuntimes = (): Promise<void> =>
     stopDraftDocumentSnapshots,
     stopDraftDocumentPruning,
     stopConversationViewCountCache,
+    stopAttachmentFileBackfill,
     () => stopConversationSummaryRuntime(),
     () => mailRuntime.stop(),
     applicationAiRuntime.stop,
@@ -55,7 +56,6 @@ const stopMailRuntimes = (): Promise<void> =>
 const result = await app.start({
   capabilities: mailCapabilities,
   fetch: router.fetch,
-  help: mailHelp,
   openapi: apiRoutes,
   lifecycle: {
     setup: async () => {
@@ -88,6 +88,7 @@ const result = await app.start({
         await commandRuntime.start();
         await applicationAiRuntime.start();
         await startConversationSummaryRuntime();
+        startAttachmentFileBackfill();
       } catch (startError) {
         try {
           await stopMailRuntimes();

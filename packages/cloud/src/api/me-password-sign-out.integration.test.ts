@@ -45,6 +45,9 @@ const post = (path: string, token: string, body: unknown = {}) =>
     headers: { Cookie: `session_token=${token}`, "Content-Type": "application/json", Origin: issuer },
     body: JSON.stringify(body),
   });
+/** Every change of this browser's session starts a new, non-secret session generation (cloud_sg). */
+const newGeneration = (response: Response): string | undefined =>
+  response.headers.getSetCookie().find((cookie) => /^cloud_sg=[a-f0-9]{32};/.test(cookie));
 const change = (token: string) =>
   post("/api/me/password", token, {
     currentPassword: "Current-password-1!",
@@ -159,7 +162,9 @@ suite("password changes end other sign-ins", () => {
         expect(await session.authenticate(b)).not.toBeNull();
       }
     }
-    expect((await post("/api/auth/logout", a)).status).toBe(200);
+    const logout = await post("/api/auth/logout", a);
+    expect(logout.status).toBe(200);
+    expect(newGeneration(logout)).toBeDefined();
     expect(await session.authenticate(a)).toBeNull();
     expect(await session.authenticate(b)).not.toBeNull();
   });
@@ -213,6 +218,7 @@ suite("password changes end other sign-ins", () => {
     watch(spyOn(providers.ipa.sync, "user").mockResolvedValue({ status: "skipped_disabled" }));
     const response = await post("/api/auth/login", a, { username: uid, password: "Current-password-1!" });
     expect(response.status).toBe(200);
+    expect(newGeneration(response)).toBeDefined();
     const token = cookieToken(response);
     expect(await response.json()).toMatchObject({ session_token: token, user: { uid } });
     expect(await session.authenticate(token)).toMatchObject({ data: { userId, authEpoch: epoch } });
@@ -232,7 +238,11 @@ suite("password changes end other sign-ins", () => {
       watch(spyOn(providers.ipa.sync, "user").mockResolvedValue({ status: "skipped_disabled" }));
       const response = await post("/api/auth/login", a, { username: lateUid, password: "Current-password-1!" });
       expect(response.status).toBe(400);
-      expect(await response.json()).toEqual({ message: "Your account is not yet available. Please try again in a few minutes." });
+      // the reason as a stable code beside the English message: the sign-in page words it in the person's language
+      expect(await response.json()).toEqual({
+        message: "Your account is not yet available. Please try again in a few minutes.",
+        code: "user_not_synced",
+      });
       expect(response.headers.has("set-cookie")).toBe(false);
       expect(await sql`SELECT sid FROM auth.session_families WHERE user_id = ${lateId}::uuid`).toHaveLength(0);
       const retry = await post("/api/auth/login", a, { username: lateUid, password: "Current-password-1!" });
@@ -260,6 +270,7 @@ suite("password changes end other sign-ins", () => {
     const response = await change(a);
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ signInAgain: false });
+    expect(newGeneration(response)).toBeDefined();
     const rotated = cookieToken(response);
     expect(rotated === a).toBe(false);
     const newSid = sidOf(rotated);
@@ -377,6 +388,7 @@ suite("password changes end other sign-ins", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ signInAgain: true });
     expect(response.headers.get("set-cookie")).toMatch(/session_token=;[^,]*Max-Age=0/i);
+    expect(newGeneration(response)).toBeDefined();
     for (const token of [a, b]) expect((await session.authenticate(token)) === null).toBe(true);
   });
 
@@ -385,6 +397,7 @@ suite("password changes end other sign-ins", () => {
     const response = await post("/api/me/sign-ins/sign-out-others", a);
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ signInAgain: false });
+    expect(newGeneration(response)).toBeDefined();
     const rotated = cookieToken(response);
     expect(await session.authenticate(rotated)).toMatchObject({ data: { userId } });
     for (const token of [a, b, app.token]) expect((await session.authenticate(token)) === null).toBe(true);

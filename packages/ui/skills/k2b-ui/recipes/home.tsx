@@ -1,6 +1,6 @@
 // Recipe: the home of one place (a base, a project): its key numbers with a short history, then its things grouped
 // as they are arranged, each with its mark, its figures and its state, then who changed what.
-import { Bar, Button, Cells, Chip, Digest, Input, Mark, Nav, Pane, Row, Section, Tabs, Text, Workspace } from "@k2b/ui/v2";
+import { Bar, Cells, Chip, Digest, Input, Mark, Nav, Pane, Row, Section, Tabs, Text, Workspace } from "@k2b/ui/v2";
 
 // Each kind of thing has one colour, so a table looks like a table in the sidebar, in a row and in a sentence.
 const kind = {
@@ -19,6 +19,7 @@ export default function PlaceHome(props: Props) {
     <Workspace
       sidebar={
         <Nav
+          primary={{ label: "Neu", icon: "plus" }}
           title="Werkstatt"
           icon="tool"
           groups={[
@@ -71,9 +72,6 @@ export default function PlaceHome(props: Props) {
           end={
             <>
               <Input type="search" icon="search" label="In Werkstatt suchen" placeholder="In Werkstatt suchen" />
-              <Button variant="primary" icon="plus" menu>
-                Neu
-              </Button>
             </>
           }
         />

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, setDefaultTimeout, spyOn } from "bun:test";
+import { afterAll, beforeAll, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { resolve } from "node:path";
 import { Hono } from "hono";
 import {
@@ -73,3 +73,43 @@ pageSwapContract(
   },
   failurePath,
 );
+
+// #4762: the photo editor keeps open photos only in the page. A click on another tool swaps the page (pageSwap) and
+// must ask first, as a reload does; cancel keeps the photo where it was.
+const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQaPgPAAIzAZDtHsO2AAAAAElFTkSuQmCC", "base64");
+test("an open photo asks before a click on another tool swaps the page away, and cancel keeps it (#4762)", async () => {
+  const page = await app.browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    await page.goto(`${app.origin}/tools/image`);
+    await ready(page, "/tools/image");
+    await page.waitForLoadState("networkidle");
+    const chooser = page.waitForEvent("filechooser");
+    await page
+      .getByRole("button", { name: /^(Add images|Bilder hinzufügen)$/ })
+      .filter({ visible: true })
+      .first()
+      .click();
+    await (await chooser).setFiles({ name: "photo.png", mimeType: "image/png", buffer: png });
+    const opened = page.getByRole("button", { name: /^(Open photo\.png|photo\.png öffnen)$/ });
+    await opened.waitFor();
+    await page.locator('[data-nav-root] a[href="/tools/hash"]').first().click();
+    const question = page.getByRole("alertdialog").or(page.getByRole("dialog"));
+    await question.first().waitFor({ timeout: 5_000 });
+    await question
+      .first()
+      .getByRole("button", { name: /^(Cancel|Abbrechen)$/ })
+      .click();
+    await question.first().waitFor({ state: "detached" });
+    expect(new URL(page.url()).pathname).toBe("/tools/image");
+    expect(await opened.count()).toBe(1);
+    // leaving on purpose goes where the click wanted
+    await page.locator('[data-nav-root] a[href="/tools/hash"]').first().click();
+    await question
+      .first()
+      .getByRole("button", { name: /^(Leave|Verlassen)$/ })
+      .click();
+    await page.waitForURL((url) => url.pathname === "/tools/hash");
+  } finally {
+    await page.close();
+  }
+}, 60_000);

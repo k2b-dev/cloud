@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { browserName, launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 import { summaryState } from "./_components/mail-summary-fixtures";
 import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
 
-// Mail's mailbox on the @k2b/ui v2 pilot: the real island and controller with the mockup's data. The boxes of its
+// Mail's mailbox on the @k2b/ui v2: the real island and controller with the mockup's data. The boxes of its
 // parts are the numbers measured in the approved mockup (mail.html, the same frame as the Fibel screen tests), and
 // the behaviour is v1's: rows open in place, Escape returns to the row, a live mail keeps the focus and the scroll.
 setSystemTime(new Date(MAIL_V2_NOW));
@@ -14,16 +14,17 @@ const { startMailV2Server, MAIL_V2_PATH } = await import("./mail-v2.browser-serv
 const mockup: Record<number, Record<string, [selector: string, box: string]>> = {
   1440: {
     head: ['.k2-ws-main > [data-slot="head"] > .k2-bar', "250,1 1125x56"],
-    status: ['[data-k2-part="StatusRow"]', "250,57 432x52"],
-    row: ['[data-k2-part="List"] > [data-k2-part="Row"]', "250,109 432x73"],
-    readerHead: ['[data-k2-part="Pane"][data-detail] > [data-slot="head"] > .k2-bar', "683,57 692x52"],
-    notice: ['[data-k2-part="Notice"][data-tone="ai"]', "683,149 692x85"],
+    status: ['[data-k2-part="StatusRow"]', "250,125 432x52"],
+    row: ['[data-k2-part="List"] > [data-k2-part="Row"]', "250,177 432x73"],
+    hero: ['[data-k2-part="Pane"]:not([data-detail]) > [data-slot="head"] .mhero', "250,57 432x68"],
+    readerHead: ['[data-k2-part="Pane"][data-detail] > [data-slot="head"] .ohead', "683,57 692x136"],
+    brief: ['[data-k2-part="Pane"][data-detail] .brief', "703,207 652x82"],
     listGrip: ['[data-k2-part="Pane.Split"] .k2-grip', "677,460 11x20"],
   },
   390: {
     head: ['.k2-ws-main > [data-slot="head"] > .k2-bar', "0,0 390x44"],
-    status: ['[data-k2-part="StatusRow"]', "0,44 390x52"],
-    row: ['[data-k2-part="List"] > [data-k2-part="Row"]', "0,96 390x73"],
+    status: ['[data-k2-part="StatusRow"]', "0,108 390x52"],
+    row: ['[data-k2-part="List"] > [data-k2-part="Row"]', "0,160 390x73"],
   },
 };
 
@@ -55,6 +56,14 @@ afterAll(async () => {
   await server?.stop();
 });
 
+/**
+ * What `measureV2Layout` finds on the workspace, without one rule the mailbox's port leaves on purpose: the first lines
+ * of the list and the reader need not meet across the seam. The approved mockup (cloud-dev/m-mail-v2 v2) gives the list
+ * its figure and the reader its taller head with facts, so their lines stand at different heights there too.
+ */
+const layoutProblems = async (page: Page) =>
+  (await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems.filter((problem) => !problem.includes("meet across the seam"));
+
 /** The errors each page threw from its start; `pageErrors` collects only from the call on, so `open` keeps its list. */
 const errorsOf = new WeakMap<Page, string[]>();
 const open = async (path: string, width = 1440, height = width < 768 ? 844 : 900): Promise<Page> => {
@@ -72,7 +81,7 @@ const rowLink = (page: Page, sender: string) => row(page, sender).locator(":scop
 /** The text of the row that holds the focus. */
 const focusedRow = (page: Page) => page.evaluate(() => document.activeElement?.closest('[data-k2-part="Row"]')?.textContent ?? "");
 
-describe("Mail on the v2 pilot", () => {
+describe("Mail on the v2", () => {
   for (const [width, path] of [
     [1440, `${MAIL_V2_PATH}?conversation=Demo01`],
     [390, MAIL_V2_PATH],
@@ -80,7 +89,7 @@ describe("Mail on the v2 pilot", () => {
     test(`keeps the mockup at ${width} px`, async () => {
       const page = await open(path, width);
       try {
-        expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+        expect(await layoutProblems(page)).toEqual([]);
         const boxes = await page.evaluate((parts) => {
           const ws = document.querySelector("[data-k2-workspace]")!.getBoundingClientRect();
           return Object.fromEntries(
@@ -96,6 +105,109 @@ describe("Mail on the v2 pilot", () => {
         await page.close();
       }
     }, 60_000);
+
+  test("a message an organization's rule blocked says so and offers no attachment to open", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&quarantined=1`);
+    try {
+      const notice = page.locator('[data-k2-part="Notice"][data-tone="bad"]');
+      await notice.waitFor({ state: "visible" });
+      expect(await notice.textContent()).toContain("In Mail blockiert");
+      expect(await notice.textContent()).toContain("Links und Anhänge sind hier deaktiviert");
+      expect(await page.locator('a[href*="/attachments/"]').count()).toBe(0);
+      expect(await page.getByText("Angebot-4471.pdf").count()).toBe(0);
+    } finally {
+      await page.close();
+    }
+    // the same conversation without the rule keeps its attachments
+    const clear = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
+    try {
+      expect(await clear.locator('a[href*="/attachments/"]').count()).toBeGreaterThan(0);
+    } finally {
+      await clear.close();
+    }
+  }, 60_000);
+
+  test("a message just sent counts down its undo at its place, and Undo cancels the send back into its draft", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&delivery=undo`);
+    try {
+      const cancelled: unknown[] = [];
+      await page.route("**/api/mail/mailboxes/Box001/scheduled-sends/*/cancel", async (route) => {
+        cancelled.push(route.request().postDataJSON());
+        await route.fulfill({ json: { draftId: "DrfSent", state: "cancelled" } });
+      });
+      const notice = page.locator('[data-k2-part="Notice"]', { hasText: "gesendet" });
+      await notice.waitFor({ state: "visible" });
+      // the reader's newest message is the answer; its undo stands between its head and its text
+      expect(await notice.textContent()).toMatch(/Wird in \d+ s gesendet/);
+      const undo = notice.getByRole("button", { name: "Rückgängig" });
+      await undo.focus();
+      const before = await notice.textContent();
+      await page.waitForFunction((text) => document.querySelector('[data-k2-part="Notice"]')?.textContent !== text, before);
+      // the seconds tick in place: the button keeps the focus
+      expect(await undo.evaluate((button) => button === document.activeElement)).toBe(true);
+      await undo.click();
+      await page.getByText("Senden rückgängig gemacht.").waitFor({ state: "visible" });
+      expect(cancelled).toEqual([{ disposition: "draft" }]);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("a send only some recipients got names both and asks before a draft for everyone", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&delivery=partial`);
+    try {
+      const recovered: unknown[] = [];
+      await page.route("**/api/mail/mailboxes/Box001/scheduled-sends/*/recovery-draft", async (route) => {
+        recovered.push(route.request().postDataJSON());
+        await route.fulfill({ status: 500, json: { error: { code: "FIXTURE", message: "Nicht im Test" } } });
+      });
+      const notice = page.locator('[data-k2-part="Notice"][data-tone="warn"]', { hasText: "Teilweise gesendet" });
+      await notice.waitFor({ state: "visible" });
+      expect(await notice.textContent()).toContain("Vom Server angenommen: einkauf@holzwerk-brandt.example.");
+      expect(await notice.textContent()).toContain("Nicht angenommen: lager@holzwerk-brandt.example.");
+      // everyone again could send twice: it asks first, and No sends nothing
+      await notice.getByRole("button", { name: "Alle Empfänger erneut prüfen..." }).click();
+      const ask = page.getByRole("alertdialog", { name: "Erneut einen Entwurf für alle Empfänger erstellen?" });
+      await ask.waitFor({ state: "visible" });
+      await ask.getByRole("button", { name: "Abbrechen" }).click();
+      await ask.waitFor({ state: "hidden" });
+      expect(recovered).toEqual([]);
+      await Promise.all([
+        page.waitForResponse("**/scheduled-sends/*/recovery-draft"),
+        notice.getByRole("button", { name: "Übrige Empfänger prüfen" }).click(),
+      ]);
+      expect(recovered).toHaveLength(1);
+      expect(recovered[0]).toMatchObject({ recipientMode: "remaining", includeAttachments: true });
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("a failed list says what failed in words; a search that is not valid offers to clear it", async () => {
+    const failed = await open(`${MAIL_V2_PATH}?listError=load_failed`);
+    try {
+      const notice = failed.locator('[data-k2-part="Notice"][data-tone="bad"]');
+      await notice.waitFor({ state: "visible" });
+      expect(await notice.textContent()).toContain("Versuche es gleich noch einmal.");
+      expect(await notice.textContent()).not.toContain("load_failed");
+      expect(await notice.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(1);
+    } finally {
+      await failed.close();
+    }
+    const invalid = await open(`${MAIL_V2_PATH}?listError=invalid_search&q=from%3A`);
+    try {
+      const notice = invalid.locator('[data-k2-part="Notice"][data-tone="bad"]');
+      await notice.waitFor({ state: "visible" });
+      expect(await notice.textContent()).toContain("Die Suche in diesem Link ist ungültig.");
+      expect(await invalid.getByText("invalid_search").count()).toBe(0);
+      const clear = notice.getByRole("link", { name: "Suche zurücksetzen" });
+      expect(await clear.getAttribute("href")).not.toContain("q=");
+      expect(await invalid.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(0);
+    } finally {
+      await invalid.close();
+    }
+  });
 
   test("a row opens its conversation in place, and Escape returns to the row", async () => {
     const page = await open(MAIL_V2_PATH);
@@ -177,6 +289,31 @@ describe("Mail on the v2 pilot", () => {
     }
   }, 60_000);
 
+  // Every head action stays on the phone now (#4373): beside them, their words folded to symbols, the subject keeps its
+  // words (it wraps instead of being cut) and nothing in the head runs out of it. At 390 the reader's six symbol
+  // controls still leave the subject about 86 px; the bar fold (#4392) moves the overflow into "⋯" and makes this green.
+  test.todo("on the phone the reader's head keeps its subject whole beside its actions, and nothing runs out of it (#4392)", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 390);
+    try {
+      const head = page.locator('[data-k2-part="Pane"][data-detail] > [data-slot="head"] > .k2-bar');
+      await head.waitFor();
+      const measured = await head.evaluate((bar) => {
+        const start = bar.querySelector(":scope > .k2-bar-start")!;
+        const title = start.querySelector<HTMLElement>(".k2-text, h1, h2") ?? (start as HTMLElement);
+        const end = bar.querySelector(":scope > .k2-bar-end")!.getBoundingClientRect();
+        const box = bar.getBoundingClientRect();
+        return {
+          cut: title.scrollWidth > title.clientWidth + 1 || title.scrollHeight > title.clientHeight + 1,
+          endInside: end.right <= box.right + 0.5 && end.left >= box.left - 0.5,
+          overflow: bar.scrollWidth > bar.clientWidth + 1,
+        };
+      });
+      expect(measured).toEqual({ cut: false, endInside: true, overflow: false });
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   test("in a selection each row has its box, which shows and changes what is selected", async () => {
     const page = await open(MAIL_V2_PATH);
     try {
@@ -190,6 +327,139 @@ describe("Mail on the v2 pilot", () => {
       await boxes.first().click();
       expect(await boxes.first().isChecked()).toBe(false);
       expect(await status.textContent()).toContain(`${count - 1}`);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // A right click and Shift+F10 on a row offer v1's row menu (mailConversationRowMenuItems); a deed acts on that row's
+  // conversation and leaves the list where it is.
+  test("a row's right click and Shift+F10 offer the conversation's menu, and a deed acts on that row without opening it", async () => {
+    const page = await open(MAIL_V2_PATH);
+    try {
+      await row(page, "Holzwerk Brandt").click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Antworten" }).waitFor();
+      await page.getByRole("menuitem", { name: "Tags verwalten" }).waitFor();
+      // the deed reaches the server for this row's conversation
+      const acted = page.waitForRequest(
+        (request) =>
+          request.method() === "POST" && new URL(request.url()).pathname.endsWith("/mailboxes/Box001/conversations/Demo01/actions"),
+      );
+      await page.getByRole("menuitem", { name: /^Als (un)?gelesen markieren$/ }).click();
+      await acted;
+      expect(new URL(page.url()).searchParams.has("conversation")).toBe(false);
+      expect(errorsOf.get(page)).toEqual([]);
+      // the same menu from the keyboard, for another row: Shift+F10 on its link. Safari (WebKit) fires no context menu
+      // event for Shift+F10, a key macOS does not know (as the ui's own menu test says); there the row's "…" is the
+      // way with the keys, which comes with the Row's end (see the PR).
+      if (browserName === "webkit") return;
+      await rowLink(page, "Jonas Hartwig").focus();
+      await page.keyboard.press("Shift+F10");
+      await page.getByRole("menuitem", { name: "Antworten" }).waitFor();
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // "Als Text kopieren": a row's menu copies its whole conversation, oldest first; a message's "…" copies that message.
+  test("Copy as text puts a conversation or one message on the clipboard as plain text, with their header lines", async () => {
+    const page = await open(MAIL_V2_PATH);
+    try {
+      // the clipboard records what is written, as the browser would hand it on
+      await page.evaluate(() => {
+        const copied: string[] = [];
+        Object.assign(window, { copied });
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true,
+          value: {
+            write: async (items: ClipboardItem[]) => {
+              for (const item of items) copied.push(await (await item.getType("text/plain")).text());
+            },
+            writeText: async (text: string) => void copied.push(text),
+          },
+        });
+      });
+      const copied = () => page.evaluate(() => (window as unknown as { copied: string[] }).copied);
+      const toastSaid = (words: string) => page.locator("[data-k2b-toast-container] .k2b-toast", { hasText: words });
+
+      const asked = page.waitForRequest((request) => new URL(request.url()).pathname.endsWith("/workspace-detail/Demo01"));
+      await row(page, "Holzwerk Brandt").click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Als Text kopieren" }).click();
+      await asked;
+      await toastSaid("Kopiert").waitFor();
+      const [conversation] = await copied();
+      const parts = conversation!.split("\n\n----------------------------------------\n\n");
+      expect(parts).toHaveLength(3);
+      expect(parts[0]).toStartWith(
+        "Von: Holzwerk Brandt <einkauf@holzwerk-brandt.example>\nAn: Kontakt <kontakt@solberg-kramer.example>\nDatum: ",
+      );
+      expect(parts[0]).toContain("Betreff: Angebot Eichenplatten – Liefertermin");
+      expect(parts[0]).toContain("wir brauchen 14 Eichenplatten");
+      expect(parts[2]).toContain("die 14 Platten können wir in KW 49 liefern");
+      expect(new URL(page.url()).searchParams.has("conversation")).toBe(false);
+
+      // one message, from its "…" in the reader
+      await rowLink(page, "Holzwerk Brandt").click();
+      await page.getByRole("button", { name: "Nachrichtenaktionen" }).first().click();
+      await page.getByRole("menuitem", { name: "Als Text kopieren" }).click();
+      await page.waitForFunction(() => (window as unknown as { copied: string[] }).copied.length === 2);
+      const single = (await copied())[1]!;
+      expect(single).toStartWith("Von: Holzwerk Brandt <einkauf@holzwerk-brandt.example>");
+      expect(single).not.toContain("----------------------------------------");
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // A failed copy says so where the person looks.
+  test("a copy that fails shows an error", async () => {
+    const page = await open(MAIL_V2_PATH);
+    try {
+      await page.route("**/workspace-detail/Demo01**", (route) => route.fulfill({ status: 500, json: { error: "invented" } }));
+      await row(page, "Holzwerk Brandt").click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Als Text kopieren" }).click();
+      await page.locator("[data-k2b-toast-container] .k2b-toast", { hasText: "Nicht kopiert" }).waitFor();
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // The selection's bar offers v1's set (MailBulkActionBar): what has no room folds into the status row's "…".
+  test("a selection offers v1's bulk actions, folded where they do not fit, and a folded one acts on the selection", async () => {
+    const page = await open(MAIL_V2_PATH);
+    try {
+      const status = page.locator('[data-k2-part="StatusRow"]');
+      await status.getByRole("checkbox").click();
+      await page.locator('[data-k2-part="StatusRow"][data-selecting]').waitFor();
+      const shown = (await status.getByRole("button").allTextContents()).map((label) => label.trim()).filter(Boolean);
+      await status
+        .getByRole("button", { name: /^(Weitere|Mehr|…|\+\d)/ })
+        .last()
+        .click();
+      const folded = (await page.getByRole("menuitem").allTextContents()).map((label) => label.trim());
+      const offered = [...shown, ...folded].join(" | ");
+      for (const label of [
+        "Erledigt",
+        "Archivieren",
+        "Löschen",
+        "Ungelesen",
+        "Später: Morgen früh",
+        "Später: Montag früh",
+        "Zuweisen",
+        "Verschieben",
+        "Tags hinzufügen",
+        "Als Spam markieren",
+        "Kennzeichnen",
+        "Als gelesen markieren",
+      ])
+        expect(offered).toContain(label);
+      const acted = page.waitForRequest(
+        (request) => request.method() === "POST" && /\/mailboxes\/Box001\/.*actions/.test(new URL(request.url()).pathname),
+      );
+      await page.getByRole("menuitem", { name: "Als gelesen markieren" }).click();
+      await acted;
       expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();
@@ -210,7 +480,7 @@ describe("Mail on the v2 pilot", () => {
       // "…" holds the rare deeds: what the head shows as a button is not repeated there.
       expect(await page.getByRole("menuitem", { name: "Archivieren" }).count()).toBe(0);
       await page.keyboard.press("Escape");
-      const message = page.locator('[data-k2-part="Pane"][data-detail] [data-k2-part="Band"]').first();
+      const message = page.locator('[data-k2-part="Pane"][data-detail] article').first();
       await message.getByRole("button", { name: "Nachrichtenaktionen" }).click();
       await page.getByRole("menuitem", { name: "Technische Details" }).waitFor();
       await page.getByRole("menuitem", { name: "Antworten" }).waitFor();
@@ -231,10 +501,34 @@ describe("Mail on the v2 pilot", () => {
     }
   }, 60_000);
 
+  // The mockup's phone: an open conversation answers from its foot, not from a composer on top, and has no floating New.
+  test("on the phone an open conversation answers from its foot; a wide screen keeps its reply in the thread", async () => {
+    const phone = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 390);
+    try {
+      const foot = phone.getByRole("toolbar", { name: "Antworten" });
+      await foot.waitFor({ state: "visible" });
+      // the resting composer gives way to the foot, and the floating New belongs to the list
+      await phone.locator('[data-k2-part="Composer"]').first().waitFor({ state: "hidden" });
+      expect(await phone.getByRole("link", { name: "Neu" }).count()).toBe(0);
+      await foot.getByRole("button", { name: "Antworten" }).click();
+      await phone.locator('[data-k2-part="Canvas"] [contenteditable="true"]').first().waitFor({ state: "visible" });
+      expect(errorsOf.get(phone)).toEqual([]);
+    } finally {
+      await phone.close();
+    }
+    const wide = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 1440);
+    try {
+      await wide.locator('[data-k2-part="Composer"]').first().waitFor({ state: "visible" });
+      await wide.getByRole("toolbar", { name: "Antworten" }).waitFor({ state: "hidden" });
+    } finally {
+      await wide.close();
+    }
+  }, 60_000);
+
   test("the reader names what other apps linked to the conversation, and one link opens it", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
     try {
-      const linked = page.locator('[data-k2-part="Pane"][data-detail]').getByRole("link", { name: "1 verknüpft" });
+      const linked = page.locator('[data-k2-part="Pane"][data-detail]').getByRole("link", { name: "Angebot 4471 prüfen" });
       await linked.waitFor();
       expect(await linked.getAttribute("href")).toBe("/app/spaces/tasks/DemoTask1");
       expect(errorsOf.get(page)).toEqual([]);
@@ -264,7 +558,7 @@ describe("Mail on the v2 pilot", () => {
         await settled(page);
         expect(await place()).toEqual(before);
         expect(await page.getByText("Keine Nachricht ausgewählt").count()).toBe(0);
-        expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+        expect(await layoutProblems(page)).toEqual([]);
         await page.locator("body").press("Escape");
         await page.waitForURL((url) => !url.searchParams.has("conversation"));
         await settled(page);
@@ -274,6 +568,77 @@ describe("Mail on the v2 pilot", () => {
         await page.close();
       }
     }, 60_000);
+
+  // Notes as v1's reader keeps them: one's own note can be edited (a dialog) and deleted (after a question), another's
+  // cannot; earlier notes load on request.
+  test("one's own note is edited in a dialog and deleted after a question; earlier notes load on request", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&notes=more`);
+    try {
+      const sent: string[] = [];
+      await page.route("**/api/mail/mailboxes/Box001/conversations/Demo01/comments**", async (route) => {
+        const request = route.request();
+        sent.push(`${request.method()} ${new URL(request.url()).pathname} ${request.postData() ?? ""}`);
+        if (request.method() === "GET") return route.fulfill({ json: { items: [], nextCursor: null } });
+        return route.fallback();
+      });
+      const own = page.locator('[role="note"]', { hasText: "Ich rufe Brandt morgen früh an" });
+      const other = page.locator('[role="note"]', { hasText: "zwei Tage zu spät" });
+      expect(await other.getByRole("button").count()).toBe(0);
+      expect(await page.locator('[role="note"]', { hasText: "Notiz von Jonas Weber gelöscht" }).count()).toBe(1);
+
+      await own.getByRole("button", { name: "Bearbeiten" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("textbox").fill("Ich rufe Brandt heute noch an.");
+      const saved = page.waitForRequest((request) => request.method() === "PATCH" && request.url().includes("/comments/DemoNote2"));
+      await dialog.getByRole("button", { name: "Speichern" }).click();
+      expect((await saved).postData() ?? "").toContain("Ich rufe Brandt heute noch an.");
+
+      await own.getByRole("button", { name: "Löschen" }).click();
+      const removed = page.waitForRequest((request) => request.method() === "DELETE" && request.url().includes("/comments/DemoNote2"));
+      await page.getByRole("button", { name: "Kommentar löschen" }).click();
+      await removed;
+
+      const earlier = page.waitForRequest((request) => request.method() === "GET" && request.url().includes("/comments"));
+      await page.getByRole("button", { name: "Frühere Notizen laden" }).click();
+      expect((await earlier).url()).toContain("notes-earlier");
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // The summary's states as v1's card: new messages since the text continue it, a failure tries again from the start.
+  test("the summary continues itself after new messages and tries again after a failure, through v1's request", async () => {
+    for (const [state, button, mode] of [
+      ["new", "Fortschreiben", "rolling"],
+      ["failed", "Erneut versuchen", "replace"],
+    ] as const) {
+      const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&summary=${state}`);
+      try {
+        const asked: unknown[] = [];
+        // The answer waits until the page has said "being written": after it, the page asks the fixture server for the
+        // workspace again, which knows nothing of this request and brings the summary back as it was (#4703). The page
+        // shows the words only while it asks, so the test looks while the request is open, never after it.
+        let answer = () => {};
+        const answered = new Promise<void>((resolve) => {
+          answer = resolve;
+        });
+        await page.route("**/api/mail/mailboxes/Box001/conversations/Demo01/summary/generate", async (route) => {
+          asked.push(route.request().postDataJSON());
+          await answered;
+          await route.fulfill({ json: summaryState({ status: "writing", canGenerate: true }) });
+        });
+        const summary = page.locator('[role="note"][aria-label="Kurz gesagt"]');
+        await Promise.all([page.waitForRequest("**/summary/generate"), summary.getByRole("button", { name: button }).click()]);
+        await page.waitForFunction(() => document.body.textContent?.includes("wird geschrieben"));
+        await Promise.all([page.waitForResponse("**/summary/generate"), Promise.resolve().then(answer)]);
+        expect(asked).toEqual([expect.objectContaining({ mode })]);
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }
+  }, 60_000);
 
   // The summary is written through v1's save: a failed save keeps the text behind Retry, which sends it again.
   test("a failed summary save offers Retry, which sends the same text again", async () => {
@@ -289,7 +654,7 @@ describe("Mail on the v2 pilot", () => {
           json: summaryState({ summary: body.summary, summaryRevision: body.expectedSummaryRevision + 1, source: "person" }),
         });
       });
-      await page.locator('[data-k2-part="Notice"][data-tone="ai"]').getByRole("button", { name: "Bearbeiten" }).click();
+      await page.locator('[role="note"][aria-label="Kurz gesagt"]').getByRole("button", { name: "Bearbeiten" }).click();
       await page.getByRole("dialog").getByRole("button", { name: "Zusammenfassung speichern" }).click();
       const retry = page.getByRole("button", { name: "Erneut versuchen" });
       await retry.waitFor();
@@ -299,6 +664,84 @@ describe("Mail on the v2 pilot", () => {
       expect(puts.length).toBe(2);
       expect(puts[1]).toEqual(puts[0]);
       expect((puts[0] as { summary: string }).summary).toContain("Eichenplatten");
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // New message's dialog loads only when the URL asks for it (`?compose`, which /app/mail/compose redirects to), out of
+  // the island's first load; Cancel leaves the mailbox as it was, without the dialog's parameters.
+  test("`?compose` opens the draft at once over the mailbox, without a dialog, and the URL drops its parameters", async () => {
+    // the draft's API answers before the page asks for it
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    errorsOf.set(page, pageErrors(page));
+    const api = await answerReplyApi(page);
+    await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
+    await page.goto(`${server.url}${MAIL_V2_PATH}?compose=choose`);
+    await page.waitForFunction(() => document.documentElement.dataset.mailV2Ready === "true", undefined, { timeout: 30_000 });
+    try {
+      await page.locator('[data-mail-compose-window="DrfNew"]').waitFor();
+      // the draft's window is named "Neue Nachricht" too; no v2 dialog stood before it
+      expect(await page.locator('[data-k2-part="Dialog"]').count()).toBe(0);
+      expect(api.calls).toContain("POST /draft-seeds/materialize");
+      await page.waitForFunction(() => !new URL(location.href).searchParams.has("compose"));
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // At 390 px the window's head is title over "von … · Gespeichert" beside Send. A sender not yet chosen ("Absender
+  // auswählen") made that row run under Send; the row now ends with "…" before Send.
+  test("on the phone a draft's head keeps sender and save state before Send, even with no sender chosen", async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    errorsOf.set(page, pageErrors(page));
+    await answerReplyApi(page, { noSender: true });
+    await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
+    await page.goto(`${server.url}${MAIL_V2_PATH}?compose=choose`);
+    try {
+      const head = page.locator('.k2b-floating-window[data-mobile="true"] > header');
+      await head.locator(".k2b-floating-window__actions button").first().waitFor();
+      await head.locator(".mail-compose-window-status").filter({ hasText: /\S/ }).waitFor();
+      const measured = await head.evaluate((header) => {
+        const box = (selector: string) => header.querySelector(selector)!.getBoundingClientRect();
+        const status = box(".k2b-floating-window__status");
+        const parts = [...header.querySelectorAll(".mail-compose-window-sender button, .mail-compose-window-status")].map((part) =>
+          part.getBoundingClientRect(),
+        );
+        return {
+          gap: box(".k2b-floating-window__actions").left - status.right,
+          partsInside: parts.every((part) => part.width === 0 || part.right <= status.right + 0.5),
+          // the save state stays whole; the sender gives way
+          saveWhole: (() => {
+            const save = header.querySelector<HTMLElement>(".mail-compose-window-status")!;
+            return save.scrollWidth <= save.clientWidth + 0.5;
+          })(),
+          sideways: document.documentElement.scrollWidth - window.innerWidth,
+        };
+      });
+      expect(measured.gap).toBeGreaterThanOrEqual(0);
+      expect(measured.partsInside).toBe(true);
+      expect(measured.saveWhole).toBe(true);
+      expect(measured.sideways).toBe(0);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // What keeps the draft from opening is the one thing that shows: a mailbox without a verified sender says so.
+  test("`?compose` over a mailbox without a verified sender says so in a dialog; Cancel leaves the mailbox as it was", async () => {
+    const page = await open(`${MAIL_V2_PATH}?compose=nosender`);
+    try {
+      const dialog = page.getByRole("dialog", { name: "Neue Nachricht" });
+      await dialog.waitFor();
+      expect(await dialog.getByRole("combobox").count()).toBe(0);
+      expect(await dialog.textContent()).toContain("Aus diesem Postfach kann noch nicht gesendet werden");
+      await dialog.getByRole("button", { name: "Abbrechen" }).click();
+      await dialog.waitFor({ state: "hidden" });
+      expect(new URL(page.url()).search).toBe("");
+      expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();
     }
@@ -328,19 +771,20 @@ describe("Mail on the v2 pilot", () => {
   }, 60_000);
 
   // At 1024 px "Wartet auf Antwort" has no room: it leads "Weitere", which counts it, and opens in place like the tab.
-  test("at 1024 px a tab without room leads the Weitere menu and opens in place", async () => {
+  test("at 1024 px the tabs that have room show, and the first view without room leads the Weitere menu and opens in place", async () => {
     const page = await open(MAIL_V2_PATH, 1024);
     try {
       await page.evaluate(() => Object.assign(window, { stayed: true }));
       const tabs = page.locator('[data-k2-workspace] [data-k2-part="Tabs"]');
-      expect(await tabs.getByRole("link", { name: /Wartet auf Antwort/ }).isVisible()).toBe(false);
+      // the main action stands in the sidebar (HEAD RULE), so the head holds the four views and folds the rest
+      await tabs.getByRole("link", { name: /Wartet auf Antwort/ }).waitFor({ state: "visible" });
       const more = tabs.getByRole("button", { name: /Weitere/ });
-      expect(await more.textContent()).toContain("+9");
+      expect(await more.textContent()).toContain("+8");
       await more.click();
       const first = page.getByRole("menuitem").first();
-      expect(await first.textContent()).toContain("Wartet auf Antwort");
+      const view = await first.getAttribute("href");
       await first.click();
-      await page.waitForURL(/view=waiting/);
+      await page.waitForURL((url) => url.search.includes(new URL(view ?? "", "http://x").searchParams.get("view") ?? "view="));
       await settled(page);
       expect(await page.evaluate(() => "stayed" in window)).toBe(true);
       expect(errorsOf.get(page)).toEqual([]);
@@ -459,13 +903,14 @@ describe("Mail on the v2 pilot", () => {
   }, 60_000);
 
   /** Answers the reply's draft, lease, review and send as Mail's API does, and keeps what the page asked. */
-  const answerReplyApi = async (page: Page, options: { sendFails?: boolean } = {}) => {
+  const answerReplyApi = async (page: Page, options: { sendFails?: boolean; noSender?: boolean; draft?: Record<string, unknown> } = {}) => {
     const calls: string[] = [];
     const commands: unknown[] = [];
     // Each send the page makes resolves the next waiting promise, so a test waits for exactly the send it caused.
     let next = Promise.withResolvers<unknown>();
     const stamp = MAIL_V2_NOW;
-    let draft: Record<string, unknown> | null = null;
+    // a draft that exists before the page asks (one the server made, such as a draft taken over)
+    let draft: Record<string, unknown> | null = options.draft ?? null;
     await page.route("**/api/mail/mailboxes/Box001/**", async (route) => {
       const request = route.request();
       const path = new URL(request.url()).pathname.replace("/api/mail/mailboxes/Box001", "");
@@ -482,6 +927,8 @@ describe("Mail on the v2 pilot", () => {
           derivedFromMessageId: null,
           derivationKind: null,
           ...body.draft,
+          // a draft whose sender is not chosen yet ("Absender auswählen")
+          ...(options.noSender ? { senderIdentityId: null } : {}),
           attachments: [],
           createdBy: { kind: "user", userId: "Usr001" },
           lastEditedBy: { kind: "user", userId: "Usr001" },
@@ -699,15 +1146,407 @@ describe("Mail on the v2 pilot", () => {
       await page.close();
     }
   }, 60_000);
+
+  // An unsaved new message in its own window (compose/local/[seedId]): on v2 it is saved as a draft (once, by the seed's
+  // id) and opens in the draft's window over the mailbox, as "In own window" does on v2; one that is gone says so with
+  // the way back.
+  test("an unsaved message's own window saves it and opens its draft's window, or says it is gone and leads back", async () => {
+    const { MAIL_V2_SEED_ID, mailV2SeedStorage } = await import("./mail-v2.browser-fixture");
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const errors = pageErrors(page);
+    try {
+      await page.addInitScript((entries) => {
+        // only the window itself, and only before the message is saved: a frame or the mailbox page writes nothing
+        if (window !== window.top || !location.pathname.includes("/compose/local/")) return;
+        for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value);
+      }, mailV2SeedStorage(MAIL_V2_NOW));
+      await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
+      const api = await answerReplyApi(page);
+      const saved = page.waitForRequest((request) => request.url().endsWith("/draft-seeds/materialize"));
+      await page.goto(`${server.url}/app/mail/Box001/compose/local/${MAIL_V2_SEED_ID}?window=1&seedPage=1`);
+      const body = (await saved).postDataJSON();
+      expect(body).toMatchObject({ idempotencyKey: MAIL_V2_SEED_ID, draft: { subject: "Termin Küche" } });
+      // the draft's window over the mailbox, named by its subject, as everywhere in Mail
+      await page.waitForURL(/\/app\/mail\/Box001\?draft=DrfNew$/);
+      await page.locator(".mail-compose-window").getByText("Termin Küche").first().waitFor();
+      expect(api.calls.filter((call) => call === "POST /draft-seeds/materialize")).toHaveLength(1);
+      // the browser no longer holds the message: it is a draft now
+      expect(await page.evaluate((id) => Object.keys(localStorage).some((key) => key.includes(id)), MAIL_V2_SEED_ID)).toBe(false);
+      expect(errors).toEqual([]);
+
+      const gone = await browser.newPage({ viewport: { width: 1024, height: 768 } });
+      try {
+        await gone.goto(`${server.url}/app/mail/Box001/compose/local/${MAIL_V2_SEED_ID}?window=1&seedPage=1`);
+        await gone.locator('[data-k2-part="Empty"]', { hasText: "Diese Nachricht ist nicht mehr verfügbar" }).waitFor();
+        expect(await gone.getByRole("link", { name: "Zurück zum Postfach" }).getAttribute("href")).toBe("/app/mail/Box001");
+      } finally {
+        await gone.close();
+      }
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // A draft is read in its mailbox (mockup m-mail-v2 v2, "05 Entwurf"): the Drafts list with its row current, the draft
+  // in the reader place at about 70 characters a line. Its address keeps it on reload; x and Back lead to the list.
+  test("a reader reads a draft beside the Drafts list; reload keeps it, x and Back return to the list", async () => {
+    const page = await open(`${MAIL_V2_PATH}?folder=Drafts1&reader=1`);
+    // The steps are full page loads, and this test is about the address, not motion: without motion there is no
+    // cross-document view transition, which Chromium reports as aborted (no script involved) when the next page loads
+    // before it can start.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    // each step starts on a page whose islands are loaded, as a person sees it before the next click
+    const ready = async () => {
+      await page.waitForFunction(() => document.documentElement.dataset.mailV2Ready === "true", undefined, { timeout: 30_000 });
+      await settled(page);
+    };
+    try {
+      const detail = page.locator('[data-k2-part="Pane"][data-detail]');
+      await ready();
+      await row(page, "Re: Treppe Haus am Hang").locator(":scope > a[href]").click();
+      await page.waitForURL(/draftView=Drf001/);
+      await detail.locator(".mail-rp.ohead h1", { hasText: "Re: Treppe Haus am Hang" }).waitFor();
+      const shown = async () => ({
+        current: await row(page, "Re: Treppe Haus am Hang").getAttribute("aria-current"),
+        rights: (await detail.locator(".mail-rp.ohead .facts").textContent())?.includes("Nur lesen"),
+        deed: await detail.getByRole("button", { name: "Als neue Nachricht übernehmen" }).first().isVisible(),
+        files: await detail.locator(".mail-rp .att .file").count(),
+      });
+      expect(await shown()).toEqual({ current: "true", rights: true, deed: true, files: 2 });
+      // The text keeps a reading measure (about 70 characters of its own font on a line) and its paragraphs the reading
+      // gap. Measured in one step once the body is laid out: a check and a later read could see two different layouts.
+      await settled(page);
+      const measured = await page
+        .waitForFunction(() => {
+          const body = document.querySelector<HTMLElement>('[data-k2-part="Pane"][data-detail] .mail-rp.draft .body');
+          const paragraphs = body ? [...body.querySelectorAll("p")].map((paragraph) => paragraph.getBoundingClientRect()) : [];
+          if (!body || body.clientWidth === 0 || paragraphs.length < 2) return false;
+          const context = document.createElement("canvas").getContext("2d")!;
+          const style = getComputedStyle(body.querySelector("p") ?? body);
+          context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+          const sample = "die Stufenhöhe beträgt 17,8 cm bei 16 Stufen. Die Zeichnung mit den Maßen hängt an.";
+          return {
+            chars: Math.round(body.clientWidth / (context.measureText(sample).width / sample.length)),
+            gap: paragraphs[1]!.top - paragraphs[0]!.bottom,
+          };
+        })
+        .then((handle) => handle.jsonValue());
+      // waitForFunction resolves only on a truthy value; the check narrows its type
+      if (!measured) throw new Error("the draft's text was never laid out");
+      expect(measured.chars).toBeGreaterThanOrEqual(65);
+      expect(measured.chars).toBeLessThanOrEqual(75);
+      expect(measured.gap).toBeGreaterThanOrEqual(8);
+
+      await ready();
+      await page.reload();
+      await detail.locator(".mail-rp.ohead h1", { hasText: "Re: Treppe Haus am Hang" }).waitFor();
+      expect(await shown()).toEqual({ current: "true", rights: true, deed: true, files: 2 });
+
+      await ready();
+      await detail.getByRole("link", { name: "Zurück zu den Entwürfen" }).first().click();
+      await page.waitForURL((url) => !url.searchParams.has("draftView") && url.searchParams.get("folder") === "Drafts1");
+      await detail.locator(".mail-rp.ohead").waitFor({ state: "detached" });
+      await ready();
+      await page.goBack();
+      await detail.locator(".mail-rp.ohead h1", { hasText: "Re: Treppe Haus am Hang" }).waitFor();
+      await ready();
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // "Als neue Nachricht übernehmen": a reader takes the draft over as their own new draft (the server copies its text,
+  // recipients and files), which opens in its window; a refusal says why and leaves the deed to try again.
+  test("a reader takes a draft over as a new message: a refusal says why, then its mailbox opens with its window", async () => {
+    const takenOver = {
+      id: "DrfNew",
+      mailboxId: "Box001",
+      conversationId: null,
+      intent: "new",
+      sourceMessageId: null,
+      derivedFromMessageId: null,
+      derivationKind: null,
+      quoteSource: null,
+      senderIdentityId: null,
+      to: [{ name: "Architekturbüro Winter", address: "planung@architektur-winter.example" }],
+      cc: [],
+      bcc: [],
+      subject: "Re: Treppe Haus am Hang",
+      body: "Hallo Herr Winter,",
+      format: "markdown",
+      priority: "normal",
+      requestDeliveryReceipt: false,
+      requestReadReceipt: false,
+      attachments: [],
+      suggestion: false,
+      suggestedBy: null,
+      createdBy: { kind: "user", userId: "Usr001" },
+      lastEditedBy: { kind: "user", userId: "Usr001" },
+      lastEditedByDisplayName: "Mira Solberg",
+      recoveryCopyCount: 0,
+      revision: 1,
+      state: "draft",
+      deliveryClass: "normal",
+      signatureTemplateId: null,
+      createdAt: MAIL_V2_NOW,
+      updatedAt: MAIL_V2_NOW,
+    };
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    errorsOf.set(page, pageErrors(page));
+    await answerReplyApi(page, { draft: takenOver });
+    const asked: unknown[] = [];
+    let refuse = true;
+    await page.route("**/api/mail/mailboxes/Box001/drafts/Drf001/copy", async (route) => {
+      asked.push(route.request().postDataJSON());
+      if (refuse) return route.fulfill({ status: 403, json: { code: "FORBIDDEN", message: "Du darfst in Kontakt nicht schreiben." } });
+      return route.fulfill({ status: 201, json: { ...takenOver, mailboxId: "Box002", creationOutcome: "created" } });
+    });
+    await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
+    await page.goto(`${server.url}${MAIL_V2_PATH}?folder=Drafts1&draftView=Drf001&reader=1`);
+    await page.waitForFunction(() => document.documentElement.dataset.mailV2Ready === "true", undefined, { timeout: 30_000 });
+    try {
+      const deed = page
+        .locator('[data-k2-part="Pane"][data-detail]')
+        .getByRole("button", { name: "Als neue Nachricht übernehmen" })
+        .first();
+      await deed.click();
+      await page.getByText("Du darfst in Kontakt nicht schreiben.").first().waitFor();
+      expect(await deed.isEnabled()).toBe(true);
+      refuse = false;
+      await deed.click();
+      expect(errorsOf.get(page)).toEqual([]);
+      // a reader may not write here: the copy goes to the mailbox they may write in, which opens with its window
+      await page.waitForURL(/\/app\/mail\/Box002\?draft=DrfNew$/);
+      // one take-over, one key: the retry sends the key of the first try, so a lost answer never makes a second copy
+      const keys = asked.map((body) => (body as { idempotencyKey: string }).idempotencyKey);
+      expect(asked).toEqual(keys.map((idempotencyKey) => ({ targetMailboxId: "Box002", idempotencyKey })));
+      expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);
+      expect(keys[1]).toBe(keys[0]!);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // A search from Drafts shows its results alone: the draft read beside the list closes (sol review, #4947).
+  test("a search from a draft read beside the Drafts list closes the draft", async () => {
+    const page = await open(`${MAIL_V2_PATH}?folder=Drafts1&draftView=Drf001&reader=1`);
+    try {
+      const detail = page.locator('[data-k2-part="Pane"][data-detail] .mail-rp.ohead');
+      await detail.waitFor();
+      const search = page.locator('.k2-ws-main > [data-slot="head"] input[type="search"]');
+      await search.fill("Treppe");
+      await search.press("Enter");
+      await page.waitForURL((url) => url.searchParams.has("searchFrom"));
+      expect(["draftView", "revision", "sendContent"].filter((name) => new URL(page.url()).searchParams.has(name))).toEqual([]);
+      await detail.waitFor({ state: "detached" });
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("a reader who may write new mail nowhere sees the deed unavailable, with the reason", async () => {
+    const page = await open(`${MAIL_V2_PATH}?folder=Drafts1&draftView=Drf001&reader=1&nowhere=1`);
+    try {
+      const deed = page
+        .locator('[data-k2-part="Pane"][data-detail]')
+        .getByRole("button", { name: "Als neue Nachricht übernehmen: Du darfst in keinem Postfach neue Mails schreiben" })
+        .first();
+      await deed.waitFor();
+      expect(await deed.isDisabled()).toBe(true);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // A draft that waits for an approval and one that left are read in the mailbox too: the approvals before the text,
+  // the deed that edits it or opens what it became.
+  test("a waiting draft shows its approvals and Edit; a sent one says so and opens its message", async () => {
+    const waiting = await open(`${MAIL_V2_PATH}?folder=Drafts1&draftView=Drf001&draftPage=pending`);
+    try {
+      const detail = waiting.locator('[data-k2-part="Pane"][data-detail]');
+      await detail.getByText("Wartet auf Freigabe").first().waitFor();
+      expect(await detail.getByRole("heading", { name: "Freigaben" }).count()).toBe(1);
+      expect(await detail.getByRole("link", { name: "Bearbeiten" }).first().getAttribute("href")).toBe(
+        "/app/mail/Box001?conversation=Demo05&draft=Drf001",
+      );
+    } finally {
+      await waiting.close();
+    }
+    const sent = await open(`${MAIL_V2_PATH}?folder=Drafts1&draftView=Drf001&draftPage=sent`);
+    try {
+      const detail = sent.locator('[data-k2-part="Pane"][data-detail]');
+      await detail.getByText("Gesendet").first().waitFor();
+      expect(await detail.getByRole("link", { name: "Nachricht öffnen" }).first().getAttribute("href")).toBe(
+        "/app/mail/Box001?conversation=Demo05",
+      );
+    } finally {
+      await sent.close();
+    }
+  }, 60_000);
+
+  // break-ui on a draft in its mailbox: words without a place to break, two dozen recipients, a dozen files, a very long
+  // writer. Every recipient stands whole (the address wraps, Cc and Bcc have their lines), so each can be checked.
+  test("a draft read in its mailbox holds the worst a draft brings: nothing sideways, the head keeps its rows, every recipient and file in view", async () => {
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+    ] as const) {
+      const page = await browser.newPage({ viewport: { width, height } });
+      const errors = pageErrors(page);
+      try {
+        await page.goto(`${server.url}${MAIL_V2_PATH}?folder=Drafts1&draftView=Drf001&reader=1&review=worst`);
+        await page.locator(".mail-rp.ohead h1").waitFor();
+        const measured = await page.evaluate(() => {
+          const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+          const rows = (element: Element) => {
+            const lineHeight = Number.parseFloat(getComputedStyle(element).lineHeight);
+            return Math.round(element.getBoundingClientRect().height / lineHeight);
+          };
+          return {
+            sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            title: rows(document.querySelector(".mail-rp.ohead h1")!),
+            meta: rows(document.querySelector(".mail-rp.ohead .ometa")!),
+            // the facts that show: rows (the phone keeps one, a wide head may wrap) and whether each stays inside the head
+            factRows: new Set(
+              [...document.querySelectorAll<HTMLElement>(".mail-rp.ohead .facts > div")]
+                .filter((fact) => fact.getClientRects().length > 0)
+                .map((fact) => Math.round(fact.getBoundingClientRect().top)),
+            ).size,
+            factsInside: [...document.querySelectorAll<HTMLElement>(".mail-rp.ohead .facts > div")]
+              .filter((fact) => fact.getClientRects().length > 0)
+              .every((fact) => fact.getBoundingClientRect().right <= box(".mail-rp.ohead").right + 0.5),
+            files: [...document.querySelectorAll(".mail-rp .att .file")].map((file) => {
+              const rect = file.getBoundingClientRect();
+              return rect.left >= 0 && rect.right <= window.innerWidth;
+            }),
+            // every recipient whole: To wraps in its place, Cc and Bcc on their lines, none cut or out of view
+            recipients: [...document.querySelectorAll<HTMLElement>(".mail-rp .msg .addr, .mail-rp .msg .rcpt")].map(
+              (line) => line.scrollWidth <= line.clientWidth + 0.5 && line.getBoundingClientRect().right <= window.innerWidth + 0.5,
+            ),
+            named: (() => {
+              const text = [...document.querySelectorAll(".mail-rp .msg .addr, .mail-rp .msg .rcpt")]
+                .map((line) => line.textContent)
+                .join(" ");
+              return Array.from({ length: 24 }, (_, index) => text.includes(`empfaenger.${index}.`)).every(Boolean);
+            })(),
+            // the state is the first fact and is never cut
+            stateWhole: (() => {
+              const state = document.querySelector<HTMLElement>(".mail-rp.ohead .facts > div:first-child dd")!;
+              return state.scrollWidth <= state.clientWidth;
+            })(),
+          };
+        });
+        expect({ width, ...measured }).toEqual({
+          width,
+          sideways: 0,
+          title: 1,
+          meta: 1,
+          factRows: width < 768 ? 1 : Math.min(measured.factRows, 2),
+          factsInside: true,
+          files: Array.from({ length: 12 }, () => true),
+          recipients: [true, true, true],
+          named: true,
+          stateWhole: true,
+        });
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }
+  }, 60_000);
+
+  // Valentin 30.11. on this window ("Termin Küche"): the recipients' field started further right than the subject's,
+  // and label, chip, placeholder and subject each had their own size. A window's fields are a form: To, Cc, Bcc and
+  // Subject start on one edge, and every word in and beside them stands in one type step.
+  for (const width of [1440, 390]) {
+    test(`at ${width} px a draft's window starts its fields on one edge and speaks in one type step`, async () => {
+      const { MAIL_V2_SEED_ID, mailV2SeedStorage } = await import("./mail-v2.browser-fixture");
+      const page = await browser.newPage({ viewport: { width, height: width < 768 ? 844 : 900 } });
+      const errors = pageErrors(page);
+      try {
+        await page.addInitScript((entries) => {
+          if (window !== window.top || !location.pathname.includes("/compose/local/")) return;
+          for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value);
+        }, mailV2SeedStorage(MAIL_V2_NOW));
+        await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
+        await answerReplyApi(page);
+        await page.goto(`${server.url}/app/mail/Box001/compose/local/${MAIL_V2_SEED_ID}?window=1&seedPage=1`);
+        await page.waitForURL(/\/app\/mail\/Box001\?draft=DrfNew$/);
+        // the draft's window: the one that shows the seed's recipient
+        const draftWindow = page
+          .locator(".mail-compose-window")
+          .filter({ has: page.locator(".mail-recipient-pill") })
+          .first();
+        await draftWindow.waitFor();
+        await draftWindow.getByRole("button", { name: "Cc, Bcc" }).click();
+        await draftWindow.locator(".mail-inline-draft-rows").waitFor();
+        await settled(page);
+        const seen = await draftWindow.evaluate((frame) => {
+          const type = (element: Element | null, pseudo?: string) => {
+            if (!element) throw new Error("a part of the draft's fields is missing");
+            const style = getComputedStyle(element, pseudo);
+            return { size: style.fontSize, line: style.lineHeight, weight: style.fontWeight, color: style.color };
+          };
+          const left = (element: Element) => Math.round(element.getBoundingClientRect().left * 10) / 10;
+          const fields = [...frame.querySelectorAll(".mail-recipient-control, .mail-inline-draft-subject .k2b-input-shell")];
+          const recipients = frame.querySelector(".mail-inline-draft-recipients .mail-recipient-input > input");
+          /** Where an element's first word starts: its box plus its own inner space. */
+          const wordStart = (element: Element) =>
+            element.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(element).paddingLeft);
+          const firstWords = [
+            frame.querySelector(".mail-inline-draft-recipients .mail-recipient-pill"),
+            frame.querySelector(".mail-inline-draft-subject input"),
+            ...frame.querySelectorAll(".mail-inline-draft-rows .mail-recipient-input > input"),
+          ].filter((element): element is Element => element !== null);
+          return {
+            fields: fields.length,
+            lefts: fields.map(left),
+            wordStarts: firstWords.map(wordStart),
+            labels: [...frame.querySelectorAll(".mail-inline-draft-field-label")].map((label) => ({
+              text: label.textContent,
+              ...type(label),
+            })),
+            words: {
+              chip: type(frame.querySelector(".mail-recipient-pill")),
+              typed: type(recipients),
+              placeholder: type(recipients, "::placeholder"),
+              subject: type(frame.querySelector(".mail-inline-draft-subject input")),
+            },
+          };
+        });
+        // To, Cc, Bcc and Subject
+        expect(seen.fields).toBe(4);
+        expect(new Set(seen.lefts).size).toBe(1);
+        // the first words too: To's chip, the subject and the empty Cc and Bcc start on one edge inside their fields
+        expect(seen.wordStarts).toHaveLength(4);
+        expect(Math.max(...seen.wordStarts) - Math.min(...seen.wordStarts)).toBeLessThanOrEqual(0.5);
+        expect(seen.labels.map((label) => label.text)).toEqual(["An", "Betreff", "Cc", "Bcc"]);
+        // one size for all; one line for all but the placeholder, whose own box the browser gives the line `normal`
+        const { placeholder, ...written } = seen.words;
+        expect(new Set([...seen.labels, ...Object.values(seen.words)].map((each) => each.size))).toEqual(
+          new Set([seen.words.subject.size]),
+        );
+        expect(new Set([...seen.labels, ...Object.values(written)].map((each) => each.line))).toEqual(new Set([seen.words.subject.line]));
+        expect(new Set(Object.values(seen.words).map((each) => each.weight)).size).toBe(1);
+        expect(new Set(seen.labels.map((label) => label.color)).size).toBe(1);
+        expect(placeholder.color).not.toBe(written.typed.color);
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+  }
 });
 
 // The live states the mockup has no picture of: each measured on its own, so a double line, a line inside one thing
 // or a lost edge shows in the state where it appears (Valentin's findings of 23.11. passed the screens above).
-describe("Mail on the v2 pilot in its live states", () => {
+describe("Mail on the v2 in its live states", () => {
   /** The lines inside each message: a message's text, attachments and head are one band, closed by its own line. */
   const linesInsideMessages = (page: Page) =>
     page.evaluate(() =>
-      Array.from(document.querySelectorAll('[data-k2-part="Pane"][data-detail] [data-k2-part="Band"]')).flatMap((band) =>
+      Array.from(document.querySelectorAll('[data-k2-part="Pane"][data-detail] article')).flatMap((band) =>
         Array.from(band.querySelectorAll("*"))
           .filter((element) => !element.parentElement?.closest("[data-k2-canvas]"))
           .filter((element) => {
@@ -726,8 +1565,8 @@ describe("Mail on the v2 pilot in its live states", () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 1440, 2200);
     try {
       await settled(page);
-      expect(await page.locator('[data-k2-part="Pane"][data-detail] [data-k2-part="Band"] [data-k2-part="Tiles"]').count()).toBe(1);
-      expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+      expect(await page.locator('[data-k2-part="Pane"][data-detail] article [role="group"]').count()).toBe(1);
+      expect(await layoutProblems(page)).toEqual([]);
       expect(await linesInsideMessages(page)).toEqual([]);
     } finally {
       await page.close();
@@ -758,7 +1597,7 @@ describe("Mail on the v2 pilot in its live states", () => {
       expect({ left: open?.x, top: open?.y, width: open?.width }).toEqual({ left: resting?.x, top: resting?.y, width: resting?.width });
       const quote = (await page.locator('[data-k2-part="Canvas"] .mail-quote-card').boundingBox())?.height ?? 0;
       expect((open?.height ?? 0) - (resting?.height ?? 0) - quote).toBeLessThanOrEqual(24);
-      expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+      expect(await layoutProblems(page)).toEqual([]);
       expect(await linesInsideMessages(page)).toEqual([]);
     } finally {
       await page.close();
@@ -771,7 +1610,7 @@ describe("Mail on the v2 pilot in its live states", () => {
       await page.locator('[data-k2-part="StatusRow"]').getByRole("checkbox").click();
       await page.locator('[data-k2-part="StatusRow"][data-selecting]').waitFor();
       await settled(page);
-      expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+      expect(await layoutProblems(page)).toEqual([]);
     } finally {
       await page.close();
     }

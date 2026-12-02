@@ -325,6 +325,27 @@ test("“+ Filter” adds a dashed statement that applies once it has a value; a
   });
 });
 
+// W3 (Spaces' board, WebKit): an app whose state follows a change only once it has loaded. The new statement stays
+// while the value is on its way, so its popover stays the same layer and Escape right after the choice closes it
+test("a value an app takes in late keeps its statement, and Escape right after the choice closes the editor", async () => {
+  await withPage(`${articles}&_late`, async (page) => {
+    await page.getByRole("button", { name: "Filter", exact: true }).click();
+    await page.getByRole("menuitem", { name: /Lagerort/ }).click();
+    await page.getByRole("option", { name: "Halle B" }).click();
+    expect(new URL(page.url()).searchParams.get("location")).toBe("hall-b");
+    // the state has not come yet: the statement is still there, its editor open
+    expect(await page.locator(".k2-stmt").count()).toBe(4);
+    await page.keyboard.press("Escape");
+    await page.locator(".k2-fpop").waitFor({ state: "detached" });
+    expect(await page.locator(".k2-stmt").count()).toBe(4);
+    // once the state comes, the editor stays shut and the statement says its value
+    await page.getByRole("button", { name: "Filter Lagerort ist Halle B bearbeiten" }).waitFor();
+    await page.waitForTimeout(400);
+    expect(await page.locator(".k2-fpop").count()).toBe(0);
+    expect(await page.locator(".k2-stmt[data-draft]").count()).toBe(0);
+  });
+});
+
 test("at the length limit of the address a change is refused and every filter stays", async () => {
   // 1,995 characters of owned parameters: one more value or a sort goes over the 2,000 a link carries
   const base = "status=consigned&q=";
@@ -447,6 +468,26 @@ test("a number the field cannot read keeps the active filter and says so at the 
   });
 });
 
+test("a long field name stays inside the filter editor head", async () => {
+  await withPage(articles, async (page) => {
+    await page.getByRole("button", { name: "Filter Preis ab 500 € bearbeiten" }).click();
+    const title = page.locator(".k2-fpop .k2-fed-t");
+    expect(await title.getAttribute("title")).toBe("Preis");
+    await title.evaluate((element) => {
+      element.textContent = "W".repeat(60);
+    });
+    await settled(page);
+    expect(
+      await title.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const end = element.parentElement!.querySelector(".k2-fed-end")!.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return box.right <= end.left + 0.5 && (element.scrollWidth <= element.clientWidth || style.textOverflow === "ellipsis");
+      }),
+    ).toBe(true);
+  });
+});
+
 // #4153: a focus move that came late took the focus from a field the person had already put it in; the emptied field
 // then applied "no range" on blur, the filter and its editor went away under the typing.
 test("an editor takes the focus once, in its values, and never moves it again", async () => {
@@ -501,6 +542,23 @@ test("renaming a saved view keeps the query it holds, also while the list shows 
   });
 });
 
+test("lookup: a value shows its face, and one that cannot be chosen stays dimmed with its reason", async () => {
+  await withPage("buyer=c-1001", async (page) => {
+    await page.locator(".k2-stmt-b").first().click();
+    await page.getByRole("searchbox", { name: "Käufer suchen" }).waitFor();
+    const option = (name: string) => page.locator(".k2-lookup [role=option]").filter({ hasText: name });
+    await option("Atelier Ost").waitFor();
+    expect(await option("Lena Hof").locator('[data-k2-part="Avatar"]').count()).toBe(1);
+    expect(await option("Galerie Nord").locator('[data-k2-part="Mark"]').count()).toBe(1);
+    // the one that cannot be chosen says why, and a press does not choose it
+    expect(await option("Atelier Ost").textContent()).toContain("gesperrt");
+    expect(await option("Atelier Ost").getAttribute("aria-disabled")).toBe("true");
+    await option("Atelier Ost").click({ force: true });
+    await settled(page);
+    expect(page.url()).not.toContain("c-3003");
+  });
+});
+
 test("two lookup fields with the same code keep their own names", async () => {
   await withPage("consignor=c-1001&buyer=c-1001", async (page) => {
     await page.waitForFunction(() => document.querySelectorAll(".k2-stmt-b b .k2-icon").length === 0);
@@ -549,8 +607,30 @@ test("phone: a range editor follows a reset, so a new end never brings back the 
       await page.getByRole("button", { name: "Zurücksetzen" }).tap();
       await page.waitForFunction(() => !new URL(location.href).searchParams.has("price"));
       const fields = page.locator(".k2-fsheet .k2-fed-field input");
+      const sizes = () =>
+        fields.evaluateAll((inputs) =>
+          inputs.map((input) => ({
+            height: input.parentElement!.getBoundingClientRect().height,
+            font: getComputedStyle(input).fontSize,
+          })),
+        );
+      expect(await sizes()).toEqual([
+        { height: 44, font: "16px" },
+        { height: 44, font: "16px" },
+      ]);
       expect(await fields.first().inputValue()).toBe("");
+      await fields.nth(1).focus();
+      await settled(page);
+      expect(await sizes()).toEqual([
+        { height: 44, font: "16px" },
+        { height: 44, font: "16px" },
+      ]);
       await fields.nth(1).fill("3000");
+      await settled(page);
+      expect(await sizes()).toEqual([
+        { height: 44, font: "16px" },
+        { height: 44, font: "16px" },
+      ]);
       await fields.nth(1).press("Enter");
       expect(new URL(page.url()).searchParams.get("price")).toBe("..3000");
     },
@@ -730,5 +810,42 @@ test("options locked by the full address say why and what to do, visibly and to 
     const option = page.getByRole("option", { name: /Fotografiert/ });
     expect(await option.getAttribute("aria-disabled")).toBe("true");
     expect((await option.getAttribute("aria-describedby"))?.split(" ")).toContain(id);
+  });
+});
+
+test("“+ Filter” is a quiet word without frame or chevron; it tints under the pointer and keeps its focus ring", async () => {
+  await withPage(articles, async (page) => {
+    const add = page.locator(".k2-fbar-add .k2-btn");
+    const look = () =>
+      add.evaluate((element) => {
+        const style = getComputedStyle(element);
+        const chevron = element.querySelector(":scope > .k2-icon:last-child:not(:first-child)");
+        return {
+          border: style.borderTopColor,
+          background: style.backgroundColor,
+          chevron: chevron ? getComputedStyle(chevron).display : "none",
+          ring: style.boxShadow,
+        };
+      });
+    const quiet = await look();
+    expect(quiet.border).toBe("rgba(0, 0, 0, 0)");
+    expect(quiet.background).toBe("rgba(0, 0, 0, 0)");
+    expect(quiet.chevron).toBe("none");
+    // the statements stay chips
+    expect(
+      await page
+        .locator(".k2-fbar-flow .k2-stmt")
+        .first()
+        .evaluate((element) => getComputedStyle(element).backgroundColor),
+    ).not.toBe("rgba(0, 0, 0, 0)");
+    await hoverInPlace(add);
+    await settled(page);
+    expect((await look()).background).not.toBe("rgba(0, 0, 0, 0)");
+    await page.mouse.move(0, 0);
+    await add.focus();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    await settled(page);
+    expect((await look()).ring).not.toBe("none");
   });
 });

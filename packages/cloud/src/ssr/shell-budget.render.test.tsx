@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { Hono } from "hono";
 import { createComponent } from "solid-js";
+import { islandProps } from "../../../../scripts/fixtures/island-props";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import type { PageOptions } from "../_internal/define-app";
 import type { AnnouncementDisplayEntry } from "../contracts/announcements";
@@ -11,7 +12,6 @@ import type { RuntimeAppMeta } from "../contracts/app";
 import type { RailSnapshot } from "../contracts/rail-preferences";
 import type { User } from "../contracts/shared";
 import type { LayoutAnnouncementsState } from "../server/middleware/settings";
-import type { HelpDocumentManifest } from "../shared/help";
 import { registerPageSwap } from "./page-swap";
 import type { RuntimeContext } from "./runtime";
 
@@ -24,7 +24,6 @@ const { defineApp } = await import("../_internal/define-app");
 const { person } = await import("../_internal/define-app.test-fixture");
 const railSnapshot = await import("../services/rail-snapshot");
 const settingsMiddleware = await import("../server/middleware/settings");
-const help = await import("./help");
 const { defaultRailPreferences } = await import("../contracts/rail-preferences");
 const { default: Layout } = await import("./Layout");
 const { default: AdminLayout } = await import("./AdminLayout");
@@ -59,15 +58,6 @@ const apps: RuntimeAppMeta[] = Array.from({ length: 12 }, (_, index) => ({
         ],
       }
     : {}),
-}));
-const documents: HelpDocumentManifest[] = Array.from({ length: 8 }, (_, index) => ({
-  id: `app-0-topic-${index}`,
-  title: `Help topic ${index}`,
-  description: "Learn how to organize and share your team's work.",
-  order: index,
-  icon: "ti ti-help",
-  searchUrl: "/api/help/apps/app-0/search",
-  url: `/api/help/apps/app-0/documents/topic-${index}`,
 }));
 const banner: AnnouncementDisplayEntry = {
   id: "22222222-2222-4222-8222-222222222222",
@@ -126,16 +116,6 @@ const server = new Hono<Environment>()
   )
   .get("/pwa", ...app.ssr<Environment>((c) => () => createComponent(PwaLayout, { c, title: "Projects", children: "Phone page" })));
 
-const decodedProps = (html: string) =>
-  [...html.matchAll(/\bdata-props="([^"]*)"/g)].map((match) =>
-    (match[1] ?? "")
-      .replace(/&quot;/g, '"')
-      .replace(/&#x27;|&#39;|&apos;/g, "'")
-      .replace(/&lt;/g, "<")
-      .replace(/&gt;/g, ">")
-      .replace(/&amp;/g, "&"),
-  );
-
 for (const path of [
   "/admin/app-0?signed=true",
   "/app/app-0?signed=true",
@@ -150,20 +130,15 @@ for (const path of [
     const spies = [
       spyOn(railSnapshot, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
       spyOn(settingsMiddleware, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
-      spyOn(help, "preloadLayoutHelp").mockResolvedValue(null),
-      spyOn(help, "getLayoutHelp").mockReturnValue(
-        path.includes("signed=true")
-          ? { documents, pageBase: "/help/apps/app-0", baseLocale: "en", locale: "en", manifestHash: "fixture-help" }
-          : null,
-      ),
     ];
     try {
       const response = await server.request(path);
       const html = await response.text();
       expect(response.status).toBe(200);
-      const instances = [...html.matchAll(/<solid-(?:island|client)\b/g)].length;
+      const { islands, total } = islandProps(html);
+      const instances = islands.length;
       const sources = [...html.matchAll(/<script id="cloud-shell-data" type="application\/json">([^<]*)<\/script>/g)];
-      const bytes = new TextEncoder().encode([...decodedProps(html), ...sources.map((match) => match[1] ?? "")].join("")).byteLength;
+      const bytes = total + sources.reduce((sum, match) => sum + Buffer.byteLength(match[1] ?? ""), 0);
       expect(instances).toBeLessThanOrEqual(4);
       expect(bytes).toBeLessThanOrEqual(20 * 1024);
       if (path.startsWith("/app/") || path.startsWith("/admin/")) {
