@@ -1,11 +1,13 @@
 import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
 import { useLocale } from "@k2b/ui";
-import { Canvas, Pane, Workspace } from "@k2b/ui/v2";
-import { createEffect, onCleanup, Show } from "solid-js";
+import { type Action, Canvas, Pane, Workspace } from "@k2b/ui/v2";
+import { createEffect, Match, onCleanup, Show, Switch } from "solid-js";
 import { assistantCommandMessages } from "../../commands";
 import { assistantSearchOptions } from "../assistant-search";
 import type { AssistantWorkspaceParts } from "../assistant-workspace";
 import { assistantMessages } from "../messages";
+import AssistantAppsV2 from "./AssistantAppsV2";
+import AssistantWaitingV2 from "./AssistantWaitingV2";
 import { assistantV2Messages } from "./assistant-v2-messages";
 
 /**
@@ -15,7 +17,8 @@ import { assistantV2Messages } from "./assistant-v2-messages";
 const drawing = { position: "absolute", inset: "0", display: "flex", "flex-direction": "column", "min-height": "0" } as const;
 
 /**
- * The panel's frame on v2 (`/app/assistant/panel`, `PanelLayout ui="v2"`): the chat and, while one is open, its tabs.
+ * The panel's frame on v2 (`/app/assistant/panel`, `PanelLayout ui="v2"`): the chat and, while one is open, its tabs;
+ * "Waiting for you" and Code take the chat's place as on the page, with the way back to the chat.
  * The panel is a narrow column beside the app, so it has no sidebar: the place bar, the place's Code, "Neuer Chat" and
  * "Alle Chats" (which opens the app) stand with the chat, as in v1's panel. The chat and those parts are Cloud's shared
  * chat parts and the panel's own, drawn in the Canvas.
@@ -32,6 +35,14 @@ export default function AssistantPanelFrameV2(frame: { w: AssistantWorkspacePart
   w.setV2Tabs(true);
   const focused = () => w.artifactWorkspace.mobile() === "workspace";
   const tabsOpen = () => w.artifactWorkspace.state().tabs.length > 0;
+  // The panel has no sidebar, so a view that takes the chat's place leads back to it.
+  const backToChat = (): Action => ({
+    label: w.activeConversation()?.title ?? w.t().newChat,
+    onClick: () => {
+      const open = w.chat.activeConversationId();
+      void (open ? w.openAndFocusConversation(open) : w.createAndFocusConversation());
+    },
+  });
   // The search of every chat on mod+shift+k while no chat is open, as v1's panel sidebar registered it; an open chat
   // registers the search of that chat on the same keys.
   createEffect(() => {
@@ -48,8 +59,7 @@ export default function AssistantPanelFrameV2(frame: { w: AssistantWorkspacePart
       }),
     );
   });
-  return (
-    <Workspace>
+  const Chat = () => (
       <Pane.Split>
         {/* One pane at a time in the panel, as in v1: the pane in front is the detail, and v2 hides the other one (still
             mounted, so a run or an editor in a tab keeps its state). */}
@@ -86,6 +96,32 @@ export default function AssistantPanelFrameV2(frame: { w: AssistantWorkspacePart
           </Pane>
         </Show>
       </Pane.Split>
+  );
+  return (
+    <Workspace>
+      <Switch fallback={<Chat />}>
+        <Match when={w.mainView() === "approvals"}>
+          <AssistantWaitingV2
+            back={backToChat()}
+            initial={w.approvalsRendered() ? w.props.approvals.page : undefined}
+            questions={() => w.waiting().entries}
+            questionsPage={w.openQuestions}
+            onJump={(question) => void w.jumpToQuestion(question)}
+            initialAutomations={w.approvalsRendered() ? w.props.initialAutomations : undefined}
+            timeZone={w.props.timeZone}
+            total={() => w.waiting().total}
+          />
+        </Match>
+        <Match when={w.mainView() === "code" && !w.codeDetailShown()}>
+          <AssistantAppsV2
+            back={backToChat()}
+            onCreateInChat={(prompt) => void w.createFromCodeView(prompt)}
+            userId={w.props.userId}
+            timeZone={w.props.timeZone}
+            initial={w.codeRendered() ? w.props.code?.page : undefined}
+          />
+        </Match>
+      </Switch>
     </Workspace>
   );
 }

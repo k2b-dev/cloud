@@ -4,6 +4,7 @@ import { type ShellData, ShellDataProvider } from "@k2b/cloud/ssr/shell-data";
 import { LocaleProvider } from "@k2b/ui";
 import type { ComponentProps } from "solid-js";
 import { render } from "solid-js/web";
+import AssistantPanel from "../AssistantPanel.island";
 import AssistantWorkspace from "../AssistantWorkspace.island";
 
 declare global {
@@ -48,8 +49,15 @@ window.addEventListener("cloud.search.open", (event) => {
   request.accepted = true;
   window.assistantV2Searches.push(request.options);
 });
-render(
-  () => (
+// The side panel's page (`/app/assistant/panel`) is a document of its own without the shell, as PanelLayout ui="v2" draws it.
+const Panel = () => (
+  <LocaleProvider locale={window.assistantV2Harness.locale}>
+    <div class="cloud-panel-page k2-ui" data-cloud-panel-page="" data-ui="v2">
+      <AssistantPanel {...window.assistantV2Harness.props} />
+    </div>
+  </LocaleProvider>
+);
+const Page = () => (
     <LocaleProvider locale={window.assistantV2Harness.locale}>
       <ShellDataProvider data={shell} skipScript>
         <div
@@ -72,7 +80,6 @@ render(
         </div>
       </ShellDataProvider>
     </LocaleProvider>
-  ),
-  document.getElementById("root")!,
 );
+render(() => (location.pathname === "/app/assistant/panel" ? <Panel /> : <Page />), document.getElementById("root")!);
 document.body.dataset.ready = "true";

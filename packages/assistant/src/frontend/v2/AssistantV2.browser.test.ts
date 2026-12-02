@@ -40,6 +40,11 @@ const wide: View = { name: "1440", width: 1440, height: 900, touch: false };
 const narrow: View = { name: "1024", width: 1024, height: 768, touch: false };
 const phone: View = { name: "390", width: 390, height: 844, touch: true };
 const large: View = { name: "1920", width: 1920, height: 1080, touch: false };
+/** The side panel beside an app: its page is a document of the panel's own width. */
+const panelViews: View[] = [
+  { name: "panel-352", width: 352, height: 844, touch: false },
+  { name: "panel-390", width: 390, height: 844, touch: false },
+];
 
 const pinPageClock = (instant: number) => {
   const RealDate = Date;
@@ -614,7 +619,7 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
   await page.route(`${ORIGIN}/**`, async (route: Route) => {
     const url = new URL(route.request().url());
     const method = route.request().method();
-    if (url.pathname === "/app/assistant" || url.pathname === "/app/assistant/code" || url.pathname.startsWith("/app/assistant/code/")) {
+    if (["/app/assistant", "/app/assistant/panel", "/app/assistant/code"].includes(url.pathname) || url.pathname.startsWith("/app/assistant/code/")) {
       const harness = { locale: "de", props: propsOf(scene, url) };
       const colors = [appAccentStyle(plum), appV2InkStyle(plum)].filter(Boolean).join(";");
       return route.fulfill({
@@ -1215,6 +1220,80 @@ describe("Assistant on v2", () => {
         await queue.getByText("Der Reihe nach.").waitFor();
         await shoot(page, `${view.name}-chat-busy-queue`);
         expect(await layoutProblems(page)).toEqual([]);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  for (const view of panelViews)
+    test(`${view.name}: Gustav's side panel draws the chat as the phone's page: its row, the sheet, the plan and the queue`, async () => {
+      const { context, page, errors, unanswered } = await open(view, "/app/assistant/panel", { results: true, busy: true });
+      try {
+        // No sidebar and no shell: the panel is one column beside the app.
+        expect(await page.locator('[data-k2-part="Nav"]').count()).toBe(0);
+        const queue = page.getByRole("region", { name: "Vorgemerkte Nachrichten" });
+        await queue.waitFor();
+        // The chat's own row names it and opens what it holds, once (mockup v2-assistant-panel-tabs, the phone's `.chead`).
+        expect(await page.locator(".gv-phead__title").textContent()).toBe("Rechnung 2026-118 prüfen");
+        expect(await page.locator(".assistant-context-head").count()).toBe(0);
+        const tops = await page.evaluate(() =>
+          [".k2b-chat-tasks", ".gq", ".assistant-chat-composer__column textarea", ".assistant-panel-row"].map(
+            (selector) => document.querySelector(selector)?.getBoundingClientRect().top ?? -1,
+          ),
+        );
+        expect(tops.every((top, index) => top >= 0 && (index === 0 || top > tops[index - 1]!))).toBe(true);
+        await settled(page);
+        await shoot(page, `${view.name}-chat`);
+        expect(await layoutProblems(page)).toEqual([]);
+        await page.getByRole("button", { name: "Inhalte dieses Chats" }).click();
+        const sheet = page.locator(".gv-sheet");
+        await sheet.locator('.k2-tab[aria-current="page"]', { hasText: "Aktuell" }).waitFor();
+        await settled(page);
+        await shoot(page, `${view.name}-sheet`);
+        await sheet.getByRole("button", { name: "Schließen" }).click();
+        await sheet.waitFor({ state: "detached" });
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  test("panel-390: a new chat in the side panel has no layout problem", async () => {
+    const { context, page, errors, unanswered } = await open(panelViews[1]!, "/app/assistant/panel", { open: false });
+    try {
+      await page.locator(".assistant-panel-row-end").waitFor();
+      await settled(page);
+      await shoot(page, "panel-390-new");
+      expect(await layoutProblems(page)).toEqual([]);
+      expect(errors).toEqual([]);
+      expect(unanswered).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+  for (const view of panelViews)
+    test(`${view.name}: "Waiting for you" takes the chat's place in the side panel and leads back to a chat`, async () => {
+      const { context, page, errors, unanswered } = await open(view, "/app/assistant/panel?approvals=1", { waiting: true });
+      try {
+        const pane = page.locator('[data-k2-part="Pane"][aria-label="Wartet auf dich"]');
+        await pane.getByText("Secrets", { exact: true }).waitFor();
+        await settled(page);
+        await shoot(page, `${view.name}-waiting`);
+        expect(await layoutProblems(page)).toEqual([]);
+        // The approval keeps its whole height: nothing after it starts above its end.
+        const [card, secrets] = await Promise.all([
+          pane.locator("article.cloud-approval").first().boundingBox(),
+          pane.getByText("Secrets", { exact: true }).boundingBox(),
+        ]);
+        expect(card).not.toBeNull();
+        expect(secrets!.y).toBeGreaterThanOrEqual(card!.y + card!.height);
+        const back = page.locator('[data-k2-part="Back"]');
+        expect(await back.isVisible()).toBe(true);
+        await back.click();
+        await page.locator(".k2b-chat-composer").waitFor();
+        expect(await pane.count()).toBe(0);
+        expect(new URL(page.url()).searchParams.has("approvals")).toBe(false);
         expect(errors).toEqual([]);
         expect(unanswered).toEqual([]);
       } finally {

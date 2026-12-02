@@ -1,7 +1,7 @@
 import type { AiOpenQuestion } from "@k2b/cloud/ai";
 import Approvals from "@k2b/cloud/approvals/list";
 import { useLocale } from "@k2b/ui";
-import { Band, Button, Canvas, Empty, Failed, List, Loading, Pane, Row, Section, StatusRow, useToast } from "@k2b/ui/v2";
+import { type Action, Band, Button, Canvas, Empty, Failed, List, Loading, Pane, Row, Section, StatusRow, useToast } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
 import type { WaitingAutomation } from "../../waiting-automations";
 import { type AssistantApprovalsViewProps, createWaitingPage } from "../AssistantApprovalsView";
@@ -15,7 +15,13 @@ import { iconName } from "./assistant-nav";
  * about, and the person's automations that need them, each a section of rows with the one way to act. The same state
  * as the v1 view (`createWaitingPage`), so the row above the field, its count and this page agree.
  */
-export default function AssistantWaitingV2(props: AssistantApprovalsViewProps & { total: () => number }) {
+export default function AssistantWaitingV2(
+  props: AssistantApprovalsViewProps & {
+    total: () => number;
+    /** The way back to the chat where no sidebar leads there (the side panel). */
+    back?: Action;
+  },
+) {
   const locale = useLocale();
   const t = () => assistantMessages.resolve([locale()]).t;
   const a = () => automationMessages.resolve([locale()]).t;
@@ -69,6 +75,8 @@ export default function AssistantWaitingV2(props: AssistantApprovalsViewProps & 
   return (
     <Pane
       label={t().waitingForYou}
+      back={props.back}
+      wideBack={Boolean(props.back)}
       // The statement only stands when it is true: not while the page loads, not beside a failed read.
       status={
         <Show when={!page.loading() && page.approvals()}>
