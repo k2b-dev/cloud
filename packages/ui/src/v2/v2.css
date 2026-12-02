@@ -290,6 +290,7 @@
   --k2-ws-toggle: initial;
   --k2-ws-collapse: initial;
   --k2-ws-drawer: initial;
+  --k2-ws-away: initial;
   --k2-drawer-w: initial;
   --k2-p: initial;
   --k2-range-start: initial;
@@ -638,7 +639,8 @@
    Equal in weight to the rule above and after it, weaker than the drawer's. */
 .k2-ui :where(.k2-ws[data-collapse-in-nav]:not([data-collapsed])) > .k2-ws-main > [data-slot="head"] {
   --k2-ws-collapse: none;
-  --k2-ws-drawer: 0;
+  /* no room while the sidebar stands; while it is a drawer or a sheet, the head keeps its room for that button */
+  --k2-ws-drawer: var(--k2-ws-away, 0);
 }
 .k2-ui .k2-nav-away {
   flex: none;
@@ -9370,10 +9372,7 @@
   .k2-ui .k2-ws[data-k2-room]:not(:is([data-k2-host-navigation], [data-k2-host-search], [data-k2-host-menu]) .k2-ws) > .k2-ws-main {
     --k2-ws-toggle: inline-flex;
     --k2-ws-drawer: 1;
-  }
-  /* also where the sidebar's Nav holds the button that puts it away (the head then reserves no room on a wide screen) */
-  .k2-ui .k2-ws[data-k2-room]:not(:is([data-k2-host-navigation], [data-k2-host-search], [data-k2-host-menu]) .k2-ws) > .k2-ws-main > [data-slot="head"] {
-    --k2-ws-drawer: 1;
+    --k2-ws-away: 1;
   }
   .k2-ui .k2-ws[data-k2-room]:not(:is([data-k2-host-navigation], [data-k2-host-search], [data-k2-host-menu]) .k2-ws) > .k2-ws-main > [data-slot="head"]:not(:has(> .k2-bar > .k2-bar-start > .k2-record-name)) {
     --k2-h-head: var(--k2-h-tabs);

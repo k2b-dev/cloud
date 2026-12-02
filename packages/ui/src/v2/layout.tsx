@@ -351,7 +351,7 @@ export const Workspace = (props: WorkspaceProps) => {
     `@media (min-width: 768px) { .k2-ui [data-k2-ws="${id}"] > .k2-ws-side { max-width: calc(100% - ${room() - width().default}px); } ` +
     `@container k2-ws-${id} (width < ${room()}px) { ` +
     `.k2-ui [data-k2-ws="${id}"] > :is(.k2-ws-side, .k2-ws-side + .k2-seam) { display: none; } ` +
-    `.k2-ui [data-k2-ws="${id}"] > .k2-ws-main { --k2-ws-toggle: inline-flex; --k2-ws-collapse: none; --k2-ws-drawer: 1; } } }`;
+    `.k2-ui [data-k2-ws="${id}"] > .k2-ws-main { --k2-ws-toggle: inline-flex; --k2-ws-collapse: none; --k2-ws-drawer: 1; --k2-ws-away: 1; } } }`;
   let element: HTMLDivElement | undefined;
   // The sidebar's width while its grip has moved it; its default until then. It gives the columns at most what they
   // need beyond their minimum (the room above without the sidebar's default).

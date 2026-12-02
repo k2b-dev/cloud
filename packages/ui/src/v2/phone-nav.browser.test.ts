@@ -124,7 +124,7 @@ for (const { scope, marker } of scopes)
     }, 20_000);
 
 for (const state of ["collapsible", "collapsed"] as const)
-  for (const width of [390, 320])
+  for (const width of [1024, 390, 320])
     test(`${width}px: the menu button covers nothing of the head of a ${state} workspace, before and after mounting`, async () => {
       const [sentMarkup, script] = await Promise.all([serverMarkup(`../v2-phone-nav-${state}`), demoBundle(`../v2-phone-nav-${state}`)]);
       const page = await browser.newPage({ viewport: { width, height: 900 } });
@@ -146,13 +146,17 @@ for (const state of ["collapsible", "collapsed"] as const)
           page.evaluate(() => {
             const button = document.querySelector(".k2-ws-toggle")!.getBoundingClientRect();
             const start = document.querySelector('[data-slot="head"] > .k2-bar > .k2-bar-start')!.getBoundingClientRect();
-            return { shown: button.width > 0, gap: start.left - button.right, collapse: document.querySelector(".k2-ws-collapse")!.getBoundingClientRect().width };
+            return {
+              shown: button.width > 0,
+              gap: start.left - button.right,
+              collapse: document.querySelector(".k2-ws-collapse")!.getBoundingClientRect().width,
+            };
           });
         await settled(page);
         const sent = await room();
         expect(sent.shown).toBe(true);
         expect(sent.gap).toBeGreaterThanOrEqual(0);
-        // the button that puts the sidebar away has no place on the phone
+        // the button that puts the sidebar away has no place beside it
         expect(sent.collapse).toBe(0);
         await page.locator("#root").evaluate((root) => {
           root.replaceChildren();
