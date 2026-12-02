@@ -52,11 +52,27 @@ for (const [width, column] of [
       const found = await page.evaluate(() => {
         const labels = [...document.querySelectorAll<HTMLElement>(".k2-facts dt")].map((dt) => Math.round(dt.getBoundingClientRect().left));
         const values = [...document.querySelectorAll<HTMLElement>(".k2-facts dd")].map((dd) => Math.round(dd.getBoundingClientRect().left));
+        const lines = [...document.querySelectorAll<HTMLElement>(".k2-fact-pair")].map((pair) => {
+          const top = (part: Element) => {
+            const range = document.createRange();
+            range.selectNodeContents(part);
+            const box = range.getClientRects()[0]!;
+            return box.top + box.height / 2;
+          };
+          return Math.round(Math.abs(top(pair.querySelector("dt")!) - top(pair.querySelector(".k2-fact-value")!)));
+        });
         const quote = getComputedStyle(document.querySelector(".k2-fact-value[data-quote]")!);
-        return { labels: [...new Set(labels)], values: [...new Set(values)], quote: [quote.borderLeftWidth, quote.paddingLeft] };
+        return {
+          labels: [...new Set(labels)],
+          values: [...new Set(values)],
+          apart: Math.max(...lines),
+          quote: [quote.borderLeftWidth, quote.paddingLeft],
+        };
       });
       expect(found.labels.length).toBe(1);
       expect(found.values.length).toBe(1);
+      // a label and the first line of its value stand on one line, beside each other
+      expect(found.apart).toBeLessThanOrEqual(1);
       // the label column and the gap of 8 px
       expect(found.values[0]! - found.labels[0]!).toBe(column + 8);
       expect(found.quote).toEqual(["2px", "10px"]);

@@ -1873,36 +1873,105 @@ const mixed = (input: HTMLInputElement, when: () => boolean) => {
   });
 };
 
+/** The tip with the reason of a box that cannot be chosen, loaded once by the first box that has one. */
+let markReason: Promise<typeof import("./mark-reason")> | undefined;
+const loadMarkReason = () =>
+  (markReason ??= import("./mark-reason").catch((error: unknown) => {
+    // the next focus or press asks again; until then the browser's own hint shows the reason to a pointer
+    markReason = undefined;
+    throw error;
+  }));
+
 /**
  * A box without visible words, named for assistive technology by a `label` or by the element `labelledBy` (internal:
- * "select all", "select this row", a row's box named by its title).
+ * "select all", "select this row", a row's box named by its title). With `unavailable` it cannot be chosen but still
+ * takes the focus, so the keyboard, a touch and assistive technology reach the reason.
  */
 export const MarkCheck = (
   props: ({ label: string; labelledBy?: undefined } | { label?: undefined; labelledBy: string }) & {
     checked?: boolean | "mixed";
+    unavailable?: string;
+    /** The id of the words of the reason, for a row that says it with its own focus. */
+    reasonId?: string;
+    disabled?: boolean;
     onChange?: (checked: boolean) => void;
     /** `false`: out of the tab order, where the thing around it takes the focus and Space (a tile of a grid). */
     focusable?: false;
   },
-) => (
-  <span class="k2-mark">
-    <input
-      class="k2-mark-input"
-      type="checkbox"
-      aria-label={props.label}
-      aria-labelledby={props.labelledBy}
-      tabindex={props.focusable === false ? -1 : undefined}
-      checked={props.checked === true}
-      ref={(input) => mixed(input, () => props.checked === "mixed")}
-      onChange={(event) => props.onChange?.(event.currentTarget.checked)}
-    />
-    <span class="k2-check" data-checked={props.checked ? "" : undefined} data-k2-mark="">
-      <Show when={props.checked}>
-        <Icon name={props.checked === "mixed" ? "minus" : "check"} />
+) => {
+  const own = createUniqueId();
+  const reason = () => props.reasonId ?? own;
+  const [box, setBox] = createSignal<HTMLInputElement>();
+  const [Reason, setReason] = createSignal<typeof import("./mark-reason").MarkReason>();
+  // a press on the box before its tip is there; leaving it takes the question back
+  let asked = false;
+  createEffect(() => {
+    const input = box();
+    if (props.unavailable === undefined || Reason() || !input) return;
+    let here = true;
+    const load = () =>
+      void loadMarkReason().then(
+        ({ MarkReason }) => here && setReason(() => MarkReason),
+        () => undefined,
+      );
+    load();
+    // a load that failed is tried again by the next focus or press in the row
+    const row = input.closest("tr, .k2-row") ?? input;
+    row.addEventListener("focusin", load);
+    row.addEventListener("pointerdown", load);
+    onCleanup(() => {
+      here = false;
+      row.removeEventListener("focusin", load);
+      row.removeEventListener("pointerdown", load);
+    });
+  });
+  return (
+    <span
+      class="k2-mark"
+      title={Reason() ? undefined : props.unavailable}
+      data-disabled={props.disabled || props.unavailable !== undefined ? "" : undefined}
+    >
+      <input
+        class="k2-mark-input"
+        type="checkbox"
+        disabled={props.disabled}
+        // not `disabled`: the box keeps the focus, so its reason can be read
+        aria-disabled={props.unavailable !== undefined ? "true" : undefined}
+        aria-describedby={props.unavailable !== undefined ? reason() : undefined}
+        aria-label={props.label}
+        aria-labelledby={props.labelledBy}
+        tabindex={props.focusable === false ? -1 : undefined}
+        checked={props.checked === true}
+        ref={(input) => {
+          mixed(input, () => props.checked === "mixed");
+          setBox(input);
+        }}
+        onClick={(event) => {
+          if (event.currentTarget.getAttribute("aria-disabled") !== "true") return;
+          event.preventDefault();
+          asked = true;
+        }}
+        onBlur={() => {
+          asked = false;
+        }}
+        onChange={(event) => props.onChange?.(event.currentTarget.checked)}
+      />
+      <span class="k2-check" data-checked={props.checked ? "" : undefined} data-k2-mark="">
+        <Show when={props.checked}>
+          <Icon name={props.checked === "mixed" ? "minus" : "check"} />
+        </Show>
+      </span>
+      <Show when={props.unavailable !== undefined}>
+        <span class="k2-hidden-text" id={reason()}>
+          {props.unavailable}
+        </span>
+      </Show>
+      <Show when={props.unavailable !== undefined && box() ? Reason() : undefined}>
+        {(Reason) => <Dynamic component={Reason()} box={box()!} reason={props.unavailable ?? ""} asked={asked} />}
       </Show>
     </span>
-  </span>
-);
+  );
+};
 
 /** An option of a `Choice`: words, or a value with its words and, for a person, their face before the words. */
 export type ChoiceOption =

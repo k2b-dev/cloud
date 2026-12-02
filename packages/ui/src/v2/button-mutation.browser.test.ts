@@ -19,12 +19,12 @@ beforeAll(async () => {
     (async () => {
       const [icons, regular, medium] = await Promise.all([
         readFile(resolve(import.meta.dir, "../../node_modules/@tabler/icons-webfont/dist/fonts/tabler-icons.woff2")),
-        readFile(resolve(import.meta.dir, "../../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2")),
-        readFile(resolve(import.meta.dir, "../../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-500-normal.woff2")),
+        readFile(resolve(import.meta.dir, "../../node_modules/@fontsource/onest/files/onest-latin-400-normal.woff2")),
+        readFile(resolve(import.meta.dir, "../../node_modules/@fontsource/onest/files/onest-latin-500-normal.woff2")),
       ]);
       return `@font-face { font-family: tabler-icons; src: url(data:font/woff2;base64,${icons.toString("base64")}) format("woff2"); }
-        @font-face { font-family: "IBM Plex Sans"; font-weight: 400; src: url(data:font/woff2;base64,${regular.toString("base64")}) format("woff2"); }
-        @font-face { font-family: "IBM Plex Sans"; font-weight: 500; src: url(data:font/woff2;base64,${medium.toString("base64")}) format("woff2"); }
+        @font-face { font-family: "Onest"; font-weight: 400; src: url(data:font/woff2;base64,${regular.toString("base64")}) format("woff2"); }
+        @font-face { font-family: "Onest"; font-weight: 500; src: url(data:font/woff2;base64,${medium.toString("base64")}) format("woff2"); }
         .ti { font-family: tabler-icons; font-style: normal; }
         .ti-loader-2::before { content: "\\f226"; } .ti-alert-triangle::before { content: "\\ea06"; }`;
     })(),

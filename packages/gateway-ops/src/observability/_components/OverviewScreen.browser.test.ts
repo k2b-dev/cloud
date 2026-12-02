@@ -57,10 +57,10 @@ beforeAll(async () => {
   const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
   if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
   icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
-  // the page's fonts as Cloud serves them (IBM Plex), the Latin faces inlined so the page needs no more files
-  const plexUrl = import.meta.resolve("@k2b/ui/fonts/plex.css");
+  // the page's fonts as Cloud serves them (Onest), the Latin faces inlined so the page needs no more files
+  const plexUrl = import.meta.resolve("@k2b/ui/fonts/onest.css");
   fonts = (await Bun.file(fileURLToPath(plexUrl)).text()).replace(/@font-face\{[^}]*\}/g, (face) =>
-    face.includes("plex") && !face.includes("-latin-") ? "" : face,
+    face.includes("url(") && !face.includes("-latin-") ? "" : face,
   );
   for (const match of new Set(fonts.match(/\.\/[^)"'?]+\.woff2(?:\?[^)"']*)?/g) ?? [])) {
     const file = fileURLToPath(new URL(match.replace(/\?.*$/, ""), plexUrl));
