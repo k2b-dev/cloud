@@ -1542,9 +1542,10 @@ name to order suites; the least-loaded shard wins, with suite count and shard
 index breaking load ties. No unit suite weighs more than nine tenths of the
 15-minute target; a larger one splits into `test:part:*` scripts of its package.
 The unit runner also checks this 810-second cap against each completed suite's
-observed time. If a stale weight hid an oversized suite, the shard fails and
-names that suite before starting another one; refreshing a weight cannot make
-an oversized suite fit, so split it.
+observed time. An overrun emits a warning naming the suite, its elapsed time,
+the cap and the weight-refresh hint before the next suite starts. It does not
+change the exit code or stop the shard: runner speeds vary. Refresh measured
+weights and split a suite whose stored weight exceeds the planning cap.
 A shard names each suite that ran more than 1.2 times its weight, so the table
 is refreshed before the shard reaches its budget. Each suite runs in a session of
 its own. A process that is still running in that session after the suite

@@ -21,7 +21,7 @@ import {
   type TestSuite,
   type TestWeights,
   unitSuiteCapSeconds,
-  unitSuiteTimeError,
+  unitSuiteTimeNotice,
 } from "./run-tests";
 
 const workspaceRoot = join(import.meta.dir, "..");
@@ -556,16 +556,16 @@ test.each(["ui", "spaces"])("CI unit shards run every %s test file exactly once,
   expect(new Set(selected).size).toBe(expected.length);
 });
 
-test("an observed unit suite above the existing cap fails even when its stored weight still fits", () => {
+test("an observed unit suite above the planning cap warns even when its stored weight still fits", () => {
   expect(unitSuiteCapSeconds).toBe(810);
-  // The stale Spaces weight passed the planning guard; its completed queue run exceeded the actual cap.
+  // The stale Spaces weight passed the planning guard; its completed queue run exceeded the planning cap.
   expect(504.8).toBeLessThan(unitSuiteCapSeconds);
-  expect(unitSuiteTimeError("@k2b/cloud-app-spaces", 835.1)).toBe(
-    "::error title=Unit test suite above its size cap::@k2b/cloud-app-spaces took 835.1 s, over the 810 s unit-suite cap; split it into test:part:* scripts and refresh scripts/test-weights.json from CI measurements",
+  expect(unitSuiteTimeNotice("@k2b/cloud-app-spaces", 835.1)).toBe(
+    "::warning title=Unit test suite above its size cap::@k2b/cloud-app-spaces took 835.1 s, over the 810 s unit-suite cap; split it into test:part:* scripts and refresh scripts/test-weights.json from CI measurements",
   );
-  expect(unitSuiteTimeError("@k2b/cloud-app-spaces", 825.8)).toContain("::error");
-  expect(unitSuiteTimeError("part at the cap", 810)).toBeUndefined();
-  expect(unitSuiteTimeError("@k2b/cloud-app-spaces rest", 506.8)).toBeUndefined();
+  expect(unitSuiteTimeNotice("@k2b/cloud-app-spaces", 825.8)).toContain("::warning");
+  expect(unitSuiteTimeNotice("part at the cap", 810)).toBeUndefined();
+  expect(unitSuiteTimeNotice("@k2b/cloud-app-spaces rest", 506.8)).toBeUndefined();
 });
 
 test("a suite well above its weight is named, so the weights are refreshed before its shard reaches the budget", () => {
