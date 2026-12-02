@@ -2008,6 +2008,9 @@ export const Table = <T,>(props: TableProps<T>) => {
                           <Show when={!retainingGroups()} fallback={loadingRow(itemPositions().get(item))}>
                             <tr
                               data-virtual-index={virtualized() ? itemPositions().get(item) : undefined}
+                              data-last={
+                                virtualized() && itemPositions().get(item) === items().length - 1 && !continuation()?.hasMore() ? "" : undefined
+                              }
                               aria-rowindex={virtualized() ? (itemPositions().get(item) ?? 0) + 2 : undefined}
                               data-open={target() ? "" : undefined}
                               data-selected={selection() && selected(current(), item.index) ? "" : undefined}
@@ -2227,6 +2230,7 @@ export const Table = <T,>(props: TableProps<T>) => {
                                       class="k2-virtual-item"
                                       role="listitem"
                                       data-virtual-index={phonePositions().get(item)}
+                                      data-last={phonePositions().get(item) === phoneItems().length - 1 && !continuation()?.hasMore() ? "" : undefined}
                                       aria-posinset={item.tree ? places().get(key(current(), item.index))?.position : item.index + 1}
                                       aria-setsize={
                                         item.tree

@@ -139,6 +139,7 @@ export const VirtualList = <T,>(props: VirtualListProps<T>) => {
                 data-virtual-index={index}
                 data-virtual-key={row()?.key}
                 data-group={group() ? "" : undefined}
+                data-last={index === entries().length - 1 && !continuation()?.hasMore() ? "" : undefined}
                 aria-posinset={row() ? row()!.position + 1 : undefined}
                 aria-setsize={row() ? (continuation()?.hasMore() ? -1 : props.items.length) : undefined}
                 tabindex={-1}

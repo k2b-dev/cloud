@@ -2642,6 +2642,15 @@
 .k2-ui .k2-row:not([data-digest]):not(:has(> .k2-row-lead > *)):not(.k2-list:has(> .k2-row > .k2-row-lead > *) > .k2-row) > .k2-row-lead {
   display: none;
 }
+/* One line beside a mark or a person: the sign stands in the middle of the line, so it gives the line no height of its
+   own (a line set on its baseline starts at the top of a taller sign, 2 px above its middle). The row keeps its room. */
+.k2-ui .k2-row[data-lines="1"]:is([data-mark], [data-avatar]) > .k2-row-lead:not(:has(> .k2-row-badge)) {
+  height: 0;
+  align-content: center;
+}
+.k2-ui .k2-row[data-avatar][data-lines="1"] {
+  min-height: calc(var(--k2-lead, 24px) + 17px);
+}
 .k2-ui .k2-row-lead > .k2-icon {
   color: var(--k2-c, var(--k2-subtle));
 }
@@ -3521,6 +3530,14 @@
 /* a list ends without a line, as a table does: what follows it brings its own; only a grid table keeps an end line */
 .k2-ui .k2-list > .k2-row:last-child {
   border-bottom: 0;
+}
+/* A virtual row stands in a slot of fixed height: the last one keeps its place and draws no line (`data-last`, since rows
+   outside the window are not there to count). */
+.k2-ui .k2-virtual-item[data-last] > .k2-row {
+  border-bottom-color: transparent;
+}
+.k2-ui .k2-table-scroll[data-virtual] tr[data-last] > td {
+  border-bottom-color: transparent;
 }
 /* A small table (in a group, on a record) wraps its text like the mockup; a table with column widths keeps one line
    and cuts with "…" (variant a): cut text never widens its column. */
@@ -4912,7 +4929,7 @@
    and 32 in a list that shows pictures of its things (a thumbnail or a type such as PDF: the mockup's lists of files
    and folders), its other marks such as folders with them (the phone gives every mark of a row 40, below) */
 .k2-ui .k2-row[data-mark][data-lines="1"] {
-  min-height: var(--k2-h-row-mark);
+  min-height: max(var(--k2-h-row-mark), calc(var(--k2-lead, 24px) + 13px));
   padding-block: 6px;
 }
 .k2-ui :is(.k2-list, .k2-sec):has(> .k2-row > .k2-row-lead > .k2-mk[data-preview]),
