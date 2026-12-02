@@ -29,6 +29,22 @@ const activityPage = {
   })),
   nextCursor: null,
 };
+/** Pins only Date in the page (timers and frames stay real), from this instant on. */
+const pinPageDate = (at: number) => {
+  const RealDate = Date;
+  const offset = at - RealDate.now(); // real clock: the page's distance to the pinned instant
+  class PinnedDate extends RealDate {
+    constructor(...args: ConstructorParameters<DateConstructor> | []) {
+      if (args.length === 0)
+        super(RealDate.now() + offset); // real clock: flows from the pinned instant
+      else super(...(args as ConstructorParameters<DateConstructor>));
+    }
+    static override now() {
+      return RealDate.now() + offset; // real clock: flows from the pinned instant
+    }
+  }
+  globalThis.Date = PinnedDate as DateConstructor;
+};
 const rowShapes = (rows: Locator) =>
   rows.evaluateAll((elements) =>
     elements.map((row) => {
@@ -131,7 +147,7 @@ for (const width of [1440, 390]) {
 
   test(`${width}: later activity loading reserves each avatar row and hides its control`, async () => {
     const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: "light" });
-    await page.clock.setFixedTime(new Date("2026-10-16T19:30:00.000Z"));
+    await page.addInitScript(pinPageDate, Date.parse("2026-10-16T19:30:00.000Z"));
     let release = () => {};
     const gate = new Promise<void>((done) => {
       release = done;
@@ -316,7 +332,7 @@ const open = async (width: number, delayActivity = false, state = "many", activi
     requested = resolve;
   });
   try {
-    await page.clock.setFixedTime(new Date("2026-10-16T19:30:00.000Z"));
+    await page.addInitScript(pinPageDate, Date.parse("2026-10-16T19:30:00.000Z"));
     if (delayActivity || activityState)
       await page.route("**/api/notebooks/overview/activity?*", async (route) => {
         if (delayActivity) {
