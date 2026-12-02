@@ -175,17 +175,8 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
     if (next === "custom" && !customCss().trim()) setCustomCss(MINIMAL_CUSTOM_CSS);
   };
 
-  /** What the preview column says first: making it, it failed, it is out of date, it is made, or none yet. */
-  const lead = () =>
-    busy()
-      ? t().generatingPdf
-      : error()
-        ? t().generationFailedTitle
-        : stale()
-          ? t().staleTitle
-          : previewUrl()
-            ? t().generationComplete
-            : t().emptyTitle;
+  /** The preview's state; a failed conversion is explained once in its Notice. */
+  const lead = () => (busy() ? t().generatingPdf : stale() ? t().staleTitle : previewUrl() ? t().generationComplete : t().emptyTitle);
   const template = () => templateOptions(t()).find((option) => option.id === templateId());
   const sizeOf = (bytes: number) =>
     new Intl.NumberFormat(locale(), {

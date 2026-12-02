@@ -239,7 +239,11 @@ export function DocumentMarkdownView(props: DocumentMarkdownViewProps = {}) {
         </Show>
         <Show when={error()}>
           {(message) => (
-            <Notice tone="bad" title={t().conversionFailedTitle}>
+            <Notice
+              tone="bad"
+              title={t().conversionFailedTitle}
+              actions={[{ label: t().chooseDocument, icon: "file-upload", onClick: choose }]}
+            >
               {message()}
             </Notice>
           )}

@@ -31,6 +31,65 @@ const SCREENS = [
   "image-converter",
 ];
 const shots = process.env.CLOUD_TOOLS_SHOTS;
+for (const width of [1440, 390])
+  test(`${width}: a first conversion failure keeps a visible picker and the PDF failure is said once`, async () => {
+    for (const kind of ["document-markdown", "markdown-pdf"]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: "light" });
+      try {
+        await page.route("**/tools/api/**", (route) =>
+          route.fulfill({ status: 422, json: { message: "Die Vorlage ist nicht verfügbar." } }),
+        );
+        await page.goto(`${server.url.href}?screen=${kind}`);
+        if (kind === "document-markdown") {
+          const chooser = page.waitForEvent("filechooser");
+          await page.getByRole("button", { name: "Dokument wählen" }).first().click();
+          await (await chooser).setFiles({
+            name: "angebot-1047.docx",
+            mimeType: "application/octet-stream",
+            buffer: Buffer.from("fixture"),
+          });
+        } else {
+          await page.getByRole("textbox", { name: "Markdown" }).fill("# Angebot 1047\n\nKüchenfront Eiche, 2 Stück");
+          await page.getByRole("button", { name: "PDF erstellen" }).first().click();
+        }
+        await page.getByText("Die Vorlage ist nicht verfügbar.").waitFor();
+        await settled(page);
+        if (shots) await page.screenshot({ path: resolve(shots, `${kind}-failed-light-${width}.png`) });
+        if (kind === "document-markdown") {
+          const recovery = page.locator('[data-k2-part="Notice"]').getByRole("button", { name: "Dokument wählen" });
+          await recovery.waitFor();
+          await page.unroute("**/tools/api/**");
+          await page.route("**/tools/api/documents/markdown", (route) =>
+            route.fulfill({
+              json: {
+                filename: "angebot-1047.docx",
+                format: "docx",
+                markdown: "# Angebot 1047",
+                inputBytes: 18_432,
+                outputBytes: 14,
+                truncated: false,
+              },
+            }),
+          );
+          const chooser = page.waitForEvent("filechooser");
+          await recovery.click();
+          await (await chooser).setFiles({
+            name: "angebot-1047.docx",
+            mimeType: "application/octet-stream",
+            buffer: Buffer.from("fixture"),
+          });
+          await page.getByRole("heading", { name: "angebot-1047.docx" }).waitFor();
+          await page.locator('[data-k2-part="Notice"][data-tone="bad"]').waitFor({ state: "detached" });
+        } else {
+          expect(await page.getByText("PDF-Erstellung fehlgeschlagen", { exact: true }).count()).toBe(1);
+          expect(await page.getByRole("textbox", { name: "Markdown" }).inputValue()).toBe("# Angebot 1047\n\nKüchenfront Eiche, 2 Stück");
+          expect(await page.getByRole("button", { name: "PDF erstellen" }).first().isEnabled()).toBe(true);
+        }
+      } finally {
+        await page.close();
+      }
+    }
+  }, 60_000);
 type Browser = Awaited<ReturnType<typeof launchBrowser>>;
 type Page = Awaited<ReturnType<Browser["newPage"]>>;
 let browser: Browser;
