@@ -236,6 +236,10 @@ Mark a stable downstream element `data-v2-anchor="rows"` (unique name),
 so loading/default captures at the same width, theme and detail mode can
 warn when a late band moves it. Compare both states in the same run.
 
+A `RecordHead wrap` in a head bar shows its full name at every width.
+The head grows with the name, with the same height before and after
+hydration. Break between words; break a token only when it cannot fit.
+
 ### 5. The open object has a tinted head
 
 The object a person opened gets a head in the owner tint:
