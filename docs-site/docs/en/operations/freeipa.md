@@ -230,6 +230,17 @@ Cloud request alone does not repair NFS ownership.
 **Sync Cron** (`freeipa.sync_cron`) defaults to `*/5 * * * *`: every five minutes
 in the Cloud timezone. Use Operations to inspect sync logs.
 
+Cloud now requests a synchronization after a group change; before, this
+happened at the next scheduled one. This covers adding or removing members,
+including nested groups, and deleting a group through Cloud. Requests join
+the same queued or running synchronization rather than stacking runs.
+
+Derived roles and the profile usually follow with the requested run, at the
+latest with the next successful scheduled one. A run already in progress may
+have read the directory before the edit. Request failures are logged and do
+not fail the completed group change. The ordinary synchronization guards still
+apply; resolve any reported failure before reconciliation can complete.
+
 ## Configure destructive-change guards
 
 Synchronization stops without destructive changes if FreeIPA returns an

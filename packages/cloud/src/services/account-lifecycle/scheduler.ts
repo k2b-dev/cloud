@@ -462,6 +462,9 @@ const ensureRegistered = async (): Promise<void> => {
 };
 
 export const lifecycleJobs = {
+  /** Group edits join the ordinary scheduled scan; the schedule remains the recovery path. */
+  submitIpaSync: async (): Promise<string> => (await ipaSyncJob().submit({ key: "scheduled", input: null, coalesce: true })).jobId,
+
   start: async (config: { notificationSender: AccountLifecycleNotificationSender }): Promise<void> => {
     notificationSender = config.notificationSender;
     if (started) return;
