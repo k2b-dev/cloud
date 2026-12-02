@@ -2,13 +2,18 @@ import type { AiOpenQuestion } from "@k2b/cloud/ai";
 import Approvals from "@k2b/cloud/approvals/list";
 import { useLocale } from "@k2b/ui";
 import { Band, Button, Canvas, Empty, Failed, List, Loading, Pane, Row, Section, StatusRow, useToast } from "@k2b/ui/v2";
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, For, onMount, Show } from "solid-js";
 import type { WaitingAutomation } from "../../waiting-automations";
 import { type AssistantApprovalsViewProps, createWaitingPage } from "../AssistantApprovalsView";
 import { automationMessages } from "../AssistantWaitingAutomations";
 import { WAITING_KIND_ICON } from "../AssistantWaitingStrip";
 import { assistantMessages } from "../messages";
 import { iconName } from "./assistant-nav";
+
+/** An entry's title, which names its row and is how the controller finds that row (`waiting-questions-page.ts`). */
+const EntryTitle = (props: { entry: { id: string; short: string } }) => (
+  <span data-waiting-question={props.entry.id}>{props.entry.short}</span>
+);
 
 /**
  * Waiting for you on v2: one statement of how much waits, then the approvals, the secrets and the versions Gustav asks
@@ -21,6 +26,8 @@ export default function AssistantWaitingV2(props: AssistantApprovalsViewProps & 
   const a = () => automationMessages.resolve([locale()]).t;
   const toast = useToast();
   const page = createWaitingPage(props);
+  // Where the controller finds an entry's title after loading more, to focus its row (a v2 Pane and Row take no ref).
+  onMount(() => page.setElement(document.body));
   // The one count of what waits, the same as the sidebar's badge and the row above the field.
   const total = () => props.total();
   const [restoring, setRestoring] = createSignal<string | null>(null);
@@ -40,14 +47,18 @@ export default function AssistantWaitingV2(props: AssistantApprovalsViewProps & 
     await page.refreshAutomations();
     setRestoring(null);
   };
-  const questionRows = (questions: readonly AiOpenQuestion[]) => (
+  // A component, not a call in the JSX: a call reads the entries where it stands, so every live change would build the
+  // list anew and take the focus from its rows.
+  const QuestionRows = (rows: { questions: readonly AiOpenQuestion[] }) => (
     <List label={t().waitingForYou}>
-      <For each={questions}>
+      <For each={rows.questions}>
         {(question) => (
           <Row
             icon={iconName(WAITING_KIND_ICON[question.kind], "alert-circle")}
             lines={
-              question.conversationTitle ? [question.short, t().waitingInChat({ title: question.conversationTitle })] : [question.short]
+              question.conversationTitle
+                ? [<EntryTitle entry={question} />, t().waitingInChat({ title: question.conversationTitle })]
+                : [<EntryTitle entry={question} />]
             }
             onOpen={() => props.onJump(question)}
             action={{ label: t().waitingView, onClick: () => props.onJump(question) }}
@@ -97,12 +108,12 @@ export default function AssistantWaitingV2(props: AssistantApprovalsViewProps & 
               </Show>
               <Show when={page.secrets().length > 0}>
                 <Section icon="key" title={t().waitingSecrets} count={page.secrets().length}>
-                  {questionRows(page.secrets())}
+                  <QuestionRows questions={page.secrets()} />
                 </Section>
               </Show>
               <Show when={page.versions().length > 0}>
                 <Section icon="power" title={t().waitingVersions} count={page.versions().length}>
-                  {questionRows(page.versions())}
+                  <QuestionRows questions={page.versions()} />
                 </Section>
               </Show>
               <Show when={page.automationsShow()}>
@@ -116,8 +127,8 @@ export default function AssistantWaitingV2(props: AssistantApprovalsViewProps & 
                               icon="alert-circle"
                               lines={
                                 entry.reason
-                                  ? [entry.short, entry.archivedChat ? a().chat_missing_archived : a()[entry.reason]]
-                                  : [entry.short]
+                                  ? [<EntryTitle entry={entry} />, entry.archivedChat ? a().chat_missing_archived : a()[entry.reason]]
+                                  : [<EntryTitle entry={entry} />]
                               }
                               href={entry.archivedChat ? entry.href : undefined}
                               action={automationAction(entry)}
@@ -133,17 +144,19 @@ export default function AssistantWaitingV2(props: AssistantApprovalsViewProps & 
           )}
         </Show>
       </Show>
-      <Show when={page.paging().cursor || page.paging().failed}>
-        <Band>
-          <Button
-            variant="text"
-            icon={page.paging().failed ? "refresh" : "chevron-down"}
-            busy={page.paging().loading}
-            onClick={() => void page.loadMore()}
-          >
-            {page.paging().failed ? t().codeViewRetry : t().waitingLoadMore}
-          </Button>
-        </Band>
+      <Show
+        when={page.paging().failed}
+        fallback={
+          <Show when={page.paging().cursor}>
+            <Band>
+              <Button variant="text" icon="chevron-down" busy={page.paging().loading} onClick={() => void page.loadMore()}>
+                {t().waitingLoadMore}
+              </Button>
+            </Band>
+          </Show>
+        }
+      >
+        <Failed text={t().waitingFailed} onRetry={() => void page.loadMore()} />
       </Show>
     </Pane>
   );
