@@ -71,7 +71,6 @@
 .cb-stat .v {
   margin-top: 4px;
   font: var(--k2-t-lead);
-  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 .cb-stat .o {

@@ -159,7 +159,7 @@
      can never disagree on glyph advance widths. The four critical
      subtleties:
        1. `font-synthesis: none` — only-loaded weights (400/500/600
-          for IBM Plex Mono) get used. Asking for 700 would synthesise
+          for Geist Mono) get used. Asking for 700 would synthesise
           a faux-bold, and synthesised bold does NOT preserve mono
           glyph widths.
        2. `font-variant-ligatures: none` + `font-feature-settings`
@@ -170,14 +170,14 @@
        4. `text-rendering: geometricPrecision` — disables kerning so
           even non-monospace fallback fonts don't shift glyph X
           positions across layers. */
-  /* IBM Plex Mono is shipped via `/public/fonts.css` (regular + italic +
+  /* Geist Mono is shipped via `/public/fonts.css` (regular + italic +
      500 + 600 weights). Pinning the font here means the
      editor looks identical across OSes and we control the italic
      variant precisely. The bold/heading "weight" is faked via
      text-shadow further down so we never actually request a weight
      the loaded font lacks. The trailing `monospace` is a last-ditch
-     fallback if Plex Mono ever fails to load. */
-  font-family: "IBM Plex Mono", monospace !important;
+     fallback if Geist Mono ever fails to load. */
+  font-family: "Geist Mono", monospace !important;
   font-size: 0.875rem !important; /* 14px */
   line-height: 1.55 !important;
   font-weight: 400 !important;
@@ -334,7 +334,7 @@
   position: absolute !important;
   inset: 0 !important;
   padding: 0.625rem 0.75rem !important;
-  font-family: "IBM Plex Mono", monospace !important;
+  font-family: "Geist Mono", monospace !important;
   font-size: 0.875rem !important;
   line-height: 1.55 !important;
   font-weight: 400 !important;
@@ -398,7 +398,7 @@
   @apply text-zinc-800 dark:text-zinc-200;
 }
 
-/* Italic: real `font-style: italic`. IBM Plex Mono Italic 400 is
+/* Italic: real `font-style: italic`. Geist Mono Italic 400 is
    loaded as a separate face (see global.css) and is designed as
    monospace — its glyph advance widths match the regular face. The
    `!important` defeats the layer-level `font-style: normal !important`

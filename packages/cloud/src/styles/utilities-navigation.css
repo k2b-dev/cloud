@@ -1335,6 +1335,13 @@
   line-height: 1rem;
 }
 
+/* the German links and both settings fit one row of a 430 px phone with 12 px between the two groups */
+@media (width < 30rem) {
+  .minimal-layout-footer {
+    column-gap: 0.75rem;
+  }
+}
+
 .minimal-layout-footer__links,
 .minimal-layout-footer__preferences {
   display: flex;

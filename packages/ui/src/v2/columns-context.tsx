@@ -1,4 +1,6 @@
 import { type Accessor, createContext, type JSX } from "solid-js";
+import type { NavItem, NavProps } from "./components";
+import type { RailWords } from "./rail-messages";
 
 /**
  * A column of the workspace and what it needs at least: its minimum, or 400 px for a column without a width; a detail
@@ -32,10 +34,19 @@ export const OverPage = (props: { children: JSX.Element }) => (
   </ColumnsContext.Provider>
 );
 
-/**
- * A sidebar the person may put away (`Workspace collapsible`) tells the `Nav` in it: the first Nav (`claim`) carries
- * the button that puts it away at the end of its title row, and the head's button then only brings it back. The claim
- * gives back its release, for when that Nav goes; a later Nav then claims it.
- */
-export type SidebarAway = { collapsible: () => boolean; controls: string; claim: () => (() => void) | undefined };
-export const SidebarAwayContext = createContext<SidebarAway>();
+/** A fold of the sidebar, as the rail shows it. */
+export type RailFold = { item: NavItem; items: readonly NavItem[]; current: boolean };
+/** What a sidebar that narrows to a rail brings along (`navRail`). */
+export type RailLook = {
+  /** Whether everything the Nav holds has a symbol; `own`: it holds parts of the app's own (its rows, a switcher). */
+  fits: (nav: NavProps, own: boolean) => boolean;
+  /** What the seam says. */
+  words: (locale: string) => RailWords;
+  /** Narrows or opens the sidebar of a Workspace as its seam asks. */
+  collapse: (workspace: HTMLElement, collapsed: boolean) => void;
+  /** A fold's symbol with its menu. */
+  fold: (props: RailFold) => JSX.Element;
+};
+/** Each Nav of a sidebar tells its Workspace what it holds, and learns the rail the Workspace asks for. */
+export type Rail = { look: Accessor<RailLook | undefined>; claim: (nav: NavProps, own: Accessor<unknown>) => () => void };
+export const RailContext = createContext<Rail>();

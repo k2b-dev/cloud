@@ -79,7 +79,7 @@ const server = Bun.serve({
     }
     return new Response(
       '<!doctype html><html class="light" lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
-        '<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/ui-dist/plex.css"><link rel="stylesheet" href="/ui-dist/tabler.css"></head><body class="k2b-ui" style="margin:0">' +
+        '<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/ui-dist/onest.css"><link rel="stylesheet" href="/ui-dist/tabler.css"></head><body class="k2b-ui" style="margin:0">' +
         '<div id="root" style="width:min(25rem,100%);height:100dvh;display:flex;flex-direction:column"></div><script src="/harness.js"></script></body></html>',
       { headers: { "Content-Type": "text/html" } },
     );

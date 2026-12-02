@@ -69,6 +69,8 @@ export type MenuItem = {
   current?: string;
   /** An entry that toggles: `onClick` flips it. */
   checked?: boolean;
+  /** The entry leads to the page that is open (`aria-current`): it keeps its link and carries the app's tint. */
+  page?: boolean;
   /** A submenu, opened to the side. */
   items?: readonly MenuEntry[];
   /**
@@ -158,6 +160,8 @@ type MenuRootProps = MenuProps & {
   pointerOnly?: boolean;
   /** Made from an `Action` with `items`: it folds into a bar's "…" as a submenu with these entries (see `ActionMenu`). */
   folds?: boolean;
+  /** Opens to this side of its button, at its top, as the entries of a fold beside the rail do. */
+  side?: "left" | "right";
 };
 
 /**
@@ -392,6 +396,9 @@ const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; 
     get disabled() {
       return props.item.disabled;
     },
+    get "aria-current"() {
+      return props.item.page ? ("page" as const) : undefined;
+    },
   };
   // merged, not spread: a spread would read the getters of `shared` (disabled, danger) once
   const keyed = mergeProps(shared, {
@@ -533,7 +540,14 @@ const MenuRoot = (props: MenuRootProps) => {
       >
         <TriggerFace icon={props.icon ?? (iconOnly() ? "dots" : undefined)} label={words()} iconOnly={iconOnly()} chevron={!iconOnly()} />
       </level.Trigger>
-      <level.Popup class="k2-menu" data-k2-part="Menu" side="bottom" align={align()} sideOffset={4} collisionPadding={edgeRoom}>
+      <level.Popup
+        class={props.side ? "k2-menu k2-nav-rail-menu" : "k2-menu"}
+        data-k2-part="Menu"
+        side={props.side ?? "bottom"}
+        align={props.side ? "start" : align()}
+        sideOffset={props.side ? 8 : 4}
+        collisionPadding={edgeRoom}
+      >
         <Entries level={level} entries={items()} />
       </level.Popup>
     </>
@@ -637,6 +651,9 @@ export const Menu = Object.assign(PublicMenu, { Context: MenuContext });
 
 /** The menu of an `Action` with `items` (internal to `ActionButton`): a bar's "…" takes it in as a submenu. */
 export const ActionMenu = (props: MenuProps) => <MenuRoot {...props} folds />;
+
+/** The menu of a fold beside the rail (internal to `Nav`). */
+export const RailMenu = (props: MenuProps & { side: "left" | "right" }) => <MenuRoot {...props} />;
 
 /** The "…" of a tree place or a media tile (internal, see `MenuRootProps`). */
 export const PointerMenu = (props: MenuProps) => <MenuRoot {...props} pointerOnly />;

@@ -56,8 +56,6 @@ const codeSeed = (html: string) => {
   );
   return props.code;
 };
-/** The Code destinations load their code in the browser; the server renders their loading surface. */
-const codeLoading = '<div class="assistant-deferred-feedback">';
 /** The page's My apps & automations on v2: its pane stands and holds the rows' place while the view's code loads. */
 const appsLoading = /data-k2-part="Pane"[^>]*aria-label="Code"[\s\S]*?data-k2-part="Loading"/;
 /** What a loaded Code destination shows from its seed, rendered the way the browser does after the code arrives. */
@@ -893,7 +891,6 @@ test("a personal Code opens at its own address with the shared Code page; a malf
   });
   const html = await response.text();
   // v2: the server draws the Code project view itself (mockup code-projekte v21), no loading surface first.
-  expect(html).not.toContain(codeLoading);
   expect(html).toMatch(/class="cp" data-tab="overview"/);
   expect(html).toMatch(/<h1[^>]*>Weekly sales report<\/h1>/);
   const seed = codeSeed(html);

@@ -31,12 +31,12 @@ export type ShellAssets = {
 
 /** Serves the page's stylesheets (path to text, in the order of its head), the Plex fonts and the icons at their paths. */
 export const loadShellAssets = async (sheets: Record<string, string>): Promise<ShellAssets> => {
-  const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/plex.css")));
+  const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")));
   const icons = await Bun.file(resolve(uiDist, "tabler.css")).text();
   const iconFont = /tabler-icons-[\w-]+\.woff2/.exec(icons)?.[0];
   if (!iconFont) throw new Error("The Tabler preset names no font");
   const stylesheets: Record<string, string> = {
-    "/public/fonts.css": (await Bun.file(resolve(uiDist, "plex.css")).text()).replaceAll("./fonts/", "/public/fonts/"),
+    "/public/fonts.css": (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "/public/fonts/"),
     "/public/tabler-icons.css": icons.replace(/\.\/tabler-icons-[\w-]+\.woff2(\?[^)]*)?/, "/public/tabler-icons.woff2"),
     ...sheets,
   };

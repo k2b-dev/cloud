@@ -50,14 +50,14 @@ const MailLinkItemDialogV2 = lazy(async () => {
 });
 
 /**
- * The message frame's defaults on v2 (mockup mail.html): reading text in IBM Plex Sans 14/22 (the frame loads Cloud's
+ * The message frame's defaults on v2 (mockup mail.html): reading text in Onest 14/22 (the frame loads Cloud's
  * shared faces, `sharedFontsOrigin`; system-ui stands in until they arrive) in the second text colour (n800), 8 px between
  * paragraphs and none above the first or after the last, so the attachments follow at the band's own gap. The frame
  * cannot read the page's tokens, so the values stand here; each selector weighs no more than a message's own, which
  * follow and win, so an HTML mail keeps its fonts and spacing.
  */
 const MAIL_V2_FRAME_STYLE =
-  'body { font-family: "IBM Plex Sans", system-ui, sans-serif; font-size: 14px; line-height: 22px; color: #27272a; } ' +
+  'body { font-family: "Onest", "Onest Fallback", system-ui, sans-serif; font-size: 14px; line-height: 22px; color: #27272a; } ' +
   "p { margin: 0 0 8px; } p:last-child { margin-bottom: 0; }";
 
 /** One message of the open conversation: who wrote it, its text in its own sandboxed frame, its attachments. */
