@@ -9,91 +9,84 @@ const KeptAttemptSchema = z.object({
   inlineCreates: z.record(z.string(), z.array(z.object({ tempId: z.string(), data: record }))),
   /** Titles of the records the answers link to, no others. */
   relationLabels: z.record(z.string(), z.string()),
-  /** The form's fields when it was sent, by ID: what they are called and what they take. */
-  fields: z.record(z.string(), z.object({ label: z.string(), shape: z.string() })),
-  /** The visitor is asked before the answers show. */
-  ask: z.boolean(),
 });
 export type KeptAttempt = z.infer<typeof KeptAttemptSchema>;
-const StoredSchema = KeptAttemptSchema.extend({ epoch: z.string().nullable() });
+const StoredSchema = KeptAttemptSchema.extend({ epoch: z.string().nullable(), signature: z.string() });
+
+/** A fifth of the 5 MB a browser gives all of an origin's apps together. */
+const MAX_STORED_CHARACTERS = 500_000;
 
 /**
  * One send nobody confirmed, kept in this tab until it is confirmed, refused or discarded: its answers and its key, so
  * a reload can finish the same send instead of starting a second one. The server knows a key as long as the form's
  * table exists, so a kept one never outlives it.
  *
- * Only a reload or a way back brings it up again, for the same visitor of the same form; every other attempt of the tab
- * ends with it. Signing out ends it as it ends the account's other browser data (its epoch). A copied tab leaves it to
- * the tab that holds it. Nobody can tell two anonymous people apart, so a way back asks first.
+ * Only a reload brings it up again, for the same visitor and the same form (`signature`); any other visit ends it, and
+ * so does signing out, as it ends the account's other browser data (its epoch).
  */
-export const createKeptAttempt = (input: { token: string; visitor: string | null; restore: (attempt: KeptAttempt) => unknown }) => {
+export const createKeptAttempt = (input: {
+  token: string;
+  visitor: string | null;
+  signature: string;
+  restore: (attempt: KeptAttempt) => void;
+  /** The form's author changed it since the send; the attempt is gone. */
+  changed: () => void;
+}) => {
   const storageKey = keptAttemptKey(input.token, input.visitor);
-  let release: (() => void) | undefined;
-
+  const epochKey = input.visitor ? `cloud:user-epoch:${input.visitor}` : undefined;
   /** Changes when this account's data in this browser ends (`signOutBrowserSession`). */
-  const epoch = () => (input.visitor ? localStorage.getItem(`cloud:user-epoch:${input.visitor}`) : null);
-  /** Claims the attempt for this tab, while it lives; false if another tab has it. A page without locks claims all. */
-  const claim = (attempt: KeptAttempt) =>
-    new Promise<boolean>((resolve) => {
-      if (!navigator.locks) return resolve(true);
-      release?.();
-      navigator.locks
-        .request(`${storageKey}:${attempt.payload.idempotencyKey}`, { ifAvailable: true }, (lock) => {
-          resolve(lock !== null);
-          return lock ? new Promise<void>((done) => (release = done)) : undefined;
-        })
-        .catch(() => resolve(true));
-    });
+  const epochNow = () => (epochKey ? localStorage.getItem(epochKey) : null);
+  let epoch: string | null | undefined;
   const drop = () => {
-    release?.();
-    release = undefined;
     try {
       sessionStorage.removeItem(storageKey);
     } catch {
       // a browser that keeps nothing has nothing to drop
     }
   };
-  const store = (attempt: KeptAttempt) => {
-    try {
-      sessionStorage.setItem(storageKey, JSON.stringify({ ...attempt, epoch: epoch() }));
-    } catch {
-      // without storage the attempt can still be finished while the page stays open
-    }
-  };
-  const read = (): KeptAttempt | undefined => {
-    try {
-      const raw = sessionStorage.getItem(storageKey);
-      const stored = raw ? StoredSchema.safeParse(JSON.parse(raw)).data : undefined;
-      return stored && stored.epoch === epoch() ? stored : undefined;
-    } catch {
-      return undefined;
-    }
-  };
-  onMount(async () => {
+  onMount(() => {
     dropKeptAttempts(storageKey);
-    const ended = (event: Event) => {
+    const onSignOut = (event: Event) => {
       if (event instanceof CustomEvent && event.detail?.userId === input.visitor) drop();
     };
-    window.addEventListener("cloud:user-storage-invalidated", ended);
-    onCleanup(() => window.removeEventListener("cloud:user-storage-invalidated", ended));
-    const attempt = read();
-    if (!attempt) return drop();
-    const [visit] = performance.getEntriesByType("navigation");
-    const way = visit !== undefined && "type" in visit ? visit.type : undefined;
-    if ((way !== "reload" && way !== "back_forward") || !(await claim(attempt))) return drop();
-    const ask = attempt.ask || (way === "back_forward" && !input.visitor);
-    if (ask) store({ ...attempt, ask });
-    input.restore({ ...attempt, ask });
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== null && event.key === epochKey) drop();
+    };
+    window.addEventListener("cloud:user-storage-invalidated", onSignOut);
+    window.addEventListener("storage", onStorage);
+    onCleanup(() => {
+      window.removeEventListener("cloud:user-storage-invalidated", onSignOut);
+      window.removeEventListener("storage", onStorage);
+    });
+    try {
+      epoch = epochNow();
+      const raw = sessionStorage.getItem(storageKey);
+      if (!raw) return;
+      const stored = StoredSchema.safeParse(JSON.parse(raw)).data;
+      const [visit] = performance.getEntriesByType("navigation");
+      const reloaded = visit !== undefined && "type" in visit && visit.type === "reload";
+      if (!stored || !reloaded || stored.epoch !== epoch) return drop();
+      if (stored.signature === input.signature) return input.restore(stored);
+      drop();
+      input.changed();
+    } catch {
+      drop();
+    }
   });
-  onCleanup(() => release?.());
 
   return {
-    /** Keeps an attempt, or what changed about it. */
-    keep: (attempt: KeptAttempt) => {
-      store(attempt);
-      void claim(attempt);
+    /** Keeps the attempt; false if a reload would lose it: no storage, no room, or the account signed out. */
+    keep: (attempt: KeptAttempt): boolean => {
+      try {
+        if (epoch === undefined || epoch !== epochNow()) return false;
+        const stored = JSON.stringify({ ...attempt, epoch, signature: input.signature });
+        if (stored.length > MAX_STORED_CHARACTERS) return false;
+        sessionStorage.setItem(storageKey, stored);
+        return true;
+      } catch {
+        return false;
+      }
     },
-    store,
     drop,
   };
 };

@@ -28,7 +28,7 @@ export function PublicFormHead(props: { title: string; description?: string; ima
 export function PublicFormFrame(props: {
   ref: (form: HTMLFormElement) => void;
   ready: boolean;
-  /** The browser keeps no typed text of its own: it would put it back before the form can ask whose it is. */
+  /** The browser keeps no typed text of its own: after a way back it would show an unconfirmed send's answers. */
   forget: boolean;
   onSubmit: (event: SubmitEvent) => void;
   children: JSX.Element;
@@ -45,11 +45,6 @@ export function PublicFormFrame(props: {
       {props.children}
     </form>
   );
-}
-
-/** A question that stands before the fields, since nothing of them shows or works until it is answered. */
-export function PublicFormAsk(props: { children: JSX.Element }) {
-  return <div class="gp-pub-refusal">{props.children}</div>;
 }
 
 /** Fields in reading order; two short ones share a row from 768 px, a wide one takes the row. */

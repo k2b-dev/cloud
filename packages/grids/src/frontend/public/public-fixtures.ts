@@ -16,7 +16,7 @@ export function publicFormFixture(
     linked?: boolean;
     /** Number fields with and without a default. */
     numbers?: boolean;
-    /** The form after its author changed it: a question gone, one of another type, one renamed, one new. */
+    /** The form after its author changed it. */
     changed?: boolean;
   } = {},
 ): PublicFormProps {
@@ -184,19 +184,9 @@ export function publicFormFixture(
     }
     if (options.linked) add("F11", "Leihrad", "relation", ["REC001", "REC002"], {}, { targetTableId: "TABLE2" });
   }
-  if (options.changed) {
-    const at = (id: string) => fields.findIndex((field) => field.id === id);
-    fields.splice(at("F5"), 1);
-    entries.splice(
-      entries.findIndex((entry) => entry.fieldId === "F5"),
-      1,
-    );
-    fields[at("F6")] = { ...fields[at("F6")]!, type: "boolean", config: {} };
-    fields[at("F1")] = { ...fields[at("F1")]!, name: "Vor- und Nachname", config: { maxLength: 80 } };
-    add("F16", "Rahmennummer", "text");
-  }
   return {
     visitor: null,
+    signature: options.changed ? "changed" : "first",
     recipient: publicHouse(Boolean(options.worst)),
     publicToken: "frm_test",
     fields,

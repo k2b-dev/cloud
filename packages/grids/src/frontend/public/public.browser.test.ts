@@ -752,19 +752,29 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
       await retry(tab).waitFor();
       expect(await shown()).toEqual(["40,5", "35"]);
       await tab.getByRole("button", { name: "Verwerfen" }).click();
+      // a default the visitor cleared stays cleared
+      submitAnswer = { status: 500, json: { message: "Internal Server Error" } };
+      await field("F15").fill("");
+      await field("F14").fill("40,5");
+      await tab.getByRole("button", { name: "Absenden", exact: true }).click();
+      await retry(tab).waitFor();
+      await tab.reload();
+      await retry(tab).waitFor();
+      expect(await shown()).toEqual(["40,5", ""]);
+      await tab.getByRole("button", { name: "Verwerfen" }).click();
       expect(await shown()).toEqual(["12,5", "20"]);
       submitAnswer = { status: 201, json: { recordId: "REC009" } };
       await send(tab);
-      expect(submissions).toHaveLength(2);
+      expect(submissions).toHaveLength(3);
       expect(submissions[0]).toMatchObject({ data: { F14: "40.5", F15: 35 } });
-      expect(submissions[1]).toMatchObject({ data: { F14: "12.5", F15: 20 } });
+      expect(submissions[2]).toMatchObject({ data: { F14: "12.5", F15: 20 } });
     } finally {
       submitAnswer = { status: 200, json: {} };
       await context.close();
     }
   }, 60_000);
 
-  test("21-formular-geaendert: what still fits stays open to send, the rest is named, light/dark, 1440/1024/390", async () => {
+  test("21-formular-geaendert: a changed form says in one sentence that the answers are gone, light/dark, 1440/1024/390", async () => {
     for (const view of views)
       for (const theme of ["light", "dark"] as const) {
         submissions.length = 0;
@@ -775,25 +785,16 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
           await tab.reload();
           const notice = tab.locator(".gp-pub-foot [data-k2-part=Notice]");
           await notice.waitFor();
-          expect(await notice.innerText()).toBe(
-            "Das Formular hat sich seitdem geändert.\nOb deine Angaben angekommen sind, ist nicht bestätigt. Prüfe sie und sende sie neu. Nicht übernommen: Was ist zu tun?, Anzahl Räder.",
-          );
-          expect(await tab.locator(".gp-pub-fields:disabled").count()).toBe(0);
-          expect(await tab.getByRole("textbox", { name: "Vor- und Nachname", exact: true }).inputValue()).toBe("Ada Renz");
-          expect(await stored(tab)).toEqual([]);
+          expect(await notice.innerText()).toBe("Das Formular wurde geändert, deine nicht bestätigten Angaben sind weg.");
           await tab.evaluate(() => document.fonts.ready);
           await notice.scrollIntoViewIfNeeded();
-          await settled(tab);
+          await startsOver(tab);
           await shoot(tab, `21-formular-geaendert-${theme}-${view.name}`);
           expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(view.width);
           submitAnswer = { status: 201, json: { recordId: "REC009" } };
-          await tab.getByRole("textbox", { name: "Rahmennummer", exact: true }).fill("WBK-1");
-          const tick = tab.locator("[data-grids-form-field=F6]").getByRole("checkbox");
-          await tick.check();
           await send(tab);
           const [first, second] = submissions as { idempotencyKey: string; data: Record<string, unknown> }[];
-          expect(second!.data).toMatchObject({ F1: "Ada Renz", F16: "WBK-1" });
-          expect(second!.data).not.toHaveProperty("F5");
+          expect(second!.data).toMatchObject({ F1: "Mia Lindqvist" });
           expect(second!.idempotencyKey).not.toBe(first!.idempotencyKey);
         } finally {
           submitAnswer = { status: 200, json: {} };
@@ -847,102 +848,106 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
         ]),
       ),
     );
-  test("22-rueckfrage: after Back an anonymous visitor is asked before any answer shows, light/dark, 1440/1024/390", async () => {
-    const given = ["Ada Renz", "ada.renz@example.org", "Cityrad", "05.12.2026", "Kette springt", "Bitte abholen", "3"];
+  test("Back shows none of an unconfirmed send's answers in any frame and keeps nothing", async () => {
+    for (const view of [views[0]!, views[2]!]) {
+      const { context, tab } = await open(view, "/share/grids/forms/frm_test?empty", "light", false);
+      try {
+        const start = await answers(tab);
+        await tab.addInitScript(() => {
+          const seen: string[] = [];
+          Reflect.set(window, "__seen", seen);
+          const look = () => {
+            for (const control of document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea"))
+              if (control.value && !["radio", "checkbox"].includes(control.type)) seen.push(control.value);
+            requestAnimationFrame(look);
+          };
+          look();
+        });
+        tab.on("dialog", (dialog) => void dialog.accept());
+        const text = (label: string) => tab.locator(".gp-pub-fields").getByRole("textbox", { name: new RegExp(`^${label}`) });
+        await text("Name").fill("Ada Renz");
+        await text("E-Mail").fill("ada.renz@example.org");
+        await tab.getByRole("combobox", { name: /^Fahrrad/ }).click();
+        await tab.getByRole("option", { name: "Cityrad", exact: true }).click();
+        await text("Was ist zu tun").fill("Kette springt");
+        await tab.getByRole("radio", { name: /^Bitte abholen/ }).check();
+        await text("Anzahl").fill("3");
+        submitAnswer = { status: 500, json: { message: "Internal Server Error" } };
+        await tab.locator(".gp-pub-foot button[type=submit]").click();
+        await retry(tab).waitFor();
+        expect(await stored(tab)).toHaveLength(1);
+        await tab.goto(`${origin}/share/grids/documents/gdl_test`);
+        await tab.goBack();
+        await tab.getByRole("button", { name: "Absenden", exact: true }).waitFor();
+        await settled(tab);
+        expect(await answers(tab)).toEqual(start);
+        expect(await tab.evaluate(() => Reflect.get(window, "__seen"))).toEqual([]);
+        expect(await tab.locator(".gp-pub-foot [data-k2-part=Notice]").count()).toBe(0);
+        expect(await stored(tab)).toEqual([]);
+        // nor does a reload after it
+        await tab.reload();
+        await settled(tab);
+        expect(await answers(tab)).toEqual(start);
+      } finally {
+        submitAnswer = { status: 200, json: {} };
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("23-nicht-aufbewahrt: a tab that cannot keep the answers says what a reload would do, light/dark, 1440/1024/390", async () => {
+    const line = "Ob das Formular angekommen ist, ist nicht bestätigt.\nEin Neuladen würde deine Angaben verlieren.\nVerwerfen";
     for (const view of views)
       for (const theme of ["light", "dark"] as const) {
-        const { context, tab } = await open(view, "/share/grids/forms/frm_test?empty", theme, false);
+        const { context, tab } = await open(view, "/share/grids/forms/frm_test", theme, false);
         try {
-          // what any frame after the way back shows
-          await tab.addInitScript(() => {
-            const seen: string[] = [];
-            Reflect.set(window, "__seen", seen);
-            const look = () => {
-              for (const control of document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea"))
-                if (control.value && !["radio", "checkbox"].includes(control.type)) seen.push(control.value);
-              requestAnimationFrame(look);
+          await tab.evaluate(() => {
+            Storage.prototype.setItem = () => {
+              throw new DOMException("full", "QuotaExceededError");
             };
-            look();
           });
-          const start = await answers(tab);
-          expect(Object.values(start).filter((value) => value !== "Keine Auswahl")).toEqual(["", "", "", "", "", ""]);
-          tab.on("dialog", (dialog) => void dialog.accept());
-          const text = (label: string) => tab.locator(".gp-pub-fields").getByRole("textbox", { name: new RegExp(`^${label}`) });
-          await text("Name").fill("Ada Renz");
-          await text("E-Mail").fill("ada.renz@example.org");
-          await tab.getByRole("combobox", { name: /^Fahrrad/ }).click();
-          await tab.getByRole("option", { name: "Cityrad", exact: true }).click();
-          await text("Wunschtermin").fill("05.12.2026");
-          await text("Wunschtermin").press("Tab");
-          await text("Was ist zu tun").fill("Kette springt");
-          await tab.getByRole("radio", { name: /^Bitte abholen/ }).check();
-          await text("Anzahl").fill("3");
-          submitAnswer = { status: 500, json: { message: "Internal Server Error" } };
-          await tab.locator(".gp-pub-foot button[type=submit]").click();
-          await retry(tab).waitFor();
-          const sent = await answers(tab);
-          for (const value of given) expect(JSON.stringify(sent)).toContain(value);
-          await tab.goto(`${origin}/share/grids/documents/gdl_test`);
-          await tab.goBack();
-          const notice = tab.locator(".gp-pub-form [data-k2-part=Notice]");
-          await notice.waitFor();
-          const asked = async () => {
-            expect(await notice.innerText()).toContain("Ein Versuch aus diesem Tab ist nicht bestätigt.");
-            expect(await answers(tab)).toEqual(start);
-            expect(await tab.evaluate(() => Reflect.get(window, "__seen"))).toEqual([]);
-            // nothing can be typed or sent before the answer, and the question comes first
-            expect(await tab.locator(".gp-pub-fields:disabled").count()).toBe(1);
-            expect(await tab.locator(".gp-pub-foot button[type=submit]").isDisabled()).toBe(true);
-            const question = (await notice.boundingBox())!;
-            expect(question.y + question.height).toBeLessThanOrEqual((await tab.locator(".gp-pub-fields").boundingBox())!.y);
-          };
-          await asked();
-          await tab.evaluate(() => document.fonts.ready);
+          await unconfirmed(tab);
+          const notice = tab.locator(".gp-pub-foot [data-k2-part=Notice]");
+          expect(await notice.innerText()).toBe(line);
           await settled(tab);
-          await shoot(tab, `22-rueckfrage-${theme}-${view.name}`);
+          await shoot(tab, `23-nicht-aufbewahrt-${theme}-${view.name}`);
           expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(view.width);
-          if (theme === "light") expect(await violations(tab)).toEqual([]);
-          // a reload does not answer the question
-          await tab.reload();
-          await notice.waitFor();
-          await asked();
-          await tab.getByRole("button", { name: "Fortsetzen" }).click();
-          await retry(tab).waitFor();
-          expect(await answers(tab)).toEqual(sent);
         } finally {
           submitAnswer = { status: 200, json: {} };
           await context.close();
         }
       }
-  }, 120_000);
-
-  test("after Back the question is discarded over the form as it starts and can be taken back; a signed-in visitor is not asked", async () => {
+    // answers too large for a tab to keep
     const { context, tab } = await open(views[0]!, "/share/grids/forms/frm_test", "light", false);
     try {
-      const start = await answers(tab);
+      await tab.getByRole("textbox", { name: "Was ist zu tun?", exact: true }).fill("x".repeat(260_000));
       await unconfirmed(tab);
-      await tab.goto(`${origin}/share/grids/documents/gdl_test`);
-      await tab.goBack();
-      await tab.getByRole("button", { name: "Verwerfen" }).click();
-      await startsOver(tab);
-      expect(await answers(tab)).toEqual(start);
-      await tab.getByRole("button", { name: "Rückgängig" }).click();
-      await tab.getByRole("button", { name: "Fortsetzen" }).waitFor();
-      expect(await answers(tab)).toEqual(start);
+      expect(await tab.locator(".gp-pub-foot [data-k2-part=Notice]").innerText()).toBe(line);
+      expect(await stored(tab)).toEqual([]);
     } finally {
       submitAnswer = { status: 200, json: {} };
       await context.close();
     }
-    const signedIn = await open(views[0]!, "/share/grids/forms/frm_test?visitor=ada", "light", false);
+  }, 120_000);
+
+  test("a confirmed send is over, also where it leads to another page", async () => {
+    submissions.length = 0;
+    const { context, tab } = await open(views[0]!, "/share/grids/forms/frm_test?redirect", "light", false);
     try {
-      await unconfirmed(signedIn.tab);
-      await signedIn.tab.goto(`${origin}/share/grids/documents/gdl_test`);
-      await signedIn.tab.goBack();
-      await retry(signedIn.tab).waitFor();
-      expect(await name(signedIn.tab).inputValue()).toBe("Ada Renz");
+      await unconfirmed(tab);
+      await tab.reload();
+      submitAnswer = { status: 201, json: { recordId: "REC009" } };
+      await retry(tab).click();
+      await tab.waitForURL(`${origin}/share/grids/forms/finished`);
+      expect(await stored(tab)).toEqual([]);
+      await tab.goBack();
+      await startsOver(tab);
+      await tab.reload();
+      await startsOver(tab);
+      expect(submissions).toHaveLength(2);
     } finally {
       submitAnswer = { status: 200, json: {} };
-      await signedIn.context.close();
+      await context.close();
     }
   }, 60_000);
 
@@ -960,7 +965,7 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
         window.dispatchEvent(new CustomEvent("cloud:user-storage-invalidated", { detail: { userId: "ada" } }));
       });
       expect(await stored(tab)).toEqual([]);
-      for (const end of ["epoch", "other form", "ended link"] as const) {
+      for (const end of ["epoch", "other tab", "other form", "ended link"] as const) {
         await tab.goto(form);
         await name(tab).fill("Ada Renz");
         await tab.getByRole("button", { name: "Absenden", exact: true }).click();
@@ -971,6 +976,13 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
           await tab.evaluate(() => localStorage.setItem("cloud:user-epoch:ada", crypto.randomUUID()));
           await tab.reload();
           await startsOver(tab);
+        } else if (end === "other tab") {
+          const other = await context.newPage();
+          await other.route(`${origin}/**`, (route) => serve(route, "light"));
+          await other.goto(`${origin}/share/grids/documents/gdl_test`);
+          await other.evaluate(() => localStorage.setItem("cloud:user-epoch:ada", crypto.randomUUID()));
+          await tab.waitForFunction(() => !Object.keys(sessionStorage).some((key) => key.startsWith("grids.form-attempt:")));
+          await other.close();
         } else {
           await tab.goto(`${origin}/share/grids/forms/${end === "other form" ? "frm_other" : "gone"}?visitor=ada`);
           await settled(tab);
@@ -989,13 +1001,12 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
       await unconfirmed(tab);
       const copy = await tab.evaluate(() => Object.entries(sessionStorage));
       expect(copy).toHaveLength(1);
-      // a tab copied from this one has its storage, while this one still holds the send
+      // a tab copied from this one starts with its storage, and is no reload
       const other = await context.newPage();
       other.on("dialog", (dialog) => void dialog.accept());
       await other.route(`${origin}/**`, (route) => serve(route, "light"));
+      await other.addInitScript((entries) => entries.forEach(([key, value]) => sessionStorage.setItem(key, value)), copy);
       await other.goto(`${origin}/share/grids/forms/frm_test?visitor=ada`);
-      await other.evaluate((entries) => entries.forEach(([key, value]) => sessionStorage.setItem(key, value)), copy);
-      await other.reload();
       await startsOver(other);
       await other.close();
       expect(await stored(tab)).toHaveLength(1);

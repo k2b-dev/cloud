@@ -8,7 +8,6 @@ import { errorMessage } from "../utils/api-helpers";
 import { FormComputedSummary } from "./FormComputedSummary";
 import { createFormSections, focusFormField } from "./FormSections";
 import { buildFormSubmitPayload, buildInitialValues, type FrontendField, type InlineCreateState, userInputEntriesOf } from "./form-fields";
-import { formFieldError } from "./form-input-validation";
 import { formValidationFailures } from "./form-validation-failures";
 import { createKeptAttempt, type KeptAttempt } from "./kept-attempt";
 import { gridsFormMessages } from "./messages";
@@ -18,7 +17,6 @@ import { PublicFieldRows } from "./public-form-field-rows";
 import {
   PublicFieldCell,
   PublicFieldset,
-  PublicFormAsk,
   PublicFormFoot,
   PublicFormFrame,
   PublicFormHead,
@@ -40,6 +38,8 @@ export type PublicFormProps = {
   dateConfig?: DateContext;
   /** The signed-in visitor, or null: an unconfirmed send is brought up again only for the one who made it. */
   visitor: string | null;
+  /** Names everything the visitor answers to: an unconfirmed send of another form is not brought up again. */
+  signature: string;
   /** Who receives the answers: the installation's name, for the foot's note. */
   recipient: string;
 };
@@ -72,8 +72,8 @@ export default function PublicForm(props: PublicFormProps) {
   const [refusal, setRefusal] = createSignal<{ title: string; text?: string } | null>(null);
   /** This exact attempt is kept for a retry, so its answers cannot change. */
   const [locked, setLocked] = createSignal(false);
-  /** A kept attempt whose answers show only once the visitor says so. */
-  const [offer, setOffer] = createSignal<KeptAttempt | null>(null);
+  /** The tab could not keep the attempt. */
+  const [unkept, setUnkept] = createSignal(false);
   /** Counts how often other values were put into the fields, so their controls start over with them. */
   const [filled, setFilled] = createSignal(1);
   const [done, setDone] = createSignal(false);
@@ -123,30 +123,6 @@ export default function PublicForm(props: PublicFormProps) {
     setInlineCreates((current) => ({ ...current, [fieldId]: drafts }));
     setDirty(true);
   };
-  /** The fields as the form shows them now: an attempt of another shape is not this form's any more. */
-  const fieldShapes = () =>
-    Object.fromEntries(
-      entries.flatMap((entry) => {
-        const field = fieldsById.get(entry.fieldId);
-        return field && !field.deletedAt
-          ? [
-              [
-                entry.fieldId,
-                {
-                  label: entry.label || field.name,
-                  shape: JSON.stringify([field.type, field.config, Boolean(entry.required || field.required), entry.inlineCreate ?? null]),
-                },
-              ],
-            ]
-          : [];
-      }),
-    );
-  const shapesOf = (fields: KeptAttempt["fields"]) =>
-    JSON.stringify(
-      Object.keys(fields)
-        .sort()
-        .map((id) => [id, fields[id]?.shape]),
-    );
   /** The attempt as it stands, for the tab to keep: its answers, its key and the titles of the records it links to. */
   const snapshot = (payload: Record<string, unknown> | null): KeptAttempt | undefined => {
     const key = payload?.idempotencyKey;
@@ -157,8 +133,6 @@ export default function PublicForm(props: PublicFormProps) {
       values: values(),
       inlineCreates: inlineCreates(),
       relationLabels: Object.fromEntries(Object.entries(relationLabels()).filter(([id]) => linked.has(id))),
-      fields: fieldShapes(),
-      ask: false,
     };
   };
   /** Puts other values into the fields: each control starts over with them, with what it keeps for itself. */
@@ -167,50 +141,21 @@ export default function PublicForm(props: PublicFormProps) {
     setInlineCreates(drafts);
     setFilled((count) => count + 1);
   };
-  /** The form has other fields than the attempt: what still fits stays and is sent anew, what does not is named. */
-  const adopt = (attempt: KeptAttempt) => {
-    const now = fieldShapes();
-    const context = { locale: locale(), dateConfig: props.dateConfig };
-    const fits = (id: string, value: unknown) => {
-      const field = fieldsById.get(id);
-      const before = attempt.fields[id];
-      if (!field || !before || !now[id]) return false;
-      if (now[id].shape === before.shape) return true;
-      return (
-        JSON.parse(before.shape)[0] === field.type &&
-        field.type !== "relation" &&
-        formFieldError({ ...field, required: false }, {}, value, context) === undefined
-      );
-    };
-    const given = Object.entries(attempt.values).filter(([, value]) => value !== null && value !== undefined && value !== "");
-    const kept = Object.fromEntries(given.filter(([id, value]) => fits(id, value)));
-    const lost = given.filter(([id]) => !(id in kept)).map(([id]) => attempt.fields[id]?.label ?? id);
-    fill({ ...initialValues(), ...kept }, Object.fromEntries(Object.entries(attempt.inlineCreates).filter(([id]) => id in kept)));
-    attempts.drop();
-    setRefusal({ title: p().formChanged, text: p().sendAnew({ lost: lost.join(", ") }) });
-  };
   // a send nobody confirmed comes back after a reload as it stood: locked, with its retry
   const bringBack = (attempt: KeptAttempt) => {
-    setOffer(null);
     setRelationLabels((current) => ({ ...current, ...attempt.relationLabels }));
-    setDirty(true);
-    if (shapesOf(attempt.fields) !== shapesOf(fieldShapes())) return adopt(attempt);
     fill(attempt.values, attempt.inlineCreates);
     setPending(attempt.payload);
     setLocked(true);
     setRefusal({ title: p().notConfirmed });
-    attempts.store({ ...attempt, ask: false });
+    setDirty(true);
   };
   const attempts = createKeptAttempt({
     token: props.publicToken,
     visitor: props.visitor,
-    restore: (attempt) => {
-      if (pending()) return;
-      if (!attempt.ask) return bringBack(attempt);
-      // the browser puts typed text back into a form by itself; new controls have none of it
-      fill(initialValues(), {});
-      setOffer(attempt);
-    },
+    signature: props.signature,
+    restore: bringBack,
+    changed: () => setRefusal({ title: p().formChanged }),
   });
   const toast = useToast();
   const startOver = () => {
@@ -221,7 +166,6 @@ export default function PublicForm(props: PublicFormProps) {
     setPending(null);
     setLocked(false);
     setRefusal(null);
-    setOffer(null);
     setDone(false);
     setReceipt([]);
     setRelationLabels(props.relationLabels ?? {});
@@ -232,15 +176,14 @@ export default function PublicForm(props: PublicFormProps) {
   };
   /** Starts the form over. The answers may not have arrived, so the deed can be taken back. */
   const discard = () => {
-    const attempt = offer() ?? snapshot(pending());
+    const attempt = snapshot(pending());
     again();
     if (attempt)
       toast(p().discarded, {
         undo: () => {
           if (pending()) return;
-          attempts.keep(attempt);
-          if (attempt.ask) setOffer(attempt);
-          else bringBack(attempt);
+          setUnkept(!attempts.keep(attempt));
+          bringBack(attempt);
         },
       });
     const first = entries[0];
@@ -255,20 +198,8 @@ export default function PublicForm(props: PublicFormProps) {
         event.returnValue = "";
       }
     };
-    // a page the browser kept whole is a way back like any other: nobody knows who takes it
-    const back = (event: PageTransitionEvent) => {
-      const attempt = event.persisted && !props.visitor && !submitting() ? snapshot(pending()) : undefined;
-      if (!attempt) return;
-      startOver();
-      attempts.store({ ...attempt, ask: true });
-      setOffer({ ...attempt, ask: true });
-    };
     window.addEventListener("beforeunload", warn);
-    window.addEventListener("pageshow", back);
-    onCleanup(() => {
-      window.removeEventListener("beforeunload", warn);
-      window.removeEventListener("pageshow", back);
-    });
+    onCleanup(() => window.removeEventListener("beforeunload", warn));
   });
 
   /** What the browser filled in (autofill) that no input event reported, as the form keeps it. */
@@ -284,7 +215,7 @@ export default function PublicForm(props: PublicFormProps) {
 
   const submit = async (event: SubmitEvent) => {
     event.preventDefault();
-    if (submitting() || offer()) return;
+    if (submitting()) return;
     if (!pending()) {
       setRefusal(null);
       setValues((current) => ({ ...current, ...filledIn() }));
@@ -305,7 +236,7 @@ export default function PublicForm(props: PublicFormProps) {
       const payload = pending() ?? buildFormSubmitPayload(fields, values(), inlineCreates(), { omitEmpty: true, idempotencyKey });
       setPending(payload);
       const attempt = retrying ? undefined : snapshot(payload);
-      if (attempt) attempts.keep(attempt);
+      if (attempt) setUnkept(!attempts.keep(attempt));
       const response = await apiClient.forms.public[":token"].submit.$post({ param: { token: props.publicToken }, json: payload });
       if (!response.ok) {
         // answers the form does not take are for the person to change, also after a retry; a form that lets nobody in is
@@ -325,6 +256,9 @@ export default function PublicForm(props: PublicFormProps) {
         return;
       }
       attempts.drop();
+      setPending(null);
+      setLocked(false);
+      setRefusal(null);
       setDirty(false);
       const redirect = props.form.config.redirectUrl;
       if (redirect) {
@@ -385,20 +319,18 @@ export default function PublicForm(props: PublicFormProps) {
     return field.type === "number" && entry.width !== "compact" ? <PublicFieldCell narrow>{control}</PublicFieldCell> : control;
   };
 
-  const resume = (attempt: KeptAttempt) => {
-    bringBack(attempt);
-    formRef?.querySelector<HTMLElement>('button[type="submit"]')?.focus();
-  };
+  const refusalText = () => [refusal()?.text, locked() && unkept() ? p().reloadLoses : undefined].filter(Boolean).join(" ") || undefined;
   const refusalNotice = () => {
     const found = refusal();
+    const text = refusalText();
     return found ? (
       <Notice
         tone="bad"
         inset
-        title={found.text ? found.title : undefined}
+        title={text ? found.title : undefined}
         actions={locked() ? [{ label: p().discard, onClick: discard, disabled: submitting() }] : undefined}
       >
-        {found.text ?? found.title}
+        {text ?? found.title}
       </Notice>
     ) : undefined;
   };
@@ -433,29 +365,13 @@ export default function PublicForm(props: PublicFormProps) {
           formRef = element;
         }}
         ready={clientReady()}
-        forget={pending() !== null || offer() !== null}
+        forget={pending() !== null}
         onSubmit={(event) => void submit(event)}
       >
         <Show when={linksNewRecords()}>
           <Notice tone="note">{t().linkedRecordsWarning}</Notice>
         </Show>
-        <Show when={offer()}>
-          {(attempt) => (
-            <PublicFormAsk>
-              <Notice
-                tone="warn"
-                inset
-                actions={[
-                  { label: p().discard, onClick: discard },
-                  { label: p().resume, onClick: () => resume(attempt()) },
-                ]}
-              >
-                {p().offer}
-              </Notice>
-            </PublicFormAsk>
-          )}
-        </Show>
-        <PublicFieldset sending={submitting()} locked={locked() || offer() !== null}>
+        <PublicFieldset sending={submitting()} locked={locked()}>
           <Show when={filled()} keyed>
             <For each={sections.groups}>
               {(group) => {
@@ -499,10 +415,10 @@ export default function PublicForm(props: PublicFormProps) {
         <PublicFormFoot
           error={failureCount() ? p().missingAnswers({ count: failureCount() }) : undefined}
           refusal={refusalNotice()}
-          refusalLine={!refusal()?.text}
+          refusalLine={!refusalText()}
           onlyTo={p().onlyTo({ name: props.recipient })}
           action={
-            <Button variant="primary" type="submit" icon={locked() ? "refresh" : "send"} busy={submitting()} disabled={offer() !== null}>
+            <Button variant="primary" type="submit" icon={locked() ? "refresh" : "send"} busy={submitting()}>
               {locked() ? p().retry : (props.form.config.submitLabel ?? p().submit)}
             </Button>
           }

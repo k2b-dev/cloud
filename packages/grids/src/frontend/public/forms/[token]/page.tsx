@@ -5,6 +5,7 @@ import { initialFormRelationLabels } from "../../../../api/form-relation-lookup"
 import { apiMessages } from "../../../../api/messages";
 import { currentActorUserId, currentActorViewer } from "../../../../api/permissions";
 import { toPublicFields } from "../../../../api/public-dto";
+import { publicFormSignature } from "../../../../api/public-form-signature";
 import { ssr } from "../../../../config";
 import { planFormComputedFields } from "../../../../form-computed-fields";
 import { gridsService } from "../../../../service";
@@ -117,6 +118,7 @@ export default ssr<AuthContext>(async (c) => {
         inlineTargetFields={inlineTargetFields}
         relationLabels={relationLabels}
         visitor={currentActorUserId(c)}
+        signature={publicFormSignature({ form: safeForm, fields, inlineTargetFields })}
         dateConfig={dateConfig}
       />
     </MinimalLayout>
