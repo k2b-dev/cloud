@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser } from "playwright";
-import { browserName, launchBrowser, launchHookMs, pageErrors } from "./browser";
+import { browserName, launchBrowser, launchHookMs, pageErrors } from "../test/browser";
 import { recordResizeObservers } from "./resize-observers";
 
 let browser: Browser;
