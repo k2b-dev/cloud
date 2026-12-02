@@ -5,7 +5,7 @@ section: Operations
 order: 1130
 description: Build a standalone application image and connect it to a Cloud deployment.
 tags: [build, docker, deployment]
-updated: 2026-11-18
+updated: 2026-12-02
 ---
 
 # Build and deploy
@@ -18,6 +18,25 @@ optional application-specific build output.
 The build and development preload scripts preserve every `color-mix()` value
 in application CSS, including multiple variable-based mixes in one rule.
 See [Mix semantic colors](/en/docs/frontend/styling-and-accessibility#mix-semantic-colors).
+
+## Roll out account sources
+
+Deploy Core before applications built with the updated Cloud package. Core
+adds account and group source, external identity and status fields at startup.
+Core is the built-in source; FreeIPA remains connected and managed as before.
+No configuration change or manual data conversion is required.
+
+The migration briefly locks the account, group and FreeIPA mirror tables while
+it fills the new fields and installs compatibility triggers. Each statement
+has a ten-second timeout, and waiting for a lock is limited to five seconds.
+If startup reports a timeout, let the current account operation finish and
+restart Core. The migration rolls back as a whole and can be retried.
+
+Older application versions can continue reading and writing `provider` and
+the FreeIPA mirror during a rolling upgrade. `provider` remains an ordinary
+compatibility column; database triggers keep it consistent with `source`.
+Account IDs, group IDs, Linux identities and group relationships stay intact.
+Back up the database before upgrading through your normal deployment process.
 
 ## Use subscription connection status
 

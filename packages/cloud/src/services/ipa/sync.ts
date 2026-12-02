@@ -9,6 +9,7 @@ import { getFreeIpaConfig } from "../freeipa-config";
 import { logger } from "../logging";
 import { session } from "../session";
 import * as settings from "../settings";
+import { accountObservationSql } from "./account-observation";
 import { buildEffectiveIpaGroupsByUid } from "./effective-groups";
 import { mirrorIpaPosix } from "./posix";
 import { calculateIpaProfileFromEffectiveProjection, getEffectiveUserGroups } from "./profile";
@@ -32,21 +33,21 @@ const observationStart = async (): Promise<string> =>
   (await sql<{ now: string }[]>`SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS now`)[0]!.now;
 
 /**
- * Records that FreeIPA locks an account (nsaccountlock); true when the lock is new. `locked_at` is the latest lock
- * observation, so a read that started before it never lifts the lock. A new lock signs the account out everywhere
+ * Records a FreeIPA lock observation (nsaccountlock); true when the account becomes locked. Account status keeps
+ * the newest observation; the mirror's marker also protects older releases' unlocked snapshots.
+ * A new lock signs the account out everywhere
  * (sessions, user OAuth tokens, phones, sign-in devices) in the same transaction, so lifting it later revives nothing.
  * Takes the account row first: lock records and transitions of one account run one after another.
  */
-const recordIpaLock = async (db: typeof sql, userId: string): Promise<boolean> => {
-  await db`SELECT id FROM auth.users WHERE id = ${userId}::uuid FOR UPDATE`;
-  const [previous] = await db<{ locked: boolean }[]>`
-    SELECT EXISTS (SELECT 1 FROM auth.user_ipa_data WHERE user_id = ${userId}::uuid AND locked_at IS NOT NULL) AS locked
-  `;
-  await db`
-    INSERT INTO auth.user_ipa_data (user_id, locked_at) VALUES (${userId}::uuid, clock_timestamp())
+const recordIpaLock = async (db: typeof sql, userId: string, observedAt: string): Promise<boolean> => {
+  const [state] = await db<{ newly_locked: boolean }[]>`
+    WITH ${accountObservationSql({ userId, locked: true, observedAt })}
+    INSERT INTO auth.user_ipa_data (user_id, locked_at)
+    SELECT id, CASE WHEN status <> 'active' THEN status_observed_at END FROM account_state WHERE true
     ON CONFLICT (user_id) DO UPDATE SET locked_at = EXCLUDED.locked_at
+    RETURNING (SELECT previous_status = 'active' AND status = 'locked' FROM account_state) AS newly_locked
   `;
-  if (previous?.locked) return false;
+  if (!state?.newly_locked) return false;
   await session.revokeAllForUserInTransaction(db, userId);
   return true;
 };
@@ -55,7 +56,8 @@ const recordIpaLock = async (db: typeof sql, userId: string): Promise<boolean> =
 const lockedSince = async (db: typeof sql, userId: string, observedAt: string): Promise<boolean> => {
   await db`SELECT id FROM auth.users WHERE id = ${userId}::uuid FOR UPDATE`;
   const [row] = await db<{ locked: boolean }[]>`
-    SELECT EXISTS (SELECT 1 FROM auth.user_ipa_data WHERE user_id = ${userId}::uuid AND locked_at >= ${observedAt}::timestamptz) AS locked
+    SELECT EXISTS (SELECT 1 FROM auth.users WHERE id = ${userId}::uuid AND status <> 'active'
+      AND status_observed_at >= ${observedAt}::timestamptz) AS locked
   `;
   return row?.locked === true;
 };
@@ -86,12 +88,13 @@ const upsertUserIpaData = async (
   },
 ): Promise<boolean> => {
   await mirrorIpaPosix(db, params);
-  await db`
+  const [state] = await db<{ newly_locked: boolean }[]>`
+    WITH ${accountObservationSql(params)}
     INSERT INTO auth.user_ipa_data (
       user_id, ipa_entry_id, uid_number, phone, employee_type, mobile, addr_street, addr_postal_code,
-      addr_city, addr_state, ipa_password_expires, last_login_ipa, synced_at, ssh_public_keys, ssh_fingerprints
+      addr_city, addr_state, ipa_password_expires, last_login_ipa, synced_at, ssh_public_keys, ssh_fingerprints, locked_at
     )
-    VALUES (
+    SELECT
       ${params.userId},
       ${params.entryId},
       ${params.uidNumber},
@@ -106,8 +109,9 @@ const upsertUserIpaData = async (
       ${params.lastLoginIpa},
       now(),
       ${freeipa.util.toPgTextArray(params.sshPublicKeys)}::text[],
-      ${freeipa.util.toPgTextArray(params.sshFingerprints)}::text[]
-    )
+      ${freeipa.util.toPgTextArray(params.sshFingerprints)}::text[],
+      CASE WHEN status <> 'active' THEN status_observed_at END
+    FROM account_state WHERE true
     ON CONFLICT (user_id) DO UPDATE SET
       ipa_entry_id = COALESCE(auth.user_ipa_data.ipa_entry_id, EXCLUDED.ipa_entry_id),
       uid_number = EXCLUDED.uid_number,
@@ -123,12 +127,12 @@ const upsertUserIpaData = async (
       synced_at = EXCLUDED.synced_at,
       ssh_public_keys = EXCLUDED.ssh_public_keys,
       ssh_fingerprints = EXCLUDED.ssh_fingerprints,
-      locked_at = CASE
-        WHEN ${params.locked} OR auth.user_ipa_data.locked_at >= ${params.observedAt}::timestamptz THEN auth.user_ipa_data.locked_at
-        ELSE NULL
-      END
+      locked_at = EXCLUDED.locked_at
+    RETURNING (SELECT previous_status = 'active' AND status = 'locked' FROM account_state) AS newly_locked
   `;
-  return params.locked && (await recordIpaLock(db, params.userId));
+  if (!state?.newly_locked) return false;
+  await session.revokeAllForUserInTransaction(db, params.userId);
+  return true;
 };
 
 /**
@@ -204,6 +208,7 @@ type SyncUser = {
 
 type SyncGroup = {
   cn: string;
+  entryId: string | null;
   description: string | null;
   gidnumber: number | null;
   users: string[];
@@ -261,6 +266,7 @@ const transformSyncUser = (raw: Record<string, unknown>): SyncUser => {
  */
 const transformSyncGroup = (raw: Record<string, unknown>, excludedGroupsSet: Set<string> = new Set()): SyncGroup => ({
   cn: freeipa.util.str(raw.cn),
+  entryId: ipaEntryId(raw),
   description: freeipa.util.str(raw.description) || null,
   gidnumber: freeipa.util.num(raw.gidnumber),
   users: (raw.member_user as string[]) ?? [],
@@ -496,7 +502,7 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
       const u = activeUsers[userIndex]!;
       const effectiveGroups = effectiveGroupsByUid.get(u.uid) ?? [];
       const profile = calculateIpaProfileFromGroupNames(effectiveGroups, config.groupsBaseIpaRealm);
-      const provider = "ipa";
+      const source = "freeipa";
       const match = matchIdentity(u);
       const duplicateEntry = u.entryId !== null && seenEntryIds.has(u.entryId);
       if (u.entryId) seenEntryIds.add(u.entryId);
@@ -504,7 +510,7 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
       if (match.kind === "unverified") {
         directoryIdentityConflicts += 1;
         log.warn("Skipping IPA sync user: the directory returned no entry ID for a bound account", { uid: u.uid, userId: match.row.id });
-        if (u.locked && (await recordIpaLock(tx, match.row.id))) newlyLocked.add(match.row.id);
+        if (u.locked && (await recordIpaLock(tx, match.row.id, observedAt))) newlyLocked.add(match.row.id);
         continue;
       }
 
@@ -515,7 +521,7 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
           userId: match.kind === "none" ? null : match.row.id,
         });
         // A duplicate record of the same identity still locks its account.
-        if (match.kind === "matched" && u.locked && (await recordIpaLock(tx, match.row.id))) newlyLocked.add(match.row.id);
+        if (match.kind === "matched" && u.locked && (await recordIpaLock(tx, match.row.id, observedAt))) newlyLocked.add(match.row.id);
         continue;
       }
 
@@ -539,7 +545,7 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
               holderUserId: holder.id,
             });
             // The account keeps its identity; a lock must still reach it.
-            if (u.locked && (await recordIpaLock(tx, row.id))) newlyLocked.add(row.id);
+            if (u.locked && (await recordIpaLock(tx, row.id, observedAt))) newlyLocked.add(row.id);
             syncedUserIdByUid.set(u.uid, row.id);
             continue;
           }
@@ -554,7 +560,7 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
         }
         await tx`
           UPDATE auth.users SET
-            ${ordinaryAccountIdentity({ uid: u.uid, provider, profile })}, admin = false,
+            ${ordinaryAccountIdentity({ uid: u.uid, source, profile })}, admin = false,
             given_name = ${u.givenname}, sn = ${u.sn}, display_name = ${u.displayName},
             mail = ${keepMail ? row.mail : u.mail},
             account_expires = ${u.ipaAccountExpires}
@@ -615,8 +621,8 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
 
       // A concurrent write that took the username or email skips this user until the next sync.
       const inserted = await tx<DbRow[]>`
-        INSERT INTO auth.users (uid, provider, profile, admin, given_name, sn, display_name, mail, account_expires)
-        VALUES (${u.uid}, ${provider}, ${profile}, false, ${u.givenname}, ${u.sn}, ${u.displayName}, ${u.mail}, ${u.ipaAccountExpires})
+        INSERT INTO auth.users (uid, source, profile, admin, given_name, sn, display_name, mail, account_expires)
+        VALUES (${u.uid}, ${source}, ${profile}, false, ${u.givenname}, ${u.sn}, ${u.displayName}, ${u.mail}, ${u.ipaAccountExpires})
         ON CONFLICT DO NOTHING
         RETURNING id`;
       const userId = inserted[0]?.id as string | undefined;
@@ -636,7 +642,7 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
       await runCheckpoint();
       // A locked account outside sync scope keeps no mirrored memberships; it only records the lock.
       const remote = lockedRemoteByRowId.get(row.id)!;
-      if (await recordIpaLock(tx, row.id)) newlyLocked.add(row.id);
+      if (await recordIpaLock(tx, row.id, observedAt)) newlyLocked.add(row.id);
       if (matchIdentity(remote).kind === "matched") await bindIpaEntryId(tx, row.id, remote.entryId);
     }
 
@@ -714,10 +720,11 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
       await runCheckpoint();
       const g = groups[groupIndex]!;
       await tx`
-        INSERT INTO auth.groups (id, cn, name, provider, description, gid_number, synced_at)
-        VALUES (gen_random_uuid(), ${g.cn}, ${g.cn}, 'ipa', ${g.description}, ${g.gidnumber}, now())
+        INSERT INTO auth.groups (id, cn, name, source, external_id, description, gid_number, synced_at)
+        VALUES (gen_random_uuid(), ${g.cn}, ${g.cn}, 'freeipa', ${g.entryId}, ${g.description}, ${g.gidnumber}, now())
         ON CONFLICT (provider, name) DO UPDATE SET
           cn = EXCLUDED.cn,
+          external_id = COALESCE(auth.groups.external_id, EXCLUDED.external_id),
           description = EXCLUDED.description,
           gid_number = EXCLUDED.gid_number,
           synced_at = now()`;
@@ -1023,7 +1030,7 @@ export const syncUser = async (username: string): Promise<SyncUserOutcome> => {
     log.warn("User locked in FreeIPA during single-user sync", { username });
     if (existingUserId)
       await sql.begin(async (tx) => {
-        await recordIpaLock(tx, existingUserId);
+        await recordIpaLock(tx, existingUserId, observedAt);
         await bindIpaEntryId(tx, existingUserId, user.entryId);
       });
     return { status: "locked", userId: existingUserId };
@@ -1075,7 +1082,7 @@ export const syncUser = async (username: string): Promise<SyncUserOutcome> => {
       userSideProfile,
     });
   }
-  const provider = "ipa";
+  const source = "freeipa";
 
   // Update user attributes only (no group sync!)
   const synced = await sql.begin(async (tx) => {
@@ -1086,7 +1093,7 @@ export const syncUser = async (username: string): Promise<SyncUserOutcome> => {
     if (keepMail) log.warn("Single-user sync kept the previous email: another FreeIPA account uses the directory email", { username });
     await tx`
       UPDATE auth.users SET
-        ${ordinaryAccountIdentity({ provider, profile })},
+        ${ordinaryAccountIdentity({ source, profile })},
         admin = false,
         given_name = ${user.givenname},
         sn = ${user.sn},

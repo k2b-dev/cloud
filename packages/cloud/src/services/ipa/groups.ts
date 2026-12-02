@@ -4,6 +4,7 @@ import { freeipa } from "../../server/services";
 import { toPgUuidArray } from "../postgres";
 import { ensureFreeIpaMutationAvailable, getIpaUrl } from "./guard";
 import { updateProfileForAffectedUsers, updateUserIpaProfile } from "./profile";
+import { ipaEntryId } from "./reactivation";
 
 type DbRow = Record<string, unknown>;
 
@@ -360,10 +361,13 @@ export const add = async (params: {
 
   const gidnumber = freeipa.util.num((response.result?.result as Record<string, unknown> | undefined)?.gidnumber);
   const [row] = await sql<DbRow[]>`
-    INSERT INTO auth.groups (id, cn, name, provider, description, gid_number, synced_at)
-    VALUES (gen_random_uuid(), ${params.cn}, ${params.cn}, 'ipa', ${params.description ?? null}, ${gidnumber}, now())
+    INSERT INTO auth.groups (id, cn, name, source, external_id, description, gid_number, synced_at)
+    VALUES (gen_random_uuid(), ${params.cn}, ${params.cn}, 'freeipa',
+      ${ipaEntryId((response.result?.result as Record<string, unknown> | undefined) ?? {})},
+      ${params.description ?? null}, ${gidnumber}, now())
     ON CONFLICT (provider, name) DO UPDATE
       SET cn = EXCLUDED.cn,
+          external_id = COALESCE(auth.groups.external_id, EXCLUDED.external_id),
           description = EXCLUDED.description,
           gid_number = EXCLUDED.gid_number,
           synced_at = now()
