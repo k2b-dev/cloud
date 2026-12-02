@@ -300,7 +300,7 @@ for (const [width, height, expected] of [
           await page.mouse.down();
           await page.mouse.move(at.x + at.width / 2 - 60, at.y + at.height / 2, { steps: 4 });
           await page.mouse.up();
-          expect((await box(preview)).width).toBe(400);
+          await page.waitForFunction(() => document.querySelector('[aria-label="Vorschau"]')?.getBoundingClientRect().width === 400);
         }
       },
       { width, height, stage: true },
