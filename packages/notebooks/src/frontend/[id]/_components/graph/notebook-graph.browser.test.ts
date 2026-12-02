@@ -1739,18 +1739,77 @@ for (const display of ["network", "neighborhood", "timeline"]) {
   }, 30_000);
 }
 
+/** Every note of the list in its order, read by scrolling through it: the table draws only the rows in view. */
+const wholeOrder = (page: Page) =>
+  page.locator('[data-k2-part="Table"]').evaluate(async (table) => {
+    const found = new Map<number, string>();
+    const frames = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    for (let top = 0; ; top += 300) {
+      table.scrollTop = top;
+      await frames();
+      for (const row of table.querySelectorAll<HTMLElement>("tbody tr[aria-rowindex]"))
+        found.set(Number(row.getAttribute("aria-rowindex")), /\/notes\/([^?]+)/.exec(row.querySelector("a")!.getAttribute("href")!)![1]!);
+      if (top >= table.scrollHeight - table.clientHeight) break;
+    }
+    table.scrollTop = 0;
+    await frames();
+    return [...found].toSorted(([a], [b]) => a - b).map(([, id]) => id);
+  });
+
+test(`${browserName}: the list keeps its place per sort and filter through reload, opening a note and Back`, async () => {
+  const page = await open(graphPath("big001", "&list=1"));
+  const table = page.locator('[data-k2-part="Table"]');
+  const top = () => table.evaluate((element) => Math.round(element.scrollTop));
+  const scrollTo = async (offset: number) => {
+    await table.evaluate((element, value) => element.scrollTo({ top: value }), offset);
+    await page.waitForFunction((value) => Math.abs(document.querySelector('[data-k2-part="Table"]')!.scrollTop - value) < 1, offset);
+    await settled(page);
+  };
+  const at = async (offset: number) => {
+    await page.waitForFunction(
+      (value) => Math.abs((document.querySelector('[data-k2-part="Table"]')?.scrollTop ?? -1) - value) <= 1,
+      offset,
+    );
+    expect(Math.abs((await top()) - offset)).toBeLessThanOrEqual(1);
+  };
+  const reload = async () => {
+    await page.reload();
+    await page.waitForFunction(() => window.notebookGraphFixture?.mounted);
+  };
+  try {
+    await scrollTo(1300);
+    // another sort is another view: what it scrolls to does not overwrite the unsorted one
+    await page.getByRole("columnheader", { name: "Changed", exact: true }).getByRole("button").click();
+    expect(search(page).get("sort")).toBe("changed");
+    await scrollTo(2600);
+    await reload();
+    await at(2600);
+    await page.locator('[data-k2-part="Table"] tbody a').filter({ visible: true }).nth(8).click();
+    await page.waitForURL(/mode=book/);
+    await page.goBack();
+    await page.waitForFunction(() => window.notebookGraphFixture?.mounted);
+    expect(search(page).get("sort")).toBe("changed");
+    await at(2600);
+    // the unsorted list still has its own place
+    await page.goto(new URL(graphPath("big001", "&list=1"), server.url).href);
+    await page.waitForFunction(() => window.notebookGraphFixture?.mounted);
+    await at(1300);
+    // a filter is another view as well
+    await whichNotes(page).click();
+    await page.getByRole("menuitemradio", { name: "Only linked" }).click();
+    expect(search(page).get("links")).toBe("linked");
+    await page.keyboard.press("Escape");
+    await scrollTo(900);
+    await reload();
+    await at(900);
+  } finally {
+    await close(page);
+  }
+}, 60_000);
+
 test(`${browserName}: Changed sorts the list through the URL and survives reload and Back`, async () => {
   const page = await open(graphPath("hand01", "&list=1"));
-  const ids = () =>
-    page
-      .locator('[data-k2-part="Table"] tbody tr td:first-child a')
-      .evaluateAll((links) => links.map((link) => /\/notes\/([^?]+)/.exec(link.getAttribute("href")!)![1]));
-  // the table draws the rows in view: the first of the whole order
-  const shows = async (order: string[]) => {
-    const drawn = await ids();
-    expect(drawn.length).toBeGreaterThan(10);
-    expect(drawn).toEqual(order.slice(0, drawn.length));
-  };
+  const shows = async (order: string[]) => expect(await wholeOrder(page)).toEqual(order);
   try {
     const changed = page.getByRole("columnheader", { name: "Changed", exact: true });
     // unsorted, no column says an order
