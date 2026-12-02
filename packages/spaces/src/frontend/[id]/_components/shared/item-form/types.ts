@@ -48,8 +48,10 @@ export type ItemFormProps = {
   tags?: SpaceTag[];
   /** Create only: templates of the Space; the dialog offers those of the chosen kind. */
   templates?: SpaceItemTemplate[];
+  /** Confirm a change before the save starts; returning false keeps the draft. */
+  beforeSubmit?: (data: ItemFormData) => Promise<boolean>;
   /** May return a promise: the form then stays busy until it settles and shows a rejection as its error. */
-  onSubmit: (data: ItemFormData) => void | Promise<void>;
+  onSubmit: (data: ItemFormData, signal?: AbortSignal) => void | Promise<void>;
   onCancel: () => void;
   submitLabel?: string;
   title?: string;

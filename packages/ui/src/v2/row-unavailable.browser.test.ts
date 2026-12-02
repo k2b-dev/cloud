@@ -105,12 +105,13 @@ for (const width of [1440, 390])
       await page.getByText("Table keys: none", { exact: true }).waitFor();
       await page.getByRole("checkbox", { name: "Grid Holzwerk Brandt", exact: true }).check();
       await page.getByRole("button", { name: "Only last invoice", exact: true }).click();
-      // The old master state counts the controlled keys. Clear the hidden selection, then select only the filtered row.
-      await all.uncheck();
-      await page.getByText("Table keys: none", { exact: true }).waitFor();
-      await all.check();
+      // A key outside the filter leaves the head box mixed. One press selects only the filtered row, so no hidden row stays
+      // selected; the next press clears it.
+      expect(await all.evaluate((input) => input instanceof HTMLInputElement && input.indeterminate)).toBe(true);
+      await all.click();
       await page.getByText("Table keys: c", { exact: true }).waitFor();
-      await all.uncheck();
+      expect(await all.isChecked()).toBe(true);
+      await all.click();
       await page.getByText("Table keys: none", { exact: true }).waitFor();
       const lockedRow = page.getByRole("button", { name: "List Stadtwerke Auental", exact: true });
       await lockedRow.focus();

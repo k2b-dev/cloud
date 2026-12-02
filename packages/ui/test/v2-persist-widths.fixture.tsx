@@ -1,6 +1,6 @@
 import { Pane, Table, Text, type WidthPersistence, Workspace } from "../src/v2";
 
-export type WidthsSnapshot = { split: WidthPersistence; table: WidthPersistence };
+export type WidthsSnapshot = { split: WidthPersistence; table: WidthPersistence; virtual?: boolean };
 
 export const Fixture = (props: WidthsSnapshot) => (
   <Workspace>
@@ -12,10 +12,16 @@ export const Fixture = (props: WidthsSnapshot) => (
         <Table
           label="Order lines"
           persist={props.table}
-          rows={[
-            { name: "Oak dining table", status: "Ready" },
-            { name: "Walnut sideboard", status: "In progress" },
-          ]}
+          virtual={props.virtual ? { restoreKey: "order-lines" } : undefined}
+          rowKey={(row) => row.name}
+          rows={
+            props.virtual
+              ? Array.from({ length: 100 }, (_, index) => ({ name: `Order line ${index}`, status: "Ready" }))
+              : [
+                  { name: "Oak dining table", status: "Ready" },
+                  { name: "Walnut sideboard", status: "In progress" },
+                ]
+          }
           columns={[
             { title: "Item", width: { min: 120, default: 220 }, cell: (row) => row.name },
             { title: "State", cell: (row) => row.status },

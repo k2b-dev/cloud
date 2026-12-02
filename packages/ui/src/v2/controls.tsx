@@ -1900,9 +1900,7 @@ export const MarkCheck = (
         tabindex={props.focusable === false ? -1 : undefined}
         checked={props.checked === true}
         ref={(input) => mixed(input, () => props.checked === "mixed")}
-        onChange={(event) => {
-          if (!props.disabled && props.unavailable === undefined) props.onChange?.(event.currentTarget.checked);
-        }}
+        onChange={(event) => props.onChange?.(event.currentTarget.checked)}
       />
       <span class="k2-check" data-checked={props.checked ? "" : undefined} data-k2-mark="">
         <Show when={props.checked}>
