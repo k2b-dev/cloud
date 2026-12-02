@@ -59,9 +59,10 @@ export const createKeptAttempt = (scope: string, restore: (attempt: KeptAttempt)
   };
   onMount(async () => {
     const attempt = read();
+    if (!attempt) return drop();
     const [visit] = performance.getEntriesByType("navigation");
-    const returned = visit instanceof PerformanceNavigationTiming && (visit.type === "reload" || visit.type === "back_forward");
-    if (!attempt || !returned || !(await claim(attempt))) return drop();
+    const returned = visit !== undefined && "type" in visit && (visit.type === "reload" || visit.type === "back_forward");
+    if (!returned || !(await claim(attempt))) return drop();
     restore(attempt);
   });
   onCleanup(() => release?.());
