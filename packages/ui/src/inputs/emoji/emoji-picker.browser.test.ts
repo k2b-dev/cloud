@@ -9,7 +9,7 @@ import { browserName, hoverInPlace, launchBrowser, touchTargetMin } from "../../
 const ui = resolve(import.meta.dir, "../../..");
 const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8");
 const assets = "http://k2b-ui.test/";
-const fonts = ["plex.css", "tabler.css"]
+const fonts = ["onest.css", "tabler.css"]
   .map((file) => readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, `url($1${assets}`))
   .join("\n");
 
@@ -125,7 +125,7 @@ html, body { margin: 0; height: 100%; }
 </style></head><body class="k2b-ui" style="background:var(--k2b-surface)"><div id="app"></div></body></html>`,
   );
   await page.evaluate(async () => {
-    await Promise.all(["400 14px 'IBM Plex Sans'", "16px tabler-icons"].map((font) => document.fonts.load(font)));
+    await Promise.all(["400 14px 'Onest'", "16px tabler-icons"].map((font) => document.fonts.load(font)));
   });
   await page.addScriptTag({ content: `window.fixtureOptions = ${JSON.stringify(options)};` });
   // A phone's keyboard shrinks only the visual viewport; this one stands in for it, as no desktop engine has one.

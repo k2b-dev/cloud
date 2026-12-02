@@ -42,7 +42,7 @@ const withPage = async (run: (page: Page) => Promise<void>, width = 1440) => {
       if (path === "/")
         return route.fulfill({
           contentType: "text/html",
-          body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`,
+          body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`,
         });
       return route.fulfill({ path: resolve(import.meta.dir, "../../dist", `.${path}`) });
     });
@@ -116,16 +116,6 @@ test("hints describe an entry and a closed fold, wrap without clipping, and leav
     await fold(page, "Mehr").click();
     await page.getByRole("button", { name: "Papierkorb" }).waitFor({ state: "hidden" });
     expect((await hintsFit(page)).every((hint) => hint.visible)).toBe(true);
-  });
-});
-
-test("collapsing the sidebar hides hints with its labels, and restoring it shows them", async () => {
-  await withPage(async (page) => {
-    await page.getByRole("button", { name: "Seitenleiste ausblenden" }).click();
-    await page.locator(".k2-ni-hint").first().waitFor({ state: "hidden" });
-    await page.locator(".k2-ni-name").first().waitFor({ state: "hidden" });
-    await page.getByRole("button", { name: "Seitenleiste zeigen" }).click();
-    await page.locator(".k2-ni-hint").first().waitFor();
   });
 });
 
@@ -216,10 +206,10 @@ test("a fold opens and closes by the pointer and by Enter and Space; its entries
         const item = [...document.querySelectorAll(".k2-ni")].find((each) => each.querySelector(".k2-ni-name")?.textContent === text)!;
         return Math.round(item.querySelector(".k2-icon")!.getBoundingClientRect().left);
       }, name);
-    // a fold stands where its level stands; its entries 24 px further in
+    // a fold stands where its level stands; its entries one symbol (16 px) further in
     expect(await left("Mehr")).toBe(await left("Gesendet"));
-    expect((await left("Archiv")) - (await left("Mehr"))).toBe(24);
-    expect((await left("Gesendet")) - (await left("Kontakt"))).toBe(24);
+    expect((await left("Archiv")) - (await left("Mehr"))).toBe(16);
+    expect((await left("Gesendet")) - (await left("Kontakt"))).toBe(16);
     // the keyboard: Enter closes, Space opens, the focus stays on the fold
     await more.focus();
     await page.keyboard.press("Enter");

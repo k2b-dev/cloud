@@ -9,6 +9,11 @@
   container: wxp / inline-size;
   font: var(--k2-t-body);
   color: var(--k2-text);
+}
+/* The week, the hours and the measured values stand in columns. The rain names its cell: on the phone it takes the
+   `font` shorthand, which resets the figures of a weaker rule. */
+.wxp :is(.wxp-wk, .wxp-hr, .wxp-dl),
+.wxp :is(.wxp-wk, .wxp-hr) > .rn {
   font-variant-numeric: tabular-nums;
 }
 .wxp :where(h1, h2, p, dl, dd) {

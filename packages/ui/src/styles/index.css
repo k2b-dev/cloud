@@ -10715,7 +10715,6 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   overflow: hidden;
   color: var(--k2b-text-secondary);
   font-size: 0.75rem;
-  font-variant-numeric: tabular-nums;
   line-height: 0.9625rem;
   text-overflow: ellipsis;
   white-space: nowrap;

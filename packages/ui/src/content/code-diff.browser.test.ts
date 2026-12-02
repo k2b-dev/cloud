@@ -16,7 +16,7 @@ declare global {
 const ui = resolve(import.meta.dir, "../..");
 const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8");
 const assets = "http://k2b-ui.test/";
-const fonts = ["plex.css", "tabler.css"]
+const fonts = ["onest.css", "tabler.css"]
   .map((file) => readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, `url($1${assets}`))
   .join("\n");
 const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", import.meta.dir), "utf8");
@@ -107,7 +107,7 @@ const open = async (width: number, theme?: "dark", shell = false): Promise<Page>
   await page.route(`${assets}page`, (route) => route.fulfill({ contentType: "text/html; charset=utf-8", body: html }));
   await page.goto(`${assets}page`);
   await page.evaluate(() =>
-    Promise.all(["400 13px 'IBM Plex Mono'", "400 15px 'IBM Plex Sans'", "16px tabler-icons"].map((font) => document.fonts.load(font))),
+    Promise.all(["400 13px 'Geist Mono'", "400 15px 'Onest'", "16px tabler-icons"].map((font) => document.fonts.load(font))),
   );
   await page.addScriptTag({ content: script });
   await settled(page);
@@ -436,7 +436,7 @@ const openAnnotated = async (touch = false): Promise<Page> => {
   await page.route(`${assets}page`, (route) => route.fulfill({ contentType: "text/html; charset=utf-8", body: html }));
   await page.goto(`${assets}page`);
   await page.evaluate(() =>
-    Promise.all(["400 13px 'IBM Plex Mono'", "400 15px 'IBM Plex Sans'", "16px tabler-icons"].map((font) => document.fonts.load(font))),
+    Promise.all(["400 13px 'Geist Mono'", "400 15px 'Onest'", "16px tabler-icons"].map((font) => document.fonts.load(font))),
   );
   await page.addScriptTag({ content: annotatedScript });
   await settled(page);

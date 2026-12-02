@@ -51,8 +51,8 @@ export async function startMapBrowserFixture() {
   const style = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../styles.css")], plugins: [tailwind] });
   if (!style.success) throw new AggregateError(style.logs, "Assistant map styles failed");
   const css = await style.outputs[0]!.text();
-  const uiDist = resolve(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/plex.css")), "..");
-  const fonts = (await Bun.file(join(uiDist, "plex.css")).text()).replaceAll("./fonts/", "/public/fonts/");
+  const uiDist = resolve(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")), "..");
+  const fonts = (await Bun.file(join(uiDist, "onest.css")).text()).replaceAll("./fonts/", "/public/fonts/");
   const iconSource = await Bun.file(join(uiDist, "tabler.css")).text();
   const iconFont = /tabler-icons-[\w-]+\.woff2/.exec(iconSource)?.[0];
   if (!iconFont) throw new Error("Tabler preset has no font asset");

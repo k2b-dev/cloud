@@ -9,7 +9,7 @@ import type { RunLogAction, RunLogProps, RunStepEntry } from "./RunLog";
 const ui = resolve(import.meta.dir, "../..");
 const repo = resolve(ui, "../..");
 const assets = "http://k2b-ui.test/";
-const fonts = readFileSync(resolve(ui, "dist/plex.css"), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, `url($1${assets}`);
+const fonts = readFileSync(resolve(ui, "dist/onest.css"), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, `url($1${assets}`);
 const icons = readFileSync(resolve(ui, "dist/tabler.css"), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, `url($1${assets}`);
 setDefaultTimeout(20_000);
 let browser: Browser;
@@ -476,7 +476,8 @@ test("output follows appended lines until the reader scrolls away, without movin
     await set(page, { ...base, output: "open", entries: [...steps, ...lines(80)] });
     await still(page);
     const output = page.locator("#test-root [role=log]");
-    const atEnd = () => output.evaluate((node) => Math.ceil(node.scrollTop + node.clientHeight) >= node.scrollHeight);
+    // the end of a fractional content height: scrollHeight rounds up, scrollTop down, so one pixel apart is still the end
+    const atEnd = () => output.evaluate((node) => node.scrollHeight - node.scrollTop - node.clientHeight <= 1);
     expect(await atEnd()).toBe(true);
     await set(page, { ...base, output: "open", entries: [...steps, ...lines(90)] });
     expect(await atEnd()).toBe(true);

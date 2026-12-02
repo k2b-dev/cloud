@@ -7,9 +7,9 @@ import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-row-geometry.client";
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
-const font = readFileSync(
-  resolve(import.meta.dir, "../../node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2"),
-).toString("base64");
+const font = readFileSync(resolve(import.meta.dir, "../../node_modules/@fontsource/onest/files/onest-latin-400-normal.woff2")).toString(
+  "base64",
+);
 let browser: Browser;
 let client: string;
 beforeAll(async () => {
@@ -24,7 +24,7 @@ for (const width of [1440, 390])
     const page = await browser.newPage({ viewport: { width, height: 900 } });
     try {
       await page.setContent(
-        `<!doctype html><html><head><style>@font-face{font-family:"IBM Plex Sans";font-weight:400;src:url(data:font/woff2;base64,${font})}${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+        `<!doctype html><html><head><style>@font-face{font-family:"Onest";font-weight:400;src:url(data:font/woff2;base64,${font})}${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
       );
       await page.addScriptTag({ content: client });
       await page.waitForFunction(() => window.__k2Mounted === true);

@@ -133,7 +133,6 @@
   line-height: 34px;
   font-weight: 600;
   color: var(--k2-app-text);
-  font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
 }
 .gw-rn-what {
@@ -176,7 +175,6 @@
   line-height: 24px;
   font-weight: 600;
   color: var(--k2-text);
-  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   display: flex;
   align-items: baseline;
@@ -507,6 +505,32 @@ a.gw-rn-cellnm:hover b {
 .gw-rn-r .gw-state {
   font-size: 12px;
   flex: none;
+}
+
+/* Blank cells use the port's own column, group and phone-row geometry. */
+.gw-rn-skel {
+  display: inline-block;
+  width: 65%;
+  height: 0.75em;
+  background: var(--k2-n100);
+  vertical-align: baseline;
+}
+.gw-rn-cellnm > .gw-rn-skel {
+  width: 55%;
+}
+.gw-rn-grp .gw-rn-skel,
+.gw-rn-rgrp .gw-rn-skel {
+  width: 112px;
+}
+.gw-rn-blank-mark {
+  background: var(--k2-n100);
+}
+.gw-rn-rows > li[data-loading] .gw-rn-r-main > b,
+.gw-rn-rows > li[data-loading] .gw-rn-r-main > .gw-rn-r-meta {
+  min-height: 1lh;
+}
+.gw-rn-r > .gw-state > .gw-rn-skel {
+  width: 60px;
 }
 
 /* the open run beside the list keeps three columns */
