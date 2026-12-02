@@ -389,7 +389,7 @@ function RelationField(props: Props & { question: string; label: string; hint?: 
               <Lookup
                 label={props.question}
                 value={picked()}
-                known={picked().map((id) => ({ value: id, label: props.relationLabels?.[id] ?? names()[id] ?? id }))}
+                known={picked().map((id) => ({ value: id, label: props.relationLabels?.[id] ?? names()[id] ?? p().linkedRecord }))}
                 limit={10}
                 load={async (query, context) => {
                   const items = await fetchRecordLookup({

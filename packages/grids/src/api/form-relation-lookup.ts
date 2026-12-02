@@ -8,7 +8,9 @@ import { customAppFormRelationScope } from "../service/custom-app-form-relations
 import { listByTable } from "../service/fields";
 import type { Form } from "../service/forms";
 import { projectPublicIds, resolvePublicIds } from "../service/public-resources";
+import { type ExpansionViewer, resolveReadableTableIds } from "../service/relation-access";
 import { lookupRecords } from "../service/relation-labels";
+import type { Field } from "../service/types";
 import { apiMessages } from "./messages";
 
 export const formRelationLookupDescription = describeRoute({
@@ -59,4 +61,56 @@ export const lookupFilteredFormRelation = async (context: Context<AuthContext>, 
     result.items.map((item) => item.id),
   );
   return context.json({ items: result.items.map((item) => ({ id: ids.get(item.id)!, label: item.label })) });
+};
+
+const RECORD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The titles of the linked records a Form starts with, by public record ID, so an answer nobody looked up still has a
+ * name. They follow the Form's own picker: a filtered relation names only records inside its filter, any other only
+ * with read access to the linked table.
+ */
+export const initialFormRelationLabels = async (params: {
+  form: Pick<Form, "config" | "tableId">;
+  fields: Field[];
+  viewer: ExpansionViewer;
+  timeZone?: string;
+  untitledLabel?: string;
+}): Promise<Record<string, string>> => {
+  const relations = params.form.config.fields.flatMap((entry) => {
+    if (entry.kind !== "user_input") return [];
+    const field = params.fields.find((field) => field.id === entry.fieldId && field.type === "relation" && !field.deletedAt);
+    const recordIds = [entry.defaultValue].flat().filter((id): id is string => typeof id === "string" && RECORD_ID.test(id));
+    const tableId = field?.config.targetTableId;
+    return field && typeof tableId === "string" && recordIds.length
+      ? [{ field, tableId, recordIds, filtered: entry.relationFilter !== undefined }]
+      : [];
+  });
+  if (relations.length === 0) return {};
+  const scope = relations.some((relation) => relation.filtered) ? await customAppFormRelationScope(params.form, params.fields, []) : null;
+  const readable = await resolveReadableTableIds(
+    relations.filter((relation) => !relation.filtered).map((relation) => relation.tableId),
+    params.viewer,
+  );
+  const found = await Promise.all(
+    relations.map(async ({ field, tableId, recordIds, filtered }) => {
+      const target = filtered ? scope?.targets.find((target) => target.field.id === field.id && target.filter) : undefined;
+      if (filtered ? !target : !readable.has(tableId)) return [];
+      const { items } = await lookupRecords({
+        targetTableId: tableId,
+        recordIds,
+        limit: recordIds.length,
+        filter: target?.filter,
+        timeZone: params.timeZone,
+        untitledLabel: params.untitledLabel,
+      });
+      return items;
+    }),
+  );
+  const items = found.flat();
+  const ids = await projectPublicIds(
+    "record",
+    items.map((item) => item.id),
+  );
+  return Object.fromEntries(items.map((item) => [ids.get(item.id)!, item.label]));
 };

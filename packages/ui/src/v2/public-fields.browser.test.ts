@@ -58,6 +58,7 @@ const read = (page: Page) =>
         ink: getComputedStyle(input("locked")).color,
         select: getComputedStyle(document.querySelector("fieldset .k2-input[data-select]")!).backgroundColor,
         choice: getComputedStyle(document.querySelector("fieldset .k2-choice")!).opacity,
+        chevron: getComputedStyle(document.querySelector("fieldset .k2-input[data-select] > .k2-icon")!).opacity,
         open: getComputedStyle(input("default").closest(".k2-input")!).backgroundColor,
       },
       well: token("--k2-n100"),
@@ -112,7 +113,7 @@ for (const width of [1024, 390]) {
         // a unit in words or as a symbol keeps the field's 12 px and its 1 px edge; a button reaches 8 px into them
         expect(found.ends).toEqual({ amount: 13, hours: 13, symbol: 13, button: 5 });
         // a group locked as a whole shows every field in it as locked
-        expect(found.locked).toMatchObject({ field: found.well, ink: found.subtle, select: found.well, choice: "0.5" });
+        expect(found.locked).toMatchObject({ field: found.well, ink: found.subtle, select: found.well, choice: "0.5", chevron: "0.5" });
         expect(found.locked.open).not.toBe(found.well);
         expect(found.marks.length).toBe(7);
         expect(found.marks.every((mark) => mark.invalid === "true" && mark.border === found.bad)).toBe(true);

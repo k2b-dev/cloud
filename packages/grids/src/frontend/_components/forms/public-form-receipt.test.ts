@@ -15,6 +15,7 @@ test("the receipt formats only submitted user answers, with option labels, money
     data: { ...data, F14: true },
     relationLabels: {},
     inlineCreates: {},
+    unnamedRecord: "Verknüpfter Datensatz",
     dateConfig: { locale: "de", timeZone: "Europe/Berlin" },
   });
   expect(receipt.map((answer) => answer.value)).toContain("Bremsbeläge und Bremsscheiben, Kette und Ritzel");
@@ -29,6 +30,7 @@ test("the receipt formats only submitted user answers, with option labels, money
     data: { F14: false },
     relationLabels: {},
     inlineCreates: {},
+    unnamedRecord: "Verknüpfter Datensatz",
     dateConfig: { locale: "en" },
   });
   expect(english.map((answer) => answer.value)).toEqual(["No"]);
@@ -47,6 +49,7 @@ test("receipt dates include the locale weekday, preserving date-only days and da
     data: { day: "2026-12-04", moment: "2026-12-04T15:30:00.000Z" },
     relationLabels: {},
     inlineCreates: {},
+    unnamedRecord: "Verknüpfter Datensatz",
   };
   for (const locale of ["de", "en"]) {
     const receipt = publicFormReceipt({ ...input, dateConfig: { locale, timeZone: "America/New_York" } });
@@ -56,7 +59,7 @@ test("receipt dates include the locale weekday, preserving date-only days and da
   }
 });
 
-test("linked answers use looked-up titles and the title of a newly created record, never opaque ids", () => {
+test("linked answers use known titles and the title of a newly created record; one without a title keeps its row, never an opaque id", () => {
   const fixture = publicFormFixture();
   const base = fixture.fields[0]!;
   const fields = [{ ...base, id: "relation", name: "Rad", type: "relation", config: { targetTableId: "bikes" } }];
@@ -67,9 +70,10 @@ test("linked answers use looked-up titles and the title of a newly created recor
     relationLabels: { bike1: "Gazelle Orange C7" },
     inlineCreates: { relation: [{ tempId: "tmp_new", data: { title: "Riese & Müller Load 75" } }] },
     inlineTargetFields: { bikes: [{ ...base, id: "title", name: "Titel", type: "text" }] },
+    unnamedRecord: "Verknüpfter Datensatz",
     dateConfig: { locale: "de" },
   });
-  expect(receipt).toEqual([{ label: "Rad", value: "Gazelle Orange C7, Riese & Müller Load 75" }]);
+  expect(receipt).toEqual([{ label: "Rad", value: "Gazelle Orange C7, Riese & Müller Load 75, Verknüpfter Datensatz" }]);
 });
 
 test("empty submitted values do not become receipt rows", () => {
@@ -83,6 +87,7 @@ test("empty submitted values do not become receipt rows", () => {
       data: payload,
       relationLabels: {},
       inlineCreates: {},
+      unnamedRecord: "Verknüpfter Datensatz",
       dateConfig: { locale: "de" },
     }),
   ).toEqual([]);

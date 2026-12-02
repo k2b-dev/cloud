@@ -5755,6 +5755,10 @@
 .k2-ui :is(.k2-input[data-disabled], :disabled .k2-input)[data-select] {
   color: var(--k2-subtle);
 }
+/* as the sign of a disabled date */
+.k2-ui :is(.k2-input[data-disabled], :disabled .k2-input)[data-select] > .k2-icon {
+  opacity: 0.5;
+}
 /* while its list loads for an opening, the field waits quietly; if the list cannot load, its sign says so and the field
    names why (Select in controls.tsx) */
 .k2-ui .k2-input[data-select][data-pending] {

@@ -15,6 +15,7 @@ const fixture = publicFormFixture({
   rich: search.has("rich"),
   thanks: search.has("thanks"),
   shortChoice: search.has("short"),
+  linked: search.has("linked"),
 });
 if (search.has("message")) fixture.form.config.successMessage = "Wir melden uns morgen bei dir.";
 if (search.has("redirect")) fixture.form.config.redirectUrl = "/share/grids/forms/finished";

@@ -5,6 +5,7 @@ import { testFor, testInfra } from "../../../../scripts/fixtures/test-infra";
 import { fromPublicFormConfig } from "../api/form-api-shared";
 import { createAuthenticatedFormRoutes } from "../api/form-authenticated-routes";
 import { createPublicFormRoutes } from "../api/form-public-routes";
+import { initialFormRelationLabels } from "../api/form-relation-lookup";
 import { toPublicFields } from "../api/public-dto";
 import { planFormComputedFields, previewFormComputedFields } from "../form-computed-fields";
 import { testShortId } from "../integration-test-utils";
@@ -284,5 +285,50 @@ postgresTest("standalone filtered pickers require active tokens or Base Write an
     expect((await allowed.request(endpoint)).status).toBe(404);
   } finally {
     await sql`DELETE FROM grids.bases WHERE id = ${fixture.baseId}::uuid`;
+  }
+});
+
+postgresTest("a form's linked defaults come with the titles the visitor's own picker would show, and no others", async () => {
+  const fixture = await createFixture();
+  const userId = Bun.randomUUIDv7();
+  try {
+    const shown = { id: Bun.randomUUIDv7(), shortId: testShortId() };
+    const hidden = { id: Bun.randomUUIDv7(), shortId: testShortId() };
+    await sql`INSERT INTO grids.records (id, short_id, table_id, data) VALUES
+      (${shown.id}::uuid, ${shown.shortId}, ${fixture.targetTableId}::uuid, ${{ [fixture.targetNameFieldId]: "Public camera" }}::jsonb),
+      (${hidden.id}::uuid, ${hidden.shortId}, ${fixture.targetTableId}::uuid, ${{ [fixture.targetNameFieldId]: "Internal camera" }}::jsonb)`;
+    const entry = { kind: "user_input" as const, fieldId: fixture.relationFieldId, defaultValue: [shown.id, hidden.id] };
+    const form = (filtered: boolean) => ({
+      tableId: fixture.sourceTableId,
+      config: {
+        fields: [
+          filtered ? { ...entry, relationFilter: { fieldId: fixture.targetNameFieldId, op: "startsWith" as const, value: "Public" } } : entry,
+        ],
+      },
+    });
+    const fields = await listByTable(fixture.sourceTableId);
+    const anonymous = { userId: null, userGroups: [], serviceAccountId: null };
+    const labels = (filtered: boolean, viewer: { userId: string | null; userGroups: string[]; serviceAccountId: string | null }) =>
+      initialFormRelationLabels({ form: form(filtered), fields, viewer, timeZone: "UTC", untitledLabel: "Untitled record" });
+    // the form's own filter opens its records to everyone with the link, and only those
+    expect(await labels(true, anonymous)).toEqual({ [shown.shortId]: "Public camera" });
+    // without one, a title needs read access to the linked table
+    expect(await labels(false, anonymous)).toEqual({});
+    expect(await labels(false, { ...anonymous, userId })).toEqual({});
+    await sql`
+      INSERT INTO auth.users (id, uid, provider, profile, display_name, given_name, sn)
+      VALUES (${userId}::uuid, ${`form-labels-${userId}`}, 'local', 'user', 'Form Label User', 'Form', 'User')
+    `;
+    const [access] = await sql<{ id: string }[]>`
+      INSERT INTO auth.access (user_id, permission) VALUES (${userId}::uuid, 'read') RETURNING id::text
+    `;
+    await sql`INSERT INTO grids.base_access (base_id, access_id) VALUES (${fixture.baseId}::uuid, ${access!.id}::uuid)`;
+    expect(await labels(false, { ...anonymous, userId })).toEqual({
+      [shown.shortId]: "Public camera",
+      [hidden.shortId]: "Internal camera",
+    });
+  } finally {
+    await sql`DELETE FROM grids.bases WHERE id = ${fixture.baseId}::uuid`;
+    await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
   }
 });

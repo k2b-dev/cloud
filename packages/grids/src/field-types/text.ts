@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { emailPatterns } from "./email-pattern";
 import { type FieldValidationContext, fail, ok, type ValueFieldType } from "./types";
 import { fieldValidationMessages } from "./validation-messages";
 
@@ -44,8 +45,7 @@ const validateTextValue = (
     } catch {
       return fail(t.regexConfig);
     }
-    // a pattern that takes a complete address and no bare word asks for an e-mail address: say so
-    if (!re.test(value)) return fail(re.test("name@example.org") && !re.test("name") ? t.email : t.regex);
+    if (!re.test(value)) return fail(emailPatterns.has(config.regex) ? t.email : t.regex);
   }
   return ok(value);
 };

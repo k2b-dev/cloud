@@ -33,11 +33,14 @@ for (const value of [undefined, null, false, true]) {
   });
 }
 
-test("a pattern for an address says so, any other pattern stays a pattern", () => {
-  const address = { type: "text", config: { regex: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$" }, required: true };
-  expect(formFieldError(address, {}, "mia.lindqvist@", context)).toBe("Bitte eine vollständige E-Mail-Adresse.");
-  expect(formFieldError(address, {}, "mia.lindqvist@example.org", context)).toBeUndefined();
-  for (const regex of ["^[0-9]{5}$", "^@[a-z]+$", "^[A-Z]{2}-[0-9]+$"])
+test("the e-mail patterns Grids offers say so, any other pattern stays a pattern", () => {
+  for (const regex of ["^[^ @]+@[^ @]+\\.[^ @]{2,}$", "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"]) {
+    const address = { type: "text", config: { regex }, required: true };
+    expect(formFieldError(address, {}, "mia.lindqvist@", context)).toBe("Bitte eine vollständige E-Mail-Adresse.");
+    expect(formFieldError(address, {}, "mia.lindqvist@example.org", context)).toBeUndefined();
+  }
+  // a code of eight signs takes an address and no bare word, and is no address
+  for (const regex of ["^.{8,}$", "^[0-9]{5}$", "^@[a-z]+$", "^[A-Z]{2}-[0-9]+$"])
     expect(formFieldError({ type: "text", config: { regex }, required: true }, {}, "!", context)).toBe(
       "Der Text entspricht nicht dem vorgegebenen Muster.",
     );

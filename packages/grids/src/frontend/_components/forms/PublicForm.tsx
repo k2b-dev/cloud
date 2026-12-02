@@ -32,6 +32,8 @@ export type PublicFormProps = {
   /** The table's fields the form shows, so each entry knows its type and options. */
   fields: FrontendField[];
   inlineTargetFields?: Record<string, FrontendField[]>;
+  /** Titles of the linked records the form starts with, by record ID: only those this visitor may see. */
+  relationLabels?: Record<string, string>;
   dateConfig?: DateContext;
   /** Who receives the answers: the installation's name, for the foot's note. */
   recipient: string;
@@ -68,7 +70,7 @@ export default function PublicForm(props: PublicFormProps) {
   const [done, setDone] = createSignal(false);
   const [receipt, setReceipt] = createSignal<PublicReceiptAnswer[]>([]);
   const [sentTime, setSentTime] = createSignal("");
-  const [relationLabels, setRelationLabels] = createSignal<Record<string, string>>({});
+  const [relationLabels, setRelationLabels] = createSignal<Record<string, string>>(props.relationLabels ?? {});
   const [clientReady, setClientReady] = createSignal(false);
   const [attempted, setAttempted] = createSignal(false);
   const failures = createMemo(() =>
@@ -122,7 +124,7 @@ export default function PublicForm(props: PublicFormProps) {
     setRefusal(null);
     setDone(false);
     setReceipt([]);
-    setRelationLabels({});
+    setRelationLabels(props.relationLabels ?? {});
   };
 
   onMount(() => {
@@ -175,8 +177,13 @@ export default function PublicForm(props: PublicFormProps) {
         // a refusal is final: the person may change the form; anything else keeps this exact attempt for a retry
         if (!retrying && [400, 401, 403, 404, 422].includes(response.status)) setPending(null);
         setLocked(pending() !== null);
+        // a failed server may have kept the answers before it failed, and a refused retry says nothing about the first send;
         // what a broken server says is no sentence for a visitor
-        setRefusal({ title: p().notSent, text: response.status < 500 ? (await errorMessage(response, "")) || undefined : undefined });
+        const unconfirmed = retrying || response.status >= 500;
+        setRefusal({
+          title: unconfirmed ? p().notConfirmed : p().notSent,
+          text: response.status < 500 ? (await errorMessage(response, "")) || undefined : undefined,
+        });
         return;
       }
       setDirty(false);
@@ -192,6 +199,7 @@ export default function PublicForm(props: PublicFormProps) {
           fields: props.fields,
           data: data && typeof data === "object" && !Array.isArray(data) ? Object.fromEntries(Object.entries(data)) : {},
           relationLabels: relationLabels(),
+          unnamedRecord: p().linkedRecord,
           inlineCreates: inlineCreates(),
           inlineTargetFields: props.inlineTargetFields,
           dateConfig: { ...props.dateConfig, locale: locale() },

@@ -9,6 +9,8 @@ export function publicFormReceipt(input: {
   fields: readonly FrontendField[];
   data: Record<string, unknown>;
   relationLabels: Record<string, string>;
+  /** What a linked record is called whose title this visitor may not see. */
+  unnamedRecord: string;
   inlineCreates: InlineCreateState;
   inlineTargetFields?: Record<string, FrontendField[]>;
   dateConfig: DateContext;
@@ -31,7 +33,7 @@ export function publicFormReceipt(input: {
           const draft = input.inlineCreates[field.id]?.find((draft) => draft.tempId === id);
           return draft && titleField
             ? [formatCell(draft.data[titleField.id], titleField.type, titleField.config, undefined, input.dateConfig)]
-            : [];
+            : [input.unnamedRecord];
         })
         .filter(Boolean)
         .join(", ");

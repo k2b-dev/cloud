@@ -6,7 +6,15 @@ export const publicHouse = (worst: boolean) =>
   worst ? "Gemeinschaftswerkstatt Fahrrad- und Lastenradreparatur Nord-Ost Kern & Töchter e. V." : "Werkstatt Kern";
 export const fixtureNow = "2026-12-01T20:14:00.000Z";
 export function publicFormFixture(
-  options: { worst?: boolean; empty?: boolean; errors?: boolean; rich?: boolean; thanks?: boolean; shortChoice?: boolean } = {},
+  options: {
+    worst?: boolean;
+    empty?: boolean;
+    errors?: boolean;
+    rich?: boolean;
+    thanks?: boolean;
+    shortChoice?: boolean;
+    linked?: boolean;
+  } = {},
 ): PublicFormProps {
   const fields: FrontendField[] = [];
   const entries: UserInputEntry[] = [];
@@ -166,12 +174,15 @@ export function publicFormFixture(
       add("F9", "Abholzeit", "date", undefined, { required: false }, { includeTime: true });
       add("F10", "Beschreibung", "longtext", undefined, { required: false }, { markdown: true });
     }
+    if (options.linked) add("F11", "Leihrad", "relation", ["REC001", "REC002"], {}, { targetTableId: "TABLE2" });
   }
   return {
     recipient: publicHouse(Boolean(options.worst)),
     publicToken: "frm_test",
     fields,
     dateConfig: { locale: "de", timeZone: "Europe/Berlin" },
+    // the second linked record is one this visitor may not see
+    ...(options.linked ? { relationLabels: { REC001: "Gazelle Orange C7" } } : {}),
     form: {
       id: "FORM01",
       name: "Auftrag annehmen",

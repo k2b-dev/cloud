@@ -251,7 +251,7 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
   for (const [state, address, prepare] of [
     ["10-leer", "/share/grids/forms/frm_test?empty", ""],
     ["11-sendet", "/share/grids/forms/frm_test", "sending"],
-    ["12-nicht-gesendet", "/share/grids/forms/frm_test", "refused"],
+    ["12-nicht-bestaetigt", "/share/grids/forms/frm_test", "refused"],
     ["13-fehler-fokus", "/share/grids/forms/frm_test?errors", "focus"],
     ["14-dokument-weg", "/share/grids/documents/gone", ""],
     ["15-dokument-lang", "/share/grids/documents/gdl_test?worst", ""],
@@ -295,9 +295,11 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
               await settled(tab);
               expect(await notice.innerText()).toBe(
                 prepare === "refused"
-                  ? "Das Formular wurde nicht gesendet."
+                  ? "Ob das Formular angekommen ist, ist nicht bestätigt."
                   : "Das Formular wurde nicht gesendet.\nDiese Anzahl ist nicht verfügbar.",
               );
+              // the card is never lower than the action beside it
+              expect((await notice.boundingBox())!.height).toBeGreaterThanOrEqual(36);
               // the action stays where it was pressed (its scroll may have brought it into view first)
               const action = tab.locator(".gp-pub-foot button");
               const after = (await action.boundingBox())!;
@@ -497,6 +499,92 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
     }
   }, 30_000);
 
+  for (const address of ["frm_test", "frm_test?worst", "frm_test?errors", "gone"])
+    test(`forms/${address} keeps the v2 layout rules at 1440, 1024 and 390 px`, async () => {
+      for (const view of views) {
+        const { context, tab } = await open(view, `/share/grids/forms/${address}`);
+        try {
+          const layout = await measureV2Layout(tab, { root: ".minimal-reception-task", skip: "[data-k2-canvas]" });
+          expect(layout.problems, view.name).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }
+    }, 60_000);
+
+  test("the keyboard fills and sends the form, and starts another answer from the thank-you", async () => {
+    submissions.length = 0;
+    const { context, tab, errors } = await open(views[0]!, "/share/grids/forms/frm_test");
+    try {
+      const focused = (name: string) =>
+        tab.getByRole("textbox", { name, exact: true }).evaluate((input) => input === document.activeElement);
+      await tab.keyboard.press("Tab");
+      expect(await focused("Name")).toBe(true);
+      await tab.keyboard.press("ControlOrMeta+a");
+      await tab.keyboard.type("Ada Renz");
+      await tab.keyboard.press("Tab");
+      expect(await focused("E-Mail")).toBe(true);
+      await tab.keyboard.press("ControlOrMeta+a");
+      await tab.keyboard.type("ada.renz@example.org");
+      // Enter in a field sends the form, as a form does
+      await tab.keyboard.press("Enter");
+      const again = tab.getByRole("button", { name: "Noch eine Antwort senden" });
+      await again.waitFor();
+      expect(submissions).toHaveLength(1);
+      expect(submissions[0]).toMatchObject({ data: { F1: "Ada Renz", F2: "ada.renz@example.org" } });
+      await tab.keyboard.press("Tab");
+      expect(await again.evaluate((button) => button === document.activeElement)).toBe(true);
+      await tab.keyboard.press("Enter");
+      await tab.getByRole("textbox", { name: "Name", exact: true }).waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a send whose answer failed is kept: the retry sends the same answers under the same key, and a 4xx then confirms nothing", async () => {
+    submissions.length = 0;
+    const { context, tab } = await open(views[0]!, "/share/grids/forms/frm_test");
+    try {
+      const notice = tab.locator(".gp-pub-foot [data-k2-part=Notice]");
+      submitAnswer = { status: 500, json: { message: "Internal Server Error" } };
+      await tab.getByRole("button", { name: "Absenden", exact: true }).click();
+      await notice.waitFor();
+      expect(await notice.innerText()).toBe("Ob das Formular angekommen ist, ist nicht bestätigt.");
+      submitAnswer = { status: 404, json: { message: "Formular nicht gefunden." } };
+      await tab.getByRole("button", { name: "Erneut versuchen" }).click();
+      await tab.getByText("Formular nicht gefunden.").waitFor();
+      expect(await notice.innerText()).toBe("Ob das Formular angekommen ist, ist nicht bestätigt.\nFormular nicht gefunden.");
+      expect(await tab.locator(".gp-pub-fields:disabled").count()).toBe(1);
+      submitAnswer = { status: 201, json: { recordId: "REC009" } };
+      await tab.getByRole("button", { name: "Erneut versuchen" }).click();
+      await tab.getByRole("button", { name: "Noch eine Antwort senden" }).waitFor();
+      expect(submissions).toHaveLength(3);
+      expect(submissions[1]).toEqual(submissions[0]);
+      expect(submissions[2]).toEqual(submissions[0]);
+      expect((submissions[0] as { idempotencyKey?: unknown }).idempotencyKey).toBeString();
+    } finally {
+      submitAnswer = { status: 200, json: {} };
+      await context.close();
+    }
+  }, 60_000);
+
+  test("linked records the form starts with are named in the field and in the receipt; one without a title shows no id", async () => {
+    submissions.length = 0;
+    const { context, tab } = await open(views[0]!, "/share/grids/forms/frm_test?linked");
+    try {
+      const field = tab.locator("[data-grids-form-field=F11]");
+      expect(await field.innerText()).toContain("Gazelle Orange C7");
+      expect(await field.innerText()).toContain("Verknüpfter Datensatz");
+      expect(await field.innerText()).not.toContain("REC00");
+      await send(tab);
+      expect(submissions[0]).toMatchObject({ data: { F11: ["REC001", "REC002"] } });
+      expect(await tab.locator(".gp-pub-receipt dd").allTextContents()).toContain("Gazelle Orange C7, Verknüpfter Datensatz");
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("a custom message replaces the time line; keyboard submission and configured redirects still work", async () => {
     const { context, tab } = await open(views[0]!, "/share/grids/forms/frm_test?message");
     try {
@@ -528,6 +616,17 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
       await time.getByRole("textbox", { name: "Tag", exact: true }).press("Tab");
       await time.getByRole("textbox", { name: "Uhrzeit", exact: true }).fill("9:30");
       await time.getByRole("textbox", { name: "Uhrzeit", exact: true }).press("Tab");
+      // the moment is sent in the visitor's zone, the cleared choice not at all
+      await tab.getByRole("textbox", { name: "Name", exact: true }).fill("Mia Lindqvist");
+      await tab.getByRole("textbox", { name: "E-Mail", exact: true }).fill("mia.lindqvist@example.org");
+      await tab.getByRole("textbox", { name: "Was ist zu tun?", exact: true }).fill("Bremsen");
+      await tab.getByRole("radio", { name: "Ich bringe es vorbei" }).check();
+      await tab.getByRole("textbox", { name: "Anzahl Räder", exact: true }).fill("2");
+      submissions.length = 0;
+      await send(tab);
+      expect(submissions).toHaveLength(1);
+      expect(submissions[0]).toMatchObject({ data: { F9: "2026-12-03T08:30:00.000Z" } });
+      expect(submissions[0]).not.toHaveProperty("data.F3");
       await tab.goto(`${origin}/share/grids/forms/frm_test?rich&short`);
       await settled(tab);
       expect(await tab.getByRole("radio").count()).toBe(5); // optional Fahrrad has a default
@@ -599,13 +698,14 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
     }
   }, 60_000);
 
-  test("the form, receipt and unavailable message pass axe on desktop and phone", async () => {
-    for (const view of [views[0]!, views[2]!])
+  test("the form, receipt, document and unavailable messages pass axe at 1440, 1024 and 390 px", async () => {
+    for (const view of views)
       for (const address of [
         "/share/grids/forms/frm_test",
         "/share/grids/forms/frm_test?rich",
         "/share/grids/forms/gone",
         "/share/grids/documents/gdl_test",
+        "/share/grids/documents/gone",
       ]) {
         const { context, tab } = await open(view, address);
         try {
