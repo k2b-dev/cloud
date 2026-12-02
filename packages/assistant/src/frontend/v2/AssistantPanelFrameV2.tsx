@@ -24,8 +24,12 @@ export default function AssistantPanelFrameV2(frame: { w: AssistantWorkspacePart
   const w = frame.w;
   const locale = useLocale();
   const v2 = () => assistantV2Messages.resolve([locale()]).t;
-  // The tabs' pane has the one way back; v1's own button above the tabs stays away.
+  // As on the page: the tabs' pane has the one way back, the tabs say each title once and show the chat's context in
+  // v2's rows, and the plan and the queue stand above the field as boxes. Where the panel has no room beside the chat, its
+  // row names the chat and opens "Inhalte dieses Chats" as a sheet (approved mockup v2-assistant-panel-tabs, the phone).
+  w.setContextHead(false);
   w.setTabsBackToChat(false);
+  w.setV2Tabs(true);
   const focused = () => w.artifactWorkspace.mobile() === "workspace";
   const tabsOpen = () => w.artifactWorkspace.state().tabs.length > 0;
   // The search of every chat on mod+shift+k while no chat is open, as v1's panel sidebar registered it; an open chat
