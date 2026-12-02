@@ -167,6 +167,12 @@ Stop always ends the editor's turn, also without a connection; the turn may
 then keep running in Cloud until you stop it in the web chat. A Stop before
 the message reaches Cloud sends nothing.
 
+A downloaded file appears at its chosen local path only after the download
+finishes. A failed download leaves no partial file there, and a file created at
+that path during the download is preserved.
+If the folder does not support hard links, saving a new file fails and asks
+you to choose another folder.
+
 A local step such as a file write or a Bash command runs once. When its result
 does not reach Cloud, for example because the connection drops, the next
 message in this chat sends the same result again instead of running the step

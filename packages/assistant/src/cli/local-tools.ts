@@ -37,6 +37,7 @@ import { type LocalSkill, readLocalSkill } from "./local-context";
 import { type LocalFileReview, openReviewedFile, reviewedUpload, reviewLocalFile } from "./local-file";
 import { classifyLocalPath, getLocalConfigPaths, isProtectedLocalPath, type LocalPathAccess, resolveLocalPath } from "./local-paths";
 import { AI_API } from "./shared";
+import { terminalSafeText } from "./terminal";
 import { conversationPath, uploadAttachmentFile } from "./turn";
 
 const declined = { status: "denied", error: "The user declined." } as const;
@@ -200,7 +201,7 @@ export const runLocalTool = async (
   };
   const save = async (path: string, old: Stats | null, write: (file: Awaited<ReturnType<typeof open>>) => Promise<void>) => {
     await parents(path);
-    const temporary = old ? join(dirname(path), `.${basename(path)}.cld-${crypto.randomUUID()}.tmp`) : path;
+    const temporary = join(dirname(path), `.cld-${crypto.randomUUID()}.tmp`);
     let created = false;
     try {
       const file = await open(temporary, "wx", old ? old.mode & 0o777 : 0o666);
@@ -217,6 +218,20 @@ export const runLocalTool = async (
         if (current.ino !== old.ino || current.dev !== old.dev || current.size !== old.size || current.mtimeMs !== old.mtimeMs)
           throw new Error(`${display(path)} changed after review. Try again.`);
         await rename(temporary, path);
+      } else {
+        // Publish the completed file without replacing a destination created while it was written.
+        try {
+          await link(temporary, path);
+        } catch (error) {
+          const code = error instanceof Error && "code" in error ? error.code : undefined;
+          if (code === "EEXIST") throw new Error(`${display(path)} appeared while saving. Choose another name.`);
+          if (["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"].includes(String(code)))
+            throw new Error(`Cannot save ${display(path)} atomically in this folder. Choose a folder that supports hard links.`);
+          throw error;
+        }
+        await unlink(temporary).catch(() => {
+          options.ctx.error(terminalSafeText(`Saved ${display(path)}, but could not remove ${display(temporary)}. Remove it manually.`));
+        });
       }
     } catch (error) {
       if (created) await rm(temporary, { force: true });

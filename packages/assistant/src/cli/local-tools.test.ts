@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, jest, spyOn, test } from "bun:test";
+import * as fs from "node:fs/promises";
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -586,6 +587,77 @@ test("failed download removes its temp file and keeps the reviewed original", as
     );
   expect(await run("local_download", { path: "/file", to: "old.txt", replace: true })).toMatchObject({ status: "failed" });
   expect(await readFile(join(workspace, "old.txt"), "utf8")).toBe("old");
+});
+
+test.each(["complete", "destination appears", "connection fails"])("new download publishes atomically: %s", async (outcome) => {
+  let stream!: ReadableStreamDefaultController<Uint8Array>;
+  response = () =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          stream = controller;
+          controller.enqueue(new TextEncoder().encode("part"));
+        },
+      }),
+    );
+  const pending = run("local_download", { path: "/file", to: "new.txt" });
+  let staged = false;
+  const end = performance.now() + 2_000;
+  while (!staged && performance.now() < end) {
+    for (const name of await readdir(workspace)) {
+      if ((await stat(join(workspace, name))).size === 4) staged = true;
+    }
+    if (!staged) await Bun.sleep(1);
+  }
+  const visible = await Bun.file(join(workspace, "new.txt")).exists();
+  if (outcome !== "complete") await writeFile(join(workspace, "new.txt"), "editor change");
+  if (outcome === "connection fails") stream.error(new TypeError("lost connection"));
+  else {
+    stream.enqueue(new TextEncoder().encode(" complete"));
+    stream.close();
+  }
+  const result = await pending;
+  expect(staged).toBeTrue();
+  expect(visible).toBeFalse();
+  expect(result).toMatchObject({ status: outcome === "complete" ? "completed" : "failed" });
+  if (outcome === "destination appears") expect(result).toMatchObject({ error: "new.txt appeared while saving. Choose another name." });
+  expect(await readFile(join(workspace, "new.txt"), "utf8")).toBe(outcome === "complete" ? "part complete" : "editor change");
+  expect(await readdir(workspace)).toEqual(["new.txt"]);
+});
+
+test.each(["local_write", "local_download"])("%s preserves valid long destination names", async (name) => {
+  const path = `${"n".repeat(220)}.txt`;
+  const args = name === "local_write" ? { path, mode: "create", content: "new content" } : { path: "/file", to: path };
+  expect(await run(name, args)).toMatchObject({ status: "completed" });
+  expect(await readFile(join(workspace, path), "utf8")).toBe("new content");
+  expect(await readdir(workspace)).toEqual([path]);
+});
+
+test("new files fail clearly without exposing partial output when hard links are unavailable", async () => {
+  const publish = spyOn(fs, "link").mockRejectedValue(Object.assign(new Error("unsupported"), { code: "ENOTSUP" }));
+  try {
+    expect(await run("local_download", { path: "/file", to: "new.txt" })).toMatchObject({
+      status: "failed",
+      error: "Cannot save new.txt atomically in this folder. Choose a folder that supports hard links.",
+    });
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect(await readdir(workspace)).toEqual([]);
+  } finally {
+    publish.mockRestore();
+  }
+});
+
+test("a published file stays completed when staging cleanup fails and names the leftover", async () => {
+  const cleanup = spyOn(fs, "unlink").mockRejectedValue(Object.assign(new Error("denied"), { code: "EPERM" }));
+  const warning = spyOn(ctx, "error");
+  try {
+    expect(await run("local_download", { path: "/file", to: "new.txt" })).toMatchObject({ status: "completed" });
+    expect(await readFile(join(workspace, "new.txt"), "utf8")).toBe("new content");
+    expect(warning).toHaveBeenCalledWith(expect.stringMatching(/Saved new\.txt, but could not remove .*\.tmp/));
+  } finally {
+    cleanup.mockRestore();
+    warning.mockRestore();
+  }
 });
 
 test("move prechecks all conflicts before asking, including another source and duplicate destinations", async () => {
