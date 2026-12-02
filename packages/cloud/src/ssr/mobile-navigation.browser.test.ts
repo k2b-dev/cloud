@@ -55,7 +55,7 @@ test("390 px: v2 hints wrap in the real phone menu and describe the entry and cl
       return route.fulfill({
         contentType: "text/html",
         body:
-          `<!doctype html><html lang="de" data-hints><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style></head>` +
+          `<!doctype html><html lang="de" data-hints><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style></head>` +
           '<body class="k2b-ui"><div id="workspace"></div></body></html>',
       });
     });

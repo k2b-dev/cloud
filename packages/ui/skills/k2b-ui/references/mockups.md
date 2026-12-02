@@ -36,10 +36,10 @@ A mockup ports mechanically when it already speaks the library's language.
   `--k2-warn-ink`), the edge `--k2-edge`, the heights `--k2-h-head` (56),
   `--k2-h-status` (52), `--k2-h-bar` (40), `--k2-h-row` (40), the widths
   `--k2-w-side` and `--k2-w-list`, the radii `--k2-r-control`,
-  `--k2-r-round`. Newer releases add `--k2-t-figure`, `--k2-line-subtle`,
-  `--k2-hairline-subtle`, `--k2-h-row-mark` and `--k2-font-mono`: read
-  them with their value as fallback (`var(--k2-t-figure, 600 30px/34px
-  var(--k2-font))`) until the app's version has them. Check a name in the
+  `--k2-r-round`. Since 0.67.0 also `--k2-t-figure`, `--k2-line-subtle`,
+  `--k2-hairline-subtle`, `--k2-h-row-mark` and `--k2-font-mono`; for an
+  older version read them with their value as fallback
+  (`var(--k2-t-figure, 600 30px/34px var(--k2-font))`). Check a name in the
   package's `dist/v2.css` before you use it.
 - **The system's numbers.** Five type steps (12/16, 13/20, 14/20, 18/24,
   30/34 once per screen), weights 400, 500 and 600, 1 px lines in two
@@ -76,6 +76,10 @@ A mockup ports mechanically when it already speaks the library's language.
   actual opening, focus and return need an interaction check, not a presence
   warning. All are non-fatal `console.warn` checks; missing marks hide gaps.
   See look rules 4, 5 and 11 for the current primitive limits (#5059 35–39).
+- **Rows of several fields.** Copy `pattern` from `recipes/row-box.tsx` and
+  mark the editor `data-v2="RowBox"`. `shoot.mjs` warns on a state on the box
+  or row instead of its cell, a line between rows, and a cell at a corner of
+  its box without the box's inner radius.
 - **The structure it will have.** One root per screen with a short scope
   class (`.ao`), short class names for its blocks. Draw the frame at the
   sizes of `Workspace`, `Nav`, `Pane` and the head `Bar`. Mark every block
@@ -101,8 +105,8 @@ A mockup ports mechanically when it already speaks the library's language.
   Mark navigation `data-v2="Nav"`, each entry (including a fold's toggle
   and children) `data-v2="Nav.Item"`; an optional `"Nav.Label"` wraps its
   name, `"Nav.Count"` its count. A short domain hint may be a quiet 12/16
-  second line marked `"Nav.Hint"` (port: `NavItem hint` from the release
-  after #5059); no paragraph or group description/worded action.
+  second line marked `"Nav.Hint"` (port: `NavItem hint`); no paragraph or
+  group description/worded action.
   `shoot.mjs` warns on repeated names in
   one nav, including hidden entries and ignoring counts and icons.
   Mark an amount chip `data-v2="Chip amount=in"` or `"Chip amount=out"`:
@@ -219,7 +223,7 @@ A mockup ports mechanically when it already speaks the library's language.
   worst case (long names, unbreakable addresses, huge counts). Chinese text
   and emoji draw from the system's fonts: where the images are taken, install
   Noto Sans CJK and Noto Color Emoji, or name those cases as unchecked.
-- **The real fonts.** Load the font faces (`@k2b/ui/fonts/plex.css`) and
+- **The real fonts.** Load the font faces (`@k2b/ui/fonts/onest.css`) and
   the symbols (`@k2b/ui/icons/tabler.css`) beside `v2.css`, as in the
   starting point below. Take every screenshot only after
   `await document.fonts.ready`: a mockup in a fallback font measures
@@ -252,7 +256,7 @@ Start from the kit beside the skill, not from an empty file:
   01-list=default,02-empty=empty,03-loading=loading,04-failed=failed,05-worst=worst`
   takes every state at 390, 1024, 1440 and 1920 px after
   `document.fonts.ready`, named by the frame's number, and stops with exit 1
-  when Plex or the symbols did not load. It needs Playwright, pinned so every
+  when the text faces or the symbols did not load. It needs Playwright, pinned so every
   agent sees the same rendering:
   `npm i -D playwright@1.65.1 && npx playwright install chromium`. A state for one width only takes `--widths`:
   `--states 06-detail=detail --widths 390`. Chromium stays the default;
@@ -276,7 +280,6 @@ to pass. `drop` itself is a phone rule, not a content measurement.
 host's v2 scope; it sets the app colour and readable ink there, where the
 package derives `--k2-app-text` and `--k2-app-tint`. The current package's
 `--k2-app-tint-mix` is 7 % on the surface in light and 18 % in dark.
-The starter pins these mixes for the older 0.66.0 stylesheet it loads.
 In Cloud, declare `appearance.accent` in `defineApp` and use
 `Layout ui="v2"`: the layout resolves the app's appearance, supplies its
 readable ink for each theme, and Cloud's stylesheet maps them to the v2
@@ -291,7 +294,7 @@ Before you show it, clear [the 12/10 bar](gold.md) and run its self-review.
 
 ## 3. Port it
 
-The port needs the first `@k2b/ui` release after 0.66.0 (`Mark`, `Menu`,
+The port needs `@k2b/ui` 0.67.0 or later (`Mark`, `Menu`,
 `Dialog`, `attachWorkspaces`, `Chip quiet`, `@k2b/ui/v2/list-query`). Run
 `node <skill>/port/check.mjs` in the app's folder first: it says "Ready to
 port" or names what the installed version lacks, instead of compile errors

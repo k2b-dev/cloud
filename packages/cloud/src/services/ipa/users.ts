@@ -7,6 +7,7 @@ import { writeDeletedAccountAudit } from "../account-lifecycle/audit";
 import { resolveProviderProfile } from "../accounts/base-user";
 import { emailAlreadyUsed, findAccountsByEmail, lockAccountEmail, normalizeAccountEmail } from "../accounts/email-write";
 import { ordinaryAccountIdentity } from "../accounts/identity";
+import { transitionIpaUserToLocal } from "../accounts/switching";
 import { getFreeIpaConfig } from "../freeipa-config";
 import { logger } from "../logging";
 import { EMERGENCY_ADMIN_UID } from "../providers/local/constants";
@@ -866,24 +867,7 @@ export const demoteToGuest = async (params: {
   log.info("FreeIPA user deleted, updating local DB", { uid, userId: id });
   try {
     await sql.begin(async (tx) => {
-      await tx`
-        UPDATE auth.users
-        SET ${ordinaryAccountIdentity({ source: "core", profile: "guest" })}, admin = false,
-            account_expires = ${accountExpires}
-        WHERE id = ${id}
-      `;
-      await tx`DELETE FROM auth.user_ipa_data WHERE user_id = ${id}`;
-
-      await tx`
-        DELETE FROM auth.user_groups_v2
-        WHERE user_id = ${id}
-          AND group_id IN (SELECT id FROM auth.groups WHERE provider = 'ipa')
-      `;
-      await tx`
-        DELETE FROM auth.group_manager_users_v2
-        WHERE user_id = ${id}
-          AND group_id IN (SELECT id FROM auth.groups WHERE provider = 'ipa')
-      `;
+      await transitionIpaUserToLocal({ userId: id, targetProfile: "guest", accountExpires, db: tx });
       await writeDeletedAccountAudit({
         db: tx,
         userId: id,

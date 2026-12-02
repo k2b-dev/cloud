@@ -12,7 +12,6 @@ import * as settings from "../settings";
 import { accountObservationSql } from "./account-observation";
 import { buildEffectiveIpaGroupsByUid } from "./effective-groups";
 import { mirrorIpaPosix } from "./posix";
-import { calculateIpaProfileFromEffectiveProjection, getEffectiveUserGroups } from "./profile";
 import { ipaEntryId } from "./reactivation";
 import { createIpaRuntimeCheckpoint, type IpaSyncRuntime } from "./runtime";
 import {
@@ -1063,32 +1062,35 @@ export const syncUser = async (username: string): Promise<SyncUserOutcome> => {
     return { status: "not_found_local" };
   }
 
-  const effectiveGroups = await getEffectiveUserGroups(existingUserId);
-  const inSyncGroups = config.groupsBaseSync.some((g) => effectiveGroups.includes(g));
-  if (!inSyncGroups) {
-    log.warn("User not in projected sync groups during single-user sync", {
-      username,
-      reason: "missing_from_last_full_sync_projection",
-    });
-    return { status: "out_of_scope", userId: existingUserId };
-  }
-
-  const profile = await calculateIpaProfileFromEffectiveProjection(existingUserId);
-  const userSideProfile = calculateIpaProfileFromGroupNames(user.memberofGroup, config.groupsBaseIpaRealm);
-  if (profile !== userSideProfile) {
-    log.warn("IPA user memberOf drift detected during single-user sync", {
-      username,
-      projectedProfile: profile,
-      userSideProfile,
-    });
-  }
-  const source = "freeipa";
-
-  // Update user attributes only (no group sync!)
-  const synced = await sql.begin(async (tx) => {
-    // Checked again under the row lock: a concurrent sync may have bound the account to another entry meanwhile.
+  // Scope and profile must come from the projection visible after taking the account lock.
+  // A full sync may have replaced it while this sign-in was waiting.
+  return sql.begin(async (tx): Promise<SyncUserOutcome> => {
     const current = await lockAccountIdentity(tx, existingUserId);
-    if (!current || (current.entryId && current.entryId !== user.entryId)) return false;
+    if (!current || (current.entryId && current.entryId !== user.entryId)) {
+      log.warn("Account changed during single-user sync", { username });
+      return { status: "not_found_local" };
+    }
+    const rows = await tx<{ group_name: string }[]>`
+      SELECT group_name FROM auth.ipa_user_effective_groups WHERE user_id = ${existingUserId}::uuid
+    `;
+    const effectiveGroups = rows.map((row) => row.group_name);
+    if (!config.groupsBaseSync.some((group) => effectiveGroups.includes(group))) {
+      log.warn("User not in projected sync groups during single-user sync", {
+        username,
+        reason: "missing_from_last_full_sync_projection",
+      });
+      return { status: "out_of_scope", userId: existingUserId };
+    }
+    const profile = calculateIpaProfileFromGroupNames(effectiveGroups, config.groupsBaseIpaRealm);
+    const userSideProfile = calculateIpaProfileFromGroupNames(user.memberofGroup, config.groupsBaseIpaRealm);
+    if (profile !== userSideProfile) {
+      log.warn("IPA user memberOf drift detected during single-user sync", {
+        username,
+        projectedProfile: profile,
+        userSideProfile,
+      });
+    }
+    const source = "freeipa";
     const keepMail = await ipaMailHeldByOther(tx, user.mail, existingUserId);
     if (keepMail) log.warn("Single-user sync kept the previous email: another FreeIPA account uses the directory email", { username });
     await tx`
@@ -1103,11 +1105,6 @@ export const syncUser = async (username: string): Promise<SyncUserOutcome> => {
       WHERE id = ${existingUserId}::uuid
     `;
     await upsertUserIpaData(tx, { userId: existingUserId, ...user, observedAt });
-    return true;
+    return { status: "synced", userId: existingUserId };
   });
-  if (!synced) {
-    log.warn("Account changed during single-user sync", { username });
-    return { status: "not_found_local" };
-  }
-  return { status: "synced", userId: existingUserId };
 };

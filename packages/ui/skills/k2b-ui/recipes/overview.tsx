@@ -96,7 +96,7 @@ export default function BasesOverview(props: Props) {
               // what asks for a deed today, named in the statement itself, so it says it also on the phone where the
               // chips leave (CLEAR AND DENSE); the count of the bases stands once, at the section
               lead="3 Anträge warten auf dich"
-              // k2b-ui gap: StatusRow lead has no href for the applications target.
+              href="#antraege"
               filters={<Chip status="bad">Nachbestellung fehlgeschlagen</Chip>}
             />
           )
@@ -112,7 +112,7 @@ export default function BasesOverview(props: Props) {
               <Tiles
                 variant="card"
                 label="Bases"
-                // k2b-ui gap: card stats have no href or quiet chevron; the card owns their one destination.
+                // a card with its own href owns its one destination, so its stats stay plain
                 items={
                   props.empty
                     ? []

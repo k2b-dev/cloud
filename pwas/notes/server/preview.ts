@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import fontPath from "@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2" with { type: "file" };
+import fontPath from "@fontsource/onest/files/onest-latin-400-normal.woff2" with { type: "file" };
 import { chartSvgWithUiPalette, charts } from "@k2b/ui/charts/core";
 import { createCanvas, GlobalFonts, loadImage } from "@napi-rs/canvas";
 import { deriveMeta } from "../shared/metadata";

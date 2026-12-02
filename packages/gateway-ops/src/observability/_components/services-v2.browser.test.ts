@@ -73,7 +73,7 @@ const html = (screen: string, worst: boolean) =>
   `<!doctype html><html lang="de" class="light" data-screen="${screen}" data-worst="${worst}" data-locale="de"><head><meta charset="utf-8">` +
   `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="${origin}/tabler-icons.css">` +
   `<style>${css}</style><style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
-  `<body class="k2b-ui k2-ui"><div id="root"></div><script src="/harness.js"></script></body></html>`;
+  `<body class="k2b-ui k2-ui" data-k2-host-navigation><div id="root"></div><script src="/harness.js"></script></body></html>`;
 
 type View = { name: string; width: number; height: number; touch: boolean };
 const desktop: View = { name: "1440", width: 1440, height: 900, touch: false };
@@ -127,6 +127,68 @@ const SCREENS = [
 ] as const;
 
 describe("the service pages of Observability on v2", () => {
+  test("a rejected workflow cancellation explains the failure, and its retry cancels the same run without a second question", async () => {
+    const calls: { path: string; body: string | null }[] = [];
+    const { context, tab, errors } = await open(desktop, "workflows", "/admin/observability/workflows?run=1&cancelable=1", {
+      api: (route, url) => {
+        calls.push({ path: url.pathname, body: route.request().postData() });
+        return route.abort("connectionreset");
+      },
+    });
+    try {
+      await tab.getByRole("button", { name: "Aktionen", exact: true }).click();
+      await tab.getByRole("menuitem", { name: "Lauf abbrechen" }).click();
+      const question = tab.getByRole("alertdialog");
+      await question.waitFor();
+      expect(calls).toEqual([]);
+      await question.getByRole("button", { name: "Lauf abbrechen" }).click();
+      await tab.locator('[data-k2-part="Toast"]').waitFor();
+      expect(await tab.locator('[data-k2-part="Toast"]').innerText()).toContain("Workflow-Lauf konnte nicht abgebrochen werden.");
+      expect(calls).toEqual([{ path: "/api/gateway/workflows/runs/6f1c2d3e-0000-4000-8000-000000000001/cancel", body: null }]);
+      const again = tab.waitForRequest((request) => request.method() === "POST");
+      await tab.getByRole("button", { name: "Erneut versuchen" }).click();
+      await again;
+      expect(await question.count()).toBe(0);
+      expect(calls.map((call) => call.path)).toEqual(
+        Array(2).fill("/api/gateway/workflows/runs/6f1c2d3e-0000-4000-8000-000000000001/cancel"),
+      );
+      expect(errors.filter((error) => !error.includes("Failed to fetch"))).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("an accepted manual run retries a failed outcome read without starting another run", async () => {
+    let posts = 0;
+    let reads = 0;
+    const { context, tab, errors } = await open(desktop, "sync", "/admin/observability/nats/sync", {
+      api: (route) => {
+        if (route.request().method() === "POST") {
+          posts++;
+          return route.fulfill({ json: { runId: "accepted-run" } });
+        }
+        reads++;
+        return reads === 1
+          ? route.fulfill({ status: 503, json: { message: "unavailable" } })
+          : route.fulfill({ json: { completed: true, error: null } });
+      },
+    });
+    try {
+      const run = tab.getByRole("button", { name: "Jetzt ausführen" }).first();
+      await run.click();
+      expect(await run.getAttribute("aria-busy")).not.toBe("true");
+      await tab.getByRole("alertdialog").getByRole("button", { name: "Jetzt ausführen" }).click();
+      await tab.getByRole("button", { name: "Erneut versuchen" }).waitFor();
+      expect(posts).toBe(1);
+      await tab.getByRole("button", { name: "Erneut versuchen" }).click();
+      await tab.locator('[data-k2-part="Chip"][data-status="ok"]', { hasText: "Abgeschlossen" }).first().waitFor();
+      expect([posts, reads]).toEqual([1, 2]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("every screen and its worst case keep the v2 rules at 1440, 1024 and 390 px", async () => {
     const evidence: Record<string, { elements: number; loaders: number }> = {};
     const findings: string[] = [];
@@ -227,6 +289,44 @@ describe("the service pages of Observability on v2", () => {
       await tab.locator('[data-k2-part="Chip"][data-status="ok"]', { hasText: "Abgeschlossen" }).first().waitFor();
       expect(requestIds).toHaveLength(2);
       expect(errors.filter((error) => !error.includes("Failed to fetch"))).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a run that is accepted after its row left the page starts no outcome read and says nothing", async () => {
+    let reads = 0;
+    const { context, tab, errors } = await open(desktop, "sync", "/admin/observability/nats/sync", {
+      api: (route) => {
+        if (route.request().method() !== "POST") {
+          reads++;
+          return route.fulfill({ json: { completed: true, error: null } });
+        }
+        return route.fulfill({ status: 404, json: { message: "answered by the page" } });
+      },
+    });
+    try {
+      // a transport that answers although its caller left: only then the follow-up itself has to stop
+      await tab.evaluate(() => {
+        const network = window.fetch;
+        Object.assign(window, { answerRun: () => undefined });
+        window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+          const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+          if (method !== "POST") return network(input, init);
+          return new Promise<Response>((resolve) =>
+            Object.assign(window, { answerRun: () => resolve(Response.json({ runId: "late-run" })) }),
+          );
+        }) as typeof fetch;
+      });
+      await tab.getByRole("button", { name: "Jetzt ausführen" }).first().click();
+      await tab.getByRole("alertdialog").getByRole("button", { name: "Jetzt ausführen" }).click();
+      await tab.locator('[aria-busy="true"]').first().waitFor();
+      await tab.evaluate(() => window.dispatchEvent(new Event("harness-leave")));
+      await tab.evaluate(() => Reflect.get(window, "answerRun")());
+      await settled(tab);
+      expect(reads).toBe(0);
+      expect(await tab.locator(".k2-toast").count()).toBe(0);
+      expect(errors).toEqual([]);
     } finally {
       await context.close();
     }
@@ -431,6 +531,41 @@ describe("the service pages of Observability on v2", () => {
       expect(await tab.getByRole("button", { name: "Speichern" }).isDisabled()).toBe(false);
       expect(errors).toEqual([]);
     } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("independent token revocations each send a DELETE while the other is pending", async () => {
+    const deletes: string[] = [];
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { context, tab, errors } = await open(desktop, "metrics", "/admin/observability/metrics?twoTokens=1", {
+      api: async (route, url) => {
+        deletes.push(url.pathname);
+        await held;
+        await route.fulfill({ json: { success: true } });
+      },
+    });
+    try {
+      const buttons = tab.getByRole("button", { name: /Token.*widerrufen/ });
+      expect(await buttons.count()).toBe(2);
+      for (const index of [0, 1]) {
+        await buttons.nth(index).click();
+        const question = tab.getByRole("alertdialog");
+        await question.waitFor();
+        const requested = tab.waitForRequest((request) => request.method() === "DELETE");
+        await question.getByRole("button", { name: "Widerrufen", exact: true }).click();
+        await requested;
+        await question.waitFor({ state: "detached" });
+      }
+      expect(deletes).toEqual(["/api/gateway/metrics/tokens/t1", "/api/gateway/metrics/tokens/t2"]);
+      release();
+      await tab.getByText("Noch keine Bearer-Token für Metriken vorhanden.").waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      release();
       await context.close();
     }
   }, 60_000);

@@ -203,8 +203,11 @@ A row uses at most two type styles, a style being font, size and weight
 line). Colour works inside them: quiet for what recedes (units, meta),
 one state colour for what stands out. An accent is colour OR weight, never
 both: "2 beschädigt" is red in 400, not red in 500. Keep units the same
-size, only quiet. Numbers use tabular figures, which are not a new style.
-Codes such as `B-05-1` and `EP-2023` use the row's font and size, with
+size, only quiet. Numbers in a column (a table's cells, the time or amount
+at a row's end) use tabular figures, which are not a new style. A title, a
+sentence, a headline figure and a date in running text use the font's own
+proportional figures: a tabular "1" leaves a gap on both sides. Codes such
+as `B-05-1` and `EP-2023` use the row's font and size, in a table with
 tabular figures. Monospace is for reading or copying sign by sign, such as
 a `Facts` value with `mono` and `copy`, not for another voice in a row.
 
@@ -251,13 +254,12 @@ at every width, and three-line rows also reserve that column without a time,
 so marks and text never overlap. One-line rows and two-line rows without
 a time keep their deed under the text on the phone.
 
-A row chosen for pairing uses `Row select={{ selected, onChange }}`:
-`selected: true` gives the whole row `--k2-blue-tint`, with no added border
-or box around it. It is a selection, distinct from `current` (the open
-record in app tint) and `tick` (a completed task). The primitive also shows
-its selection checkbox; it has no tint-only, checkbox-free pairing prop.
-If the mockup omits that control, name the gap rather than claim `select`
-can hide it. Do not use `yours` to imitate selection.
+A row chosen for pairing uses `Row select={{ selected, mode: "tint" }}`:
+`selected: true` gives the whole row `--k2-blue-tint`, with no checkbox and
+no added border or box around it. It is a selection, distinct from `current`
+(the open record in app tint) and `tick` (a completed task). With `onChange`
+instead of `mode` the row shows its selection checkbox. Do not use `yours`
+to imitate selection.
 
 ### Loading without real content
 
@@ -413,7 +415,8 @@ OK, no chip in every row.
 | lead | 600 18px/24px | the open object's name, a phone title |
 | figure | 600 30px/34px | the hero figure, once per screen |
 
-Numbers use tabular figures. A count is meta text, never a heading.
+Numbers in a column use tabular figures; a figure that stands alone does not.
+A count is meta text, never a heading.
 
 ### 9. Dense, not busy
 
@@ -450,15 +453,17 @@ stacked one under the other.
   the views take the remaining width and overflow through `Tabs`, not a
   second row. There is one search place. The supported composition is a
   `Bar` with location and `Tabs` in an `Inline` in `start`, controls in
-  `end`; do not add a separate `Pane head` for views. Current port gap:
-  `Workspace head` makes that `Bar` 56 px, with no 44 px prop, and its
-  drawer trigger is tablet-only. A standalone mockup without the Cloud
-  shell draws the menu button and its navigation sheet in that one row
-  (`#menu` in the starter). **Standalone navigation port gap (#5059 item
-  39):** v2 `Workspace` supplies neither on the phone. Until it does, the
-  host owns the menu and sheet; report the missing standalone frame support
-  rather than claim `Workspace` provides it. The 44 px height gap is
-  separate (#5059 item 5).
+  `end`; do not add a separate `Pane head` for views. A standalone
+  `Workspace` with a sidebar supplies the menu button and this 44 px row.
+  The menu opens the sidebar as the existing navigation sheet, keeping its
+  nodes and state. A host that already owns the phone bar marks the v2
+  scope with `data-k2-host-search`, `data-k2-host-menu` or
+  `data-k2-host-navigation`; its own bar remains the single menu, including
+  inside nested `k2-ui` scopes. Use the navigation marker when the host
+  offers neither search nor a page menu. The server sends the standalone
+  head at its final height before any client script runs. A static
+  mockup without the Cloud shell draws the same button and sheet
+  (`#menu` in the starter).
   While a detail is open, its back/location takes the same bar and the
   list's views give way (`Pane back`), as the starter's `#detail` shows.
 - The main action floats at the bottom right (48 px high); the end of

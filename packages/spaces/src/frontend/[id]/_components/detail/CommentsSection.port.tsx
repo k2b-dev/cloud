@@ -136,11 +136,9 @@ export default function CommentsSection(props: Props) {
         </Show>
       </h3>
       <Show when={props.loaded && readFailed()}>
-        <div class="it-read-notice">
-          <Notice inset tone="bad" actions={[{ label: t.retry, icon: "refresh", onClick: () => void props.onRetry() }]}>
-            {t.commentsRefreshFailed}
-          </Notice>
-        </div>
+        <Notice inset tone="bad" actions={[{ label: t.retry, icon: "refresh", onClick: () => void props.onRetry() }]}>
+          {t.commentsRefreshFailed}
+        </Notice>
       </Show>
       <Show when={!props.loaded && !props.loading && props.loadError}>
         {(error) => <Failed text={error()} onRetry={() => void props.onRetry()} />}

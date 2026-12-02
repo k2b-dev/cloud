@@ -1,4 +1,5 @@
 import { type DateContext, dates } from "@k2b/stdlib";
+import { mutation } from "@k2b/stdlib/solid";
 import { Button, Notice, useLocale } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
@@ -60,9 +61,8 @@ export default function PublicForm(props: PublicFormProps) {
   const [values, setValues] = createSignal<Record<string, unknown>>(initialValues());
   const sections = createFormSections(entries, values());
   const [inlineCreates, setInlineCreates] = createSignal<InlineCreateState>({});
-  const [submitting, setSubmitting] = createSignal(false);
   const [dirty, setDirty] = createSignal(false);
-  const [pending, setPending] = createSignal<Record<string, unknown> | null>(null);
+  const [submissionAttempt, setSubmissionAttempt] = createSignal<Record<string, unknown> | null>(null);
   /** Why the last send did not arrive: the sentence, and what the server said about it. */
   const [refusal, setRefusal] = createSignal<{ title: string; text?: string } | null>(null);
   /** This exact attempt is kept for a retry, so its answers cannot change. */
@@ -105,12 +105,12 @@ export default function PublicForm(props: PublicFormProps) {
     });
 
   const setValue = (fieldId: string, value: unknown) => {
-    if (pending()) return;
+    if (submissionAttempt()) return;
     setValues((current) => ({ ...current, [fieldId]: value }));
     setDirty(true);
   };
   const setDrafts = (fieldId: string, drafts: InlineCreateState[string]) => {
-    if (pending()) return;
+    if (submissionAttempt()) return;
     setInlineCreates((current) => ({ ...current, [fieldId]: drafts }));
     setDirty(true);
   };
@@ -119,7 +119,7 @@ export default function PublicForm(props: PublicFormProps) {
     setValues(initialValues());
     setInlineCreates({});
     setAttempted(false);
-    setPending(null);
+    setSubmissionAttempt(null);
     setLocked(false);
     setRefusal(null);
     setDone(false);
@@ -127,10 +127,11 @@ export default function PublicForm(props: PublicFormProps) {
     setRelationLabels(props.relationLabels ?? {});
   };
 
+  let leaving = false;
   onMount(() => {
     setClientReady(true);
     const warn = (event: BeforeUnloadEvent) => {
-      if (dirty() || submitting()) {
+      if (!leaving && (dirty() || send.loading())) {
         event.preventDefault();
         event.returnValue = "";
       }
@@ -150,10 +151,74 @@ export default function PublicForm(props: PublicFormProps) {
     return filled;
   };
 
-  const submit = async (event: SubmitEvent) => {
+  const send = mutation.create({
+    mutation: async (_: void, { abortSignal }) => {
+      let refused = false;
+      try {
+        const fields = entries
+          .map((entry) => fieldsById.get(entry.fieldId))
+          .filter((field): field is FrontendField => Boolean(field && !field.deletedAt));
+        const retrying = submissionAttempt() !== null;
+        const payload =
+          submissionAttempt() ??
+          buildFormSubmitPayload(fields, values(), inlineCreates(), { omitEmpty: true, idempotencyKey: crypto.randomUUID() });
+        setSubmissionAttempt(payload);
+        const response = await apiClient.forms.public[":token"].submit.$post(
+          { param: { token: props.publicToken }, json: payload },
+          { init: { signal: abortSignal } },
+        );
+        if (!response.ok) {
+          // a refusal is final: the person may change the form; anything else keeps this exact attempt for a retry
+          if (!retrying && [400, 401, 403, 404, 422].includes(response.status)) setSubmissionAttempt(null);
+          setLocked(submissionAttempt() !== null);
+          // a failed server may have kept the answers before it failed, and a refused retry says nothing about the first send;
+          // what a broken server says is no sentence for a visitor
+          const unconfirmed = retrying || response.status >= 500;
+          setRefusal({
+            title: unconfirmed ? p().notConfirmed : p().notSent,
+            text: response.status < 500 ? (await errorMessage(response, "")) || undefined : undefined,
+          });
+          refused = true;
+          throw new Error(unconfirmed ? p().notConfirmed : p().notSent);
+        }
+        setDirty(false);
+        const redirect = props.form.config.redirectUrl;
+        if (redirect) {
+          leaving = true;
+          window.location.href = redirect;
+          return new Promise<never>(() => {});
+        }
+        const data = payload.data;
+        setReceipt(
+          publicFormReceipt({
+            entries,
+            fields: props.fields,
+            data: data && typeof data === "object" && !Array.isArray(data) ? Object.fromEntries(Object.entries(data)) : {},
+            relationLabels: relationLabels(),
+            unnamedRecord: p().linkedRecord,
+            inlineCreates: inlineCreates(),
+            inlineTargetFields: props.inlineTargetFields,
+            dateConfig: { ...props.dateConfig, locale: locale() },
+          }),
+        );
+        setSentTime(dates.formatTime(new Date(), { ...props.dateConfig, locale: locale() }));
+        messageFrame(true);
+        setDone(true);
+        window.scrollTo(0, 0);
+      } catch (failure) {
+        if (!refused) {
+          // the answer never came, so nobody knows whether the send arrived; the retry finds out
+          setLocked(submissionAttempt() !== null);
+          setRefusal({ title: p().connectionLost });
+        }
+        throw failure;
+      }
+    },
+  });
+  const submit = (event: SubmitEvent) => {
     event.preventDefault();
-    if (submitting()) return;
-    if (!pending()) {
+    if (send.loading()) return;
+    if (!submissionAttempt()) {
       setRefusal(null);
       setValues((current) => ({ ...current, ...filledIn() }));
       setAttempted(true);
@@ -163,59 +228,7 @@ export default function PublicForm(props: PublicFormProps) {
         return;
       }
     }
-    setSubmitting(true);
-    try {
-      const fields = entries
-        .map((entry) => fieldsById.get(entry.fieldId))
-        .filter((field): field is FrontendField => Boolean(field && !field.deletedAt));
-      const retrying = pending() !== null;
-      const payload =
-        pending() ?? buildFormSubmitPayload(fields, values(), inlineCreates(), { omitEmpty: true, idempotencyKey: crypto.randomUUID() });
-      setPending(payload);
-      const response = await apiClient.forms.public[":token"].submit.$post({ param: { token: props.publicToken }, json: payload });
-      if (!response.ok) {
-        // a refusal is final: the person may change the form; anything else keeps this exact attempt for a retry
-        if (!retrying && [400, 401, 403, 404, 422].includes(response.status)) setPending(null);
-        setLocked(pending() !== null);
-        // a failed server may have kept the answers before it failed, and a refused retry says nothing about the first send;
-        // what a broken server says is no sentence for a visitor
-        const unconfirmed = retrying || response.status >= 500;
-        setRefusal({
-          title: unconfirmed ? p().notConfirmed : p().notSent,
-          text: response.status < 500 ? (await errorMessage(response, "")) || undefined : undefined,
-        });
-        return;
-      }
-      setDirty(false);
-      const redirect = props.form.config.redirectUrl;
-      if (redirect) {
-        window.location.href = redirect;
-        return;
-      }
-      const data = payload.data;
-      setReceipt(
-        publicFormReceipt({
-          entries,
-          fields: props.fields,
-          data: data && typeof data === "object" && !Array.isArray(data) ? Object.fromEntries(Object.entries(data)) : {},
-          relationLabels: relationLabels(),
-          unnamedRecord: p().linkedRecord,
-          inlineCreates: inlineCreates(),
-          inlineTargetFields: props.inlineTargetFields,
-          dateConfig: { ...props.dateConfig, locale: locale() },
-        }),
-      );
-      setSentTime(dates.formatTime(new Date(), { ...props.dateConfig, locale: locale() }));
-      messageFrame(true);
-      setDone(true);
-      window.scrollTo(0, 0);
-    } catch {
-      // the answer never came, so nobody knows whether the send arrived; the retry finds out
-      setLocked(pending() !== null);
-      setRefusal({ title: p().connectionLost });
-    } finally {
-      setSubmitting(false);
-    }
+    void send.mutate();
   };
 
   const fieldOf = (entryId: string) => {
@@ -290,7 +303,7 @@ export default function PublicForm(props: PublicFormProps) {
         <Show when={linksNewRecords()}>
           <Notice tone="note">{t().linkedRecordsWarning}</Notice>
         </Show>
-        <PublicFieldset sending={submitting()} locked={locked()}>
+        <PublicFieldset sending={send.loading()} locked={locked()}>
           <For each={sections.groups}>
             {(group) => {
               const grid = () => (
@@ -334,7 +347,7 @@ export default function PublicForm(props: PublicFormProps) {
           refusal={refusalNotice()}
           onlyTo={p().onlyTo({ name: props.recipient })}
           action={
-            <Button variant="primary" type="submit" icon={locked() ? "refresh" : "send"} busy={submitting()}>
+            <Button variant="primary" type="submit" icon={locked() ? "refresh" : "send"} mutation={send} failed={false}>
               {locked() ? p().retry : (props.form.config.submitLabel ?? p().submit)}
             </Button>
           }

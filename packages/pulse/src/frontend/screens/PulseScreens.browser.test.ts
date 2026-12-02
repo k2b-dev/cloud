@@ -99,7 +99,7 @@ afterAll(async () => {
 });
 
 const head = () =>
-  `<link rel="stylesheet" href="${origin}/ui/plex.css"><link rel="stylesheet" href="${origin}/tabler-icons.css"><style>${css}</style>`;
+  `<link rel="stylesheet" href="${origin}/ui/onest.css"><link rel="stylesheet" href="${origin}/tabler-icons.css"><style>${css}</style>`;
 /** The title each Pulse page gives its layout: Start, Pulse, then the open base and "Einstellungen" where they apply. */
 const pageTitle = (address: string): Crumb[] => {
   const [, app, , id, view] = new URL(address, origin).pathname.split("/");
@@ -124,7 +124,7 @@ const page = async (variant: string, address: string) => {
     `<!doctype html><html lang="de" class="light" data-variant="${variant}"><head><meta charset="utf-8">` +
     `<meta name="viewport" content="width=device-width, initial-scale=1">${head()}` +
     `<style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
-    `<body class="k2b-ui k2-ui"><div id="root"></div><script src="/harness.js"></script></body></html>`
+    `<body class="k2b-ui k2-ui" data-k2-host-navigation><div id="root"></div><script src="/harness.js"></script></body></html>`
   );
 };
 
@@ -520,14 +520,46 @@ describe("Pulse on v2", () => {
     const address = `/app/pulse/${baseId}/sql?sql=${encodeURIComponent("SELECT ts AS time, count() AS events FROM events WHERE kind = :kind")}&params=${encodeURIComponent('{"kind":"order"}')}`;
     const { context, tab, errors, calls } = await open(desktop, address);
     try {
+      await tab.evaluate(() => {
+        const indexOf = Array.prototype.indexOf;
+        let scans = 0;
+        Object.defineProperty(window, "__sqlRowScans", { get: () => scans });
+        Array.prototype.indexOf = function (this: unknown[], row: unknown, fromIndex?: number) {
+          if (Array.isArray(row) && typeof row[0] === "string" && row[0].startsWith("2026-11-25")) scans++;
+          return indexOf.call(this, row, fromIndex);
+        };
+      });
       await tab.getByRole("button", { name: "Ausführen" }).click();
       await tab.getByText("3 Zeilen", { exact: false }).first().waitFor();
       await settled(tab);
       const run = writes(calls).find((call) => call.path.endsWith("/sql"));
       expect(run?.body).toMatchObject({ params: { kind: "order" } });
       await tab.locator('[data-k2-part="Table"]').getByText("30").waitFor({ state: "visible" });
+      expect(await tab.evaluate(() => Reflect.get(window, "__sqlRowScans"))).toBe(0);
       expect(await tab.locator('[data-k2-part="Canvas"][aria-label="Diagramm"]').count()).toBe(1);
       await shoot(tab, "sql-result-1440");
+      // Replacing a populated result with an empty one clears the old rows while the key map changes.
+      const empty = Promise.withResolvers<void>();
+      await tab.route("**/sql", async (route) => {
+        if (route.request().method() !== "POST") return route.fallback();
+        await empty.promise;
+        return route.fulfill({ json: { ...sqlTestResult, rows: [], rowCount: 0 } });
+      });
+      await tab.getByRole("button", { name: "Ausführen" }).click();
+      try {
+        await tab.getByRole("button", { name: "Abbrechen", exact: true }).waitFor();
+        // "0 Zeilen" also matches the "10.000 Zeilen" limit while the request is still pending.
+        expect(await tab.getByText(/^0 Zeilen · /).count()).toBe(0);
+        expect(await tab.locator('[data-k2-part="Table"] tbody tr[data-loading]').count()).toBeGreaterThan(0);
+      } finally {
+        empty.resolve();
+      }
+      await tab.getByRole("button", { name: "Ausführen" }).waitFor();
+      await tab
+        .getByText(/^0 Zeilen · /)
+        .first()
+        .waitFor();
+      expect(await tab.locator('[data-k2-part="Table"] tbody tr').count()).toBe(0);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

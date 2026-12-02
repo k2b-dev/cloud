@@ -51,8 +51,11 @@ export async function readCodePolicySnapshot(db: SQL = sql): Promise<CodePolicy>
 /** Current same-provider ancestry, using UNION to terminate cycles. IPA effective memberships are peers. */
 export const codePolicyGroupRowsQuery = (userId: string | null, db: SQL, authorVersionId?: string) => db<CodePolicyGroupRow[]>`
     WITH RECURSIVE members(id) AS (
-      SELECT group_id FROM auth.user_groups_v2 WHERE user_id=COALESCE(${userId}::uuid,(SELECT created_by FROM code.versions WHERE id=${authorVersionId ?? null}::uuid))
+      SELECT m.group_id FROM auth.user_groups_v2 m JOIN auth.users u ON u.id=m.user_id JOIN auth.groups g ON g.id=m.group_id
+        WHERE m.user_id=COALESCE(${userId}::uuid,(SELECT created_by FROM code.versions WHERE id=${authorVersionId ?? null}::uuid))
+          AND (g.provider='local' OR u.provider='ipa')
       UNION SELECT g.id FROM auth.ipa_user_effective_groups m JOIN auth.groups g ON g.provider='ipa' AND g.name=m.group_name
+        JOIN auth.users u ON u.id=m.user_id AND u.provider='ipa'
         WHERE m.user_id=COALESCE(${userId}::uuid,(SELECT created_by FROM code.versions WHERE id=${authorVersionId ?? null}::uuid))
       UNION SELECT edge.parent_group_id FROM members m JOIN auth.groups child ON child.id=m.id
         JOIN auth.group_groups_v2 edge ON edge.child_group_id=m.id
@@ -81,8 +84,10 @@ export async function readCodePolicyGroupsOf(userIds: readonly string[], db: SQL
   if (!ids.length) return new Map();
   const rows = await db<(CodePolicyGroupRow & { user_id: string })[]>`
     WITH RECURSIVE members(user_id,id) AS (
-      SELECT user_id,group_id FROM auth.user_groups_v2 WHERE user_id=ANY(${db.array(ids, "uuid")})
+      SELECT m.user_id,m.group_id FROM auth.user_groups_v2 m JOIN auth.users u ON u.id=m.user_id JOIN auth.groups g ON g.id=m.group_id
+        WHERE m.user_id=ANY(${db.array(ids, "uuid")}) AND (g.provider='local' OR u.provider='ipa')
       UNION SELECT m.user_id,g.id FROM auth.ipa_user_effective_groups m JOIN auth.groups g ON g.provider='ipa' AND g.name=m.group_name
+        JOIN auth.users u ON u.id=m.user_id AND u.provider='ipa'
         WHERE m.user_id=ANY(${db.array(ids, "uuid")})
       UNION SELECT m.user_id,edge.parent_group_id FROM members m JOIN auth.groups child ON child.id=m.id
         JOIN auth.group_groups_v2 edge ON edge.child_group_id=m.id

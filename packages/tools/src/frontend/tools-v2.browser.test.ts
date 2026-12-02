@@ -106,10 +106,10 @@ beforeAll(async () => {
   const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
   if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
   const icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
-  // the page's fonts as Cloud serves them (fonts.css: IBM Plex), the Latin faces inlined so the page needs no more files
-  const plexUrl = import.meta.resolve("@k2b/ui/fonts/plex.css");
+  // the page's fonts as Cloud serves them (fonts.css: Onest), the Latin faces inlined so the page needs no more files
+  const plexUrl = import.meta.resolve("@k2b/ui/fonts/onest.css");
   let fontsCss = (await Bun.file(fileURLToPath(plexUrl)).text()).replace(/@font-face\{[^}]*\}/g, (face) =>
-    face.includes("plex") && !face.includes("-latin-") ? "" : face,
+    face.includes("url(") && !face.includes("-latin-") ? "" : face,
   );
   for (const match of new Set(fontsCss.match(/\.\/[^)"'?]+\.woff2(?:\?[^)"']*)?/g) ?? [])) {
     const file = fileURLToPath(new URL(match.replace(/\?.*$/, ""), plexUrl));
@@ -131,7 +131,7 @@ beforeAll(async () => {
       if (url.pathname === "/entry.js")
         return new Response(harness, { headers: { "Content-Type": "application/javascript; charset=utf-8" } });
       return new Response(
-        `<!doctype html><html lang="de" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fonts.css"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/tabler-icons.css"></head><body class="k2b-ui" style="margin:0;height:100vh"><div id="app" class="k2-ui" style="display:flex;height:100%"></div><script src="/entry.js"></script></body></html>`,
+        `<!doctype html><html lang="de" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fonts.css"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/tabler-icons.css"></head><body class="k2b-ui" style="margin:0;height:100vh"><div id="app" class="k2-ui" data-k2-host-navigation style="display:flex;height:100%"></div><script src="/entry.js"></script></body></html>`,
         { headers: { "Content-Type": "text/html" } },
       );
     },
@@ -586,7 +586,8 @@ test("a 20-sign password stays on one line on a phone", async () => {
         used: getComputedStyle(span).fontFamily,
         token: getComputedStyle(span).getPropertyValue("--k2-font-mono").trim(),
       }));
-    expect(family.used).toBe(family.token);
+    // WebKit writes a computed family without quotes
+    expect(family.used.replaceAll('"', "")).toBe(family.token.replaceAll('"', ""));
   } finally {
     await page.close();
   }

@@ -447,7 +447,7 @@ suiteFor(
       expect({ sessionCheck: sessionCheck.length, signIn: signIn.length, refresh: refresh.length }).toEqual({
         sessionCheck: 1,
         signIn: 12,
-        refresh: 13,
+        refresh: 12,
       });
       const fullSync = await meter.during(() => syncFromIpa());
       expect(fullSync.length).toBe(24);

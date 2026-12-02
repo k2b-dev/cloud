@@ -93,7 +93,7 @@ afterAll(async () => {
 });
 
 const head = () =>
-  `<link rel="stylesheet" href="${origin}/ui/plex.css"><link rel="stylesheet" href="${origin}/tabler-icons.css"><style>${css}</style>`;
+  `<link rel="stylesheet" href="${origin}/ui/onest.css"><link rel="stylesheet" href="${origin}/tabler-icons.css"><style>${css}</style>`;
 /** The title each Venue page gives its layout: Start, Standorte, then the open venue and its settings where they apply. */
 const pageTitle = (address: string): Crumb[] => {
   const [, , , id, view] = new URL(address, origin).pathname.split("/");
@@ -116,7 +116,7 @@ const page = async (variant: string, permission: string, address: string) => {
     `<!doctype html><html lang="de" class="light" data-variant="${variant}" data-permission="${permission}"><head><meta charset="utf-8">` +
     `<meta name="viewport" content="width=device-width, initial-scale=1">${head()}` +
     `<style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
-    `<body class="k2b-ui k2-ui"><div id="root"></div><script src="/harness.js"></script></body></html>`
+    `<body class="k2b-ui k2-ui" data-k2-host-navigation><div id="root"></div><script src="/harness.js"></script></body></html>`
   );
 };
 
@@ -780,8 +780,18 @@ describe("Venue on v2", () => {
       await tab.getByRole("button", { name: "Kalender abonnieren" }).click();
       const dialog = tab.getByRole("dialog");
       await dialog.getByRole("button", { name: "Link erneuern" }).click();
+      let renewals = 0;
+      await tab.route("**/api/venue/calendar/my/renew", (route) => {
+        renewals++;
+        return renewals === 1 ? route.fulfill({ status: 503, json: { message: "Nicht erneuert" } }) : route.fallback();
+      });
       await tab.getByRole("alertdialog").getByRole("button", { name: "Link erneuern" }).click();
+      // the agreed renewal failed: Retry repeats exactly it, without a second question
+      await tab.locator(".k2-toast").getByRole("button", { name: "Erneut versuchen" }).click();
       await dialog.getByText("new-token.ics").waitFor();
+      expect(await tab.getByRole("alertdialog").count()).toBe(0);
+      expect(renewals).toBe(2);
+      expect(writes(calls).at(-1)).toMatchObject({ method: "POST", path: "/api/venue/calendar/my/renew" });
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -823,6 +833,34 @@ describe("Venue on v2", () => {
         path: "/api/venue/venues/Cafe01",
         body: { name: "Campus-Café Süd", slug: "campus-cafe" },
       });
+      expect(calls.some((call) => call.path.endsWith("/settings-context"))).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a failed save of the general fields sends on Retry what they say by then", async () => {
+    const { context, tab, errors, calls } = await open(desktop, "/app/venue/Cafe01/settings");
+    try {
+      const bodies: { name: string }[] = [];
+      await tab.route("**/api/venue/venues/Cafe01", async (route) => {
+        if (route.request().method() !== "PATCH") return route.fallback();
+        bodies.push(route.request().postDataJSON());
+        if (bodies.length === 1) return route.fulfill({ status: 503, json: { message: "Nicht gespeichert" } });
+        return route.fulfill({ json: {} });
+      });
+      const name = tab.getByRole("textbox", { name: "Name", exact: true });
+      await name.fill("Campus-Café Süd");
+      await tab.getByRole("button", { name: "Speichern" }).click();
+      const retry = tab.locator(".k2-toast").getByRole("button", { name: "Erneut versuchen" });
+      await retry.waitFor();
+      await name.fill("Campus-Café West");
+      await retry.click();
+      await tab.getByText("Standort gespeichert", { exact: true }).waitFor();
+      await settled(tab);
+      expect(bodies.map((body) => body.name)).toEqual(["Campus-Café Süd", "Campus-Café West"]);
+      expect(await name.inputValue()).toBe("Campus-Café West");
       expect(calls.some((call) => call.path.endsWith("/settings-context"))).toBe(true);
       expect(errors).toEqual([]);
     } finally {

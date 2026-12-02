@@ -176,6 +176,19 @@
   gap: 6px;
   min-width: 0;
 }
+/* what stands under a value keeps its own width (a chip stays a chip) and wraps in the value's column */
+.sp-under {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.sp-under:empty {
+  display: none;
+}
+.sp-under.sp-deeds {
+  margin-top: 6px;
+}
 .sp-note {
   font: var(--k2-t-meta);
   color: var(--k2-n500);

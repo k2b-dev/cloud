@@ -70,6 +70,7 @@ const board = [
 ] as const;
 const baseProps: DashboardHomeProps = {
   greeting: "Hi, Mara",
+  timeZone: "UTC",
   today: "Saturday, October 10",
   apps: [],
   legalLinks: [],
@@ -212,7 +213,7 @@ beforeAll(async () => {
   const icons = await Bun.file(resolve(uiDist, "tabler.css")).text();
   const iconFont = /tabler-icons-[\w-]+\.woff2/.exec(icons)![0];
   const fonts = [
-    (await Bun.file(resolve(uiDist, "plex.css")).text()).replaceAll("./fonts/", "/fonts/"),
+    (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "/fonts/"),
     icons.replace(/\.\/tabler-icons-[\w-]+\.woff2/, `/${iconFont}`),
   ];
   const css = ["@layer properties, theme, base, components, utilities;", ...fonts, ...outputs, v2].join("\n");
@@ -328,6 +329,56 @@ const announced = (page: Page, text: string) =>
   page.waitForFunction((expected) => (window as unknown as { said: string[] }).said.some((said) => said.includes(expected)), text);
 
 describe("the dashboard on v2 in a browser", () => {
+  test("a capability widget draws its bound view at desktop and phone widths", async () => {
+    answer = async (asked, write) => {
+      for (const entry of asked)
+        write({
+          type: "widget",
+          id: entry.id,
+          key: entry.key,
+          status: "ok",
+          ms: 1,
+          widget: {
+            title: "Today",
+            headline: "Ready for today",
+            // for a page opened before views; this one draws the view alone
+            blocks: [{ kind: "status", tone: "info", title: "Reload the page" }],
+            view: {
+              version: 1,
+              blocks: [
+                { kind: "Text", text: "A capability widget answer" },
+                { kind: "Link", label: "Open the app", href: "/app/spaces" },
+              ],
+            },
+          },
+        });
+    };
+    for (const view of [desktop, phone]) {
+      const { page, close } = await open(view, {
+        props: {
+          ...baseProps,
+          catalog: [{ ...catalog[0]!, capability: true, settings: { note: { kind: "text", label: "Note", default: "Overview" } } }],
+          board: [board[0]],
+          kept: [],
+        },
+      });
+      try {
+        await answered(page, "spaces/today");
+        const blocks = tile(page, "spaces/today").locator('[data-host="widget"]');
+        expect(await blocks.textContent()).toContain("A capability widget answer");
+        expect(await blocks.locator("a").getAttribute("href")).toBe("/app/spaces");
+        expect(await blocks.evaluate((element) => getComputedStyle(element).display)).toBe("flex");
+        expect((await layout(page)).overflow).toBeLessThanOrEqual(1);
+        await page.getByRole("button", { name: "Arrange dashboard" }).click();
+        await tile(page, "spaces/today").getByRole("button", { name: "Settings: Today" }).click();
+        const dialog = page.getByRole("dialog", { name: "Customize Today" });
+        await dialog.waitFor();
+        expect(await dialog.getByRole("textbox", { name: "Note" }).inputValue()).toBe("Overview");
+      } finally {
+        await close();
+      }
+    }
+  });
   test("streams every widget into its tile in its size; a failing app says so in its tile and retries alone", async () => {
     for (const view of [desktop, phone]) {
       const retried = gate();

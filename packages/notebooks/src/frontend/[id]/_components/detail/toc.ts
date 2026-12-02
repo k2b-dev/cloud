@@ -1,1 +1,1 @@
-export { extractTocFromMarkdown, injectHeadingIds, type TocItem } from "../../../../lib/note-insights";
+export { extractOutline, extractTocFromMarkdown, injectHeadingIds, type OutlineItem, type TocItem } from "../../../../lib/note-insights";

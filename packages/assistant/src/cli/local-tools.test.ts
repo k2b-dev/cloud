@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, jest, spyOn, test } from "bun:test";
+import * as fs from "node:fs/promises";
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -539,6 +540,93 @@ test("replacement notices a file changed while the question was open", async () 
   expect(await readdir(workspace)).toEqual(["notes.md"]);
 });
 
+test("two processes appending after the same review preserve both writes", async () => {
+  const path = join(workspace, "notes.md");
+  await writeFile(path, "original\n");
+  const childPath = join(root, "append-child.ts");
+  // Pause each process after its real descriptor stat, so both checks precede either write.
+  await writeFile(
+    childPath,
+    `
+    import { spyOn } from "bun:test";
+    import * as fs from "node:fs/promises";
+    import { join } from "node:path";
+    const [workspace, tag] = process.argv.slice(2);
+    const target = await fs.realpath(join(workspace, "notes.md"));
+    const originalOpen = fs.open;
+    spyOn(fs, "open").mockImplementation(async (...args) => {
+      const file = await originalOpen(...args);
+      if (args[0] === target) {
+        const originalStat = file.stat.bind(file);
+        file.stat = async () => {
+          const current = await originalStat();
+          await fs.writeFile(join(workspace, tag + ".ready"), "ready");
+          await new Response(Bun.stdin.stream()).text();
+          return current;
+        };
+      }
+      return file;
+    });
+    const { runLocalTool, createLocalSessionFolder } = await import(${JSON.stringify(new URL("./local-tools.ts", import.meta.url).href)});
+    const folder = createLocalSessionFolder();
+    try {
+      const result = await runLocalTool(
+        { name: "local_write", callId: tag, args: { path: "notes.md", mode: "append", content: tag.repeat(32 * 1024) } },
+        { workspace, ctx: { options: { output: "text" } }, conversationId: "chat", freeReadRoots: [], skills: [],
+          mode: "ask", sessionFolder: folder, printBash() {}, ask: async () => true },
+        new AbortController().signal,
+      );
+      process.stdout.write(JSON.stringify(result));
+    } finally { await folder.close(); }
+  `,
+  );
+  const children = ["A", "B"].map((tag) =>
+    Bun.spawn({
+      cmd: [process.execPath, childPath, workspace, tag],
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "pipe",
+    }),
+  );
+  const outputs = children.map(async (child) => ({
+    exit: await child.exited,
+    stdout: await new Response(child.stdout).text(),
+    stderr: await new Response(child.stderr).text(),
+  }));
+  try {
+    const deadline = AbortSignal.timeout(3_000);
+    while (!(await Bun.file(join(workspace, "A.ready")).exists()) || !(await Bun.file(join(workspace, "B.ready")).exists())) {
+      deadline.throwIfAborted();
+      await Bun.sleep(10);
+    }
+    for (const child of children) child.stdin.end();
+    for (const result of await Promise.all(outputs)) {
+      expect(result.exit, result.stderr).toBe(0);
+      expect(JSON.parse(result.stdout)).toMatchObject({ status: "completed" });
+    }
+    const text = await readFile(path, "utf8");
+    expect(text.length).toBe("original\n".length + 64 * 1024);
+    expect([
+      `original\n${"A".repeat(32 * 1024)}${"B".repeat(32 * 1024)}`,
+      `original\n${"B".repeat(32 * 1024)}${"A".repeat(32 * 1024)}`,
+    ]).toContain(text);
+  } finally {
+    for (const child of children) if (child.exitCode === null) child.kill();
+    await Promise.all(outputs);
+  }
+});
+
+test("append notices an edit made while permission was open", async () => {
+  const path = join(workspace, "notes.md");
+  await writeFile(path, "old");
+  beforeAnswer = () => writeFile(path, "edited meanwhile");
+  expect(await run("local_write", { path: "notes.md", mode: "append", content: "new" })).toMatchObject({
+    status: "failed",
+    error: "notes.md changed after review. Try again.",
+  });
+  expect(await readFile(path, "utf8")).toBe("edited meanwhile");
+});
+
 test("exclusive download never overwrites a target that appears after permission", async () => {
   const outside = join(root, "out.txt");
   beforeAnswer = () => writeFile(outside, "appeared");
@@ -586,6 +674,77 @@ test("failed download removes its temp file and keeps the reviewed original", as
     );
   expect(await run("local_download", { path: "/file", to: "old.txt", replace: true })).toMatchObject({ status: "failed" });
   expect(await readFile(join(workspace, "old.txt"), "utf8")).toBe("old");
+});
+
+test.each(["complete", "destination appears", "connection fails"])("new download publishes atomically: %s", async (outcome) => {
+  let stream!: ReadableStreamDefaultController<Uint8Array>;
+  response = () =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          stream = controller;
+          controller.enqueue(new TextEncoder().encode("part"));
+        },
+      }),
+    );
+  const pending = run("local_download", { path: "/file", to: "new.txt" });
+  let staged = false;
+  const end = performance.now() + 2_000;
+  while (!staged && performance.now() < end) {
+    for (const name of await readdir(workspace)) {
+      if ((await stat(join(workspace, name))).size === 4) staged = true;
+    }
+    if (!staged) await Bun.sleep(1);
+  }
+  const visible = await Bun.file(join(workspace, "new.txt")).exists();
+  if (outcome !== "complete") await writeFile(join(workspace, "new.txt"), "editor change");
+  if (outcome === "connection fails") stream.error(new TypeError("lost connection"));
+  else {
+    stream.enqueue(new TextEncoder().encode(" complete"));
+    stream.close();
+  }
+  const result = await pending;
+  expect(staged).toBeTrue();
+  expect(visible).toBeFalse();
+  expect(result).toMatchObject({ status: outcome === "complete" ? "completed" : "failed" });
+  if (outcome === "destination appears") expect(result).toMatchObject({ error: "new.txt appeared while saving. Choose another name." });
+  expect(await readFile(join(workspace, "new.txt"), "utf8")).toBe(outcome === "complete" ? "part complete" : "editor change");
+  expect(await readdir(workspace)).toEqual(["new.txt"]);
+});
+
+test.each(["local_write", "local_download"])("%s preserves valid long destination names", async (name) => {
+  const path = `${"n".repeat(220)}.txt`;
+  const args = name === "local_write" ? { path, mode: "create", content: "new content" } : { path: "/file", to: path };
+  expect(await run(name, args)).toMatchObject({ status: "completed" });
+  expect(await readFile(join(workspace, path), "utf8")).toBe("new content");
+  expect(await readdir(workspace)).toEqual([path]);
+});
+
+test("new files fail clearly without exposing partial output when hard links are unavailable", async () => {
+  const publish = spyOn(fs, "link").mockRejectedValue(Object.assign(new Error("unsupported"), { code: "ENOTSUP" }));
+  try {
+    expect(await run("local_download", { path: "/file", to: "new.txt" })).toMatchObject({
+      status: "failed",
+      error: "Cannot save new.txt atomically in this folder. Choose a folder that supports hard links.",
+    });
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect(await readdir(workspace)).toEqual([]);
+  } finally {
+    publish.mockRestore();
+  }
+});
+
+test("a published file stays completed when staging cleanup fails and names the leftover", async () => {
+  const cleanup = spyOn(fs, "unlink").mockRejectedValue(Object.assign(new Error("denied"), { code: "EPERM" }));
+  const warning = spyOn(ctx, "error");
+  try {
+    expect(await run("local_download", { path: "/file", to: "new.txt" })).toMatchObject({ status: "completed" });
+    expect(await readFile(join(workspace, "new.txt"), "utf8")).toBe("new content");
+    expect(warning).toHaveBeenCalledWith(expect.stringMatching(/Saved new\.txt, but could not remove .*\.tmp/));
+  } finally {
+    cleanup.mockRestore();
+    warning.mockRestore();
+  }
 });
 
 test("move prechecks all conflicts before asking, including another source and duplicate destinations", async () => {

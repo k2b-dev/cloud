@@ -98,7 +98,7 @@ beforeAll(async () => {
       if (url.pathname !== "/app/notebooks")
         return new Response("<!doctype html><title>opened</title>", { headers: { "content-type": "text/html" } });
       return new Response(
-        `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style></head><body class="k2b-ui" style="margin:0"><div id="root"${url.searchParams.has("switcher") ? "" : ' class="k2-ui"'} style="position:fixed;inset:0;display:flex"></div><script type="module" src="/harness.js"></script></body></html>`,
+        `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style></head><body class="k2b-ui" style="margin:0"><div id="root"${url.searchParams.has("switcher") ? "" : ' class="k2-ui" data-k2-host-navigation'} style="position:fixed;inset:0;display:flex"></div><script type="module" src="/harness.js"></script></body></html>`,
         { headers: { "content-type": "text/html; charset=utf-8" } },
       );
     },
@@ -299,7 +299,8 @@ for (const width of [390, 1440])
           Reflect.get(window, "observePendingCreation")(state);
         });
       });
-      await dialog.getByRole("button", { name: "Anlegen" }).click();
+      // This click starts the navigation the test holds back: waiting for it would end only at the test's limit.
+      await dialog.getByRole("button", { name: "Anlegen" }).click({ noWaitAfter: true });
       await navigating;
       expect(await observed).toEqual({ busy: "true", cancelDisabled: true });
       release();
