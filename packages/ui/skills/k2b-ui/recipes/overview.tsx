@@ -96,7 +96,7 @@ export default function BasesOverview(props: Props) {
               // what asks for a deed today, named in the statement itself, so it says it also on the phone where the
               // chips leave (CLEAR AND DENSE); the count of the bases stands once, at the section
               lead="3 Anträge warten auf dich"
-              // k2b-ui gap: it would lead to what it counts (`href`), but a linked lead is cut although it has room (#5198)
+              href="#antraege"
               filters={<Chip status="bad">Nachbestellung fehlgeschlagen</Chip>}
             />
           )
