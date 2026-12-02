@@ -1,5 +1,6 @@
 import { accountCategory } from "../../contracts/account-categories";
 import type { PersonAvatar } from "../../contracts/avatar";
+import type { PeopleOverview, PeoplePage } from "../../contracts/people";
 import type {
   AccountDirectoryEntry,
   AccountDirectoryPerson,
@@ -51,6 +52,7 @@ import { type GroupRelationsQuery, loadGroupRelations } from "./group-relations"
 import * as groups from "./groups";
 import { mutateMachineGroupMember } from "./machine-group-management";
 import type { AccountsNotificationSender } from "./notification-sender";
+import { listPeople, type PeopleQuery, peopleOverview } from "./people";
 import { PosixError } from "./posix";
 import { accountRequestsEnabled } from "./request-policy";
 import * as users from "./users";
@@ -337,6 +339,15 @@ export const accountsAppService = {
       const summary = result.summary ? { summary: result.summary } : {};
       return ok({ items: result.items, page, perPage, total: result.total, hasNext: page * perPage < result.total, ...summary });
     },
+  },
+  /** The people of Administration › Sign-in: persons, guests and agents; administrators only, however it is reached. */
+  people: {
+    list: async (config: { actor: AccountsActor; query: PeopleQuery; after?: string; now?: Date }): Promise<Result<PeoplePage>> =>
+      isAdminActor(config.actor)
+        ? ok(await listPeople(config.query, config.after, config.now))
+        : fail(err.forbidden("Admin access required")),
+    overview: async (config: { actor: AccountsActor; today: string; now?: Date }): Promise<Result<PeopleOverview>> =>
+      isAdminActor(config.actor) ? ok(await peopleOverview(config.today, config.now)) : fail(err.forbidden("Admin access required")),
   },
   user: {
     listDuplicateEmails,

@@ -32,6 +32,7 @@ export * from "./installable";
 export * from "./notification-types";
 export * from "./outgoing-mail";
 export * from "./panel-context";
+export * from "./people";
 export * from "./posix";
 export * from "./profile";
 export * from "./pwa";

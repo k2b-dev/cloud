@@ -44,8 +44,7 @@ export const buildAdminGroups = (
           section: group.section,
           label: group.label,
           links: group.links.flatMap((link) => {
-            // People is the page of the app that manages accounts and groups, which lives in that app.
-            const href = group.section === "people" ? normalizeRedirectTo(link.href) : normalizeAdminHref(link.href);
+            const href = normalizeAdminHref(link.href);
             return href ? [{ href, icon: link.icon.replace(/^ti\s+/, ""), label: link.label }] : [];
           }),
         }))
@@ -62,9 +61,9 @@ export const buildAdminGroups = (
     })
     .sort((a, b) => a.label.localeCompare(b.label));
 
-  const contributed = (section: "observability" | "people") =>
-    contributedApps.flatMap(({ groups }) => groups.filter((group) => group.section === section).flatMap((group) => group.links));
-  const observabilityPaths = contributed("observability").map((link) => link.href);
+  const observabilityPaths = contributedApps
+    .flatMap(({ groups }) => groups.filter((group) => group.section === "observability").flatMap((group) => group.links))
+    .map((link) => link.href);
 
   return [
     {
@@ -72,10 +71,17 @@ export const buildAdminGroups = (
       links: [
         { href: "/admin/base", icon: "ti-adjustments", label: t.baseSettings },
         { href: "/admin/storage", icon: "ti-database", label: t.storage },
-        { href: "/admin/signin", icon: "ti-shield-lock", label: t.signinSecurity },
         { href: "/admin/outgoing-mail", icon: "ti-mail", label: t.outgoingMail },
         { href: "/admin/announcements", icon: "ti-speakerphone", label: t.announcements },
         { href: "/admin/ai", icon: "ti-sparkles", label: t.ai },
+      ],
+    },
+    {
+      label: t.adminSignin,
+      links: [
+        { href: "/admin/people", icon: "ti-users", label: t.people },
+        { href: "/admin/groups", icon: "ti-users-group", label: t.groups },
+        { href: "/admin/signin", icon: "ti-shield-lock", label: t.settings },
       ],
     },
     {
@@ -103,7 +109,6 @@ export const buildAdminGroups = (
               },
             ]
           : []),
-        ...contributed("people"),
       ],
     },
     ...contributedApps.flatMap(({ groups }) =>

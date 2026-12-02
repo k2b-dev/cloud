@@ -36,6 +36,7 @@ import adminIdentityRoutes from "./admin-identity";
 import adminLifecycleRoutes from "./admin-lifecycle";
 import adminLinuxIdentityRoutes from "./admin-linux-identities";
 import adminOutgoingMailRoutes from "./admin-outgoing-mail";
+import adminPeopleRoutes from "./admin-people";
 import adminRailRoutes from "./admin-rail";
 import adminStorageRoutes from "./admin-storage";
 import { adminAnnouncementRoutes, announcementRoutes } from "./announcements";
@@ -105,6 +106,7 @@ const buildCoreApi = (options: CoreApiOptions) => {
     .route("/admin/core/ai-skills", adminAiSkillsRoutes)
     .route("/admin/core/announcements", adminAnnouncementRoutes)
     .route("/admin/core/outgoing-mail", adminOutgoingMailRoutes)
+    .route("/admin/core/people", adminPeopleRoutes)
     .route("/admin/core/storage", adminStorageRoutes)
     .route("/admin/core/settings", adminCoreSettingsRoutes)
     .route("/admin/core/rail", adminRailRoutes)
