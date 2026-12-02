@@ -11,8 +11,9 @@
   "scripts": {
     "typecheck": "tsc --checkers 2 -p tsconfig.json --noEmit --pretty false",
     "test": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*'",
+    "test:part:editor-panels": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*' _components/editor/ _components/graph/ _components/comments/",
     "test:part:frontend-lib": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*' ./src/frontend/lib",
-    "test:part:rest": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*' --path-ignore-patterns 'src/frontend/lib/**'"
+    "test:part:rest": "bun test --isolate --path-ignore-patterns '**/*.behavior.test.*' --path-ignore-patterns 'src/frontend/lib/**' --path-ignore-patterns '**/_components/editor/**' --path-ignore-patterns '**/_components/graph/**' --path-ignore-patterns '**/_components/comments/**'"
   },
   "dependencies": {
     "@codemirror/autocomplete": "catalog:",
