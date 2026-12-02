@@ -1,18 +1,19 @@
 import { createSignal } from "solid-js";
-import { Bar, Inline, Nav, Pane, Tabs, Text, Workspace } from "../src/v2";
+import { Bar, Inline, Nav, navRail, Pane, Tabs, Text, Workspace } from "../src/v2";
 
-export function Demo(props: { collapsible?: boolean; collapsed?: boolean }) {
+/** `rail`: a sidebar that narrows to its rail, which has no place for a search field. */
+export function Demo(props: { rail?: boolean; collapsed?: boolean }) {
   const [query, setQuery] = createSignal("");
   return (
     <Workspace
       detail
-      collapsible={props.collapsible}
+      collapsible={props.rail && navRail}
       sidebarCollapsed={props.collapsed}
       sidebar={
         <Nav
           title="Anfragen"
           icon="inbox"
-          search={{ label: "In Anfragen suchen", value: query(), onInput: setQuery }}
+          search={props.rail ? undefined : { label: "In Anfragen suchen", value: query(), onInput: setQuery }}
           groups={[
             {
               items: [

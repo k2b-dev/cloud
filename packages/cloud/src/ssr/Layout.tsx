@@ -3,6 +3,7 @@ import { AppWorkspace, appWorkspaceLayoutStyle, keyboardPlatform, LocaleProvider
 import { WorkspaceLayout } from "@k2b/ui/v2";
 import type { JSX } from "solid-js/jsx-runtime";
 import {
+  appWorkspaceCookieName,
   readAppWorkspaceLayoutCookie,
   readSearchListWidthCookie,
   resolveAppWorkspaceLayoutForSidebar,
@@ -213,9 +214,13 @@ export default function Layout(props: LayoutProps) {
   // A v2 page's Workspace renders on the server with the sidebar as the person left it; one frame entry attaches it.
   const pageContent = () =>
     props.ui === "v2" ? (
-      <WorkspaceLayout sidebarCollapsed={workspaceLayout?.sidebarCollapsed}>
+      <WorkspaceLayout
+        sidebarCollapsed={workspaceLayout?.sidebarCollapsed}
+        sidebarCookie={currentApp && appWorkspaceCookieName(currentApp.id)}
+        navigation=".layout-header-title-menu, .cloud-launchpad-news button"
+      >
         {props.children}
-        <WorkspaceFrame appId={currentApp?.id} />
+        <WorkspaceFrame />
       </WorkspaceLayout>
     ) : (
       props.children

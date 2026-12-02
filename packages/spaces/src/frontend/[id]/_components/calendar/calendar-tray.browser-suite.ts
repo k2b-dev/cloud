@@ -249,7 +249,7 @@ afterAll(async () => {
 
 const pageHtml = (options: { canWrite: boolean; items: CalendarItem[]; tray: CalendarTray; href: string }) =>
   `<!doctype html><html lang="de" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
-  `<link rel="stylesheet" href="/ui/plex.css"><link rel="stylesheet" href="/ui/tabler.css"><style>${css}</style>` +
+  `<link rel="stylesheet" href="/ui/onest.css"><link rel="stylesheet" href="/ui/tabler.css"><style>${css}</style>` +
   "<style>solid-client,solid-island{display:contents}</style></head>" +
   // The workspace main area: a padded flex column the route fills.
   `<body class="k2b-ui" style="margin:0"><main class="k2-ui" data-k2-host-navigation style="display:flex;flex-direction:column;height:100dvh;box-sizing:border-box">${serverBody(options)}</main>` +
@@ -443,9 +443,9 @@ describe(`Spaces task tray in ${browserName}`, () => {
       expect(await full.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
       const font = await full.locator(TRAY).evaluate(async (tray) => {
         await document.fonts.ready;
-        return { family: getComputedStyle(tray).fontFamily, plexLoaded: document.fonts.check('14px "IBM Plex Sans"') };
+        return { family: getComputedStyle(tray).fontFamily, plexLoaded: document.fonts.check('14px "Onest"') };
       });
-      expect(font.family).toContain("IBM Plex Sans");
+      expect(font.family).toContain("Onest");
       expect(font.plexLoaded).toBe(true);
       await full.addScriptTag({ content: axeScript });
       expect(
