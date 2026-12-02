@@ -786,6 +786,11 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
           const notice = tab.locator(".gp-pub-foot [data-k2-part=Notice]");
           await notice.waitFor();
           expect(await notice.innerText()).toBe("Das Formular wurde geändert, deine nicht bestätigten Angaben sind weg.");
+          // as tall as the action beside it, and never lower than the one above it on the phone
+          const action = (await tab.locator(".gp-pub-foot button[type=submit]").boundingBox())!;
+          const card = (await notice.boundingBox())!;
+          if (view.width >= 768) expect([card.y, card.height]).toEqual([action.y, action.height]);
+          else expect(card.height).toBeGreaterThanOrEqual(action.height);
           await tab.evaluate(() => document.fonts.ready);
           await notice.scrollIntoViewIfNeeded();
           await startsOver(tab);
