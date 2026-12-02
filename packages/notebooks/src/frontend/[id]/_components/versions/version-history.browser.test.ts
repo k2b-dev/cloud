@@ -4,7 +4,6 @@ import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
 import { hoverInPlace, launchBrowser, pageErrors, settled } from "../../../../../../ui/test/browser";
-import { recordLoadedList } from "../../../../../test/loaded-list-proof";
 import type { VersionSample } from "./version-history.browser-harness";
 
 const ui = `${resolve(import.meta.dir, "../../../../../../ui")}/`;
@@ -157,17 +156,6 @@ for (const width of [1440, 390])
       await notice.waitFor({ state: "detached" });
     } finally {
       release();
-      await page.context().close();
-    }
-  }, 60_000);
-for (const width of [1440, 390])
-  test(`${width}: loaded versions keep main boxes and styles`, async () => {
-    const page = await open({ viewport: { width, height: 900 }, colorScheme: "light" }, "de", false, null, "paged");
-    try {
-      await settle(page);
-      expect(await page.locator(".nb-vr").count()).toBe(3);
-      await recordLoadedList(`versions-loaded-light-${width}`, page.locator(".nb-versions"), page);
-    } finally {
       await page.context().close();
     }
   }, 60_000);

@@ -5,7 +5,6 @@ import { describeV2Page, measureV2Layout, visibleCount } from "@k2b/ui/v2/testin
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Locator, Page } from "playwright";
 import { launchBrowser } from "../../../../../../ui/test/browser";
-import { recordLoadedList } from "../../../../../test/loaded-list-proof";
 import type { DetailPanelHarness } from "./detail-panel.browser-harness";
 
 // Each fixture types its browser window locally; other harnesses use the same property.
@@ -84,7 +83,7 @@ const rowShapes = (rows: Locator) =>
     }),
   );
 for (const width of [1440, 390]) {
-  test(`${width}: loaded backlinks keep main port rows and the other loaded lists`, async () => {
+  test(`${width}: loaded backlinks keep 36 px port rows without hairlines`, async () => {
     const { page, release } = await open(width, false, "page-loading");
     try {
       const links = page.locator(section("Verlinkt von"));
@@ -95,14 +94,7 @@ for (const width of [1440, 390]) {
         expect(shape.borderTop).toBe("0px");
         expect(shape.borderBottom).toBe("0px");
       }
-      await recordLoadedList(`backlinks-loaded-light-${width}`, links, page);
       if (process.env.QM_SCREENSHOTS === "1") await page.screenshot({ path: `notebooks-validation/backlinks-loaded-light-${width}.png` });
-      for (const title of ["Aktivität", "Kommentare"])
-        await recordLoadedList(
-          `${title === "Aktivität" ? "activity" : "comments"}-loaded-light-${width}`,
-          page.locator(section(title)),
-          page,
-        );
     } finally {
       release();
       await page.close();

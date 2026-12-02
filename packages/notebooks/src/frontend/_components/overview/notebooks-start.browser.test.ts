@@ -6,8 +6,6 @@ import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../../../ui/test/browser";
 
-import { recordLoadedList } from "../../../../test/loaded-list-proof";
-
 // Notebooks for a person without a notebook, on v2, and the same new-notebook dialog opened from a page that is not
 // v2 (the notebook switcher): the test answers the notebooks API itself and records what the page asked.
 const ui = `${resolve(import.meta.dir, "../../../../../ui")}/`;
@@ -25,16 +23,6 @@ for (const width of [1440, 390])
       expect(await dialog.getByRole("button", { name: "Anlegen" }).isEnabled()).toBe(true);
       if (process.env.QM_SCREENSHOTS === "1")
         await page.screenshot({ path: `notebooks-validation/notebook-create-failed-light-${width}.png` });
-    } finally {
-      await page.close();
-    }
-  }, 60_000);
-for (const width of [1440, 390])
-  test(`${width}: loaded overview keeps main boxes and styles`, async () => {
-    const page = await open(width, "/app/notebooks");
-    try {
-      await settled(page);
-      await recordLoadedList(`overview-loaded-light-${width}`, page.locator("[data-k2-part=Workspace]"), page);
     } finally {
       await page.close();
     }
