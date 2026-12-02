@@ -47,7 +47,7 @@ const open = (view: View, state = "", address = "/app/spaces/Space1/settings", a
   });
 
 for (const view of [wide, phone])
-  test(`${view.name}: the Wormholes notice stands as a card on the inset of its column`, async () => {
+  test(`${view.name}: the Wormholes notice stands as a card on the edge of its column`, async () => {
     const { context, tab } = await open(view, "", "/app/spaces/Space1/settings?tab=integrations", (url) =>
       url.pathname.endsWith("/wormhole-destinations") ? [] : undefined,
     );
@@ -61,13 +61,15 @@ for (const view of [wide, phone])
         const box = element.getBoundingClientRect();
         return {
           inset: element.hasAttribute("data-inset"),
-          // the empty state below starts on the column's own inset, and so does the card
+          // the empty state below starts on the column's own edge, and so does the card
           edge: Math.abs(box.left - sign.left),
+          column: Math.abs(box.left - element.closest(".sp-content")!.getBoundingClientRect().left),
           sign: element.querySelector(":scope > .k2-icon")!.getBoundingClientRect().left - box.left,
         };
       });
       expect(found.inset).toBe(true);
       expect(found.edge).toBeLessThanOrEqual(1);
+      expect(found.column).toBeLessThanOrEqual(1);
       expect(found.sign).toBeGreaterThanOrEqual(8);
       expect(await layoutProblems(tab)).toEqual([]);
     } finally {
