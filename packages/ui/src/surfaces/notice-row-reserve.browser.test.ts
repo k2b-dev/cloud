@@ -85,7 +85,12 @@ for (const [label, text] of [
         for (const eyebrow of [false, true]) {
           const { page, errors, sent } = await open(width, theme, { label: text, eyebrow });
           try {
-            // The action takes several lines here, or the test proves nothing.
+            // The actions stand below each other here, or the test proves nothing: in their order, the main action
+            // below, both at full width, 40 px at least and two lines at most.
+            const [decline, confirm] = sent.buttons as [number[], number[]];
+            expect(decline[1]! + decline[3]!).toBeCloseTo(confirm[1]! - 8, 0);
+            expect(confirm[2]).toBe(decline[2]!);
+            expect([decline[3], confirm[3]]).toEqual([40, 58]);
             expect(sent.card[3]).toBeGreaterThan(eyebrow ? RESERVE.eyebrow : RESERVE.plain);
             expect(sent.page).toBe(width);
             const live = await geometry(page);
@@ -106,10 +111,31 @@ for (const [label, text] of [
         }
       }, 60_000);
 
+test("a font that arrives late takes back what the row held for its wider fallback", async () => {
+  const { page, errors, sent } = await open(320, "light", { label: "Send the question to Mrs Berger", eyebrow: false });
+  try {
+    const held = await geometry(page);
+    expect(held.card).toEqual(sent.card);
+    expect(held.card[3]).toBeGreaterThan(RESERVE.plain);
+    // The arriving font is narrower: the labels now fit their halves. The browser says so with `loadingdone`.
+    await page.addStyleTag({ content: "#root .k2b-button { font-size: 3px !important; }" });
+    expect((await geometry(page)).card[3]).toBe(held.card[3]!);
+    await page.evaluate(() => document.fonts.dispatchEvent(new Event("loadingdone")));
+    expect((await geometry(page)).card[3]).toBe(RESERVE.plain);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
 test("a one-line action keeps exactly the reserve, and a new width measures the row anew", async () => {
   const { page, errors, sent } = await open(390, "light", { label: "Send", eyebrow: false });
   try {
     expect(sent.card[3]).toBe(RESERVE.plain);
+    // Side by side in equal halves, 8 px apart, 40 px high.
+    const [decline, confirm] = sent.buttons as [number[], number[]];
+    expect([decline[1], decline[2], decline[3], confirm[3]]).toEqual([confirm[1], confirm[2], 40, 40]);
+    expect(confirm[0]! - decline[0]! - decline[2]!).toBeCloseTo(8, 0);
     expect(await geometry(page)).toEqual(sent);
     await set(page, "receipt");
     expect((await geometry(page)).card).toEqual(sent.card);
@@ -117,10 +143,10 @@ test("a one-line action keeps exactly the reserve, and a new width measures the 
   } finally {
     await page.close();
   }
-  const wrapped = await open(320, "light", { label: SENTENCE, eyebrow: false });
+  const wrapped = await open(320, "light", { label: "Send the question to Mrs Berger", eyebrow: false });
   try {
     const narrow = await geometry(wrapped.page);
-    // Wider, the label needs fewer lines: the row takes back the room it held for the narrow width.
+    // Wider, the label fits its half: the row takes back the room it held for the stacked actions.
     await wrapped.page.setViewportSize({ width: 520, height: 900 });
     await wrapped.page.waitForFunction(
       (height) => document.querySelector("#root .k2b-notice-card")!.getBoundingClientRect().height < height,

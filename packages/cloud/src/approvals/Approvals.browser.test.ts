@@ -146,8 +146,9 @@ describe("Approvals layout", () => {
         expect(await tab.locator("article.cloud-approval .cloud-approval-frame").count()).toBe(2);
         // The shared card keeps its tinted surface and normal-size answers at every width.
         const answer = (await tab.locator("article.cloud-approval .k2b-notice-card__actions .k2b-button").first().boundingBox())!;
-        // This fixture is server-only; responsive button sizing starts after mounting.
-        expect(answer.height).toBe(32);
+        // This fixture is server-only: in a narrow container its small controls already take the box of the phone's
+        // (40 px, approved gustav-pause-freigabe v10), so nothing moves when the page mounts.
+        expect(answer.height).toBe(width === 390 ? 40 : 32);
         const card = tab.locator("article.cloud-approval .cloud-approval-frame").first();
         expect(await card.evaluate((node) => getComputedStyle(node).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
         expect(await tab.locator("article.cloud-approval .cloud-approval__icon").count()).toBe(0);
@@ -227,7 +228,7 @@ describe("Approvals in a browser", () => {
         const top = before!.y;
         const confirm = first.locator('.k2b-notice-card__actions .k2b-button[data-variant="ai"]');
         await tab.clock.runFor(32);
-        expect((await confirm.boundingBox())!.height).toBe(width === 390 ? 36 : 32);
+        expect((await confirm.boundingBox())!.height).toBe(width === 390 ? 40 : 32);
         // The answers arm after half a second; a click before that does nothing.
         await confirm.click({ force: true });
         expect(decided).toEqual([]);

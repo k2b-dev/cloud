@@ -24,8 +24,8 @@ export type NoticeRowProps = Omit<JSX.HTMLAttributes<HTMLElement>, "children" | 
   /** A quiet text action that remains visible when the detail is truncated. */
   detailAction?: JSX.Element;
   /**
-   * Keep room for two title lines, two quiet lines and phone controls through transitions. Controls that need more, such
-   * as a label of several lines, grow the row; it then keeps that height through its next states.
+   * Keep room for two title lines, two quiet lines and phone controls through transitions. Controls that stack,
+   * because a label needs more than half the row, grow it; it then keeps that height through its next states.
    */
   reserve?: boolean;
   detailLines?: 1 | 2;
@@ -119,7 +119,10 @@ export function NoticeRow(props: NoticeRowProps): JSX.Element {
       else if (box.height > held()) setHeld(box.height);
     });
     observer.observe(host);
+    // A fallback font can be wider than the font it stands for: what the row held for it goes when that font arrives.
+    document.fonts?.addEventListener("loadingdone", holdAnew);
     onCleanup(() => {
+      document.fonts?.removeEventListener("loadingdone", holdAnew);
       cancelAnimationFrame(frame);
       observer.disconnect();
     });

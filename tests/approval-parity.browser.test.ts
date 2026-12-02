@@ -150,11 +150,20 @@ for (const theme of ["light", "dark"])
               expect(geometry.gap).toBeLessThanOrEqual(4);
               expect(geometry.actions.length).toBeLessThanOrEqual(2);
               if (family === "capability") expect(geometry.head).toBe(18);
-              expect(geometry.height).toBe(width === 1440 ? 64 + geometry.head : geometry.reserve ? 156 + geometry.head : geometry.height);
-              if (width === 390) for (const action of geometry.actions) expect(action.inset).toBeCloseTo(11, 0);
-              if (width === 390 && geometry.actions.length === 2) {
-                expect(Math.abs(geometry.actions[0]!.width - geometry.actions[1]!.width)).toBeLessThan(1);
-                expect(geometry.actions[0]!.top).toBe(geometry.actions[1]!.top);
+              // Two actions share the phone's row in equal halves (approved, gustav-pause-freigabe v10). Only a label that does
+              // not fit its half stacks them, in their order, and the card grows by that.
+              const [first, main] = geometry.actions;
+              const stacked = width === 390 && Boolean(first && main && main.top > first.top);
+              if (stacked && geometry.reserve) expect(geometry.height).toBeGreaterThanOrEqual(156 + geometry.head);
+              else
+                expect(geometry.height).toBe(
+                  width === 1440 ? 64 + geometry.head : geometry.reserve ? 156 + geometry.head : geometry.height,
+                );
+              if (width === 390) expect(geometry.actions.at(-1)?.inset ?? 11).toBeCloseTo(11, 0);
+              if (width === 390 && !stacked) for (const action of geometry.actions) expect(action.inset).toBeCloseTo(11, 0);
+              if (width === 390 && first && main) {
+                expect(Math.abs(first.width - main.width)).toBeLessThan(1);
+                expect(main.top - (stacked ? first.bottom + 8 : first.top)).toBeCloseTo(0, 0);
               }
             }
             if (family === "mixed") {

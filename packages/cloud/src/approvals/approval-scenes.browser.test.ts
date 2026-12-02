@@ -783,9 +783,11 @@ describe("Approval scenes", () => {
                   (button) => button.getBoundingClientRect().bottom,
                 ),
               ),
-            wraps: [...node.querySelectorAll(".k2b-notice-card__actions .k2b-button")].some(
-              (button) => button.getBoundingClientRect().height > 41,
-            ),
+            stacked: new Set(
+              [...node.querySelectorAll(".k2b-notice-card__actions .k2b-button")].map((button) =>
+                Math.round(button.getBoundingClientRect().top),
+              ),
+            ).size,
             radius: getComputedStyle(node).borderTopLeftRadius,
             shadow: getComputedStyle(node).boxShadow,
             sentence: getComputedStyle(node.querySelector(".k2b-notice-card__title")!).fontSize,
@@ -795,9 +797,8 @@ describe("Approval scenes", () => {
         );
         for (const look of looks) {
           expect(look).toMatchObject({ radius: "12px", shadow: "none", sentence: "14px", boxes: 0 });
-          // On the phone the reserved height holds actions of one line; a label of several lines grows the card and is
-          // never cut.
-          if (width === 1440 || !look.wraps) expect(look.height).toBe(width === 390 ? 156 : 64);
+          // On the phone the reserved height holds one line of actions; stacked actions grow the card and are never cut.
+          if (width === 1440 || look.stacked < 2) expect(look.height).toBe(width === 390 ? 156 : 64);
           else {
             expect(look.height).toBeGreaterThan(156);
             expect(look.inset).toBeCloseTo(11, 0);

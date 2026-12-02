@@ -270,8 +270,14 @@ for (const width of [390, 320])
         const buttons = await card
           .locator(".k2b-notice-card__actions > *")
           .evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().toJSON()));
-        // The label takes several lines here, or the test proves nothing.
-        expect(buttons.at(-1)!.height).toBeGreaterThan(60);
+        // The label takes more than half the row, so the actions stand below each other in their order, the main action
+        // below and both at full width, or the test proves nothing.
+        const [other, main] = buttons as [DOMRect, DOMRect];
+        expect(other.y + other.height).toBeLessThan(main.y);
+        expect(main.width).toBeCloseTo(other.width, 0);
+        // Two lines of 22 px at most, with the padding and edges of the button.
+        expect(main.height).toBeLessThanOrEqual(58);
+        expect(Math.min(main.height, other.height)).toBeGreaterThanOrEqual(40);
         expect(root.height).toBeGreaterThan(short);
         for (const button of buttons) {
           // Every button starts below the quiet line and ends inside the card's inset.
