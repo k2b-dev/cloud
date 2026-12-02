@@ -1,5 +1,5 @@
 import { query } from "@k2b/stdlib/solid";
-import { onCleanup } from "solid-js";
+import { createMemo, onCleanup } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { RetryToast } from "../../../lib/feedback";
 import { readResponseError } from "../../../lib/response";
@@ -67,6 +67,8 @@ export const useItemComments = (props: {
       }),
   });
   const refresh = (): void => void comments.invalidate().catch(() => props.retryToast(t.commentRefreshAfterSaveFailed, t.retry, refresh));
+  const failedPage = createMemo<boolean>((failed) => comments.loadingMore() || (Boolean(comments.error()) && failed), false);
+  const retry = () => (failedPage() ? comments.loadMore() : comments.refresh());
   /** Every loaded page as one list, each comment once, with the newest total. */
   const page = () => {
     const pages = comments.pages();
@@ -82,5 +84,5 @@ export const useItemComments = (props: {
       });
     return { ...last, items, total: Math.max(first.total, last.total) };
   };
-  return { query: comments, page, refresh };
+  return { query: comments, page, refresh, retry };
 };

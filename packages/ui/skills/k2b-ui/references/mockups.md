@@ -190,7 +190,7 @@ A mockup ports mechanically when it already speaks the library's language.
   Differences above 1 px or missing counterparts produce non-fatal
   `console.warn` diagnostics with the first differences, like the existing
   anchor check. Include both states in one run; missing marks can hide drift.
-  Use `Loading rows lines lead`, `Table loading={{ rows, lines }}`, `Facts loading`
+  Use `Loading` (with the rows' slots), `Table loading={{ rows, lines }}`, `Facts loading`
   and `Cells.Cell loading` where their shape fits. Query `initial` seeds SSR;
   `refreshing()` retains data but does not distinguish quiet refetch from
   replacement. The screen owns that decision. `loadingMore()` means append

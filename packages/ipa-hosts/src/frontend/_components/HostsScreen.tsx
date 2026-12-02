@@ -1,9 +1,25 @@
 import { formatRelative } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Button, Canvas, confirm, Dialog, Field, Input, Lookup, Menu, type NavProps, Notice, Pane, Text, useToast } from "@k2b/ui/v2";
+import {
+  Button,
+  Canvas,
+  confirm,
+  Dialog,
+  Failed,
+  Field,
+  Input,
+  Lookup,
+  Menu,
+  type NavProps,
+  Notice,
+  Pane,
+  Text,
+  useToast,
+} from "@k2b/ui/v2";
 import type { LookupItem } from "@k2b/ui/v2/list-query";
-import { createSignal, Index, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, Index, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { type IpaHost, normalizeMacAddress } from "@/contracts";
 import { hostMessages } from "../messages";
@@ -123,81 +139,117 @@ export default function HostsScreen(props: HostsScreenProps) {
   });
 
   // ── Deeds ─────────────────────────────────────────────────────────────────────────────────────────────────────
-  const [busy, setBusy] = createSignal(false);
   const [failure, setFailure] = createSignal<string | null>(null);
   // the next picture shows what the deed did; a toast before the page is replaced would never be seen
   const done = (next?: string) => {
     if (next) location.assign(next);
     else location.reload();
+    return new Promise<never>(() => {});
   };
-  const run = async (deed: () => Promise<{ ok: boolean }>, next?: string) => {
-    const response = await deed().catch(() => null);
-    if (!response?.ok) {
-      toast(t().notDone, { status: "bad", retry: () => void run(deed, next) });
-      return false;
+  const createDeed = (deed: (signal: AbortSignal) => Promise<{ ok: boolean }>) => {
+    // Menu deeds have no mounted Button; their mutation owns the existing retry toast.
+    const action = mutation.create({
+      mutation: async (next: string | undefined, { abortSignal }) => {
+        const response = await deed(abortSignal);
+        if (!response.ok) throw new Error(t().notDone);
+        return done(next);
+      },
+      onError: (_error, _context, call) => toast(t().notDone, { status: "bad", retry: () => void call.retry() }),
+    });
+    return action;
+  };
+  const deeds = new Map<string, ReturnType<typeof createDeed>>();
+  const run = (id: string, deed: (signal: AbortSignal) => Promise<{ ok: boolean }>, next?: string) => {
+    let action = deeds.get(id);
+    if (!action) {
+      action = createDeed(deed);
+      deeds.set(id, action);
     }
-    done(next);
-    return true;
+    return action.mutate(next);
   };
 
-  // a sync changes nothing in FreeIPA, so it starts at once; the sync line says it runs and offers its logs
-  const [syncing, setSyncing] = createSignal(false);
-  const sync = async () => {
-    const response = await apiClient.sync.$post().catch(() => null);
-    if (!response?.ok) {
-      toast(t().notDone, { status: "bad", retry: () => void sync() });
-      return;
-    }
-    setSyncing(true);
-    toast(t().syncRunning, { status: "ok" });
-  };
+  // This is the accepted background job, not the HTTP request in flight.
+  const [syncAccepted, setSyncAccepted] = createSignal(false);
+  const sync = mutation.create({
+    mutation: async (_: void, { abortSignal }) => {
+      const response = await apiClient.sync.$post(undefined, { init: { signal: abortSignal } });
+      if (!response.ok) throw new Error(t().notDone);
+      setSyncAccepted(true);
+      toast(t().syncRunning, { status: "ok" });
+    },
+  });
 
   // the sync schedule: read when its dialog opens
   const [schedule, setSchedule] = createSignal<{ cron: string; timezone: string; loaded: boolean } | null>(null);
-  const openSchedule = async () => {
+  const [scheduleOpen, setScheduleOpen] = createSignal(false);
+  const [scheduleRequest, setScheduleRequest] = createSignal(0);
+  const scheduleRead = query.create({
+    source: scheduleRequest,
+    enabled: scheduleOpen,
+    load: async (_request, { abortSignal }) => {
+      const response = await apiClient.settings["sync-cron"].$get(undefined, { init: { signal: abortSignal } });
+      if (!response.ok) throw new Error(t().scheduleLoadFailed);
+      return response.json();
+    },
+  });
+  createEffect(() => {
+    const value = scheduleRead.data();
+    if (value) setSchedule({ ...value, loaded: true });
+  });
+  const openSchedule = () => {
     setFailure(null);
-    const response = await apiClient.settings["sync-cron"].$get().catch(() => null);
-    if (response?.ok) setSchedule({ ...(await response.json()), loaded: true });
-    else {
-      // without the stored schedule there is nothing to change: saving a guess would overwrite it
-      setSchedule({ cron: "", timezone: "", loaded: false });
-      setFailure(t().scheduleLoadFailed);
-    }
-  };
-  const saveSchedule = async () => {
-    const value = schedule();
-    if (!value?.loaded || !value.cron.trim()) return;
-    setBusy(true);
-    const response = await apiClient.settings["sync-cron"].$put({ json: { cron: value.cron.trim() } }).catch(() => null);
-    setBusy(false);
-    if (!response?.ok) return setFailure(t().failedSaveSchedule);
     setSchedule(null);
-    done();
+    setScheduleRequest((request) => request + 1);
+    setScheduleOpen(true);
   };
+  const saveSchedule = mutation.create({
+    mutation: async (_: void, { abortSignal }) => {
+      const value = schedule();
+      if (!value?.loaded || !value.cron.trim()) return;
+      const response = await apiClient.settings["sync-cron"]
+        .$put({ json: { cron: value.cron.trim() } }, { init: { signal: abortSignal } })
+        .catch(() => null);
+      if (!response?.ok) throw new Error(t().failedSaveSchedule);
+      setSchedule(null);
+      return done();
+    },
+    onError: (error) => setFailure(error.message),
+  });
 
   // a host group: new or edited, name and description
   const [groupDraft, setGroupDraft] = createSignal<{ cn: string | null; name: string; description: string } | null>(null);
   const newGroup = () => (setFailure(null), setGroupDraft({ cn: null, name: "", description: "" }));
-  const saveGroup = async () => {
-    const draft = groupDraft();
-    if (!draft) return;
-    if (draft.cn === null && !draft.name.trim()) return setFailure(t().failedCreateGroup);
-    setBusy(true);
-    const response = await (draft.cn === null
-      ? apiClient.hostgroups.$post({ json: { name: draft.name.trim(), description: draft.description.trim() || undefined } })
-      : apiClient.hostgroups[":cn"].$patch({ param: { cn: draft.cn }, json: { description: draft.description } })
-    ).catch(() => null);
-    setBusy(false);
-    if (!response?.ok) return setFailure(draft.cn === null ? t().failedCreateGroup : t().failedUpdateGroup);
-    setGroupDraft(null);
-    done(draft.cn === null ? href({ group: draft.name.trim() }) : undefined);
-  };
+  const saveGroup = mutation.create({
+    mutation: async (_: void, { abortSignal }) => {
+      const draft = groupDraft();
+      if (!draft) return;
+      if (draft.cn === null && !draft.name.trim()) return setFailure(t().failedCreateGroup);
+      const response = await (draft.cn === null
+        ? apiClient.hostgroups.$post(
+            { json: { name: draft.name.trim(), description: draft.description.trim() || undefined } },
+            { init: { signal: abortSignal } },
+          )
+        : apiClient.hostgroups[":cn"].$patch(
+            { param: { cn: draft.cn }, json: { description: draft.description } },
+            { init: { signal: abortSignal } },
+          )
+      ).catch(() => null);
+      if (!response?.ok) throw new Error(draft.cn === null ? t().failedCreateGroup : t().failedUpdateGroup);
+      setGroupDraft(null);
+      return done(draft.cn === null ? href({ group: draft.name.trim() }) : undefined);
+    },
+    onError: (error) => setFailure(error.message),
+  });
   const editGroup = (group: Group) => (
     setFailure(null), setGroupDraft({ cn: group.cn, name: group.cn, description: group.description ?? "" })
   );
   const deleteGroup = async (cn: string) => {
     if (!(await confirm({ title: t().deleteGroup, description: t().deleteGroupConfirm({ name: cn }), confirm: t().delete }))) return;
-    await run(() => apiClient.hostgroups[":cn"].$delete({ param: { cn } }), href({ group: null }));
+    await run(
+      `group:${cn}`,
+      (signal) => apiClient.hostgroups[":cn"].$delete({ param: { cn } }, { init: { signal } }),
+      href({ group: null }),
+    );
   };
 
   // a host: description, place, MAC addresses
@@ -213,27 +265,31 @@ export default function HostsScreen(props: HostsScreenProps) {
       macs: [...host.macAddress],
     });
   };
-  const saveHost = async (fqdn: string) => {
-    const draft = hostDraft();
-    if (!draft) return;
-    const macs = draft.macs.map((value) => normalizeMacAddress(value));
-    const errors = macs.map((value, index) =>
-      !value ? t().macRequired : !MAC_ADDRESS.test(value) ? t().macFormat : macs.indexOf(value) !== index ? t().duplicateMac : "",
-    );
-    setMacErrors(errors);
-    if (errors.some(Boolean)) return;
-    setBusy(true);
-    const response = await apiClient[":fqdn"]
-      .$patch({
-        param: { fqdn },
-        json: { description: draft.description, locality: draft.locality, location: draft.location, macAddress: macs },
-      })
-      .catch(() => null);
-    setBusy(false);
-    if (!response?.ok) return setFailure(t().failedUpdateHost);
-    setHostDraft(null);
-    done();
-  };
+  const saveHost = mutation.create({
+    mutation: async (fqdn: string, { abortSignal }) => {
+      const draft = hostDraft();
+      if (!draft) return;
+      const macs = draft.macs.map((value) => normalizeMacAddress(value));
+      const errors = macs.map((value, index) =>
+        !value ? t().macRequired : !MAC_ADDRESS.test(value) ? t().macFormat : macs.indexOf(value) !== index ? t().duplicateMac : "",
+      );
+      setMacErrors(errors);
+      if (errors.some(Boolean)) return;
+      const response = await apiClient[":fqdn"]
+        .$patch(
+          {
+            param: { fqdn },
+            json: { description: draft.description, locality: draft.locality, location: draft.location, macAddress: macs },
+          },
+          { init: { signal: abortSignal } },
+        )
+        .catch(() => null);
+      if (!response?.ok) throw new Error(t().failedUpdateHost);
+      setHostDraft(null);
+      return done();
+    },
+    onError: (error) => setFailure(error.message),
+  });
   // deleting always asks: the host goes in FreeIPA, and the question names the groups it leaves
   const deleteHost = async (host: IpaHost) => {
     const description =
@@ -241,15 +297,11 @@ export default function HostsScreen(props: HostsScreenProps) {
         ? t().deleteHostLosing({ host: host.fqdn, groups: host.memberofHostgroup.join(", ") })
         : t().deleteHostNoGroups({ host: host.fqdn });
     if (!(await confirm({ title: t().deleteHost, description, confirm: t().deleteHost }))) return;
-    await run(() => apiClient[":fqdn"].$delete({ param: { fqdn: host.fqdn } }), href({ host: null, group: openGroup() }));
-  };
-  const removeFromGroup = async (fqdn: string, group: string) => {
-    const agreed = await confirm({
-      title: t().removeFromGroup,
-      description: t().removeFromGroupConfirm({ host: fqdn, group }),
-      confirm: t().remove,
-    });
-    if (agreed) await run(() => apiClient[":fqdn"].hostgroups.$delete({ param: { fqdn }, json: { hostgroup: group } }));
+    await run(
+      `host:${host.fqdn}`,
+      (signal) => apiClient[":fqdn"].$delete({ param: { fqdn: host.fqdn } }, { init: { signal } }),
+      href({ host: null, group: openGroup() }),
+    );
   };
   // adding a host to groups: the groups are searched as the person types
   const [adding, setAdding] = createSignal<string[] | null>(null);
@@ -273,24 +325,27 @@ export default function HostsScreen(props: HostsScreenProps) {
    * Adds the host to every chosen group, one request each. Those that worked leave the choice; those that failed stay
    * chosen and are named, so "Hinzufügen" again sends only them. Closing the dialog after any success shows the result.
    */
-  const addToGroups = async (fqdn: string) => {
-    const chosen = adding() ?? [];
-    if (chosen.length === 0) return;
-    setBusy(true);
-    const failed: string[] = [];
-    for (const hostgroup of chosen) {
-      const response = await apiClient[":fqdn"].hostgroups.$post({ param: { fqdn }, json: { hostgroup } }).catch(() => null);
-      if (response?.ok) setAdded((groups) => [...groups, hostgroup]);
-      else failed.push(hostgroup);
-    }
-    setBusy(false);
-    if (failed.length === 0) {
-      setAdding(null);
-      return done();
-    }
-    setAdding(failed);
-    setFailure(t().notAddedTo({ groups: failed.join(", ") }));
-  };
+  const addToGroups = mutation.create({
+    mutation: async (fqdn: string, { abortSignal }) => {
+      const chosen = adding() ?? [];
+      if (chosen.length === 0) return;
+      const failed: string[] = [];
+      for (const hostgroup of chosen) {
+        const response = await apiClient[":fqdn"].hostgroups
+          .$post({ param: { fqdn }, json: { hostgroup } }, { init: { signal: abortSignal } })
+          .catch(() => null);
+        if (response?.ok) setAdded((groups) => [...groups, hostgroup]);
+        else failed.push(hostgroup);
+      }
+      if (failed.length === 0) {
+        setAdding(null);
+        return done();
+      }
+      setAdding(failed);
+      throw new Error(t().notAddedTo({ groups: failed.join(", ") }));
+    },
+    onError: (error) => setFailure(error.message),
+  });
   const closeAdding = () => {
     setAdding(null);
     if (added().length > 0) done();
@@ -376,6 +431,27 @@ export default function HostsScreen(props: HostsScreenProps) {
       </>
     ) : undefined;
 
+  const createGroupRemoval = (fqdn: string, cn: string) =>
+    mutation.create({
+      mutation: async (_: void, { abortSignal }) => {
+        const response = await apiClient[":fqdn"].hostgroups.$delete(
+          { param: { fqdn }, json: { hostgroup: cn } },
+          { init: { signal: abortSignal } },
+        );
+        if (!response.ok) throw new Error(t().notDone);
+        return done();
+      },
+    });
+  const groupRemovals = new Map<string, ReturnType<typeof createGroupRemoval>>();
+  const groupRemoval = (fqdn: string, cn: string) => {
+    const id = JSON.stringify([fqdn, cn]);
+    const existing = groupRemovals.get(id);
+    if (existing) return existing;
+    const created = createGroupRemoval(fqdn, cn);
+    groupRemovals.set(id, created);
+    return created;
+  };
+
   // ── Records ───────────────────────────────────────────────────────────────────────────────────────────────────
   const hostRecord = (host: IpaHost) => {
     // back to the group this host was opened from
@@ -422,11 +498,27 @@ export default function HostsScreen(props: HostsScreenProps) {
                   {t().addToGroup}
                 </Button>
               }
-              remove={(cn) => (
-                <Button variant="ghost" icon="minus" onClick={() => void removeFromGroup(host.fqdn, cn)}>
-                  {t().remove}
-                </Button>
-              )}
+              remove={(cn) => {
+                const remove = groupRemoval(host.fqdn, cn);
+                return (
+                  <Button
+                    variant="ghost"
+                    icon="minus"
+                    mutation={remove}
+                    failed={t().notDone}
+                    onClick={async () => {
+                      const agreed = await confirm({
+                        title: t().removeFromGroup,
+                        description: t().removeFromGroupConfirm({ host: host.fqdn, group: cn }),
+                        confirm: t().remove,
+                      });
+                      if (agreed) void remove.mutate();
+                    }}
+                  >
+                    {t().remove}
+                  </Button>
+                );
+              }}
               copy={copyButton}
             />
           </Port>
@@ -441,9 +533,10 @@ export default function HostsScreen(props: HostsScreenProps) {
               <Button
                 variant="primary"
                 icon="folder-plus"
-                busy={busy()}
+                mutation={addToGroups}
+                failed={false}
                 disabled={(adding() ?? []).length === 0}
-                onClick={() => void addToGroups(host.fqdn)}
+                action={() => void addToGroups.mutate(host.fqdn)}
               >
                 {t().add}
               </Button>
@@ -466,7 +559,7 @@ export default function HostsScreen(props: HostsScreenProps) {
           foot={
             <>
               <Button onClick={() => setHostDraft(null)}>{t().cancel}</Button>
-              <Button variant="primary" icon="check" busy={busy()} onClick={() => void saveHost(host.fqdn)}>
+              <Button variant="primary" icon="check" mutation={saveHost} failed={false} action={() => void saveHost.mutate(host.fqdn)}>
                 {t().save}
               </Button>
             </>
@@ -598,15 +691,15 @@ export default function HostsScreen(props: HostsScreenProps) {
               <Band
                 ctx={ctx()}
                 figures={props.figures}
-                syncing={syncing()}
+                syncing={syncAccepted()}
                 schedule={scheduleWords()}
                 onSchedule={() => void openSchedule()}
                 action={
                   <Show
-                    when={syncing()}
+                    when={syncAccepted()}
                     fallback={
                       <Show when={!props.figures.overdue}>
-                        <Button icon="refresh" onClick={() => void sync()}>
+                        <Button icon="refresh" mutation={sync} failed={t().notDone} action={() => void sync.mutate()}>
                           {t().syncNow}
                         </Button>
                       </Show>
@@ -622,7 +715,7 @@ export default function HostsScreen(props: HostsScreenProps) {
                     <Button icon="file-text" href={LOGS}>
                       {t().logs}
                     </Button>
-                    <Button icon="refresh" onClick={() => void sync()}>
+                    <Button icon="refresh" mutation={sync} failed={t().notDone} action={() => void sync.mutate()}>
                       {t().syncAgain}
                     </Button>
                   </>
@@ -713,7 +806,7 @@ export default function HostsScreen(props: HostsScreenProps) {
                     schedule={scheduleWords()}
                     actions={
                       <>
-                        <Button variant="primary" icon="refresh" onClick={() => void sync()}>
+                        <Button variant="primary" icon="refresh" mutation={sync} failed={t().notDone} action={() => void sync.mutate()}>
                           {t().syncNow}
                         </Button>
                         <Button variant="ghost" onClick={() => void openSchedule()}>
@@ -758,7 +851,7 @@ export default function HostsScreen(props: HostsScreenProps) {
         foot={
           <>
             <Button onClick={() => setGroupDraft(null)}>{t().cancel}</Button>
-            <Button variant="primary" icon="check" busy={busy()} onClick={() => void saveGroup()}>
+            <Button variant="primary" icon="check" mutation={saveGroup} failed={false} action={() => void saveGroup.mutate()}>
               {groupDraft()?.cn ? t().save : t().create}
             </Button>
           </>
@@ -785,25 +878,38 @@ export default function HostsScreen(props: HostsScreenProps) {
       </Dialog>
       <Dialog
         title={t().syncSettings}
-        open={schedule() !== null}
-        onOpenChange={(open) => !open && setSchedule(null)}
+        open={scheduleOpen()}
+        onOpenChange={setScheduleOpen}
         foot={
           <>
-            <Button onClick={() => setSchedule(null)}>{t().cancel}</Button>
-            <Button variant="primary" icon="check" busy={busy()} disabled={!schedule()?.loaded} onClick={() => void saveSchedule()}>
+            <Button onClick={() => setScheduleOpen(false)}>{t().cancel}</Button>
+            <Button
+              variant="primary"
+              icon="check"
+              mutation={saveSchedule}
+              failed={false}
+              disabled={!schedule()?.loaded || scheduleRead.loading() || scheduleRead.refreshing() || !!scheduleRead.error()}
+              action={() => void saveSchedule.mutate()}
+            >
               {t().save}
             </Button>
           </>
         }
       >
         <Show when={failure()}>{(text) => <Notice tone="bad">{text()}</Notice>}</Show>
-        <Field label={t().syncSchedule} hint={t().syncScheduleDescription({ timezone: schedule()?.timezone ?? "" })}>
-          <Input
-            value={schedule()?.cron ?? ""}
-            placeholder="*/5 * * * *"
-            onInput={(cron) => setSchedule((value) => value && { ...value, cron })}
-          />
-        </Field>
+        <Show
+          when={!scheduleRead.error()}
+          fallback={<Failed text={t().scheduleLoadFailed} onRetry={() => setScheduleRequest((request) => request + 1)} />}
+        >
+          <Field label={t().syncSchedule} hint={t().syncScheduleDescription({ timezone: schedule()?.timezone ?? "" })}>
+            <Input
+              value={scheduleRead.loading() || scheduleRead.refreshing() ? "" : (schedule()?.cron ?? "")}
+              disabled={!schedule()?.loaded || scheduleRead.loading() || scheduleRead.refreshing()}
+              placeholder={scheduleRead.loading() || scheduleRead.refreshing() ? undefined : "*/5 * * * *"}
+              onInput={(cron) => setSchedule((value) => value && { ...value, cron })}
+            />
+          </Field>
+        </Show>
       </Dialog>
     </AdminWorkspace>
   );

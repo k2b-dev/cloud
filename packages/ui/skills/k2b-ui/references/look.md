@@ -289,13 +289,14 @@ leave the focus order and accessibility tree. The starter hides its held
 content with `visibility: hidden`, `inert` and `aria-hidden`, and draws only
 blank measured placeholders over its reserved layout.
 
-`Loading rows lines` supplies blank rows; `Table loading` keeps its column
-head (`loading={{ rows, lines }}`), and `Facts loading` keeps its labels.
+`Loading` supplies blank rows (`rows` or `groups`, `lines`) with the slots of
+the rows that will come (`lead`, `action`, `time`, `marks`, `end`);
+`Table loading` keeps its column head (`loading={{ rows, lines }}`) and its
+group heads, and `Facts loading` keeps its labels.
 `Facts loading` and `Cells.Cell loading` hold existing values unseen, retaining
 wrapping; keep previous values supplied when a replacement needs placeholders.
 For a quiet refetch leave these `loading` props off.
-`Loading lead="mark"` or `"avatar"` reserves the rows' lead; table
-placeholders have no per-cell lead shape prop. These primitives do not blank
+Table placeholders have no per-cell lead shape prop. These primitives do not blank
 every label in a whole page. Name that gap if the entire data area must be
 a skeleton; never claim their `loading` prop hides all headings or labels.
 `StatusRow loading` is a reserved busy indicator in chrome, not a result
@@ -393,7 +394,7 @@ The primitives draw two lines. Do not add your own.
 
 ### 7. Colour only for problems
 
-An OK state is normal: a small grey dot and the plain word in normal ink, without a
+An OK state on its own is normal: a small grey dot and the plain word in normal ink, without a
 ground ("● Liefert"). A warning is an amber dot with its word in amber,
 in the row's weight; a failure a red dot with its word in red, also in the
 row's weight. Colour and mark carry the state; a paused or empty
@@ -499,6 +500,10 @@ visits. The requested scroll-end fade remains a gap in this version: the
 nav groups scroll, but only pane content has the vertical fade.
 
 ### Steps: a thing's way
+
+An overdue step is `late`: an amber warning in the same 20 px mark, with
+its reason in words. It never uses the completion tick. The reason may
+wrap on the phone; the mark keeps its size and the joining line.
 
 `Steps` has one equal column per step, on `--k2-edge`. Each step has
 12 px right padding and a 4 px gap between its parts. Its circle is

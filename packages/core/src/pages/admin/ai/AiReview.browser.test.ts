@@ -74,6 +74,20 @@ afterAll(async () => {
   fixture?.close();
 });
 
+test("a refused model test preserves the draft and reports the failure in the detail", async () => {
+  await page.route("**/api/admin/core/ai/providers/cortecs/test", (route) =>
+    json(route, { message: "The provider test is unavailable." }, 503),
+  );
+  await goto("sec=providers&p=cortecs&m=gpt-oss-120b");
+  const name = page.getByRole("textbox", { name: /^Display name/ });
+  await name.fill("Keep my draft");
+  await moreActions("Test");
+  await main().locator('[data-k2-part="Notice"]').getByText("The provider test is unavailable.", { exact: true }).waitFor();
+  expect(await name.inputValue()).toBe("Keep my draft");
+  expect(new URL(page.url()).searchParams.get("m")).toBe("gpt-oss-120b");
+  expect(errors).toEqual([]);
+});
+
 test("classes, providers and budgets keep the v2 rules at every width, with no loader in the first picture", async () => {
   const paths = [
     "sec=classes",
@@ -763,6 +777,95 @@ test("budgets lead with the cost of 30 days, and the switch in the head turns ev
   const write = page.waitForRequest((request) => request.method() === "PUT" && request.url().endsWith("/api/admin/core/ai-quotas"));
   await flip(main(), "On");
   expect((await write).postDataJSON()).toEqual(expect.objectContaining({ enabled: false, revision: 4 }));
+});
+
+for (const state of ["normal", "brake-unavailable"]) {
+  test(`the brake retries a failed read without losing ${state === "normal" ? "its retained facts and strip" : "its loading facts shape"}`, async () => {
+    let reads = 0;
+    let release = async () => {};
+    let started = () => {};
+    const requested = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    await page.route("**/api/admin/core/ai-quotas/background", (route) => {
+      reads += 1;
+      if (reads === 1) return json(route, { message: "unavailable" }, 503);
+      release = () => json(route, { used: 12.4, reserved: 0, unknown: 0, stoppedAt: null });
+      started();
+    });
+    try {
+      await goto(`sec=budgets&rule=brake&state=${state}`);
+      const section = main()
+        .locator('[data-k2-part="Section"]')
+        .filter({ has: page.getByText("Last 24 hours", { exact: true }) });
+      const facts = section.locator('[data-k2-part="Facts"]');
+      const text = state === "normal" ? await facts.innerText() : "";
+      if (state === "normal") await section.getByRole("button", { name: "Refresh", exact: true }).click();
+      else await section.locator('[data-k2-part="Failed"]').getByRole("button").click();
+      const error = section.locator(state === "normal" ? '[data-k2-part="Notice"]' : '[data-k2-part="Failed"]');
+      await error.waitFor();
+      const retained = await error.elementHandle();
+      await settled(page);
+      const height = (await error.boundingBox())!.height;
+      const retry = error.getByRole("button");
+      await retry.focus();
+      await retry.press("Enter");
+      await requested;
+      if (state === "normal") {
+        await retry.press("Enter");
+        await settled(page);
+        expect(await retry.isEnabled()).toBe(true);
+        expect(await retry.evaluate((element) => element === document.activeElement)).toBe(true);
+        expect(reads).toBe(2);
+        expect((await error.boundingBox())!.height).toBe(height);
+        expect(await retained!.evaluate((element) => element.isConnected)).toBe(true);
+        expect(await facts.innerText()).toBe(text);
+      } else {
+        await section.locator('[data-k2-part="Facts"][aria-busy="true"]').waitFor();
+        expect(await facts.locator("dt").count()).toBe(3);
+      }
+      await release();
+      release = async () => {};
+      await section.locator('[data-k2-part="Facts"]:not([aria-busy])').waitFor();
+      expect(reads).toBe(2);
+    } finally {
+      await release();
+      await page.unroute("**/api/admin/core/ai-quotas/background");
+    }
+  });
+}
+
+test("the brake keeps SSR success and failure until requested, then loads in its three Facts rows", async () => {
+  for (const width of [1440, 390])
+    for (const state of ["normal", "brake-unavailable"]) {
+      let reads = 0;
+      let release = async () => {};
+      await page.route("**/api/admin/core/ai-quotas/background", (route) => {
+        reads += 1;
+        release = () => json(route, { used: 12.4, reserved: 0, unknown: 0, stoppedAt: null });
+      });
+      try {
+        await goto(`sec=budgets&rule=brake&state=${state}`, width);
+        await settled(page);
+        expect(reads).toBe(0);
+        const section = main()
+          .locator('[data-k2-part="Section"]')
+          .filter({ has: page.getByText("Last 24 hours", { exact: true }) });
+        const facts = section.locator('[data-k2-part="Facts"]');
+        const before = state === "normal" ? (await facts.boundingBox())!.height : undefined;
+        if (state === "normal") await section.getByRole("button", { name: "Refresh", exact: true }).click();
+        else await section.locator('[data-k2-part="Failed"]').getByRole("button").click();
+        await section.locator('[data-k2-part="Facts"][aria-busy="true"]').waitFor();
+        expect(reads).toBe(1);
+        expect(await facts.locator("dt").count()).toBe(3);
+        if (before !== undefined) expect(Math.abs((await facts.boundingBox())!.height - before)).toBeLessThanOrEqual(1);
+        await release();
+        await section.locator('[data-k2-part="Facts"]:not([aria-busy])').waitFor();
+      } finally {
+        await page.unroute("**/api/admin/core/ai-quotas/background");
+      }
+    }
+  expect(errors).toEqual([]);
 });
 
 for (const status of [403, 409, 500])
