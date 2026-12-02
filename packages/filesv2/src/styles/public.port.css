@@ -230,6 +230,7 @@ button.fp-row-face:focus-visible {
 .fp-path[data-loading],
 .fp-more[data-loading] {
   position: relative;
+  min-height: var(--k2-h-control);
 }
 .fp-path[data-loading] > *,
 .fp-more[data-loading] > * {

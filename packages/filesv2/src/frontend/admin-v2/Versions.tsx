@@ -6,6 +6,7 @@ import type { AdminBrowseResult, FileEntry, FileVersion } from "../../contracts"
 import { AdminActionError, fullPath, locator, read } from "./actions";
 import { type AdminClock, useAdminFormat } from "./format";
 import { filesAdminMessages } from "./messages";
+import { pendingLayout } from "./pending-layout";
 
 /**
  * The saved versions of one file, in a dialog (cloud-dev/files-admin-v2 v2, screen 09): when, size, comment and who.
@@ -37,6 +38,8 @@ export default function Versions(props: {
   });
   const currentVersions = () => (versions.data()?.source === versionSource() ? versions.data()?.items : undefined);
   const foreground = () => (versions.loading() || versions.refreshing()) && currentVersions() === undefined;
+  const layout = pendingLayout(versionSource, foreground);
+  const pendingCount = () => Math.max(versions.data()?.items.length ?? 0, 1);
   const readFailed = createMemo<boolean>((failed) => Boolean(versions.error()) || (versions.refreshing() && failed), false);
   const failedMessage = createMemo<string>((message) => {
     const error = versions.error();
@@ -90,18 +93,16 @@ export default function Versions(props: {
       }
     >
       <Canvas label={t().versions}>
-        <div class="fa fa-dlg fa-versions">
+        <div ref={layout.ref} class="fa fa-dlg">
           <div>
             <div class="fa-t1">{props.entry?.name}</div>
             <code class="fa-muted">{path()}</code>
           </div>
           <p class="fa-hint fa-small">{t().versionsLead}</p>
           <Show when={currentVersions() !== undefined && readFailed()}>
-            <div class="fa-dlg-feedback">
-              <Notice tone="bad" inset actions={[{ label: t().retry, icon: "refresh", onClick: () => void versions.refresh() }]}>
-                {failedMessage()}
-              </Notice>
-            </div>
+            <Notice tone="bad" inset actions={[{ label: t().retry, icon: "refresh", onClick: () => void versions.refresh() }]}>
+              {failedMessage()}
+            </Notice>
           </Show>
           <Show when={currentVersions() === undefined && versions.error()}>
             <Failed text={failedMessage()} onRetry={() => void versions.refresh()} />
@@ -118,6 +119,11 @@ export default function Versions(props: {
               data-loading={foreground() ? "" : undefined}
               aria-busy={foreground() ? "true" : undefined}
             >
+              <Show when={foreground() && layout.shape().columns.length > 0}>
+                <colgroup>
+                  <For each={layout.shape().columns}>{(width) => <col style={{ width: `${width}px` }} />}</For>
+                </colgroup>
+              </Show>
               <thead>
                 <tr>
                   <th>{t().saved}</th>
@@ -129,51 +135,57 @@ export default function Versions(props: {
                 </tr>
               </thead>
               <tbody aria-hidden={foreground() ? "true" : undefined} inert={foreground()}>
-                <For
-                  each={currentVersions() ?? versions.data()?.items ?? []}
+                <Show
+                  when={!foreground()}
                   fallback={
-                    <tr aria-hidden="true">
-                      <td />
-                      <td />
-                      <td />
-                      <td />
-                    </tr>
+                    <For each={Array.from({ length: pendingCount() }, (_, index) => index)}>
+                      {() => (
+                        <tr aria-hidden="true">
+                          <td />
+                          <td />
+                          <td />
+                          <td />
+                        </tr>
+                      )}
+                    </For>
                   }
                 >
-                  {(version) => (
-                    <tr data-sel={deleteTarget()?.id === version.id ? "" : undefined}>
-                      <td class="fa-tab">
-                        {f.when(version.created)}{" "}
-                        <Show when={version.pinned}>
-                          <span class="fa-tag">{t().pinned}</span>
-                        </Show>
-                      </td>
-                      <td data-num="" class="fa-muted">
-                        {f.bytes(version.size)}
-                      </td>
-                      <td>
-                        <div class="fa-cell">
-                          <span class="fa-trunc">{version.comment || <span class="fa-muted">—</span>}</span>
-                          <Show when={version.author}>
-                            <span class="fa-muted fa-small">{version.author}</span>
+                  <For each={currentVersions() ?? []}>
+                    {(version) => (
+                      <tr data-sel={deleteTarget()?.id === version.id ? "" : undefined}>
+                        <td class="fa-tab">
+                          {f.when(version.created)}{" "}
+                          <Show when={version.pinned}>
+                            <span class="fa-tag">{t().pinned}</span>
                           </Show>
-                        </div>
-                      </td>
-                      <td data-end="">
-                        <Button
-                          variant="ghost"
-                          icon="trash"
-                          label={t().deleteVersion({ when: f.when(version.created) })}
-                          disabled={removal.loading() || foreground()}
-                          onClick={() => {
-                            setTyped("");
-                            setDeleteTarget(version);
-                          }}
-                        />
-                      </td>
-                    </tr>
-                  )}
-                </For>
+                        </td>
+                        <td data-num="" class="fa-muted">
+                          {f.bytes(version.size)}
+                        </td>
+                        <td>
+                          <div class="fa-cell">
+                            <span class="fa-trunc">{version.comment || <span class="fa-muted">—</span>}</span>
+                            <Show when={version.author}>
+                              <span class="fa-muted fa-small">{version.author}</span>
+                            </Show>
+                          </div>
+                        </td>
+                        <td data-end="">
+                          <Button
+                            variant="ghost"
+                            icon="trash"
+                            label={t().deleteVersion({ when: f.when(version.created) })}
+                            disabled={removal.loading() || foreground()}
+                            onClick={() => {
+                              setTyped("");
+                              setDeleteTarget(version);
+                            }}
+                          />
+                        </td>
+                      </tr>
+                    )}
+                  </For>
+                </Show>
               </tbody>
             </table>
           </Show>

@@ -51,6 +51,7 @@ import { useHistoryMessages } from "../history-messages";
 import { type ActivityWhen, activityRequest } from "../history-requests";
 import { read } from "./actions";
 import { filesAdminMessages } from "./messages";
+import { pendingLayout } from "./pending-layout";
 
 export type ActivityData = {
   filters: AdminActivityFilters;
@@ -178,8 +179,8 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
   );
   const placeholders = () => (pages.loading() || pages.refreshing()) && visiblePages().length === 0;
   const knownEmpty = () => previousRows().length === 0 && pages.pages().some((result) => result.page !== null);
-  const tableRows = createMemo(() => (placeholders() ? previousRows() : rows()));
-  const groups = createMemo(() => dayGroups(tableRows(), locale(), h(), env()));
+  const groups = createMemo(() => dayGroups(rows(), locale(), h(), env()));
+  const layout = pendingLayout(source, () => placeholders() || pages.loadingMore());
   const moreCount = () => Math.max(historyRows(visiblePages().at(-1)?.items ?? [], { batches: true }).length, 1);
 
   // people to filter by are the actors seen so far; the reader has no directory of them
@@ -278,6 +279,17 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
       tone: actor.kind === "observed" ? "warn" : undefined,
     };
   };
+  const pendingGroups = createMemo(() => {
+    let index = 0;
+    const known = dayGroups(previousRows(), locale(), h(), env());
+    return known.length
+      ? known.map((group) => ({
+          day: true,
+          detail: Boolean(group.detail),
+          rows: group.rows.map((row) => ({ person: Boolean(signOf(row.lead).person), time: layout.shape().times[index++] ?? 69 })),
+        }))
+      : [{ day: false, detail: false, rows: [{ person: true, time: 69 }] }];
+  });
   /** The tone of what happened: a final deletion is bad, a deviation waits. */
   const whatTone = (row: ReturnType<typeof rows>[number]) =>
     row.lead.action === "item.purge"
@@ -327,7 +339,7 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
     >
       <Pane label={t().activity} scrollKey="files-admin-activity">
         <Canvas label={t().activity} height="fill">
-          <div class="fa" aria-busy={pages.loading() || pages.refreshing()} data-loading={placeholders() ? "" : undefined}>
+          <div ref={layout.ref} class="fa" aria-busy={pages.loading() || pages.refreshing()} data-loading={placeholders() ? "" : undefined}>
             <Show when={chips().length > 0}>
               <div class="fa-fbar">
                 <For each={chips()}>
@@ -401,6 +413,11 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                   data-loading={placeholders() ? "" : undefined}
                   aria-busy={placeholders() ? "true" : undefined}
                 >
+                  <Show when={placeholders() && layout.shape().columns.length > 0}>
+                    <colgroup>
+                      <For each={layout.shape().columns}>{(width) => <col style={{ width: `${width}px` }} />}</For>
+                    </colgroup>
+                  </Show>
                   <thead>
                     <tr>
                       <th>{a().columnTime}</th>
@@ -412,81 +429,115 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                     </tr>
                   </thead>
                   <tbody aria-hidden={placeholders() ? "true" : undefined}>
-                    <For
-                      each={groups()}
+                    <Show
+                      when={!placeholders()}
                       fallback={
-                        <tr aria-hidden="true">
-                          <td />
-                          <td />
-                          <td />
-                          <td />
-                          <td />
-                          <td />
-                        </tr>
+                        <For each={pendingGroups()}>
+                          {(group) => (
+                            <>
+                              <Show when={group.day}>
+                                <tr data-day="" aria-hidden="true">
+                                  <td colSpan={6}>
+                                    <span class="fa-day-label" />
+                                    <Show when={group.detail}>
+                                      <span />
+                                    </Show>
+                                  </td>
+                                </tr>
+                              </Show>
+                              <For each={group.rows}>
+                                {() => (
+                                  <tr aria-hidden="true">
+                                    <td />
+                                    <td />
+                                    <td />
+                                    <td />
+                                    <td />
+                                    <td />
+                                  </tr>
+                                )}
+                              </For>
+                            </>
+                          )}
+                        </For>
                       }
                     >
-                      {(group) => (
-                        <>
-                          <tr data-day="">
-                            <td colSpan={6}>
-                              <span class="fa-day-label">{group.label}</span>
-                              <Show when={group.detail}>
-                                <span>{group.detail}</span>
-                              </Show>
-                            </td>
+                      <For
+                        each={groups()}
+                        fallback={
+                          <tr aria-hidden="true">
+                            <td />
+                            <td />
+                            <td />
+                            <td />
+                            <td />
+                            <td />
                           </tr>
-                          <For each={group.rows}>
-                            {(row) => (
-                              <tr>
-                                <td class="fa-muted fa-tab">
-                                  <time datetime={row.lead.time}>{adminTime(row.lead, locale(), env())}</time>
-                                </td>
-                                <td data-fit="">
-                                  <div class="fa-cell">
-                                    <Show
-                                      when={signOf(row.lead).person}
-                                      fallback={
-                                        <span class="fa-sign" data-kind={signOf(row.lead).tone} aria-hidden="true">
-                                          <Icon name={signOf(row.lead).icon} />
-                                        </span>
-                                      }
-                                    >
-                                      {(name) => <Avatar name={name()} decorative />}
-                                    </Show>
-                                    <span class="fa-ttl fa-trunc">{adminWho(row.lead, h(), a(), env())}</span>
-                                  </div>
-                                </td>
-                                <td>
-                                  <span class="fa-what">
-                                    <Show when={statusOf(row.lead, h())}>
-                                      {(status) => (
-                                        <span class="fa-state" data-tone={STATUS_TONE[status().tone]}>
-                                          {status().label}
-                                        </span>
-                                      )}
-                                    </Show>
-                                    <Show when={whatTone(row)} fallback={adminWhat(row, a())}>
-                                      {(tone) => (
-                                        <span class="fa-state" data-tone={tone()}>
-                                          {adminWhat(row, a())}
-                                        </span>
-                                      )}
-                                    </Show>
-                                  </span>
-                                </td>
-                                <td data-fit="">
-                                  <span class="fa-ttl fa-trunc">{adminItem(row, a()) ?? "–"}</span>
-                                </td>
-                                <td data-fit="">
-                                  <span class="fa-trunc">{baseOf(row)}</span>
-                                </td>
-                                <td class="fa-muted">{adminChannel(row.lead, h(), a(), env()) ?? "–"}</td>
-                              </tr>
-                            )}
-                          </For>
-                        </>
-                      )}
-                    </For>
+                        }
+                      >
+                        {(group) => (
+                          <>
+                            <tr data-day="">
+                              <td colSpan={6}>
+                                <span class="fa-day-label">{group.label}</span>
+                                <Show when={group.detail}>
+                                  <span>{group.detail}</span>
+                                </Show>
+                              </td>
+                            </tr>
+                            <For each={group.rows}>
+                              {(row) => (
+                                <tr>
+                                  <td class="fa-muted fa-tab">
+                                    <time datetime={row.lead.time}>{adminTime(row.lead, locale(), env())}</time>
+                                  </td>
+                                  <td data-fit="">
+                                    <div class="fa-cell">
+                                      <Show
+                                        when={signOf(row.lead).person}
+                                        fallback={
+                                          <span class="fa-sign" data-kind={signOf(row.lead).tone} aria-hidden="true">
+                                            <Icon name={signOf(row.lead).icon} />
+                                          </span>
+                                        }
+                                      >
+                                        {(name) => <Avatar name={name()} decorative />}
+                                      </Show>
+                                      <span class="fa-ttl fa-trunc">{adminWho(row.lead, h(), a(), env())}</span>
+                                    </div>
+                                  </td>
+                                  <td>
+                                    <span class="fa-what">
+                                      <Show when={statusOf(row.lead, h())}>
+                                        {(status) => (
+                                          <span class="fa-state" data-tone={STATUS_TONE[status().tone]}>
+                                            {status().label}
+                                          </span>
+                                        )}
+                                      </Show>
+                                      <Show when={whatTone(row)} fallback={adminWhat(row, a())}>
+                                        {(tone) => (
+                                          <span class="fa-state" data-tone={tone()}>
+                                            {adminWhat(row, a())}
+                                          </span>
+                                        )}
+                                      </Show>
+                                    </span>
+                                  </td>
+                                  <td data-fit="">
+                                    <span class="fa-ttl fa-trunc">{adminItem(row, a()) ?? "–"}</span>
+                                  </td>
+                                  <td data-fit="">
+                                    <span class="fa-trunc">{baseOf(row)}</span>
+                                  </td>
+                                  <td class="fa-muted">{adminChannel(row.lead, h(), a(), env()) ?? "–"}</td>
+                                </tr>
+                              )}
+                            </For>
+                          </>
+                        )}
+                      </For>
+                    </Show>
                     <For each={pages.loadingMore() ? Array.from({ length: moreCount() }, (_, index) => index) : []}>
                       {() => (
                         <tr data-loading="" aria-hidden="true">
@@ -501,62 +552,70 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                     </For>
                   </tbody>
                 </table>
-                <For
-                  each={groups()}
+                <Show
+                  when={!placeholders()}
                   fallback={
-                    <div class="fa-prow" data-loading="" aria-hidden="true">
-                      <span class="fa-actor" data-person="" />
-                      <div class="fa-pb">
-                        <div class="fa-l1">&nbsp;</div>
-                        <div class="fa-l2">&nbsp;</div>
-                      </div>
-                      <span class="fa-small fa-tab fa-time" data-blank="">
-                        &nbsp;
-                      </span>
-                    </div>
+                    <For each={pendingGroups()}>
+                      {(group) => (
+                        <For each={group.rows}>
+                          {(row) => (
+                            <div class="fa-prow" data-loading="" aria-hidden="true">
+                              <span class="fa-actor" data-person={row.person ? "" : undefined} />
+                              <div class="fa-pb">
+                                <div class="fa-l1" />
+                                <div class="fa-l2" />
+                              </div>
+                              <span class="fa-small fa-tab fa-time" data-blank="" style={{ width: `${row.time}px` }} />
+                            </div>
+                          )}
+                        </For>
+                      )}
+                    </For>
                   }
                 >
-                  {(group) => (
-                    <>
-                      <div class="fa-pday">
-                        {group.label}
-                        <Show when={group.detail}>
-                          <span>{group.detail}</span>
-                        </Show>
-                      </div>
-                      <For each={group.rows}>
-                        {(row) => (
-                          <div
-                            class="fa-prow"
-                            data-loading={placeholders() ? "" : undefined}
-                            aria-hidden={placeholders() ? "true" : undefined}
-                          >
-                            <span class="fa-actor" data-person={signOf(row.lead).person ? "" : undefined}>
-                              <Show
-                                when={signOf(row.lead).person}
-                                fallback={
-                                  <span class="fa-sign" data-kind={signOf(row.lead).tone} aria-hidden="true">
-                                    <Icon name={signOf(row.lead).icon} />
-                                  </span>
-                                }
-                              >
-                                {(name) => <Avatar name={name()} decorative />}
-                              </Show>
-                            </span>
-                            <div class="fa-pb">
-                              <div class="fa-l1">{adminItem(row, a()) ?? "–"}</div>
-                              <div class="fa-l2">
-                                <Show when={statusOf(row.lead, h())}>{(status) => <>{status().label} · </>}</Show>
-                                {adminWhat(row, a())} · {adminWho(row.lead, h(), a(), env())} · {baseOf(row)}
+                  <For each={groups()}>
+                    {(group) => (
+                      <>
+                        <div class="fa-pday">
+                          {group.label}
+                          <Show when={group.detail}>
+                            <span>{group.detail}</span>
+                          </Show>
+                        </div>
+                        <For each={group.rows}>
+                          {(row) => (
+                            <div
+                              class="fa-prow"
+                              data-loading={placeholders() ? "" : undefined}
+                              aria-hidden={placeholders() ? "true" : undefined}
+                            >
+                              <span class="fa-actor" data-person={signOf(row.lead).person ? "" : undefined}>
+                                <Show
+                                  when={signOf(row.lead).person}
+                                  fallback={
+                                    <span class="fa-sign" data-kind={signOf(row.lead).tone} aria-hidden="true">
+                                      <Icon name={signOf(row.lead).icon} />
+                                    </span>
+                                  }
+                                >
+                                  {(name) => <Avatar name={name()} decorative />}
+                                </Show>
+                              </span>
+                              <div class="fa-pb">
+                                <div class="fa-l1">{adminItem(row, a()) ?? "–"}</div>
+                                <div class="fa-l2">
+                                  <Show when={statusOf(row.lead, h())}>{(status) => <>{status().label} · </>}</Show>
+                                  {adminWhat(row, a())} · {adminWho(row.lead, h(), a(), env())} · {baseOf(row)}
+                                </div>
                               </div>
+                              <span class="fa-muted fa-small fa-tab fa-time">{adminTime(row.lead, locale(), env())}</span>
                             </div>
-                            <span class="fa-muted fa-small fa-tab fa-time">{adminTime(row.lead, locale(), env())}</span>
-                          </div>
-                        )}
-                      </For>
-                    </>
-                  )}
-                </For>
+                          )}
+                        </For>
+                      </>
+                    )}
+                  </For>
+                </Show>
                 <For each={pages.loadingMore() ? Array.from({ length: moreCount() }, (_, index) => index) : []}>
                   {() => (
                     <div class="fa-prow" data-loading="" aria-hidden="true">
@@ -581,13 +640,19 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                 </Show>
                 <Show when={pages.hasMore() || pages.error()}>
                   <div class="fa-lfoot" aria-hidden={placeholders() ? "true" : undefined} inert={placeholders()}>
-                    <Button busy={pages.loadingMore()} onClick={() => void (pages.hasMore() ? pages.loadMore() : retry())}>
-                      {pages.error() ? h().retry : h().loadOlder}
-                    </Button>
+                    <Show when={!placeholders()} fallback={<span class="fa-loading-control" aria-hidden="true" />}>
+                      <Button busy={pages.loadingMore()} onClick={() => void (pages.hasMore() ? pages.loadMore() : retry())}>
+                        {pages.error() ? h().retry : h().loadOlder}
+                      </Button>
+                    </Show>
                   </div>
                 </Show>
                 <Show when={limited()}>
-                  <p class="fa-hint fa-small fa-lnote">{h().searchLimit}</p>
+                  <p class="fa-hint fa-small fa-lnote">
+                    <Show when={!placeholders()} fallback={<span class="fa-loading-note" aria-hidden="true" />}>
+                      {h().searchLimit}
+                    </Show>
+                  </p>
                 </Show>
               </Match>
             </Switch>

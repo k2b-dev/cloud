@@ -217,6 +217,10 @@ test.each([1440, 390])(
       expect(await page.locator(".fp-row[data-loading]:visible").count()).toBe(2);
       const pendingHeight = await page.locator(".fp-rows").evaluate((node) => node.getBoundingClientRect().height);
       expect(pendingHeight).toBe(height);
+      expect(
+        (await page.locator(".fp-rows, .fp-path, .fp-more").allTextContents()).map((value) => value.replace(/Loading files…/g, "").trim()),
+      ).toEqual(["", ""]);
+      expect(await page.locator(".fp-entries").innerHTML()).not.toContain("Report.txt");
       expect(await shape()).toEqual(loaded);
       expect(await page.locator(".fp-entries").getByRole("button").count()).toBe(0);
       expect(

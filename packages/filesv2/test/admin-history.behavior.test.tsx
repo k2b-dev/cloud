@@ -260,7 +260,9 @@ describe("Files administration history", () => {
     ));
     setFilters({ when: "30", q: "New result" });
     await flush();
-    expect(dom.root.querySelector('table[data-loading] tbody[aria-hidden="true"]')?.textContent).toContain("Old result");
+    expect(dom.root.querySelector('table[data-loading] tbody[aria-hidden="true"]')?.textContent).toBe("");
+    expect(dom.root.textContent).not.toContain("Old result");
+    expect(dom.root.querySelectorAll("table [data-day], .fa-prow[data-loading]").length).toBeGreaterThan(0);
     expect(dom.root.querySelectorAll('.fa-prow[data-loading][aria-hidden="true"]')).toHaveLength(1);
     expect(dom.root.querySelector('[aria-busy="true"]')).not.toBeNull();
     loads[0]!.reply.reject(new Error("offline"));

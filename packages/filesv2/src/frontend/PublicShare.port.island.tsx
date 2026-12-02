@@ -210,7 +210,7 @@ export default function PublicShareList(props: { token: string; share: PublicSha
                         sign={markOf(item)}
                         name={item.name}
                         meta={p().folder}
-                        onOpen={loading() ? undefined : () => void browse(item.path)}
+                        onOpen={() => void browse(item.path)}
                         end={<Icon name="chevron-right" />}
                       />
                     ) : (

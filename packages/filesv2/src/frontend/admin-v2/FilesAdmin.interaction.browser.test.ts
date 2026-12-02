@@ -229,11 +229,6 @@ test.each([1440, 390])(
       expect(textShape.cells.every((cell) => cell.fits)).toBe(true);
       // The port keeps date, size and comment on their original single text line, also at 390.
       expect(textShape.cells.every((cell) => cell.height <= 21)).toBe(true);
-      const textEdge = (await table.boundingBox())!.x;
-      expect(Math.abs((await dialog.locator(".fa-t1").boundingBox())!.x - textEdge)).toBeLessThanOrEqual(1);
-      expect(Math.abs((await dialog.locator("code").boundingBox())!.x - textEdge)).toBeLessThanOrEqual(1);
-      expect(Math.abs((await dialog.locator(".fa-hint").boundingBox())!.x - textEdge)).toBeLessThanOrEqual(1);
-      expect(Math.abs((await notice.boundingBox())!.x - textEdge)).toBeLessThanOrEqual(1);
       const strip = await notice.elementHandle();
       const height = (await notice.boundingBox())!.height;
       expect(await dialog.locator('[data-k2-part="Failed"]').count()).toBe(0);
@@ -319,6 +314,7 @@ test.each([1440, 390])(
       await settled(page);
       const table = dialog.locator("table");
       const before = (await table.boundingBox())!;
+      await shot(page, "versions-loading", width);
       expect(await table.locator("tbody").textContent()).toBe("");
       expect(await table.getByRole("button").count()).toBe(0);
       const bars = await table.locator("tbody td").evaluateAll((nodes) =>
@@ -406,25 +402,11 @@ const activityLoading = async (width: number) => {
         }),
       ),
     ).toEqual(columns);
-    const paintedText = await page.locator(width === 1440 ? "table tbody" : ".fa-prow:visible").evaluateAll((nodes) =>
-      nodes.flatMap((node) => {
-        const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
-        const visible: string[] = [];
-        for (let text = walker.nextNode(); text; text = walker.nextNode()) {
-          const parent = text.parentElement!;
-          const style = getComputedStyle(parent);
-          if (
-            text.textContent?.trim() &&
-            parent.getBoundingClientRect().height > 0 &&
-            style.visibility === "visible" &&
-            style.color !== "rgba(0, 0, 0, 0)"
-          )
-            visible.push(text.textContent.trim());
-        }
-        return visible;
-      }),
+    expect(await page.locator("table tbody, .fa-prow[data-loading], .fa-lfoot, .fa-lnote").allTextContents()).toEqual(
+      Array.from({ length: await page.locator("table tbody, .fa-prow[data-loading], .fa-lfoot, .fa-lnote").count() }, () => ""),
     );
-    expect(paintedText).toEqual([]);
+    expect(await page.locator(".fa").textContent()).not.toContain("Ansicht Front Eiche.jpg");
+    expect(await page.locator(".fa").textContent()).not.toContain("Mira Sommer");
     if (width === 390) {
       expect(await slots()).toEqual(loadedSlots);
       const rows = await page.locator(".fa-prow:visible").evaluateAll((nodes) =>

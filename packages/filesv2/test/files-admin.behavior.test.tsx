@@ -384,8 +384,48 @@ describe("Files administration on UI v2", () => {
       }),
     );
     await flush();
-    return { dom, close: () => setEntry(undefined) };
+    return { dom, close: () => setEntry(undefined), open: setEntry };
   };
+
+  test("changing the version file removes every discarded row from the pending DOM", async () => {
+    const { dom, open } = await versions();
+    requests[0]!.resolve(
+      Response.json([
+        {
+          id: "old-version",
+          created: "2026-09-19T12:00:00Z",
+          size: 42,
+          pinned: false,
+          comment: "Discarded comment",
+          author: "Discarded author",
+        },
+        {
+          id: "old-version-2",
+          created: "2026-09-18T12:00:00Z",
+          size: 43,
+          pinned: true,
+          comment: "Earlier comment",
+          author: "Earlier author",
+        },
+      ]),
+    );
+    await flush();
+    expect(lastDialog(dom)?.textContent).toContain("Discarded comment");
+    open({ ...report, name: "new.txt", path: "new.txt" });
+    await flush();
+    const dialog = lastDialog(dom)!;
+    expect(dialog.textContent).not.toContain("Discarded comment");
+    expect(dialog.textContent).not.toContain("Discarded author");
+    expect(dialog.textContent).not.toContain("Earlier comment");
+    expect(dialog.textContent).not.toContain("Earlier author");
+    expect(dialog.querySelector("tbody")?.textContent).toBe("");
+    expect(dialog.querySelectorAll("tbody tr")).toHaveLength(2);
+    expect(dialog.querySelector("tbody button")).toBeNull();
+    expect(requests[1]!.input).toMatchObject({ query: { path: "new.txt" } });
+    requests[1]!.resolve(Response.json([]));
+    await flush();
+    expect(dialog.textContent).toContain("This file has no saved versions.");
+  });
 
   test("a version is deleted for good only with the file's full path, and the list reads again after it", async () => {
     const { dom } = await versions();

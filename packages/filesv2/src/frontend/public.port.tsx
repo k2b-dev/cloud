@@ -1,4 +1,4 @@
-import { children, For, type JSX, Show } from "solid-js";
+import { children, createMemo, For, type JSX, Show } from "solid-js";
 
 /**
  * PORT of the approved mockup cloud-dev/core-besucherseiten-v2, Empfang direction A, motifs 20 (datei), 21 (ordner), 22
@@ -72,6 +72,14 @@ export function PublicRow(props: {
   onOpen?: () => void;
   loading?: boolean;
 }) {
+  let loadedRow: HTMLLIElement | undefined;
+  const endWidth = createMemo<number>(
+    (previous) => {
+      props.loading;
+      return loadedRow?.isConnected ? (loadedRow.lastElementChild?.getBoundingClientRect().width ?? previous) : previous;
+    },
+    props.onOpen ? 16 : 32,
+  );
   const body = (
     <>
       <span class="fp-mark" style={{ "--fp-c": props.sign.color }} aria-hidden="true">
@@ -85,16 +93,32 @@ export function PublicRow(props: {
     </>
   );
   return (
-    <li class="fp-row" data-loading={props.loading ? "" : undefined} aria-hidden={props.loading ? "true" : undefined} inert={props.loading}>
-      <Show when={props.onOpen} fallback={<div class="fp-row-face">{body}</div>}>
-        {(open) => (
-          <button type="button" class="fp-row-face" onClick={() => open()()}>
-            {body}
-          </button>
-        )}
-      </Show>
-      {props.end}
-    </li>
+    <Show
+      when={!props.loading}
+      fallback={
+        <li class="fp-row" data-loading="" aria-hidden="true">
+          <div class="fp-row-face">
+            <span class="fp-mark" />
+            <span class="fp-row-text">
+              <span class="fp-row-name">&nbsp;</span>
+              <span class="fp-row-meta">&nbsp;</span>
+            </span>
+          </div>
+          <span class="fp-loading-end" style={{ width: `${endWidth()}px` }} />
+        </li>
+      }
+    >
+      <li ref={loadedRow} class="fp-row">
+        <Show when={props.onOpen} fallback={<div class="fp-row-face">{body}</div>}>
+          {(open) => (
+            <button type="button" class="fp-row-face" onClick={() => open()()}>
+              {body}
+            </button>
+          )}
+        </Show>
+        {props.end}
+      </li>
+    </Show>
   );
 }
 
@@ -124,13 +148,15 @@ export function PublicEntries(props: {
           aria-hidden={props.loading ? "true" : undefined}
           inert={props.loading}
         >
-          {props.back}
-          <span>{props.path}</span>
+          <Show when={!props.loading}>
+            {props.back}
+            <span>{props.path}</span>
+          </Show>
         </div>
       </Show>
       {props.notices}
       <Show when={props.filled} fallback={<p class="fp-empty">{props.empty}</p>}>
-        <ul class="fp-rows" aria-label={props.label}>
+        <ul class="fp-rows" aria-label={props.loading ? undefined : props.label}>
           {props.rows}
         </ul>
       </Show>
@@ -141,7 +167,7 @@ export function PublicEntries(props: {
           aria-hidden={props.loading ? "true" : undefined}
           inert={props.loading}
         >
-          {props.more}
+          <Show when={!props.loading}>{props.more}</Show>
         </div>
       </Show>
     </div>

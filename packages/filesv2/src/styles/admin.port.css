@@ -338,7 +338,10 @@
 .fa-t tbody tr:last-child td {
   border-bottom: 0;
 }
-/* Pending reads keep the port's own columns and row heights. Held values size the cells but are not exposed. */
+/* Pending reads keep only the port's measured columns and row counts; discarded values leave the DOM. */
+.fa-t[data-loading]:has(colgroup) {
+  table-layout: fixed;
+}
 .fa-t[data-loading] tbody tr:not([data-day]) td,
 .fa-t tbody tr[data-loading] td {
   position: relative;
@@ -427,8 +430,15 @@
   margin-left: 6px;
 }
 .fa-t[data-loading] tr[data-day] td > span {
+  display: inline-block;
+  width: 80px;
+  height: 20px;
+  vertical-align: middle;
   position: relative;
   visibility: hidden;
+}
+.fa-t[data-loading] tr[data-day] td > .fa-day-label {
+  width: 32px;
 }
 .fa-t[data-loading] tr[data-day] td > span::after {
   content: "";
@@ -873,12 +883,6 @@ button.fa-open.fa-ttl {
   gap: 12px;
   color: var(--k2-n800);
 }
-.fa-versions {
-  padding-inline: var(--k2-edge);
-}
-.fa-dlg-feedback {
-  margin-inline: calc(-1 * var(--k2-edge));
-}
 .fa-dlg .fa-t[data-loading] tbody td:first-child::after {
   left: 0;
 }
@@ -1008,11 +1012,24 @@ button.fa-open.fa-ttl {
     flex: none;
   }
   .fa-prow[data-loading] .fa-actor:empty {
+    width: 22px;
+    height: 22px;
+  }
+  .fa-prow[data-loading] .fa-actor[data-person]:empty {
     width: 24px;
     height: 24px;
   }
   .fa-prow[data-loading] .fa-time[data-blank] {
-    min-width: 5ch;
+    width: 69px;
+    height: 20px;
+    flex: none;
+  }
+  .fa-prow[data-loading] :is(.fa-l1, .fa-l2) {
+    height: 20px;
+  }
+  .fa-prow[data-loading] .fa-time::after {
+    left: auto;
+    width: 48px;
   }
   .fa-prow[data-loading] :is(.fa-actor, .fa-l1, .fa-l2, .fa-time) {
     position: relative;
@@ -1093,13 +1110,19 @@ button.fa-open.fa-ttl {
   .fa-facts {
     grid-template-columns: 104px minmax(0, 1fr);
   }
-  /* The dialog's text inset leaves 326 px at 390; 10 px cell gutters keep the port's single-line version rows. */
-  .fa-versions .fa-t :is(td, th) {
-    padding-inline: 10px;
-  }
 }
 
 /* Footer controls reserve their space without showing a prior result during a new source read. */
 .fa[data-loading] :is(.fa-lfoot, .fa-lnote) {
   visibility: hidden;
+}
+
+.fa-loading-control {
+  display: block;
+  width: 80px;
+  height: var(--k2-h-control);
+}
+.fa-loading-note {
+  display: block;
+  height: 20px;
 }
