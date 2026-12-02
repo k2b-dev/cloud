@@ -171,7 +171,7 @@ test("in a narrow window the drawer holds the sidebar's own nodes and gives them
   });
 });
 
-test("at 1024 the standing sidebar has the Nav's button that puts it away; the phone has neither button", async () => {
+test("at 1024 the standing sidebar has the Nav's collapse button; the phone has its sheet trigger instead", async () => {
   await withPage(1024, async (page) => {
     await page.locator(".k2-nav-away").waitFor({ state: "visible" });
     await page.locator(".k2-ws-collapse").waitFor({ state: "hidden" });
@@ -179,6 +179,7 @@ test("at 1024 the standing sidebar has the Nav's button that puts it away; the p
   });
   await withPage(390, async (page) => {
     await page.locator('[data-k2-part="Nav"]').first().waitFor({ state: "attached" });
+    await page.locator(".k2-ws-toggle").waitFor({ state: "visible" });
     await page.locator(".k2-nav-away").waitFor({ state: "hidden" });
     await page.locator(".k2-ws-collapse").waitFor({ state: "hidden" });
   });
@@ -278,9 +279,15 @@ test("a command of the page hides and shows the sidebar as its button does, open
     await drawer.waitFor({ state: "detached" });
     expect(await page.evaluate(() => window.__collapsed)).toEqual([]);
   });
-  // on the phone the sidebar leaves: there is nothing to hide
+  // The attached server frame opens the same sidebar in the phone's navigation sheet.
   await withPage(390, async (page) => {
-    expect(await page.evaluate(() => window.__toggleSidebar())).toBe(false);
+    const sheet = page.locator('.k2-drawer[data-presentation="sheet"]');
+    expect(await page.evaluate(() => window.__toggleSidebar())).toBe(true);
+    await sheet.waitFor();
+    expect(await sheet.locator('[data-k2-part="Nav"]').count()).toBe(1);
+    expect(await page.evaluate(() => window.__toggleSidebar())).toBe(true);
+    await sheet.waitFor({ state: "detached" });
+    expect(await page.evaluate(() => window.__collapsed)).toEqual([]);
   });
 });
 
