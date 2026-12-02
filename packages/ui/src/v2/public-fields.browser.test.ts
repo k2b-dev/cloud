@@ -35,7 +35,9 @@ const read = (page: Page) =>
     const height = (element: Element) => element.getBoundingClientRect().height;
     const field = consent.closest(".k2-field")!;
     const message = field.querySelector(".k2-field-message");
-    const marks = [...document.querySelectorAll<HTMLInputElement>(".k2-mark-input")].filter((mark) => mark.name !== "plain-consent");
+    const marks = [...document.querySelectorAll<HTMLInputElement>(".k2-mark-input")].filter(
+      (mark) => mark.name !== "plain-consent" && !mark.closest("fieldset"),
+    );
     return {
       amount: {
         align: getComputedStyle(amount).textAlign,
@@ -43,6 +45,23 @@ const read = (page: Page) =>
         unit: getComputedStyle(amount.parentElement!.querySelector(".k2-input-end")!).color,
         defaultAlign: getComputedStyle(input("default")).textAlign,
       },
+      // how far the thing at the end stands from the field's outer edge
+      ends: Object.fromEntries(
+        ["amount", "hours", "symbol", "button"].map((name) => {
+          const field = input(name).closest(".k2-input")!;
+          const end = field.querySelector(".k2-input-end")!;
+          return [name, Math.round((field.getBoundingClientRect().right - end.getBoundingClientRect().right) * 100) / 100];
+        }),
+      ),
+      locked: {
+        field: getComputedStyle(input("locked").closest(".k2-input")!).backgroundColor,
+        ink: getComputedStyle(input("locked")).color,
+        select: getComputedStyle(document.querySelector("fieldset .k2-input[data-select]")!).backgroundColor,
+        choice: getComputedStyle(document.querySelector("fieldset .k2-choice")!).opacity,
+        chevron: getComputedStyle(document.querySelector("fieldset .k2-input[data-select] > .k2-icon")!).opacity,
+        open: getComputedStyle(input("default").closest(".k2-input")!).backgroundColor,
+      },
+      well: token("--k2-n100"),
       bad: token("--k2-bad"),
       subtle: token("--k2-subtle"),
       marks: marks.map((mark) => ({
@@ -91,6 +110,11 @@ for (const width of [1024, 390]) {
         expect(found.amount.figures).toBe("tabular-nums");
         expect(found.amount.defaultAlign).not.toBe("end");
         expect(found.amount.unit).toBe(found.subtle);
+        // a unit in words or as a symbol keeps the field's 12 px and its 1 px edge; a button reaches 8 px into them
+        expect(found.ends).toEqual({ amount: 13, hours: 13, symbol: 13, button: 5 });
+        // a group locked as a whole shows every field in it as locked
+        expect(found.locked).toMatchObject({ field: found.well, ink: found.subtle, select: found.well, choice: "0.5", chevron: "0.5" });
+        expect(found.locked.open).not.toBe(found.well);
         expect(found.marks.length).toBe(7);
         expect(found.marks.every((mark) => mark.invalid === "true" && mark.border === found.bad)).toBe(true);
         expect(found.consent.labels).toBe(0);
@@ -105,6 +129,23 @@ for (const width of [1024, 390]) {
         const described = await box.getAttribute("aria-describedby");
         expect(await page.locator(`[id="${described}"]`).textContent()).toContain("Bitte bestätige das");
       }
+      // a wrong field that has the focus shows the focus' own edge, which reads at 3:1 on its ground
+      await page.locator('input[name="wrong"]').focus();
+      await settled(page);
+      const focus = await page.evaluate(() => {
+        const field = document.querySelector('input[name="wrong"]')!.closest(".k2-input")!;
+        const rgb = (value: string) => (value.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
+        const light = (value: string) =>
+          rgb(value)
+            .map((channel) => (channel / 255 <= 0.04045 ? channel / 255 / 12.92 : ((channel / 255 + 0.055) / 1.055) ** 2.4))
+            .reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index]!, 0);
+        const style = getComputedStyle(field);
+        const [a, b] = [light(style.borderTopColor), light(style.backgroundColor)];
+        return { border: style.borderTopColor, ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) };
+      });
+      expect(focus.border).not.toBe((await read(page)).bad);
+      expect(focus.ratio).toBeGreaterThanOrEqual(3);
+      await page.locator('input[name="wrong"]').blur();
       await page.getByRole("button", { name: "Fehler wechseln" }).click();
       await settled(page);
       expect(await page.locator('.k2-mark-input[aria-invalid="true"]').count()).toBe(0);

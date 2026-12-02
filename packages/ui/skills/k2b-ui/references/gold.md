@@ -55,8 +55,8 @@ decides.
    Codes (`B-05-1`, `EP-2023`) use the row font
    and size with tabular figures, units the same size, only quiet, icons
    centred on the text. Table names get free width first, then lose a
-   secondary column, then wrap at word boundaries to at most two lines
-   (look rule 4 and its primitive gap); never cut mid-word. Table amounts
+   secondary column, then wrap between words: two lines are the aim, a
+   longer name wraps and is never cut (look rule 4). Table amounts
    default to plain tabular numbers; `Chip amount` normally marks one
    head/headline amount. An approved money-direction language may use
    row-weight amount chips, never larger, with `--k2-amount-in` /
@@ -65,15 +65,17 @@ decides.
    or more than two styles; mono is for a `Facts` value read/copied sign by
    sign. A red 500 state beside a 600 name and a 12 px mono code fails this
    bar.
-5. **Every state, drawn.** Empty (says what comes and how), loading (in
-   the shape of what comes, no spinners), failed (in place, with one way
+5. **SSR first, then every state, drawn.** The server fills every initial
+   table, list and record; no first-paint loading screen. Empty (says what
+   comes and how), later loading (in the result's shape, no spinners; [refetch, load-more
+   and empty rules](look.md#loading-without-real-content)), failed (in place, with one way
    to try again), and the worst case: long names, unbreakable addresses,
    a thousand rows, huge numbers (a number is never cut: its column takes
    the width of the largest value it can hold, and the text beside it gives
    way). Every number on the screen agrees with
    the state (an empty list has no hero of 6), and with no list there is
    no open entry: the detail says what comes next instead.
-   A loading data area has only placeholders: no real labels, numbers,
+   A data area being replaced has only placeholders: no real labels, numbers,
    buttons, pagination or group heads; late bands reserve their space.
    `shoot.mjs` warns on visible real content in loading panes and compares
    marked anchors with default at the same width/theme/detail mode.
@@ -84,10 +86,10 @@ decides.
    (`--k2-line-subtle`, n100) between rows, none under the last row and none
    inside one thing. Text-edge gaps before a group head are ≥ 1.5 × the
    median row-to-row text gap, after it ≤ 0.75 ×; see look rule 6 for
-   padded `Row` and centred 44 px table examples. Group heads stay 43 px
-   high; actions are quiet text links, no buttons or hint lines inside.
-   Detail sub-heads have 16/4 spacing. Hero padding is 16/12; section
-   heads follow the explicit primitive differences in look rule 9.
+   padded `Row` and centred 44 px table examples. List group heads stay
+   43 px high; actions are quiet text links, no buttons or hint lines inside.
+   Detail sub-heads have 16/4 spacing. Hero padding and section
+   heads are the primitives' (`Band` 12/12, `Figures` 16/16; look rule 9).
    `shoot.mjs` warns when a list's group heads (`data-v2="ListGroup"`) do
    not part with a visibly stronger line, miss either text-gap ratio, or
    differ in height by more than 1 px (rows marked `data-v2="Row"`). No box in a

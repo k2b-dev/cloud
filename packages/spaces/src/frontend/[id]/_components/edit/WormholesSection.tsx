@@ -286,7 +286,10 @@ export function WormholesSection(props: {
         <Failed text={`${m.destinationsUnavailable}. ${m.destinationsUnavailableDescription}`} onRetry={retryDestinations} />
       </Show>
       <Show when={!destinationsQuery.loading() && destinationsQuery.data() !== undefined && destinations().length === 0}>
-        <Notice tone="note">{m.noWormholeDestination}</Notice>
+        {/* A card on the inset of the column, where its facts and its empty state start too. */}
+        <Notice inset tone="note">
+          {m.noWormholeDestination}
+        </Notice>
       </Show>
       <Show when={wormholes().length > 0} fallback={<Empty icon="arrow-bounce" text={m.noWormholes} />}>
         <For each={wormholes()}>
