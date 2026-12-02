@@ -192,6 +192,37 @@ describe("Files administration on UI v2", () => {
     expect(refreshes).toBe(2);
   });
 
+  test("a failed share revocation retries its confirmed share after the detail closes", async () => {
+    const { default: FilesAdmin } = await import("../src/frontend/admin-v2/FilesAdmin.island");
+    const { shareStates, shares } = await import("../src/frontend/admin-v2/files-admin.fixture");
+    const initial = shareStates.freigaben!();
+    if (initial.view !== "shares") throw new Error("Expected shares");
+    const [data, setData] = createSignal({ ...initial, location: { ...initial.location, open: shares[0]!.id } });
+    const dom = mount(() =>
+      createComponent(FilesAdmin, {
+        nav,
+        clock,
+        get data() {
+          return data();
+        },
+      }),
+    );
+    buttonNamed(dom.root, "Revoke link")!.click();
+    await settle();
+    buttonNamed(lastDialog(dom), "Revoke")!.click();
+    await settle();
+    requests[0]!.resolve(Response.json({ code: "unavailable", message: "Offline" }, { status: 503 }));
+    await settle();
+    setData({ ...initial, location: { ...initial.location, open: undefined } });
+    await settle();
+    expect(dom.root.querySelector(".fa-det")).toBeNull();
+    buttonNamed(dom.document, "Try again")!.click();
+    await settle();
+    expect(requests[1]!.input).toEqual({ param: { id: shares[0]!.id } });
+    requests[1]!.resolve(Response.json({}));
+    await settle();
+  });
+
   test("the first view comes from the server and reads nothing; the figures say how far the last scan confirms them", async () => {
     const cases = [
       { observation: undefined, managed: undefined, notice: "No filesystem scan is available", checked: false },
@@ -463,6 +494,42 @@ describe("Files administration on UI v2", () => {
     expect(dialog.textContent).toContain("This file has no saved versions.");
     expect(dialog.textContent).not.toContain("Old draft");
   });
+
+  test.each([false, true])(
+    "a failed version deletion retries its agreed target after selecting another or cancelling (%s)",
+    async (cancel) => {
+      const { dom } = await versions();
+      requests[0]!.resolve(
+        Response.json([
+          { id: "version-a", created: "2026-09-19T12:00:00Z", size: 42, pinned: false, comment: "A", author: "Alice" },
+          { id: "version-b", created: "2026-09-18T12:00:00Z", size: 43, pinned: false, comment: "B", author: "Alice" },
+        ]),
+      );
+      await settle();
+      const dialog = lastDialog(dom);
+      const trash = () => [...dialog.querySelectorAll<HTMLButtonElement>('button[aria-label^="Delete the version of"]')];
+      trash()[0]!.click();
+      await settle();
+      const input = dialog.querySelector<HTMLInputElement>("input")!;
+      input.value = "home/alice/report.txt";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      buttonNamed(dialog, "Delete for good")!.click();
+      await settle();
+      const agreed = requests[1]!.input;
+      requests[1]!.resolve(Response.json({ code: "unavailable", message: "Deletion offline" }, { status: 503 }));
+      await settle();
+      if (cancel) buttonNamed(dialog, "Cancel")!.click();
+      else trash()[1]!.click();
+      await settle();
+      buttonNamed(dom.document, "Try again")!.click();
+      await settle();
+      expect(requests[2]?.kind).toBe("delete-version");
+      expect(requests[2]?.input).toEqual(agreed);
+      expect(requests[2]?.input).toMatchObject({ json: { id: "version-a", confirmPath: "home/alice/report.txt" } });
+      requests[2]!.resolve(Response.json({ code: "unavailable", message: "Still offline" }, { status: 503 }));
+      await settle();
+    },
+  );
 
   test("the versions show a failed read in safe words with a retry, and closing cancels a pending read", async () => {
     const { dom, close } = await versions();

@@ -52,16 +52,19 @@ export default function Versions(props: {
   const [typed, setTyped] = createSignal("");
   const path = () => (props.entry ? fullPath(props.browse, props.entry) : "");
   const removal = mutation.create({
+    // The confirmation belongs to this invocation, even after another target opens or this dialog closes.
+    onError: (error, _context, run) => toast(error.message, { status: "bad", retry: run.retry }),
     mutation: async (input: ReturnType<typeof locator> & { id: string; confirmPath: string }, { abortSignal }) => {
       await read(await apiClient.admin.versions.$delete({ json: input }, { init: { signal: abortSignal } }), t().failed);
-      setDeleteTarget(undefined);
+      if (deleteTarget()?.id === input.id) setDeleteTarget(undefined);
       toast(t().done, { status: "ok" });
       await versions.refresh();
     },
   });
   const remove = async (version: FileVersion) => {
     if (!props.entry) return;
-    await removal.mutate({ ...locator(props.browse, props.entry), id: version.id, confirmPath: path() });
+    if (typed() !== path()) return;
+    await removal.mutate({ ...locator(props.browse, props.entry), id: version.id, confirmPath: typed() });
   };
   return (
     <Dialog
@@ -78,13 +81,7 @@ export default function Versions(props: {
           {(version) => (
             <>
               <Button onClick={() => setDeleteTarget(undefined)}>{t().cancel}</Button>
-              <Button
-                variant="primary"
-                mutation={removal}
-                failed={(error) => error.message}
-                disabled={typed() !== path()}
-                action={() => remove(version())}
-              >
+              <Button variant="primary" mutation={removal} failed={false} disabled={typed() !== path()} action={() => remove(version())}>
                 {t().deleteForever}
               </Button>
             </>

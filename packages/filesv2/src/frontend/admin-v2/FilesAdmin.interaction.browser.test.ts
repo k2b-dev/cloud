@@ -85,6 +85,25 @@ const open = async (state: string) => {
   return page;
 };
 const posted = (path: string) => sent.filter((request) => request.method !== "GET" && request.path === path);
+// A request event and its loading UI can precede Playwright entering the route handler.
+const responseGate = () => {
+  let entered = Promise.withResolvers<void>();
+  let resume = () => {};
+  return {
+    hold: () =>
+      new Promise<void>((resolve) => {
+        resume = resolve;
+        entered.resolve();
+      }),
+    release: async () => {
+      await entered.promise;
+      entered = Promise.withResolvers<void>();
+      resume();
+    },
+    close: () => resume(),
+  };
+};
+
 const shot = async (page: Page, name: string, width: number) => {
   if (!process.env.FILESV2_DATA_SHOTS) return;
   mkdirSync(process.env.FILESV2_DATA_SHOTS, { recursive: true });
@@ -257,16 +276,71 @@ test.each([1440, 390])(
   60_000,
 );
 
+test.each([1440, 390])(
+  "older activity failures keep the strip, focus and loaded rows during retry (%s)",
+  async (width) => {
+    const page = await open("aktivitaet-grenzen");
+    const gate = responseGate();
+    try {
+      await page.setViewportSize({ width, height: 900 });
+      let calls = 0;
+      await page.route("**/api/filesv2/activity?*", async (route) => {
+        if (++calls === 1) return route.fulfill({ status: 503, json: { code: "unavailable", message: "Offline" } });
+        await gate.hold();
+        await route.fulfill({
+          json: {
+            items: [],
+            next: null,
+            visibleCount: 0,
+            batches: [],
+            exhausted: true,
+            scanLimitReached: false,
+            searchLimitReached: false,
+          },
+        });
+      });
+      const row = await page
+        .locator(width === 1440 ? "tbody tr:not([data-day])" : ".fa-prow")
+        .first()
+        .elementHandle();
+      await page.getByRole("button", { name: "Ältere Einträge laden" }).click();
+      const notice = page.locator('[data-k2-part="Notice"][data-tone="bad"]');
+      await notice.waitFor();
+      await settled(page);
+      const strip = await notice.elementHandle();
+      const height = (await notice.boundingBox())!.height;
+      const retry = notice.getByRole("button", { name: "Erneut versuchen" });
+      await retry.focus();
+      await retry.press("Enter");
+      await page
+        .locator(width === 1440 ? "tbody tr[data-loading]" : ".fa-prow[data-loading]")
+        .first()
+        .waitFor();
+      await settled(page);
+      expect(await strip!.evaluate((node) => node.isConnected)).toBe(true);
+      expect(await row!.evaluate((node) => node.isConnected)).toBe(true);
+      expect(await retry.isEnabled()).toBe(true);
+      expect(await retry.evaluate((node) => node === document.activeElement)).toBe(true);
+      expect((await notice.boundingBox())!.height).toBe(height);
+      await gate.release();
+      await notice.waitFor({ state: "hidden" });
+      expect(calls).toBe(2);
+    } finally {
+      gate.close();
+      await page.close();
+    }
+  },
+  60_000,
+);
+
 test("a failed server activity read waits for Retry and reports a failed retry in place", async () => {
   const page = await open("aktivitaet-fehler");
-  let release = () => {};
+  const gate = responseGate();
   try {
     expect(sent).toEqual([]);
     await page.locator('[data-k2-part="Failed"]').waitFor();
     await page.route("**/api/filesv2/activity*", async (route) => {
-      await new Promise<void>((resolve) => {
-        release = resolve;
-      });
+      await gate.hold();
       await route.fulfill({ status: 503, json: { code: "unavailable", message: "Offline" } });
     });
     const request = page.waitForRequest("**/api/filesv2/activity*");
@@ -274,7 +348,7 @@ test("a failed server activity read waits for Retry and reports a failed retry i
     await request;
     await page.locator('table[aria-busy="true"]').waitFor();
     expect(await page.locator('[data-k2-part="Failed"]').count()).toBe(0);
-    release();
+    await gate.release();
     await page.locator('[data-k2-part="Failed"]').waitFor();
     const filterRequest = page.waitForRequest("**/api/filesv2/activity*");
     await page.getByRole("searchbox").fill("Another folder");
@@ -282,10 +356,10 @@ test("a failed server activity read waits for Retry and reports a failed retry i
     await filterRequest;
     await page.locator('table[aria-busy="true"]').waitFor();
     expect(await page.getByText("Noch keine Aktivität", { exact: true }).count()).toBe(0);
-    release();
+    await gate.release();
     expect(await page.getByRole("searchbox").count()).toBe(1);
   } finally {
-    release();
+    gate.close();
     await page.close();
   }
 }, 60_000);
@@ -294,12 +368,10 @@ test.each([1440, 390])(
   "opening versions reserves its exact table rows without real values (%s)",
   async (width) => {
     const page = await open("ablagen-inhalt");
-    let release = () => {};
+    const gate = responseGate();
     try {
       await page.route("**/api/filesv2/admin/versions*", async (route) => {
-        await new Promise<void>((resolve) => {
-          release = resolve;
-        });
+        await gate.hold();
         await route.fulfill({
           json: [{ id: "v1", created: "2026-11-29T12:00:00Z", size: 42, pinned: false, comment: "Alte Fassung", author: "Mira" }],
         });
@@ -358,7 +430,7 @@ test.each([1440, 390])(
         expect(shape[3]!.width).toBe(16);
         expect(shape[3]!.height).toBe(16);
         await shot(page, `versions-loading-${phase}`, width);
-        release();
+        await gate.release();
         await dialog.getByRole("cell", { name: /Alte Fassung/ }).waitFor();
         await settled(page);
         const sign = (await table.locator("tbody button .k2-icon").boundingBox())!;
@@ -375,7 +447,7 @@ test.each([1440, 390])(
         }
       }
     } finally {
-      release();
+      gate.close();
       await page.close();
     }
   },
@@ -386,16 +458,13 @@ test.each([1440, 390])(
   "reopening versions preserves wrapped author heights without retaining its words (%s)",
   async (width) => {
     const page = await open("ablagen-inhalt");
-    let release = () => {};
+    const gate = responseGate();
     try {
       await page.setViewportSize({ width, height: 900 });
       const author = "Mira Sommer aus der Abteilung für die gemeinsame Projektverwaltung ".repeat(4);
       let calls = 0;
       await page.route("**/api/filesv2/admin/versions*", async (route) => {
-        if (calls++ > 0)
-          await new Promise<void>((resolve) => {
-            release = resolve;
-          });
+        if (calls++ > 0) await gate.hold();
         await route.fulfill({
           json: [{ id: "v1", created: "2026-11-29T12:00:00Z", size: 42, comment: "Alte Fassung", author, pinned: false }],
         });
@@ -417,10 +486,10 @@ test.each([1440, 390])(
       expect(await row.boundingBox()).toEqual(loaded);
       expect(await table.innerHTML()).not.toContain("gemeinsame Projektverwaltung");
       expect(await table.locator("tbody").textContent()).toBe("");
-      release();
+      await gate.release();
       await dialog.getByRole("cell", { name: /Alte Fassung/ }).waitFor();
     } finally {
-      release();
+      gate.close();
       await page.close();
     }
   },
@@ -429,14 +498,11 @@ test.each([1440, 390])(
 
 test("versions opened on a narrower screen do not retain the previous container width", async () => {
   const page = await open("ablagen-inhalt");
-  let release = () => {};
+  const gate = responseGate();
   try {
     let calls = 0;
     await page.route("**/api/filesv2/admin/versions*", async (route) => {
-      if (calls++ > 0)
-        await new Promise<void>((resolve) => {
-          release = resolve;
-        });
+      if (calls++ > 0) await gate.hold();
       await route.fulfill({
         json: [{ id: "v1", created: "2026-11-29T12:00:00Z", size: 42, comment: "Alte Fassung", author: "Mira", pinned: false }],
       });
@@ -457,10 +523,10 @@ test("versions opened on a narrower screen do not retain the previous container 
       parent: node.parentElement!.getBoundingClientRect().width,
     }));
     expect(widths.table).toBeLessThanOrEqual(widths.parent);
-    release();
+    await gate.release();
     await dialog.getByRole("cell", { name: /Alte Fassung/ }).waitFor();
   } finally {
-    release();
+    gate.close();
     await page.close();
   }
 }, 60_000);
@@ -469,7 +535,7 @@ test.each([1440, 390])(
   "activity footers retain their boxes and remove every prior word during a source read (%s)",
   async (width) => {
     const page = await open("aktivitaet-grenzen");
-    let release = () => {};
+    const gate = responseGate();
     try {
       await page.setViewportSize({ width, height: 900 });
       await settled(page);
@@ -484,9 +550,7 @@ test.each([1440, 390])(
         );
       const loaded = await boxes();
       await page.route("**/api/filesv2/activity*", async (route) => {
-        await new Promise<void>((resolve) => {
-          release = resolve;
-        });
+        await gate.hold();
         await route.fulfill({
           json: {
             items: [],
@@ -510,10 +574,10 @@ test.each([1440, 390])(
       const markup = (await footers.evaluateAll((nodes) => nodes.map((node) => node.outerHTML))).join("");
       expect(markup).not.toContain("Ältere Einträge");
       expect(markup).not.toContain("200 Treffer");
-      release();
+      await gate.release();
       await page.getByText("Nichts gefunden", { exact: true }).waitFor();
     } finally {
-      release();
+      gate.close();
       await page.close();
     }
   },
@@ -522,7 +586,7 @@ test.each([1440, 390])(
 
 const activityLoading = async (width: number) => {
   const page = await open("aktivitaet");
-  let release = () => {};
+  const gate = responseGate();
   try {
     await page.setViewportSize({ width, height: 900 });
     await settled(page);
@@ -554,9 +618,7 @@ const activityLoading = async (width: number) => {
       }),
     );
     await page.route("**/api/filesv2/activity*", async (route) => {
-      await new Promise<void>((resolve) => {
-        release = resolve;
-      });
+      await gate.hold();
       await route.fulfill({
         json: {
           items: [],
@@ -634,11 +696,11 @@ const activityLoading = async (width: number) => {
       expect(bars.every((bar) => bar.visibility === "hidden" && bar.width > 0 && bar.height === 10)).toBe(true);
     }
     await shot(page, "activity-placeholders", width);
-    release();
+    await gate.release();
     await page.getByText("Nichts gefunden", { exact: true }).waitFor();
     expect(await page.locator("table[data-loading], .fa-prow[data-loading]").count()).toBe(0);
   } finally {
-    release();
+    gate.close();
     await page.close();
   }
 };

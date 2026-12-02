@@ -37,3 +37,4 @@ render(
   ),
   document.getElementById("app")!,
 );
+document.documentElement.dataset.publicDataMounted = "";

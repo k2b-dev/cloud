@@ -5,7 +5,7 @@ import { withCoreStylesheet } from "@k2b/cloud/ssr/testing";
 import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { Dynamic, renderToString } from "solid-js/web";
-import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled, waitInPage } from "../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 
 registerSsrTestPlugin({ dev: true, rootDir: resolve(import.meta.dir, "../..") });
@@ -115,9 +115,34 @@ const open = async (state: string, width = 1440) => {
     if (request.method() === "GET" && request.url().includes("/share/filesv2/")) reads.push(request.url());
   });
   await page.goto(`${server.url.href}?state=${state}`);
+  await waitInPage(
+    page,
+    "Files public island mounted",
+    () => document.documentElement.hasAttribute("data-public-data-mounted"),
+    () => mountErrors.get(page) ?? [],
+  );
   await settled(page);
   return page;
 };
+// A request event and its loading UI can precede Playwright entering the route handler.
+const responseGate = () => {
+  let entered = Promise.withResolvers<void>();
+  let resume = () => {};
+  return {
+    hold: () =>
+      new Promise<void>((resolve) => {
+        resume = resolve;
+        entered.resolve();
+      }),
+    release: async () => {
+      await entered.promise;
+      entered = Promise.withResolvers<void>();
+      resume();
+    },
+    close: () => resume(),
+  };
+};
+
 const shot = async (page: Page, name: string, width: number) => {
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
@@ -193,13 +218,11 @@ test.each([1440, 390])(
     try {
       const errors = pageErrors(page);
       const requests: string[] = [];
-      let release = () => {};
+      const gate = responseGate();
       let reply: unknown = { path: "Docs", items: [{ path: "Docs/a.txt", name: "a.txt", size: 1, directory: false }], next: "next" };
       await page.route("**/share/filesv2/s/test-token/api?*", async (route) => {
         requests.push(route.request().url());
-        await new Promise<void>((resolve) => {
-          release = resolve;
-        });
+        await gate.hold();
         await route.fulfill({ json: reply });
       });
       expect(hydrationReads.get(page)).toEqual([]);
@@ -231,7 +254,7 @@ test.each([1440, 390])(
           ),
       ).toBe(true);
       await shot(page, "share-folder-placeholders", width);
-      release();
+      await gate.release();
       await page.getByText("a.txt", { exact: true }).waitFor();
       await page.getByRole("button", { name: "Load more" }).click();
       await page.locator(".fp-row[data-loading]").first().waitFor();
@@ -239,14 +262,14 @@ test.each([1440, 390])(
       expect(await page.locator(".fp-row[data-loading]:visible").count()).toBe(1);
       await shot(page, "share-folder-load-more", width);
       reply = { path: "Docs", items: [{ path: "Docs/b.txt", name: "b.txt", size: 2, directory: false }], next: "next-2" };
-      release();
+      await gate.release();
       await page.getByText("b.txt", { exact: true }).waitFor();
       expect(new URL(requests[1]!).searchParams.get("after")).toBe("next");
       await page.getByRole("button", { name: "Load more" }).click();
       await page.locator(".fp-row[data-loading]").first().waitFor();
       expect(await page.locator(".fp-row[data-loading]:visible").count()).toBe(1);
       reply = { path: "Docs", items: [{ path: "Docs/c.txt", name: "c.txt", size: 3, directory: false }], next: null };
-      release();
+      await gate.release();
       await page.getByText("c.txt", { exact: true }).waitFor();
       await settled(page);
       const pathBox = await page.locator(".fp-path").boundingBox();
@@ -262,7 +285,7 @@ test.each([1440, 390])(
       expect((await page.locator(".fp-rows").boundingBox())!.y).toBe(rowsY);
       expect(await page.locator(".fp-entries").innerHTML()).not.toContain("c.txt");
       reply = { path: "", items: [], next: null };
-      release();
+      await gate.release();
       await page.getByText("This folder is empty.", { exact: true }).waitFor();
       expect(errors).toEqual([]);
     } finally {
@@ -274,14 +297,12 @@ test.each([1440, 390])(
 
 test("an empty folder leaves no empty-state text while its parent loads", async () => {
   const page = await open("share");
-  let release = () => {};
+  const gate = responseGate();
   try {
     await page.route("**/share/filesv2/s/test-token/api?*", async (route) => {
       const path = new URL(route.request().url()).searchParams.get("path");
       if (path === "Docs") return route.fulfill({ json: { path: "Docs", items: [], next: null } });
-      await new Promise<void>((resolve) => {
-        release = resolve;
-      });
+      await gate.hold();
       await route.fulfill({ json: { path: "", items: [], next: null } });
     });
     await page.getByRole("button", { name: "Docs Folder" }).click();
@@ -292,10 +313,10 @@ test("an empty folder leaves no empty-state text while its parent loads", async 
     expect(await page.locator(".fp-row[data-loading]").count()).toBe(1);
     expect(await page.locator(".fp-entries").textContent()).not.toContain("This folder is empty.");
     expect(await page.locator(".fp-entries").getByRole("status").count()).toBe(1);
-    release();
+    await gate.release();
     await page.getByText("This folder is empty.", { exact: true }).waitFor();
   } finally {
-    release();
+    gate.close();
     await page.close();
   }
 }, 60_000);
@@ -303,7 +324,7 @@ test("an empty folder leaves no empty-state text while its parent loads", async 
 test("a download failure remains visible and retryable while its folder row is unmounted", async () => {
   const page = await open("share");
   let releaseDownload = () => {};
-  let releaseRead = () => {};
+  const readGate = responseGate();
   let acceptRetry = () => {};
   const retried = new Promise<void>((resolve) => {
     acceptRetry = resolve;
@@ -320,9 +341,7 @@ test("a download failure remains visible and retryable while its folder row is u
       await route.fulfill({ status: 503, json: { code: "unavailable", message: "Offline" } });
     });
     await page.route("**/share/filesv2/s/test-token/api?*", async (route) => {
-      await new Promise<void>((resolve) => {
-        releaseRead = resolve;
-      });
+      await readGate.hold();
       await route.fulfill({ status: 503, json: { code: "unavailable", message: "Folder offline" } });
     });
     await page.getByRole("button", { name: "Download Report.txt" }).click();
@@ -336,38 +355,114 @@ test("a download failure remains visible and retryable while its folder row is u
     await page.getByRole("button", { name: "Try again" }).click();
     await retried;
     expect(paths).toEqual(["Report.txt", "Report.txt"]);
-    releaseRead();
+    await readGate.release();
     await page.getByText("Folder offline", { exact: true }).waitFor();
   } finally {
     releaseDownload();
-    releaseRead();
+    readGate.close();
     await page.close();
   }
 }, 60_000);
 
-test("a failed folder read retains the rows and reopening it retries without using the previous cursor", async () => {
+test.each([1440, 390])(
+  "a failed folder read replaces the previous rows and can return to the working folder (%s)",
+  async (width) => {
+    const page = await open("share", width);
+    try {
+      const requests: string[] = [];
+      await page.route("**/share/filesv2/s/test-token/api?*", async (route) => {
+        requests.push(route.request().url());
+        await route.fulfill(
+          requests.length === 1
+            ? { status: 404, json: { code: "not_found", message: "Folder offline" } }
+            : { json: { path: "", items: [{ path: "Report.txt", name: "Report.txt", size: 1, directory: false }], next: "next" } },
+        );
+      });
+      await page.getByRole("button", { name: "Docs Folder" }).click();
+      await page.getByText("Folder offline", { exact: true }).waitFor();
+      expect(await page.locator('[data-k2-part="Failed"]').count()).toBe(1);
+      expect(await page.getByText("Report.txt", { exact: true }).count()).toBe(0);
+      expect(await page.getByRole("button", { name: "Load more" }).count()).toBe(0);
+      await shot(page, "share-folder-failed", width);
+      await page.getByRole("button", { name: "Back", exact: true }).click();
+      await page.getByText("Report.txt", { exact: true }).waitFor();
+      expect(await page.getByRole("button", { name: "Load more" }).isEnabled()).toBe(true);
+      expect(requests).toHaveLength(2);
+      expect(new URL(requests[0]!).searchParams.get("path")).toBe("Docs");
+      expect(new URL(requests[1]!).searchParams.get("path")).toBe("");
+      for (const request of requests) {
+        expect(new URL(request).searchParams.has("after")).toBe(false);
+      }
+    } finally {
+      await page.close();
+    }
+  },
+  60_000,
+);
+
+test.each([1440, 390])(
+  "a failed load more keeps its rows and the focused retry strip while it runs (%s)",
+  async (width) => {
+    const page = await open("share", width);
+    const gate = responseGate();
+    try {
+      let calls = 0;
+      await page.route("**/share/filesv2/s/test-token/api?*", async (route) => {
+        if (++calls === 1) return route.fulfill({ status: 503, json: { code: "unavailable", message: "More files offline" } });
+        await gate.hold();
+        await route.fulfill({
+          json: { path: "", items: [{ path: "Later.txt", name: "Later.txt", size: 1, directory: false }], next: null },
+        });
+      });
+      const row = await page.getByText("Report.txt", { exact: true }).elementHandle();
+      await page.getByRole("button", { name: "Load more" }).click();
+      const notice = page.locator('[data-k2-part="Notice"][data-tone="bad"]');
+      await notice.waitFor();
+      await settled(page);
+      const strip = await notice.elementHandle();
+      const box = await notice.boundingBox();
+      await shot(page, "share-more-notice", width);
+      const retry = notice.getByRole("button", { name: "Try again" });
+      await retry.focus();
+      await retry.press("Enter");
+      await page.locator(".fp-row[data-loading]").first().waitFor();
+      await settled(page);
+      expect(await strip!.evaluate((node) => node.isConnected)).toBe(true);
+      expect(await row!.evaluate((node) => node.isConnected)).toBe(true);
+      expect(await retry.isEnabled()).toBe(true);
+      expect(await retry.evaluate((node) => node === document.activeElement)).toBe(true);
+      expect(await notice.boundingBox()).toEqual(box);
+      expect(await page.locator("ul > [role=status]").count()).toBe(0);
+      await shot(page, "share-more-notice-retry", width);
+      await gate.release();
+      await page.getByText("Later.txt", { exact: true }).waitFor();
+      expect(await notice.count()).toBe(0);
+      expect(calls).toBe(2);
+    } finally {
+      gate.close();
+      await page.close();
+    }
+  },
+  60_000,
+);
+
+test("failed cursor recovery never restores invalid rows and retries only the first page", async () => {
   const page = await open("share");
   try {
-    const requests: string[] = [];
+    const reads: string[] = [];
     await page.route("**/share/filesv2/s/test-token/api?*", async (route) => {
-      requests.push(route.request().url());
-      await route.fulfill(
-        requests.length === 1
-          ? { status: 503, json: { code: "unavailable", message: "Folder offline" } }
-          : { json: { path: "Docs", items: [{ path: "Docs/a.txt", name: "a.txt", size: 1, directory: false }], next: null } },
-      );
+      reads.push(route.request().url());
+      if (reads.length === 1) return route.fulfill({ status: 409, json: { code: "cursor_invalid", message: "Changed" } });
+      if (reads.length === 2) return route.fulfill({ status: 503, json: { code: "unavailable", message: "Recovery offline" } });
+      await route.fulfill({ json: { path: "", items: [{ path: "Fresh.txt", name: "Fresh.txt", size: 1, directory: false }], next: null } });
     });
-    await page.getByRole("button", { name: "Docs Folder" }).click();
-    await page.getByText("Folder offline", { exact: true }).waitFor();
-    expect(await page.getByText("Report.txt", { exact: true }).count()).toBe(1);
-    expect(await page.getByRole("button", { name: "Load more" }).isDisabled()).toBe(true);
-    await page.getByRole("button", { name: "Docs Folder" }).click();
-    await page.getByText("a.txt", { exact: true }).waitFor();
-    expect(requests).toHaveLength(2);
-    for (const request of requests) {
-      expect(new URL(request).searchParams.get("path")).toBe("Docs");
-      expect(new URL(request).searchParams.has("after")).toBe(false);
-    }
+    await page.getByRole("button", { name: "Load more" }).click();
+    await page.locator('[data-k2-part="Failed"]').waitFor();
+    expect(await page.locator(".fp-entries").innerHTML()).not.toContain("Report.txt");
+    await page.locator('[data-k2-part="Failed"]').getByRole("button", { name: "Try again" }).click();
+    await page.getByText("Fresh.txt", { exact: true }).waitFor();
+    expect(reads).toHaveLength(3);
+    expect(reads.slice(1).every((url) => !new URL(url).searchParams.has("after"))).toBe(true);
   } finally {
     await page.close();
   }
@@ -463,13 +558,11 @@ test.each([1440, 390])(
     const page = await open("share", width);
     try {
       let calls = 0;
-      let release = () => {};
+      const gate = responseGate();
       await page.route("**/share/filesv2/s/test-token/api/download", async (route) => {
         calls++;
         expect(route.request().postDataJSON()).toEqual({ path: "Report.txt" });
-        await new Promise<void>((resolve) => {
-          release = resolve;
-        });
+        await gate.hold();
         await route.fulfill({ status: 503, json: { code: "unavailable", message: "Offline" } });
       });
       const download = page.getByRole("button", { name: "Download Report.txt" });
@@ -481,7 +574,7 @@ test.each([1440, 390])(
       await download.click({ force: true });
       expect(calls).toBe(1);
       await shot(page, "download-busy", width);
-      release();
+      await gate.release();
       await page.getByText("The download could not be prepared.", { exact: true }).waitFor();
       expect(await page.locator('[data-k2-part="Toast"]').count()).toBe(1);
       await shot(page, "download-failure", width);
@@ -490,7 +583,7 @@ test.each([1440, 390])(
         () => document.querySelector('button[aria-label="Download Report.txt"]')?.getAttribute("aria-busy") === "true",
       );
       expect(calls).toBe(2);
-      release();
+      await gate.release();
     } finally {
       await page.close();
     }

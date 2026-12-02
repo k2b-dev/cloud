@@ -51,6 +51,8 @@ export const createMachines = (props: {
     | { kind: "create"; ownerId: string }
     | { kind: "grant"; id: string; principal: MachineGrant["principal"]; path: string; permission: Level };
   const change = mutation.create({
+    // Dialog values can change after failure; the retry repeats the captured call, not the current form.
+    onError: (error, _context, run) => toast(error.message, { status: "bad", retry: run.retry }),
     mutation: async (input: Change, { abortSignal }) => {
       const options = { init: { signal: abortSignal } };
       if (input.kind === "create")
@@ -64,17 +66,44 @@ export const createMachines = (props: {
           t().failed,
         );
       toast(t().done, { status: "ok" });
+      const currentOwner = owner()[0]?.principal;
+      if (input.kind === "create" && currentOwner?.type === "service_account" && currentOwner.serviceAccountId === input.ownerId) {
+        setOwner([]);
+        props.onCreating(false);
+      } else if (
+        input.kind === "grant" &&
+        open()?.id === input.id &&
+        who()[0]?.principal === input.principal &&
+        path().trim() === input.path
+      ) {
+        setGranting(false);
+        setWho([]);
+        setPath("");
+        setLevel("read");
+      }
       refreshCurrentPath();
     },
   });
-  const revocation = mutation.create({
-    mutation: async (input: { id: string; accessId: string }, { abortSignal }) => {
-      await read(await endpoint[":id"].grants[":accessId"].$delete({ param: input }, { init: { signal: abortSignal } }), t().failed);
-      toast(t().done, { status: "ok" });
-      refreshCurrentPath();
-    },
-  });
-  const busy = () => change.loading() || revocation.loading();
+  const createRevocation = () =>
+    mutation.create({
+      onError: (error, _context, run) => toast(error.message, { status: "bad", retry: run.retry }),
+      mutation: async (input: { id: string; accessId: string }, { abortSignal }) => {
+        await read(await endpoint[":id"].grants[":accessId"].$delete({ param: input }, { init: { signal: abortSignal } }), t().failed);
+        toast(t().done, { status: "ok" });
+        refreshCurrentPath();
+      },
+    });
+  const revocations = new Map<string, ReturnType<typeof createRevocation>>();
+  const revocationFor = (id: string, accessId: string) => {
+    const key = `${id}/${accessId}`;
+    let revocation = revocations.get(key);
+    if (!revocation) {
+      revocation = createRevocation();
+      revocations.set(key, revocation);
+    }
+    return revocation;
+  };
+  const busy = () => change.loading();
 
   // a new storage: its owner, an agent or a standalone service account
   const [owner, setOwner] = createSignal<PickedPrincipal[]>([]);
@@ -90,10 +119,7 @@ export const createMachines = (props: {
       return;
     }
     const ownerId = picked.principal.serviceAccountId;
-    if ((await change.mutate({ kind: "create", ownerId })) === "success") {
-      setOwner([]);
-      props.onCreating(false);
-    }
+    await change.mutate({ kind: "create", ownerId });
   };
 
   // a permission on a path of the open storage
@@ -109,16 +135,11 @@ export const createMachines = (props: {
     if (principal.type !== "user" && principal.type !== "group" && principal.type !== "service_account") return;
     // a Code account never manages: the level stops at write, as in every share dialog
     const permission = picked.display.serviceAccountKind === "code" && level() === "admin" ? "write" : level();
-    const outcome = await change.mutate({ kind: "grant", id: storage.id, principal, path: path().trim(), permission });
-    if (outcome === "success") {
-      setGranting(false);
-      setWho([]);
-      setPath("");
-      setLevel("read");
-    }
+    await change.mutate({ kind: "grant", id: storage.id, principal, path: path().trim(), permission });
   };
   const revoke = async (storage: MachineStorage, entry: MachineGrant) => {
-    if (busy()) return;
+    const revocation = revocationFor(storage.id, entry.id);
+    if (revocation.loading()) return;
     const name = entry.displayName ?? t().unknownAccount;
     if (
       !(await confirm({
@@ -129,9 +150,7 @@ export const createMachines = (props: {
       }))
     )
       return;
-    const outcome = await revocation.mutate({ id: storage.id, accessId: entry.id });
-    // The row menu has no mutation binding. Its failure still gets the same retryable feedback.
-    if (outcome === "error") toast(revocation.error()?.message || t().failed, { status: "bad", retry: () => void revoke(storage, entry) });
+    await revocation.mutate({ id: storage.id, accessId: entry.id });
   };
   const Dialogs = () => (
     <>
@@ -146,13 +165,7 @@ export const createMachines = (props: {
                 <Button disabled={busy()} onClick={() => setGranting(false)}>
                   {t().cancel}
                 </Button>
-                <Button
-                  variant="primary"
-                  mutation={change}
-                  failed={(error) => error.message}
-                  disabled={who().length === 0}
-                  action={() => grant(storage())}
-                >
+                <Button variant="primary" mutation={change} failed={false} disabled={who().length === 0} action={() => grant(storage())}>
                   {t().grantAccess}
                 </Button>
               </>
@@ -194,7 +207,7 @@ export const createMachines = (props: {
             <Button disabled={busy()} onClick={() => props.onCreating(false)}>
               {t().cancel}
             </Button>
-            <Button variant="primary" mutation={change} failed={(error) => error.message} disabled={owner().length === 0} action={create}>
+            <Button variant="primary" mutation={change} failed={false} disabled={owner().length === 0} action={create}>
               {t().createStorage}
             </Button>
           </>
@@ -215,5 +228,14 @@ export const createMachines = (props: {
       </Dialog>
     </>
   );
-  return { open, levelWord, stateWord, busy, revoke, startGrant: () => setGranting(true), Dialogs };
+  return {
+    open,
+    levelWord,
+    stateWord,
+    busy,
+    revoking: (id: string, accessId: string) => revocationFor(id, accessId).loading(),
+    revoke,
+    startGrant: () => setGranting(true),
+    Dialogs,
+  };
 };

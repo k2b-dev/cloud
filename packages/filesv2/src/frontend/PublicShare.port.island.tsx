@@ -1,7 +1,7 @@
 import { downloadArchive } from "@k2b/filegate/utils";
 import { fileIcons, text } from "@k2b/stdlib";
 import { mutation, query } from "@k2b/stdlib/solid";
-import { Button, Icon, Notice, useLocale, useToast } from "@k2b/ui/v2";
+import { Button, Failed, Icon, Notice, useLocale, useToast } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { ErrorSchema, type PublicShare } from "../contracts";
 import { entryPictureKind } from "../entry-picture";
@@ -57,7 +57,7 @@ export default function PublicShareList(props: { token: string; share: PublicSha
   class CursorInvalid extends Error {}
   const pages = query.createInfinite({
     source,
-    initial: { source: source(), pages: [props.share] },
+    initial: { source: source(), pages: [{ source: source(), page: props.share }] },
     loadPage: async (target, { cursor, abortSignal }) => {
       const response = await publicClient.s[":token"].api.$get(
         { param, query: { path: target.path, ...(cursor ? { after: cursor } : {}) } },
@@ -68,19 +68,27 @@ export default function PublicShareList(props: { token: string; share: PublicSha
         if (error.success && error.data.code === "cursor_invalid") throw new CursorInvalid();
       }
       if (!response.ok) await apiFailure(response, b().publicLinkUnavailableDescription);
-      return response.json();
+      const page: PublicShare = await response.json();
+      return { source: target, page };
     },
-    getNextCursor: (result: PublicShare) => result.next,
+    getNextCursor: (result: { source: ReturnType<typeof source>; page: PublicShare }) => result.page.next,
   });
   const page = createMemo(() => ({
-    ...(pages.pages()[0] ?? props.share),
-    items: pages.pages().flatMap((page) => page.items),
-    next: pages.pages().at(-1)?.next ?? null,
+    ...(pages.pages()[0]?.page ?? props.share),
+    items: pages.pages().flatMap((result) => result.page.items),
+    next: pages.pages().at(-1)?.page.next ?? null,
   }));
-  const loading = () => pages.loading() || pages.refreshing();
+  const current = () => pages.pages()[0]?.source === source();
+  const loading = () => !current() && (pages.loading() || pages.refreshing() || pages.stale());
+  const readFailed = createMemo<boolean>(
+    (failed) => current() && (Boolean(pages.error()) || ((pages.refreshing() || pages.loadingMore()) && failed)),
+    false,
+  );
+  const failedMessage = createMemo<string>((message) => pages.error()?.message ?? message, b().publicLinkUnavailableDescription);
   let goingBack = false;
   let committedPath = props.share.path;
   createEffect(() => {
+    if (!current()) return;
     const path = page().path;
     if (path === committedPath) return;
     const previous = committedPath;
@@ -170,90 +178,96 @@ export default function PublicShareList(props: { token: string; share: PublicSha
       <Show
         when={file}
         fallback={
-          <PublicEntries
-            label={page().path || props.share.title}
-            loading={loading()}
-            open={history().length > 0}
-            back={
-              <Button variant="text" icon="arrow-left" disabled={loading()} onClick={() => void browse(history().at(-1) ?? "", true)}>
-                {p().back}
-              </Button>
+          <Show
+            when={current() || !pages.error()}
+            fallback={
+              <div class="fp-entries">
+                <Failed text={failedMessage()} onRetry={() => setRevision((value) => value + 1)} />
+                <Button variant="text" icon="arrow-left" onClick={() => browse(committedPath)}>
+                  {p().back}
+                </Button>
+              </div>
             }
-            path={page().path}
-            notices={
-              <>
-                <Show when={resetNotice()}>
-                  <Notice tone="note" inset>
-                    {b().cursorReset}
-                  </Notice>
-                </Show>
-                <Show when={pages.error()}>
-                  {(message) => (
-                    <Notice tone="bad" inset actions={[{ label: b().retry, onClick: () => setRevision((value) => value + 1) }]}>
-                      {message().message}
+          >
+            <PublicEntries
+              label={page().path || props.share.title}
+              loading={loading()}
+              open={history().length > 0}
+              back={
+                <Button variant="text" icon="arrow-left" disabled={loading()} onClick={() => void browse(history().at(-1) ?? "", true)}>
+                  {p().back}
+                </Button>
+              }
+              path={page().path}
+              notices={
+                <>
+                  <Show when={resetNotice()}>
+                    <Notice tone="note" inset>
+                      {b().cursorReset}
                     </Notice>
-                  )}
-                </Show>
-              </>
-            }
-            filled={page().items.length > 0}
-            rows={
-              <>
-                <Show when={loading() && page().items.length > 0}>
-                  <li class="fp-loading-status" role="status">
-                    {t().loadingFiles}
-                  </li>
-                </Show>
-                <Show when={loading() && page().items.length === 0}>
-                  <PublicRowsLoading rows={1} label={t().loadingFiles} meta end />
-                </Show>
-                <For each={page().items}>
-                  {(item) => {
-                    const download = downloadFor(item.path);
-                    return item.directory ? (
-                      <PublicRow
-                        loading={loading()}
-                        sign={markOf(item)}
-                        name={item.name}
-                        meta={p().folder}
-                        onOpen={() => void browse(item.path)}
-                        end={<Icon name="chevron-right" />}
-                      />
-                    ) : (
-                      <PublicRow
-                        loading={loading()}
-                        sign={markOf(item)}
-                        picture={entryPictureKind(item.name) === "image" ? picture("small", item.path) : undefined}
-                        name={item.name}
-                        meta={bytes(item.size)}
-                        end={
-                          <Button
-                            variant="ghost"
-                            icon="download"
-                            label={p().downloadFile(item.name)}
-                            mutation={download}
-                            failed={false}
-                            disabled={loading()}
-                            action={() => download.mutate(item.path)}
-                          />
-                        }
-                      />
-                    );
-                  }}
-                </For>
-                <Show when={pages.loadingMore() && page().items.length > 0}>
-                  <PublicRowsLoading rows={Math.max(pages.pages().at(-1)?.items.length ?? 0, 1)} label={t().loadingFiles} meta end />
-                </Show>
-              </>
-            }
-            empty={p().empty}
-            hasMore={!!page().next}
-            more={
-              <Button busy={pages.loadingMore()} disabled={loading() || page().path !== folder()} onClick={() => void more()}>
-                {b().moreShares}
-              </Button>
-            }
-          />
+                  </Show>
+                  <Show when={readFailed()}>
+                    <Notice tone="bad" inset actions={[{ label: b().retry, icon: "refresh", onClick: () => void more() }]}>
+                      {failedMessage()}
+                    </Notice>
+                  </Show>
+                </>
+              }
+              filled={page().items.length > 0}
+              status={loading() || pages.loadingMore() ? t().loadingFiles : undefined}
+              rows={
+                <>
+                  <Show when={loading() && page().items.length === 0}>
+                    <PublicRowsLoading rows={1} meta end />
+                  </Show>
+                  <For each={page().items}>
+                    {(item) => {
+                      const download = downloadFor(item.path);
+                      return item.directory ? (
+                        <PublicRow
+                          loading={loading()}
+                          sign={markOf(item)}
+                          name={item.name}
+                          meta={p().folder}
+                          onOpen={() => void browse(item.path)}
+                          end={<Icon name="chevron-right" />}
+                        />
+                      ) : (
+                        <PublicRow
+                          loading={loading()}
+                          sign={markOf(item)}
+                          picture={entryPictureKind(item.name) === "image" ? picture("small", item.path) : undefined}
+                          name={item.name}
+                          meta={bytes(item.size)}
+                          end={
+                            <Button
+                              variant="ghost"
+                              icon="download"
+                              label={p().downloadFile(item.name)}
+                              mutation={download}
+                              failed={false}
+                              disabled={loading()}
+                              action={() => download.mutate(item.path)}
+                            />
+                          }
+                        />
+                      );
+                    }}
+                  </For>
+                  <Show when={pages.loadingMore() && page().items.length > 0}>
+                    <PublicRowsLoading rows={Math.max(pages.pages().at(-1)?.page.items.length ?? 0, 1)} meta end />
+                  </Show>
+                </>
+              }
+              empty={p().empty}
+              hasMore={!!page().next}
+              more={
+                <Button busy={pages.loadingMore()} disabled={loading() || page().path !== folder()} onClick={() => void more()}>
+                  {b().moreShares}
+                </Button>
+              }
+            />
+          </Show>
         }
       >
         {(one) => (

@@ -822,6 +822,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                                                   label: t().revokeGrant,
                                                   icon: "x",
                                                   danger: true,
+                                                  disabled: machines.revoking(storage().id, entry.id),
                                                   onClick: () => void machines.revoke(storage(), entry),
                                                 },
                                               ]}

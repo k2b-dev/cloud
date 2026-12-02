@@ -1,5 +1,5 @@
 import { query } from "@k2b/stdlib/solid";
-import { Button, Failed, Notice } from "@k2b/ui/v2";
+import { Button, Notice } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { PublicShare, UploadSession } from "../contracts";
 import {
@@ -231,10 +231,9 @@ export default function PublicInbox(props: { token: string; share: PublicShare; 
         <PublicNames
           title={b().publicUploadNames}
           names={received()}
+          status={names.loadingMore() ? t().loadingFiles : undefined}
           loadingMore={
-            names.loadingMore() ? (
-              <PublicRowsLoading rows={Math.max(names.pages().at(-1)?.uploadedNames.length ?? 0, 1)} label={t().loadingFiles} />
-            ) : undefined
+            names.loadingMore() ? <PublicRowsLoading rows={Math.max(names.pages().at(-1)?.uploadedNames.length ?? 0, 1)} /> : undefined
           }
           icon="file"
           hasMore={names.hasMore()}
@@ -251,7 +250,6 @@ export default function PublicInbox(props: { token: string; share: PublicShare; 
             </Notice>
           </div>
         </Show>
-        <Show when={names.pages().length === 0 && names.error()}>{(error) => <Failed text={error().message} onRetry={retryNames} />}</Show>
       </Show>
     </PublicTask>
   );

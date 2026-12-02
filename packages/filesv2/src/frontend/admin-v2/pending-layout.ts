@@ -1,4 +1,4 @@
-import { type Accessor, createMemo } from "solid-js";
+import { type Accessor, createMemo, onCleanup } from "solid-js";
 
 /** Keep only layout numbers before a source change replaces the port's result. */
 export function pendingLayout(source: Accessor<unknown>, pending: Accessor<boolean>) {
@@ -28,6 +28,9 @@ export function pendingLayout(source: Accessor<unknown>, pending: Accessor<boole
   return {
     ref: (node: HTMLElement) => {
       root = node;
+      onCleanup(() => {
+        if (root === node) root = undefined;
+      });
     },
     shape,
   };

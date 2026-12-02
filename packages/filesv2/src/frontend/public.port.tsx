@@ -138,6 +138,7 @@ export function PublicEntries(props: {
   empty: string;
   hasMore: boolean;
   more: JSX.Element;
+  status?: string;
 }) {
   return (
     <div class="fp-entries" aria-busy={props.loading ? "true" : undefined}>
@@ -155,6 +156,13 @@ export function PublicEntries(props: {
         </div>
       </Show>
       {props.notices}
+      <Show when={props.status}>
+        {(label) => (
+          <span class="fp-loading-status" role="status">
+            {label()}
+          </span>
+        )}
+      </Show>
       <Show when={props.filled || props.loading} fallback={<p class="fp-empty">{props.empty}</p>}>
         <ul class="fp-rows" aria-label={props.loading ? undefined : props.label}>
           {props.rows}
@@ -227,12 +235,9 @@ export function PublicHint(props: { text: string }) {
 }
 
 /** Pending entries retain the current row count and reserve the same file mark. */
-export function PublicRowsLoading(props: { rows: number; label: string; meta?: boolean; end?: boolean }) {
+export function PublicRowsLoading(props: { rows: number; meta?: boolean; end?: boolean }) {
   return (
     <>
-      <li class="fp-loading-status" role="status">
-        {props.label}
-      </li>
       <For each={Array.from({ length: props.rows }, (_, index) => index)}>
         {() => (
           <li class="fp-row" data-loading="" aria-hidden="true">
@@ -263,28 +268,33 @@ export function PublicNames(props: {
   hasMore?: boolean;
   more?: JSX.Element;
   loadingMore?: JSX.Element;
-  loading?: JSX.Element;
+  status?: string;
 }) {
   return (
     <section class="fp-names" aria-label={props.title}>
       <h2>{props.title}</h2>
+      <Show when={props.status}>
+        {(label) => (
+          <span class="fp-loading-status" role="status">
+            {label()}
+          </span>
+        )}
+      </Show>
       <ul class="fp-rows">
-        <Show when={!props.loading} fallback={props.loading}>
-          <For each={props.names}>
-            {(name) => (
-              <li class="fp-row">
-                <div class="fp-row-face">
-                  <span class="fp-mark" aria-hidden="true">
-                    <i class={`ti ti-${props.icon}`} />
-                  </span>
-                  <span class="fp-row-text">
-                    <span class="fp-row-name">{name}</span>
-                  </span>
-                </div>
-              </li>
-            )}
-          </For>
-        </Show>
+        <For each={props.names}>
+          {(name) => (
+            <li class="fp-row">
+              <div class="fp-row-face">
+                <span class="fp-mark" aria-hidden="true">
+                  <i class={`ti ti-${props.icon}`} />
+                </span>
+                <span class="fp-row-text">
+                  <span class="fp-row-name">{name}</span>
+                </span>
+              </div>
+            </li>
+          )}
+        </For>
         <Show when={props.loadingMore}>{props.loadingMore}</Show>
       </ul>
       <Show when={props.hasMore}>

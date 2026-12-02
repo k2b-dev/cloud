@@ -34,6 +34,8 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
   const open = () => (location().open ? props.shares.items.find((share) => share.id === location().open) : undefined);
   const createRevocation = () =>
     mutation.create({
+      // The detail and its Button can close; retry the confirmed share from this invocation.
+      onError: (error, _context, run) => toast(error.message, { status: "bad", retry: run.retry }),
       mutation: async (share: ShareView, { abortSignal }) => {
         await read(
           await apiClient.admin.shares[":id"].revoke.$post({ param: { id: share.id } }, { init: { signal: abortSignal } }),
@@ -68,7 +70,7 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
       await revocationFor(share.id).mutate(share);
     };
     return (
-      <Button variant={button.detail ? undefined : "ghost"} mutation={revocation()} failed={(error) => error.message} action={revoke}>
+      <Button variant={button.detail ? undefined : "ghost"} mutation={revocation()} failed={false} action={revoke}>
         {button.detail ? t().revokeLink : t().revoke}
       </Button>
     );

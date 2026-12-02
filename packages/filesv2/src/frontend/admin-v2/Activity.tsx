@@ -174,6 +174,10 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
   const labelsLoading = () => labelRead.loading() || labelRead.refreshing();
   const initialFailed = () => pages.pages().some((result) => result.source === source() && result.page === null);
   const retry = () => pages.refresh();
+  const olderFailed = createMemo<boolean>(
+    (failed) => visiblePages().length > 0 && (Boolean(pages.error()) || ((pages.loadingMore() || pages.refreshing()) && failed)),
+    false,
+  );
   const previousRows = createMemo(() =>
     historyRows(
       pages.pages().flatMap((result) => result.page?.items ?? []),
@@ -592,11 +596,7 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                         </div>
                         <For each={group.rows}>
                           {(row) => (
-                            <div
-                              class="fa-prow"
-                              data-loading={placeholders() ? "" : undefined}
-                              aria-hidden={placeholders() ? "true" : undefined}
-                            >
+                            <div class="fa-prow">
                               <span class="fa-actor" data-person={signOf(row.lead).person ? "" : undefined}>
                                 <Show
                                   when={signOf(row.lead).person}
@@ -638,19 +638,19 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                     </div>
                   )}
                 </For>
-                <Show when={pages.error()}>
-                  <div class="fa-notice" role="alert">
-                    <span class="fa-ic">
-                      <Icon name="alert-triangle" />
-                    </span>
-                    <div>{h().olderFailed}</div>
-                  </div>
+                <Show when={olderFailed()}>
+                  <Notice
+                    tone="bad"
+                    actions={[{ label: h().retry, icon: "refresh", onClick: () => void (pages.hasMore() ? pages.loadMore() : retry()) }]}
+                  >
+                    {h().olderFailed}
+                  </Notice>
                 </Show>
                 <Show when={pages.hasMore() || pages.error()}>
                   <div class="fa-lfoot" aria-hidden={placeholders() ? "true" : undefined} inert={placeholders()}>
                     <Show when={!placeholders()} fallback={<span class="fa-loading-control" aria-hidden="true" />}>
                       <Button busy={pages.loadingMore()} onClick={() => void (pages.hasMore() ? pages.loadMore() : retry())}>
-                        {pages.error() ? h().retry : h().loadOlder}
+                        {h().loadOlder}
                       </Button>
                     </Show>
                   </div>

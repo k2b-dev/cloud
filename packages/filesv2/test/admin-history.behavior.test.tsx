@@ -343,6 +343,10 @@ describe("Files administration history", () => {
       "Agent",
     ]);
     expect(rows[4]?.[2]).toBe("Ausgang unklarVerschoben");
+    const phone = [...dom.root.querySelectorAll(".fa-prow")];
+    expect(phone).toHaveLength(5);
+    expect(phone[0]?.textContent).toContain("Läuft");
+    expect(phone[4]?.textContent).toContain("Ausgang unklar");
     // Both port presentations use these same day groups; browser tests cover the phone viewport.
     const days = [...table.querySelectorAll("tbody tr[data-day]")];
     expect(days[0]?.textContent).toContain("Heute");
@@ -393,8 +397,13 @@ describe("Files administration history", () => {
     await flush();
     expect(text()).toContain("Ältere Einträge konnten nicht geladen werden.");
     expect(text()).toContain("Entwurf_alt.docx");
+    const strip = dom.root.querySelector('[data-k2-part="Notice"][data-tone="bad"]');
+    const kept = dom.root.querySelector("tbody tr:not([data-day])");
     buttonNamed(dom.root, "Erneut versuchen")!.click();
     await flush();
+    expect(dom.root.querySelector('[data-k2-part="Notice"][data-tone="bad"]')).toBe(strip);
+    expect(dom.root.querySelector("tbody tr:not([data-day])")).toBe(kept);
+    expect(strip?.isConnected).toBe(true);
     older
       .at(-1)!
       .reply.resolve(
