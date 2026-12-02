@@ -976,7 +976,14 @@ const isPair = (value: CellValue): value is CellLines =>
  * A group of rows: its key, its head (such as a state chip), quiet figures after it, and the count for the phone.
  * The head is made where it stands (the table and the phone list each make their own), so it is a function.
  */
-export type TableGroup = { key: string; head: () => JSX.Element; meta?: string; count?: string };
+export type TableGroup = {
+  key: string;
+  head: () => JSX.Element;
+  meta?: string;
+  count?: string;
+  /** One quiet text action after the head and its figures, also in the phone list. */
+  action?: Action;
+};
 
 /** Where a row stands in the tree: its level, its place among its siblings and whether it is an open branch. */
 type TreePlace = { level: number; parent: string | null; position: number; size: number; branch: boolean; expanded: boolean };
@@ -1438,6 +1445,7 @@ export const Table = <T,>(props: TableProps<T>) => {
         data-k2-part="Table"
         data-k2-owner={props.color ? "" : undefined}
         style={custom({ "--k2-app": props.color })}
+        data-phone={props.phone ? "" : undefined}
         data-grid={grid() ? "" : undefined}
         data-wrap={props.columns.some((column) => column.wrap) ? "" : undefined}
       >
@@ -1604,6 +1612,7 @@ export const Table = <T,>(props: TableProps<T>) => {
                         <Show when={item.group.meta}>
                           <span class="k2-group-row-meta">{item.group.meta}</span>
                         </Show>
+                        <Show when={item.group.action}>{(action) => <ActionButton action={action()} variant="text" />}</Show>
                       </span>
                     </td>
                   </tr>
@@ -1755,11 +1764,12 @@ export const Table = <T,>(props: TableProps<T>) => {
                     {(item) =>
                       "group" in item ? (
                         <div class="k2-bar" role="presentation">
-                          <div class="k2-bar-start">
+                          <div class="k2-bar-start k2-group-row">
                             {item.group.head()}
                             <Show when={item.group.count ?? item.group.meta}>
                               <span class="k2-t-meta">{item.group.count ?? item.group.meta}</span>
                             </Show>
+                            <Show when={item.group.action}>{(action) => <ActionButton action={action()} variant="text" />}</Show>
                           </div>
                         </div>
                       ) : "more" in item ? (
