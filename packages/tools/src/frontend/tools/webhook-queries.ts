@@ -1,4 +1,4 @@
-import { query } from "@k2b/stdlib/solid";
+import { mutation, query } from "@k2b/stdlib/solid";
 import { type Accessor, createEffect, createMemo, createSignal, on } from "solid-js";
 import { apiClient } from "@/api/client";
 
@@ -95,29 +95,28 @@ const readState = (read: Read, shown: Accessor<unknown>, asked: Accessor<boolean
   const has = () => shown() !== undefined;
   const busy = () => read.loading() || read.refreshing();
   const failedRead = createMemo<boolean>((failed) => Boolean(read.error()) || (read.refreshing() && failed), false);
-  const [reloading, setReloading] = createSignal(false);
   const refresh = () => read.refresh().catch(() => undefined);
+  /** The person asked to see the list anew: the rows give way to placeholders until it is there. */
+  const reload = mutation.create<void, void>({
+    mutation: async () => {
+      if (asked()) await read.refresh();
+      else ask();
+    },
+  });
   /** Reads once more and keeps what is shown; after a failed server read it is the first read. */
   const retry = async () => {
     if (asked()) await refresh();
     else ask();
   };
   return {
-    busy,
     /** Nothing was ever read for this address: `Failed` stands in the data's place. */
     neverLoaded: () => !has() && (!asked() || (Boolean(read.error()) && !busy())),
     /** The data of this address stays, but its last read failed: a strip says so until a read works. */
     refreshFailed: () => has() && failedRead(),
     /** The result on its way is not on screen: placeholders hold the rows' place. */
-    waiting: () => reloading() || (!has() && asked() && (busy() || !read.error())),
+    waiting: () => reload.loading() || (!has() && asked() && (busy() || !read.error())),
     retry,
-    /** The person asked to see the list anew: the rows give way to placeholders until it is there. */
-    reload: async () => {
-      if (!asked()) return ask();
-      setReloading(true);
-      await refresh();
-      setReloading(false);
-    },
+    reload,
   };
 };
 

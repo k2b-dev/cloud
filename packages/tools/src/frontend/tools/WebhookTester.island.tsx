@@ -330,8 +330,7 @@ function Received(props: { data: WebhookTesterData }) {
                 direction="incoming"
                 when={when()}
                 endpointOf={queries.endpoints.data() ? endpointName : undefined}
-                loading={queries.logs.state.busy()}
-                onRefresh={() => void queries.logs.state.reload()}
+                reload={queries.logs.state.reload}
               />
             </>
           }
@@ -544,8 +543,7 @@ const RequestStatus = (props: {
   direction: "incoming" | "outgoing";
   when: (value: string) => string;
   endpointOf?: (log: WebhookLog) => string;
-  loading: boolean;
-  onRefresh: () => void;
+  reload: ReturnType<typeof createWebhookQueries>["logs"]["state"]["reload"];
 }) => {
   const errors = () => props.logs.filter((log) => log.error || (log.responseStatus ?? 0) >= 400).length;
   const newest = () => props.logs[0];
@@ -582,7 +580,8 @@ const RequestStatus = (props: {
         </Inline>
       }
       end={
-        <Button variant="ghost" icon="refresh" busy={props.loading} onClick={props.onRefresh}>
+        // a failed refresh is said by the strip above the list
+        <Button variant="ghost" icon="refresh" mutation={props.reload} failed={false} action={() => void props.reload.mutate()}>
           {props.t.refresh}
         </Button>
       }
@@ -718,8 +717,7 @@ function Sent(props: { data: WebhookTesterData }) {
                 unknown={!queries.logs.data()}
                 direction="outgoing"
                 when={when()}
-                loading={queries.logs.state.busy()}
-                onRefresh={() => void queries.logs.state.reload()}
+                reload={queries.logs.state.reload}
               />
             </>
           }
