@@ -867,6 +867,41 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
     }
   }, 60_000);
 
+  test("an anonymous send from before a sign-out in another tab is not brought back by a reload", async () => {
+    const { context, tab } = await open(views[0]!, "/share/grids/forms/frm_test", "light", false);
+    try {
+      await unconfirmed(tab);
+      // the same person signs in and out in another tab; then someone else reloads the form
+      const other = await context.newPage();
+      await other.route(`${origin}/**`, (route) => serve(route, "light"));
+      await other.goto(`${origin}/share/grids/documents/gdl_test`);
+      await other.evaluate(() => (Reflect.get(window, "signOut") as (userId: string) => Promise<void>)("ada"));
+      await other.close();
+      await tab.reload();
+      await startsOver(tab);
+    } finally {
+      submitAnswer = { status: 200, json: {} };
+      await context.close();
+    }
+  }, 60_000);
+
+  test("probe: does a real Back show the page from the back-forward cache", async () => {
+    for (const unsent of [false, true]) {
+      const { context, tab } = await open(views[0]!, "/share/grids/forms/frm_test", "light", false);
+      try {
+        if (unsent) await unconfirmed(tab);
+        await tab.evaluate(() => Reflect.set(window, "kept", true));
+        await tab.goto(`${origin}/share/grids/documents/gdl_test`);
+        await tab.goBack();
+        await tab.getByRole("button", { name: /Absenden|Erneut versuchen/ }).waitFor();
+        console.info(`PROBE bfcache unsent=${unsent} kept=${await tab.evaluate(() => Reflect.get(window, "kept") === true)}`);
+      } finally {
+        submitAnswer = { status: 200, json: {} };
+        await context.close();
+      }
+    }
+  }, 60_000);
+
   test("a page the browser keeps whole and shows again after Back keeps nothing of an unconfirmed send", async () => {
     const { context, tab } = await open(views[0]!, "/share/grids/forms/frm_test", "light", false);
     try {

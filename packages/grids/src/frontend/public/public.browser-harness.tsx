@@ -1,4 +1,4 @@
-import { watchUserSignOut } from "@k2b/cloud/browser/session";
+import { signOutBrowserSession, watchUserSignOut } from "@k2b/cloud/browser/session";
 import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
 import { PublicDocumentShare } from "./documents/[token]/PublicDocumentShare";
@@ -8,6 +8,8 @@ import { publicFormFixture, publicHouse } from "./public-fixtures";
 
 // what every Cloud page runs (its layout runtime)
 watchUserSignOut();
+// a sign-out button of any Cloud page: the server's answer does not matter to the browser's own cleanup
+Reflect.set(window, "signOut", (userId: string) => signOutBrowserSession(userId, "signed out").catch(() => undefined));
 const host = document.getElementById("root");
 if (!host) throw new Error("Missing harness root");
 const search = new URLSearchParams(location.search);
