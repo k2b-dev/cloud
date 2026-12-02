@@ -1,5 +1,5 @@
 import { clipboard } from "@k2b/stdlib/browser";
-import { query } from "@k2b/stdlib/solid";
+import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
   Button,
@@ -9,6 +9,7 @@ import {
   Empty,
   Failed,
   List,
+  Loading,
   Menu,
   type MenuEntry,
   Notice,
@@ -110,6 +111,8 @@ export function PublicPageEditor(props: {
     ),
   );
   const previewFailed = () => Boolean(previewQuery.error()) || previewQuery.data() === null;
+  const previewWaiting = () => previewQuery.refreshing() && previewQuery.data() === null;
+  const previewSectionCount = () => props.dashboard.sections.filter((section) => section.enabled).length;
 
   const [selectedSectionId] = createSignal(props.initialSectionId);
 
@@ -142,11 +145,11 @@ export function PublicPageEditor(props: {
 
   // The public page switch reads the Venue fresh before it saves, so it never writes back settings someone else
   // changed meanwhile.
-  const [publicPending, setPublicPending] = createSignal<boolean | null>(null);
-  const publicEnabled = () => publicPending() ?? venue().publicEnabled;
+  const [publicOverride, setPublicOverride] = createSignal<boolean | null>(null);
+  const publicEnabled = () => publicOverride() ?? venue().publicEnabled;
   const setPublicPage = (enabled: boolean) => {
     const venueId = venue().id;
-    setPublicPending(enabled);
+    setPublicOverride(enabled);
     void actions
       .run(["public-page"], async (signal) => {
         const fresh = await apiClient.venues[":id"]["settings-context"].$get({ param: { id: venueId } }, { init: { signal } });
@@ -159,7 +162,7 @@ export function PublicPageEditor(props: {
         if (!saved.ok) throw new Error(await readError(saved, t().publicPageSwitchFailed));
         await props.reconcile(enabled ? t().publicPageTurnedOn : t().publicPageTurnedOff);
       })
-      .finally(() => setPublicPending(null));
+      .finally(() => setPublicOverride(null));
   };
 
   const [copying, setCopying] = createSignal<"page" | "monitor" | null>(null);
@@ -207,7 +210,7 @@ export function PublicPageEditor(props: {
   /** Adding, copying, deleting, and reordering change the set of sections, so they wait for each other. */
   const SET_KEY = "sections:set";
   const sectionKey = (id: string) => `section:${id}`;
-  const [orderSaving, setOrderSaving] = createSignal(false);
+  const orderSaving = () => orderMutation.loading();
   const [announcement, setAnnouncement] = createSignal("");
   let orderDirty = false;
   /** The row and control that had focus when a move started; the list renders its rows anew after a move. */
@@ -244,41 +247,41 @@ export function PublicPageEditor(props: {
     ),
   );
 
+  const orderMutation = mutation.create({
+    mutation: async (venueId: string, { abortSignal }) => {
+      let reloaded = false;
+      do {
+        while (orderDirty) {
+          orderDirty = false;
+          const sectionIds = order();
+          if (!sectionIds) return;
+          const response = await apiClient.venues[":id"].sections.order.$put(
+            { param: { id: venueId }, json: { sectionIds } },
+            { init: { signal: abortSignal } },
+          );
+          if (!response.ok) throw new Error(await readError(response, t().reorderSectionsFailed));
+        }
+        reloaded = await props.reconcile();
+        // A move made during the reload is not in the reloaded order yet, so it saves next.
+      } while (orderDirty);
+      if (reloaded) setOrder(null);
+    },
+    onFinally: () => {
+      focusAfterMove = null;
+    },
+  });
   const saveOrder = () => {
     orderDirty = true;
     if (orderSaving()) return;
-    setOrderSaving(true);
     const venueId = venue().id;
-    void actions
-      .run([SET_KEY], async (signal) => {
-        let reloaded = false;
-        do {
-          while (orderDirty) {
-            orderDirty = false;
-            const sectionIds = order();
-            if (!sectionIds) return;
-            const response = await apiClient.venues[":id"].sections.order.$put(
-              { param: { id: venueId }, json: { sectionIds } },
-              { init: { signal } },
-            );
-            if (!response.ok) throw new Error(await readError(response, t().reorderSectionsFailed));
-          }
-          reloaded = await props.reconcile();
-          // A move made during the reload is not in the reloaded order yet, so it saves next.
-        } while (orderDirty);
-        // Until the workspace shows the saved order, the list keeps showing it.
-        if (reloaded) setOrder(null);
-      })
-      .then((saved) => {
-        if (saved) return;
-        // A failed save falls back to the order the server confirmed, which an earlier save may have changed.
+    void actions.run([SET_KEY], async () => {
+      const outcome = await orderMutation.mutate(venueId);
+      if (outcome === "error") {
         setOrder(null);
         void props.reconcile();
-      })
-      .finally(() => {
-        setOrderSaving(false);
-        focusAfterMove = null;
-      });
+        throw orderMutation.error();
+      }
+    });
   };
 
   const move = (section: PublicSection, direction: -1 | 1) => {
@@ -295,14 +298,14 @@ export function PublicPageEditor(props: {
   // Another change of the set waits; a running order save accepts further moves.
   const reorderBlocked = () => actions.pending(SET_KEY) && !orderSaving();
 
-  const [pendingVisibility, setPendingVisibility] = createSignal<{ id: string; enabled: boolean } | null>(null);
+  const [visibilityChange, setVisibilityChange] = createSignal<{ id: string; enabled: boolean } | null>(null);
   const visible = (section: PublicSection) => {
-    const pending = pendingVisibility();
+    const pending = visibilityChange();
     return pending?.id === section.id ? pending.enabled : section.enabled;
   };
   const setVisible = (section: PublicSection, enabled: boolean) => {
     const venueId = venue().id;
-    setPendingVisibility({ id: section.id, enabled });
+    setVisibilityChange({ id: section.id, enabled });
     void actions
       .run([sectionKey(section.id), `${sectionKey(section.id)}:visibility`], async (signal) => {
         const response = await apiClient.venues[":id"].sections[":resourceId"].$patch(
@@ -313,7 +316,7 @@ export function PublicPageEditor(props: {
         await props.reconcile(enabled ? t().sectionShown : t().sectionHidden);
       })
       // A failed save leaves the confirmed state, so the switch flips back.
-      .finally(() => setPendingVisibility(null));
+      .finally(() => setVisibilityChange(null));
   };
 
   const openAdd = () => {
@@ -561,22 +564,32 @@ export function PublicPageEditor(props: {
           scrollKey={`venue-preview-${venue().id}`}
           status={<StatusRow lead={t().preview} loading={previewQuery.refreshing()} />}
         >
-          <Show when={!previewFailed()} fallback={<Failed text={t().previewFailed} onRetry={() => void refreshPreview()} />}>
-            <Show when={previewQuery.data()}>
-              {(status) => (
-                // k2b-ui gap (lane PS: MinimalLayout ui="v2" and a public page recipe): the public page is not on v2 yet; its own components draw the preview in a canvas.
-                <Canvas label={t().preview}>
-                  {/* the page's own cards keep the pane's text edge, so no card edge stands on the grip's line */}
-                  <div class="px-5 pb-5">
-                    <PublicPageBody
-                      status={status()}
-                      layout="preview"
-                      selectedSectionId={selectedSectionId()}
-                      feedback={<FeedbackPreview />}
-                    />
-                  </div>
-                </Canvas>
-              )}
+          <Show
+            when={!previewWaiting()}
+            fallback={
+              // k2b-ui gap: Loading reserves the known section rows, but not the public renderer's cards and hours.
+              <Show when={previewSectionCount() > 0}>
+                <Loading rows={previewSectionCount()} lines={2} />
+              </Show>
+            }
+          >
+            <Show when={!previewFailed()} fallback={<Failed text={t().previewFailed} onRetry={() => void refreshPreview()} />}>
+              <Show when={previewQuery.data()}>
+                {(status) => (
+                  // k2b-ui gap (lane PS: MinimalLayout ui="v2" and a public page recipe): the public page is not on v2 yet; its own components draw the preview in a canvas.
+                  <Canvas label={t().preview}>
+                    {/* the page's own cards keep the pane's text edge, so no card edge stands on the grip's line */}
+                    <div class="px-5 pb-5">
+                      <PublicPageBody
+                        status={status()}
+                        layout="preview"
+                        selectedSectionId={selectedSectionId()}
+                        feedback={<FeedbackPreview />}
+                      />
+                    </div>
+                  </Canvas>
+                )}
+              </Show>
             </Show>
           </Show>
         </Pane>

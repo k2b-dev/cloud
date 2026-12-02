@@ -106,6 +106,7 @@ const screen = () => {
       initialCalendarDate={params.get("cd") ?? base.initialCalendarDate}
       initialShiftId={parseShiftSelection(params.get("shift"))}
       initialGapsOnly={params.get("gaps") === "1"}
+      initialPublicPreview={variant === "preview-failed" ? null : base.initialPublicPreview}
     />
   );
 };

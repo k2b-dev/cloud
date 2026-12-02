@@ -1,5 +1,5 @@
 import { dates } from "@k2b/stdlib";
-import { query } from "@k2b/stdlib/solid";
+import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
   Bar,
@@ -84,14 +84,14 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
   const [onlyFree, setOnlyFree] = createSignal(true);
   const [followingWeeks, setFollowingWeeks] = createSignal(false);
   const [changed, setChanged] = createSignal(false);
-  const [saving, setSaving] = createSignal(false);
+  const [readKind, setReadKind] = createSignal<"refresh" | "more">("refresh");
   const [error, setError] = createSignal<string | null>(null);
   const actions = createActionKeys((message) => toast(message, { status: "bad" }));
   const hasTemplates = () => props.dashboard.templates.some((template) => template.active);
   const pages = query.createInfinite<{ venueId: string; startDate: string }, SlotPage, string>({
     source: () => ({ venueId: venue().id, startDate: dates.formatDateKey(new Date(), { timeZone: venue().timezone }) }),
     isSameSource: (left, right) => left.venueId === right.venueId && left.startDate === right.startDate,
-    enabled: () => venue().signupMode !== "free" && hasTemplates(),
+    enabled: () => mode() === "shifts" && hasTemplates(),
     loadPage: async (source, { cursor, abortSignal }) => {
       const startDate = cursor ?? source.startDate;
       const response = await apiClient.venues[":id"].dashboard.$get(
@@ -107,7 +107,19 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
     pages.abort();
     actions.abortAll();
   });
+  const refreshSlots = () => {
+    setReadKind("refresh");
+    return pages.refresh();
+  };
+  const loadMore = () => {
+    setReadKind("more");
+    return pages.loadMore();
+  };
   const loaded = () => pages.pages().flatMap((page) => page.slots);
+  const placeholderRows = () =>
+    visibleSignupSlots(pages.pages().length ? loaded() : props.dashboard.slots.filter(isSlotActive), props.userId, onlyFree()).length;
+  const slotPlaceholders = () =>
+    placeholderRows() > 0 ? <Loading rows={placeholderRows()} lines={2} lead="mark" /> : <Text muted>{t().loadingShifts}</Text>;
   const days = () => groupSlotsByDay(visibleSignupSlots(loaded(), props.userId, onlyFree()));
   const through = () => {
     const last = pages.pages().at(-1);
@@ -138,7 +150,7 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
       await cancelAssignment({ venueId: venue().id, assignmentId: assignment.id }, signal, t().leaveShiftFailed);
       setChanged(true);
       toast(t().shiftLeft, { status: "ok" });
-      await pages.refresh();
+      await refreshSlots();
     });
   };
   /** The end a few hours after the start, in the venue's clock. */
@@ -153,26 +165,24 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
     const hours = start && end ? (end.getTime() - start.getTime()) / (60 * 60_000) : 0;
     return DURATION_HOURS.find((each) => each === hours);
   };
+  const freeSignup = mutation.create({
+    mutation: async (json: { startsAt: string; endsAt: string; note: string | null }, { abortSignal }) => {
+      setError(null);
+      const response = await apiClient.venues[":id"]["free-signup"].$post(
+        { param: { id: venue().id }, json },
+        { init: { signal: abortSignal } },
+      );
+      if (!response.ok) throw new Error(await readError(response, t().signupFailed));
+      toast(t().shiftTaken, { status: "ok" });
+    },
+    onError: (failure) => setError(failure.message || t().signupFailed),
+  });
   const signUpFree = async () => {
     const start = instantAt(span().from, venue().timezone);
     const end = instantAt(span().until, venue().timezone);
     if (!start || !end || end <= start) return setError(t().pickStartEnd);
-    const value = { start: start.toISOString(), end: end.toISOString() };
-    setSaving(true);
-    setError(null);
-    try {
-      const response = await apiClient.venues[":id"]["free-signup"].$post({
-        param: { id: venue().id },
-        json: { startsAt: value.start, endsAt: value.end, note: note().trim() || null },
-      });
-      if (!response.ok) throw new Error(await readError(response, t().signupFailed));
-      toast(t().shiftTaken, { status: "ok" });
-      props.close(true);
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : t().signupFailed);
-    } finally {
-      setSaving(false);
-    }
+    const outcome = await freeSignup.mutate({ startsAt: start.toISOString(), endsAt: end.toISOString(), note: note().trim() || null });
+    if (outcome === "success") props.close(true);
   };
   return (
     <Dialog
@@ -185,7 +195,7 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
         <>
           <Button onClick={() => props.close(changed())}>{t().close}</Button>
           <Show when={mode() === "free"}>
-            <Button variant="primary" icon="plus" busy={saving()} onClick={() => void signUpFree()}>
+            <Button variant="primary" icon="plus" mutation={freeSignup} failed={false} action={signUpFree}>
               {t().addFreeShift}
             </Button>
           </Show>
@@ -241,8 +251,8 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
         <Show when={hasTemplates()} fallback={<Empty icon="calendar-off" text={t().noShiftsAvailableDescription} />}>
           <Check switch label={t().onlyFree} checked={onlyFree()} onChange={setOnlyFree} />
           <Check label={t().alsoFollowingWeeks({ count: FOLLOWING_WEEKS })} checked={followingWeeks()} onChange={setFollowingWeeks} />
-          <Show when={!pages.loading()} fallback={<Loading rows={4} lines={2} />}>
-            <Show when={pages.pages().length > 0} fallback={<Failed text={t().loadShiftsFailed} onRetry={() => void pages.refresh()} />}>
+          <Show when={!pages.loading()} fallback={slotPlaceholders()}>
+            <Show when={pages.pages().length > 0} fallback={<Failed text={t().loadShiftsFailed} onRetry={() => void refreshSlots()} />}>
               <For
                 each={days()}
                 fallback={
@@ -292,6 +302,12 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
                   </Section>
                 )}
               </For>
+              <Show when={pages.loadingMore() && placeholderRows() > 0}>
+                <Loading rows={placeholderRows()} lines={2} lead="mark" />
+              </Show>
+              <Show when={pages.error()}>
+                <Failed text={t().loadShiftsFailed} onRetry={() => void (readKind() === "more" ? loadMore() : refreshSlots())} />
+              </Show>
               <Bar
                 start={
                   <Text type="meta" muted>
@@ -299,7 +315,7 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
                   </Text>
                 }
                 end={
-                  <Button icon="chevrons-down" busy={pages.loadingMore()} onClick={() => void pages.loadMore()}>
+                  <Button icon="chevrons-down" busy={pages.loadingMore()} onClick={() => void loadMore()}>
                     {t().loadMoreShifts}
                   </Button>
                 }
