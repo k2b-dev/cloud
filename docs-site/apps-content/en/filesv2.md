@@ -478,6 +478,11 @@ view with its URL filters. Opening the record starts no writes or rechecks.
 
 ## Public shares
 
+A link to one file shows its name, size, expiry and the sender's note above
+the image or first-page preview. **Download** sits beside the title on larger
+screens and spans the column on a phone. The preview keeps the file's proportions
+and appears directly on the page.
+
 Both download links and upload inboxes support an optional password of 8–256
 characters. Share the password separately from the link. Visitors must unlock
 before seeing shared names or obtaining any transfer. Unlocking grants access
