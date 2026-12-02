@@ -120,7 +120,7 @@ test("a held mail filter keeps status, table and pager geometry until it fails",
   for (const width of [1440, 390]) {
     await goto("/admin/outgoing-mail/log?app=invoices&more=1", width);
     const status = page.locator('[data-k2-part="StatusRow"]');
-    const table = page.locator('[data-k2-part="Table"]');
+    const table = page.locator(width < 768 ? ".k2-table-phone" : '[data-k2-part="Table"]');
     const more = button("Load more");
     const bar = page.locator('[data-k2-part="Bar"]').filter({ has: more });
     const regions = [status, table, bar];
@@ -142,7 +142,7 @@ test("a held mail filter keeps status, table and pager geometry until it fails",
         dispatchEvent(new PopStateEvent("popstate"));
       });
       await requested;
-      await page.locator('table[aria-busy="true"]').waitFor();
+      await page.locator('table[aria-busy="true"]').waitFor({ state: "attached" });
       await settled(page);
       const during = await Promise.all(regions.map((region) => region.boundingBox()));
       console.info("mail-held-filter", { width, before, during });
