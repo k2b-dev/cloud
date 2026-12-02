@@ -205,7 +205,11 @@ describe("the runs list on v2", () => {
 
   test("a failed search replaces the previous runs or minutes, including their figures, and retries with loading rows", async () => {
     for (const view of [desktop, { width: 390, height: 844, touch: true }]) {
-      for (const address of ["/admin/observability/runs?kind=job", "/admin/observability/runs?tab=minutes"]) {
+      for (const address of [
+        "/admin/observability/runs?kind=job",
+        "/admin/observability/runs?kind=job,delivery",
+        "/admin/observability/runs?tab=minutes",
+      ]) {
         const held = Promise.withResolvers<void>();
         const { context, tab, errors, calls } = await open(view, address, {
           answer: (call) => (call === 1 ? { status: 503, until: held.promise } : { delay: 1_000 }),

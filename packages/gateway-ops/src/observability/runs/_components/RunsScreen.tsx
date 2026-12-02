@@ -673,7 +673,7 @@ export default function RunsScreen(props: RunsScreenProps) {
                     label={t().runs}
                     rows={rows()}
                     rowKey={(row) => `${row.ref.kind}:${row.ref.id}`}
-                    loading={{ rows: rows().length + groups().length, lines: 1 }}
+                    loading={{ rows: rows().length + (parts().length > 1 ? groups().length : 0), lines: 1 }}
                     phone={(row) => ({ lines: [row.name, row.detail] })}
                     columns={[
                       { title: t().run, cell: (row) => row.name },
