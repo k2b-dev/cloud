@@ -176,6 +176,47 @@ suiteFor("database", "valkey")("remote administrator decisions", () => {
       }
     }
   });
+  test("removing an expiry cannot count as permanent until the directory confirms it", async () => {
+    await configureDirectory();
+    const [temporary, permanent] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,source,profile,is_admin,mail,account_expires)
+      VALUES ('expiry-relaxed','freeipa','user',true,'temporary@example.test','2031-01-01'),
+        ('expiry-permanent','core','user',true,'permanent@example.test',NULL) RETURNING id`;
+    await sql`INSERT INTO auth.webauthn_credentials(user_id,name,credential_id,public_key,rp_id)
+      VALUES (${temporary!.id}::uuid,'Key','temporary-expiry',${new Uint8Array([1])},'localhost'),
+        (${permanent!.id}::uuid,'Key','permanent-expiry',${new Uint8Array([1])},'localhost')`;
+    const entered = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>();
+    const rpc = spyOn(freeipa.client, "call").mockImplementation(async () => {
+      entered.resolve();
+      await release.promise;
+      return { result: null, error: { kind: "rpc", code: 4301, name: "ACIError", message: "Directory refused expiry change" }, id: 0 };
+    });
+    const pending = setExpiry({ id: temporary!.id, ipaSession: "fixture", expiryDate: null });
+    try {
+      await Promise.race([
+        entered.promise,
+        pending.then((result) => {
+          throw new Error(`Expiry did not reach directory: ${JSON.stringify(result)}`);
+        }),
+      ]);
+      expect(await setExpiry({ id: permanent!.id, ipaSession: "fixture", expiryDate: "2031-01-01" })).toMatchObject({
+        ok: false,
+        code: "LAST_ADMIN",
+      });
+    } finally {
+      release.resolve();
+      try {
+        expect(await pending).toMatchObject({ ok: false });
+      } finally {
+        rpc.mockRestore();
+        await settings.set("freeipa.enable", false);
+      }
+    }
+    expect((await sql`SELECT account_expires FROM auth.users WHERE id=${temporary!.id}::uuid`)[0]?.account_expires?.toISOString()).toBe(
+      "2031-01-01T00:00:00.000Z",
+    );
+    expect((await sql`SELECT account_expires FROM auth.users WHERE id=${permanent!.id}::uuid`)[0]?.account_expires).toBeNull();
+  });
   test.each([false, true])("failed expiry restores its previous date unless a newer observation owns it (%s)", async (newer) => {
     const [user] = await sql<
       { id: string }[]

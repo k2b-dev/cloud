@@ -25,7 +25,7 @@ export const remoteAdminMutation = async <T>(
   const context = { action: `accounts.user.${change.operation}`, actor: change.actor, target: { type: "user", id: change.id } };
   const prepared = await adminMutation(
     context,
-    async (tx): Promise<MutationResult<{ observedAt: string; previousExpiry: Date | null }>> => {
+    async (tx): Promise<MutationResult<{ observedAt: string; previousExpiry: Date | null; reservedExpiry: boolean }>> => {
       const [user] = await tx<{ source: string; is_admin: boolean; profile: string; account_expires: Date | null }[]>`
       SELECT source,is_admin,profile,account_expires FROM auth.users WHERE id=${change.id}::uuid FOR UPDATE`;
       if (!user || user.source !== change.source)
@@ -56,18 +56,19 @@ export const remoteAdminMutation = async <T>(
       const [clock] = await tx<
         { at: string }[]
       >`SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at`;
-      // Reserve expiry changes before releasing the guard. Another operation must see
-      // that this administrator is already temporary while the directory call runs.
-      if (change.nextExpiry !== undefined)
+      // Reserve only stricter expiry changes. A relaxed date cannot protect another
+      // administrator's removal until the directory has confirmed the change.
+      const reservedExpiry = change.nextExpiry != null && (user.account_expires === null || change.nextExpiry < user.account_expires);
+      if (reservedExpiry)
         await tx`UPDATE auth.users SET account_expires=${change.nextExpiry},account_expires_observed_at=${clock!.at}::timestamptz
           WHERE id=${change.id}::uuid`;
-      return { ok: true, data: { observedAt: clock!.at, previousExpiry: user.account_expires } };
+      return { ok: true, data: { observedAt: clock!.at, previousExpiry: user.account_expires, reservedExpiry } };
     },
     db,
   );
   if (!prepared.ok) return prepared;
   const restoreExpiry = async () => {
-    if (change.nextExpiry === undefined) return;
+    if (!prepared.data.reservedExpiry) return;
     await adminMutation(
       { ...context, forced: true },
       async (tx) => {
