@@ -691,7 +691,8 @@ follows the new rows only while it waited on that row. `expanded` left out: the 
 with the way to `current`. On the phone only the top level shows.
 
 `loading` (`true` or `{ rows?, lines? }`): the head stays and placeholder
-rows hold the place of the rows. `empty` (`{ icon, text, action? }`): with
+rows hold the place of the rows. Existing phone rows supply their avatar or mark, time and marks to the loading shape, with or without groups. Selection tables omit the loading lead. Extra loading rows repeat the last row's shape; without data, two text lines remain.
+`empty` (`{ icon, text, action? }`): with
 no rows and nothing loading, the empty state stands in place of the table.
 
 ### Facts
@@ -940,7 +941,9 @@ screens. Compact buttons keep 28 px.
   Pending/loading is busy; each new failure reports once in the page toaster (a detached region without Workspace).
   `failed="Nicht gespeichert"` sets the sentence, `failed={(error) => error.message}` shows the server's words; `failed={false}` leaves a fixable error at its place.
   A row deed that runs on its own (delete, revoke) gets one mutation per row id (kept in a map by id); rows share one only when one call at a time is right (only the pressed button is busy and reports, a press on another row is dropped).
-  A submit button binds the same mutation as the form onSubmit; retry uses action, else mutation.retry().
+  Retry in the toast repeats the failed call with its variables and never runs `action` again; with every bound button
+  gone, hidden, disabled or busy it does nothing and says so. Pass the target as variables; a form's save takes none and reads
+  its fields when it runs. What follows a success stands in `onSuccess`. An adapter without `failure()` offers no Retry. A submit button binds the same mutation as the form onSubmit.
   Do not toast again in onError when a Button reports. A dialog's Cancel calls mutation.abort().
 - `Setting`: `label`, `name`, `hint`, `error`, `was` ("12 Std.": an unsaved
   change says "geändert · vorher 12 Std." under its control), `action`
@@ -1546,7 +1549,8 @@ status row above it never move.
   `avatar`), `action` (`icon` for a button with a symbol), `time`, `marks` (reserve the result's corresponding
   slots, including the action's own line on the phone), `end` (`text` for
   words after the action, `button` for one icon button, such as "…"; words
-  share the title's baseline, so leaving them out moves that line). For wrapping, give
+  share the title's baseline, so leaving them out moves that line). Use
+  `marks="chip"` for a status chip's baseline; boolean `marks` reserves text marks. For wrapping, give
   each text slot's visual line count: `lines={{ wide: [1, 1], narrow: [1, 2] }}`
   reserves a two-slot row whose second slot wraps to two lines below 768 px.
   Both tuples have the same length. Measure representative result text at
