@@ -80,7 +80,7 @@ for (const width of [1440, 390])
         expect(await controls.evaluateAll((elements) => elements.every((element) => element.closest("[inert]")))).toBe(true);
         if (example.startsWith("table-")) {
           const loading = page.locator('[data-state="loading"] .k2-table-phone');
-          expect(await loading.locator('.k2-row:not([aria-hidden="true"])').count()).toBe(0);
+          expect(await loading.locator('.k2-row:not([aria-hidden="true"]):visible').count()).toBe(0);
           expect(await loading.locator('[data-k2-part="Loading"]').count()).toBe(example === "table-grouped" ? 0 : 1);
           const slots = await loading
             .locator(".k2-row")

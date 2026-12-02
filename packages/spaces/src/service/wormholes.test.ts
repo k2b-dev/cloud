@@ -2,9 +2,12 @@ import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { PermissionLevel } from "@k2b/cloud/server";
 import { toPgUuidArray } from "@k2b/cloud/services";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
-import { actorForUser, create, transfer, type WormholeActor } from "./wormholes";
+import * as columns from "./columns";
+import * as spaces from "./spaces";
+import { actorForUser, create, listDestinations, transfer, type WormholeActor } from "./wormholes";
 
 type Fixture = {
   sourceSpaceId: string;
@@ -86,6 +89,56 @@ const actorFor = (fixture: Fixture): WormholeActor => ({
 });
 
 suite("Spaces wormholes", () => {
+  test("destination columns keep their payload and order in a constant read budget (DATA-13)", async () => {
+    const fixture = await createFixture();
+    const extraIds: string[] = [];
+    const meter = await meterSql();
+    try {
+      await sql`INSERT INTO spaces.columns (short_id, space_id, name, rank, color)
+        VALUES (${newShortId()}, ${fixture.targetSpaceId}::uuid, 'First', 4, '#ef4444'),
+          (${newShortId()}, ${fixture.targetSpaceId}::uuid, 'Last', 10240, '#22c55e')`;
+      const read = () => listDestinations({ sourceSpaceId: fixture.sourceSpaceId, actor: actorFor(fixture) });
+      const one = await meter.during(read);
+      for (const [index, permission] of ["admin", "admin", "admin", "read", null].entries()) {
+        const [space] = await sql<{ id: string }[]>`INSERT INTO spaces.spaces (short_id, name, color)
+          VALUES (${newShortId()}, ${`Destination ${index}`}, '#3b82f6') RETURNING id`;
+        extraIds.push(space!.id);
+        await sql`INSERT INTO spaces.columns (short_id, space_id, name, rank)
+          VALUES (${newShortId()}, ${space!.id}::uuid, 'Open', 1024)`;
+        if (permission === "admin" || permission === "read")
+          fixture.accessIds.push(await grant(space!.id, fixture.actorUserId, permission));
+      }
+      const several = await meter.during(read);
+      console.log(`wormhole destinations: one=${one.length}, several=${several.length} statements`);
+      expect(one).toHaveLength(4);
+      expect(several.length).toBe(one.length);
+      const destinations = await read();
+      if (!destinations.ok) throw new Error(destinations.error);
+      const reachable = (await spaces.list({ subject: actorFor(fixture).subject, requiredLevel: "admin" })).filter(
+        (space) => space.id !== fixture.sourceSpaceId,
+      );
+      expect(destinations.data).toEqual(
+        await Promise.all(
+          reachable.map(async (space) => ({
+            spaceId: space.id,
+            spaceName: space.name,
+            spaceColor: space.color,
+            columns: await columns.list({ spaceId: space.id }),
+          })),
+        ),
+      );
+      expect(destinations.data).toHaveLength(4);
+      expect(destinations.data.some((destination) => extraIds.slice(3).includes(destination.spaceId))).toBe(false);
+      expect(
+        destinations.data.find((destination) => destination.spaceId === fixture.targetSpaceId)?.columns.map((column) => column.name),
+      ).toEqual(["First", "Done", "Last"]);
+    } finally {
+      await meter.close();
+      await sql`DELETE FROM spaces.spaces WHERE id = ANY(${toPgUuidArray(extraIds)}::uuid[])`;
+      await cleanup(fixture);
+    }
+  });
+
   test("builds a user actor without account-level access shortcuts", () => {
     expect(actorForUser({ id: crypto.randomUUID() })).toMatchObject({
       subject: { type: "user" },

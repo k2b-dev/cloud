@@ -60,8 +60,12 @@ is the number of rows its list holds. A list shows its first rows, and **Load
 more** under it adds the next ones until every counted row is shown.
 
 The selected work view and its counters arrive with the page. Switching work
-views loads the selected list on demand; Back and Forward restore the view
-from the URL. A failed load shows a retry action instead of an empty list.
+views shows loading rows while the selected list loads. Back and Forward
+restore the view from the URL. A failed load shows a retry action instead of an
+empty list.
+If an update fails after data loaded, the rows stay visible with a compact
+notice and **Retry**. The notice stays in place during the retry; only loading
+another page adds loading rows beside the existing rows.
 The app's `/api/spaces/overview/work?view=mine|today|upcoming` endpoint uses the
 same permission-filtered reads as SSR and requires an unbound user-backed actor.
 Its answer names `nextOffset` while more rows follow; pass it as `offset` for the
@@ -334,6 +338,13 @@ play and seek, and ignores any other `Range` header by answering the whole
 file. It streams the content from the database in slices, so a player that
 stops after the first frame does not make Spaces read the rest. Images and
 playable videos are served inline; every other file type downloads.
+If some attachments fail to upload, the successful ones stay attached.
+**Try again** sends only the files that failed.
+
+Task, event, template, and status dialogs keep entered values while saving.
+A failed save keeps the dialog open so you can correct the input or try again.
+Automatic board columns change as soon as you switch them; a failed change
+restores the saved state and offers **Try again**.
 
 In list and table views, search updates results without reloading the page or
 moving focus out of the search field. The URL follows the displayed results,
