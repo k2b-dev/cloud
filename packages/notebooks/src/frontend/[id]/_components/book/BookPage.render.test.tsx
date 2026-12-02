@@ -71,7 +71,7 @@ describe("Book on v2", () => {
   test.each([
     ["en", "Switch notebook"],
     ["de", "Notizbuch wechseln"],
-  ])("names the container and puts its overview only in switcher actions (%s)", async (locale, purpose) => {
+  ])("names the container and leads nowhere to an overview (%s)", async (locale, purpose) => {
     const html = render(false, false, locale);
     const trigger = await selectHtml(html, ".k2b-sidebar-switcher__trigger");
     expect(trigger).toHaveLength(1);
@@ -80,10 +80,8 @@ describe("Book on v2", () => {
     const snapshot = (await selectHtml(html, "script[data-cloud-workspace-navigation]"))[0]?.text;
     expect(snapshot).toContain('"switchLabel":"' + purpose + '"');
     expect(snapshot).not.toContain('"id":"all"');
-    expect(await selectHtml(html, '.k2b-app-workspace__sidebar-item[href="/app/notebooks"]')).toHaveLength(0);
-    expect((await selectHtml(html, '.k2b-sidebar-switcher__actions a[href="/app/notebooks"]'))[0]?.text).toContain(
-      locale === "en" ? "All notebooks" : "Alle Notizbücher",
-    );
+    // Notebooks has no overview: /app/notebooks opens the notebook used last, so nothing here leads there
+    expect(await selectHtml(html, '[href="/app/notebooks"]')).toHaveLength(0);
   });
 
   test("keeps the incomplete-history warning visible to readers", () => {
