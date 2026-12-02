@@ -486,7 +486,8 @@ test(`${browserName}: As list shows the same notes as a table as wide as Main, a
       pane: document.querySelector('[data-k2-part="Pane"]')!.getBoundingClientRect().width,
     }));
     expect(widths.table).toBeGreaterThan(widths.pane - 40);
-    expect(await table.locator("tbody tr").count()).toBe(45);
+    // the table draws the rows in view; its row count says them all, with its head
+    expect(await table.getAttribute("aria-rowcount")).toBe("46");
     expect(search(page).get("list")).toBe("1");
     expect(await table.locator('tr[aria-current="true"]').textContent()).toContain("Wareneingang");
 
@@ -501,7 +502,7 @@ test(`${browserName}: As list shows the same notes as a table as wide as Main, a
     await page.waitForFunction(() => !new URL(location.href).searchParams.has("q"));
     expect(search(page).get("list")).toBe("1");
     expect(search(page).get("links")).toBe("linked");
-    expect(await page.getByRole("table").locator("tbody tr").count()).toBe(45);
+    expect(await page.getByRole("table").getAttribute("aria-rowcount")).toBe("46");
   } finally {
     await close(page);
   }
@@ -597,12 +598,12 @@ test(`${browserName}: notebooks without links and filters that leave nothing sho
     const section = page.locator('[data-k2-part="Section"]', { hasText: "6 notes, not linked yet" });
     expect(await section.getByText("Insert a link to another note in the editor with /note.").isVisible()).toBe(true);
     expect(await page.locator('[data-k2-part="Empty"]').count()).toBe(0);
-    expect(await section.locator('[data-k2-part="Row"]').count()).toBe(6);
+    expect(await page.locator('[data-k2-part="VirtualList"] [data-k2-part="Row"]').count()).toBe(6);
     expect(await head(page).getByRole("link", { name: "Close graph" }).isVisible()).toBe(true);
     // no gap between the hint and the notes: the first row follows the section's head
     const gap = await section.evaluate((element) => {
       const head = element.querySelector(".k2-sec-summary")!.getBoundingClientRect();
-      const row = element.querySelector('[data-k2-part="Row"]')!.getBoundingClientRect();
+      const row = document.querySelector('[data-k2-part="VirtualList"] [data-k2-part="Row"]')!.getBoundingClientRect();
       return row.top - head.bottom;
     });
     expect(gap).toBeLessThanOrEqual(24);
@@ -617,9 +618,7 @@ test(`${browserName}: notebooks without links and filters that leave nothing sho
   // A filter saved in the address while there were links does not hide notes here.
   const linked = await open(graphPath("free01", "&links=linked"));
   try {
-    expect(
-      await linked.locator('[data-k2-part="Section"]', { hasText: "6 notes, not linked yet" }).locator('[data-k2-part="Row"]').count(),
-    ).toBe(6);
+    expect(await linked.locator('[data-k2-part="VirtualList"] [data-k2-part="Row"]').count()).toBe(6);
     await linked.getByRole("searchbox", { name: "Find a note in the graph" }).fill("Kosten");
     await linked.keyboard.press("Enter");
     expect(await linked.evaluate(() => document.activeElement?.closest('[data-k2-part="Row"]')?.textContent ?? "")).toContain("Kosten");
@@ -646,7 +645,7 @@ test(`${browserName}: a no-links state taller than the canvas scrolls to its las
     // the pane scrolls the empty state and its notes
     const empty = page.locator('[data-k2-part="Pane"] .k2-scroll');
     expect(await empty.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
-    const last = page.locator('[data-k2-part="Section"] [data-k2-part="Row"]').last();
+    const last = page.locator('[data-k2-part="VirtualList"] [data-k2-part="Row"]').last();
     await last.scrollIntoViewIfNeeded();
     const box = (await last.boundingBox())!;
     const area = (await empty.boundingBox())!;
@@ -1746,16 +1745,22 @@ test(`${browserName}: Changed sorts the list through the URL and survives reload
     page
       .locator('[data-k2-part="Table"] tbody tr td:first-child a')
       .evaluateAll((links) => links.map((link) => /\/notes\/([^?]+)/.exec(link.getAttribute("href")!)![1]));
+  // the table draws the rows in view: the first of the whole order
+  const shows = async (order: string[]) => {
+    const drawn = await ids();
+    expect(drawn.length).toBeGreaterThan(10);
+    expect(drawn).toEqual(order.slice(0, drawn.length));
+  };
   try {
     const changed = page.getByRole("columnheader", { name: "Changed", exact: true });
     // unsorted, no column says an order
     expect(await changed.getAttribute("aria-sort")).toBeNull();
-    expect(await ids()).toEqual(handbookModel.notes.map((note) => note.id));
+    await shows(handbookModel.notes.map((note) => note.id));
     expect(await page.locator("th[aria-sort]").count()).toBe(0);
     await changed.getByRole("button").click();
     expect(search(page).get("sort")).toBe("changed");
     expect(await changed.getAttribute("aria-sort")).toBe("descending");
-    expect(await ids()).toEqual(changedOrder("desc").map((note) => note.id));
+    await shows(changedOrder("desc").map((note) => note.id));
     // The keyboard keeps its place on the sort button, so Enter turns the order again.
     await changed.getByRole("button").focus();
     await page.keyboard.press("Enter");
@@ -1768,10 +1773,10 @@ test(`${browserName}: Changed sorts the list through the URL and survives reload
     expect(search(page).get("sort")).toBe("changed-asc");
     expect(await changed.getAttribute("aria-sort")).toBe("ascending");
     const oldest = changedOrder("asc").map((note) => note.id);
-    expect(await ids()).toEqual(oldest);
+    await shows(oldest);
     await page.reload();
     await page.waitForFunction(() => window.notebookGraphFixture?.mounted);
-    expect(await ids()).toEqual(oldest);
+    await shows(oldest);
     expect(await changed.getAttribute("aria-sort")).toBe("ascending");
     await page.locator('[data-k2-part="Table"] tbody tr td:first-child a').first().click();
     await page.waitForURL(`**/app/notebooks/hand01/notes/${oldest[0]}?mode=book`);
@@ -1779,7 +1784,7 @@ test(`${browserName}: Changed sorts the list through the URL and survives reload
     await page.waitForFunction(() => window.notebookGraphFixture?.mounted);
     expect(search(page).get("list")).toBe("1");
     expect(search(page).get("sort")).toBe("changed-asc");
-    expect(await ids()).toEqual(oldest);
+    await shows(oldest);
     expect(await changed.getAttribute("aria-sort")).toBe("ascending");
   } finally {
     await close(page);
