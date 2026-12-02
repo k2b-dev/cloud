@@ -109,12 +109,21 @@ const deviceAdministrator = (actor: UserBackedActor) => ({ userId: actor.id, adm
 const userDeviceResult = async <T>(
   id: string,
   run: () => Promise<T>,
-): Promise<Result<T> | { ok: false; error: string; code: "UNAVAILABLE"; status: 503 }> => {
+): Promise<
+  Result<T> | { ok: false; error: string; code: "UNAVAILABLE"; status: 503 } | { ok: false; error: string; code: "LAST_ADMIN"; status: 409 }
+> => {
   if (!(await accountsService.user.getMinimal({ id }))) return fail(err.notFound("User"));
   try {
     return ok(await run());
   } catch (error) {
     if (!(error instanceof AppApprovalError) && !(error instanceof PwaError)) throw error;
+    if (error instanceof AppApprovalError && error.code === "LAST_ADMIN")
+      return {
+        ok: false,
+        error: "Keep another active administrator with a configured sign-in method and no expiry date.",
+        code: "LAST_ADMIN",
+        status: 409,
+      };
     if (error.status === 403) return fail(err.forbidden("Admin access required"));
     if (error.status === 404) return fail(err.notFound("Device"));
     // An invalid stored app sign-in configuration, such as app.url, is not a server fault.
@@ -733,6 +742,7 @@ const app = new Hono<AuthContext>()
         401: jsonResponse(ErrorResponseSchema, "Authentication required"),
         403: jsonResponse(ErrorResponseSchema, "Admin access required"),
         404: jsonResponse(ErrorResponseSchema, "User or device not found"),
+        409: jsonResponse(ErrorResponseSchema.extend({ code: z.literal("LAST_ADMIN") }), "Keep a usable administrator"),
         503: jsonResponse(ErrorResponseSchema, "App sign-in configuration is invalid"),
       },
     }),

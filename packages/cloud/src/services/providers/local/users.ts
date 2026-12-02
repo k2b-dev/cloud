@@ -146,6 +146,7 @@ export const createGuest = async (params: {
 };
 
 export const update = async (params: {
+  actor?: AuditActor;
   id: string;
   data: {
     givenname?: string;
@@ -155,7 +156,7 @@ export const update = async (params: {
     mail?: string | null;
   };
 }): Promise<MutationResult<void>> => {
-  return adminMutation({ action: "accounts.user.update", target: { type: "user", id: params.id } }, async (tx) => {
+  return adminMutation({ action: "accounts.user.update", actor: params.actor, target: { type: "user", id: params.id } }, async (tx) => {
     const email = params.data.mail === undefined ? undefined : normalizeAccountEmail(params.data.mail ?? "");
     if (email) await lockAccountEmail(tx, email);
     else await tx`LOCK TABLE auth.users IN ROW EXCLUSIVE MODE`;
@@ -226,11 +227,12 @@ export const setProfile = async (params: {
 };
 
 export const setExpiry = async (params: {
+  actor?: AuditActor;
   id: string;
   profile: UserProfile;
   accountExpires: Date | null;
 }): Promise<MutationResult<void>> => {
-  return adminMutation({ action: "accounts.user.set_expiry", target: { type: "user", id: params.id } }, async (tx) => {
+  return adminMutation({ action: "accounts.user.set_expiry", actor: params.actor, target: { type: "user", id: params.id } }, async (tx) => {
     const [row] = await tx`SELECT provider FROM auth.users WHERE id=${params.id}::uuid FOR UPDATE`;
     if (!row) return { ok: false, error: "User not found", status: 404 };
     if (row.provider !== "local") return { ok: false, error: "Only local accounts support local expiry changes", status: 400 };

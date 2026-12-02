@@ -976,6 +976,7 @@ export const migrate = async (): Promise<void> => {
     CREATE INDEX IF NOT EXISTS idx_webauthn_credentials_created_at
     ON auth.webauthn_credentials(created_at DESC)
   `.simple();
+  await addColumns(sql, "auth.webauthn_credentials", { rp_id: "TEXT" });
   console.log("  ✓ auth.webauthn_credentials table");
 
   await sql`

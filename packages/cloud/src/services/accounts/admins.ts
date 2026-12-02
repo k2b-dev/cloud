@@ -31,7 +31,7 @@ export const setAccountAdmin = async (params: { id: string; admin: boolean; acto
           status: 409,
         };
     }
-    if (row.profile !== "user") return { ok: false, error: "Guest accounts cannot be granted admin access", status: 400 };
+    if (params.admin && row.profile !== "user") return { ok: false, error: "Guest accounts cannot be granted admin access", status: 400 };
     if (row.is_admin === params.admin)
       return { ok: false, error: params.admin ? "Account is already an admin" : "Account is not an admin", status: 409 };
     await tx`UPDATE auth.users SET is_admin=${params.admin} WHERE id=${params.id}::uuid`;

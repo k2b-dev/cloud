@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, spyOn, test, setSystemTime } from "bun:test";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
@@ -6,6 +6,8 @@ import * as settings from "../settings";
 import { preserveTestSettings } from "../settings/settings.test-fixture";
 import { add as addIpaGroup } from "./groups";
 import { syncFromIpa, syncUser } from "./sync";
+import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
+import { lockAdmins, withAdminTransaction } from "../accounts/admin-guard";
 
 // A full sync reconciles every FreeIPA account in the database, so this suite owns its database.
 if (testInfra.database && testInfra.valkey && testInfra.nats) {
@@ -27,7 +29,7 @@ const config = {
   "freeipa.sync_guard.max_group_deletion_percent": 20,
 };
 
-type Entry = { uid: string; mail: string; entry: string | null; locked?: boolean };
+type Entry = { uid: string; mail: string; entry: string | null; locked?: boolean; expires?: string };
 
 suiteFor(
   "database",
@@ -47,6 +49,7 @@ suiteFor(
     sn: ["Person"],
     mail: [user.mail],
     nsaccountlock: user.locked === true,
+    ...(user.expires ? { krbprincipalexpiration: [user.expires] } : {}),
     ...(user.entry ? { ipauniqueid: [user.entry] } : {}),
   });
   const insertAccount = async (uid: string, provider: "ipa" | "local", mail: string) =>
@@ -74,6 +77,7 @@ suiteFor(
     )[0];
 
   beforeEach(async () => {
+    setSystemTime(new Date("2030-01-02T03:04:05Z"));
     directory = [];
     teams = {};
     teamEntries = {};
@@ -100,10 +104,191 @@ suiteFor(
     });
   });
   afterEach(async () => {
+    setSystemTime();
     rpc.mockRestore();
     ipaSession.mockRestore();
     await sql`DELETE FROM auth.users`;
     await sql`DELETE FROM auth.groups WHERE provider = 'ipa'`;
+  });
+
+  test("the account-and-group full-sync transaction does not hold the global administrator lock", async () => {
+    directory = [{ uid: "sync-lock", mail: "sync-lock@example.test", entry: "entry-sync-lock" }];
+    let at = Date.now();
+    let checkpoints = 0;
+    const clock = spyOn(Date, "now").mockImplementation(() => {
+      at += 31000;
+      return at;
+    });
+    try {
+      await syncFromIpa({
+        heartbeat: async () => {
+          await sql.begin(async (tx) => {
+            const [row] = await tx<
+              { available: boolean }[]
+            >`SELECT pg_try_advisory_xact_lock(hashtextextended('core.auth.admins',0)) AS available`;
+            expect(row?.available).toBe(true);
+          });
+          checkpoints++;
+        },
+      });
+    } finally {
+      clock.mockRestore();
+    }
+    expect(checkpoints).toBeGreaterThan(3);
+  });
+  test("an ordinary login sync does not wait on the global administrator lock and has a fixed SQL budget", async () => {
+    directory = [{ uid: "sync-ordinary", mail: "ordinary@example.test", entry: "entry-ordinary" }];
+    await syncFromIpa();
+    const meter = await meterSql();
+    const ready = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>();
+    const blocker = sql.begin(async (tx) => {
+      await lockAdmins(tx);
+      ready.resolve();
+      await release.promise;
+    });
+    await ready.promise;
+    let result: unknown;
+    const operation = meter.during(async () => {
+      result = await syncUser("sync-ordinary");
+    });
+    let completed = false;
+    try {
+      completed = await Promise.race([
+        operation.then(
+          () => true,
+          () => true,
+        ),
+        Bun.sleep(200).then(() => false),
+      ]);
+    } finally {
+      release.resolve();
+      await blocker;
+    }
+    const statements = await operation.finally(() => meter.close());
+    expect(completed).toBe(true);
+    expect(result).toMatchObject({ status: "synced" });
+    expect(statements.filter((statement) => statement.includes("pg_advisory"))).toEqual([]);
+    console.info("P4 ordinary single-sync SQL statements", statements.length);
+    expect(statements).toHaveLength(14);
+  });
+  test("an expired single-sync response cannot remove an account renewed after that response began", async () => {
+    directory = [{ uid: "sync-renewed", mail: "renewed@example.test", entry: "entry-renewed" }];
+    await syncFromIpa();
+    const user = await account("sync-renewed");
+    await sql`UPDATE auth.users SET is_admin=true WHERE id=${user!.id}::uuid`;
+    rpc.mockImplementation(async () => {
+      await sql`UPDATE auth.users SET account_expires=NULL,account_expires_observed_at=clock_timestamp() WHERE id=${user!.id}::uuid`;
+      return { id: 0, error: null, result: { result: { ...record(directory[0]!), krbprincipalexpiration: ["20000101000000Z"] } } };
+    });
+    await syncUser("sync-renewed");
+    expect((await sql`SELECT source,is_admin,account_expires FROM auth.users WHERE id=${user!.id}::uuid`)[0]).toMatchObject({
+      source: "freeipa",
+      is_admin: true,
+      account_expires: null,
+    });
+  });
+  test("an expired directory response cannot overwrite a newer Core owner", async () => {
+    directory = [{ uid: "sync-returned", mail: "returned@example.test", entry: "entry-returned", expires: "20000101000000Z" }];
+    const id = await insertAccount("sync-returned", "ipa", "returned@example.test");
+    await sql`UPDATE auth.users SET is_admin=true WHERE id=${id}::uuid`;
+    const ready = Promise.withResolvers<number>(),
+      release = Promise.withResolvers<void>();
+    const returned = sql.begin(async (tx) => {
+      await lockAdmins(tx);
+      const [backend] = await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      ready.resolve(backend!.pid);
+      await release.promise;
+      await tx`UPDATE auth.users SET source='core' WHERE id=${id}::uuid`;
+      await tx`UPDATE auth.users SET is_admin=true WHERE id=${id}::uuid`;
+    });
+    const pid = await ready.promise;
+    const sync = syncUser("sync-returned");
+    try {
+      let waiting = false;
+      const deadline = performance.now() + 5000;
+      while (performance.now() < deadline && !waiting) {
+        const [row] = await sql`SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event='advisory'
+          AND ${pid}=ANY(pg_blocking_pids(pid))`;
+        waiting = !!row;
+        if (!waiting) await Bun.sleep(10);
+      }
+      expect(waiting).toBe(true);
+    } finally {
+      release.resolve();
+    }
+    await returned;
+    await sync;
+    expect((await sql`SELECT source,profile,is_admin FROM auth.users WHERE id=${id}::uuid`)[0]).toMatchObject({
+      source: "core",
+      profile: "user",
+      is_admin: true,
+    });
+    expect(await sql`SELECT 1 FROM audit.events WHERE action='accounts.admin.none_left' AND target_id=${id}`).toHaveLength(0);
+  });
+  test.each(["lock", "expire"] as const)("a real single sync applies forced %s once when no administrator survives", async (effect) => {
+    directory = [{ uid: "sync-loss", mail: "loss@example.test", entry: "entry-loss" }];
+    await syncFromIpa();
+    const user = await account("sync-loss");
+    await sql`UPDATE auth.users SET is_admin=true WHERE id=${user!.id}::uuid`;
+    await sql`TRUNCATE audit.events`;
+    if (effect === "lock") directory[0]!.locked = true;
+    else directory[0]!.expires = "20000101000000Z";
+    expect(await syncUser("sync-loss")).toMatchObject({ status: effect === "lock" ? "locked" : "expired" });
+    expect(await sql`SELECT 1 FROM audit.events WHERE action='accounts.admin.none_left' AND target_id=${user!.id}`).toHaveLength(1);
+    if (effect === "lock") {
+      await syncUser("sync-loss");
+      expect(await sql`SELECT 1 FROM audit.events WHERE action='accounts.admin.none_left' AND target_id=${user!.id}`).toHaveLength(1);
+    }
+  });
+  test("a withdrawal and a real directory lock serialize and record the forced loss", async () => {
+    directory = [{ uid: "sync-race", mail: "sync-race@example.test", entry: "entry-race" }];
+    await syncFromIpa();
+    const directoryUser = await account("sync-race");
+    const coreId = await insertAccount("core-race", "local", "core-race@example.test");
+    await sql`UPDATE auth.users SET is_admin=true WHERE id=ANY(${sql.array([coreId, directoryUser!.id], "uuid")})`;
+    directory[0]!.locked = true;
+    const ready = Promise.withResolvers<number>(),
+      release = Promise.withResolvers<void>();
+    const withdrawal = withAdminTransaction({ action: "test.withdraw" }, async (tx) => {
+      await tx`UPDATE auth.users SET is_admin=false WHERE id=${coreId}::uuid`;
+      const [backend] = await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      ready.resolve(backend!.pid);
+      await release.promise;
+    });
+    const pid = await ready.promise;
+    const sync = syncUser("sync-race");
+    try {
+      let waiting = false;
+      const deadline = performance.now() + 5000;
+      while (performance.now() < deadline && !waiting) {
+        waiting =
+          (
+            await sql`SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event='advisory'
+          AND ${pid}=ANY(pg_blocking_pids(pid))`
+          ).length > 0;
+        if (!waiting) await Bun.sleep(10);
+      }
+      expect(waiting).toBe(true);
+    } finally {
+      release.resolve();
+    }
+    await withdrawal;
+    expect(await sync).toMatchObject({ status: "locked" });
+    expect(await sql`SELECT 1 FROM audit.events WHERE action='accounts.admin.none_left' AND target_id=${directoryUser!.id}`).toHaveLength(
+      1,
+    );
+  });
+  test("a full sync records expiry that elapsed before its snapshot only on the transition", async () => {
+    directory = [{ uid: "sync-time-expiry", mail: "time-expiry@example.test", entry: "entry-time-expiry" }];
+    await syncFromIpa();
+    const user = await account("sync-time-expiry");
+    await sql`UPDATE auth.users SET is_admin=true,account_expires='2000-01-01T00:00:00Z' WHERE id=${user!.id}::uuid`;
+    directory[0]!.expires = "20000101000000Z";
+    await sql`TRUNCATE audit.events`;
+    await syncFromIpa();
+    await syncFromIpa();
+    expect(await sql`SELECT 1 FROM audit.events WHERE action='accounts.admin.none_left'`).toHaveLength(1);
   });
 
   test("fills account and group source identities without changing compatibility values", async () => {

@@ -246,7 +246,12 @@ const recordCompletedMutation = <T>(params: {
   target?: AuditTarget | null;
   metadata?: Record<string, unknown> | null;
   result: Result<T>;
-}) => (params.result.ok ? audit.recordResultAfterSideEffect(params) : audit.recordResult(params));
+}) =>
+  !params.result.ok && params.result.error.code === "LAST_ADMIN"
+    ? Promise.resolve(params.result)
+    : params.result.ok
+      ? audit.recordResultAfterSideEffect(params)
+      : audit.recordResult(params);
 
 const requireAdminActor = async <T>(params: {
   actor: AccountsActor | null | undefined;

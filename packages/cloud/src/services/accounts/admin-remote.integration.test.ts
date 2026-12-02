@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { sql } from "../../runtime/clients";
 import { lockAdmins } from "./admin-guard";
@@ -14,11 +14,14 @@ suiteFor("database", "valkey")("remote administrator decisions", () => {
     database = await useMigratedDatabase("admin_remote");
   });
   beforeEach(async () => {
+    setSystemTime(new Date("2030-01-02T03:04:05Z"));
+    await settings.set("app.url", "http://localhost:3000");
     await sql`TRUNCATE auth.users,audit.events CASCADE`.simple();
     await sql`UPDATE settings.migrations SET applied_at=now()-interval '7 minutes' WHERE name='account-admin-fields-v1'`;
     await sql`UPDATE auth.sources SET may_set_admin=false WHERE id='freeipa'`;
   });
   afterAll(async () => {
+    setSystemTime();
     await database?.drop();
   });
 
@@ -37,8 +40,8 @@ suiteFor("database", "valkey")("remote administrator decisions", () => {
           await tx`SELECT id FROM auth.users WHERE id=${user!.id}::uuid FOR UPDATE NOWAIT`;
         });
         // A passkey is a configured sign-in way even without a directory connection.
-        await sql`INSERT INTO auth.webauthn_credentials(user_id,name,credential_id,public_key)
-        VALUES (${user!.id}::uuid,'Key','remote-key',${new Uint8Array([1])})`;
+        await sql`INSERT INTO auth.webauthn_credentials(user_id,name,credential_id,public_key,rp_id)
+        VALUES (${user!.id}::uuid,'Key','remote-key',${new Uint8Array([1])},'localhost')`;
         expect(await setAccountAdmin({ id: user!.id, admin: true })).toMatchObject({ ok: true });
         expect(await setAccountAdmin({ id: admin!.id, admin: false })).toMatchObject({ ok: true });
         return { ok: true, data: undefined };

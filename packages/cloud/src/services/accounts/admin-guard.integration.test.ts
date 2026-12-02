@@ -13,7 +13,7 @@ import { createTestBrowserSignIn } from "../session/session.test-fixture";
 import { session } from "../session";
 import settingsRoutes from "../../api/admin-core-settings";
 import { setAccountAdmin, setAccountLocked } from "./admins";
-import { AdminGuardError, listUsableAdmins, withAdminTransaction } from "./admin-guard";
+import { AdminGuardError, listUsableAdmins, withAdminTransaction, lockAdmins } from "./admin-guard";
 
 let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
 // The imported browser-sign-in fixture releases its keys in a global teardown first.
@@ -116,8 +116,9 @@ suiteFor("database", "valkey")("usable administrator invariant", () => {
 
   test("the passkey service refuses removing the final sign-in method", async () => {
     const id = await person("passkey", { mail: "" });
-    const [credential] = await sql<{ id: string }[]>`INSERT INTO auth.webauthn_credentials(user_id,name,credential_id,public_key)
-      VALUES (${id}::uuid,'Example key','guard-key',${new Uint8Array([1, 2, 3])}) RETURNING id`;
+    await settings.set("app.url", "http://localhost:3000");
+    const [credential] = await sql<{ id: string }[]>`INSERT INTO auth.webauthn_credentials(user_id,name,credential_id,public_key,rp_id)
+      VALUES (${id}::uuid,'Example key','guard-key',${new Uint8Array([1, 2, 3])},'localhost') RETURNING id`;
     const user = buildProjectedUser({ id, provider: "local", profile: "user", effective_admin: true });
     expect(await deleteForUser({ user, id: credential!.id })).toMatchObject({ ok: false, error: { code: "LAST_ADMIN" } });
     expect(await sql`SELECT 1 FROM auth.webauthn_credentials WHERE id=${credential!.id}::uuid`).toHaveLength(1);
@@ -165,6 +166,24 @@ suiteFor("database", "valkey")("usable administrator invariant", () => {
       ).toString("base64url");
       return { proof, signature };
     };
+    const invalid = await request({ operation: "revoke" });
+    invalid.signature = Buffer.alloc(64).toString("base64url");
+    const ready = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>();
+    const blocker = sql.begin(async (tx) => {
+      await lockAdmins(tx);
+      ready.resolve();
+      await release.promise;
+    });
+    await ready.promise;
+    const denied = service.deviceCommand(invalid, actions).catch((error) => error);
+    try {
+      expect(await Promise.race([denied, Bun.sleep(200).then(() => null)])).toMatchObject({ code: "FORBIDDEN" });
+    } finally {
+      release.resolve();
+      await blocker;
+      await denied;
+    }
     await expect(service.revokeUserDevice({ userId: id, admin: true }, id, deviceId)).rejects.toMatchObject({ code: "LAST_ADMIN" });
     await expect(service.deviceCommand(await request({ operation: "revoke" }), actions)).rejects.toMatchObject({ code: "LAST_ADMIN" });
     const actor = await createTestBrowserSignIn(id);
@@ -203,12 +222,43 @@ suiteFor("database", "valkey")("usable administrator invariant", () => {
         expect(await response.json()).toMatchObject({ code: "LAST_ADMIN" });
         expect(await settings.get<unknown>(key)).toEqual(before);
       }
+      const reset = await settingsRoutes.request("/user.app_approval.enabled", {
+        method: "DELETE",
+        headers: { Cookie: "session_token=test" },
+      });
+      expect(reset.status).toBe(409);
+      expect(await reset.json()).toMatchObject({ code: "LAST_ADMIN" });
     } finally {
       auth.mockRestore();
     }
     await session.revokeAllForUser(id);
     expect((await sql`SELECT revoked_at FROM auth.app_devices WHERE id=${deviceId}::uuid`)[0]?.revoked_at).not.toBeNull();
     expect(await sql`SELECT 1 FROM audit.events WHERE action='accounts.admin.none_left' AND target_id=${id}`).toHaveLength(1);
+  });
+
+  test("only a fully configured directory password and a device of the current issuer count as sign-in ways", async () => {
+    const id = await person("directory-password", { mail: "" });
+    await sql`UPDATE auth.users SET source='freeipa' WHERE id=${id}::uuid`;
+    await sql`UPDATE auth.users SET is_admin=true WHERE id=${id}::uuid`;
+    for (const [key, value] of Object.entries({
+      "freeipa.enable": true,
+      "freeipa.url": "ipa.example.test",
+      "freeipa.service_user": "fixture",
+      "freeipa.service_password": "fictional",
+      "freeipa.groups.base_sync": ["cloud"],
+      "freeipa.groups.base_ipa_realm": ["people"],
+    }))
+      await settings.set(key, value);
+    expect((await listUsableAdmins(sql)).map((row) => row.id)).toEqual([id]);
+    await settings.set("freeipa.service_password", "");
+    expect(await listUsableAdmins(sql)).toEqual([]);
+    await settings.set("app.url", "https://current-issuer.example.test");
+    await settings.set("user.app_approval.enabled", true);
+    await settings.set("user.app_approval.origin", "https://phone.example.test");
+    await sql`INSERT INTO auth.app_devices(id,issuer,user_id,name,public_key,assisted) VALUES (${crypto.randomUUID()}::uuid,'https://old-issuer.example.test',${id}::uuid,'Old','{}',false)`;
+    expect(await listUsableAdmins(sql)).toEqual([]);
+    await sql`UPDATE auth.app_devices SET issuer='https://current-issuer.example.test' WHERE user_id=${id}::uuid`;
+    expect((await listUsableAdmins(sql)).map((row) => row.id)).toEqual([id]);
   });
 
   test("foreign authority has one owner and a six-minute manual-change wait", async () => {
@@ -229,20 +279,23 @@ suiteFor("database", "valkey")("usable administrator invariant", () => {
   test("two concurrent withdrawals serialize; the second reads the committed population", async () => {
     const first = await person("race-first");
     const second = await person("race-second");
-    const locked = Promise.withResolvers<void>();
+    const locked = Promise.withResolvers<number>();
     const release = Promise.withResolvers<void>();
     const one = withAdminTransaction(change, async (tx) => {
       await tx`UPDATE auth.users SET is_admin=false WHERE id=${first}::uuid`;
-      locked.resolve();
+      const [backend] = await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      locked.resolve(backend!.pid);
       await release.promise;
     });
-    await locked.promise;
+    const pid = await locked.promise;
     const two = withAdminTransaction(change, (tx) => tx`UPDATE auth.users SET is_admin=false WHERE id=${second}::uuid`);
     try {
       // Observe actual lock contention rather than depending on scheduler timing.
       let waiting = false;
-      for (let attempt = 0; attempt < 100 && !waiting; attempt++) {
-        const [row] = await sql`SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event='advisory'`;
+      const deadline = performance.now() + 5000;
+      while (performance.now() < deadline && !waiting) {
+        const [row] = await sql`SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event='advisory'
+          AND ${pid}=ANY(pg_blocking_pids(pid))`;
         waiting = !!row;
         if (!waiting) await Bun.sleep(10);
       }
@@ -252,6 +305,47 @@ suiteFor("database", "valkey")("usable administrator invariant", () => {
     }
     await one;
     await expect(two).rejects.toMatchObject({ code: "LAST_ADMIN" });
+    expect((await listUsableAdmins(sql)).map((row) => row.id)).toEqual([second]);
+  });
+
+  test("a withdrawal racing a device revocation keeps the surviving administrator able to sign in", async () => {
+    const first = await person("withdraw-device-first");
+    const second = await person("withdraw-device-second", { mail: "" });
+    const issuer = "https://race-device.example.test";
+    await settings.set("app.url", issuer);
+    await settings.set("user.app_approval.enabled", true);
+    await settings.set("user.app_approval.origin", "https://phone.example.test");
+    const [device] = await sql<{ id: string }[]>`INSERT INTO auth.app_devices(id,issuer,user_id,name,public_key,assisted)
+      VALUES (${crypto.randomUUID()}::uuid,${issuer},${second}::uuid,'Key','{}',false) RETURNING id`;
+    const ready = Promise.withResolvers<number>(),
+      release = Promise.withResolvers<void>();
+    const withdrawal = withAdminTransaction({ action: "test.withdraw" }, async (tx) => {
+      await tx`UPDATE auth.users SET is_admin=false WHERE id=${first}::uuid`;
+      const [backend] = await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      ready.resolve(backend!.pid);
+      await release.promise;
+    });
+    const pid = await ready.promise;
+    const revoke = createAppApprovalService(sql).revokeUserDevice({ userId: first, admin: true }, second, device!.id);
+    const refusal = revoke.catch((error) => error);
+    try {
+      let waiting = false;
+      const deadline = performance.now() + 5000;
+      while (performance.now() < deadline && !waiting) {
+        waiting =
+          (
+            await sql`SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event='advisory'
+          AND ${pid}=ANY(pg_blocking_pids(pid))`
+          ).length > 0;
+        if (!waiting) await Bun.sleep(10);
+      }
+      expect(waiting).toBe(true);
+    } finally {
+      release.resolve();
+    }
+    await withdrawal;
+    expect(await refusal).toMatchObject({ code: "LAST_ADMIN" });
+    expect((await sql`SELECT revoked_at FROM auth.app_devices WHERE id=${device!.id}::uuid`)[0]?.revoked_at).toBeNull();
     expect((await listUsableAdmins(sql)).map((row) => row.id)).toEqual([second]);
   });
 });

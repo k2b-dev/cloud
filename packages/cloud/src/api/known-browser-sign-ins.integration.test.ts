@@ -20,6 +20,8 @@ import * as settings from "../services/settings";
 import { webauthn } from "../services/webauthn";
 import { createAppApprovalRoutes } from "./app-approval";
 import { createAuthRoutes } from "./auth";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
+import { lockAdmins } from "../services/accounts/admin-guard";
 
 // Same real authority and route fixtures as legal-consent.integration.test.ts.
 // Only credential verification is stubbed; session.create and persistence remain real.
@@ -148,6 +150,45 @@ suite("every successful web sign-in route remembers its browser", () => {
   });
   afterAll(async () => {
     for (const [key, value] of previous) await settings.set(key, value);
+  });
+
+  test("ordinary browser sign-in never waits on the administrator lock and has a fixed SQL budget", async () => {
+    // Warm process caches and the signer before measuring an established sign-in.
+    const app = new Hono().post("/issue", async (c) => c.text(await session.create(c, userId, { method: "password", notify: null })));
+    const issue = () => app.request("/issue", { method: "POST" });
+    expect((await issue()).status).toBe(200);
+    const meter = await meterSql();
+    const ready = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>();
+    const blocker = sql.begin(async (tx) => {
+      await lockAdmins(tx);
+      ready.resolve();
+      await release.promise;
+    });
+    await ready.promise;
+    let response: Response | undefined;
+    const operation = meter.during(async () => {
+      response = await issue();
+    });
+    let completed = false;
+    try {
+      completed = await Promise.race([
+        operation.then(
+          () => true,
+          () => true,
+        ),
+        Bun.sleep(200).then(() => false),
+      ]);
+    } finally {
+      release.resolve();
+      await blocker;
+    }
+    const statements = await operation.finally(() => meter.close());
+    expect(completed).toBe(true);
+    expect(response?.status).toBe(200);
+    expect(statements.filter((statement) => statement.includes("pg_advisory"))).toEqual([]);
+    console.info("P4 ordinary browser sign-in SQL statements", statements.length);
+    expect(statements).toHaveLength(15);
   });
 
   for (const path of [
@@ -279,7 +320,7 @@ suite("every successful web sign-in route remembers its browser", () => {
     }
   });
 
-  test.each(["new", "unmarked", "marked"] as const)(
+  test.each(["new", "unmarked", "marked", "directory"] as const)(
     "admin-login: %s emergency row keeps the browser and marker semantics",
     async (kind) => {
       const originalToken = process.env.ADMIN_LOGIN_TOKEN;
@@ -290,11 +331,12 @@ suite("every successful web sign-in route remembers its browser", () => {
       process.env.ADMIN_LOGIN_TOKEN = token;
       const cookie = newBrowserCookie();
       const create = spyOn(session, "create");
+      const warning = spyOn(console, "warn");
       try {
         let existingId: string | undefined;
         if (kind !== "new") {
           const [existing] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,admin,emergency_admin)
-          VALUES('admin','local','user',true,${kind === "marked"}) RETURNING id`;
+          VALUES('admin',${kind === "directory" ? "ipa" : "local"},'user',${kind !== "directory"},${kind === "marked"}) RETURNING id`;
           if (!existing) throw new Error("Missing emergency fixture");
           existingId = existing.id;
         }
@@ -310,13 +352,16 @@ suite("every successful web sign-in route remembers its browser", () => {
         const [admin] = await sql<
           { id: string; emergency_admin: boolean }[]
         >`SELECT id, emergency_admin FROM auth.users WHERE uid = 'admin'`;
-        expect(admin?.emergency_admin).toBe(kind !== "unmarked");
+        expect(admin?.emergency_admin).toBe(kind === "new" || kind === "marked");
+        if (kind === "directory")
+          expect(warning.mock.calls.some((call) => String(call[1]).includes("Emergency recovery converted a FreeIPA account"))).toBe(true);
         if (!admin) throw new Error("Missing emergency account after sign-in");
         if (existingId) expect(admin.id).toBe(existingId);
         expect(create).toHaveBeenCalledTimes(1);
         expect(await browserRows(admin.id, cookie)).toHaveLength(1);
         expect(response.headers.get("set-cookie")).toContain(cookieHeader(cookie));
       } finally {
+        warning.mockRestore();
         create.mockRestore();
         if (originalToken === undefined) delete process.env.ADMIN_LOGIN_TOKEN;
         else process.env.ADMIN_LOGIN_TOKEN = originalToken;

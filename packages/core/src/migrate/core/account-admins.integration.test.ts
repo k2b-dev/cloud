@@ -112,10 +112,14 @@ databaseSuite()("account admin expansion beside last-release readers and writers
   });
 
   test("ordinary source changes clear both fields and the previous observation", async () => {
-    await db`UPDATE auth.users SET is_admin=true,admin_claim=true,admin_observed_at='2026-01-02T00:00:00Z' WHERE uid='nested-admin'`;
+    await db`UPDATE auth.users SET is_admin=true,admin_claim=true,admin_observed_at='2026-01-02T00:00:00Z',
+      account_expires_observed_at='2026-01-03T00:00:00Z' WHERE uid='nested-admin'`;
     await db`UPDATE auth.users SET source='core',provider='local' WHERE uid='nested-admin'`;
     expect((await db`SELECT is_admin,admin_claim,admin_observed_at::text AS observed FROM auth.users WHERE uid='nested-admin'`)[0]).toEqual(
       { is_admin: false, admin_claim: false, observed: "-infinity" },
+    );
+    expect((await db`SELECT account_expires_observed_at::text AS observed FROM auth.users WHERE uid='nested-admin'`)[0]?.observed).toBe(
+      "-infinity",
     );
   });
 

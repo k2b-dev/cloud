@@ -39,17 +39,30 @@ A delayed, older report cannot restore authority removed by a newer report.
 Use Operations to verify that synchronization succeeds; a failed sync or a
 longer configured schedule extends the convergence window.
 
-Before removing administrator authority, locking or deleting an account, setting
-an expiry date, or removing its last sign-in method, keep another active
-administrator with no expiry date and a configured sign-in method. The emergency
-account does not count. Directory locks and expiry, and signing out everywhere,
-still take effect; the audit records when no usable administrator remains.
+Cloud refuses manual changes that would remove the last usable administrator
+or the last usable administrator with no expiry date. An administrator counts
+only while active, not expired and able to sign in through an enabled account
+category and a configured sign-in method. The emergency account does not count.
+Directory locks and expiry, and signing out everywhere, still take effect; the
+audit records when no usable administrator remains.
 
-Before switching a Core account to FreeIPA, or deleting or returning a FreeIPA
-account, remove its administrator authority through its current owner. Cloud
+Passkeys count as a sign-in method only for their registered RP hostname. Core
+marks existing passkeys with the current `app.url` hostname during the upgrade
+and revisits unmarked keys from older registration processes at each start.
+Changing that hostname requires another working sign-in method; keys for the
+previous hostname do not protect a later removal of the replacement method.
+
+Before switching a Core account to FreeIPA, or deleting, returning or removing
+realm membership from a FreeIPA administrator, remove its administrator
+authority through its current owner. Cloud
 checks this before contacting the directory. A grant made while the directory
 operation runs cannot reverse that operation; the audit records a resulting
 loss of the last usable administrator.
+
+Expiry cleanup skips accounts renewed before its directory deletion starts.
+Once that deletion succeeds, Cloud commits the deletion or return even if a
+renewal ran during the call, so the account cannot retain authority through a
+directory identity that no longer exists.
 
 Rolling back applications retains the account fields and compatibility
 projection. Older applications keep the last stored administrator population.

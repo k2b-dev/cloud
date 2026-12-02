@@ -492,7 +492,7 @@ export const create = async (params: {
   };
 };
 
-export const update = async (params: { id: string; data: UpdateUserData }): Promise<MutationResult<void>> => {
+export const update = async (params: { actor?: AuditActor; id: string; data: UpdateUserData }): Promise<MutationResult<void>> => {
   const user = await getMinimal({ id: params.id });
   if (!user) return { ok: false, error: "User not found", status: 404 };
 
@@ -513,6 +513,7 @@ export const update = async (params: { id: string; data: UpdateUserData }): Prom
   }
 
   return providers.local.users.update({
+    actor: params.actor,
     id: params.id,
     data: params.data,
   });
@@ -557,6 +558,7 @@ export const setExpiry = async (params: {
     const serviceSession = await getServiceIpaSession();
     if (!serviceSession.ok) return serviceSession;
     return providers.ipa.users.setExpiry({
+      actor: params.actor,
       ipaSession: serviceSession.data,
       id: params.id,
       expiryDate: params.expiryDate,
@@ -567,6 +569,7 @@ export const setExpiry = async (params: {
   if (!parsed.ok) return { ok: false, error: parsed.error, status: 400 };
 
   return providers.local.users.setExpiry({
+    actor: params.actor,
     id: params.id,
     profile: user.profile,
     accountExpires: parsed.date,
@@ -666,7 +669,7 @@ export const resetPassword = async (params: { id: string }): Promise<MutationRes
   return result;
 };
 
-export const switchProvider = async (params: { id: string; provider: UserProvider }): Promise<MutationResult<void>> => {
+export const switchProvider = async (params: { actor?: AuditActor; id: string; provider: UserProvider }): Promise<MutationResult<void>> => {
   const user = await getMinimal({ id: params.id });
   if (!user) return { ok: false, error: "User not found", status: 404 };
   const freeIpaConfig = await getFreeIpaConfig();
@@ -693,7 +696,7 @@ export const switchProvider = async (params: { id: string; provider: UserProvide
     }
 
     return remoteAdminMutation(
-      { id: params.id, source: "core", operation: "switch_provider", rejectAdmin: true, removesUsable: true },
+      { id: params.id, source: "core", actor: params.actor, operation: "switch_provider", rejectAdmin: true, removesUsable: true },
       async () => {
         const result = await providers.ipa.users.create({
           ipaSession: serviceSession.data,
@@ -715,7 +718,7 @@ export const switchProvider = async (params: { id: string; provider: UserProvide
   }
 
   const result = await remoteAdminMutation(
-    { id: params.id, source: "freeipa", operation: "switch_provider", rejectAdmin: true, removesUsable: true },
+    { id: params.id, source: "freeipa", actor: params.actor, operation: "switch_provider", rejectAdmin: true, removesUsable: true },
     async () => {
       const response = await freeipa.client.call({
         url: freeIpaConfig.url,

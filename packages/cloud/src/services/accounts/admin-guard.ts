@@ -6,8 +6,9 @@ import { audit, type AuditActor, type AuditTarget } from "../audit";
 import { getFreeIpaConfig } from "../freeipa-config";
 import { readStates } from "../settings/store";
 import { adminSql, emergencyIdentitySql } from "./identity";
+import { resolveWebAuthnRp } from "../webauthn-rp";
 
-export type AdminChange = { action: string; actor?: AuditActor; target?: AuditTarget; forced?: boolean; warnIfNone?: boolean };
+export type AdminChange = { action: string; actor?: AuditActor; target?: AuditTarget; forced?: boolean };
 export const touchesAdminSignIn = (keys: string[]): boolean =>
   keys.some((key) =>
     [
@@ -42,7 +43,7 @@ export const lockAdmins = async (tx: SQL): Promise<void> => {
 
 /** Configuration, never network reachability, determines whether a credential is usable. */
 export const readUsableAdminPolicy = async (db: SQL) => {
-  const categories = await readStates(["user.category.login.enabled", "user.category.freeipa.enabled"], db);
+  const categories = await readStates(["user.category.login.enabled", "user.category.freeipa.enabled", "app.url"], db);
   const enabled = (key: string) => {
     const state = categories.get(key);
     return state?.stored !== "unreadable" && state?.value === true;
@@ -56,6 +57,15 @@ export const readUsableAdminPolicy = async (db: SQL) => {
   }
   let issuer = "";
   let app = false;
+  let passkeyRp = "";
+  const url = categories.get("app.url");
+  if (url?.stored !== "unreadable" && typeof url?.value === "string") {
+    try {
+      passkeyRp = resolveWebAuthnRp({ appUrl: url.value, appName: "" }).rpID;
+    } catch {
+      /* Invalid configuration supplies no RP. */
+    }
+  }
   try {
     const config = await readAppApprovalConfig(db);
     issuer = config.issuer;
@@ -69,6 +79,7 @@ export const readUsableAdminPolicy = async (db: SQL) => {
     directoryPassword,
     app,
     issuer,
+    passkeyRp,
   };
 };
 
@@ -80,7 +91,7 @@ export const usableAdminSql = (alias: string, policy: Awaited<ReturnType<typeof 
     AND NOT ${emergencyIdentitySql(alias)}
     AND ((${sql(`${alias}.source`)}='core' AND ${policy.core})
       OR (${sql(`${alias}.source`)}='freeipa' AND ${policy.freeipa}))
-    AND (EXISTS (SELECT 1 FROM auth.webauthn_credentials c WHERE c.user_id=${id})
+    AND (EXISTS (SELECT 1 FROM auth.webauthn_credentials c WHERE c.user_id=${id} AND c.rp_id=${policy.passkeyRp} AND ${!!policy.passkeyRp})
       OR ${app ? sql`EXISTS (SELECT 1 FROM auth.app_devices d WHERE d.user_id=${id} AND d.issuer=${issuer} AND d.revoked_at IS NULL)` : sql`false`}
       OR (${sql(`${alias}.source`)}='core' AND NULLIF(trim(${sql(`${alias}.mail`)}),'') IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM auth.users directory WHERE directory.source='freeipa'
@@ -102,13 +113,16 @@ export const losesAdminInvariant = (before: UsableAdmin[], after: UsableAdmin[])
 export const guardAdmins = async <T>(tx: SQL, change: AdminChange, write: () => Promise<T>): Promise<T> => {
   await lockAdmins(tx);
   const before = await listUsableAdmins(tx);
-  const [forcedTarget] =
-    change.forced && change.target?.type === "user"
-      ? await tx`SELECT 1 FROM auth.users WHERE id=${change.target.id}::uuid AND is_admin AND profile='user'`
+  const targetState = async () =>
+    change.target?.type === "user"
+      ? tx`SELECT source,profile,is_admin,status,account_expires,mail
+    FROM auth.users WHERE id=${change.target.id}::uuid AND is_admin AND profile='user'`
       : [];
+  const [forcedTarget] = change.forced ? await targetState() : [];
   const result = await write();
   const after = await listUsableAdmins(tx);
-  if (losesAdminInvariant(before, after) || (change.forced && (forcedTarget || change.warnIfNone) && after.length === 0)) {
+  const changedTarget = forcedTarget && JSON.stringify(forcedTarget) !== JSON.stringify((await targetState())[0]);
+  if (losesAdminInvariant(before, after) || (change.forced && changedTarget && after.length === 0)) {
     if (!change.forced) throw new AdminGuardError();
     await audit.record(
       {
@@ -122,6 +136,41 @@ export const guardAdmins = async <T>(tx: SQL, change: AdminChange, write: () => 
     );
   }
   return result;
+};
+
+class RetryAdminTransaction extends Error {}
+
+/** Ordinary accounts serialize only on the affected rows. A grant must wait for
+ * that row too. Release those locks before retrying an administrator change in
+ * the global lock order; never upgrade from a row lock to the advisory lock.
+ * Directory email changes also lock every Core account whose link they affect.
+ */
+export const withAccountAdminTransaction = async <T>(
+  userId: string,
+  change: AdminChange,
+  write: (tx: SQL) => Promise<T>,
+  db: SQL = sql,
+  directoryMail?: string | null,
+): Promise<T> => {
+  try {
+    return await db.begin(async (tx) => {
+      const users = await tx<{ is_admin: boolean; profile: string }[]>`SELECT u.is_admin,u.profile FROM auth.users u
+        WHERE u.id=${userId}::uuid ${
+          directoryMail === undefined
+            ? sql``
+            : sql`OR (u.source='core' AND NULLIF(trim(u.mail),'') IS NOT NULL
+          AND (lower(trim(u.mail))=lower(trim(${directoryMail})) OR EXISTS
+            (SELECT 1 FROM auth.users target WHERE target.id=${userId}::uuid AND target.source='freeipa'
+              AND lower(trim(target.mail))=lower(trim(u.mail)))))`
+        }
+        ORDER BY u.id FOR UPDATE`;
+      if (users.some((user) => user.is_admin && user.profile === "user")) throw new RetryAdminTransaction();
+      return write(tx);
+    });
+  } catch (error) {
+    if (error instanceof RetryAdminTransaction) return withAdminTransaction(change, write, db);
+    throw error;
+  }
 };
 
 /** A denied attempt is written only after rollback, so the rollback cannot erase it. */

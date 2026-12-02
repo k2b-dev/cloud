@@ -10,7 +10,7 @@ import { sql } from "../../runtime/clients";
 import { calculateIpaProfileFromGroupNames } from "../account-model";
 import { ordinaryAccountIdentity } from "../accounts/identity";
 import { getFreeIpaConfig } from "../freeipa-config";
-import { withAdminTransaction } from "../accounts/admin-guard";
+import { withAccountAdminTransaction } from "../accounts/admin-guard";
 
 type DbRow = Record<string, unknown>;
 
@@ -103,7 +103,8 @@ const getEffectiveUserGroupsWithMirrorFallback = async (userId: string): Promise
 export const updateUserIpaProfile = async (userId: string): Promise<void> => {
   const groups = await getEffectiveUserGroupsWithMirrorFallback(userId);
   const profile = await calculateIpaProfile(groups);
-  await withAdminTransaction(
+  await withAccountAdminTransaction(
+    userId,
     { action: "accounts.source.profile", target: { type: "user", id: userId }, forced: true },
     (tx) => tx`
     UPDATE auth.users

@@ -58,6 +58,7 @@ import { startWorkflowEventRetention } from "@k2b/cloud/workflows/store";
 import type { createAiNotificationService } from "./ai-notifications";
 import { appApprovalRuntime } from "./app-approval-runtime";
 import { rememberApps } from "./known-apps";
+import { migratePasskeyRpIds } from "./migrate/core/passkey-rp";
 import { migrateAccountAdmins } from "./migrate/core/account-admins";
 import { migrate as migrateAnnouncements } from "./migrate/core/announcements";
 import { migrate as migrateAppApproval } from "./migrate/core/app-approval";
@@ -183,6 +184,7 @@ export const runCoreSetup = async (): Promise<void> => {
     { name: "announcements", run: migrateAnnouncements },
     { name: "notifications", run: migrateNotifications },
     { name: "settings", run: migrateSettings },
+    { name: "passkey-rp", run: migratePasskeyRpIds },
     { name: "account-admins", run: migrateAccountAdmins },
     { name: "storage-buckets", run: migrateStorageBuckets },
     { name: "app-domains", run: migrateAppDomains },

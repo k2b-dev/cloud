@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { withTableLock } from "@k2b/cloud/services/migration-ddl";
+import { withTableLock, addColumns } from "@k2b/cloud/services/migration-ddl";
 import { invalidateSettingsCache } from "@k2b/cloud/services/settings";
 import { decryptValue, encryptValue } from "@k2b/cloud/services/settings/crypto";
 import type { TransactionSQL } from "bun";
@@ -9,6 +9,7 @@ import { withoutRoomAccessBackfillEvents } from "./room-access-backfill";
  * Mapping, population comparison and audit still commit together in migrateAccountAdmins.
  */
 const expandAccountAdminSchema = async (tx: TransactionSQL): Promise<void> => {
+  await addColumns(tx, "auth.users", { account_expires_observed_at: "TIMESTAMPTZ NOT NULL DEFAULT '-infinity'" });
   const [installed] = await tx`SELECT 1 FROM pg_attribute WHERE attrelid='auth.users'::regclass
     AND attname='is_admin' AND NOT attisdropped`;
   if (installed) return;
@@ -29,6 +30,7 @@ const expandAccountAdminSchema = async (tx: TransactionSQL): Promise<void> => {
       BEGIN
         IF TG_OP='UPDATE' AND NEW.source IS DISTINCT FROM OLD.source THEN
           NEW.admin_claim := false; NEW.is_admin := false; NEW.admin_observed_at := '-infinity';
+          NEW.account_expires_observed_at := '-infinity';
           -- The previous release's emergency recovery explicitly restores local admin=true.
           IF NEW.source='core' AND NEW.admin THEN NEW.is_admin := true; END IF;
         END IF;

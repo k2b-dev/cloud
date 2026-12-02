@@ -3,7 +3,7 @@ import type { User } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { err, fail, freeipa, ok, type Result } from "../../server/services";
 import { dates } from "../../shared";
-import { accountLockedSql, isAccountLocked } from "../account-lock";
+import { accountLockedSql } from "../account-lock";
 import { getConfiguredExpiryDays, parseIpaAccountTransitionPolicy } from "../account-model";
 import { applyIpaAccountTransitionPolicy } from "../accounts/switching";
 import { audit } from "../audit";
@@ -341,7 +341,14 @@ export const accountLifecycle = {
     for (let index = 0; index < rows.length; index += 1) {
       await checkpoint(index === 0);
       const row = rows[index]!;
-      await session.revokeAllForUser(row.id as string);
+      await withAdminTransaction(
+        { action: "accounts.lifecycle.expire", target: { type: "user", id: row.id as string }, forced: true },
+        async (tx) => {
+          const [expired] = await tx`SELECT id FROM auth.users WHERE id=${row.id as string}::uuid AND source='freeipa'
+          AND account_expires<=clock_timestamp() FOR UPDATE`;
+          if (expired) await session.revokeAllForUserInTransaction(tx, row.id as string);
+        },
+      );
     }
     const ipaSession = await freeipa.session.getServiceSession({
       url: freeIpaConfig.url,
@@ -364,7 +371,15 @@ export const accountLifecycle = {
       const uid = row.uid as string;
       const previousProfile = (row.profile as User["profile"] | null) ?? "guest";
       // Locked since the scan: leave it to the sync, which applies the transition once FreeIPA unlocks it.
-      if (await isAccountLocked(userId)) {
+      const current = await withAdminTransaction(
+        { action: "accounts.lifecycle.expire", target: { type: "user", id: userId }, forced: true },
+        async (tx) => {
+          const [expired] = await tx`SELECT id FROM auth.users WHERE id=${userId}::uuid AND source='freeipa'
+          AND account_expires<=clock_timestamp() AND NOT ${accountLockedSql(sql`auth.users.id`)} FOR UPDATE`;
+          return !!expired;
+        },
+      );
+      if (!current) {
         summary.skipped += 1;
         continue;
       }
@@ -378,9 +393,13 @@ export const accountLifecycle = {
 
       try {
         if (transitionPolicy === "delete") {
-          await withAdminTransaction(
+          const changed = await withAdminTransaction(
             { action: "accounts.lifecycle.expire", target: { type: "user", id: userId }, forced: true },
             async (tx) => {
+              // The directory deletion already succeeded. A concurrent renewal
+              // cannot leave an administrator backed by a deleted directory identity.
+              const [current] = await tx`SELECT id FROM auth.users WHERE id=${userId}::uuid AND source='freeipa' FOR UPDATE`;
+              if (!current) return false;
               await writeDeletedAccountAudit({
                 db: tx,
                 userId,
@@ -395,12 +414,19 @@ export const accountLifecycle = {
                 },
               });
               await tx`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
+              return true;
             },
           );
+          if (!changed) {
+            summary.skipped += 1;
+            continue;
+          }
         } else {
-          await withAdminTransaction(
+          const changed = await withAdminTransaction(
             { action: "accounts.lifecycle.expire", target: { type: "user", id: userId }, forced: true },
             async (tx) => {
+              const [current] = await tx`SELECT id FROM auth.users WHERE id=${userId}::uuid AND source='freeipa' FOR UPDATE`;
+              if (!current) return false;
               const target = await applyIpaAccountTransitionPolicy({
                 userId,
                 currentProfile: previousProfile,
@@ -422,8 +448,13 @@ export const accountLifecycle = {
                   policy: transitionPolicy,
                 },
               });
+              return true;
             },
           );
+          if (!changed) {
+            summary.skipped += 1;
+            continue;
+          }
         }
         summary.changed += 1;
       } catch (error) {
@@ -461,9 +492,12 @@ export const accountLifecycle = {
       const userId = row.id as string;
       const uid = row.uid as string;
       try {
-        await withAdminTransaction(
+        const changed = await withAdminTransaction(
           { action: "accounts.lifecycle.expire", target: { type: "user", id: userId }, forced: true },
           async (tx) => {
+            const [expired] = await tx`SELECT id FROM auth.users WHERE id=${userId}::uuid AND source='core' AND profile='guest'
+              AND account_expires<=clock_timestamp() FOR UPDATE`;
+            if (!expired) return false;
             await writeDeletedAccountAudit({
               db: tx,
               userId,
@@ -475,9 +509,11 @@ export const accountLifecycle = {
               reason: "guest_expired_deleted",
             });
             await tx`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
+            return true;
           },
         );
-        summary.changed += 1;
+        if (changed) summary.changed += 1;
+        else summary.skipped += 1;
       } catch (error) {
         summary.failed += 1;
         log.error("Failed to delete expired guest account", {
@@ -513,9 +549,12 @@ export const accountLifecycle = {
       const userId = row.id as string;
       const uid = row.uid as string;
       try {
-        await withAdminTransaction(
+        const changed = await withAdminTransaction(
           { action: "accounts.lifecycle.expire", target: { type: "user", id: userId }, forced: true },
           async (tx) => {
+            const [expired] = await tx`SELECT id FROM auth.users WHERE id=${userId}::uuid AND source='core' AND profile='user'
+              AND account_expires<=clock_timestamp() FOR UPDATE`;
+            if (!expired) return false;
             await writeDeletedAccountAudit({
               db: tx,
               userId,
@@ -527,9 +566,11 @@ export const accountLifecycle = {
               reason: "local_user_expired_deleted",
             });
             await tx`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
+            return true;
           },
         );
-        summary.changed += 1;
+        if (changed) summary.changed += 1;
+        else summary.skipped += 1;
       } catch (error) {
         summary.failed += 1;
         log.error("Failed to delete expired local user account", {
@@ -741,6 +782,7 @@ export const accountLifecycle = {
       const expiresAt = new Date(Date.now() + configuredDays * DAY_MS);
       expiresAt.setUTCHours(23, 59, 59, 0);
       const ipaExpiry = freeipa.util.toGeneralizedTime(expiresAt);
+      const [observation] = await sql<{ at: string }[]>`SELECT clock_timestamp()::text AS at`;
 
       const response = await freeipa.client.call({
         url: freeIpaConfig.url,
@@ -755,8 +797,8 @@ export const accountLifecycle = {
 
       await sql`
         UPDATE auth.users
-        SET account_expires = ${expiresAt}
-        WHERE id = ${config.user.id}::uuid
+        SET account_expires = ${expiresAt},account_expires_observed_at=${observation!.at}::timestamptz
+        WHERE id = ${config.user.id}::uuid AND account_expires_observed_at<${observation!.at}::timestamptz
       `;
       await sql`
         INSERT INTO auth.user_ipa_data (user_id, synced_at)

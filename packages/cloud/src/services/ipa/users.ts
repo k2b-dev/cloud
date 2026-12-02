@@ -1,4 +1,5 @@
 import { remoteAdminMutation } from "../accounts/admin-remote";
+import type { AuditActor } from "../audit";
 import { adminMutation } from "../accounts/admin-guard";
 import { password } from "@k2b/stdlib";
 import type { MutationResult, UserProfile } from "../../contracts/shared";
@@ -742,7 +743,12 @@ export const resetPassword = async (params: {
 /**
  * Set or remove account expiration date.
  */
-export const setExpiry = async (params: { ipaSession: string; id: string; expiryDate: string | null }): Promise<MutationResult<void>> => {
+export const setExpiry = async (params: {
+  actor?: AuditActor;
+  ipaSession: string;
+  id: string;
+  expiryDate: string | null;
+}): Promise<MutationResult<void>> => {
   const unavailable = await ensureFreeIpaMutationAvailable();
   if (unavailable) return unavailable;
   const [user] = await sql<{ uid: string; source: string }[]>`SELECT uid,source FROM auth.users WHERE id=${params.id}::uuid`;
@@ -751,13 +757,24 @@ export const setExpiry = async (params: { ipaSession: string; id: string; expiry
   if (expires && !Number.isFinite(expires.getTime())) return { ok: false, error: "Invalid account expiry", status: 400 };
   expires?.setUTCHours(23, 59, 59, 0);
   if (user.source === "core")
-    return adminMutation({ action: "accounts.user.set_expiry", target: { type: "user", id: params.id } }, async (tx) => {
-      await tx`UPDATE auth.users SET account_expires=${expires} WHERE id=${params.id}::uuid`;
-      return { ok: true, data: undefined };
-    });
+    return adminMutation(
+      { action: "accounts.user.set_expiry", actor: params.actor, target: { type: "user", id: params.id } },
+      async (tx) => {
+        await tx`UPDATE auth.users SET account_expires=${expires} WHERE id=${params.id}::uuid`;
+        return { ok: true, data: undefined };
+      },
+    );
   const url = await getIpaUrl();
   return remoteAdminMutation(
-    { id: params.id, source: "freeipa", operation: "set_expiry", rejectAdmin: false, removesUsable: expires !== null },
+    {
+      id: params.id,
+      actor: params.actor,
+      source: "freeipa",
+      operation: "set_expiry",
+      rejectAdmin: false,
+      removesUsable: true,
+      nextExpiry: expires,
+    },
     async () => {
       const response = await freeipa.client.call({
         url,
@@ -775,8 +792,8 @@ export const setExpiry = async (params: { ipaSession: string; id: string; expiry
         : { ok: true, data: undefined };
     },
     async (tx, _data, observedAt) => {
-      await tx`UPDATE auth.users SET account_expires=${expires},admin_observed_at=${observedAt}::timestamptz
-      WHERE id=${params.id}::uuid AND source='freeipa' AND admin_observed_at<=${observedAt}::timestamptz`;
+      await tx`UPDATE auth.users SET account_expires=${expires},account_expires_observed_at=${observedAt}::timestamptz
+      WHERE id=${params.id}::uuid AND source='freeipa' AND account_expires_observed_at<=${observedAt}::timestamptz`;
       await tx`INSERT INTO auth.user_ipa_data(user_id,synced_at) VALUES (${params.id}::uuid,now())
       ON CONFLICT(user_id) DO UPDATE SET synced_at=EXCLUDED.synced_at`;
       return { ok: true, data: undefined };

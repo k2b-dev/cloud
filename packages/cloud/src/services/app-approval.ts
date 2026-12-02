@@ -1,4 +1,4 @@
-import { AdminGuardError, withAdminTransaction } from "./accounts/admin-guard";
+import { AdminGuardError, withAdminTransaction, withAccountAdminTransaction } from "./accounts/admin-guard";
 import { AppApprovalError, type AppApprovalConfig, readAppApprovalConfig } from "./app-approval-config";
 export { AppApprovalError, readAppApprovalConfig, type AppApprovalConfig } from "./app-approval-config";
 import type { SQL } from "bun";
@@ -48,7 +48,9 @@ const guardDeviceChange = async <T>(
   connection: SQL,
 ): Promise<T> => {
   try {
-    return await withAdminTransaction(change, write, connection);
+    return await (change.target?.type === "user" && typeof change.target.id === "string"
+      ? withAccountAdminTransaction(change.target.id, change, write, connection)
+      : withAdminTransaction(change, write, connection));
   } catch (error) {
     if (error instanceof AdminGuardError) throw new AppApprovalError("LAST_ADMIN", 409);
     throw error;
@@ -798,6 +800,15 @@ export const createAppApprovalService = (
         proof.expiresAt > proof.issuedAt + limits.proofSeconds
       )
         return reject("FORBIDDEN", 403);
+      // Authenticate the proof before taking any global administrator lock.
+      // The transaction rechecks the device and its immutable key before consuming the nonce.
+      const [verified] = await db()<DeviceRow[]>`SELECT * FROM auth.app_devices WHERE id=${proof.deviceId}::uuid AND issuer=${cfg.issuer}`;
+      if (
+        !verified ||
+        verified.revoked_at ||
+        !(await verify(AppDevicePublicKeySchema.parse(verified.public_key), appDeviceProofMessage(proof), signature))
+      )
+        return reject("FORBIDDEN", 403);
       await cleanup();
       let decidedBrowserId: string | undefined;
       const run = async (tx: SQL) => {
@@ -812,7 +823,7 @@ export const createAppApprovalService = (
         }
         const device = await activeDevice(tx, proof.deviceId, cfg.issuer);
         if (changeUserId && device.user_id !== changeUserId) return reject("CONFLICT", 409);
-        if (!(await verify(AppDevicePublicKeySchema.parse(device.public_key), appDeviceProofMessage(proof), signature)))
+        if (device.user_id !== verified.user_id || JSON.stringify(device.public_key) !== JSON.stringify(verified.public_key))
           return reject("FORBIDDEN", 403);
         const used =
           await tx`INSERT INTO auth.app_device_proofs(device_id,jti,expires_at) VALUES (${device.id}::uuid,${proof.jti}::uuid,${new Date((proof.expiresAt + 5) * 1000)}) ON CONFLICT DO NOTHING RETURNING jti`;
@@ -1029,8 +1040,13 @@ export const createAppApprovalService = (
         return { state };
       };
       const outcome =
-        proof.command.operation === "revoke" || proof.command.operation === "change"
-          ? await guardDeviceChange({ action: "auth.app.device.revoke", target: { type: "app_device", id: proof.deviceId } }, run, db())
+        proof.command.operation === "revoke" ||
+        (proof.command.operation === "change" && proof.command.kind === "revoke" && proof.command.decision === "approve")
+          ? await guardDeviceChange(
+              { action: "auth.app.device.revoke", actor: { userId: verified.user_id }, target: { type: "user", id: verified.user_id } },
+              run,
+              db(),
+            )
           : await db().begin(run);
       if (outcome.operation !== undefined) {
         const command = proof.command;
