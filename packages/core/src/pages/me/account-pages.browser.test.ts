@@ -273,7 +273,7 @@ const open = async (view: View, path: Path, locale: "en" | "de", query = "") => 
     `<!doctype html><html lang="${locale}" class="light"><head><meta name="viewport" content="width=device-width, initial-scale=1">` +
       `${plex.links}<link rel="stylesheet" href="${origin}/public/fonts.css"><link rel="stylesheet" href="${origin}/public/tabler-icons.css"><style>${css}</style>` +
       `<style>html,body{height:100%;margin:0}main{position:fixed;inset:0;display:flex}</style></head>` +
-      `<body class="k2b-ui"><main class="layout-content-main k2-ui" style="${CORE_CANVAS}">${await content(path, locale, query)}</main></body></html>`,
+      `<body class="k2b-ui"><main class="layout-content-main k2-ui" data-k2-host-navigation style="${CORE_CANVAS}">${await content(path, locale, query)}</main></body></html>`,
   );
   await tab.evaluate(() => document.fonts.ready);
   return tab;

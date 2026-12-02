@@ -121,7 +121,7 @@ const page = (state: State, dark: boolean) =>
   `<!doctype html><html lang="de" class="${dark ? "dark" : "light"}" data-state='${JSON.stringify(state)}'><head><meta charset="utf-8">` +
   `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="${origin}/tabler-icons.css">` +
   `<style>${css}</style><style>${shell}</style></head>` +
-  `<body class="k2b-ui k2-ui"><div id="frame"><nav id="rail" aria-hidden="true">${rail}</nav><div id="root"></div></div>` +
+  `<body class="k2b-ui k2-ui" data-k2-host-navigation><div id="frame"><nav id="rail" aria-hidden="true">${rail}</nav><div id="root"></div></div>` +
   `<script src="/harness.js"></script></body></html>`;
 
 /** Opens a screen; the record's state comes from the test, as the server would read it for the agent. */
