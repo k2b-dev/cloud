@@ -52,6 +52,11 @@ const open = async (width: number, { attach = false, end = false } = {}) => {
     await page.waitForFunction(() => window.__narrowReady === true);
     await settled(page);
     expect(await list(page)).toBe(before);
+    // The attached server grip must report its rendered width before focus or pointer activation.
+    await page.waitForFunction(
+      (width) => document.querySelector('.k2-grip[aria-label="Personen"]')?.getAttribute("aria-valuenow") === String(width),
+      before,
+    );
     return before;
   };
   return { page, errors, load };
@@ -123,3 +128,36 @@ for (const attach of [false, true])
       await page.close();
     }
   });
+
+test("an inserted pane retargets the existing seam, including its reset", async () => {
+  const { page, errors, load } = await open(1440);
+  try {
+    await load();
+    const first = page.locator(".k2-grip").first();
+    await first.focus();
+    await page.keyboard.press("ArrowRight");
+    await settled(page);
+    expect(await list(page)).toBe(440);
+    await page.getByRole("button", { name: "Insert pane" }).click();
+    await first.focus();
+    await page.keyboard.press("ArrowLeft");
+    await settled(page);
+    await page.keyboard.press("Enter");
+    await settled(page);
+    expect(await list(page)).toBe(440);
+    expect(await first.getAttribute("aria-valuenow")).toBe("380");
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});
+
+test("the phone still gives a narrow pane the full row", async () => {
+  const { page, errors, load } = await open(390);
+  try {
+    expect(await load()).toBe(390);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});

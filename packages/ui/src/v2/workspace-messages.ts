@@ -11,11 +11,13 @@ const workspaceMessages = i18n.define({
     en: {
       hideSidebar: "Hide sidebar",
       controlsFailed: "This part of the page could not be loaded.",
+      width: ({ px }: { px: number }) => `${px} px`,
       reloadPage: "Reload page",
     },
     de: {
       hideSidebar: "Seitenleiste ausblenden",
       controlsFailed: "Dieser Teil der Seite konnte nicht geladen werden.",
+      width: ({ px }: { px: number }) => `${px} px`,
       reloadPage: "Seite neu laden",
     },
   },

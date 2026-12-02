@@ -77,7 +77,9 @@ const SeamGrip = (props: { grip: SeamGrip }) => {
     onChange: (px) => props.grip.onChange(px),
     min: () => props.grip.width.min,
     reset: () => props.grip.width.default,
-    rest: props.grip.rest,
+    get rest() {
+      return props.grip.rest;
+    },
     direction: () => props.grip.direction(),
     measure: (element) => props.grip.measure(element),
     // the row of columns around the seam and every column in it

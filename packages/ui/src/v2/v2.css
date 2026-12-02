@@ -285,6 +285,7 @@
   --k2-accent-edge-dark: initial;
   --k2-pane-w: initial;
   --k2-pane-min: initial;
+  --k2-pane-narrow: initial;
   --k2-ws-side: initial;
   --k2-ws-side-min: initial;
   --k2-ws-toggle: initial;
@@ -800,15 +801,13 @@
   width: calc(var(--k2-pane-w) - 1px);
 }
 /* a pane with a `narrow` width stands at it in a narrow split, until its grip moves it */
-@media (min-width: 768px) {
-  @container k2-host (max-width: 1079.98px) {
-    .k2-ui .k2-split > .k2-pane[data-narrow] {
-      width: var(--k2-pane-narrow);
-    }
-    /* one primitive: Pane.Split puts a seam after every pane */
-    .k2-ui .k2-split > .k2-seam + .k2-pane[data-narrow] {
-      width: calc(var(--k2-pane-narrow) - 1px);
-    }
+@container k2-host (width < 1080px) {
+  .k2-ui .k2-split > .k2-pane[data-narrow] {
+    width: var(--k2-pane-narrow);
+  }
+  /* one primitive: Pane.Split puts a seam after every pane */
+  .k2-ui .k2-split > .k2-seam + .k2-pane[data-narrow] {
+    width: calc(var(--k2-pane-narrow) - 1px);
   }
 }
 /* every pane brings the seam after it; the last pane has none */
@@ -9478,6 +9477,7 @@
   }
   /* one primitive: Pane.Split puts a seam after every pane */
   .k2-ui .k2-split > .k2-pane,
+  .k2-ui .k2-split > .k2-pane[data-width],
   .k2-ui .k2-split > .k2-seam + .k2-pane[data-width] {
     flex: none;
     width: auto;
