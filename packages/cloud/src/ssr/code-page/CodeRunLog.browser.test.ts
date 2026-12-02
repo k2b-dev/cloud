@@ -55,7 +55,7 @@ beforeAll(async () => {
   if (!iconFont) throw new Error("Missing icon font");
   fonts.set("/__icons.woff2", await Bun.file(resolve(dirname(iconPath), iconFont)).arrayBuffer());
   icons = icons.replace(/url\([^)]+\)/, 'url("/__icons.woff2")');
-  const plexPath = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/plex.css"));
+  const plexPath = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css"));
   const plex = await Bun.file(plexPath).text();
   for (const file of new Set(plex.match(/\.\/fonts\/[^)"']+\.woff2/g) ?? []))
     fonts.set(file.slice(1), await Bun.file(resolve(dirname(plexPath), file)).arrayBuffer());

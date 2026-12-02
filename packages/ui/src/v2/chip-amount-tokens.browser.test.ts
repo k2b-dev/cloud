@@ -56,7 +56,7 @@ const open = async (theme: string, tones: boolean, variant?: "mark" | "mixed", l
     if (path !== "/") return route.fulfill({ path: resolve(dist, `.${path}`) });
     return route.fulfill({
       contentType: "text/html",
-      body: `<!doctype html><html lang="${locale}" data-theme="${theme}"><head><meta charset="utf-8"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>html,body{margin:0;min-height:100%}body{background:var(--k2-surface)}</style></head><body class="k2-ui" data-theme="${theme}" ${tones ? `style="--k2-amount-in:${inks[0]};--k2-amount-out:${inks[1]}"` : ""}>${markup(locale, variant)}</body></html>`,
+      body: `<!doctype html><html lang="${locale}" data-theme="${theme}"><head><meta charset="utf-8"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>html,body{margin:0;min-height:100%}body{background:var(--k2-surface)}</style></head><body class="k2-ui" data-theme="${theme}" ${tones ? `style="--k2-amount-in:${inks[0]};--k2-amount-out:${inks[1]}"` : ""}>${markup(locale, variant)}</body></html>`,
     });
   });
   await page.goto("http://amount-tokens.test/");

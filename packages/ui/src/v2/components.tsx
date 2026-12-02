@@ -22,7 +22,7 @@ import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { InBarStart, watchFold } from "./bar-fold";
 import { ActionButton } from "./button";
-import { SidebarAwayContext } from "./columns-context";
+import { RailContext } from "./columns-context";
 import { RowOpen } from "./content";
 import { Input, MarkCheck } from "./controls";
 import { linkOr } from "./link";
@@ -35,7 +35,6 @@ import { useOverlayMessages } from "./overlay-messages";
 import { PaneFloatContext, type StatusSelection } from "./pane-float";
 import { useStatusToolbar } from "./status-toolbar";
 import type { Action, OnNavigate, Person, Status, TwoActions } from "./types";
-import { useWorkspaceMessages } from "./workspace-messages";
 
 // Layer 2: components made only of the primitives. They exist where a form must be the same everywhere.
 
@@ -103,7 +102,11 @@ export type NavItem = NavEntryBase &
     | {
         /** The entries it folds away; they stand one level further in. */
         items: readonly NavItem[];
-        icon?: undefined;
+        /**
+         * Its symbol in the rail, where the entry opens its entries as a menu beside it (`navRail`). A fold
+         * without one keeps its sidebar from the rail.
+         */
+        icon?: string;
         face?: undefined;
         color?: undefined;
         href?: undefined;
@@ -155,6 +158,12 @@ export type NavProps = {
   icon: string;
   /** The search under the name. */
   search?: NavSearch;
+  /**
+   * The container the page works in, such as a base or a notebook, with the way to switch to another (a `Menu`, its
+   * words in a `Canvas`): it stands under the app's name, before the groups, as wide as the entries. Made once, like
+   * the other parts of a frame. On the phone `V2WorkspaceNavigation` `switcher` shows it in the platform's menu.
+   */
+  switcher?: JSX.Element;
   /**
    * The main action, such as "Neuer Chat": a button with its icon at the end of the name's row, its label as its name
    * and tooltip. The sidebar is away on the phone; there the `Workspace`'s `primary` floats, so pass the same action
@@ -225,7 +234,7 @@ export const NavQuota = (props: NavQuotaProps) => {
  * A count as the page says it: a number in the page's language and whole (12.345 in German, 12,345 in English, never
  * "9.999+"), words such as "99+" as the app gives them.
  */
-const countIn = (count: number | string, locale: string) => (typeof count === "number" ? count.toLocaleString(locale) : count);
+export const countIn = (count: number | string, locale: string) => (typeof count === "number" ? count.toLocaleString(locale) : count);
 
 /** The level of an entry: a top entry 1, `nested` 2; the entries of a folding entry one further in. */
 const levelOf = (item: NavItem, within?: number) => within ?? (item.nested ? 2 : 1);
@@ -267,7 +276,7 @@ const NavRunning = (props: { label: string }) => (
 
 const NavEntry = (props: { item: NavItem; level?: number }): JSX.Element => (
   <Show when={props.item.items} fallback={<NavPlace item={props.item} level={levelOf(props.item, props.level)} />}>
-    {(items) => <NavFold item={props.item} items={items()} level={levelOf(props.item, props.level)} />}
+    {(items) => <NavFold item={props.item} items={items()} level={levelOf(props.item, props.level)} top={props.level === undefined} />}
   </Show>
 );
 
@@ -289,6 +298,7 @@ const NavWithMenu = (props: { item: NavItem; level: number; menu: readonly MenuE
 };
 
 const NavLink = (props: { item: NavItem; level: number }) => {
+  const rail = useContext(RailContext);
   // Plain entries need no SSR context; allocate the description id only when a hint first appears.
   let hintId: string | undefined;
   const describedBy = createMemo(() => {
@@ -307,6 +317,8 @@ const NavLink = (props: { item: NavItem; level: number }) => {
       class="k2-ni"
       data-k2-part="Nav.Item"
       aria-label={props.item.spokenLabel}
+      // where the sidebar can narrow to symbols; the rail's own hint takes its place once it is there
+      title={rail?.look() ? props.item.label : undefined}
       aria-describedby={describedBy()}
       data-hint={props.item.hint ? "" : undefined}
       aria-current={props.item.current ? "page" : undefined}
@@ -338,7 +350,8 @@ const currentNavPath = (items: readonly NavItem[]): string[] | undefined => {
 };
 
 /** A folding entry: a button that shows or hides its entries below it, one level further in. */
-const NavFold = (props: { item: NavItem; items: readonly NavItem[]; level: number }) => {
+const NavFold = (props: { item: NavItem; items: readonly NavItem[]; level: number; top: boolean }) => {
+  const rail = useContext(RailContext);
   const id = createUniqueId();
   const current = createMemo(() => JSON.stringify(currentNavPath(props.items)));
   const holdsCurrent = () => current() !== undefined;
@@ -371,6 +384,10 @@ const NavFold = (props: { item: NavItem; items: readonly NavItem[]; level: numbe
       <div class="k2-nav-fold" id={id} role="group" aria-labelledby={`${id}-fold`} hidden={!open()}>
         <Index each={props.items}>{(item) => <NavEntry item={item()} level={props.level + 1} />}</Index>
       </div>
+      {/* the rail's way to the same entries: v2.css shows one of the two */}
+      <Show when={props.top && rail?.look()}>
+        {(look) => <Dynamic component={look().fold} item={props.item} items={props.items} current={holdsCurrent()} />}
+      </Show>
     </>
   );
 };
@@ -385,14 +402,11 @@ const groupDeed = (action: NavGroup["action"]) => (action && !action.items ? act
 export const Nav = (props: NavProps) => {
   // A part passed as JSX is made once, here, and read from here (as `Workspace` does with its parts).
   const list = resolveChildren(() => props.list);
-  // in a sidebar the person may put away, the button that puts it away ends the title row (`attachWorkspace` binds it)
-  const away = useContext(SidebarAwayContext);
-  const release = away?.claim();
+  const switcher = resolveChildren(() => props.switcher);
+  const release = useContext(RailContext)?.claim(props, () => list() || switcher());
   if (release) onCleanup(release);
-  const awayHere = () => release !== undefined && away?.collapsible() === true;
-  const words = useWorkspaceMessages();
   return (
-    <nav class="k2-nav" data-k2-part="Nav" aria-label={props.title}>
+    <nav class="k2-nav" data-k2-part="Nav" data-primary={props.primary ? "" : undefined} aria-label={props.title}>
       <div class="k2-nav-title">
         <Icon name={props.icon} />
         {props.title}
@@ -401,20 +415,6 @@ export const Nav = (props: NavProps) => {
             <For each={props.actions ?? []}>{(action) => <ActionButton action={action} variant="ghost" iconOnly />}</For>
             <Show when={props.primary}>{(primary) => <ActionButton action={primary()} variant="ghost" iconOnly />}</Show>
           </span>
-        </Show>
-        <Show when={awayHere()}>
-          <button
-            type="button"
-            class="k2-btn k2-nav-away"
-            data-variant="ghost"
-            data-icon-only=""
-            aria-controls={away?.controls}
-            aria-keyshortcuts="Control+Alt+S Meta+Alt+S"
-            aria-label={words().hideSidebar}
-            title={words().hideSidebar}
-          >
-            <Icon name="layout-sidebar-left-collapse" />
-          </button>
         </Show>
       </div>
       <Show when={props.search}>
@@ -431,6 +431,9 @@ export const Nav = (props: NavProps) => {
             />
           </div>
         )}
+      </Show>
+      <Show when={switcher()}>
+        <div class="k2-nav-switcher">{switcher()}</div>
       </Show>
       {/* the groups scroll between the head and the foot, so many places never push the foot out of the sidebar */}
       <div class="k2-nav-groups">
