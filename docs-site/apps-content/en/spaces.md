@@ -61,8 +61,8 @@ more** under it adds the next ones until every counted row is shown.
 
 The selected work view and its counters arrive with the page. Switching work
 views shows loading rows while the selected list loads. Back and Forward
-restore the view
-from the URL. A failed load shows a retry action instead of an empty list.
+restore the view from the URL. A failed load shows a retry action instead of an
+empty list.
 The app's `/api/spaces/overview/work?view=mine|today|upcoming` endpoint uses the
 same permission-filtered reads as SSR and requires an unbound user-backed actor.
 Its answer names `nextOffset` while more rows follow; pass it as `offset` for the

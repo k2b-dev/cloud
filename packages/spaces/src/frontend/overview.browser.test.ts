@@ -397,8 +397,6 @@ for (const view of [wide, phone]) {
       await context.close();
     }
   }, 60_000);
-
-
 }
 
 test("retrying a failed server activity read keeps its side column and shows a loading row", async () => {
