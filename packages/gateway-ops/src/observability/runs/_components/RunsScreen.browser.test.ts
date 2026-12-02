@@ -101,7 +101,7 @@ type View = { width: number; height: number; touch: boolean };
 const desktop: View = { width: 1440, height: 900, touch: false };
 
 /** How the list API answers one call: `delay` holds the answer back, `status` fails it. */
-type Answer = { delay?: number; status?: number };
+type Answer = { delay?: number; status?: number; until?: Promise<void> };
 
 const open = async (view: View, address: string, options: { locale?: string; state?: string; answer?: (call: number) => Answer } = {}) => {
   const context: BrowserContext = await browser.newContext({
@@ -129,6 +129,7 @@ const open = async (view: View, address: string, options: { locale?: string; sta
       calls.push(url.search);
       times.push(performance.now());
       const how = options.answer?.(calls.length) ?? {};
+      if (how.until) await how.until;
       if (how.delay) await new Promise((done) => setTimeout(done, how.delay));
       if (how.status) return route.fulfill({ status: how.status, json: { message: "Unavailable" } });
       const answer = answerList(url, options.state);
@@ -205,8 +206,9 @@ describe("the runs list on v2", () => {
   test("a failed search replaces the previous runs or minutes, including their figures, and retries with loading rows", async () => {
     for (const view of [desktop, { width: 390, height: 844, touch: true }]) {
       for (const address of ["/admin/observability/runs?kind=job", "/admin/observability/runs?tab=minutes"]) {
+        const held = Promise.withResolvers<void>();
         const { context, tab, errors, calls } = await open(view, address, {
-          answer: (call) => ({ delay: 1_000, ...(call === 1 ? { status: 503 } : {}) }),
+          answer: (call) => (call === 1 ? { status: 503, until: held.promise } : { delay: 1_000 }),
         });
         try {
           expect(calls).toEqual([]);
@@ -215,6 +217,21 @@ describe("the runs list on v2", () => {
             ? '[data-k2-part="Table"] tbody tr, .k2-table-phone [data-k2-part="Row"]'
             : ".gw-rn-tbl tbody tr, .gw-rn-rows > li";
           const count = await visibleCount(tab.locator(row));
+          const summary = () =>
+            tab
+              .locator(
+                minutes ? '[data-k2-part="StatusRow"], .k2-fbar-results' : ".gw-rn-band, .gw-rn-cs, .gw-rn-listhead, .k2-fbar-results",
+              )
+              .evaluateAll((parts) =>
+                parts.map((part) => {
+                  const { x, y, width, height } = part.getBoundingClientRect();
+                  const words = part.matches('[data-k2-part="StatusRow"]')
+                    ? [...part.querySelectorAll(".k2-status-lead, .k2-status-facts")].map((node) => node.textContent)
+                    : part.textContent;
+                  return { x, y, width, height, words };
+                }),
+              );
+          const before = await summary();
           const search = tab.getByRole("searchbox", { name: "Search runs" });
           await search.fill("Postfach");
           const requested = tab.waitForRequest((request) => new URL(request.url()).pathname.startsWith("/api/gateway/runs"));
@@ -223,12 +240,16 @@ describe("the runs list on v2", () => {
           const placeholder =
             view === desktop ? '[data-k2-part="Table"] tr[data-loading]' : '.k2-table-phone [data-k2-part="Loading"] .k2-row';
           expect(await visibleCount(tab.locator(placeholder))).toBe(count);
+          await settled(tab);
+          expect(await summary()).toEqual(before);
           if (!minutes) await shoot(tab, `later-load-light-${view.width}`);
+          held.resolve();
           const failure = tab.locator('[data-k2-part="Failed"]');
           await failure.waitFor({ state: "visible" });
           expect(await visibleCount(tab.locator(row))).toBe(0);
           expect(await tab.locator('[data-k2-part="Notice"][data-tone="bad"]').count()).toBe(0);
           expect(await tab.locator(".gw-rn-band, .gw-rn-cs").count()).toBe(0);
+          expect(await tab.locator(".k2-fbar-results, .k2-status-facts").count()).toBe(0);
           expect(await tab.locator("body").innerText()).not.toContain("Suchindex nachziehen");
           if (!minutes) await shoot(tab, `failure-light-${view.width}`);
           const retried = tab.waitForRequest((request) => new URL(request.url()).pathname.startsWith("/api/gateway/runs"));
@@ -236,12 +257,14 @@ describe("the runs list on v2", () => {
           await retried;
           expect(await tab.locator('[data-k2-part="Failed"], [data-k2-part="Empty"]').count()).toBe(0);
           expect(await visibleCount(tab.locator(placeholder))).toBe(count);
+          expect(await tab.locator(".gw-rn-band, .gw-rn-cs, .k2-fbar-results, .k2-status-facts").count()).toBe(0);
           expect(await tab.locator("body").innerText()).not.toContain("Suchindex nachziehen");
           await tab.waitForFunction(() => !window.document.querySelector('[aria-busy="true"]'));
           await tab.locator(row).filter({ visible: true }).first().waitFor({ state: "visible" });
           expect(calls).toHaveLength(2);
           expect(errors).toEqual([]);
         } finally {
+          held.resolve();
           await context.close();
         }
       }

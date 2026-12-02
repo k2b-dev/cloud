@@ -102,7 +102,7 @@ type View = { width: number; height: number; touch: boolean };
 const desktop: View = { width: 1440, height: 900, touch: false };
 
 /** How the list API answers one call: `delay` holds the answer back, `status` fails it. */
-type Answer = { delay?: number; status?: number };
+type Answer = { delay?: number; status?: number; until?: Promise<void> };
 
 const open = async (view: View, address: string, options: { locale?: string; state?: string; answer?: (call: number) => Answer } = {}) => {
   const context: BrowserContext = await browser.newContext({
@@ -131,6 +131,7 @@ const open = async (view: View, address: string, options: { locale?: string; sta
       calls.push(url.search);
       times.push(performance.now());
       const how = options.answer?.(calls.length) ?? {};
+      if (how.until) await how.until;
       if (how.delay) await new Promise((done) => setTimeout(done, how.delay));
       if (how.status) return route.fulfill({ status: how.status, json: { message: "Unavailable" } });
       const answer = answerList(url);
@@ -348,19 +349,38 @@ describe("the log list on v2", () => {
 
   test("a failed search replaces the old logs and retries with loading rows for that search", async () => {
     for (const view of [desktop, { width: 390, height: 844, touch: true }]) {
+      const held = Promise.withResolvers<void>();
       const { context, tab, errors, calls } = await open(view, "/admin/observability/logs?time=last-15m&live=off", {
-        answer: (call) => (call === 1 ? { status: 503 } : { delay: 1_000 }),
+        answer: (call) => (call === 1 ? { status: 503, until: held.promise } : { delay: 1_000 }),
       });
       try {
         const row = tab.locator('[data-k2-part="Table"] tbody tr, .k2-table-phone [data-k2-part="Row"]');
         const count = await visibleCount(row);
+        const summary = () =>
+          tab.locator('[data-k2-part="StatusRow"], .k2-fbar-results').evaluateAll((parts) =>
+            parts.map((part) => {
+              const { x, y, width, height } = part.getBoundingClientRect();
+              const words = part.matches('[data-k2-part="StatusRow"]')
+                ? [...part.querySelectorAll(".k2-status-lead, .k2-status-facts")].map((node) => node.textContent)
+                : part.textContent;
+              return { x, y, width, height, words };
+            }),
+          );
+        const before = await summary();
         const search = tab.getByRole("searchbox", { name: "Search messages" });
         await search.fill("Greylisting");
+        const loading = tab.waitForRequest(listRequest);
         await search.press("Enter");
+        await loading;
+        await settled(tab);
+        expect(await summary()).toEqual(before);
+        held.resolve();
         const failure = tab.locator('[data-k2-part="Failed"]');
         await failure.waitFor({ state: "visible" });
         expect(await visibleCount(row)).toBe(0);
         expect(await tab.locator('[data-k2-part="Notice"][data-tone="bad"]').count()).toBe(0);
+        expect(await tab.locator(".k2-fbar-results, .k2-status-facts").count()).toBe(0);
+        expect(await tab.locator(".k2-status-lead").innerText()).toBe("Entries unavailable");
         expect(await tab.locator("body").innerText()).not.toContain("Upstream mail: Zeitüberschreitung nach 30 s");
         const requested = tab.waitForRequest(listRequest);
         await failure.getByRole("button", { name: "Retry" }).click();
@@ -369,11 +389,14 @@ describe("the log list on v2", () => {
         const placeholder =
           view === desktop ? '[data-k2-part="Table"] tr[data-loading]' : '.k2-table-phone [data-k2-part="Loading"] .k2-row';
         expect(await visibleCount(tab.locator(placeholder))).toBe(count);
+        expect(await tab.locator(".k2-fbar-results, .k2-status-facts").count()).toBe(0);
+        expect(await tab.locator(".k2-status-lead").innerText()).toBe("Entries unavailable");
         expect(await tab.locator("body").innerText()).not.toContain("Upstream mail: Zeitüberschreitung nach 30 s");
         await tab.getByText("3 of 3 entries").waitFor({ state: "visible" });
         expect(calls).toHaveLength(2);
         expect(errors).toEqual([]);
       } finally {
+        held.resolve();
         await context.close();
       }
     }

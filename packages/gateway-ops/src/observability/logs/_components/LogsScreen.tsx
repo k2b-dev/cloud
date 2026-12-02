@@ -136,6 +136,8 @@ export default function LogsScreen(props: LogsScreenProps) {
   const rows = createMemo(() => (data()?.entries ?? []).map((entry) => format().row(entry, props.today)));
   const active = () => snapshot.loading() || snapshot.refreshing();
   const readFailed = createMemo<boolean>((failed) => Boolean(snapshot.error()) || (snapshot.refreshing() && failed), false);
+  // The failure stays true through its retry, so old summaries return only with the new result.
+  const failedSource = () => readFailed() && !sameSource();
   const refreshing = () =>
     readMode() === "replace" && (!readFailed() || !sameSource()) && (active() || (!snapshot.error() && !sameSource()));
   const error = () => (!data() && (snapshot.data()?.error || readFailed())) || (!sameSource() && readFailed() && !active());
@@ -378,13 +380,13 @@ export default function LogsScreen(props: LogsScreenProps) {
                 base={base()}
                 icons={{ time: "clock", level: "alert-triangle", source: "server", request: "id" }}
                 names={{ source: (state().filters.source ?? []).map((source) => ({ value: source, label: source })) }}
-                results={sameSource() ? t().entries({ count: number(total()) }) : undefined}
+                results={!failedSource() ? t().entries({ count: number(total()) }) : undefined}
               />
               <StatusRow
-                lead={sameSource() && data() ? t().entriesOf({ count: number(rows().length), total: number(total()) }) : t().unavailable}
+                lead={!failedSource() && data() ? t().entriesOf({ count: number(rows().length), total: number(total()) }) : t().unavailable}
                 loading={refreshing()}
                 facts={[
-                  ...(!sameSource() || !data()
+                  ...(failedSource() || !data()
                     ? []
                     : [
                         { value: number(data()?.levels.error ?? 0), after: t().errors },

@@ -167,6 +167,8 @@ export default function RunsScreen(props: RunsScreenProps) {
   const sameSource = () => snapshot.data()?.source === source();
   const loading = () => snapshot.loading() || snapshot.refreshing() || (!snapshot.error() && snapshot.data()?.source !== source());
   const failed = createMemo<boolean>((failed) => Boolean(snapshot.error()) || (snapshot.refreshing() && failed), false);
+  // Keep the summary during the first read; a failed source's retry waits for fresh data before restoring it.
+  const failedSource = () => failed() && !sameSource();
   const load = (next: RunsState) => {
     const nextSource = sourceFor(next, page());
     if (source() === nextSource) return snapshot.refresh();
@@ -529,7 +531,7 @@ export default function RunsScreen(props: RunsScreenProps) {
               source: "code",
               channel: "send",
             }}
-            results={sameSource() ? lead() : undefined}
+            results={!failedSource() ? lead() : undefined}
             names={props.names}
           />
         </>
@@ -543,7 +545,7 @@ export default function RunsScreen(props: RunsScreenProps) {
         )}
       </Show>
       <For each={notes()}>{(note) => <Notice tone="note">{note}</Notice>}</For>
-      <For each={sameSource() ? parts().filter((part) => part.error) : []}>
+      <For each={!failedSource() ? parts().filter((part) => part.error) : []}>
         {(part) => (
           <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void load(state()) }]}>
             {t().unavailable({ kind: kindLabel(part.kind) })}
@@ -555,13 +557,13 @@ export default function RunsScreen(props: RunsScreenProps) {
           {t().unavailable({ kind: t().runs })}
         </Notice>
       </Show>
-      <Show when={sameSource() && unreadFigures()}>
+      <Show when={!failedSource() && unreadFigures()}>
         <Notice tone="bad">{t().figuresUnavailable}</Notice>
       </Show>
       <Canvas label={t().runs}>
         <div class="gw-rn" data-open={props.run ? "" : undefined}>
           {/* the hero band: the failed runs of the window free, the figures beside them, the exceptions in one line */}
-          <Show when={sameSource() && !props.run && hero()}>
+          <Show when={!failedSource() && !props.run && hero()}>
             {(shown) => (
               <div class="gw-rn-band">
                 <div class="gw-rn-hrow">
@@ -609,7 +611,7 @@ export default function RunsScreen(props: RunsScreenProps) {
           </Show>
 
           {/* the job lanes while only jobs show and no run is open beside them: a lane opens its source, a tick its run */}
-          <Show when={sameSource() && !props.run && shownTimeline()}>
+          <Show when={!failedSource() && !props.run && shownTimeline()}>
             {(shown) => (
               <section class="gw-rn-cs" aria-label={t().timelineTitle}>
                 <div class="gw-rn-cshead">
@@ -658,7 +660,7 @@ export default function RunsScreen(props: RunsScreenProps) {
           {/* A run opens beside the list; loaded groups keep their places while another result is read. */}
           {/* the count and the order of the list, quiet above it: the tab and the hero already say what matters */}
           <div class="gw-rn-listhead" aria-busy={loading() ? "true" : undefined}>
-            <span>{sameSource() ? lead() : null}</span>
+            <span>{!failedSource() ? lead() : null}</span>
             <ListOrder query={query()} state={state()} onChange={change} />
           </div>
           {/* Another source uses the public table's row placeholders; same-source refreshes keep the custom rows. */}
@@ -877,10 +879,12 @@ export default function RunsScreen(props: RunsScreenProps) {
               names={props.names}
             />
             <StatusRow
-              lead={sameSource() ? t().minutesLead({ count: number(data()?.count ?? 0), n: data()?.count ?? 0 }) : t().minutesUnavailable}
+              lead={
+                !failedSource() ? t().minutesLead({ count: number(data()?.count ?? 0), n: data()?.count ?? 0 }) : t().minutesUnavailable
+              }
               loading={loading()}
               facts={
-                sameSource() && data()?.p95DurationMs != null
+                !failedSource() && data()?.p95DurationMs != null
                   ? [
                       { before: "P95", value: ms(data()?.p95DurationMs ?? null) },
                       { before: t().longest, value: ms(data()?.maxDurationMs ?? null) },
@@ -1029,7 +1033,7 @@ export default function RunsScreen(props: RunsScreenProps) {
                   label: t().runs,
                   icon: "list",
                   // all runs where every kind counts them, else what the list holds with "+" (as its group heads say)
-                  count: props.tab === "runs" && sameSource() ? (total() ?? `${number(rows().length)}+`) : undefined,
+                  count: props.tab === "runs" && !failedSource() ? (total() ?? `${number(rows().length)}+`) : undefined,
                   href: runsHref(query(), state()),
                   current: props.tab === "runs",
                 },
