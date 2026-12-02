@@ -199,7 +199,10 @@ export default function SpacesOverview(props: Props) {
   const [activityProjection, setActivityProjection] = createStore({ items: props.initialActivity.items });
   createRenderEffect(() => setActivityProjection(reconcile({ items: activity.pages().flatMap((page) => page.data) })));
   const activityItems = () => activityProjection.items;
-  const activityLoaded = () => props.initialActivityError === null || activity.pages().some((page) => page !== initialActivityPage);
+  const activityLoaded = () =>
+    props.initialActivity.items.length > 0 ||
+    props.initialActivityError === null ||
+    activity.pages().some((page) => page !== initialActivityPage);
   const [failedPage, setFailedPage] = createSignal<Error | null>(null);
   const loadMoreActivity = async () => {
     const before = activity.error();
@@ -212,7 +215,7 @@ export default function SpacesOverview(props: Props) {
     return failed && failed === failedPage() ? failed.message : null;
   };
   const activityError = () => (pageError() ? null : (activity.error()?.message ?? initialActivityError()));
-  const activityReadFailed = createMemo<boolean>((failed) => Boolean(activityError()) || (activity.refreshing() && failed), false);
+  const activityReadError = createMemo<string | null>((failed) => activityError() || (activity.refreshing() ? failed : null), null);
   const activityPageFailed = createMemo<boolean>((failed) => Boolean(pageError()) || (activity.loadingMore() && failed), false);
   const reloadActivity = () => {
     if (activityLoaded()) {
@@ -682,14 +685,16 @@ export default function SpacesOverview(props: Props) {
                       </Show>
                     }
                   >
-                    <Show when={activityReadFailed()}>
-                      <Notice
-                        tone="bad"
-                        title={t().couldNotLoadActivity}
-                        actions={[{ label: t().retry, icon: "refresh", onClick: reloadActivity }]}
-                      >
-                        {null}
-                      </Notice>
+                    <Show when={activityReadError()}>
+                      {(message) => (
+                        <Notice
+                          tone="bad"
+                          title={`${t().couldNotLoadActivity}: ${message()}`}
+                          actions={[{ label: t().retry, icon: "refresh", onClick: reloadActivity }]}
+                        >
+                          {null}
+                        </Notice>
+                      )}
                     </Show>
                     <ol class="xp-tl">
                       <For each={activityItems()}>
