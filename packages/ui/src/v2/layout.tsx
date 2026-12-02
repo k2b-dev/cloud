@@ -26,7 +26,7 @@ import { Announcer } from "./announce";
 import { type Fold, InBarStart, watchFold } from "./bar-fold";
 import { type GripOptions, useGrip } from "./behavior/resize";
 import { ActionButton, CopyButton } from "./button";
-import { type Column, ColumnsContext, type DetailEmpty, InnerContext, SidebarPrimaryContext } from "./columns-context";
+import { type Column, ColumnsContext, type DetailEmpty, InnerContext, type SidebarDeeds, SidebarDeedsContext } from "./columns-context";
 import { RowOpen } from "./content";
 import { MarkCheck } from "./controls";
 import { linkOr } from "./link";
@@ -322,16 +322,20 @@ export const Workspace = (props: WorkspaceProps) => {
   // server's `Show` reads `when` more than once), and the browser would look for nodes the server never sent.
   const id = createUniqueId();
   // the main action of the sidebar's first Nav, which stands at the start of the head while the sidebar does not stand
-  const [navPrimary, setNavPrimary] = createSignal<Accessor<Action | undefined>>();
-  const claimPrimary = (primary: Accessor<Action | undefined>) => {
-    if (untrack(navPrimary)) return undefined;
-    setNavPrimary(() => primary);
-    return () => setNavPrimary(undefined);
+  const [navDeeds, setNavDeeds] = createSignal<SidebarDeeds>();
+  const claimDeeds = (deeds: SidebarDeeds) => {
+    if (untrack(navDeeds)) return undefined;
+    setNavDeeds(deeds);
+    return () => setNavDeeds(undefined);
   };
-  const headPrimary = () => navPrimary()?.();
-  const sidebar = resolveChildren(() => (
-    <SidebarPrimaryContext.Provider value={claimPrimary}>{props.sidebar}</SidebarPrimaryContext.Provider>
-  ));
+  // the main action first ("+"), then the symbols (the search), as Valentin's head rule orders them
+  const headDeeds = (): readonly Action[] => {
+    const deeds = navDeeds();
+    if (!deeds) return [];
+    const primary = deeds.primary();
+    return [...(primary ? [primary] : []), ...(deeds.actions() ?? [])];
+  };
+  const sidebar = resolveChildren(() => <SidebarDeedsContext.Provider value={claimDeeds}>{props.sidebar}</SidebarDeedsContext.Provider>);
   const head = resolveChildren(() => props.head);
   const top = resolveChildren(() => props.top);
   // `detailEmpty` written as an object in JSX is a getter that makes its hero anew on every read: read it once here.
@@ -445,7 +449,6 @@ export const Workspace = (props: WorkspaceProps) => {
       data-k2-ws={id}
       data-collapsible={collapsible() ? "" : undefined}
       data-collapsed={collapsed() ? "" : undefined}
-      data-nav-primary={sidebar() && headPrimary() ? "" : undefined}
       // the room its sidebar's grip leaves the columns, for the grip of a server's workspace (`attachWorkspace`)
       data-k2-room={sidebar() ? room() : undefined}
       data-k2-accent={accent() ? "" : undefined}
@@ -453,6 +456,8 @@ export const Workspace = (props: WorkspaceProps) => {
       style={custom({
         ...accent(),
         "--k2-ws-side": `${sideWidth()}px`,
+        // how many of the sidebar's deeds stand at the start of the head while the sidebar does not (v2.css)
+        "--k2-ws-deeds": String(sidebar() ? headDeeds().length : 0),
         "--k2-ws-side-min": `${width().min}px`,
         "container-name": sidebar() ? `k2-ws-${id}` : undefined,
       })}
@@ -479,13 +484,11 @@ export const Workspace = (props: WorkspaceProps) => {
               >
                 <Icon name="layout-sidebar" />
               </button>
-              {/* the sidebar's main action, while the sidebar is a drawer or collapsed (v2.css); the phone floats it */}
-              <Show when={headPrimary()}>
-                {(action) => (
-                  <span class="k2-ws-primary">
-                    <ActionButton action={action()} variant="ghost" iconOnly />
-                  </span>
-                )}
+              {/* the sidebar's deeds, while the sidebar is a drawer or collapsed (v2.css); the phone floats the primary */}
+              <Show when={headDeeds().length > 0}>
+                <span class="k2-ws-deeds">
+                  <For each={headDeeds()}>{(action) => <ActionButton action={action} variant="ghost" iconOnly />}</For>
+                </span>
               </Show>
             </Show>
             {head()}

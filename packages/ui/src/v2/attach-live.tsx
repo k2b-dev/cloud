@@ -249,6 +249,7 @@ const bindGrip = (grip: HTMLElement): GripHandle | undefined => {
         else grip.setAttribute(name, String(next));
       });
     attribute("aria-label", () => handle["aria-label"]);
+    attribute("title", () => handle.title);
     attribute("aria-valuenow", () => handle["aria-valuenow"]);
     attribute("aria-valuemax", () => handle["aria-valuemax"]);
     attribute("aria-valuetext", () => handle["aria-valuetext"]);

@@ -22,7 +22,7 @@ import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { InBarStart, watchFold } from "./bar-fold";
 import { ActionButton } from "./button";
-import { SidebarPrimaryContext } from "./columns-context";
+import { SidebarDeedsContext } from "./columns-context";
 import { RowOpen } from "./content";
 import { Input, MarkCheck } from "./controls";
 import { linkOr } from "./link";
@@ -390,8 +390,8 @@ export const Nav = (props: NavProps) => {
   // A part passed as JSX is made once, here, and read from here (as `Workspace` does with its parts).
   const list = resolveChildren(() => props.list);
   const switcher = resolveChildren(() => props.switcher);
-  // the main action also stands at the start of the Workspace's head while the sidebar does not stand there
-  const release = useContext(SidebarPrimaryContext)?.(() => props.primary);
+  // the main action and the symbols also stand at the start of the Workspace's head while the sidebar does not stand
+  const release = useContext(SidebarDeedsContext)?.({ primary: () => props.primary, actions: () => props.actions });
   if (release) onCleanup(release);
   return (
     <nav class="k2-nav" data-k2-part="Nav" aria-label={props.title}>

@@ -34,8 +34,10 @@ export const OverPage = (props: { children: JSX.Element }) => (
 );
 
 /**
- * The main action of the sidebar's first `Nav` (`Nav primary`, such as "Neue Rechnung"), which the `Workspace` shows at
- * the start of its head while the sidebar does not stand (a drawer, or collapsed). The Nav hands it over while it is
- * made, so the server's head has it; it gives back its release, for when that Nav goes.
+ * The deeds at the top of the sidebar's first `Nav`: its main action (`Nav primary`, such as "Neue Rechnung") and its
+ * symbols (`Nav actions`, such as the app's search), which the `Workspace` shows at the start of its head while the
+ * sidebar does not stand (a drawer, or collapsed). The Nav hands them over while it is made, so the server's head has
+ * them; it gives back its release, for when that Nav goes.
  */
-export const SidebarPrimaryContext = createContext<(primary: Accessor<Action | undefined>) => (() => void) | undefined>();
+export type SidebarDeeds = { primary: Accessor<Action | undefined>; actions: Accessor<readonly Action[] | undefined> };
+export const SidebarDeedsContext = createContext<(deeds: SidebarDeeds) => (() => void) | undefined>();

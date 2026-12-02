@@ -287,6 +287,7 @@
   --k2-pane-min: initial;
   --k2-ws-side: initial;
   --k2-ws-side-min: initial;
+  --k2-ws-deeds: initial;
   --k2-ws-toggle: initial;
   --k2-ws-drawer: initial;
   --k2-drawer-w: initial;
@@ -560,43 +561,49 @@
   left: calc(var(--k2-edge) - 10px);
   z-index: 1;
 }
-/* The sidebar's main action (`Nav primary`, such as "Neue Rechnung") stands at the start of the head while the sidebar
-   does not: beside the drawer's button, or alone while the sidebar is collapsed, from 768 px on (the phone floats
-   `Workspace primary`). --k2-ws-lead counts the buttons at the head's start, and the head moves its content past them. */
-.k2-ui .k2-ws-primary {
+/* The sidebar's deeds (`Nav primary`, such as "Neue Rechnung", then `Nav actions`, such as the search) stand at the start
+   of the head while the sidebar does not: beside the drawer's button, or alone while the sidebar is collapsed, from
+   768 px on (the phone floats `Workspace primary`). The Workspace says how many (--k2-ws-deeds); --k2-ws-lead counts
+   every button at the head's start, and the head moves its content past them. */
+.k2-ui .k2-ws-deeds {
   display: var(--k2-ws-toggle, none);
+  align-items: center;
+  gap: 4px;
   position: absolute;
   top: calc((var(--k2-h-head) - var(--k2-h-control)) / 2);
   left: calc(var(--k2-edge) - 10px + var(--k2-ws-drawer, 0) * (var(--k2-h-control) + 4px));
   z-index: 1;
 }
 .k2-ui .k2-ws-main {
-  --k2-ws-has-primary: 0;
   --k2-ws-shut: 0;
-  --k2-ws-lead: calc(var(--k2-ws-drawer, 0) + var(--k2-ws-has-primary) * max(var(--k2-ws-drawer, 0), var(--k2-ws-shut)));
+  --k2-ws-lead: calc(var(--k2-ws-drawer, 0) + var(--k2-ws-deeds, 0) * max(var(--k2-ws-drawer, 0), var(--k2-ws-shut)));
 }
-.k2-ui .k2-ws[data-nav-primary] > .k2-ws-main {
-  --k2-ws-has-primary: 1;
+.k2-ui .k2-ws[data-collapsed] > .k2-ws-main {
+  --k2-ws-shut: 1;
 }
-@media (min-width: 768px) {
+.k2-ui .k2-ws[data-collapsed] > .k2-ws-main > [data-slot="head"] > .k2-ws-deeds {
+  display: inline-flex;
+}
+/* the phone has no sidebar column to collapse: its main action floats */
+@media not all and (min-width: 768px) {
   .k2-ui .k2-ws[data-collapsed] > .k2-ws-main {
-    --k2-ws-shut: 1;
+    --k2-ws-shut: 0;
   }
-  .k2-ui .k2-ws[data-collapsed] > .k2-ws-main > [data-slot="head"] > .k2-ws-primary {
-    display: inline-flex;
+  .k2-ui .k2-ws[data-collapsed] > .k2-ws-main > [data-slot="head"] > .k2-ws-deeds {
+    display: none;
   }
 }
 .k2-ui .k2-ws-main > [data-slot="head"] > .k2-bar {
   padding-left: calc(var(--k2-edge) + var(--k2-ws-lead, 0) * (var(--k2-h-control) + 4px) - min(var(--k2-ws-lead, 0), 1) * 6px);
 }
 /* a workspace without a head: the button stands in a head of its own, unless the first line below can hold it */
-.k2-ui .k2-ws-main > [data-slot="head"][data-toggle-only] > :is(.k2-ws-toggle, .k2-ws-primary) {
+.k2-ui .k2-ws-main > [data-slot="head"][data-toggle-only] > :is(.k2-ws-toggle, .k2-ws-deeds) {
   position: static;
   margin: calc((var(--k2-h-head) - var(--k2-h-control)) / 2) 0 calc((var(--k2-h-head) - var(--k2-h-control)) / 2)
     calc(var(--k2-edge) - 10px);
 }
 /* beside the drawer's button, 4 px after it */
-.k2-ui .k2-ws-main > [data-slot="head"][data-toggle-only] > .k2-ws-primary {
+.k2-ui .k2-ws-main > [data-slot="head"][data-toggle-only] > .k2-ws-deeds {
   margin-left: calc(var(--k2-ws-drawer, 0) * 4px + (1 - var(--k2-ws-drawer, 0)) * (var(--k2-edge) - 10px));
 }
 /* A workspace without a head whose first column starts with a line of its own (its head or its status row): no row
@@ -606,7 +613,7 @@
 .k2-ui
   .k2-ws-main:has(> .k2-pane > .k2-slot:first-child, > .k2-split > .k2-pane:first-child > .k2-slot:first-child):not(:has(> .k2-slot:where([data-slot="top"])))
   > [data-slot="head"][data-toggle-only]
-  > :is(.k2-ws-toggle, .k2-ws-primary) {
+  > :is(.k2-ws-toggle, .k2-ws-deeds) {
   position: absolute;
   margin: 0;
   top: calc((var(--k2-ws-line, var(--k2-h-head)) - var(--k2-h-control)) / 2);
@@ -620,7 +627,7 @@
 }
 /* A workspace without a head but with a `top`: the buttons stand at the start of the top, on its first line, and the
    top moves its content past them while they show (the sidebar a drawer): no row only for them. */
-.k2-ui .k2-ws-main:has(> .k2-slot:where([data-slot="top"])) > [data-slot="head"][data-toggle-only] > :is(.k2-ws-toggle, .k2-ws-primary) {
+.k2-ui .k2-ws-main:has(> .k2-slot:where([data-slot="top"])) > [data-slot="head"][data-toggle-only] > :is(.k2-ws-toggle, .k2-ws-deeds) {
   position: absolute;
   margin: 0;
   top: calc((var(--k2-h-head) - var(--k2-h-control)) / 2);

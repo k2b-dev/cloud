@@ -219,7 +219,7 @@ const headStart = (page: Page) =>
     const main = document.querySelector(".k2-ws-main")!.getBoundingClientRect();
     const shown = (element: Element | null) => (element && element.getClientRects().length > 0 ? element.getBoundingClientRect() : null);
     const toggle = shown(document.querySelector(".k2-ws-toggle"));
-    const primary = shown(document.querySelector(".k2-ws-primary"));
+    const primary = shown(document.querySelector(".k2-ws-deeds"));
     const words = document.querySelector(".k2-ws-main > [data-slot='head'] .k2-bar-start")!.getBoundingClientRect();
     const head = document.querySelector(".k2-ws-main > [data-slot='head'] .k2-bar")!.getBoundingClientRect();
     const at = (r: DOMRect | null) =>
@@ -231,26 +231,35 @@ const headStart = (page: Page) =>
     return {
       toggle: at(toggle),
       primary: at(primary),
-      name: document.querySelector(".k2-ws-primary .k2-btn")?.getAttribute("aria-label") ?? null,
+      names: [...document.querySelectorAll(".k2-ws-deeds .k2-btn")].map((button) => button.getAttribute("aria-label")),
       words: Math.round(words.left - main.left),
       headMiddle: Math.round(head.height / 2),
     };
   });
 
-test("the sidebar's main action stands at the start of the head only while the sidebar does not", async () => {
+test("the sidebar's main action and search stand at the start of the head only while the sidebar does not", async () => {
   // open: the action stands in the sidebar's name row only
   await withPage(async (page) => {
     expect(await headStart(page)).toMatchObject({ toggle: null, primary: null, words: 20 });
-    // collapsed by its seam: the action at the start of the head, its icon on the text edge, the words past it
+    // collapsed by its seam: "+" then the search at the start of the head, the first icon on the text edge, the words
+    // past them
     await page.locator(".k2-ws-side + .k2-seam > .k2-grip").focus();
     await page.keyboard.press("Enter");
     await page.locator(".k2-ws-side").waitFor({ state: "hidden" });
     await settled(page);
     const shut = await headStart(page);
     expect(shut.toggle).toBeNull();
-    expect(shut.primary).toEqual({ left: 10, right: 46, middle: shut.headMiddle });
-    expect(shut.name).toBe("Neue Rechnung");
-    expect(shut.words).toBe(54);
+    expect(shut.primary).toEqual({ left: 10, right: 86, middle: shut.headMiddle });
+    expect(shut.names).toEqual(["Neue Rechnung", "Im Auftrag suchen"]);
+    expect(shut.words).toBe(94);
+    // the only way back, the seam at the start, says what it does under the pointer, and shows its line and grip
+    const seam = page.locator(".k2-ws-side + .k2-seam > .k2-grip");
+    expect(await seam.getAttribute("title")).toBe("Seitenleiste – ziehen oder Eingabe zum Ausklappen");
+    // the pointer along the card's start edge, where the seam's strip lies over the column
+    const card = await page.locator(".k2-ws").boundingBox();
+    if (!card) throw new Error("no workspace");
+    await page.mouse.move(card.x + 5, card.y + 300);
+    await page.waitForFunction(() => getComputedStyle(document.querySelector(".k2-ws-side + .k2-seam > .k2-grip")!).opacity === "1");
   });
   // a drawer (the app's area narrower than the sidebar beside its column): beside the drawer's button, 4 px after it
   await withPage(
@@ -260,8 +269,8 @@ test("the sidebar's main action stands at the start of the head only while the s
       await settled(page);
       const drawer = await headStart(page);
       expect(drawer.toggle).toEqual({ left: 10, right: 46, middle: drawer.headMiddle });
-      expect(drawer.primary).toEqual({ left: 50, right: 86, middle: drawer.headMiddle });
-      expect(drawer.words).toBe(94);
+      expect(drawer.primary).toEqual({ left: 50, right: 126, middle: drawer.headMiddle });
+      expect(drawer.words).toBe(134);
     },
     { width: 1024 },
   );

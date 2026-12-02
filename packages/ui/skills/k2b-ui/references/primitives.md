@@ -1023,9 +1023,11 @@ screens. Compact buttons keep 28 px.
   change the kind inside the draft rather than before it.
   Pass the same action as `Workspace` `primary`, which floats on the
   phone. While the sidebar does not stand (a drawer, or collapsed) from
-  768 px on, the first Nav's `primary` also stands at the start of the
-  `Workspace` head (beside the drawer's button), and the head's words move
-  past it. No button hides the sidebar: its seam does (`Workspace`). `list` holds the app's own rows after the groups (a `List` of
+  768 px on, the first Nav's `primary` and then its `actions` (the search)
+  also stand at the start of the `Workspace` head (beside the drawer's
+  button), and the head's words move past them. A collapsed sidebar's seam
+  shows its line and grip under the pointer and on focus, and names itself
+  in a tooltip. No button hides the sidebar: its seam does (`Workspace`). `list` holds the app's own rows after the groups (a `List` of
   `Row`s, such as conversations): made once, like the other parts of a
   frame, they reach the column's edges and scroll on their own above the
   foot; virtualize a long list. Its rows part with a line from their text

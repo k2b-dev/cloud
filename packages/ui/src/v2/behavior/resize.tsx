@@ -203,6 +203,10 @@ export function useGrip(options: GripOptions) {
     get "aria-valuemax"() {
       return seen()?.max;
     },
+    // shut, the seam is the one way back to its column: under the pointer it says so, as its name does
+    get title() {
+      return shut() ? options.label() : undefined;
+    },
     get "aria-valuetext"() {
       return shut() ? options.collapse?.text() : t().width({ px: said() });
     },
