@@ -1364,7 +1364,8 @@ a.assistant-apps__mark:focus-visible { outline: var(--k2b-focus-width) solid var
 .assistant-place-bar__chips { display: flex; flex-wrap: wrap; gap: .25rem; }
 .assistant-place-bar__note { display: flex; align-items: flex-start; gap: .375rem; margin: 0; color: var(--k2b-text-secondary); font-size: .8125rem; line-height: 1.4; }
 .assistant-place-bar__note > i { margin-block-start: .125rem; }
-.assistant-place-bar__failed { min-width: 0; font-size: .8125rem; }
+.assistant-place-bar__row--failed { gap: .25rem; }
+.assistant-place-bar__failed { min-width: 0; flex: 1; font-size: .8125rem; }
 .k2b-ui .assistant-place-bar__switch { min-width: 0; max-width: 70%; flex-shrink: 1; }
 .k2b-ui .assistant-place-bar__switch > .k2b-button__label { min-width: 0; }
 .assistant-place-bar__skeleton { width: 9rem; height: 1.25rem; border-radius: 999px; }

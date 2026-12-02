@@ -63,9 +63,9 @@ const WEB_DOCUMENT = `<!DOCTYPE html>
     <meta name="mobile-web-app-capable" content="yes">
     <link rel="icon" href="/public/head-probe/favicon.svg">
     <style data-cloud-css-layers>@layer properties, theme, base, components, utilities;</style>
-    <link rel="preload" href="/public/fonts/onest-latin-400-normal-3b646991d30055a9.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="preload" href="/public/fonts/onest-latin-500-normal-0717336fb31fcdcd.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="preload" href="/public/fonts/onest-latin-600-normal-8960851d691c054e.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/public/fonts/onest-latin-400-normal-93dfb945d217bb54.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/public/fonts/onest-latin-500-normal-83c1e1616618edcb.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/public/fonts/onest-latin-600-normal-a56e6d2dcc2d24fe.woff2" as="font" type="font/woff2" crossorigin>
     ${FONT_FALLBACK_HEAD}
     <link rel="stylesheet" href="/public/fonts.css">
     <link rel="stylesheet" href="/public/tabler-icons.css">

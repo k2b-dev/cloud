@@ -42,7 +42,8 @@ afterAll(async () => {
 test("every face Core serves is optional; the @k2b/ui preset keeps swap for apps that do not preload", async () => {
   const faces = fonts.match(/@font-face\s*\{[^}]*\}/g) ?? [];
   expect(faces.length).toBeGreaterThan(40);
-  expect(faces.filter((face) => !/font-display:\s*optional/.test(face))).toEqual([]);
+  // the local fallback faces bring no file, so nothing of them arrives late
+  expect(faces.filter((face) => face.includes("url(") && !/font-display:\s*optional/.test(face))).toEqual([]);
   const preset = await readFile(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")), "utf8");
   expect(preset).toContain("font-display:swap");
 });

@@ -320,6 +320,8 @@ const open = async (
         "italic 400 15px 'Onest'",
         "500 15px 'Onest'",
         "600 15px 'Onest'",
+        // an emoji is in no Onest face, so layout asks the local fallback for it
+        "500 15px 'Onest Fallback'",
         "700 15px 'Onest'",
         "400 13px 'Geist Mono'",
         "16px tabler-icons",

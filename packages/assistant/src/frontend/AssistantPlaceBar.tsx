@@ -173,10 +173,9 @@ export default function AssistantPlaceBar(props: { state: AssistantPlaceBarState
         </Match>
         <Match when={props.state.kind === "failed" && props.state}>
           {(state) => (
-            <div class="assistant-place-bar__row" role="alert">
+            <div class="assistant-place-bar__row assistant-place-bar__row--failed" role="alert">
               <i class="ti ti-alert-circle text-danger" aria-hidden="true" />
               <span class="assistant-place-bar__failed">{t().failed}</span>
-              <span class="grow" />
               <Button size="xs" variant="ghost" onClick={() => state().onRetry()}>
                 {t().retry}
               </Button>

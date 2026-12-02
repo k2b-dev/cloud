@@ -99,7 +99,7 @@ const visit = async (inFlight: boolean) => {
     // fixed wait: the client renders at a moment the network decides, before or after the late faces arrive
     await tab.waitForTimeout(Math.max(0, (inFlight ? slowest - 300 : slowest + 200) - (performance.now() - opened)));
     await tab.evaluate(
-      ([later, sans, mono]) => {
+      ([later, sans, mono, onest]) => {
         const add = (id: string, html: string) => {
           const section = document.createElement("section");
           section.id = id;
@@ -108,11 +108,18 @@ const visit = async (inFlight: boolean) => {
           document.body.append(section);
         };
         add("later", later!);
-        // the fallbacks the page shows without Plex, measured in this page and this engine
+        // the fallbacks the page shows without Onest, measured in this page and this engine
         add("sans", sans!);
         add("mono", mono!);
+        // the same words in Onest itself; without its faces they would be as wide as in monospace
+        add("onest", onest!);
       },
-      [block(), block("font-family:system-ui,sans-serif"), block("font-family:monospace")],
+      [
+        block(),
+        block("font-family:'Onest Fallback',system-ui,sans-serif"),
+        block("font-family:monospace"),
+        block("font-family:'Onest',monospace"),
+      ],
     );
     // fixed wait: every face has arrived
     await tab.waitForTimeout(Math.max(0, slowest + 300 - (performance.now() - opened)));
@@ -128,6 +135,7 @@ const visit = async (inFlight: boolean) => {
         later: of("#later p"),
         sans: of("#sans p"),
         mono: of("#mono p"),
+        onest: of("#onest p"),
         fallback: document.documentElement.getAttribute("data-k2-fonts") === "fallback",
       };
     });
@@ -147,16 +155,19 @@ for (const [name, late, fallback] of [
   for (const inFlight of [true, false])
     test(`${name}, rendered ${inFlight ? "while late faces are on their way" : "after they arrived"}: the check decides once, and nothing moves`, async () => {
       delays = late;
-      const { frames, server: shown, later, sans, mono, fallback: decided } = await visit(inFlight);
+      const { frames, server: shown, later, sans, mono, onest, fallback: decided } = await visit(inFlight);
       expect(decided).toBe(fallback);
       // one geometry from the first frame on, and the same words rendered later look the same
       expect([...new Set(frames)]).toEqual([frames[0]!]);
       expect(later).toEqual(shown);
       // what the page shows: the fallback of each stack (the v2 words in sans-serif, the literal stack in monospace)
-      // without Plex; with Plex the words are differently wide (WebKit's fallback is wider, Chromium's narrower)
-      const withoutPlex = [...sans.slice(0, words.length), mono[words.length]!];
-      if (fallback) expect(shown).toEqual(withoutPlex);
-      else expect(shown.filter((box, index) => Math.abs(box[0]! - withoutPlex[index]![0]!) > 1).length).toBe(shown.length);
+      // without Onest, sized close to it; in time the page shows the words in Onest itself
+      const withoutOnest = [...sans.slice(0, words.length), mono[words.length]!];
+      if (fallback) expect(shown).toEqual(withoutOnest);
+      else {
+        expect(onest.filter((box, index) => Math.abs(box[0]! - mono[index]![0]!) > 1).length).toBe(onest.length);
+        expect(shown).toEqual(onest);
+      }
     }, 30_000);
 
 // A `swap` face replaces the fallback on the whole page when it comes, so no page mixes: the check leaves it alone. It
@@ -166,10 +177,10 @@ test("faces served with swap, 1 s late: the check leaves them alone, and the pag
   delays = { "400": 1000, "500": 1000, "600": 1000 };
   display = "swap";
   try {
-    const { server: shown, sans, mono, fallback: decided } = await visit(false);
+    const { server: shown, mono, onest, fallback: decided } = await visit(false);
     expect(decided).toBe(false);
-    const withoutPlex = [...sans.slice(0, words.length), mono[words.length]!];
-    expect(shown.filter((box, index) => Math.abs(box[0]! - withoutPlex[index]![0]!) > 1).length).toBe(shown.length);
+    expect(onest.filter((box, index) => Math.abs(box[0]! - mono[index]![0]!) > 1).length).toBe(onest.length);
+    expect(shown).toEqual(onest);
   } finally {
     display = "optional";
   }

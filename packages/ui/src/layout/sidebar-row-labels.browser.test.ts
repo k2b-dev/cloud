@@ -47,7 +47,7 @@ const rows = [
   { href: "#alpha", children: [label("Rückmeldung zum Projekt Alpha Nord"), meta()] },
   { href: "#beta", children: [label("Rückmeldung zum Projekt Beta Süd"), meta()] },
   { href: "#short", children: label("Inbox") },
-  { href: "#weight", get active() { return active(); }, onClick: () => setActive(!active()), children: label("Project Alpha Nord") },
+  { href: "#weight", get active() { return active(); }, onClick: () => setActive(!active()), children: label("Hauptlager Mitte Nord") },
   { href: "#next", children: label("Next row") },
   { href: "#one", children: label(${JSON.stringify(long)}, false) },
   { href: "#two", children: label(${JSON.stringify(`${long} ${long}`)}) },
