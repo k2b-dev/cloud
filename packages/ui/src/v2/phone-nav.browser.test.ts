@@ -17,9 +17,16 @@ afterAll(async () => {
   await browser?.close();
 });
 
-for (const scope of ["standalone", "hosted", "nested"] as const)
+const scopes = [
+  { scope: "standalone", marker: "" },
+  ...["data-k2-host-navigation", "data-k2-host-search", "data-k2-host-menu"].flatMap((marker) => [
+    { scope: "hosted", marker },
+    { scope: "nested", marker },
+  ]),
+];
+for (const { scope, marker } of scopes)
   for (const width of scope === "nested" ? [390] : [1440, 1024, 390])
-    test(`Standalone phone navigation before and after mounting at ${width}px (${scope})`, async () => {
+    test(`Standalone phone navigation before and after mounting at ${width}px (${scope} ${marker})`, async () => {
       const hosted = scope !== "standalone";
       const page = await browser.newPage({ viewport: { width, height: 900 } });
       page.setDefaultTimeout(2000);
@@ -30,7 +37,7 @@ for (const scope of ["standalone", "hosted", "nested"] as const)
           return path === "/"
             ? route.fulfill({
                 contentType: "text/html",
-                body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>body{margin:0}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui" ${hosted ? "data-k2-host-navigation" : ""}><div id="root" ${scope === "nested" ? 'class="k2-ui"' : ""}>${markup}</div></body></html>`,
+                body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>body{margin:0}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui" ${marker}><div id="root" ${scope === "nested" ? 'class="k2-ui"' : ""}>${markup}</div></body></html>`,
               })
             : route.fulfill({ path: resolve(dist, `.${path}`) });
         });

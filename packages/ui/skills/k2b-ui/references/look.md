@@ -357,9 +357,11 @@ stacked one under the other.
   `end`; do not add a separate `Pane head` for views. A standalone
   `Workspace` with a sidebar supplies the menu button and this 44 px row.
   The menu opens the sidebar as the existing navigation sheet, keeping its
-  nodes and state. A host that already owns phone navigation marks the v2
-  scope with `data-k2-host-navigation`; its own bar remains the single menu,
-  including inside nested `k2-ui` scopes. The server sends the standalone
+  nodes and state. A host that already owns the phone bar marks the v2
+  scope with `data-k2-host-search`, `data-k2-host-menu` or
+  `data-k2-host-navigation`; its own bar remains the single menu, including
+  inside nested `k2-ui` scopes. Use the navigation marker when the host
+  offers neither search nor a page menu. The server sends the standalone
   head at its final height before any client script runs.
   While a detail is open, its back/location takes the same bar and the
   list's views give way (`Pane back`), as the starter's `#detail` shows.

@@ -75,9 +75,10 @@ The working surface of an app: one per screen.
   button beside the location and views in one 44 px head. It opens the
   sidebar in the existing navigation sheet; Escape, a swipe or picking an
   entry closes it. Search, folds and scroll keep their state. A host that
-  supplies phone navigation marks the v2 scope with
-  `data-k2-host-navigation`, so workspaces inside it, including nested
-  `k2-ui` scopes, add no second menu button. The server already sends the
+  supplies a phone bar marks the v2 scope with `data-k2-host-search`,
+  `data-k2-host-menu` or `data-k2-host-navigation`, so workspaces inside it,
+  including nested `k2-ui` scopes, add no second menu button. Use
+  `data-k2-host-navigation` when the host offers neither search nor a page menu. The server already sends the
   sidebar room and trigger; the phone head has its final height before
   the browser attaches its behaviour.
   The sidebar column leaves, every head action stays; only the

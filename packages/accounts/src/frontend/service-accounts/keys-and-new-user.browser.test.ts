@@ -117,7 +117,7 @@ const html = (state: State) =>
   `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="${origin}/tabler-icons.css">` +
   `<style>${css}</style><style>${frame}</style></head>` +
   `<body class="k2b-ui app-accent-scope" data-theme="light"><div class="cloud-app-canvas" style="${appAppearanceStyle(ACCOUNTS_APPEARANCE)}">` +
-  `<div class="v2-shell"><main id="root" class="k2-ui"></main></div></div><script src="/harness.js"></script></body></html>`;
+  `<div class="v2-shell"><main id="root" class="k2-ui" data-k2-host-navigation></main></div></div><script src="/harness.js"></script></body></html>`;
 
 /** What the test's API answers, in order, and what it received. */
 type Api = {

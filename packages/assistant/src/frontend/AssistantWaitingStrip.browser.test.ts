@@ -381,7 +381,7 @@ const open = async (
         : "display:flex;height:100vh";
       const inner = view.column
         ? `<div id="root" style="width:${view.column};display:flex;height:100vh"></div>`
-        : `<div id="root" class="k2-ui" style="display:flex;width:100%;height:100vh"></div>`;
+        : `<div id="root" data-k2-host-navigation class="k2-ui" style="display:flex;width:100%;height:100vh"></div>`;
       return route.fulfill({
         contentType: "text/html",
         body:
