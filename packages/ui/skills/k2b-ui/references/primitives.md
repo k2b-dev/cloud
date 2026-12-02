@@ -691,7 +691,8 @@ follows the new rows only while it waited on that row. `expanded` left out: the 
 with the way to `current`. On the phone only the top level shows.
 
 `loading` (`true` or `{ rows?, lines? }`): the head stays and placeholder
-rows hold the place of the rows. `empty` (`{ icon, text, action? }`): with
+rows hold the place of the rows. Existing phone rows supply their avatar or mark, time and marks to the loading shape, with or without groups. Selection tables omit the loading lead. Extra loading rows repeat the last row's shape; without data, two text lines remain.
+`empty` (`{ icon, text, action? }`): with
 no rows and nothing loading, the empty state stands in place of the table.
 
 ### Facts
@@ -1546,7 +1547,8 @@ status row above it never move.
   `avatar`), `action` (`icon` for a button with a symbol), `time`, `marks` (reserve the result's corresponding
   slots, including the action's own line on the phone), `end` (`text` for
   words after the action, `button` for one icon button, such as "…"; words
-  share the title's baseline, so leaving them out moves that line). For wrapping, give
+  share the title's baseline, so leaving them out moves that line). Use
+  `marks="chip"` for a status chip's baseline; boolean `marks` reserves text marks. For wrapping, give
   each text slot's visual line count: `lines={{ wide: [1, 1], narrow: [1, 2] }}`
   reserves a two-slot row whose second slot wraps to two lines below 768 px.
   Both tuples have the same length. Measure representative result text at
