@@ -601,6 +601,81 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
     }
   }, 30_000);
 
+  test("a public submission stays busy, retries the same attempt, and stays locked while its redirect loads", async () => {
+    for (const view of [views[0]!, views[2]!]) {
+      const { context, tab } = await open(view, "/share/grids/forms/frm_test?redirect");
+      const attempts: unknown[] = [];
+      let answer = async () => {};
+      let requestReached = Promise.withResolvers<void>();
+      try {
+        await tab.route(`${origin}/api/grids/forms/public/frm_test/submit`, (route) => {
+          attempts.push(route.request().postDataJSON());
+          requestReached.resolve();
+          answer = () =>
+            route.fulfill(attempts.length === 1 ? { status: 503, json: { message: "Antwort derzeit nicht bestätigt." } } : { json: {} });
+        });
+        const name = tab.getByRole("textbox", { name: /^Name/ });
+        await name.fill("Mia Lindqvist");
+        await tab.getByRole("textbox", { name: /^E-Mail/ }).fill("mia.lindqvist@example.org");
+        const send = tab.getByRole("button", { name: "Absenden" });
+        await name.press("Enter");
+        await tab.locator('button[aria-busy="true"]').waitFor();
+        expect(await tab.locator(".gp-pub-fields[inert]").count()).toBe(1);
+        expect(await name.isDisabled()).toBe(false);
+        await tab.locator("form").evaluate((form: HTMLFormElement) => form.requestSubmit());
+        await send.scrollIntoViewIfNeeded();
+        await shoot(tab, `grids-data-public-busy-light-${view.name}`);
+        await requestReached.promise;
+        await answer();
+        await tab.getByText("Ob das Formular angekommen ist, ist nicht bestätigt.", { exact: true }).waitFor();
+        expect(attempts).toHaveLength(1);
+        expect(await name.inputValue()).toBe("Mia Lindqvist");
+        expect(await name.isDisabled()).toBe(true);
+        expect(await tab.getByRole("button", { name: "Erneut versuchen", exact: true }).count()).toBe(1);
+        const retry = tab.getByRole("button", { name: "Erneut versuchen", exact: true });
+        await retry.scrollIntoViewIfNeeded();
+        await shoot(tab, `grids-data-public-failed-light-${view.name}`);
+        requestReached = Promise.withResolvers<void>();
+        // the redirect after success is the page leaving on purpose: no "leave this page?" question may block it
+        const dialogs: string[] = [];
+        tab.on("dialog", (dialog) => {
+          dialogs.push(dialog.type());
+          void dialog.dismiss();
+        });
+        // the first answer has no content, so this document stays after its navigation started and can be looked at
+        let arrivals = 0;
+        await tab.route(`${origin}/share/grids/forms/finished`, (route) => {
+          arrivals++;
+          return route.fulfill(arrivals === 1 ? { status: 204 } : { contentType: "text/html", body: "<p>Angekommen</p>" });
+        });
+        await retry.click();
+        await tab.locator('button[aria-busy="true"]').waitFor();
+        await requestReached.promise;
+        // until the answer comes, the form stays locked
+        expect(await retry.getAttribute("aria-busy")).toBe("true");
+        expect(await name.isDisabled()).toBe(true);
+        const leaving = tab.waitForResponse(`${origin}/share/grids/forms/finished`);
+        await answer();
+        await leaving;
+        await settled(tab);
+        // the send arrived and the next page is on its way: the form stays busy and takes no second send
+        expect(await retry.getAttribute("aria-busy")).toBe("true");
+        expect(await tab.locator(".gp-pub-fields[inert]").count()).toBe(1);
+        expect(await name.isDisabled()).toBe(true);
+        await tab.locator("form").evaluate((form: HTMLFormElement) => form.requestSubmit());
+        await settled(tab);
+        expect(attempts).toHaveLength(2);
+        await tab.evaluate((address) => location.assign(address), `${origin}/share/grids/forms/finished`);
+        await tab.waitForURL(`${origin}/share/grids/forms/finished`);
+        expect(dialogs).toEqual([]);
+        expect(attempts).toHaveLength(2);
+        expect(attempts[1]).toEqual(attempts[0]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
   test("short defaulted choices are radios; optional choices without a default stay clearable and larger choices stay Selects", async () => {
     const { context, tab } = await open(views[0]!, "/share/grids/forms/frm_test?rich&empty&short");
     try {
