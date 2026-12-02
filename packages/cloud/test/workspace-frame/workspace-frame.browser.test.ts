@@ -19,7 +19,6 @@ import type { RuntimeContext } from "../../src/ssr/runtime";
 const cloud = resolve(import.meta.dir, "../..");
 const root = mkdtempSync(resolve(tmpdir(), "cloud-workspace-frame-"));
 registerSsrTestPlugin({ dev: true, rootDir: cloud, componentRoots: [] });
-process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 
 const { defineApp } = await import("../../src/_internal/define-app");
 const { person } = await import("../../src/_internal/define-app.test-fixture");
@@ -67,21 +66,23 @@ beforeAll(async () => {
     [import.meta.dir, "Frame.island.tsx"],
     [resolve(cloud, "src/ssr"), "WorkspaceFrame.island.tsx"],
   ];
-  for (const [directory, file] of islands)
-    await buildIslands({
-      pattern: file,
-      cwd: cloud,
-      componentRoots: [directory],
-      outdir: join(root, file),
-      dev: false,
-      verbose: false,
-    });
-  scripts = islands.map(([directory, file]) => `/islands/${file}/${islandIdFromFile(resolve(directory, file), cloud)}.js`);
+  // Other suites in this process may compile a shared island first, with a root of their own: the page then carries the
+  // file's absolute id. Build each island with the id the page carries, so it mounts in any order of suites.
+  const page = await (await server.request("/app/frame")).text();
+  scripts = [];
+  for (const [directory, file] of islands) {
+    const path = resolve(directory, file);
+    const base = [cloud, root].find((each) => page.includes(`data-id="${islandIdFromFile(path, each)}"`));
+    if (!base) throw new Error(`The page carries no id of ${file}.`);
+    await buildIslands({ pattern: file, cwd: base, componentRoots: [directory], outdir: join(root, file), dev: false, verbose: false });
+    scripts.push(`/islands/${file}/${islandIdFromFile(path, base)}.js`);
+  }
   browser = await launchBrowser();
 }, launchHookMs);
 afterAll(async () => {
   await browser?.close();
   for (const spy of spies) spy.mockRestore();
+  rmSync(root, { recursive: true, force: true });
 });
 
 /**

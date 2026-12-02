@@ -386,21 +386,33 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
     });
   }
 
-  // The sidebar's deeds at the start of the head, while the sidebar is collapsed or a drawer. A Workspace Solid renders
-  // keeps them itself; for the server's, whose deeds are links, copies of the sidebar's own stand in, "+" first.
+  // Whether the sidebar is a drawer now: the drawer's button shows exactly then (the stylesheet decides). The Workspace
+  // reads it from the element, as it reads the collapse, and shows the sidebar's deeds in its head in both states.
+  if (head && aside && toggle && typeof ResizeObserver !== "undefined") {
+    const look = () => {
+      const now = toggle.getClientRects().length > 0;
+      if (now === element.hasAttribute("data-drawer")) return;
+      // the sidebar stands again: a deed of the head that leaves with its focus hands it to the same one there
+      const left = now || element.hasAttribute("data-collapsed") ? undefined : takeLeave(head.querySelector(":scope > .k2-ws-deeds"));
+      element.toggleAttribute("data-drawer", now);
+      left?.((from) => counterpart(aside, from));
+    };
+    look();
+    const sizes = new ResizeObserver(look);
+    sizes.observe(toggle);
+    stops.push(() => {
+      sizes.disconnect();
+      element.removeAttribute("data-drawer");
+    });
+  }
+
+  // A Workspace Solid renders keeps the deeds in its head itself; for the server's, whose deeds are links, copies of the
+  // sidebar's own stand in, "+" first.
   if (!rendered && head && aside) {
-    const away = () => element.hasAttribute("data-collapsed") || (toggle?.getClientRects().length ?? 0) > 0;
     let deeds: HTMLElement | undefined;
-    // a frame that is let go keeps no copy: nothing would take it away as the sidebar stands again
-    stops.push(() => deeds?.remove());
     const sync = () => {
       const stands = head.querySelector(":scope > .k2-ws-deeds");
-      if (!away()) {
-        if (!stands) return;
-        const left = takeLeave(stands);
-        stands.remove();
-        return left((from) => counterpart(aside, from));
-      }
+      if (!element.hasAttribute("data-collapsed") && !element.hasAttribute("data-drawer")) return stands?.remove();
       const source = ownDeeds(aside);
       const links = [...(source?.querySelectorAll<HTMLElement>(":scope > a.k2-btn") ?? [])];
       if (stands || !links.length) return;
@@ -413,13 +425,12 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
     };
     sync();
     const states = new MutationObserver(sync);
-    states.observe(element, { attributes: true, attributeFilter: ["data-collapsed"] });
-    stops.push(() => states.disconnect());
-    if (toggle && typeof ResizeObserver !== "undefined") {
-      const sizes = new ResizeObserver(sync);
-      sizes.observe(toggle);
-      stops.push(() => sizes.disconnect());
-    }
+    states.observe(element, { attributes: true, attributeFilter: ["data-collapsed", "data-drawer"] });
+    stops.push(() => {
+      states.disconnect();
+      // a frame that is let go keeps no copy: nothing would take it away as the sidebar stands again
+      deeds?.remove();
+    });
   }
 
   // A grip of the server's markup moves its column as an island's does (`useGrip`), which needs @ui-sdk/core: it comes
