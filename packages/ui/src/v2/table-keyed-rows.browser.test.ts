@@ -325,7 +325,11 @@ for (const virtual of [false, true])
       });
       await settled(page);
       const rows = page.locator("tbody tr[data-tree-row]");
-      expect(await rows.evaluateAll((all) => all.map((row) => row.querySelector("a")?.getAttribute("href")))).toEqual(["#r0", "#r1", "#r2"]);
+      expect(await rows.evaluateAll((all) => all.map((row) => row.querySelector("a")?.getAttribute("href")))).toEqual([
+        "#r0",
+        "#r1",
+        "#r2",
+      ]);
       expect(await rows.evaluateAll((all) => all.map((row) => [row.ariaPosInSet, row.ariaSetSize]))).toEqual([
         ["1", "3"],
         ["2", "3"],
