@@ -714,7 +714,7 @@ arrived, so the answers stay locked and **Discard** starts over. When the server
 says that sending is not confirmed, locks the fields, and **Try again** sends the
 same answers once more. They are recorded only once. A reload of the same tab shows
 the locked form again. The unconfirmed answers are removed when sending is
-confirmed, when the server refuses a first send, with **Discard**, on sign-out in any tab, when the
+confirmed, when the server refuses a first send, with **Discard**, after a sign-out in any tab of this browser (also answers sent without signing in), when the
 form is opened any other way (also with the browser's Back), when its author
 changes it, and when the tab is closed. **Discard** starts the form over; **Undo** brings the same answers back.
 Two people who are not signed in cannot be told apart in one tab: a reload of the

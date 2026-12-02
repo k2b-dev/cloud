@@ -1,3 +1,4 @@
+import { signOutGeneration } from "@k2b/cloud/browser/user-storage";
 import { onCleanup, onMount } from "solid-js";
 import { z } from "zod";
 import { dropKeptAttempts, keptAttemptKey } from "./kept-attempt-storage";
@@ -11,7 +12,7 @@ const KeptAttemptSchema = z.object({
   relationLabels: z.record(z.string(), z.string()),
 });
 export type KeptAttempt = z.infer<typeof KeptAttemptSchema>;
-const StoredSchema = KeptAttemptSchema.extend({ epoch: z.string().nullable(), signature: z.string() });
+const StoredSchema = KeptAttemptSchema.extend({ epoch: z.string(), signature: z.string() });
 
 /** A fifth of the 5 MB a browser gives all of an origin's apps together. */
 const MAX_STORED_CHARACTERS = 500_000;
@@ -37,9 +38,12 @@ export const createKeptAttempt = (input: {
 }) => {
   const storageKey = keptAttemptKey(input.token, input.visitor);
   const epochKey = input.visitor ? `cloud:user-epoch:${input.visitor}` : undefined;
-  /** Changes when this account's data in this browser ends (`signOutBrowserSession`). */
-  const epochNow = () => (epochKey ? localStorage.getItem(epochKey) : null);
-  let epoch: string | null | undefined;
+  /**
+   * Changes when this account's data in this browser ends, and with any sign-out in the browser: an anonymous visitor's
+   * answers from before it may be someone else's.
+   */
+  const epochNow = () => `${signOutGeneration() ?? ""}:${epochKey ? (localStorage.getItem(epochKey) ?? "") : ""}`;
+  let epoch: string | undefined;
   const drop = () => {
     try {
       sessionStorage.removeItem(storageKey);
@@ -50,7 +54,8 @@ export const createKeptAttempt = (input: {
   onMount(() => {
     dropKeptAttempts(storageKey);
     const onSignOut = (event: Event) => {
-      if (event instanceof CustomEvent && event.detail?.userId === input.visitor) drop();
+      // any sign-out here: a signed-in visitor's own, and for an anonymous one the person may change
+      if (event instanceof CustomEvent && (!input.visitor || event.detail?.userId === input.visitor)) drop();
     };
     // the browser shows a page it kept whole: a way back, which keeps nothing
     const onShow = (event: PageTransitionEvent) => {

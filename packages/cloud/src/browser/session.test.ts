@@ -61,6 +61,8 @@ test.each([200, 409])("device cleanup and account-bound logout settle together (
     else await expect(pending).rejects.toThrow("Please reload and retry");
     expect(values.has(`cloud:user:${userId}:mail:journal`)).toBe(false);
     expect(values.get(`cloud:user-epoch:${userId}`)).toBeString();
+    // data of no account kept before the sign-out is not used again
+    expect(values.get("cloud:sign-out-generation")).toBeString();
     expect(values.get("cloud:user:another:mail:journal")).toBe("other person's input");
     expect(values.get("cloud:mail:draft:legacy")).toBe("unowned legacy input");
     // this tab's entries of the account go too; other tabs clear theirs on the epoch's storage event (watchUserSignOut)

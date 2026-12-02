@@ -885,29 +885,13 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
     }
   }, 60_000);
 
-  test("probe: does a real Back show the page from the back-forward cache", async () => {
-    for (const unsent of [false, true]) {
-      const { context, tab } = await open(views[0]!, "/share/grids/forms/frm_test", "light", false);
-      try {
-        if (unsent) await unconfirmed(tab);
-        await tab.evaluate(() => Reflect.set(window, "kept", true));
-        await tab.goto(`${origin}/share/grids/documents/gdl_test`);
-        await tab.goBack();
-        await tab.getByRole("button", { name: /Absenden|Erneut versuchen/ }).waitFor();
-        console.info(`PROBE bfcache unsent=${unsent} kept=${await tab.evaluate(() => Reflect.get(window, "kept") === true)}`);
-      } finally {
-        submitAnswer = { status: 200, json: {} };
-        await context.close();
-      }
-    }
-  }, 60_000);
-
   test("a page the browser keeps whole and shows again after Back keeps nothing of an unconfirmed send", async () => {
     const { context, tab } = await open(views[0]!, "/share/grids/forms/frm_test", "light", false);
     try {
       const start = await answers(tab);
       await unconfirmed(tab);
-      // what the browser fires when it shows a page from its back-forward cache
+      // what the browser fires when it shows a page from its back-forward cache; neither engine here keeps a page there
+      // after a real Back (measured: Chromium and WebKit under test automation load it anew)
       await tab.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
       await startsOver(tab);
       expect(await answers(tab)).toEqual(start);
