@@ -219,7 +219,7 @@ export const messageDialogsV2: AiChatMessageDialogs = {
             <>
               <Button onClick={close}>{t.cancel}</Button>
               <Button variant="primary" icon="refresh" busy={step.busy()} disabled={content().length === 0} onClick={() => void step.run()}>
-                {t.actionTryAgain}
+                {t.retrySend}
               </Button>
             </>
           }
