@@ -503,7 +503,8 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
   const base = mailboxData(source);
   const data = {
     ...base,
-    identities: base.identities.map((identity) => ({
+    // `?sender=none`: no sender identity, so this mailbox cannot send
+    identities: (url.searchParams.get("sender") === "none" ? [] : base.identities).map((identity) => ({
       ...identity,
       label: "Kontakt",
       displayName: "Kontakt",
@@ -552,6 +553,8 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
     scheduledCount: 3,
     draftsPage: data.draftsMode ? v2Drafts(url, now) : data.draftsPage,
     // `&reader=1`: a member who may only read the mailbox
+    // `&admin=1`: a person who manages the mailbox
+    ...(url.searchParams.has("admin") ? { permission: "admin" as const } : {}),
     ...(url.searchParams.has("reader") ? { permission: "read" as const } : {}),
     scheduledPage: data.scheduledMode ? v2Scheduled(url, now) : data.scheduledPage,
     viewCounts: { ...data.viewCounts, needs_action: 5, mine: 3, waiting: 4 },

@@ -1,8 +1,8 @@
 import { importOnDemand } from "@k2b/cloud/browser/reload";
 import type { DateContext } from "@k2b/stdlib";
-import { prompts, toast, useLocale } from "@k2b/ui";
-import { Avatar, Button, Canvas, Chip, Dialog, Input, Menu, Notice, Pane, Text } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, on, Show } from "solid-js";
+import { toast, useLocale } from "@k2b/ui";
+import { Avatar, Button, Canvas, Chip, Dialog, Input, Loading, Menu, Notice, Pane, Text, useToast } from "@k2b/ui/v2";
+import { type ComponentProps, createMemo, createSignal, For, lazy, on, onCleanup, onMount, Show, Suspense } from "solid-js";
 import type { DraftDerivationKind, SenderIdentity } from "../../../contracts";
 import type { ConversationComment } from "../../../service/collaboration";
 import type { MailWorkspaceMessage } from "../../../service/workspace";
@@ -17,6 +17,7 @@ import { createMailConversationNotes } from "../mail-conversation-notes";
 import { buildMailConversationTimeline } from "../mail-conversation-timeline";
 import { mailConversationUiMessages } from "../mail-conversation-ui-messages";
 import { createMailMessageDerive } from "../mail-derive-message";
+import { mailMailboxViewMessages } from "../mail-mailbox-view-messages";
 import { mailMessageMessages } from "../mail-message-messages";
 import { normalizeContentId, referencedContentIds, resolveMessageBodyFormat, resolveMessageColors } from "../mail-message-presentation";
 import { buildMailListHref, mailRouteUrl } from "../mail-navigation";
@@ -26,7 +27,9 @@ import { mailSenderIdentityStatusMessages, senderUnavailableDetail } from "../ma
 import { showsConversationSummary } from "../mail-summary-presentation";
 import { type ReaderFact, ReaderFoot, ReaderHead, ReaderMessage, ReaderNote } from "./MailboxPort";
 import { MailDeliveryNoticeV2 } from "./MailDeliveryNoticeV2";
+import type { MailLinkItemDialogV2 as LinkDialog } from "./MailLinkItemDialogV2";
 import { createMailV2Reply, type MailV2Session } from "./MailReplyV2";
+import type { MailSummaryDialogV2 as SummaryDialog } from "./MailSummaryDialogV2";
 import MailSummaryV2 from "./MailSummaryV2";
 import { copyMailAsText } from "./mail-copy-text-action";
 import { mailV2FileIcon, mailV2FileSize } from "./mail-v2-files";
@@ -34,6 +37,17 @@ import { mailV2MenuEntries } from "./mail-v2-menu";
 import type { MailV2Text } from "./mail-v2-messages";
 import { createMailV2ReaderMenus } from "./mail-v2-reader-menus";
 import { mailV2MessageTime } from "./mail-v2-time";
+
+// The reader's dialogs load when first opened, outside the workspace's eager budget. A load that fails says so with
+// Reload (`importOnDemand`), and the dialog stays away.
+const MailSummaryDialogV2 = lazy(async () => {
+  const loaded = await importOnDemand(() => import("./MailSummaryDialogV2"));
+  return { default: loaded?.MailSummaryDialogV2 ?? ((_: ComponentProps<typeof SummaryDialog>) => null) };
+});
+const MailLinkItemDialogV2 = lazy(async () => {
+  const loaded = await importOnDemand(() => import("./MailLinkItemDialogV2"));
+  return { default: loaded?.MailLinkItemDialogV2 ?? ((_: ComponentProps<typeof LinkDialog>) => null) };
+});
 
 /**
  * The message frame's defaults on v2 (mockup mail.html): reading text in Onest 14/22 (the frame loads Cloud's
@@ -283,6 +297,7 @@ export default function MailReaderV2(props: {
   const data = () => c().data;
   const item = () => c().selectedListItem();
   const listHref = () => buildMailListHref(mailRouteUrl(c().requestPath()));
+  const showToast = useToast();
   const [replyRequest, setReplyRequest] = createSignal(0);
   // the reply's place in the thread: on the phone the foot's "Antworten" opens it and brings it into view
   let replyPlace: HTMLDivElement | undefined;
@@ -295,8 +310,8 @@ export default function MailReaderV2(props: {
     const mailboxId = data().mailbox.id;
     const status = mailSenderIdentityStatusMessages.resolve([locale()]).t;
     const detail = senderUnavailableDetail(data().identities, locale());
-    if (!c().canAdmin()) return void (await prompts.error(`${detail} ${status.askAdmin}`, { title: status.cannotSend }));
-    const open = await prompts.confirm(detail, { title: status.cannotSend, confirmText: status.openSenderSettings });
+    if (!c().canAdmin()) return void showToast(`${status.cannotSend}. ${status.askAdmin}`, { status: "bad" });
+    const open = await Dialog.confirm({ title: status.cannotSend, description: detail, confirm: status.openSenderSettings });
     if (open && mailboxId === data().mailbox.id) void c().openSettings("delivery");
   };
   // "Use as new" of a message: one draft seed at a time, a failure says why (v1's, shared).
@@ -319,6 +334,7 @@ export default function MailReaderV2(props: {
               dateConfig: props.dateConfig,
               text: () => props.text,
               request: replyRequest,
+              explainSenderUnavailable: () => void explainSenderUnavailable(),
             })
           : null,
     ),
@@ -364,6 +380,27 @@ export default function MailReaderV2(props: {
       return open?.shown() ? { respond: (intent) => open.respond(intent), canReplyAll: open.canReplyAll } : null;
     },
   });
+  // The dialogs' code loads once the reader stands and the browser is idle, so a press opens them at once. Until the
+  // summary's has come, its "Bearbeiten" says that the dialog is on its way; a second press does nothing meanwhile.
+  const [summaryDialogReady, setSummaryDialogReady] = createSignal(false);
+  const loadSummaryDialog = () => void MailSummaryDialogV2.preload().then(() => setSummaryDialogReady(true));
+  onMount(() => {
+    const load = () => {
+      loadSummaryDialog();
+      void MailLinkItemDialogV2.preload();
+    };
+    if (typeof requestIdleCallback === "function") {
+      const idle = requestIdleCallback(load, { timeout: 2000 });
+      onCleanup(() => cancelIdleCallback(idle));
+    } else {
+      const later = setTimeout(load, 200);
+      onCleanup(() => clearTimeout(later));
+    }
+  });
+  const editSummary = () => {
+    loadSummaryDialog();
+    menus.summary.edit();
+  };
   const run = (actionId: "archive" | "trash") => {
     const open = item();
     const target = open ? c().actionTargetForItem(open, actionId) : null;
@@ -564,9 +601,9 @@ export default function MailReaderV2(props: {
                 title={props.text.shortly}
                 editLabel={props.text.edit}
                 canEdit={c().canWrite()}
-                editing={menus.summary.saving()}
+                opening={menus.summary.target() !== null && !summaryDialogReady()}
                 generating={menus.summaryGenerate.generating()}
-                onEdit={() => void menus.summary.edit()}
+                onEdit={editSummary}
                 onGenerate={menus.summaryGenerate.generate}
                 onRemind={c().canWrite() ? menus.remind : undefined}
               />
@@ -667,6 +704,46 @@ export default function MailReaderV2(props: {
           onInput={setNoteDraft}
         />
       </Dialog>
+      <Show when={menus.summary.target()} keyed>
+        {(target) => (
+          <MailSummaryDialogV2
+            target={target}
+            onSaved={(saved, summary) => void menus.summary.saved(saved, summary)}
+            onClose={menus.summary.close}
+          />
+        )}
+      </Show>
+      <Show when={menus.linkExisting.target()} keyed>
+        {(target) => (
+          // A menu entry is no place to wait on: chosen while its code still loads, the dialog stands at once with its
+          // title and placeholders, and Abbrechen closes it; the search takes its place when the code has come.
+          <Suspense
+            fallback={
+              <Dialog
+                title={mailMailboxViewMessages.resolve([locale()]).t.linkSpaceItem}
+                open
+                onOpenChange={(open) => !open && menus.linkExisting.close()}
+                foot={<Button onClick={() => menus.linkExisting.close()}>{mailConversationUiMessages.resolve([locale()]).t.cancel}</Button>}
+              >
+                <Loading rows={3} />
+              </Dialog>
+            }
+          >
+            <MailLinkItemDialogV2
+              search={async (query, signal) =>
+                (await menus.linkExisting.search(target, query, signal)).map((item) => ({
+                  value: item.ref.id,
+                  label: item.title,
+                  ...(item.metadata?.[0]?.value ? { meta: item.metadata[0].value } : {}),
+                }))
+              }
+              link={(itemId, signal) => menus.linkExisting.link(target, itemId, signal)}
+              onLinked={menus.linkExisting.linked}
+              onClose={menus.linkExisting.close}
+            />
+          </Suspense>
+        )}
+      </Show>
     </Pane>
   );
 }
