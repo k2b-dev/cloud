@@ -13,7 +13,7 @@ import {
 } from "../mail-summary-presentation";
 
 /** A deed of the summary: its words, what it does, and whether it waits. */
-type Deed = { label: string; onClick: () => void; disabled?: boolean };
+type Deed = { label: string; onClick: () => void; disabled?: boolean; busy?: boolean };
 
 /**
  * The open conversation's summary on UI v2, in the states of v1's card (`mail-summary-presentation`): its text with
@@ -26,6 +26,8 @@ export default function MailSummaryV2(props: {
   /** The reader's own word for editing, as its other deeds are named ("Bearbeiten"). */
   editLabel: string;
   canEdit: boolean;
+  /** The edit dialog is on its way (its code still loads): "Bearbeiten" says so, at its width. */
+  opening?: boolean;
   generating: boolean;
   onEdit: () => void;
   onGenerate: (mode: MailSummaryGenerateMode) => void;
@@ -45,7 +47,7 @@ export default function MailSummaryV2(props: {
     const remind = props.onRemind;
     // at most two show: editing first, then the reminder of a next step with a date, then writing it anew
     return [
-      ...(props.canEdit ? [{ label: props.editLabel, onClick: props.onEdit }] : []),
+      ...(props.canEdit ? [{ label: props.editLabel, onClick: props.onEdit, busy: props.opening }] : []),
       ...(next?.due && remind ? [{ label: t().remind, onClick: () => remind(next.due!) }] : []),
       ...(props.state.canGenerate ? [{ label: t().rewrite, disabled: props.generating, onClick: () => props.onGenerate("replace") }] : []),
     ];
@@ -157,7 +159,13 @@ function Brief(props: {
                 built anew */}
             <Index each={props.deeds}>
               {(deed) => (
-                <button type="button" disabled={deed().disabled} onClick={() => deed().onClick()}>
+                <button
+                  type="button"
+                  disabled={deed().disabled}
+                  aria-busy={deed().busy ? "true" : undefined}
+                  aria-disabled={deed().busy ? "true" : undefined}
+                  onClick={() => !deed().busy && deed().onClick()}
+                >
                   {deed().label}
                 </button>
               )}

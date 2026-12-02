@@ -49,6 +49,8 @@ export function createMailV2ReaderMenus(props: {
   // The summary's "Bearbeiten" and the entry of "…" open its dialog (`MailSummaryDialogV2`), which saves it.
   const [summaryTarget, setSummaryTarget] = createSignal<MailSummaryTarget | null>(null);
   const editSummary = () => {
+    // open or opening: a second press does nothing
+    if (summaryTarget()) return;
     const conversationId = data().selectedConversationId;
     const summary = data().conversationSummary;
     if (conversationId && summary)
@@ -95,6 +97,7 @@ export function createMailV2ReaderMenus(props: {
     enabled: () => !c().assignedOnly(),
     canWrite: () => c().canWrite(),
     onLinkExisting: () => {
+      if (linkTarget()) return;
       const conversationId = data().selectedConversationId;
       if (conversationId) setLinkTarget({ mailboxId: data().mailbox.id, conversationId });
     },

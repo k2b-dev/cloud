@@ -114,9 +114,9 @@ export function createMailConversationNotes(props: {
       const conversationId = props.conversationId();
       // the question is v2's, loaded when asked, so the v1 workspace's eager code stays without it; a load that fails
       // says so with Reload and deletes nothing
-      const v2 = await importOnDemand(() => import("@k2b/ui/v2"));
-      if (!v2) return null;
-      const confirmed = await v2.Dialog.confirm({
+      const asking = await importOnDemand(() => import("./mail-confirm"));
+      if (!asking) return null;
+      const confirmed = await asking.confirm({
         title: t().deleteCommentTitle,
         description: t().deletedAuditTrail,
         confirm: t().deleteComment,

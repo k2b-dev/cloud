@@ -206,6 +206,11 @@
   opacity: 0.5;
   cursor: default;
 }
+/* a deed whose dialog is on its way: quiet, at its width, the pointer says it waits */
+.mail-rp .brief .deeds [aria-busy="true"] {
+  opacity: 0.6;
+  cursor: progress;
+}
 .mail-rp .brief :is(.next, .sub) {
   display: block;
   margin-top: 4px;

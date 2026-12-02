@@ -2,7 +2,7 @@ import { importOnDemand } from "@k2b/cloud/browser/reload";
 import type { DateContext } from "@k2b/stdlib";
 import { toast, useLocale } from "@k2b/ui";
 import { Avatar, Button, Canvas, Chip, Dialog, Input, Menu, Notice, Pane, Text, useToast } from "@k2b/ui/v2";
-import { type ComponentProps, createMemo, createSignal, For, lazy, on, Show } from "solid-js";
+import { type ComponentProps, createMemo, createSignal, For, lazy, on, onCleanup, onMount, Show } from "solid-js";
 import type { DraftDerivationKind, SenderIdentity } from "../../../contracts";
 import type { ConversationComment } from "../../../service/collaboration";
 import type { MailWorkspaceMessage } from "../../../service/workspace";
@@ -379,6 +379,27 @@ export default function MailReaderV2(props: {
       return open?.shown() ? { respond: (intent) => open.respond(intent), canReplyAll: open.canReplyAll } : null;
     },
   });
+  // The dialogs' code loads once the reader stands and the browser is idle, so a press opens them at once. Until the
+  // summary's has come, its "Bearbeiten" says that the dialog is on its way; a second press does nothing meanwhile.
+  const [summaryDialogReady, setSummaryDialogReady] = createSignal(false);
+  const loadSummaryDialog = () => void MailSummaryDialogV2.preload().then(() => setSummaryDialogReady(true));
+  onMount(() => {
+    const load = () => {
+      loadSummaryDialog();
+      void MailLinkItemDialogV2.preload();
+    };
+    if (typeof requestIdleCallback === "function") {
+      const idle = requestIdleCallback(load, { timeout: 2000 });
+      onCleanup(() => cancelIdleCallback(idle));
+    } else {
+      const later = setTimeout(load, 200);
+      onCleanup(() => clearTimeout(later));
+    }
+  });
+  const editSummary = () => {
+    loadSummaryDialog();
+    menus.summary.edit();
+  };
   const run = (actionId: "archive" | "trash") => {
     const open = item();
     const target = open ? c().actionTargetForItem(open, actionId) : null;
@@ -579,8 +600,9 @@ export default function MailReaderV2(props: {
                 title={props.text.shortly}
                 editLabel={props.text.edit}
                 canEdit={c().canWrite()}
+                opening={menus.summary.target() !== null && !summaryDialogReady()}
                 generating={menus.summaryGenerate.generating()}
-                onEdit={menus.summary.edit}
+                onEdit={editSummary}
                 onGenerate={menus.summaryGenerate.generate}
                 onRemind={c().canWrite() ? menus.remind : undefined}
               />

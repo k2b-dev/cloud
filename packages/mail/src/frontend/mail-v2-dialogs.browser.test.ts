@@ -40,10 +40,11 @@ afterAll(async () => {
 type Sent = { method: string; path: string; body: Record<string, unknown> };
 
 /** Opens the demo conversation; the summary, the search of Spaces and linking answer as Mail's server does. */
-const open = async (query = "") => {
+const open = async (query = "", before?: (page: Page) => Promise<void>) => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const errors = pageErrors(page);
   const sent: Sent[] = [];
+  await before?.(page);
   await page.route(/\/conversations\/Demo01\/(summary|spaces\/items|spaces\/link)(\?.*)?$/, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -408,6 +409,44 @@ describe("Mail v2: the reader's dialogs are v2 dialogs", () => {
       expect(await text.inputValue()).toBe("Mein Stand von vorhin");
       expect(errors).toEqual([]);
     } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // Review of #4213: the dialog's code loads on its way; until it has come, "Bearbeiten" says so at its width, and a
+  // second press opens nothing twice. The browser's idle time is held, so the code loads only on the press.
+  test("while the summary dialog's code loads, Bearbeiten is busy at its width and a second press opens nothing twice", async () => {
+    let release = () => {};
+    const released = new Promise<void>((done) => {
+      release = done;
+    });
+    const { page, errors } = await open("", async (page) => {
+      await page.addInitScript(() => {
+        window.requestIdleCallback = () => 0;
+      });
+    });
+    try {
+      // the page stands with its own code; what loads now is the dialog's code, held until the test lets it come
+      await page.route("**/_ssr/chunk-*", async (route) => {
+        await released;
+        await route.fallback();
+      });
+      const edit = reader(page).locator('[role="note"][aria-label="Kurz gesagt"]').getByRole("button", { name: "Bearbeiten" });
+      const before = await edit.boundingBox();
+      await edit.click();
+      await reader(page).locator('[role="note"][aria-label="Kurz gesagt"] button[aria-busy="true"]').waitFor();
+      const during = await edit.boundingBox();
+      expect(Math.round(during?.width ?? 0)).toBe(Math.round(before?.width ?? -1));
+      // a second press while it waits (the button says it is unavailable; the press still arrives)
+      await edit.dispatchEvent("click");
+      release();
+      await dialog(page).waitFor();
+      await settled(page);
+      expect(await dialog(page).count()).toBe(1);
+      expect(await edit.getAttribute("aria-busy")).toBeNull();
+      expect(errors).toEqual([]);
+    } finally {
+      release();
       await page.close();
     }
   }, 60_000);
