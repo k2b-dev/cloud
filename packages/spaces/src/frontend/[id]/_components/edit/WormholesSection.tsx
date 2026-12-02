@@ -269,8 +269,8 @@ export function WormholesSection(props: {
       }
     >
       <Show when={readFailed()}>
-        {/* A card on the column's inset, where its facts and its empty state start too. */}
-        <Notice inset tone="bad" actions={[{ label: m.retry, icon: "refresh", onClick: () => void wormholesQuery.refresh() }]}>
+        {/* k2b-ui gap: Notice inset adds another edge inside the padded PortSection; use a band on the section's text edges. */}
+        <Notice tone="bad" actions={[{ label: m.retry, icon: "refresh", onClick: () => void wormholesQuery.refresh() }]}>
           {m.wormholesUnavailable}
         </Notice>
       </Show>
@@ -278,7 +278,7 @@ export function WormholesSection(props: {
         <Loading rows={1} lines={2} />
       </Show>
       <Show when={destinationsQuery.data() !== undefined && destinationsReadFailed()}>
-        <Notice inset tone="bad" actions={[{ label: m.retry, icon: "refresh", onClick: retryDestinations }]}>
+        <Notice tone="bad" actions={[{ label: m.retry, icon: "refresh", onClick: retryDestinations }]}>
           {m.destinationsUnavailable}
         </Notice>
       </Show>
@@ -286,6 +286,7 @@ export function WormholesSection(props: {
         <Failed text={`${m.destinationsUnavailable}. ${m.destinationsUnavailableDescription}`} onRetry={retryDestinations} />
       </Show>
       <Show when={!destinationsQuery.loading() && destinationsQuery.data() !== undefined && destinations().length === 0}>
+        {/* A card on the inset of the column, where its facts and its empty state start too. */}
         <Notice inset tone="note">
           {m.noWormholeDestination}
         </Notice>
