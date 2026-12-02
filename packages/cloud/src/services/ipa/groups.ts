@@ -54,7 +54,7 @@ const ipaMutationError = (response: Awaited<ReturnType<typeof freeipa.client.cal
 });
 
 const membershipError = (failures: [string, string][] | undefined, unchangedMessage: string, fallback: string): string | null => {
-  const failure = failures?.find(([, message]) => message !== unchangedMessage);
+  const failure = Array.isArray(failures) ? failures.find(([, message]) => message !== unchangedMessage) : undefined;
   return failure ? failure[1] || fallback : null;
 };
 

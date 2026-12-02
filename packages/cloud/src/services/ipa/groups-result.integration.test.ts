@@ -86,12 +86,15 @@ suiteFor(
 
   for (const operation of operations) {
     for (const principal of principals) {
-      test(`${operation} ${principal}: a real rejection leaves the relation unchanged`, async () => {
-        if (!isAdd(operation)) await seed(operation, principal);
-        rejected(operation, principal, "Insufficient access");
-        expect(await invoke(operation, principal)).toEqual({ ok: false, error: "Insufficient access", status: 400 });
-        expect(await mirrored(operation, principal)).toBe(!isAdd(operation));
-      });
+      test.each(["Insufficient access", "no such entry"])(
+        `${operation} ${principal}: %s leaves the relation unchanged`,
+        async (message) => {
+          if (!isAdd(operation)) await seed(operation, principal);
+          rejected(operation, principal, message);
+          expect(await invoke(operation, principal)).toEqual({ ok: false, error: message, status: 400 });
+          expect(await mirrored(operation, principal)).toBe(!isAdd(operation));
+        },
+      );
 
       test(`${operation} ${principal}: an unchanged directory result repairs the mirror and succeeds on retry`, async () => {
         if (!isAdd(operation)) await seed(operation, principal);
@@ -103,6 +106,11 @@ suiteFor(
       });
 
       test(`${operation} ${principal}: a successful result updates the mirror`, async () => {
+        rpc.mockResolvedValueOnce({
+          id: 0,
+          error: null,
+          result: { result: {}, failed: { member: { user: [], group: [] }, membermanager: { user: [], group: [] } } },
+        });
         if (!isAdd(operation)) await seed(operation, principal);
         expect((await invoke(operation, principal)).ok).toBe(true);
         expect(await mirrored(operation, principal)).toBe(isAdd(operation));
