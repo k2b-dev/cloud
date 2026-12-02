@@ -158,7 +158,7 @@ export function PublicFormFoot(props: {
       >
         {(refusal) => (
           <div class="gp-pub-refusal" data-line={props.refusalLine ? "" : undefined}>
-            {refusal()}
+            <div class="gp-pub-refusal-card">{refusal()}</div>
           </div>
         )}
       </Show>
