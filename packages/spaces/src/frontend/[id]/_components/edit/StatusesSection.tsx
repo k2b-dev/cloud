@@ -53,47 +53,19 @@ export function StatusesSection(props: {
   createEffect(() => props.onDirtyChange(editingId() !== null));
   onCleanup(() => props.onDirtyChange(false));
 
-  const createMut = mutations.create({
-    mutation: async (data: { name: string; color?: string }, { abortSignal }) => {
-      const res = await apiClient[":id"].columns.$post(
-        {
-          param: { id: props.spaceId },
-          json: data,
-        },
-        { init: { signal: abortSignal } },
-      );
-      if (!res.ok) {
-        throw new Error(await readErrorMessage(res, m.createStatusFailed));
-      }
-      return res.json();
-    },
-    onSuccess: () => {
-      setEditingId(null);
-      props.onWorkspaceChange?.();
-      reconcile();
-    },
-  });
-
-  const updateMut = mutations.create({
-    mutation: async (data: { id: string; name: string; color: string | null }, { abortSignal }) => {
-      const res = await apiClient[":id"].columns[":columnId"].$patch(
-        {
-          param: { id: props.spaceId, columnId: data.id },
-          json: { name: data.name, color: data.color },
-        },
-        { init: { signal: abortSignal } },
-      );
-      if (!res.ok) {
-        throw new Error(await readErrorMessage(res, m.updateStatusFailed));
-      }
-      return res.json();
-    },
-    onSuccess: () => {
-      setEditingId(null);
-      props.onWorkspaceChange?.();
-      reconcile();
-    },
-  });
+  /** Saves the dialog's status; the dialog's own mutation runs it. */
+  const saveStatus = async (id: string, json: { name: string; color: string }, signal: AbortSignal, unchanged: () => boolean) => {
+    const route = apiClient[":id"].columns;
+    const res =
+      id === "new"
+        ? await route.$post({ param: { id: props.spaceId }, json }, { init: { signal } })
+        : await route[":columnId"].$patch({ param: { id: props.spaceId, columnId: id }, json }, { init: { signal } });
+    if (!res.ok) throw new Error(await readErrorMessage(res, id === "new" ? m.createStatusFailed : m.updateStatusFailed));
+    // an edit made while the save ran stays open, as an edit of the status that was saved
+    setEditingId(unchanged() ? null : (await res.json()).id);
+    props.onWorkspaceChange?.();
+    reconcile();
+  };
 
   const createDeletion = (column: SpaceColumn) => {
     const remove = mutations.create({
@@ -274,13 +246,7 @@ export function StatusesSection(props: {
             initialColor={editingColumn()?.color}
             namePlaceholder={m.statusNamePlaceholder}
             confirmLabel={id() === "new" ? m.createStatus : m.save}
-            busy={createMut.loading() || updateMut.loading()}
-            mutation={id() === "new" ? createMut : updateMut}
-            onSave={(data) => {
-              const current = editingColumn();
-              if (id() === "new") void createMut.mutate(data);
-              else if (current) void updateMut.mutate({ id: current.id, name: data.name, color: data.color });
-            }}
+            onSave={(data, signal, unchanged) => saveStatus(id(), data, signal, unchanged)}
             onClose={() => setEditingId(null)}
           />
         )}
