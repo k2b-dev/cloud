@@ -1237,9 +1237,10 @@ screens. Compact buttons keep 28 px.
   Current gap: `Tabs` accepts only a flat `items: Tab[]`, with no groups or
   divider entry. Do not invent `groups`, `divider` or a `"separator"` tab,
   or add wrapper CSS in a port; name the gap for a mockup needing a divider.
-- `StatusRow`: `href` and `onNavigate` make the lead a quiet “›” target;
-  a lead with `status` stays plain. A fact's `href` links its value, named by
-  the complete fact. Facts that wrap out of sight leave the tab order after
+- `StatusRow`: `href` and `onNavigate` make the lead a quiet “›” target
+  (gap: a linked lead is cut although it has room, #5198); a lead with
+  `status` stays plain. A fact's `href` links its value, named by the
+  complete fact. Facts that wrap out of sight leave the tab order after
   mount. Omit links for state words or targets already shown on this page.
   `lead` (the one statement, "7 ungelesen"; cut with "…"
   first where it does not fit, its whole words as a hint on hover),

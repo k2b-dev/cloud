@@ -91,6 +91,7 @@ import {
   parseCapabilitySentence,
   resolveCapabilityActionSentences,
 } from "./capability-sentences";
+import { compileCapabilityWidgetTranslation, normalizeCapabilityWidget } from "./capability-widgets";
 import { eventPlaceReader } from "./event-place-reader";
 import { activeResourcePrincipals } from "./resource-principals";
 
@@ -178,6 +179,7 @@ const QUERY_FIELDS = {
   openWorld: true,
   stream: true,
   universalSearch: true,
+  widget: true,
   codeResourceTitle: true,
   code: true,
   inputRefs: true,
@@ -493,7 +495,14 @@ const compileOperationPresentation = (
   const allowed = new Set(
     "path" in operation
       ? ["title", "description", "input", "keywords"]
-      : ["title", "description", "input", "data", "searchTags", ...(isAction(operation) ? ["sentences", "result"] : ["doneTitle"])],
+      : [
+          "title",
+          "description",
+          "input",
+          "data",
+          "searchTags",
+          ...(isAction(operation) ? ["sentences", "result"] : ["doneTitle", "widget"]),
+        ],
   );
   const extra = Object.keys(translation).find((key) => !allowed.has(key));
   if (strict && extra) throw new Error(`${label} contains unsupported field "${extra}"`);
@@ -545,6 +554,12 @@ const compileOperationPresentation = (
     );
   }
   const input = compileSchemaPresentation(translation.input, operation.inputSchema, `${label}.input`);
+  const widget = compileCapabilityWidgetTranslation(
+    translation.widget,
+    "widget" in operation ? operation.widget : undefined,
+    `${label}.widget`,
+    strict,
+  );
   const data = "dataSchema" in operation ? compileSchemaPresentation(translation.data, operation.dataSchema, `${label}.data`) : undefined;
   const sentences =
     translation.sentences !== undefined && isAction(operation)
@@ -557,6 +572,7 @@ const compileOperationPresentation = (
     ...(input ? { input } : {}),
     ...(data ? { data } : {}),
     ...(searchTags ? { searchTags } : {}),
+    ...(widget ? { widget } : {}),
     ...(doneTitle && !("path" in operation) && !isAction(operation) ? { doneTitle } : {}),
     ...(sentences ? { sentences } : {}),
     ...(translation.result !== undefined && isAction(operation) ? { result: readResultForm(translation.result, `${label}.result`) } : {}),
@@ -1074,6 +1090,7 @@ export const compileCapabilities = (
     if (definition.stream?.direction === "write" && "idempotency" in definition && definition.idempotency !== "required")
       throw new Error(`${label}: write streams require idempotency`);
     const schemas = compileOperationSchemas(definition, label);
+    const widget = normalizeCapabilityWidget(definition, schemas.inputSchema, appId, label);
     if (definition.target !== undefined && !typeIds.has(qualifiedId(appId, definition.target)))
       throw new Error(`${label} target must name a declared type of the same app: ${definition.target}`);
     for (const [field, type] of Object.entries(definition.refs ?? {})) {
@@ -1083,12 +1100,19 @@ export const compileCapabilities = (
     if (definition.inputRefs !== undefined && definition.target !== undefined)
       throw new Error(`${label} declares a target; inputRefs are for app-wide Queries only`);
     for (const [field, type] of Object.entries(definition.inputRefs ?? {})) {
-      // Required and without a default: a missing field would let the Query read a resource Cloud never checked.
+      // Ordinary Queries require explicit resources. Widget settings may be absent or defaulted;
+      // the widget compiler checks their shapes, and the owning Query still authorizes every resource.
       const property = (schemas.inputSchema.properties as Record<string, { type?: unknown; default?: unknown }> | undefined)?.[field];
       const required = Array.isArray(schemas.inputSchema.required) && schemas.inputSchema.required.includes(field);
-      if (!typeIds.has(qualifiedId(appId, type)) || property?.type !== "string" || !required || property.default !== undefined)
+      if (
+        !typeIds.has(qualifiedId(appId, type)) ||
+        (widget
+          ? !widget.settings.some((setting) => setting.name === field && setting.kind === "resource")
+          : property?.type !== "string") ||
+        (!widget && (!required || property?.default !== undefined))
+      )
         throw new Error(
-          `${label} inputRefs ${field} must be a required string input field without a default naming a declared type of the same app: ${type}`,
+          `${label} inputRefs ${field} must be ${widget ? "a string input field" : "a required string input field without a default"} naming a declared type of the same app: ${type}`,
         );
     }
 
@@ -1120,6 +1144,7 @@ export const compileCapabilities = (
       ...(definition.stream ? { stream: { direction: definition.stream.direction, maxBytes: definition.stream.maxBytes } } : {}),
       openWorld: definition.openWorld,
       universalSearch: normalizeSearchTags(definition, label),
+      ...(widget ? { widget } : {}),
       ...(definition.appOnly !== undefined ? { appOnly: definition.appOnly } : {}),
     } satisfies CapabilityQueryManifest;
     for (const type of manifest.universalSearch?.scopeTypes ?? []) {
@@ -1561,6 +1586,29 @@ export const resolveCapabilityManifestPresentation = (
           description: copy.description ?? operation.description,
           inputSchema: applySchemaPresentation(operation.inputSchema, copy.input),
           dataSchema: applySchemaPresentation(operation.dataSchema, copy.data),
+          ...(operation.widget
+            ? {
+                widget: {
+                  ...operation.widget,
+                  settings: operation.widget.settings.map((field) => {
+                    const setting = copy.widget?.settings?.[field.name];
+                    return {
+                      ...field,
+                      label: setting?.label ?? field.label,
+                      ...(field.kind === "text" && setting?.placeholder !== undefined ? { placeholder: setting.placeholder } : {}),
+                      ...(field.kind === "choice"
+                        ? {
+                            options: field.options.map((option) => ({
+                              ...option,
+                              label: setting?.options?.[option.value] ?? option.label,
+                            })),
+                          }
+                        : {}),
+                    };
+                  }),
+                },
+              }
+            : {}),
           ...(operation.universalSearch
             ? {
                 universalSearch: {

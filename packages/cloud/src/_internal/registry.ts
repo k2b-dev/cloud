@@ -17,10 +17,16 @@ import {
   WIDGET_DESCRIPTION_MAX_LENGTH,
   WIDGET_TITLE_MAX_LENGTH,
   type WidgetSettingsDeclaration,
+  widgetKey,
 } from "../contracts/widgets";
 import type { PlatformBootstrapMetadata } from "../runtime/connections";
 import { resolveAppPresentations } from "../shared/app-presentation";
-import { compileCapabilityPresentation, parseCapabilityManifest } from "./capabilities";
+import {
+  compileCapabilityPresentation,
+  isPersonVisibleCapabilityQuery,
+  parseCapabilityManifest,
+  resolveCapabilityManifestPresentation,
+} from "./capabilities";
 import { createObservedView, freezeObserved } from "./observed-view";
 import { lazySync, processSyncReaders } from "./process-sync";
 import { parseAppRegistryEntry } from "./registry-validation";
@@ -713,6 +719,10 @@ export const listLegalLinks = async (locale?: string): Promise<Array<{ label: st
  * without `title`, `sizes`, or `defaultSize`, nor an unknown size or role.
  */
 export type DashboardWidget = {
+  /** A normal capability Query, dispatched through Core instead of the legacy handler route. */
+  capability?: true;
+  /** Registered provider routes, used to validate links in a capability answer. */
+  appPrefixes?: readonly string[];
   appId: string;
   appName: string;
   appIcon: string;
@@ -750,7 +760,11 @@ const declaredText = (value: unknown, max: number): string | undefined =>
   typeof value === "string" && value.trim() && value.trim().length <= max ? value.trim() : undefined;
 
 /** The widgets `apps` declare, resolved as `listWidgets()` returns them. */
-export const dashboardWidgetsOf = (apps: readonly AppRegistryEntry[], locale?: string): DashboardWidget[] => {
+export const dashboardWidgetsOf = (
+  apps: readonly AppRegistryEntry[],
+  locale?: string,
+  capabilities: readonly CapabilityRegistryEntry[] = [],
+): DashboardWidget[] => {
   const out: DashboardWidget[] = [];
   for (const [index, app] of (locale ? resolveAppPresentations(apps, locale) : apps).entries()) {
     for (const w of app.widgets ?? []) {
@@ -776,8 +790,40 @@ export const dashboardWidgetsOf = (apps: readonly AppRegistryEntry[], locale?: s
       });
     }
   }
-  return out;
+  const byApp = new Map((locale ? resolveAppPresentations(apps, locale) : apps).map((app) => [app.id, app]));
+  for (const entry of capabilities) {
+    const app = byApp.get(entry.appId);
+    if (!app) continue;
+    const manifest = locale ? resolveCapabilityManifestPresentation(entry.manifest, entry.presentation, locale) : entry.manifest;
+    for (const query of manifest.queries) {
+      if (!query.widget || !isPersonVisibleCapabilityQuery(query)) continue;
+      out.push({
+        appId: app.id,
+        appName: app.name,
+        appIcon: app.icon,
+        widgetId: query.localId,
+        url: entry.endpoint,
+        capability: true,
+        appPrefixes: app.routes,
+        title: query.title,
+        description: query.description,
+        sizes: query.widget.sizes,
+        defaultSize: query.widget.defaultSize,
+        suggest: query.widget.suggest,
+        requiresRoles: [],
+        ...(query.widget.settings.length
+          ? { settings: Object.fromEntries(query.widget.settings.map(({ name, ...field }) => [name, field])) }
+          : {}),
+      });
+    }
+  }
+  // A migrated Query keeps the tile's identity and replaces a legacy handler with the same key.
+  const queries = new Set(out.filter((widget) => widget.capability).map((widget) => widgetKey(widget.appId, widget.widgetId)));
+  return out.filter((widget) => widget.capability || !queries.has(widgetKey(widget.appId, widget.widgetId)));
 };
 
 /** Every declared widget, with titles and descriptions in `locale` when given. */
-export const listWidgets = async (locale?: string): Promise<DashboardWidget[]> => dashboardWidgetsOf(await listApps(), locale);
+export const listWidgets = async (locale?: string): Promise<DashboardWidget[]> => {
+  const apps = await listApps();
+  return dashboardWidgetsOf(apps, locale, await listCapabilities(apps));
+};

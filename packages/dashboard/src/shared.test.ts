@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
+  CAPABILITY_MAX_REQUEST_BYTES,
   WIDGET_REQUEST_MAX_ID_LENGTH,
-  WIDGET_SETTING_TEXT_MAX_LENGTH,
   WIDGET_SETTINGS_MAX_FIELDS,
   type WidgetSettingsDeclaration,
 } from "@k2b/cloud/contracts";
@@ -279,6 +279,13 @@ test("old entries gain ids, distinct instances survive, and the first duplicate 
 });
 
 test("stored settings tolerate invalid members and bound title snapshots", () => {
+  const longKey = `${"a".repeat(80)}/${"q".repeat(100)}`;
+  expect(normalizeDashboardBoard([{ id: "tile", key: longKey, size: "small" }])).toEqual([{ id: "tile", key: longKey, size: "small" }]);
+  expect(
+    normalizeDashboardBoard([
+      { key: "demo/query", size: "small", settings: { space_id: "one", "a-long-query-field-name-with-dashes": "x".repeat(201) } },
+    ])?.[0]?.settings,
+  ).toEqual({ space_id: "one", "a-long-query-field-name-with-dashes": "x".repeat(201) });
   const settings = {
     place: "berlin",
     done: false,
@@ -293,7 +300,7 @@ test("stored settings tolerate invalid members and bound title snapshots", () =>
   for (const settings of [
     [],
     new Date(),
-    { constructor: true, bad_name: "x", text: "x".repeat(WIDGET_SETTING_TEXT_MAX_LENGTH + 1), ref: { type: "", id: "a" } },
+    { constructor: true, "": "x", text: "x".repeat(CAPABILITY_MAX_REQUEST_BYTES + 1), ref: { type: "", id: "a" } },
   ]) {
     expect(normalizeDashboardBoard([{ ...entry, settings }])?.[0]).not.toHaveProperty("settings");
   }
@@ -301,6 +308,20 @@ test("stored settings tolerate invalid members and bound title snapshots", () =>
   expect(Object.keys(normalizeDashboardBoard([{ ...entry, settings: many }])?.[0]?.settings ?? {})).toHaveLength(
     WIDGET_SETTINGS_MAX_FIELDS,
   );
+});
+
+test("stored boards cannot exceed the widget stream byte budget", () => {
+  const board = Array.from({ length: 6 }, (_, index) => ({
+    id: `tile-${index}`,
+    key: "demo/query",
+    size: "small" as const,
+    settings: { choice: "x".repeat(CAPABILITY_MAX_REQUEST_BYTES) },
+  }));
+  expect(normalizeDashboardBoard(board)).toBeNull();
+  expect(normalizeDashboardBoard(board.slice(0, 1))).toEqual(board.slice(0, 1));
+  // UTF-8 bytes and JSON escaping count, not the number of JavaScript characters.
+  const escaped = board.slice(0, 1).map((entry) => ({ ...entry, settings: { choice: "\u0001".repeat(CAPABILITY_MAX_REQUEST_BYTES) } }));
+  expect(normalizeDashboardBoard(escaped)).toBeNull();
 });
 
 test("split and restore keep whole unavailable entries and drop extra instances without settings", () => {
