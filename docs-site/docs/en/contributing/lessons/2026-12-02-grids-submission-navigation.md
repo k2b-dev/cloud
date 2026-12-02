@@ -8,5 +8,5 @@
   - The public form test asserts that the redirect reaches its page with no unload dialog.
   - The tests also cover duplicate submissions, preserved drafts after refusal, and reuse of the public form's exact attempt on retry.
   - Base creation checks the current fields on each press and takes no edit while it runs, because it ends on the new base's page. A refusal gives the fields and the focus back. Browser coverage exercises empty names after a refusal and typing during both blank-base and template creation.
-  - Public validation returns the invalid field to `onSuccess`, which focuses it after the mutation releases the inert fieldset. The existing public focus test guards this timing.
+  - Public validation runs before the mutation starts, so the focus reaches the invalid field at once and no inert fieldset is in its way. The existing validation tests guard this timing.
   - The `v2-data-pattern` check rejects separate busy signals beside these writes.

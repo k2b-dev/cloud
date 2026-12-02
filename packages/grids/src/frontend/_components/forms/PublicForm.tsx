@@ -153,13 +153,6 @@ export default function PublicForm(props: PublicFormProps) {
 
   const send = mutation.create({
     mutation: async (_: void, { abortSignal }) => {
-      if (!submissionAttempt()) {
-        setRefusal(null);
-        setValues((current) => ({ ...current, ...filledIn() }));
-        setAttempted(true);
-        const invalid = entries.find((entry) => errors()[entry.fieldId]);
-        if (invalid) return invalid.fieldId;
-      }
       let refused = false;
       try {
         const fields = entries
@@ -221,13 +214,20 @@ export default function PublicForm(props: PublicFormProps) {
         throw failure;
       }
     },
-    onSuccess: (invalidField) => {
-      // Validation finishes before focus moves: sending makes the fieldset inert.
-      if (invalidField) focusFormField(formRef, invalidField, sections);
-    },
   });
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
+    if (send.loading()) return;
+    if (!submissionAttempt()) {
+      setRefusal(null);
+      setValues((current) => ({ ...current, ...filledIn() }));
+      setAttempted(true);
+      const invalid = entries.find((entry) => errors()[entry.fieldId]);
+      if (invalid) {
+        focusFormField(formRef, invalid.fieldId, sections);
+        return;
+      }
+    }
     void send.mutate();
   };
 
