@@ -26,7 +26,7 @@ for (const kind of ["untitled", "titled"] as const)
           return path === "/"
             ? route.fulfill({
                 contentType: "text/html",
-                body: `<!doctype html><html><head><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>body{margin:0}</style></head><body class="k2-ui">${markup}</body></html>`,
+                body: `<!doctype html><html><head><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>body{margin:0}</style></head><body class="k2-ui">${markup}</body></html>`,
               })
             : route.fulfill({ path: resolve(dist, `.${path}`) });
         });

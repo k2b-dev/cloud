@@ -468,14 +468,16 @@ function measureInPage(options: InPage): DomResult {
     }
     // The one line of a calculation (`Facts total`) is as wide as its amounts and stands inside the calculation: it is the
     // sum's rule, the only line inside one thing that the layout allows.
-    const sumRule = (element: Element) => element.matches(".k2-facts[data-total] > .k2-fact-pair[data-total] > :is(dt, dd)");
+    // Only its own line above the sum: any other line there is still reported.
+    const sumRule = (line: Line) =>
+      line.how === "border-top" && line.element.matches(".k2-facts[data-total] > .k2-fact-pair[data-total] > :is(dt, dd)");
     // A row may part from the next from its text on (the rows of a nav's list): its line starts at the row's text.
     const fromText = (line: Line) => {
       const text = line.element.closest('[data-k2-part="Row"]')?.querySelector(":scope > .k2-row-l1");
       return !!text && Math.abs(text.getBoundingClientRect().left - line.along0) <= 1.5;
     };
     for (const line of merged) {
-      if (line.along1 - line.along0 < 60 || sumRule(line.element)) continue;
+      if (line.along1 - line.along0 < 60 || sumRule(line)) continue;
       const gap = gaps(line.along0, line.along1, line.across0);
       if ((gap.left > 1.5 && !fromText(line)) || gap.right > 1.5)
         edge.push(
@@ -572,7 +574,7 @@ function measureInPage(options: InPage): DomResult {
     // 4b. Lines inside one thing: a hairline drawn inside a band or a group, not on its own edge (rule 9).
     const inside: string[] = [];
     for (const line of hairlines(horizontal)) {
-      if (line.boxed || line.round || sumRule(line.element)) continue;
+      if (line.boxed || line.round || sumRule(line)) continue;
       const owner = line.element.parentElement?.closest(options.unbroken);
       if (!owner || !root.contains(owner)) continue;
       // A table in it (and its phone form), cells and a danger zone (a framed list of deeds) keep the lines between their

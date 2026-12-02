@@ -1804,6 +1804,8 @@ export const Table = <T,>(props: TableProps<T>) => {
   };
 
   // Both the first load and later grouped loads use the same cell skeletons.
+  /** The last row of all, which draws no line; a row outside the window is not there to be counted. */
+  const ends = (index: number | undefined, list: readonly TableItem<T>[]) => index === list.length - 1 && !continuation()?.hasMore();
   const loadingRow = (index?: number) => (
     <tr data-loading="" data-virtual-index={virtualized() ? index : undefined} aria-hidden="true">
       <Show when={selection()}>
@@ -2066,6 +2068,7 @@ export const Table = <T,>(props: TableProps<T>) => {
                           <Show when={!retainingGroups()} fallback={loadingRow(itemPositions().get(item))}>
                             <tr
                               data-virtual-index={virtualized() ? itemPositions().get(item) : undefined}
+                              data-last={virtualized() && ends(itemPositions().get(item), items()) ? "" : undefined}
                               aria-rowindex={virtualized() ? (itemPositions().get(item) ?? 0) + 2 : undefined}
                               data-open={target() ? "" : undefined}
                               data-selected={selection() && selected(current(), item.index) ? "" : undefined}
@@ -2289,6 +2292,7 @@ export const Table = <T,>(props: TableProps<T>) => {
                                       class="k2-virtual-item"
                                       role="listitem"
                                       data-virtual-index={phonePositions().get(item)}
+                                      data-last={ends(phonePositions().get(item), phoneItems()) ? "" : undefined}
                                       aria-posinset={item.tree ? places().get(key(current(), item.index))?.position : item.index + 1}
                                       aria-setsize={
                                         item.tree

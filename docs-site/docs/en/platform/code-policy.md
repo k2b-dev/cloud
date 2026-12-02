@@ -149,6 +149,7 @@ Specificity follows ancestry, rather than the number of levels in a tree.
 Ancestry stays inside one identity provider. FreeIPA effective memberships are
 resolved by name against current group UUIDs. Policy deliberately treats FreeIPA groups as peers, even when identity data
 contains IPA hierarchy edges. They have the same policy rank as local groups.
+FreeIPA groups apply to FreeIPA accounts.
 
 Resource and application Code use the default rows. Their version author's
 applicable `never` rules also veto execution. Other author group overrides do

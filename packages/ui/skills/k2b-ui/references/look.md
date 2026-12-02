@@ -203,8 +203,11 @@ A row uses at most two type styles, a style being font, size and weight
 line). Colour works inside them: quiet for what recedes (units, meta),
 one state colour for what stands out. An accent is colour OR weight, never
 both: "2 beschädigt" is red in 400, not red in 500. Keep units the same
-size, only quiet. Numbers use tabular figures, which are not a new style.
-Codes such as `B-05-1` and `EP-2023` use the row's font and size, with
+size, only quiet. Numbers in a column (a table's cells, the time or amount
+at a row's end) use tabular figures, which are not a new style. A title, a
+sentence, a headline figure and a date in running text use the font's own
+proportional figures: a tabular "1" leaves a gap on both sides. Codes such
+as `B-05-1` and `EP-2023` use the row's font and size, in a table with
 tabular figures. Monospace is for reading or copying sign by sign, such as
 a `Facts` value with `mono` and `copy`, not for another voice in a row.
 
@@ -412,7 +415,8 @@ OK, no chip in every row.
 | lead | 600 18px/24px | the open object's name, a phone title |
 | figure | 600 30px/34px | the hero figure, once per screen |
 
-Numbers use tabular figures. A count is meta text, never a heading.
+Numbers in a column use tabular figures; a figure that stands alone does not.
+A count is meta text, never a heading.
 
 ### 9. Dense, not busy
 

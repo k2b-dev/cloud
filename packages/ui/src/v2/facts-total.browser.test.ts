@@ -96,5 +96,19 @@ for (const width of [1440, 1024, 390])
           part.style.borderTop = "1px solid var(--k2-line)";
       });
       expect((await measureV2Layout(page)).problems.some((problem) => problem.includes("separates parts of one thing"))).toBe(true);
+      // and only the line above the sum: a line under it is reported too
+      await page.evaluate(() => {
+        for (const part of document.querySelectorAll<HTMLElement>(".k2-fact-pair:not([data-total]) > :is(dt, dd)"))
+          part.style.borderTop = "";
+        for (const part of document.querySelectorAll<HTMLElement>(".k2-fact-pair[data-total] > :is(dt, dd)")) {
+          part.style.paddingBottom = "24px";
+          part.style.borderBottom = "1px solid var(--k2-line)";
+        }
+      });
+      await settled(page);
+      const under = (await measureV2Layout(page)).problems.filter(
+        (problem) => problem.startsWith("line inside") && problem.includes("border-bottom"),
+      );
+      expect(under.length).toBeGreaterThan(0);
     });
   }, 20_000);

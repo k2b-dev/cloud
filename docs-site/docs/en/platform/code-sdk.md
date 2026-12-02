@@ -465,7 +465,7 @@ per-visitor limit; 10 Cloud notices per minute about failed navigations.
 ### The kit
 
 Cloud loads the kit into every page's frame: Cloud's v2 design tokens on the
-root, light and dark, IBM Plex Sans and a dozen classes. Free `<style>` is
+root, light and dark, Onest and a dozen classes. Free `<style>` is
 allowed; use the tokens, such as `var(--k2-text)`, `var(--k2-muted)`,
 `var(--k2-line)` and `var(--k2-surface)`, so the page follows the theme.
 
