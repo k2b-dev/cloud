@@ -775,6 +775,17 @@ describe("Approval scenes", () => {
         const looks = await frames.evaluateAll((nodes) =>
           nodes.map((node) => ({
             height: node.getBoundingClientRect().height,
+            // How far the lowest button stands above the card's end, and the lines of the tallest one.
+            inset:
+              node.getBoundingClientRect().bottom -
+              Math.max(
+                ...[...node.querySelectorAll(".k2b-notice-card__actions .k2b-button")].map(
+                  (button) => button.getBoundingClientRect().bottom,
+                ),
+              ),
+            wraps: [...node.querySelectorAll(".k2b-notice-card__actions .k2b-button")].some(
+              (button) => button.getBoundingClientRect().height > 41,
+            ),
             radius: getComputedStyle(node).borderTopLeftRadius,
             shadow: getComputedStyle(node).boxShadow,
             sentence: getComputedStyle(node.querySelector(".k2b-notice-card__title")!).fontSize,
@@ -783,7 +794,14 @@ describe("Approval scenes", () => {
           })),
         );
         for (const look of looks) {
-          expect(look).toMatchObject({ height: width === 390 ? 156 : 64, radius: "12px", shadow: "none", sentence: "14px", boxes: 0 });
+          expect(look).toMatchObject({ radius: "12px", shadow: "none", sentence: "14px", boxes: 0 });
+          // On the phone the reserved height holds actions of one line; a label of several lines grows the card and is
+          // never cut.
+          if (width === 1440 || !look.wraps) expect(look.height).toBe(width === 390 ? 156 : 64);
+          else {
+            expect(look.height).toBeGreaterThan(156);
+            expect(look.inset).toBeCloseTo(11, 0);
+          }
           expect(look.actions).toBeLessThanOrEqual(2);
         }
         expect(await frames.first().getByRole("link", { name: "Alles ansehen" }).getAttribute("href")).toBe("/app/code/info");

@@ -624,10 +624,12 @@
   .k2b-ui .k2b-notice-card[data-row][data-detail]:not([data-card-icon]) :is(.k2b-notice-card__head, .k2b-notice-card__description) { grid-column: 1; }
   .k2b-ui .k2b-notice-card[data-row][data-detail]:not([data-actions], [data-reserve]) { grid-template-rows: auto auto; }
   .k2b-ui .k2b-notice-card[data-row][data-detail][data-reserve] { /* Two title lines + two quiet lines + their gap + a 40px action area,
-       with 12px between text and controls and the row's two 11px insets. */
-    block-size: calc(2 * var(--k2b-notice-title-line) + 2 * var(--k2b-notice-detail-line) + .125rem + 2.5rem + .75rem + 1.375rem); }
+       with 12px between text and controls and the row's two 11px insets. An action that wraps to several lines is
+       taller than that area: the card grows with it and never cuts it. */
+    min-block-size: calc(2 * var(--k2b-notice-title-line) + 2 * var(--k2b-notice-detail-line) + .125rem + 2.5rem + .75rem + 1.375rem); }
   .k2b-ui .k2b-notice-card[data-row][data-detail][data-reserve][data-eyebrow] {
-    block-size: calc(var(--k2b-notice-eyebrow-line) + 2 * var(--k2b-notice-title-line) + 2 * var(--k2b-notice-detail-line) + .125rem + 2.5rem + .75rem + 1.375rem); }
+    block-size: auto;
+    min-block-size: calc(var(--k2b-notice-eyebrow-line) + 2 * var(--k2b-notice-title-line) + 2 * var(--k2b-notice-detail-line) + .125rem + 2.5rem + .75rem + 1.375rem); }
   .k2b-ui .k2b-notice-card[data-row][data-detail][data-eyebrow]:not([data-reserve]) { block-size: auto; }
   .k2b-ui .k2b-notice-card[data-row][data-detail] :is(.k2b-notice-card__title, .k2b-notice-card__detail-text) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; }
   .k2b-ui .k2b-notice-card[data-row][data-detail][data-detail-lines="2"] .k2b-notice-card__description { min-block-size: 2lh; }
