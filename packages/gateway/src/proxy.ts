@@ -11,6 +11,7 @@ import { publicResponseHeaders, stripCloudCookies, stripPublicHeaders } from "./
 import { isDomainCheckPath, isInternalPath, upstreamUrl } from "./request-boundary";
 import type { RouteTable } from "./trie";
 import { matchRoute } from "./trie";
+import { type RequestFailureCode, requestFailedAnswer } from "./unavailable-answer";
 
 // Bun's largest idle timeout keeps the client socket open until the upstream timeout
 // (REQUEST_IDLE_TIMEOUT_MAX_SECONDS, ~8 s timer granularity) has answered 504.
@@ -48,6 +49,7 @@ export const createProxyStats = (): ProxyStats => ({
 /** Track a route hit. Evicts oldest entries when over MAX_ROUTE_ENTRIES. */
 const trackRoute = (stats: ProxyStats, prefix: string, isError: boolean) => {
   let hit = stats.byRoute.get(prefix);
+  const admitted = !!hit;
   if (!hit) {
     // Evict oldest if at capacity
     if (stats.byRoute.size >= MAX_ROUTE_ENTRIES) {
@@ -65,7 +67,7 @@ const trackRoute = (stats: ProxyStats, prefix: string, isError: boolean) => {
     stats.byRoute.set(prefix, hit);
   }
   // Admission already counted this request; a failure only adds its outcome.
-  if (!isError) hit.count++;
+  if (!isError || !admitted) hit.count++;
   hit.lastSeen = Date.now();
   if (isError) hit.errors++;
 };
@@ -107,6 +109,8 @@ export type ProxyAvailability = {
   /** The recently vanished app that owned a longer prefix of the path than the live match, if any. */
   vanishedOwner: (pathname: string, matchedPrefix: string | null) => { appId: string; reason: AppUnavailableReason } | null;
   answer: (req: Request, appId: string, reason?: AppUnavailableReason) => Response;
+  isLive: (appId: string) => boolean;
+  requestFailed: (req: Request, appId: string, status: 503 | 504, code: RequestFailureCode) => Response;
   /** Upstream outcome per app, so the status endpoint does not call a crashed app available. */
   upstreamFailed: (appId: string) => void;
   upstreamAnswered: (appId: string) => void;
@@ -197,6 +201,7 @@ export const proxyRequest = async (
   }
   appStats.count++;
   trackRoute(stats, match.matchedPrefix, false);
+  let upstreamStarted = start;
 
   try {
     const targetUrl = upstreamUrl(match.baseUrl, url);
@@ -229,6 +234,9 @@ export const proxyRequest = async (
       if (waitingForHeaders) timeout(req, CLIENT_WAIT_SECONDS);
     };
     const body = req.body?.pipeThrough(new TransformStream({ flush: raiseTimeout }));
+    // Let the app actively close successful bodyless responses, so the
+    // gateway does not retain TIME_WAIT on its ephemeral source ports.
+    if (!body) fwdHeaders.set("Connection", "close");
     const codeRoute = match.appId === "core" && url.pathname.startsWith("/code/");
     const headersAbort = new AbortController();
     // runtime-timer: preserve the existing header budget while Code's operator deadline owns its response stream.
@@ -255,12 +263,15 @@ export const proxyRequest = async (
         // Bun 1.4.4 retries idempotent byte-body requests on reused sockets
         // after a close before headers. No retry option exists. A streamed
         // body cannot be replayed; only bodyless requests need fresh sockets.
+        // This deliberately includes bodyless POST/PATCH; their socket cost
+        // buys one uniform delivery guard for every request without a stream.
         // https://github.com/oven-sh/bun/blob/bun-v1.4.4/src/http/lib.rs#L2233-L2250
         keepalive: !!body,
         duplex: req.body ? "half" : undefined,
         redirect: "manual",
       };
       if (!req.body) raiseTimeout();
+      upstreamStarted = performance.now();
       proxyRes = await fetch(targetUrl.href, init);
     } finally {
       clearTimeout(headersTimer);
@@ -286,6 +297,9 @@ export const proxyRequest = async (
 
     // Copy response headers, add gateway headers
     const headers = new Headers(proxyRes.headers);
+    // Connection: close belongs to the upstream hop; clients can still reuse
+    // their gateway socket after a successful bodyless response.
+    headers.delete("Connection");
     // Internal telemetry channel — never surface it to the client.
     headers.delete(ROUTE_TEMPLATE_HEADER);
     const fileDeadline = Number(headers.get("X-Code-File-Deadline"));
@@ -378,9 +392,23 @@ export const proxyRequest = async (
     // Bun exposes an idle close as ECONNRESET, just like other peer closes.
     // It proves neither an idle timeout nor that the app is unreachable.
     const closed = transport.code === "ECONNRESET";
-    const timedOut = transport.code === "ETIMEDOUT" || transport.error === "TimeoutError";
-    const status = disconnected ? 499 : timedOut ? 504 : publicTarget || availability ? 503 : 502;
-    const errorKind = disconnected ? null : timedOut ? "upstream_timeout" : closed ? "upstream_connection_closed" : "upstream_unavailable";
+    // ETIMEDOUT also covers a kernel connect timeout (normally well before
+    // our budget). Bun pads its timer wheel so the configured wait cannot
+    // expire early: only a timeout at/after that budget is our upstream wait.
+    const timedOut =
+      transport.error === "TimeoutError" ||
+      (transport.code === "ETIMEDOUT" && performance.now() - upstreamStarted >= REQUEST_IDLE_TIMEOUT_MAX_SECONDS * 1000);
+    const exhausted = transport.code === "EADDRNOTAVAIL" || transport.code === "EMFILE" || transport.code === "ENFILE";
+    const departed = availability && !availability.isLive(match.appId);
+    const status = disconnected ? 499 : departed ? 503 : timedOut ? 504 : closed || exhausted || publicTarget || availability ? 503 : 502;
+    const requestFailure: RequestFailureCode | null = timedOut
+      ? "upstream_timeout"
+      : closed
+        ? "upstream_connection_closed"
+        : exhausted
+          ? "gateway_resource_exhausted"
+          : null;
+    const errorKind = disconnected ? null : (requestFailure ?? "upstream_unavailable");
     if (!disconnected) {
       appStats.errors++;
       trackRoute(stats, match.matchedPrefix, true);
@@ -401,26 +429,41 @@ export const proxyRequest = async (
 
     // Throttled logging — at most once per 5s per app
     if (shouldLogError(match.appId)) {
-      log(timedOut ? "Upstream timed out" : closed ? "Upstream connection closed" : "Upstream unavailable", {
-        appId: match.appId,
-        // Unbounded by the telemetry budget: this log is already throttled per app.
-        path: derivePathTemplate(url.pathname),
-        ...transport,
-      });
+      log(
+        timedOut
+          ? "Upstream timed out"
+          : closed
+            ? "Upstream connection closed"
+            : exhausted
+              ? "Gateway resources exhausted"
+              : "Upstream unavailable",
+        {
+          appId: match.appId,
+          // Unbounded by the telemetry budget: this log is already throttled per app.
+          path: derivePathTemplate(url.pathname),
+          ...transport,
+        },
+      );
     }
 
-    if (availability && !closed && !timedOut) {
-      availability.upstreamFailed(match.appId);
-      return availability.answer(req, match.appId, "unavailable");
+    if (availability) {
+      // Re-read registry state after the wait: a shutdown can remove the app
+      // while this request is in flight. Its normal recovery page is valid.
+      if (departed) return availability.answer(req, match.appId);
+      if (!requestFailure) {
+        availability.upstreamFailed(match.appId);
+        return availability.answer(req, match.appId, "unavailable");
+      }
+      return availability.requestFailed(req, match.appId, timedOut ? 504 : 503, requestFailure);
     }
-    const headers = new Headers(timedOut ? undefined : { "Retry-After": "3" });
+    if (requestFailure) {
+      const response = requestFailedAnswer(req, match.appId, timedOut ? 504 : 503, requestFailure);
+      if (publicTarget) publicResponseHeaders(response.headers);
+      return response;
+    }
+    const headers = new Headers({ "Retry-After": "3" });
     if (publicTarget) publicResponseHeaders(headers);
-    const message = timedOut
-      ? "Gateway Timeout"
-      : closed
-        ? "Bad Gateway — upstream connection closed"
-        : "Bad Gateway — upstream unavailable";
-    return new Response(req.method === "HEAD" ? null : message, {
+    return new Response(req.method === "HEAD" ? null : "Bad Gateway — upstream unavailable", {
       status,
       headers,
     });

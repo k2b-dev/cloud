@@ -83,6 +83,14 @@ Code that reads its own `503` answers sees `code` in the body, and in the
 [Open pages](/en/docs/operations/maintenance-mode#open-pages) for what people
 see.
 
+An individual request can fail while its app remains registered. The gateway
+returns `upstream_connection_closed` (`503`), `upstream_timeout` (`504`) or
+`gateway_resource_exhausted` (`503`) as problem JSON without
+`X-Cloud-Unavailable`. These failures are returned immediately, without a
+maintenance notice, a pending read or an automatic repeat. Show the failure
+and preserve input. A lost response does not prove a mutation failed; check
+its outcome before sending it again.
+
 ## Run a mutation
 
 ```tsx

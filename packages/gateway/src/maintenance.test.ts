@@ -122,6 +122,82 @@ const fixture = ({ development = false }: { development?: boolean } = {}) => {
 
 const page = { headers: { Accept: "text/html,application/xhtml+xml", "Accept-Language": "de-DE,de;q=0.9" } };
 
+test.each(["ECONNRESET", "ETIMEDOUT", "EADDRNOTAVAIL", "EMFILE", "ENFILE"])(
+  "%s returns a request problem, not an app restart signal",
+  async (code) => {
+    const f = fixture();
+    let clock = 0;
+    const now = spyOn(performance, "now").mockImplementation(() => clock);
+    const upstream = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async () => {
+          clock += code === "ETIMEDOUT" ? 240_000 : 0;
+          throw Object.assign(new TypeError("redacted"), { code });
+        },
+        { preconnect: fetch.preconnect },
+      ),
+    );
+    const kind =
+      code === "ECONNRESET" ? "upstream_connection_closed" : code === "ETIMEDOUT" ? "upstream_timeout" : "gateway_resource_exhausted";
+    const status = code === "ETIMEDOUT" ? 504 : 503;
+    try {
+      const response = await f.request("/app/files/report");
+      expect(response.status).toBe(status);
+      expect(response.headers.get("Content-Type")).toBe("application/problem+json");
+      expect(response.headers.get("X-Cloud-Unavailable")).toBeNull();
+      expect(response.headers.get("Retry-After")).toBeNull();
+      expect(response.headers.get("Cache-Control")).toBe("no-store");
+      expect(await response.json()).toMatchObject({ type: "about:blank", status, code: kind, appId: "files" });
+      const head = await f.request("/app/files/report", { method: "HEAD" });
+      expect(head.headers.get("Content-Type")).toBe("application/problem+json");
+      expect(head.headers.get("X-Cloud-Unavailable")).toBeNull();
+      expect(await head.text()).toBe("");
+      const html = await f.request("/app/files/report", page);
+      expect(html.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+      expect(html.headers.get("Content-Security-Policy")).toContain("default-src 'none'");
+      const text = await html.text();
+      expect(text).toContain("Musterverein Cloud");
+      expect(text).toContain("Anfrage");
+      expect(text).not.toContain("<script");
+      expect(text).not.toContain("http-equiv");
+      expect(text).not.toContain("lädt von selbst neu");
+      expect(f.availability.status("files")).toMatchObject({ app: { available: true } });
+    } finally {
+      now.mockRestore();
+      upstream.mockRestore();
+    }
+  },
+);
+
+test.each(["ECONNRESET", "ETIMEDOUT"])("%s after registry departure retains the app updating page and signal", async (code) => {
+  const f = fixture();
+  let clock = 0;
+  const now = spyOn(performance, "now").mockImplementation(() => clock);
+  const upstream = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async () => {
+        clock = 240_000;
+        f.availability.noteRemoval("files", "delete");
+        f.availability.updateApps([entry("core", f.upstream.url.href, ["/"])]);
+        throw Object.assign(new TypeError("closed"), { code });
+      },
+      { preconnect: fetch.preconnect },
+    ),
+  );
+  try {
+    const response = await f.request("/app/files/report");
+    expect(response.status).toBe(503);
+    expect(response.headers.get("X-Cloud-Unavailable")).toBe("app_unavailable; app=files; reason=updating");
+    expect(await response.json()).toMatchObject({ code: "app_unavailable", reason: "updating" });
+    expect(telemetry).toHaveBeenLastCalledWith(expect.objectContaining({ status: 503 }));
+    const html = await f.request("/app/files/report", page);
+    expect(await html.text()).toContain("lädt von selbst neu");
+  } finally {
+    now.mockRestore();
+    upstream.mockRestore();
+  }
+});
+
 test("whole-Cloud maintenance answers browsers with the page and machines with problem JSON, on every host", async () => {
   const f = fixture();
   f.availability.setMaintenance({ state, updatedAt: NOW });

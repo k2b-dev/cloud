@@ -1,5 +1,6 @@
 import { describe, expect, jest, spyOn, test } from "bun:test";
 import { createServer } from "node:http";
+import { createConnection } from "node:net";
 import * as services from "@k2b/cloud/services";
 import { createProxyStats, type ProxyAvailability, proxyRequest } from "./proxy";
 import { buildRouteTable } from "./trie";
@@ -8,7 +9,7 @@ describe("upstream delivery", () => {
   // Closing an accepted request on command exercises Bun's retry path without
   // waiting for Bun.serve's native (coarse, not fake-clock driven) idle timer.
   test.each([
-    ...["GET", "HEAD", "OPTIONS", "PUT", "DELETE", "TRACE", "POST"].map((method) => ({ method, body: undefined })),
+    ...["GET", "HEAD", "OPTIONS", "PUT", "DELETE", "TRACE", "POST", "PATCH"].map((method) => ({ method, body: undefined })),
     { method: "PUT", body: "streamed body" },
     { method: "POST", body: "streamed body" },
   ])("$method (body: $body) is delivered once when a warm upstream closes before headers", async ({ method, body }) => {
@@ -30,6 +31,8 @@ describe("upstream delivery", () => {
     const telemetry = spyOn(services, "publishRequestTelemetry").mockImplementation(() => {});
     const availability: ProxyAvailability = {
       vanishedOwner: () => null,
+      isLive: () => true,
+      requestFailed: (_req, _appId, status) => new Response(null, { status }),
       answer: () => new Response("unavailable", { status: 503 }),
       upstreamFailed: () => {},
       upstreamAnswered: () => {},
@@ -177,14 +180,30 @@ describe("transport failure classification", () => {
 
   test.each([
     { code: "ECONNRESET", status: 503, kind: "upstream_connection_closed", unavailable: false },
-    { code: "ETIMEDOUT", status: 504, kind: "upstream_timeout", unavailable: false },
+    { code: "ETIMEDOUT", elapsed: 127_000, status: 503, kind: "upstream_unavailable", unavailable: true },
+    { code: "ETIMEDOUT", elapsed: 240_000, status: 504, kind: "upstream_timeout", unavailable: false },
+    { code: "EADDRNOTAVAIL", status: 503, kind: "gateway_resource_exhausted", unavailable: false },
+    { code: "EMFILE", status: 503, kind: "gateway_resource_exhausted", unavailable: false },
+    { code: "ENFILE", status: 503, kind: "gateway_resource_exhausted", unavailable: false },
     { code: "ECONNREFUSED", status: 503, kind: "upstream_unavailable", unavailable: true },
     { code: "ENOTFOUND", status: 503, kind: "upstream_unavailable", unavailable: true },
-  ])("$code produces $kind without inventing app health", async ({ code, status, kind, unavailable }) => {
+  ])("$code after $elapsed ms produces $kind without inventing app health", async ({ code, elapsed = 0, status, kind, unavailable }) => {
+    let clock = 0;
+    const now = spyOn(performance, "now").mockImplementation(() => clock);
     const telemetry = spyOn(services, "publishRequestTelemetry").mockImplementation(() => {});
-    const upstream = spyOn(globalThis, "fetch").mockRejectedValue(Object.assign(new TypeError("redacted"), { code }));
+    const upstream = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async () => {
+          clock = elapsed;
+          throw Object.assign(new TypeError("redacted"), { code });
+        },
+        { preconnect: fetch.preconnect },
+      ),
+    );
     const availability: ProxyAvailability = {
       vanishedOwner: () => null,
+      isLive: () => true,
+      requestFailed: (_req, _appId, status) => new Response(null, { status }),
       answer: () => new Response("unavailable", { status: 503 }),
       upstreamFailed: () => {},
       upstreamAnswered: () => {},
@@ -207,8 +226,120 @@ describe("transport failure classification", () => {
       expect(answered).not.toHaveBeenCalled();
       expect(telemetry).toHaveBeenCalledWith(expect.objectContaining({ status, errorKind: kind }));
     } finally {
+      now.mockRestore();
       upstream.mockRestore();
       telemetry.mockRestore();
     }
   });
+});
+
+test("bodyless requests ask Bun upstream to close first", async () => {
+  const telemetry = spyOn(services, "publishRequestTelemetry").mockImplementation(() => {});
+  const upstream = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: (req) => Response.json({ connection: req.headers.get("Connection") }),
+  });
+  try {
+    const response = await proxyRequest(
+      new Request("http://cloud.test/", { headers: { Connection: "keep-alive" } }),
+      buildRouteTable([{ prefix: "/", appId: "close-first", baseUrl: upstream.url.href }]),
+      createProxyStats(),
+      () => {},
+      null,
+      () => {},
+    );
+    expect(await response.json()).toEqual({ connection: "close" });
+  } finally {
+    await upstream.stop(true);
+    telemetry.mockRestore();
+  }
+});
+
+test("Bun honours Connection: close by sending FIN while the client is still open", async () => {
+  const upstream = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("ok") });
+  const socket = createConnection({ host: "127.0.0.1", port: upstream.port!, allowHalfOpen: true });
+  let text = "";
+  const ended = new Promise<void>((resolve, reject) => {
+    socket.on("data", (part) => {
+      text += part.toString();
+    });
+    socket.once("end", resolve);
+    socket.once("error", reject);
+  });
+  try {
+    socket.write("GET / HTTP/1.1\r\nHost: upstream\r\nConnection: close\r\n\r\n");
+    await ended;
+    expect(text).toContain("200 OK");
+    expect(text).toEndWith("ok");
+    expect(socket.writableEnded).toBe(false);
+  } finally {
+    socket.destroy();
+    await upstream.stop(true);
+  }
+});
+
+test("bodyless upstream closes do not close the client-to-gateway connection", async () => {
+  const telemetry = spyOn(services, "publishRequestTelemetry").mockImplementation(() => {});
+  const peers = new Set<number>();
+  const upstream = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("ok") });
+  const table = buildRouteTable([{ prefix: "/", appId: "client-reuse", baseUrl: upstream.url.href }]);
+  const gateway = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(req, server) {
+      peers.add(server.requestIP(req)!.port);
+      return proxyRequest(req, table, createProxyStats(), () => {}, null, server.timeout.bind(server));
+    },
+  });
+  try {
+    for (let i = 0; i < 3; i++) {
+      const response = await fetch(gateway.url);
+      expect(response.headers.get("Connection")).not.toBe("close");
+      expect(await response.text()).toBe("ok");
+    }
+    expect(peers.size).toBe(1);
+  } finally {
+    await gateway.stop(true);
+    await upstream.stop(true);
+    telemetry.mockRestore();
+  }
+});
+
+test("a failed route evicted while in flight is counted when recreated", async () => {
+  const telemetry = spyOn(services, "publishRequestTelemetry").mockImplementation(() => {});
+  let clock = 1;
+  const now = spyOn(Date, "now").mockImplementation(() => clock++);
+  const pending = Promise.withResolvers<Response>();
+  const upstream = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(async (url: RequestInfo | URL) => (new URL(String(url)).pathname === "/slow" ? pending.promise : new Response("ok")), {
+      preconnect: fetch.preconnect,
+    }),
+  );
+  const stats = createProxyStats();
+  const table = buildRouteTable(
+    Array.from({ length: 501 }, (_, i) => ({ prefix: i === 0 ? "/slow" : `/route-${i}`, appId: "eviction", baseUrl: "http://upstream" })),
+  );
+  const request = (path: string) =>
+    proxyRequest(
+      new Request(`http://cloud.test${path}`),
+      table,
+      stats,
+      () => {},
+      null,
+      () => {},
+    );
+  try {
+    const slow = request("/slow");
+    for (let i = 1; i <= 500; i++) await (await request(`/route-${i}`)).text();
+    expect(stats.byRoute.has("/slow")).toBe(false);
+    pending.reject(Object.assign(new Error("closed"), { code: "ECONNRESET" }));
+    await slow;
+    expect(stats.byRoute.get("/slow")).toMatchObject({ count: 1, errors: 1 });
+    expect(stats.byRoute.size).toBe(500);
+  } finally {
+    now.mockRestore();
+    upstream.mockRestore();
+    telemetry.mockRestore();
+  }
 });

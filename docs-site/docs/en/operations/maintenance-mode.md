@@ -239,7 +239,7 @@ when the app deregistered cleanly and `unavailable` otherwise (see
 in the request's language (from `Accept-Language`, else the Cloud's
 language); it is missing when the gateway does not know the app.
 
-Every problem answer also has the header `X-Cloud-Unavailable`, with
+Every maintenance or app-unavailable problem answer also has the header `X-Cloud-Unavailable`, with
 `maintenance` or `app_unavailable; app=mail; reason=updating`. It says the
 same as the body and is there for answers without a body, such as `HEAD`.
 The HTML page does not have it. Every answer has
@@ -249,6 +249,16 @@ with a new nonce per response.
 `cld` prints one sentence instead of an error, for example
 `Wartungsmodus aktiv, geplant bis 14:30 Uhr.`, and exits with code `75`
 (`EX_TEMPFAIL`). Scripts can wait and retry on that code.
+
+A failed request to an app that is still registered is different: peer closes
+return `503` with code `upstream_connection_closed`, gateway wait expiry returns
+`504` with `upstream_timeout`, and exhausted gateway ports or file descriptors
+return `503` with `gateway_resource_exhausted`. Navigations get a static page
+without automatic reload; other requests get problem JSON without
+`X-Cloud-Unavailable` or `Retry-After`. Open pages do not hold and resend these
+reads. `cld` treats them as ordinary errors (exit code `1`), not `75`; check the
+outcome before repeating a change. If the app left the registry during the
+request, the app-unavailable response above applies instead.
 
 App domains show the same maintenance page as the Cloud host. The page never
 shows the name of the person who switched maintenance on.

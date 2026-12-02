@@ -87,8 +87,27 @@ background job when the work exceeds the 240-second synchronous budget.
 The gateway does not replay requests on a closed keep-alive connection. With
 Bun 1.4.4, it opens a fresh upstream connection for requests without a body;
 streamed request bodies keep connection reuse because Bun cannot replay them.
+Bodyless POST and PATCH requests deliberately use fresh connections too.
 This adds a TCP connection per bodyless request and a TLS handshake for HTTPS
-upstreams. The client-to-gateway connection can still be reused.
+upstreams. The gateway also sends `Connection: close` so a Bun app closes first,
+moving normal TCP TIME_WAIT ownership to the app rather than the gateway's
+ephemeral ports. The client-to-gateway connection can still be reused.
+
+If the gateway closes first, a default Linux ephemeral range of 32768–60999
+provides 28,232 ports per source IP and upstream IP:port. With 60 seconds in
+TIME_WAIT and no eligible port reuse, that is about **470 bodyless requests
+per second** sustained to that destination. Concurrent open requests reduce
+that budget. Check the actual port range, TIME_WAIT ownership and reuse policy
+on the operator's network; loopback measurements can hide exhaustion. Sending
+`Connection: close` shifts normal successful-response closure to the app, but
+does not guarantee which peer closes first on every failure or with other
+upstream servers.
+
+Bun's `keepalive: false` also disables TCP keepalive probes. A half-open
+bodyless response therefore relies on the gateway's 240-second idle budget
+instead of Bun's approximately 70-second TCP probe detection. Code attachment
+streams use their operator deadline instead. HTTPS and half-open network
+behaviour need validation for the operator's deployment.
 
 Before response headers, failures have these outcomes:
 
@@ -96,7 +115,8 @@ Before response headers, failures have these outcomes:
 | --- | --- | --- | --- |
 | Upstream closes the connection, including an app idle timeout | 503 | `upstream_connection_closed` | Unchanged |
 | Gateway's upstream wait expires | 504 | `upstream_timeout` | Unchanged |
-| App cannot be reached, such as a refused connection or DNS failure | 503 | `upstream_unavailable` | Temporarily unavailable |
+| App cannot be reached, such as a refused connection, DNS failure or connect timeout before the gateway wait budget | 503 | `upstream_unavailable` | Temporarily unavailable |
+| Gateway runs out of local ports or file descriptors (`EADDRNOTAVAIL`, `EMFILE`, `ENFILE`) | 503 | `gateway_resource_exhausted` | Unchanged |
 | Client disconnects | 499 in telemetry | `null` | Unchanged |
 
 Bun reports an app idle close as `ECONNRESET`. The gateway cannot distinguish
@@ -106,6 +126,15 @@ down. An already-started response stream can fail after its status was sent;
 the gateway cannot replace that status with 503 or 504. Request telemetry
 records the status at response headers and does not revise it after a later
 body failure. A request without a registered route still returns 502.
+
+While the app remains registered, peer closes, gateway wait expiry and local
+resource exhaustion return a static HTML page for navigations or
+`application/problem+json` with the corresponding telemetry code for other
+requests. They carry no `X-Cloud-Unavailable` or `Retry-After` header and do not
+hold or resend browser reads. If the app left the registry during the request,
+the normal app-unavailable page and client signal take over. Only maintenance
+and app-unavailable responses mean `cld` exit code 75; a failed individual
+request remains an ordinary error. See [Maintenance mode](/en/docs/operations/maintenance-mode#what-people-and-programs-see).
 
 ## Allow synchronous capability responses
 
@@ -210,7 +239,7 @@ a container memory limit of at least 1.5 GiB; see
 While a single Mail
 replica restarts, for example after an out-of-memory kill
 ([#1549](https://github.com/k2b-dev/cloud/issues/1549)), Mail pages and API
-requests return **Bad Gateway**. The number of replicas in production is your
+requests return **503 Service Unavailable**. The number of replicas in production is your
 decision.
 
 ## Scale stateless request handling

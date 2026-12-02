@@ -425,7 +425,7 @@ burst of large messages can still exceed the limit, and the container is
 killed and restarted.
 
 While the only Mail replica restarts, Mail pages and API requests return
-**Bad Gateway** until it is ready again. Where availability matters, run at
+**503 Service Unavailable** until it is ready again. Where availability matters, run at
 least **two Mail replicas** from the release that contains the registry fix
 for [#1561](https://github.com/k2b-dev/cloud/issues/1561) and the Mail memory
 bound from [#1571](https://github.com/k2b-dev/cloud/pull/1571), each with the

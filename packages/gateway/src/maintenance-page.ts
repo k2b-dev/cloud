@@ -25,6 +25,8 @@ export type MaintenancePageModel = {
       kind: "app";
       app: { id: string; name: string; icon?: MaintenancePageImage; accent?: string };
       reason: "updating" | "unavailable";
+      /** One failed request while the app remains registered; render no recovery script. */
+      requestFailure?: "timeout" | "failed";
       homeHref?: string /* "/" on the Cloud host; absent on app domains */;
     }
 );
@@ -93,6 +95,10 @@ const TEXT = {
     home: "Zur Startseite",
     next: "Weiter",
     nextLine: "Die Seite lädt neu, sobald du weitermachst.",
+    requestFailed: "Anfrage fehlgeschlagen",
+    requestTimeout: "Anfrage hat zu lange gedauert",
+    requestLine: "Diese Anfrage konnte nicht beantwortet werden.",
+    requestManual: "Du kannst die Seite später selbst neu laden.",
   },
   en: {
     maint: "Maintenance in progress",
@@ -124,6 +130,10 @@ const TEXT = {
     home: "Go to home page",
     next: "Continue",
     nextLine: "The page reloads once you continue.",
+    requestFailed: "Request failed",
+    requestTimeout: "Request took too long",
+    requestLine: "This request could not be answered.",
+    requestManual: "You can reload the page yourself later.",
   },
 } as const;
 
@@ -385,7 +395,17 @@ export const renderMaintenancePage = (model: MaintenancePageModel, options: { no
     templates = cloudViews(tx, game, message, EMPTY_T);
   } else {
     state = "base";
-    first = appViews(tx, model, "").base;
+    const base = appViews(tx, model, "").base;
+    first = model.requestFailure
+      ? {
+          ...base,
+          heading: model.requestFailure === "timeout" ? tx.requestTimeout : tx.requestFailed,
+          lines: [tx.requestLine],
+          message: undefined,
+          live: "pause",
+          status: tx.requestManual,
+        }
+      : base;
     templates = appViews(tx, model, EMPTY_T);
   }
 
@@ -422,5 +442,7 @@ export const renderMaintenancePage = (model: MaintenancePageModel, options: { no
   const json = JSON.stringify(config).replace(/</g, "\\u003c");
   const title = model.kind === "cloud" ? tx.maint : first.heading;
 
-  return `<!doctype html><html lang="${model.locale}"${model.kind === "cloud" ? ' data-lauf="wait"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)} · ${esc(model.cloud.name)}</title><style nonce="${nonce}">${CSS}${vars}</style></head><body><main class="mp">${brand}<div id="v">${fragment(first)}</div></main><p class="sr" id="a" role="status"></p><script nonce="${nonce}">const LAUF=${LAUF_SCRIPT};(${CLIENT})(${json})</script></body></html>`;
+  const script =
+    model.kind === "app" && model.requestFailure ? "" : `<script nonce="${nonce}">const LAUF=${LAUF_SCRIPT};(${CLIENT})(${json})</script>`;
+  return `<!doctype html><html lang="${model.locale}"${model.kind === "cloud" ? ' data-lauf="wait"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)} · ${esc(model.cloud.name)}</title><style nonce="${nonce}">${CSS}${vars}</style></head><body><main class="mp">${brand}<div id="v">${fragment(first)}</div></main><p class="sr" id="a" role="status"></p>${script}</body></html>`;
 };
