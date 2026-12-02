@@ -206,6 +206,7 @@ export default function DashboardHome(props: DashboardHomeProps) {
   };
   const save = mutation.create({
     mutation: async (_: void, { abortSignal }) => {
+      if (!editing()) return;
       const previous = snapshot;
       const unchanged =
         previous &&
@@ -416,7 +417,7 @@ export default function DashboardHome(props: DashboardHomeProps) {
                 )}
               </For>
               {/* the way into arranging, as quiet as the legal links beside it (maintainer, 29.11.); arranging, it ends it */}
-              <Button variant="text" mutation={save} failed={t().saveFailed} action={() => (editing() ? void done() : startEdit())}>
+              <Button variant="text" mutation={save} failed={t().saveFailed} action={() => editing() && done()} onClick={startEdit}>
                 {editing() ? t().done : t().arrangeDashboard}
               </Button>
             </Inline>

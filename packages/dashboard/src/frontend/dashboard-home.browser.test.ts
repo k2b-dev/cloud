@@ -486,6 +486,28 @@ describe("the dashboard on v2 in a browser", () => {
     }
   }, 30_000);
 
+  test("a failed save followed by Cancel makes the toast retry send nothing", async () => {
+    const { page, close } = await open(desktop);
+    try {
+      await allLoaded(page);
+      await page.getByRole("button", { name: "Arrange dashboard" }).click();
+      await tile(page, "quotes/quote").getByRole("button", { name: "Remove Quote of the hour" }).click();
+      saveStatus = 503;
+      const count = saved.length;
+      await page.getByRole("button", { name: "Done", exact: true }).first().click();
+      await page.getByText("Could not save the dashboard.", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
+      await page.getByRole("button", { name: "Try again" }).click();
+      await page.getByRole("button", { name: "Arrange dashboard" }).waitFor();
+      expect(saved.length).toBe(count + 1);
+      expect((await layout(page)).order).toEqual(board.map(({ key, size }) => `${key}:${size}`));
+      expect(await page.locator(".k2-board-tools").count()).toBe(0);
+    } finally {
+      saveStatus = 200;
+      await close();
+    }
+  }, 30_000);
+
   test("Cancel restores the board and the shortcuts; Reset follows the default board again", async () => {
     const { page, close } = await open(desktop);
     try {
