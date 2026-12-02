@@ -353,7 +353,7 @@ describe("the bases overview on v2", () => {
     }
   }, 60_000);
 
-  test("base creation validates each attempt and keeps newer edits when an earlier save succeeds", async () => {
+  test("base creation validates each attempt and takes no edit while it runs", async () => {
     for (const choice of ["blank", "crm"]) {
       const { context, tab, errors } = await open(wide, `/app/grids?new=${choice}`);
       const attempts: unknown[] = [];
@@ -366,10 +366,8 @@ describe("the bases overview on v2", () => {
           if (attempts.length === 1) {
             await route.fulfill({ status: 503, json: { message: "Base creation unavailable" } });
           } else if (attempts.length === 2) {
-            answer = () => route.fulfill({ json: { id: "earlier" } });
+            answer = () => route.fulfill({ json: { id: "created" } });
             requestReached.resolve();
-          } else {
-            await route.fulfill({ json: { id: "created" } });
           }
         });
         await tab.route(`${origin}/app/grids/created`, (route) => route.fulfill({ contentType: "text/html", body: "<p>Created base</p>" }));
@@ -377,30 +375,26 @@ describe("the bases overview on v2", () => {
         const name = dialog.getByRole("textbox", { name: "Name" });
         const create = dialog.getByRole("button", { name: "Base erstellen" });
         await name.fill("First draft");
-        await create.click();
+        await name.press("Enter");
         await dialog.getByText("Base creation unavailable").waitFor();
+        expect(await name.evaluate((input) => input === document.activeElement)).toBe(true);
         await name.fill("");
         await create.click();
         await dialog.getByText("Gib einen Namen ein.", { exact: true }).waitFor();
         expect(attempts).toHaveLength(1);
         await name.fill("Sent draft");
-        await create.click();
+        const field = await name.elementHandle();
+        await name.press("Enter");
         await requestReached.promise;
-        await name.fill("Newer draft");
-        if (choice === "blank") await dialog.getByRole("textbox", { name: "Beschreibung" }).fill("Newer description");
-        else await dialog.getByRole("checkbox", { name: "Beispieldaten hinzufügen" }).uncheck();
+        await tab.keyboard.type("Newer draft");
+        expect(await field!.isDisabled()).toBe(true);
+        expect(await field!.inputValue()).toBe("Sent draft");
         await answer();
-        await dialog.locator('button:not([aria-busy="true"])').filter({ hasText: "Base erstellen" }).waitFor();
-        expect(new URL(tab.url()).searchParams.get("new")).toBe(choice);
-        expect(await name.inputValue()).toBe("Newer draft");
+        await tab.waitForURL(`${origin}/app/grids/created`);
         expect(attempts[1]).toEqual(
           choice === "blank" ? { name: "Sent draft", description: null } : { name: "Sent draft", withSampleData: true },
         );
-        await create.click();
-        await tab.waitForURL(`${origin}/app/grids/created`);
-        expect(attempts[2]).toEqual(
-          choice === "blank" ? { name: "Newer draft", description: "Newer description" } : { name: "Newer draft", withSampleData: false },
-        );
+        expect(attempts).toHaveLength(2);
         expect(errors).toEqual([]);
       } finally {
         await context.close();

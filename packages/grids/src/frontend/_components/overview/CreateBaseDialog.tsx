@@ -2,7 +2,7 @@ import { navigateTo } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Button, Check, Dialog, Field, Input, Notice, Select, Text } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, on, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, on, Show } from "solid-js";
 import { apiClient } from "../../../api/client";
 import { errorMessage } from "../utils/api-helpers";
 import { overviewMessages } from "./messages";
@@ -33,18 +33,13 @@ export default function CreateBaseDialog(props: { start: string | null; template
   const [sampleData, setSampleData] = createSignal(true);
   const [submitted, setSubmitted] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
-  let opening = 0;
-  let alive = true;
-  onCleanup(() => {
-    alive = false;
-  });
+  let focused: Element | null = null;
 
   // Each opening starts from the template the address names; a template's name stands in until one is typed.
   createEffect(
     on(
       () => props.start,
       (start) => {
-        opening += 1;
         if (start === null) return;
         setChoice(known(start));
         setName(template()?.name ?? "");
@@ -79,41 +74,37 @@ export default function CreateBaseDialog(props: { start: string | null; template
 
   const createBase = mutation.create({
     mutation: async (_: void, { abortSignal }) => {
-      setSubmitted(true);
       setError(null);
-      if (!name().trim()) return;
-      const sent = { name: name(), description: description(), choice: choice(), sampleData: sampleData(), opening };
       const chosen = template();
       const response = chosen
         ? await apiClient.templates[":templateId"].$post(
             {
               param: { templateId: chosen.id },
-              json: { name: sent.name.trim(), withSampleData: sent.sampleData },
+              json: { name: name().trim(), withSampleData: sampleData() },
             },
             { init: { signal: abortSignal } },
           )
         : await apiClient.bases.$post(
-            { json: { name: sent.name.trim(), description: sent.description.trim() || null } },
+            { json: { name: name().trim(), description: description().trim() || null } },
             { init: { signal: abortSignal } },
           );
       if (!response.ok) throw new Error(await errorMessage(response, chosen ? t().createFromTemplateFailed : t().createBaseFailed));
       const base = await response.json();
-      if (
-        !alive ||
-        props.start === null ||
-        opening !== sent.opening ||
-        name() !== sent.name ||
-        description() !== sent.description ||
-        choice() !== sent.choice ||
-        sampleData() !== sent.sampleData
-      )
-        return;
       navigateTo(`/app/grids/${base.id}`);
       return new Promise<never>(() => {});
     },
-    onError: (failure) => setError(failure.message),
+    onError: (failure) => {
+      setError(failure.message);
+      // the fields take input again; the focus goes back to where the person was
+      if (focused instanceof HTMLElement) focused.focus();
+    },
   });
-  const create = () => createBase.mutate();
+  const create = () => {
+    setSubmitted(true);
+    if (!name().trim() || createBase.loading()) return;
+    focused = document.activeElement;
+    return createBase.mutate();
+  };
   const submitOnEnter = (event: KeyboardEvent) => {
     if (event.key === "Enter" && !event.isComposing) {
       event.preventDefault();
@@ -140,6 +131,7 @@ export default function CreateBaseDialog(props: { start: string | null; template
       }
     >
       <Show when={error()}>{(message) => <Notice tone="bad">{message()}</Notice>}</Show>
+      {/* Creating ends on the new base's page: while it runs the fields take no edit, which would be lost. */}
       <Field
         label={t().template}
         name="template"
@@ -152,6 +144,7 @@ export default function CreateBaseDialog(props: { start: string | null; template
         <Select
           value={choice()}
           onChange={pick}
+          disabled={createBase.loading()}
           options={[{ value: BLANK, label: t().blankBase }, ...props.templates.map((each) => ({ value: each.id, label: each.name }))]}
         />
       </Field>
@@ -162,17 +155,23 @@ export default function CreateBaseDialog(props: { start: string | null; template
         hint={template() ? t().renameTemplateDescription : undefined}
         error={submitted() && !name().trim() ? t().requiredName : undefined}
       >
-        <Input value={name()} onInput={setName} placeholder={t().baseNameExample} onKeyDown={submitOnEnter} />
+        <Input
+          value={name()}
+          onInput={setName}
+          placeholder={t().baseNameExample}
+          onKeyDown={submitOnEnter}
+          disabled={createBase.loading()}
+        />
       </Field>
       <Show
         when={template()}
         fallback={
           <Field label={t().description} name="description" optional={t().optional}>
-            <Input multiline value={description()} onInput={setDescription} />
+            <Input multiline value={description()} onInput={setDescription} disabled={createBase.loading()} />
           </Field>
         }
       >
-        <Check label={t().includeSampleData} checked={sampleData()} onChange={setSampleData} />
+        <Check label={t().includeSampleData} checked={sampleData()} onChange={setSampleData} disabled={createBase.loading()} />
         <Text type="meta" muted>
           {t().includeSampleDataDescription}
         </Text>
