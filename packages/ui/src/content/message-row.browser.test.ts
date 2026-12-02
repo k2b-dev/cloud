@@ -891,6 +891,18 @@ describe(`MessageRow in ${browserName}`, () => {
       });
       expect(Math.abs(middles.face - middles.name)).toBeLessThanOrEqual(0.5);
       expect(Math.abs(middles.time - middles.name)).toBeLessThanOrEqual(0.5);
+      // a place after the time ends whole or in "…", never in a cut letter
+      const place = await page.evaluate(() => {
+        const row = document.querySelector('[data-key="m2"] .k2b-message-row__meta')!;
+        const origin = document.createElement("span");
+        origin.className = "k2b-message-row__origin";
+        origin.dataset.inline = "";
+        origin.textContent = "Abholung Montag und alles, was danach noch zu klären ist";
+        row.append(origin);
+        const style = getComputedStyle(origin);
+        return { overflow: style.textOverflow, display: style.display, clip: [style.overflowX, style.overflowY] };
+      });
+      expect(place).toEqual({ overflow: "ellipsis", display: "block", clip: ["clip", "visible"] });
     } finally {
       await page.close();
     }

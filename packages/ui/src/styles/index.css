@@ -14193,9 +14193,12 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 
 /* In a meta line the place is quiet text after the time ("11:51 · Rechnung 4471"), no chip. */
 .k2b-ui .k2b-message-row__origin[data-inline] {
+  /* a block, so a long place ends in "…" instead of a cut letter */
+  display: block;
   min-width: 0;
   flex: 0 1 auto;
-  overflow: hidden;
+  /* clipped across only: a letter's descender keeps its last pixels */
+  overflow: clip visible;
   padding: 0;
   color: var(--k2b-text-muted);
   background: none;
