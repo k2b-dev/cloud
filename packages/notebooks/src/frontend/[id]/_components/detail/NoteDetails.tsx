@@ -45,6 +45,7 @@ import type { NoteActivitySnapshot, NoteDetailRelations } from "../../../../serv
 import { describeNoteActivity, describeNoteActivityEntry } from "../../../activity-messages";
 import { attachmentPreviewKind, openAttachment } from "../../../lib/attachment-preview";
 import { buildAttachmentContentUrl } from "../../../lib/editor/attachment-url";
+import { shortWhen } from "../../../lib/short-when";
 import { buildGraphUrl, buildNoteUrl, buildTagPageUrl, buildVersionsUrl } from "../../../params";
 import { notebookWorkspaceMessages } from "../../messages";
 import { type Attachment, confirmAndDownload } from "../editor/attachments-client";
@@ -75,6 +76,7 @@ import {
   DETAIL_PANEL_STATE_EVENT,
   DETAIL_PANEL_TOGGLE_EVENT,
   DUPLICATE_NOTE_EVENT,
+  EDITOR_ADD_TAG_EVENT,
   EDITOR_COPY_EVENT,
   EDITOR_DOWNLOAD_EVENT,
   EDITOR_PDF_EVENT,
@@ -568,7 +570,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
     }
   };
 
-  const canEditWithAi = () => props.mode === "edit" && props.canWrite && !lockedAt();
+  const canEditText = () => props.mode === "edit" && props.canWrite && !lockedAt();
 
   createEffect(() => {
     const id = noteId();
@@ -595,7 +597,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
         action: downloadPdf,
       }),
     );
-    if (canEditWithAi() && !offline() && !editWithAi.loading())
+    if (canEditText() && !offline() && !editWithAi.loading())
       onCleanup(
         registerContextAwareCommand({
           scope: "selection",
@@ -791,7 +793,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
   });
   const outlineBase = () => Math.min(...outline().map((item) => item.level));
 
-  const relative = (value: string) => dates.formatDateTimeRelative(value, props.dateConfig);
+  const relative = (value: string) => shortWhen(value, props.dateConfig);
   const isSelf = (actor: NotebookActivityActor | null | undefined) => actor?.kind === "user" && actor.id === props.currentUserId;
   const actorName = (actor: NotebookActivityActor | null | undefined) => (isSelf(actor) ? t().you : (actor?.displayName ?? ""));
 
@@ -967,7 +969,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
   });
   const moreMenu = (): MenuEntry[] => [
     // The head keeps two actions (mockup B); editing with AI leads the menu, where it waits for a connection.
-    ...(canEditWithAi()
+    ...(canEditText()
       ? [
           {
             label: t().editWithAi,
@@ -1108,6 +1110,13 @@ export default function NoteDetails(props: NoteDetailsProps) {
     isImage(attachment)
       ? "photo"
       : fileIcons.getFileIcon({ name: attachment.filename, type: "file", mimeType: attachment.mimeType }).replace(/^ti-/, "");
+  /** Tags are words of the note: the editor writes the `#` at its end and opens its list; the phone's sheet closes first. */
+  const addTag = () => {
+    const open = () => window.dispatchEvent(new CustomEvent(EDITOR_ADD_TAG_EVENT));
+    if (!window.matchMedia(PHONE).matches) return open();
+    closePanel();
+    requestAnimationFrame(open);
+  };
   const scrollToHeading = (id: string) => window.dispatchEvent(new CustomEvent(TOC_SCROLL_EVENT, { detail: { id } }));
   /** A heading of the map: on a wide screen the note scrolls there; on the phone the panel closes first (mockup B). */
   const openHeading = (id: string) => {
@@ -1538,7 +1547,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
                   tagsLabel={t().tags}
                   tags={
                     <Show
-                      when={relations().tags.length > 0}
+                      when={relations().tags.length > 0 || canEditText()}
                       fallback={<span class="nb-quiet">{props.canWrite ? t().tagsHint : t().noneYet}</span>}
                     >
                       <span class="nb-chips">
@@ -1549,6 +1558,11 @@ export default function NoteDetails(props: NoteDetailsProps) {
                             </a>
                           )}
                         </For>
+                        <Show when={canEditText()}>
+                          <button type="button" class="nb-chip nb-chip-add" onClick={addTag}>
+                            {t().addTag}
+                          </button>
+                        </Show>
                       </span>
                     </Show>
                   }

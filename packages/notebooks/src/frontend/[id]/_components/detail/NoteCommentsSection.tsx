@@ -1,4 +1,4 @@
-import { type DateContext, dates, type Paginated } from "@k2b/stdlib";
+import type { DateContext, Paginated } from "@k2b/stdlib";
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
 import { announce, useLocale } from "@k2b/ui";
 import {
@@ -23,6 +23,7 @@ import {
 import { createEffect, createMemo, createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { PublicNoteComment } from "@/api/public-resources";
+import { shortWhen } from "../../../lib/short-when";
 import { notebookWorkspaceMessages } from "../../messages";
 import { readErrorMessage } from "../settings/utils";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
@@ -431,10 +432,7 @@ export default function NoteCommentsSection(props: Props & { comments?: NoteComm
                   avatar={person(comment)}
                   lines={[
                     isOwn() ? t().you : comment.authorDisplayName,
-                    [
-                      dates.formatDateTimeRelative(comment.createdAt, props.dateConfig),
-                      comment.updatedAt !== comment.createdAt ? t().editedLower : "",
-                    ]
+                    [shortWhen(comment.createdAt, props.dateConfig), comment.updatedAt !== comment.createdAt ? t().editedLower : ""]
                       .filter(Boolean)
                       .join(" · "),
                   ]}

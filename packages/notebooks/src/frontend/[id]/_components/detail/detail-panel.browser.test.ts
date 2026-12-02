@@ -762,6 +762,46 @@ for (const way of ["Escape", "×"] as const)
     }
   }, 60_000);
 
+for (const width of [1440, 390]) {
+  test(`${width}: "+ Tag" stands behind the tags and hands over to the editor, which keeps the focus`, async () => {
+    const { page, release } = await open(width, false, "mockup");
+    try {
+      const add = page.getByRole("button", { name: "+ Tag", exact: true });
+      await add.waitFor();
+      const chips = await page.locator(".nb-chips > *").allTextContents();
+      expect(chips.map((chip) => chip.trim())).toEqual(["wareneingang", "rampe", "+ Tag"]);
+      // the editor takes the focus when it is asked to start a tag
+      await page.evaluate(() => {
+        const editor = document.body.appendChild(document.createElement("textarea"));
+        editor.id = "editor";
+        document.defaultView?.addEventListener("notebooks.editor.addTag", () => editor.focus());
+      });
+      await add.click();
+      if (width === 390) await page.locator('[data-k2-part="Pane"][data-detail]').waitFor({ state: "detached" });
+      await page.waitForFunction(() => document.activeElement?.id === "editor");
+      await settle(page);
+      expect(await page.evaluate(() => document.activeElement?.id)).toBe("editor");
+      expect(await page.locator('[data-k2-part="Pane"][data-detail]').count()).toBe(width === 390 ? 0 : 1);
+    } finally {
+      release();
+      await page.close();
+    }
+  }, 60_000);
+}
+
+for (const state of ["readonly", "locked"]) {
+  test(`a ${state} note offers no "+ Tag"`, async () => {
+    const { page, release } = await open(1440, false, state);
+    try {
+      await page.locator(".nb-tags .nb-chip").first().waitFor();
+      expect(await page.locator(".nb-chip-add").count()).toBe(0);
+    } finally {
+      release();
+      await page.close();
+    }
+  }, 60_000);
+}
+
 test("390: the details are a map for the phone: comments as a row of the index, taller rows, a heading closes and jumps", async () => {
   const { page, release } = await open(390, false, "mockup");
   try {

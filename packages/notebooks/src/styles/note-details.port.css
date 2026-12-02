@@ -578,6 +578,14 @@
 .nb-details .nb-chip:hover {
   background: var(--k2-n200);
 }
+.nb-details .nb-chip-add {
+  border: 1px dashed var(--k2-n300);
+  background: none;
+  color: var(--k2-n600);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
 .nb-details .nb-search {
   margin: 0 0 6px;
 }

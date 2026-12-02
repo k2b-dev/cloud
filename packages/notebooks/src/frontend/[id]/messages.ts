@@ -521,6 +521,7 @@ export const notebookWorkspaceMessages = i18n.define({
       publicAccess: "Anyone with the link",
       serviceAccount: "Service",
       tagsHint: "Add one with #name in the text.",
+      addTag: "+ Tag",
       extent: "Length",
       size: "Size",
       words: ({ count }: { count: number }) =>
@@ -1126,6 +1127,7 @@ export const notebookWorkspaceMessages = i18n.define({
       publicAccess: "Alle mit dem Link",
       serviceAccount: "Dienst",
       tagsHint: "Mit #name im Text vergeben.",
+      addTag: "+ Tag",
       extent: "Umfang",
       size: "Größe",
       words: ({ count }) => i18n.plural(count, "de", { one: `${count} Wort`, other: `${count.toLocaleString("de")} Wörter` }),

@@ -184,7 +184,7 @@ describe("the note's details, direction B, at the first render", () => {
       const comments = titled(document, "Kommentare");
       expect(text(comments?.querySelector("h3"))).toBe("Kommentare 12Alle anzeigen");
       expect([...(comments?.querySelectorAll(".nb-cm") ?? [])].map((item) => text(item))).toEqual([
-        "Mara Lindvor 3 StundenRampe 1 ist ab Montag gesperrt, bitte alle Lieferungen über Rampe 2 planen.",
+        "Mara Lindvor 3 Std.Rampe 1 ist ab Montag gesperrt, bitte alle Lieferungen über Rampe 2 planen.",
       ]);
       expect(comments?.querySelector('.nb-cfield input[placeholder="Kommentieren …"]')).not.toBeNull();
     });
@@ -218,7 +218,7 @@ describe("the note's details, direction B, at the first render", () => {
       expect(rows.map((row) => text(row))).toEqual(["Verlinkt von0", "Verweist auf0", "Anhänge0"]);
       expect(rows.every((row) => (row.querySelector(".nb-chev") as HTMLElement | null)?.style.visibility === "hidden")).toBe(true);
       // a writer learns how to add a tag
-      expect(text(document.querySelector(".nb-tags"))).toBe("Mit #name im Text vergeben.");
+      expect(text(document.querySelector(".nb-tags"))).toBe("+ Tag");
     });
   });
 });

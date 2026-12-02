@@ -1,9 +1,10 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { completionStatus } from "@codemirror/autocomplete";
 import { EditorView } from "@codemirror/view";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import * as Y from "yjs";
 import { createDomTestHarness } from "../../../../../../ui/test/dom";
-import { EDITOR_INSERT_ATTACHMENT_EVENT } from "../detail/events";
+import { EDITOR_ADD_TAG_EVENT, EDITOR_INSERT_ATTACHMENT_EVENT } from "../detail/events";
 import { NOTE_EDITOR_MAX_LENGTH } from "./table-structure";
 
 const load = async () => {
@@ -164,6 +165,24 @@ describe("Notebook attachment and recovery surface integration", () => {
       expect(app.view.state.doc.toString()).toBe(`Intro\n\n${table}\n\n[invoice.pdf](attach://File01)\n\nFollowing prose.`);
     },
   );
+
+  test.each([
+    ["a text", "Intro\n\nEnd of note", "Intro\n\nEnd of note\n\n#"],
+    ["a line of tags keeps its line", "Intro\n\n#ware #rampe/nord", "Intro\n\n#ware #rampe/nord #"],
+    ["a line of tags before blank lines", "Intro\n\n#ware\n\n", "Intro\n\n#ware #\n\n"],
+    ["a heading is no line of tags", "# Ware", "# Ware\n\n#"],
+    ["an empty note", "", "#"],
+    ["a bare # is taken up again", "Intro\n\n#", "Intro\n\n#"],
+  ])("a tag from the details starts at the note's end with its list open: %s", async (_, markdown, expected) => {
+    await using app = await mount(markdown);
+    app.view.dispatch({ selection: { anchor: 0 } });
+    window.dispatchEvent(new CustomEvent(EDITOR_ADD_TAG_EVENT));
+    expect(app.view.state.doc.toString()).toBe(expected);
+    expect(app.view.state.selection.main.head).toBe(expected.trimEnd().length);
+    expect(app.view.hasFocus).toBe(true);
+    await Promise.resolve();
+    expect(completionStatus(app.view.state)).not.toBeNull();
+  });
 
   test("the attachment picker remains available while a table cell has focus", async () => {
     await using app = await mount("| Item | Cost |\n| --- | ---: |\n| Paper | 4 |");
