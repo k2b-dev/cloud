@@ -319,15 +319,19 @@ as described in [mockups](mockups.md#2-build-a-mockup-that-ports). Compare
 loaded/loading states in one run: `shoot.mjs` warns above 1 px of drift.
 Load-more and empty-reload marks and checks are in the same mockup guide.
 
+A `RecordHead wrap` in a head bar shows its full name at every width.
+The head grows with the name, with the same height before and after
+hydration. Break between words; break a token only when it cannot fit.
+
 ### 5. The open object has a tinted head
 
 The object a person opened gets a head in the owner tint:
 
 Its complete name wraps on desktop and phone; no ellipsis or line cap.
-**Record name port gap (#5059 item 37):** block and inline `RecordHead`
-names are cut today. Inline `wrap` only enables a two-line, still clamped
-phone name; it does not fix desktop names. Report the gap and keep the full
-name readable in the detail until the primitive supports the mockup.
+In a head `Bar`, `RecordHead wrap` draws that. **Record name port gap
+(#5059 item 37):** the block form (a pane's `head`) still cuts its name to
+one line and takes no `wrap`. Report the gap and keep the full name
+readable in the detail until the block supports the mockup.
 
 - `RecordHead`: 20 px above, 18 px below, `--k2-edge` at both sides;
   on the phone 14 px above and below;

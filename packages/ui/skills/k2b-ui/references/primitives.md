@@ -251,8 +251,12 @@ without the page around it and without a script, such as a legal text.
 
 ### Cells and Cells.Cell
 
-2–4 equal cells with a line between; stacked on the phone. A cell:
-`icon`, `color` (data colour of its area), `label`, `value`, `meta`,
+2–4 equal cells with a line between; stacked on the phone. Keep only the
+four key statements here; put any further figures in a named `Section`
+with `Facts`, rather than squeezing more cells into the strip. A cell:
+`icon`, `color` (data colour of its area), `label`, `count` (a short number
+beside the label, with its own room before the chevron), `current` (app
+tint and `aria-current`, with or without a link), `value`, `meta`,
 `href` (adds a chevron), `trend` (a `Spark` at the end of the value, such
 as orders per day this week), `loading` (a bar lies on value and `meta`;
 what is there keeps its room unseen under it, a value not there yet is one
@@ -1294,9 +1298,10 @@ screens. Compact buttons keep 28 px.
   belong here, as `RecordHead tabs`, never in the head above the list:
   the list keeps its own head and does not change when the detail's view
   does.
-  **Name gap (#5059 item 37):** the block name is currently cut to one
-  line; mockups wrap the complete name on desktop and phone. Keep its full
-  value readable in the detail and report this difference.
+  **Name gap (#5059 item 37):** the block name is still cut to one line,
+  and `wrap` does not reach it; mockups wrap the complete name on desktop
+  and phone. Report this difference; a head `Bar start` with `wrap` shows
+  the whole name.
 - `RecordHead` in a head `Bar start` (a record in a list's detail, a run):
   `name`, `avatar` or `mark`, `kinds`, `ids: { label?, value,
   icon?, copy? }[]`, `wrap`, `meta`, the identity in the bar's line. A person leads
@@ -1305,13 +1310,10 @@ screens. Compact buttons keep 28 px.
   with rounded corners), never both. When the head has no room, the ids give
   way first (always on the phone), then the name is cut with "…"; the
   head's actions keep their place. On the phone the head is one row of
-  57 px, and kinds without room beside the name leave it. With `wrap` (a
-  page whose name is its whole identity, such as a place's visitor page) a
-  name too long for one line takes a second line on the phone before it is
-  cut; the head grows from 57 to 73 px, so a rename from one line to two
-  moves the content below by 16 px.
-  **Name gap (#5059 item 37):** `wrap` is phone-only and still clamps;
-  it does not supply the mockup's complete, wrapping desktop name.
+  57 px, and kinds without room beside the name leave it. With `wrap`, the full name stays visible on desktop and phone,
+  breaking between words and inside a token only when it cannot fit. The
+  head grows with the name before hydration; mounting keeps the same
+  height. Renaming to a longer name can move the content below.
 
 ### SplitButton
 
