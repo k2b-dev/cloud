@@ -155,6 +155,8 @@ Places in levels: a `Nav` group's `tree` (each place a `NavTreeNode`) and a tabl
 
 ### StatusRow
 
+`href` and `onNavigate` link the lead with a quiet “›”; with `status` the lead stays plain. Each fact may also supply `href` and `onNavigate` for its number, named by the complete fact. A fact that wraps out of sight leaves the tab order after mount. State words stay plain. Omit links for targets already visible here, and link each thing only once.
+
 Above the rows: the one statement, key figures and filters. When a table follows directly, its column head joins this block: no line above the column labels, one clear line below them. When the table becomes a phone list without column labels, the status row keeps that closing line. While rows are selected, it becomes a selection bar. Deeds without room go whole into a "…" menu from the end, the way out stays at the end. Its `status`
 (`ok`, `warn`, `bad`) puts the sign of the state before the statement in its colour, such as a check where all
 sources are up to date; the statement says it in words. On the phone the key figures stay in the row's one line where
@@ -204,3 +206,5 @@ Reorder by dragging. Until it ships, use the nearest part and write `// k2b-ui g
 ## Next
 
 [Filter, sort, group](/en/ui/v2/filter-sort-group)
+
+A linked status lead shortens its words with an ellipsis before its quiet chevron. Its full statement remains available on hover and to screen readers; the filters and the row keep their size.

@@ -12,6 +12,7 @@ import {
   CapabilityReviewContentRefSchema,
   capabilityResultSchema,
 } from "../contracts/capabilities";
+import { CAPABILITY_VIEW_LEVEL, CAPABILITY_VIEW_LEVEL_HEADER } from "../contracts/capability-view-level";
 import { capabilityMessages } from "../shared/capability-messages";
 import { LOCALE_HEADER } from "../shared/locale";
 import { readCapabilityResponse } from "./response";
@@ -78,6 +79,7 @@ const invokeCapabilityWithResultSchema = async <TDataSchema extends z.ZodType, T
   const headers = new Headers(options.headers);
   headers.set("accept", "application/json");
   headers.set("content-type", "application/json");
+  headers.set(CAPABILITY_VIEW_LEVEL_HEADER, String(CAPABILITY_VIEW_LEVEL));
   if (invocation.idempotencyKey) headers.set("idempotency-key", invocation.idempotencyKey);
   const finishAction = invocation.kind === "action" ? beginAppAction() : () => {};
   try {
