@@ -61,12 +61,15 @@ const ROW_PROPS = [
  */
 export function NoticeRow(props: NoticeRowProps): JSX.Element {
   const [local, articleProps] = splitProps(props, ROW_PROPS);
-  // Each slot is read once: every read of a JSX prop builds it again.
-  const detail = createMemo(() => local.detail);
-  const detailAction = createMemo(() => local.detailAction);
-  const actions = createMemo(() => local.actions);
-  const action = createMemo(() => local.action);
-  if (!(detail() !== undefined || props.icon || props.reserve !== undefined || actions() !== undefined || detailAction() !== undefined))
+  // Each slot is read once: every read of a JSX prop builds it again. The slots of the form that is not chosen are never
+  // built: the single line leaves the others alone for good, and only it makes `action`.
+  let twoLines = true;
+  const detail = createMemo(() => (twoLines ? local.detail : undefined));
+  const detailAction = createMemo(() => (twoLines ? local.detailAction : undefined));
+  const actions = createMemo(() => (twoLines ? local.actions : undefined));
+  if (!(detail() !== undefined || props.icon || props.reserve !== undefined || actions() !== undefined || detailAction() !== undefined)) {
+    twoLines = false;
+    const action = createMemo(() => local.action);
     return (
       <article {...articleProps} class={`k2b-notice-card ${local.class ?? ""}`} data-tone={local.tone ?? "neutral"} data-row="">
         <Show when={local.tile}>
@@ -80,6 +83,7 @@ export function NoticeRow(props: NoticeRowProps): JSX.Element {
         <Show when={action()}>{(action) => <div class="k2b-notice-card__action">{action()}</div>}</Show>
       </article>
     );
+  }
   let host: HTMLDivElement | undefined;
   const [narrow, setNarrow] = createSignal(false);
   onMount(() => {

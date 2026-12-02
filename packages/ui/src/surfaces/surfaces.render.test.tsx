@@ -241,6 +241,32 @@ describe("@k2b/ui Cloud-faithful surfaces", () => {
       }),
     );
     expect(line.built).toEqual(["action", "children"]);
+
+    // A slot its form does not show is not built: a card's meta without a title, a two-line row's `action`.
+    const untitled = render(() =>
+      createComponent(NoticeCard, {
+        title: undefined,
+        get meta() {
+          return slot("meta");
+        },
+        get children() {
+          return slot("children");
+        },
+      }),
+    );
+    expect(untitled.built).toEqual(["children"]);
+    const twoLines = render(() =>
+      createComponent(NoticeRow, {
+        detail: "Version saved",
+        get children() {
+          return slot("children");
+        },
+        get action() {
+          return slot("action");
+        },
+      }),
+    );
+    expect(twoLines.built).toEqual(["children"]);
   });
 
   test("NoticeCard keeps its calm markup without a Markdown callout icon", () => {

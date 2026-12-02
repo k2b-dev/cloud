@@ -59,9 +59,7 @@ function NoticeCardComponent(props: NoticeCardProps): JSX.Element {
   const hasActions = () => rendersSomething(actions.toArray());
   // Each slot is read once: every read of a JSX prop builds it again, and on the server a `Show` reads its condition twice.
   const title = createMemo(() => local.title);
-  const meta = createMemo(() => local.meta);
   const detail = createMemo(() => local.detail);
-  const metaLine = () => <Show when={meta()}>{(meta) => <span class={NOTICE_CARD_CLASSES.meta}>{meta()}</span>}</Show>;
   const messages = useUiMessages();
   /** The tone a dialog also knows, so `icon` true shows the same icon and word; info and neutral have no word. */
   const dialogTone = () => (local.tone === "success" || local.tone === "warning" || local.tone === "danger" ? local.tone : undefined);
@@ -94,9 +92,12 @@ function NoticeCardComponent(props: NoticeCardProps): JSX.Element {
       </Show>
       <div class={NOTICE_CARD_CLASSES.content}>
         <Show when={title()}>
-          {(title) =>
+          {(title) => {
+            // Made here, so the title's branch owns it: without a title it is not built, and it goes with the title.
+            const meta = createMemo(() => local.meta);
+            const metaLine = () => <Show when={meta()}>{(meta) => <span class={NOTICE_CARD_CLASSES.meta}>{meta()}</span>}</Show>;
             // The eyebrow is chosen once, like the row's form: a notice without one keeps its markup exactly.
-            local.eyebrow ? (
+            return local.eyebrow ? (
               <div class={NOTICE_CARD_CLASSES.head}>
                 <span class={NOTICE_CARD_CLASSES.eyebrow}>
                   <span>{local.eyebrow?.label}</span>
@@ -110,8 +111,8 @@ function NoticeCardComponent(props: NoticeCardProps): JSX.Element {
                 <p class={NOTICE_CARD_CLASSES.title}>{title()}</p>
                 {metaLine()}
               </div>
-            )
-          }
+            );
+          }}
         </Show>
         <Show when={detail()}>{(detail) => <p class={NOTICE_CARD_CLASSES.description}>{detail()}</p>}</Show>
         <Show when={hasBody()}>
