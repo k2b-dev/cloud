@@ -81,6 +81,9 @@ The working surface of an app: one per screen.
   `data-k2-host-navigation` when the host offers neither search nor a page menu. The server already sends the
   sidebar room and trigger; the phone head has its final height before
   the browser attaches its behaviour.
+  Put the location and `Tabs` in `Bar start` inside an `Inline`: the active
+  view's mark meets the head's line. The location-to-view gap is 16 px on
+  the phone, 12 px on the desktop, as in the starter's phone head.
   The sidebar column leaves, every head action stays; only the
   `floats` twin of `primary` leaves the head. In a head narrower than
   600 px, an action with a symbol and words keeps only its symbol (its

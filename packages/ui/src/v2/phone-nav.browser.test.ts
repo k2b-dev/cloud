@@ -22,12 +22,14 @@ const scopes = [
   ...["data-k2-host-navigation", "data-k2-host-search", "data-k2-host-menu"].flatMap((marker) => [
     { scope: "hosted", marker },
     { scope: "nested", marker },
+    { scope: "inner-hosted", marker },
   ]),
 ];
 for (const { scope, marker } of scopes)
-  for (const width of scope === "nested" ? [390] : [1440, 1024, 390])
+  for (const width of scope === "standalone" || scope === "hosted" ? [1440, 1024, 390] : [390])
     test(`Standalone phone navigation before and after mounting at ${width}px (${scope} ${marker})`, async () => {
       const hosted = scope !== "standalone";
+      const innerHost = scope === "inner-hosted";
       const page = await browser.newPage({ viewport: { width, height: 900 } });
       page.setDefaultTimeout(2000);
       const errors = pageErrors(page);
@@ -37,7 +39,7 @@ for (const { scope, marker } of scopes)
           return path === "/"
             ? route.fulfill({
                 contentType: "text/html",
-                body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>body{margin:0}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui" ${marker}><div id="root" ${scope === "nested" ? 'class="k2-ui"' : ""}>${markup}</div></body></html>`,
+                body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>body{margin:0}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui" ${innerHost ? "" : marker}><div id="root" ${scope === "nested" || innerHost ? 'class="k2-ui"' : ""} ${innerHost ? marker : ""}>${markup}</div></body></html>`,
               })
             : route.fulfill({ path: resolve(dist, `.${path}`) });
         });
@@ -61,12 +63,23 @@ for (const { scope, marker } of scopes)
           });
         const sent = await shape();
         expect(sent.head.height).toBe(width < 768 && !hosted ? 44 : 56);
+        const tabShape = () =>
+          page.evaluate(() => {
+            const head = document.querySelector('.k2-ws-main > [data-slot="head"] > .k2-bar')!.getBoundingClientRect();
+            const location = document.querySelector('.k2-bar-start > .k2-inline > .k2-text')!.getBoundingClientRect();
+            const tab = document.querySelector('.k2-tab[aria-current]')!.getBoundingClientRect();
+            return { line: head.bottom, marker: tab.bottom, gap: tab.left - location.right };
+          });
+        const tabs = await tabShape();
+        expect(Math.abs(tabs.marker - tabs.line)).toBeLessThanOrEqual(0.5);
+        expect(tabs.gap).toBe(width < 768 ? 16 : 12);
         expect(sent.toggle.width > 0).toBe(width < 1280 && (width >= 768 || !hosted));
         expect(sent.side.width > 0).toBe(width >= 1280);
         await page.addScriptTag({ content: client });
         await page.waitForFunction(() => window.__mounted === true);
         await settled(page);
         expect(await shape()).toEqual(sent);
+        expect(await tabShape()).toEqual(tabs);
         if (width < 1280 && (width >= 768 || !hosted)) {
           const toggle = page.getByRole("button", { name: "Seitenleiste zeigen" });
           await toggle.click();
