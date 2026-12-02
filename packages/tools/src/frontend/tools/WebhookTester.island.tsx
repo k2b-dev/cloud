@@ -180,11 +180,17 @@ function Received(props: { data: WebhookTesterData }) {
     if (read) setKnown(read);
   });
   const endpoints = () => known() ?? [];
-  // the address follows when its endpoint turned out to be gone
+  // Once the endpoints are known, one the address names that is not among them leaves it: on the first load, on back and
+  // forward, and when it turned out to be gone. What the state holds is not enough to see it: reading the address
+  // already left it out.
   createEffect(() => {
-    if (held() === state()) return;
-    history.replaceState(history.state, "", addressOf("receive", query().serialize(state()), request()));
-    setState(state());
+    const shown = state();
+    if (held() !== shown) setState(shown);
+    if (!known()) return;
+    const address = new URLSearchParams(location.search);
+    const named = address.get("endpoint");
+    if (named === null || named === shown.filters.endpoint) return;
+    history.replaceState(history.state, "", addressOf("receive", query().serialize(shown), address.get("request")));
   });
   const logs = () => queries.logs.data() ?? [];
   const failed = queries.logs.state.neverLoaded;
@@ -329,8 +335,8 @@ function Received(props: { data: WebhookTesterData }) {
     await removal.mutate();
   };
   const removed = async (endpoint: Endpoint) => {
-    const at = endpoints().findIndex((each) => each.id === endpoint.id);
-    const next = endpoints()[at + 1] ?? endpoints()[at - 1];
+    const before = endpoints().map((each) => each.id);
+    const at = before.indexOf(endpoint.id);
     // a filter on the deleted endpoint ends with it
     if (state().filters.endpoint === endpoint.id) {
       const cleared = query().clear(state(), "endpoint");
@@ -340,9 +346,13 @@ function Received(props: { data: WebhookTesterData }) {
     toast(t().endpointDeleted, { status: "ok" });
     const reads = [queries.endpoints.invalidate(), queries.logs.invalidate()];
     await reads[0]?.catch(() => undefined);
-    // its menu went with it: the focus goes on to the endpoint after it, or to the way to create one
-    if (!document.activeElement || document.activeElement === document.body)
-      document.querySelector<HTMLElement>(next ? `[data-endpoint="${next.id}"] a` : '[data-slot="endpoints"] button')?.focus();
+    // its menu went with it: the focus goes on to the endpoint after it that is still there, else to the one before it,
+    // else to the way to create one
+    if (!document.activeElement || document.activeElement === document.body) {
+      const there = new Set(endpoints().map((each) => each.id));
+      const next = [...before.slice(at + 1), ...before.slice(0, at).reverse()].find((id) => there.has(id));
+      document.querySelector<HTMLElement>(next ? `[data-endpoint="${next}"] a` : '[data-slot="endpoints"] button')?.focus();
+    }
     await Promise.all(reads).catch(() => undefined);
   };
   const deeds = (endpoint: Endpoint): MenuEntry[] => {

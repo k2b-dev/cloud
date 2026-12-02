@@ -1125,6 +1125,64 @@ test("deleting endpoints by keyboard moves the focus to the next one, at the end
   }
 }, 30_000);
 
+test("an endpoint that is gone leaves the address on the first load and on back", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const shows = (text: string) =>
+    page.waitForFunction((words) => document.querySelector('[data-slot="statement"]')?.textContent?.includes(words), text);
+  const named = (id: string | null) => page.waitForURL((url) => url.searchParams.get("endpoint") === id);
+  const paperless = "00000000-0000-4000-8000-000000000004";
+  try {
+    // the other parameters stay
+    await webhooks(page, "/tools/webhooks?fixture=normal&endpoint=99999999-9999-4999-8999-999999999999&method=POST");
+    await shows("12 Anfragen");
+    await named(null);
+    expect(new URL(page.url()).searchParams.get("method")).toBe("POST");
+
+    await webhooks(page, "/tools/webhooks?fixture=normal");
+    await page.getByRole("link", { name: "Paperless Eingang" }).first().click();
+    await named(paperless);
+    await page.getByRole("link", { name: "Shopify Bestellungen" }).first().click();
+    await named("00000000-0000-4000-8000-000000000002");
+    await page.getByRole("button", { name: "Aktionen für Paperless Eingang" }).click();
+    await page.getByRole("menuitem", { name: "Endpunkt Paperless Eingang löschen" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Löschen" }).click();
+    await page.getByRole("button", { name: "Aktionen für Paperless Eingang" }).waitFor({ state: "detached" });
+    await page.goBack();
+    await shows("24 Anfragen");
+    await named(null);
+    expect(await page.locator(".wht-stmt").count()).toBe(0);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("a deletion by keyboard finds the endpoint before it when the next one went elsewhere meanwhile", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    await webhooks(page, "/tools/webhooks?fixture=normal");
+    const actions = page.getByRole("button", { name: "Aktionen für GitHub Deploy" });
+    await actions.focus();
+    await page.keyboard.press("Enter");
+    const entry = page.getByRole("menuitem", { name: "Endpunkt GitHub Deploy löschen" });
+    await entry.waitFor();
+    await entry.focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("alertdialog").getByRole("button", { name: "Löschen" }).focus();
+    // another tab deletes the next one
+    await page.evaluate(() =>
+      fetch("/tools/api/webhooks/endpoints/00000000-0000-4000-8000-000000000004", { method: "DELETE" }).then(() => undefined),
+    );
+    await page.keyboard.press("Enter");
+    await actions.waitFor({ state: "detached" });
+    await page
+      .waitForFunction(() => document.activeElement?.textContent?.trim() === "Shopify Bestellungen", null, { timeout: 3_000 })
+      .catch(() => undefined);
+    expect(await page.evaluate(() => document.activeElement?.textContent?.trim())).toBe("Shopify Bestellungen");
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
 test("the time of a request of an earlier year stands whole in its column", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   try {
