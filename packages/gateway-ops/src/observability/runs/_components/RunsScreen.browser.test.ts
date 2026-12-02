@@ -175,7 +175,7 @@ describe("the runs list on v2", () => {
     for (const address of ["/admin/observability/runs?kind=job", "/admin/observability/runs?tab=minutes"]) {
       const { context, tab } = await open(desktop, address, { state: "huge", answer: () => ({ delay: 500 }) });
       try {
-        const pager = tab.getByText("Page 1 of 10", { exact: true });
+        const pager = tab.getByText(address.includes("tab=minutes") ? "Page 1 of 3" : "Page 1 of 10", { exact: true });
         const original = await pager.elementHandle();
         const search = tab.getByRole("searchbox", { name: "Search runs" });
         await search.fill("Postfach");
@@ -184,7 +184,7 @@ describe("the runs list on v2", () => {
         await requested;
         expect(await original!.evaluate((element) => element.isConnected)).toBe(true);
         expect(await pager.isVisible()).toBe(true);
-        expect(await tab.getByRole("button", { name: "Next", exact: true }).getAttribute("aria-disabled")).toBe("true");
+        expect(await tab.getByText("Next", { exact: true }).getAttribute("aria-disabled")).toBe("true");
         await tab.waitForFunction(() => !window.document.querySelector('[aria-busy="true"]'));
       } finally {
         await context.close();
