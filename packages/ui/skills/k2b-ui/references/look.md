@@ -466,6 +466,10 @@ nav groups scroll, but only pane content has the vertical fade.
 
 ### Steps: a thing's way
 
+An overdue step is `late`: an amber warning in the same 20 px mark, with
+its reason in words. It never uses the completion tick. The reason may
+wrap on the phone; the mark keeps its size and the joining line.
+
 `Steps` has one equal column per step, on `--k2-edge`. Each step has
 12 px right padding and a 4 px gap between its parts. Its circle is
 20 × 20 px, round (`--k2-r-round`), with a 1.5 px n300 edge on the surface.
