@@ -1206,7 +1206,8 @@ screens. Compact buttons keep 28 px.
   "try again" buttons of your own. Without a title its sign and adjacent
   deeds centre on the first text line, even when the message wraps. A
   phone deed under the text leaves the sign at that first line; a short
-  band stays vertically centred.
+  band stays vertically centred. With a title, adjacent deeds align with
+  its first line; phone deeds below the text keep their place.
 - `Digest`: the newest few without lines: `items: { icon, color?, date,
   title, state: { icon, label, tone? }, text, href? }[]`, or `activity`:
   who did what, `{ person, text, time, place?, href?, onNavigate? }[]`
