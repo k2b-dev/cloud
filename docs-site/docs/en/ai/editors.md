@@ -167,6 +167,13 @@ Stop always ends the editor's turn, also without a connection; the turn may
 then keep running in Cloud until you stop it in the web chat. A Stop before
 the message reaches Cloud sends nothing.
 
+If your login expires while Assistant reconnects, the editor asks you to sign
+in again. The turn may keep running in Cloud; check the web chat before
+starting it again. Run `cld login` in a terminal, then start a new thread.
+Temporary connection, maintenance and token-refresh failures keep reconnecting.
+Older cld hosts without a distinct sign-in error also keep retrying; use Stop
+if the connection cannot recover.
+
 A local step such as a file write or a Bash command runs once. When its result
 does not reach Cloud, for example because the connection drops, the next
 message in this chat sends the same result again instead of running the step
