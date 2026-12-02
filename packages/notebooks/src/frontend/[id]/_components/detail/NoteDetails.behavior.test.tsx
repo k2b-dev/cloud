@@ -752,6 +752,29 @@ describe("the note details on v2: recovery and pagination", () => {
     }
   });
 
+  test("opening the backlinks reads each link once, not once per row of the list", async () => {
+    let reads = 0;
+    const links = Array.from({ length: 100 }, (_, index) => ({
+      noteId: `n${index}`,
+      get title() {
+        reads++;
+        return `Notiz ${index}`;
+      },
+      notebookId: "Book02",
+      notebookName: "Handbuch",
+      notebookTotal: 100,
+      updatedAt: now,
+    }));
+    const dispose = await renderPanel(true, { backlinks: links, backlinksTotal: 100 });
+    try {
+      dom.root.querySelector<HTMLButtonElement>('.nb-ix button[data-view="linkedBy"]')!.click();
+      await until(() => dom.root.querySelectorAll(".nb-lrows a.nb-rw").length === 100);
+      expect(reads).toBe(100);
+    } finally {
+      dispose();
+    }
+  });
+
   test("two notebooks of the same name are two groups of backlinks", async () => {
     const link = (index: number, notebookId: string) => ({
       noteId: `n${index}`,
