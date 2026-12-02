@@ -1155,6 +1155,49 @@ describe("ACP turn outcome and cancellation", () => {
     });
   });
 
+  test("an expired login during stream reconnect ends with authRequired", async () => {
+    let streams = 0;
+    const h = await harness({
+      intercept(path) {
+        if (path.endsWith("/stream") && ++streams > 1)
+          throw Object.assign(new Error("No login configured."), { code: "cloud_cli_auth_required" });
+      },
+    });
+    h.streams.push([h.delta("Partial")]);
+    const pending = h.send("Hello").then(
+      (result) => ({ result }),
+      (error: unknown) => ({ error }),
+    );
+    let outcome: unknown;
+    try {
+      outcome = await Promise.race([pending, Bun.sleep(1_500).then(() => null)]);
+    } finally {
+      await h.acp.notify("session/cancel", { sessionId: h.session.sessionId });
+      await pending;
+    }
+    expect(outcome).toMatchObject({ error: { code: -32000, message: expect.stringContaining("cld login") } });
+    expect(streams).toBe(2);
+  });
+
+  for (const failure of [
+    new TypeError("Unable to connect."),
+    Object.assign(new Error("Maintenance"), { exitCode: 75 }),
+    new DOMException("Refresh timed out", "TimeoutError"),
+    new Error("Legacy host refresh failure"),
+  ])
+    test(`stream reconnect retries ${failure.name}: ${failure.message}`, async () => {
+      let streams = 0;
+      const h = await harness({
+        intercept(path) {
+          if (path.endsWith("/stream") && ++streams === 2) throw failure;
+        },
+      });
+      h.streams.push([h.delta("Partial")], [h.done()]);
+      expect(await h.send("Hello")).toEqual({ stopReason: "end_turn" });
+      expect(streams).toBe(3);
+      expect(h.text()).toBe("Partial\n");
+    });
+
   test("a sign-in refresh that fails asks to sign in again, a network failure does not", async () => {
     let failure: Error | undefined;
     const h = await harness({
@@ -1162,9 +1205,11 @@ describe("ACP turn outcome and cancellation", () => {
         if (failure) throw failure;
       },
     });
-    failure = new Error("Login expired, sign in again: cld login");
+    failure = Object.assign(new Error("Login expired, sign in again: cld login"), { code: "cloud_cli_auth_required" });
     await expect(h.send("Hello")).rejects.toMatchObject({ code: -32000 });
     failure = new TypeError("Unable to connect.");
+    await expect(h.send("Hello")).rejects.toMatchObject({ code: -32603 });
+    failure = new Error("Legacy host refresh failure");
     await expect(h.send("Hello")).rejects.toMatchObject({ code: -32603 });
   });
 
@@ -1177,7 +1222,8 @@ describe("ACP turn outcome and cancellation", () => {
       options,
       reloadCredentials: async () => {
         reloads.push(options.token);
-        if (reloads.length === 1) throw new Error("No login configured.");
+        if (reloads.length === 1) throw Object.assign(new Error("No login configured."), { code: "cloud_cli_auth_required" });
+        if (reloads.length === 2) throw new Error("Temporary profile store failure");
         options.token = "fresh";
       },
     });
@@ -1189,8 +1235,12 @@ describe("ACP turn outcome and cancellation", () => {
     });
     await connection.agent.request("initialize", { protocolVersion: 1, clientCapabilities: {} });
     await expect(connection.agent.request("session/new", { cwd: h.cwd, mcpServers: [] })).rejects.toMatchObject({ code: -32000 });
+    await expect(connection.agent.request("session/new", { cwd: h.cwd, mcpServers: [] })).rejects.toMatchObject({
+      code: -32603,
+      message: expect.stringContaining("Temporary profile store failure"),
+    });
     expect(await connection.agent.request("session/new", { cwd: h.cwd, mcpServers: [] })).toHaveProperty("sessionId");
-    expect(reloads).toEqual(["", ""]);
+    expect(reloads).toEqual(["", "", ""]);
   });
 });
 

@@ -128,6 +128,7 @@ test("a capability widget renders its bound view through WidgetBlockTree in SSR 
           title: "Today",
           headline: "Three tasks due",
           view: { version: 1 as const, blocks: [{ kind: "Text" as const, text: "A capability answer" }] },
+          blocks: [{ kind: "status" as const, tone: "info" as const, title: "Reload the page" }],
         },
       },
     },
@@ -136,5 +137,7 @@ test("a capability widget renders its bound view through WidgetBlockTree in SSR 
   expect(html).toContain('data-host="widget"');
   expect(html).toContain("A capability answer");
   expect(html).toContain("Three tasks due");
+  // the blocks are for a page opened before views: this page draws the view alone
+  expect(html).not.toContain("Reload the page");
   expect(render(JSON.parse(JSON.stringify(input)))).toBe(html);
 });

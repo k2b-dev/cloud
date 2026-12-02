@@ -110,7 +110,7 @@ const html = (fixture: FixtureName) =>
   `<!doctype html><html lang="de" class="light" data-fixture="${fixture}"><head><meta charset="utf-8">` +
   `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="${origin}/tabler-icons.css">` +
   `<style>${css}</style><style>${shell}</style></head>` +
-  `<body class="k2b-ui k2-ui"><div id="frame"><nav id="rail" aria-hidden="true">${rail}</nav><div id="root"></div></div>` +
+  `<body class="k2b-ui k2-ui" data-k2-host-navigation><div id="frame"><nav id="rail" aria-hidden="true">${rail}</nav><div id="root"></div></div>` +
   `<script src="/harness.js"></script></body></html>`;
 
 /** What the API answered: each deed's request, and the statuses to answer next (200 when none is queued). */

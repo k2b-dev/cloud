@@ -3,6 +3,44 @@ import { Hono } from "hono";
 import { REQUEST_IDLE_TIMEOUT_MAX_SECONDS, REQUEST_IDLE_TIMEOUT_SECONDS, setRequestTimeout } from "./request-timeout";
 
 describe("request idle timeout", () => {
+  test.each([false, true])("a silent GET raises before work and restores when answering (failure: %s)", async (fail) => {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const calls: { request: Request; seconds: number }[] = [];
+    const app = new Hono();
+    app.onError((_error, c) => c.text("failed", 500));
+    app.get("/report", async (c) => {
+      setRequestTimeout(c, 60);
+      try {
+        entered.resolve();
+        await release.promise;
+        if (fail) throw new Error("report failed");
+        return c.text("report");
+      } finally {
+        setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_SECONDS);
+      }
+    });
+    const request = new Request("http://cloud.test/report");
+    const pending = app.fetch(request, {
+      timeout(request: Request, seconds: number) {
+        calls.push({ request, seconds });
+      },
+    });
+    try {
+      await entered.promise;
+      expect(calls).toEqual([{ request, seconds: 60 }]);
+    } finally {
+      release.resolve();
+    }
+    const response = await pending;
+    expect(response.status).toBe(fail ? 500 : 200);
+    expect(await response.text()).toBe(fail ? "failed" : "report");
+    expect(calls).toEqual([
+      { request, seconds: 60 },
+      { request, seconds: REQUEST_IDLE_TIMEOUT_SECONDS },
+    ]);
+  });
+
   test("the maximum stays below Bun.serve's 255-second idle timeout limit", () => {
     expect(REQUEST_IDLE_TIMEOUT_MAX_SECONDS).toBeLessThan(255);
   });
