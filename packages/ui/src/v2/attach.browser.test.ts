@@ -122,14 +122,14 @@ const boxes = (page: Page) =>
       }),
   );
 
-const withPage = async (width: number, run: (page: Page) => Promise<void>, prepare?: (page: Page) => Promise<void>) => {
+const withPage = async (width: number, run: (page: Page) => Promise<void>, prepare?: (page: Page) => Promise<void>, sent = markup) => {
   const page = await browser.newPage({ viewport: { width, height: 800 } });
   await prepare?.(page);
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   try {
     await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body>${markup}</body></html>`,
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body>${sent}</body></html>`,
     );
     await settled(page);
     const before = await boxes(page);
@@ -327,7 +327,35 @@ test("a server's Workspace: the head holds the sidebar's links only while the si
   await withPage(900, async (page) => {
     await page.locator(".k2-ws-deeds").waitFor({ state: "visible" });
     expect(await links(page)).toEqual(both);
+    // the window grows, and the sidebar's own link takes the focus of the copy that leaves
+    await page.locator(".k2-ws-deeds").getByRole("link", { name: "Neuer Auftrag" }).focus();
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await page.locator(".k2-ws-deeds").waitFor({ state: "detached" });
+    await settled(page);
+    expect(
+      await page.evaluate(() => [
+        document.activeElement?.getAttribute("aria-label"),
+        Boolean(document.activeElement?.closest(".k2-ws-side")),
+      ]),
+    ).toEqual(["Neuer Auftrag", true]);
   });
+});
+
+test("a server's Workspace whose first Nav has no deeds shows none of a later Nav's, for which the head keeps no room", async () => {
+  const nav = markup.slice(markup.indexOf('<nav class="k2-nav"'), markup.indexOf("</nav>") + "</nav>".length);
+  const bare = nav.replace(/<span class="k2-nav-primary"[\s\S]*?<\/span>(?=<\/div>)/, "");
+  expect(bare).not.toBe(nav);
+  await withPage(
+    1440,
+    async (page) => {
+      expect(await page.evaluate(() => window.__toggleSidebar())).toBe(true);
+      await page.locator(".k2-ws-side").waitFor({ state: "hidden" });
+      await settled(page);
+      expect(await page.locator(".k2-ws-deeds").count()).toBe(0);
+    },
+    undefined,
+    markup.replace(nav, `${bare}${nav}`),
+  );
 });
 
 test("a command of the page hides and shows the sidebar as its seam does, opens the drawer where it is one, and nothing once detached", async () => {

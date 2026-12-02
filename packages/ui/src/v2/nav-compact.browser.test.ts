@@ -519,3 +519,26 @@ test("a drawer's deeds come with the island into the room the server's head alre
     await page.close();
   }
 });
+
+for (const open of [false, true])
+  test(`a drawer that becomes a column hands ${open ? "its open deed's menu" : "its deed's focus"} to the same deed in the sidebar`, async () => {
+    await withPage(
+      async (page) => {
+        await drawer(page);
+        const deed = page.locator(".k2-ws-deeds").getByRole("button", { name: "Neue Rechnung" });
+        await deed.focus();
+        if (open) {
+          await page.keyboard.press("Enter");
+          await page.getByRole("menuitem", { name: "Rechnung", exact: true }).waitFor({ state: "visible" });
+        }
+        // the panel beside the app's area closes: its room is the workspace's again
+        await page.addStyleTag({ content: "#root { inset-inline-end: 0 !important; }" });
+        await page.locator(".k2-ws-deeds").waitFor({ state: "detached" });
+        await page.locator(".k2-ws-side").waitFor({ state: "visible" });
+        if (open) await page.getByRole("menu").first().waitFor({ state: "detached" });
+        await settled(page);
+        expect(await focusedAt(page)).toEqual(["Neue Rechnung", "sidebar"]);
+      },
+      { width: 1024, head: false },
+    );
+  });

@@ -30,6 +30,7 @@ import { ActionButton, CopyButton } from "./button";
 import { type Column, ColumnsContext, type DetailEmpty, InnerContext, type SidebarDeeds, SidebarDeedsContext } from "./columns-context";
 import { RowOpen } from "./content";
 import { MarkCheck } from "./controls";
+import { counterpart, takeLeave } from "./leaving";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
 import { BarFold, Menu, type MenuEntry, type MenuItem } from "./menu";
@@ -439,7 +440,14 @@ export const Workspace = (props: WorkspaceProps) => {
         if (!target) return;
         // the drawer's button shows exactly while the sidebar is a drawer (the stylesheet decides); its size says when
         const toggle = target.querySelector<HTMLElement>(':scope > .k2-ws-main > [data-slot="head"] > .k2-ws-toggle');
-        const look = () => setDrawn((toggle?.getClientRects().length ?? 0) > 0);
+        const look = () => {
+          const now = (toggle?.getClientRects().length ?? 0) > 0;
+          // the sidebar stands again: a deed of the head that leaves with its focus hands it to the same one there
+          const left =
+            now || shut() ? undefined : takeLeave(target.querySelector(':scope > .k2-ws-main > [data-slot="head"] > .k2-ws-deeds'));
+          setDrawn(now);
+          left?.((from) => counterpart(target.querySelector(":scope > .k2-ws-side"), from));
+        };
         look();
         if (toggle && typeof ResizeObserver !== "undefined") {
           const sizes = new ResizeObserver(look);

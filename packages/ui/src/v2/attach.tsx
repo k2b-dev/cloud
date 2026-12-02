@@ -1,6 +1,7 @@
 import { resolveUiMessages } from "../intl/messages";
 import { keyboardPlatform } from "../intl/shortcut";
 import type { GripHandle, Live } from "./attach-live";
+import { counterpart, ownDeeds, takeLeave } from "./leaving";
 import type { ConfirmOptions } from "./overlays";
 import type { ToastOptions } from "./toast";
 import { resolveWorkspaceMessages } from "./workspace-messages";
@@ -350,30 +351,10 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
     const set = (collapsed: boolean) => {
       if (element.hasAttribute("data-collapsed") === collapsed) return;
       // The focus on what goes away moves, so it is never lost: from the sidebar that shuts to the seam that brings it
-      // back, and from a deed in the head, which leaves as the sidebar opens, to the same deed in the sidebar (found by
-      // its name, the order differs) or else the seam. An open menu of what goes away holds the focus outside of it (its
-      // popup stands at the end of the page): it closes first, with its submenus, and counts as its button; the menu of a
-      // thing itself (`Menu.Context`) has no button, so it is told that its thing leaves and answers by taking the event.
-      const leaving = collapsed ? aside : head?.querySelector(":scope > .k2-ws-deeds");
-      const button = leaving?.querySelector<HTMLElement>('[data-slot$="-trigger"][aria-haspopup][aria-expanded="true"]');
-      button?.click();
-      const told = leaving && !document.dispatchEvent(new CustomEvent("k2-leave", { detail: leaving, cancelable: true }));
-      const menu = button ?? (told ? leaving : undefined);
-      const from = menu ?? (leaving?.contains(document.activeElement) ? document.activeElement : undefined);
-      const nameOf = (deed: Element) => deed.getAttribute("aria-label") ?? deed.textContent?.trim();
+      // back, and from a deed in the head, which leaves as the sidebar opens, to the same deed there or else the seam.
+      const left = takeLeave(collapsed ? aside : head?.querySelector(":scope > .k2-ws-deeds"));
       element.toggleAttribute("data-collapsed", collapsed);
-      if (from) {
-        const counterpart = collapsed
-          ? undefined
-          : [...aside.querySelectorAll<HTMLElement>(".k2-nav-primary .k2-btn")].find((each) => nameOf(each) === nameOf(from));
-        const target = counterpart ?? seam;
-        target.focus();
-        // a menu gives its focus back once it has closed, to a button that is hidden by now
-        if (menu)
-          requestAnimationFrame(() => {
-            if (document.activeElement !== target && (document.activeElement ?? document.body) === document.body) target.focus();
-          });
-      }
+      left((from) => (collapsed ? seam : (counterpart(aside, from) ?? seam)));
       wakeSeam?.();
       // the page's mark follows, so a Workspace an island renders later starts the same way (`WorkspaceLayout`)
       document.querySelector("[data-k2-workspace-layout]")?.toggleAttribute("data-sidebar-collapsed", collapsed);
@@ -411,9 +392,14 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
     const away = () => element.hasAttribute("data-collapsed") || (toggle?.getClientRects().length ?? 0) > 0;
     const sync = () => {
       const stands = head.querySelector(":scope > .k2-ws-deeds");
-      if (!away()) return stands?.remove();
-      const source = aside.querySelector<HTMLElement>(".k2-nav-primary");
-      const links = [...(source?.querySelectorAll<HTMLElement>(":scope > a.k2-btn[href]") ?? [])];
+      if (!away()) {
+        if (!stands) return;
+        const left = takeLeave(stands);
+        stands.remove();
+        return left((from) => counterpart(aside, from));
+      }
+      const source = ownDeeds(aside);
+      const links = [...(source?.querySelectorAll<HTMLElement>(":scope > a.k2-btn") ?? [])];
       if (stands || !links.length) return;
       if (source?.hasAttribute("data-primary") && source.lastElementChild === links.at(-1)) links.unshift(...links.splice(-1));
       const deeds = document.createElement("span");

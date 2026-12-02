@@ -564,9 +564,10 @@
 /* The sidebar's deeds (`Nav primary`, such as "Neue Rechnung", then `Nav actions`, such as the search) stand at the start
    of the head while the sidebar does not: beside the drawer's button, or alone while the sidebar is collapsed, from
    768 px on (the phone floats `Workspace primary`). The Workspace says how many (--k2-ws-deeds); --k2-ws-lead counts
-   every button at the head's start, and the head moves its content past them. */
+   every button at the head's start, and the head moves its content past them. They exist only while they stand there,
+   so nothing hides them: a hidden one would drop the focus it holds before it can hand it on. */
 .k2-ui .k2-ws-deeds {
-  display: var(--k2-ws-toggle, none);
+  display: inline-flex;
   align-items: center;
   gap: 4px;
   position: absolute;
@@ -581,15 +582,12 @@
 .k2-ui .k2-ws[data-collapsed] > .k2-ws-main {
   --k2-ws-shut: 1;
 }
-.k2-ui .k2-ws[data-collapsed] > .k2-ws-main > [data-slot="head"] > .k2-ws-deeds {
-  display: inline-flex;
-}
 /* the phone has no sidebar column to collapse: its main action floats */
 @media not all and (min-width: 768px) {
   .k2-ui .k2-ws[data-collapsed] > .k2-ws-main {
     --k2-ws-shut: 0;
   }
-  .k2-ui .k2-ws[data-collapsed] > .k2-ws-main > [data-slot="head"] > .k2-ws-deeds {
+  .k2-ui .k2-ws-deeds {
     display: none;
   }
 }
