@@ -152,7 +152,7 @@ export const RequestTable = (props: {
     const time: Column<WebhookLog> = {
       title: props.t.colTime,
       // room for "25.11., 09:30"; today reads "09:42"
-      width: { min: 88, default: 112 },
+      width: { min: 112, default: 136 },
       cell: (row) => props.rowWhen(row.createdAt),
     };
     const method: Column<WebhookLog> = {
@@ -191,7 +191,7 @@ export const RequestTable = (props: {
       method,
       // where it went takes what is left: the host and its path are the request's name
       { title: props.t.colTarget, cell: (row) => ({ lines: [hostOf(row), targetOf(row)] }) },
-      { title: props.t.colStatus, width: { min: 136, default: 140 }, cell: (row) => <AnswerState log={row} t={props.t} /> },
+      { title: props.t.colStatus, width: { min: 160, default: 184 }, cell: (row) => <AnswerState log={row} t={props.t} /> },
       {
         title: props.t.colDuration,
         width: { min: 72, default: 80 },

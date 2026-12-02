@@ -85,7 +85,7 @@ const useTester = (data: WebhookTesterData) => {
 };
 
 /** The two views with their counts: what arrived at the person's endpoints, and what the person sent. */
-const views = (t: WebhookMessages, mode: "receive" | "send", counts: { received: number; sent: number }) => (
+const views = (t: WebhookMessages, mode: "receive" | "send", counts: { received?: number; sent?: number }) => (
   <Tabs
     label={t.views}
     items={[
@@ -298,7 +298,11 @@ function Received(props: { data: WebhookTesterData }) {
   return (
     <ToolsScreen
       tool="webhooks"
-      views={views(t(), "receive", { received: receivedCount(endpoints()), sent: props.data.sentCount })}
+      // what was not read has no figure
+      views={views(t(), "receive", {
+        received: queries.endpoints.data() && receivedCount(endpoints()),
+        sent: props.data.failed ? undefined : props.data.sentCount,
+      })}
       detail={open() ? DETAIL_WIDTH : undefined}
       primary={{ label: t().newEndpoint, icon: "plus", onClick: openCreate }}
       end={
@@ -686,7 +690,11 @@ function Sent(props: { data: WebhookTesterData }) {
   return (
     <ToolsScreen
       tool="webhooks"
-      views={views(t(), "send", { received: receivedCount(props.data.endpoints), sent: props.data.sentCount + sentHere() })}
+      // what was not read has no figure
+      views={views(t(), "send", {
+        received: queries.endpoints.data() && receivedCount(queries.endpoints.data() ?? []),
+        sent: props.data.failed ? undefined : props.data.sentCount + sentHere(),
+      })}
       detail={open() ? DETAIL_WIDTH : undefined}
       primary={{ label: t().sendRequestTitle, icon: "send", onClick: () => setComposing(true) }}
       end={
