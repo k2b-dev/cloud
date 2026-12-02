@@ -623,8 +623,9 @@ const MenuContext = (props: MenuContextProps) => {
   createEffect(() => {
     const area = element();
     if (!area || !open()) return;
-    Reflect.set(area, Symbol.for("k2b.ui.v2.closeMenu"), level.close);
-    onCleanup(() => Reflect.set(area, Symbol.for("k2b.ui.v2.closeMenu"), undefined));
+    const carry = (close?: () => void) => Reflect.set(area, Symbol.for("k2b.ui.v2.closeMenu"), close);
+    carry(level.close);
+    onCleanup(() => carry());
   });
   // The menu stands at the end of the page, not beside the thing: a role="menu" inside a list is no list item, and
   // a sibling after a row would end the list's last-row rules while the menu is open.

@@ -434,7 +434,7 @@ export const Workspace = (props: WorkspaceProps) => {
         setShut(target.hasAttribute("data-collapsed"));
         setDrawn(target.hasAttribute("data-drawer"));
       });
-      follow.observe(target, { attributes: true, attributeFilter: ["data-collapsed", "data-drawer"] });
+      follow.observe(target, { attributeFilter: ["data-collapsed", "data-drawer"] });
       onCleanup(() => follow.disconnect());
     }
     createEffect(
