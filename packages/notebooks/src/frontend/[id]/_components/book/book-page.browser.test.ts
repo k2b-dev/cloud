@@ -289,7 +289,7 @@ beforeAll(async () => {
       if (url.pathname === "/harness.js")
         return new Response(bundle, { headers: { "content-type": "application/javascript; charset=utf-8" } });
       if (/^\/(fonts\/)?[a-zA-Z0-9._-]+\.(woff2|css)$/.test(url.pathname))
-        return Promise.resolve(url.pathname.includes("plex-sans-latin-400-normal") ? fontsHeld : undefined).then(
+        return Promise.resolve(url.pathname.includes("onest-latin-400-normal") ? fontsHeld : undefined).then(
           () => new Response(Bun.file(resolve(ui, "dist", url.pathname.slice(1)))),
         );
       // the next note arrives as a snapshot, without a new page

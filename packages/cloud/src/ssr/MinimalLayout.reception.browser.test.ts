@@ -160,9 +160,10 @@ describe("MinimalLayout reception", () => {
         expect(boxes.gap).toBe(width === 1440 ? "20px" : "8px");
         expect(boxes.preferencesGap).toBe("4px");
         if (!touch) {
-          expect(boxes.preferences.width).toBeCloseTo(231, 0);
-          expect(boxes.buttons[0]!.box.width).toBeCloseTo(101, 0);
-          expect(boxes.buttons[1]!.box.width).toBeCloseTo(126, 0);
+          // measured: 235, 104 and 127 in Chromium, 234.5, 103.4 and 127.1 in WebKit
+          expect(boxes.preferences.width).toBeCloseTo(234.8, 0);
+          expect(boxes.buttons[0]!.box.width).toBeCloseTo(103.7, 0);
+          expect(boxes.buttons[1]!.box.width).toBeCloseTo(127, 0);
         }
         for (const button of boxes.buttons) {
           expect(button.box.height).toBe(touch ? 44 : 28);
