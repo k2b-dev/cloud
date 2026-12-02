@@ -11,6 +11,8 @@ declare global {
     /** The demo's ways to give its sidebar a search field and its fold another name. */
     __railSearch?: (shown: boolean) => void;
     __railRename?: (name: string) => void;
+    /** … and to let it narrow, or not. */
+    __railOn?: (on: boolean) => void;
   }
 }
 
@@ -274,6 +276,17 @@ test("a symbol that gets another name shows only its hint, and the open sidebar 
     await page.keyboard.press("Control+Alt+KeyS");
     await width(page, 248);
     await page.locator('.k2-nav-rail > .k2-btn[title="Ausgang"]').waitFor({ state: "attached" });
+    // renamed and opened in one task: the latest name counts as well
+    await page.keyboard.press("Control+Alt+KeyS");
+    await width(page, 56);
+    await page.locator(".k2-nav-rail > .k2-btn:not([title])").first().waitFor({ state: "attached" });
+    await page.evaluate(() => {
+      window.__railRename?.("Rechnungen");
+      document.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyS", ctrlKey: true, altKey: true, bubbles: true, cancelable: true }));
+    });
+    await width(page, 248);
+    await settled(page);
+    expect(await fold.getAttribute("title")).toBe("Rechnungen");
   });
 });
 
@@ -296,5 +309,37 @@ test("more room for a narrow workspace closes the rail's menu; less room hands t
       });
     },
     { width: 1024, style: "#root { right: 424px; }", open: true },
+  );
+});
+
+test("less room takes the seam away with its focus: a place of the rail takes it", async () => {
+  await withPage(
+    async (page) => {
+      await page.locator(SEAM).focus();
+      await page.addStyleTag({ content: "#root { right: 424px !important; }" });
+      await width(page, 56);
+      await page.waitForFunction(() => {
+        const now = document.activeElement;
+        return now?.closest(".k2-ws-side") !== null && (now?.getClientRects().length ?? 0) > 0;
+      });
+    },
+    { width: 1024, open: true },
+  );
+});
+
+test("a focus that came before the sidebar could narrow is handed on as well", async () => {
+  await withPage(
+    async (page) => {
+      await page.evaluate(() => window.__railOn?.(false));
+      await page.locator(".k2-ws:not([data-collapsible])").waitFor({ state: "attached" });
+      await page.locator(".k2-ni[data-fold]").first().focus();
+      await page.evaluate(() => window.__railOn?.(true));
+      await page.locator(".k2-ws[data-collapsible]").waitFor({ state: "attached" });
+      await settled(page);
+      await page.keyboard.press("Control+Alt+KeyS");
+      await width(page, 56);
+      await page.waitForFunction((selector) => document.activeElement === document.querySelector(selector), SEAM);
+    },
+    { open: true },
   );
 });

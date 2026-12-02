@@ -352,13 +352,17 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
     // to the seam, or where the seam is away to the open place, so it is never lost.
     let held: Element | undefined;
     const shown = (part: Element) => part.getClientRects().length > 0;
-    listen(aside, "focusin", (event) => {
-      held = event.target instanceof Element ? event.target : undefined;
-    });
-    listen(aside, "focusout", (event) => {
-      // the browser lets go of what is hidden now: that focus is still to be handed on
-      if (event.target instanceof Element && shown(event.target)) held = undefined;
-    });
+    for (const part of [aside, seam]) {
+      // a focus that came before the frame did counts too
+      if (document.activeElement && part.contains(document.activeElement)) held = document.activeElement;
+      listen(part, "focusin", (event) => {
+        held = event.target instanceof Element ? event.target : undefined;
+      });
+      listen(part, "focusout", (event) => {
+        // the browser lets go of what is hidden now: that focus is still to be handed on
+        if (event.target instanceof Element && shown(event.target)) held = undefined;
+      });
+    }
     const settle = () => {
       const menu = aside.querySelector<HTMLElement>('[data-slot$="-trigger"][aria-haspopup][aria-expanded="true"]');
       menu?.click();

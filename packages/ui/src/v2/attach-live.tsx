@@ -113,7 +113,6 @@ const Parts = (props: {
       if (symbols.has(place)) continue;
       hint.letGo();
       hinted.delete(place);
-      if (hint.title !== null) place.setAttribute("title", hint.title);
     }
     for (const place of symbols) {
       if (hinted.has(place)) continue;
@@ -129,6 +128,9 @@ const Parts = (props: {
         letGo: () => {
           unbind();
           places.delete(key);
+          // a title that came in this very task is the latest one
+          const last = hinted.get(place)?.title ?? null;
+          if (last !== null && !place.hasAttribute("title")) place.setAttribute("title", last);
         },
       });
     }
@@ -142,10 +144,7 @@ const Parts = (props: {
     onCleanup(() => {
       narrowed.disconnect();
       changed.disconnect();
-      for (const [place, hint] of hinted) {
-        hint.letGo();
-        if (hint.title !== null) place.setAttribute("title", hint.title);
-      }
+      for (const hint of hinted.values()) hint.letGo();
     });
   }
 

@@ -7,6 +7,8 @@ declare global {
     __railSearch?: (shown: boolean) => void;
     /** Gives the fold "Rechnungsausgang" another name. */
     __railRename?: (name: string) => void;
+    /** Lets the sidebar narrow to its rail, or not. */
+    __railOn?: (on: boolean) => void;
   }
 }
 
@@ -19,14 +21,16 @@ const choices: readonly MenuEntry[] = [{ label: "Umbenennen" }];
 
 export function Demo() {
   const [search, setSearch] = createSignal(false);
+  const [on, setOn] = createSignal(true);
   const [name, setName] = createSignal("Rechnungsausgang");
   if (typeof window !== "undefined") {
     window.__railSearch = setSearch;
     window.__railRename = setName;
+    window.__railOn = setOn;
   }
   return (
     <Workspace
-      collapsible={navRail}
+      collapsible={on() && navRail}
       head={<Bar start={<Text type="lead">Wir bekommen</Text>} />}
       primary={{ label: "Neue Rechnung", icon: "plus", onClick: () => {} }}
       sidebar={
