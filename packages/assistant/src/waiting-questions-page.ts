@@ -124,30 +124,56 @@ export function connectWaitingQuestions(
       },
     ),
   );
+  /** The first new row, or a place to go on from when the pressed button is gone, so a press never drops the focus. */
+  const placeFocus = (pressed: Element | null, place: Element | null, added: ReadonlySet<string>) => {
+    if (document.activeElement !== pressed && document.activeElement !== document.body) return;
+    const root = state.element();
+    const entries = [...(root?.querySelectorAll<HTMLElement>("[data-waiting-question]") ?? [])];
+    const focusEntry = (entry: HTMLElement) => {
+      // The v1 view marks the row itself, the v2 view the title in its `Row`.
+      const row = entry.closest<HTMLElement>('[data-k2-part="Row"]') ?? entry;
+      (row.querySelector<HTMLElement>("button, a[href]") ?? row).focus();
+    };
+    const entry = entries.find((element) => added.has(element.dataset.waitingQuestion ?? ""));
+    if (entry) return focusEntry(entry);
+    if (pressed?.isConnected) return;
+    const retry = paging().failed ? [...(place?.querySelectorAll<HTMLElement>('[data-k2-part="Failed"] button') ?? [])].at(-1) : undefined;
+    if (retry) return retry.focus();
+    const last = entries.at(-1);
+    if (last) return focusEntry(last);
+    // Only approvals, or nothing, is left: their cards take the focus themselves, and an empty page as a whole does.
+    const rest = [
+      ...(place?.querySelectorAll<HTMLElement>("article.cloud-approval [tabindex='-1'], article.cloud-approval[tabindex]") ?? []),
+    ].at(-1);
+    if (rest) return rest.focus();
+    if (place instanceof HTMLElement) {
+      place.tabIndex = -1;
+      place.focus({ preventScroll: true });
+    }
+  };
   const loadMore = async () => {
-    if (refresh) return refreshPages();
+    const pressed = document.activeElement;
+    const place = pressed?.closest('[data-k2-part="Pane"]') ?? null;
+    if (refresh) {
+      await refreshPages();
+      return placeFocus(pressed, place, new Set());
+    }
     const current = paging();
     const first = props.questionsPage?.();
     if (!current.cursor || !first) return;
     const signal = pageController.signal;
-    const focused = document.activeElement;
+    let added: ReadonlySet<string> = new Set();
     try {
       const next = await readPages(first, current, signal);
       if (!next || signal.aborted) return;
       const known = new Set([...props.questions(), ...current.items, ...(automations() ?? [])].map((item) => item.id));
-      const added = new Set(next.items.filter((item) => item.kind !== "approval" && !known.has(item.id)).map((item) => item.id));
+      added = new Set(next.items.filter((item) => item.kind !== "approval" && !known.has(item.id)).map((item) => item.id));
       setPaging(next);
-      if (document.activeElement === focused || document.activeElement === document.body) {
-        const entry = [...(state.element()?.querySelectorAll<HTMLElement>("[data-waiting-question]") ?? [])].find((element) =>
-          added.has(element.dataset.waitingQuestion ?? ""),
-        );
-        // The v1 view marks the row itself, the v2 view the title in its `Row`.
-        const row = entry?.closest<HTMLElement>('[data-k2-part="Row"]') ?? entry;
-        (row?.querySelector<HTMLElement>("button, a[href]") ?? row)?.focus();
-      }
     } catch {
-      if (!signal.aborted) setPaging({ ...current, loading: false, failed: true });
+      if (signal.aborted) return;
+      setPaging({ ...current, loading: false, failed: true });
     }
+    placeFocus(pressed, place, added);
   };
   const loadApprovals = async () => {
     setApprovals(undefined);
