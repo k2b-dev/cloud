@@ -55,7 +55,7 @@ const withPage = async (width: number, kind: Kind, live: boolean, run: (page: Pa
   const { html, script } = server(kind);
   try {
     await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${script}<style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${html}</div></body></html>`,
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${script}<style>${css}</style><style>${testCss}</style></head><body class="k2-ui" data-k2-host-navigation><div id="root">${html}</div></body></html>`,
     );
     if (live) {
       await page.addScriptTag({ content: `window.__k2Kind = ${JSON.stringify(kind)};` });

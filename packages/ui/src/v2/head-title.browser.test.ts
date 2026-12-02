@@ -43,7 +43,7 @@ afterAll(async () => {
 const open = async (width: number, head: Head = {}): Promise<Page> => {
   const page = await browser.newPage({ viewport: { width, height: 800 } });
   await page.setContent(
-    `<!doctype html><html lang="de"><head><style>${css}</style><style>${testCss(width)}</style></head><body class="k2-ui"><div id="root">${markup(head)}</div></body></html>`,
+    `<!doctype html><html lang="de"><head><style>${css}</style><style>${testCss(width)}</style></head><body class="k2-ui" data-k2-host-navigation><div id="root">${markup(head)}</div></body></html>`,
   );
   await page.addScriptTag({
     content: `window.__spaceName = ${JSON.stringify(head.name ?? longName)}; window.__headDeeds = ${Boolean(head.deeds)}; window.__noMore = ${head.more === false};`,
