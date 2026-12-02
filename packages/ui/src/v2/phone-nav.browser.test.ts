@@ -66,8 +66,8 @@ for (const { scope, marker } of scopes)
         const tabShape = () =>
           page.evaluate(() => {
             const head = document.querySelector('.k2-ws-main > [data-slot="head"] > .k2-bar')!.getBoundingClientRect();
-            const location = document.querySelector('.k2-bar-start > .k2-inline > .k2-text')!.getBoundingClientRect();
-            const tab = document.querySelector('.k2-tab[aria-current]')!.getBoundingClientRect();
+            const location = document.querySelector(".k2-bar-start > .k2-inline > .k2-text")!.getBoundingClientRect();
+            const tab = document.querySelector(".k2-tab[aria-current]")!.getBoundingClientRect();
             return { line: head.bottom, marker: tab.bottom, gap: tab.left - location.right };
           });
         const tabs = await tabShape();
