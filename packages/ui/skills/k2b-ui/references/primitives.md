@@ -1416,7 +1416,9 @@ status row above it never move.
 - `Loading`: `rows` (3 when not set; give as many as usually come),
   `lines` (1, 2 or 3 text slots, as `Row.lines`), `lead` (`icon`, `mark` or
   `avatar`), `action`, `time`, `marks` (reserve the result's corresponding
-  slots, including the action's own line on the phone). For wrapping, give
+  slots, including the action's own line on the phone), `end` (`text` for
+  words after the action, `button` for one icon button, such as "…"; words
+  share the title's baseline, so leaving them out moves that line). For wrapping, give
   each text slot's visual line count: `lines={{ wide: [1, 1], narrow: [1, 2] }}`
   reserves a two-slot row whose second slot wraps to two lines below 768 px.
   Both tuples have the same length. Measure representative result text at

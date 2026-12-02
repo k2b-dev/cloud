@@ -43,6 +43,13 @@ for (const width of [1440, 390])
               height: line.getBoundingClientRect().height,
               font: getComputedStyle(line).font,
             })),
+            // Each line's place in its row, so a line that moves inside a row of the same height is caught too.
+            tops: Array.from(list.querySelectorAll(".k2-row"), (row) =>
+              Array.from(row.querySelectorAll(":scope > :is(.k2-row-l1, .k2-row-l2, .k2-row-l3)"), (line) => {
+                const first = line.querySelector(".k2-row-title") ?? line;
+                return first.getBoundingClientRect().top - row.getBoundingClientRect().top;
+              }),
+            ),
             groups: Array.from(list.querySelectorAll(".k2-list-group, .k2-sh"), (head) => head.getBoundingClientRect().height),
           })),
         );
@@ -55,6 +62,10 @@ for (const width of [1440, 390])
         expect(geometry[0]!.rows).toHaveLength(geometry[1]!.rows.length);
         for (const [index, height] of geometry[0]!.rows.entries())
           expect(Math.abs(height - geometry[1]!.rows[index]!)).toBeLessThanOrEqual(1);
+        for (const [index, tops] of geometry[0]!.tops.entries()) {
+          expect(tops).toHaveLength(geometry[1]!.tops[index]!.length);
+          for (const [line, top] of tops.entries()) expect(Math.abs(top - geometry[1]!.tops[index]![line]!)).toBeLessThanOrEqual(1);
+        }
         expect(geometry[0]!.groups).toEqual(geometry[1]!.groups);
         expect(widths.length).toBeGreaterThan(0);
         for (const barWidth of widths) expect(barWidth).toBeGreaterThan(0);

@@ -40,6 +40,7 @@ export const LoadingShapeFixture = (props: { example: LoadingCase }) => {
             }
             lead={core() ? "icon" : venue() ? "mark" : undefined}
             action={core() || venue()}
+            end={core() ? "button" : venue() ? "text" : undefined}
             time={props.example === "logs"}
             marks={core() || props.example === "logs"}
             groups={

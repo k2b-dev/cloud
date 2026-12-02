@@ -15,7 +15,7 @@ Incoming goods of a workshop. Switch the state: "Empty" and "Filtered" are two d
 Every state keeps these rules:
 
 - **In place.** The state stands where the rows will stand. The head and the status row stay; only the place of the data changes.
-- **Reserve the result's shape.** Give `Loading` the expected `rows`, text `lines`, `lead`, and the same `action`, `time` and `marks` slots as the result. Reserve its group heads too. A `Table` takes `loading` and `empty` itself and keeps its head.
+- **Reserve the result's shape.** Give `Loading` the expected `rows`, text `lines`, `lead`, and the same `action`, `end`, `time` and `marks` slots as the result. Reserve its group heads too. A `Table` takes `loading` and `empty` itself and keeps its head.
 - **A way out.** `Empty` names the one next deed ("Einlieferung erfassen", "Filter zurücksetzen"); `Failed` loads again. "Erneut versuchen" belongs to `Failed` only.
 - **The right sentence.** "Heute ist noch nichts angekommen." is not "Keine Einlieferung an Tor 2.": say whether nothing exists or the filter found nothing.
 
@@ -50,18 +50,20 @@ Nothing to show (yet): a round sign, one sentence, the way out, and at most a se
 
 ### Loading
 
-Skeleton rows where the list will stand. Set `lines={1}`, `2` or `3` for the same text slots as `Row.lines`. Set `lead="icon"`, `"mark"` or `"avatar"` to reserve the lead's size and text edge. Add `action` for a row with an action button: it reserves the button beside the title on wide screens and below the text on phones. Add `time` and `marks` when those slots are present.
+Skeleton rows where the list will stand. Set `lines={1}`, `2` or `3` for the same text slots as `Row.lines`. Set `lead="icon"`, `"mark"` or `"avatar"` to reserve the lead's size and text edge. Add `action` for a row with an action button: it reserves the button beside the title on wide screens and below the text on phones. Add `end="text"` or `end="button"` for what `Row.end` holds after the action: words such as "Joined", or one icon button such as a "…" menu. Add `time` and `marks` when those slots are present.
+
+The skeleton leaves out what it cannot know: more than one icon button at the end, the words of buttons and the wording of text. Its bars have a fixed width, so a longer text or button can reach further left; no line moves up or down for it.
 
 A three-line list with an icon, an action and marks uses:
 
 ```tsx
-<Loading rows={3} lines={3} lead="icon" action marks />
+<Loading rows={3} lines={3} lead="icon" action end="button" marks />
 ```
 
 For text that wraps, give the visual line count of each text slot at wide and narrow widths. Both tuples have the same length as `Row.lines`; narrow means below 768 px, matching the row's phone layout. For a two-slot shift row whose second slot wraps to two lines on the phone:
 
 ```tsx
-<Loading rows={4} lines={{ wide: [1, 1], narrow: [1, 2] }} lead="mark" action />
+<Loading rows={4} lines={{ wide: [1, 1], narrow: [1, 2] }} lead="mark" action end="text" />
 ```
 
 Measure these counts with representative result text at the same available width. They describe the expected shape; a loading state cannot predict unknown text, translations or arbitrary wrapping. A three-slot `Row` truncates its text, so each slot normally reserves one visual line.

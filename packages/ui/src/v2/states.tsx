@@ -66,6 +66,12 @@ export type LoadingProps = {
   lead?: "icon" | "mark" | "avatar";
   /** Reserve `Row.action`, including its own line on the phone. */
   action?: boolean;
+  /**
+   * Reserve what `Row.end` holds after the action: `"text"` for words, such as "Joined", or `"button"` for one icon
+   * button, such as a "…" menu. Words share the title's baseline, so a row with them has its title lower than one
+   * without; leave it out and that line moves when the rows arrive.
+   */
+  end?: "text" | "button";
   /** Reserve the quiet time at the end of the title. */
   time?: boolean;
   /** Reserve the marks beside the last text line. */
@@ -86,7 +92,7 @@ export type LoadingProps = {
  */
 export const Loading = (props: LoadingProps) => {
   const rows = (count: number) => (
-    <PlaceholderRows rows={count} lines={props.lines ?? 1} lead={props.lead} action={props.action} time={props.time} marks={props.marks} />
+    <PlaceholderRows rows={count} lines={props.lines ?? 1} lead={props.lead} action={props.action} end={props.end} time={props.time} marks={props.marks} />
   );
   return (
     <div class="k2-list k2-loading" data-k2-part="Loading">
@@ -162,7 +168,7 @@ export const PlaceholderValue = (props: {
 
 /** Rows in the shape of `Row` (internal to `Loading`, also used by a loading table's phone list). */
 export const PlaceholderRows = (
-  props: Pick<LoadingProps, "lead" | "action" | "time" | "marks"> & { rows: number; lines: NonNullable<LoadingProps["lines"]> },
+  props: Pick<LoadingProps, "lead" | "action" | "end" | "time" | "marks"> & { rows: number; lines: NonNullable<LoadingProps["lines"]> },
 ) => {
   const wide = () => (typeof props.lines === "number" ? Array.from({ length: props.lines }, () => 1) : props.lines.wide);
   const narrow = () => (typeof props.lines === "number" ? wide() : props.lines.narrow);
@@ -181,7 +187,7 @@ export const PlaceholderRows = (
           class="k2-row"
           data-lines={String(wide().length)}
           data-action={props.action ? "" : undefined}
-          data-end={props.action ? "" : undefined}
+          data-end={props.action || props.end ? "" : undefined}
           data-time={props.time ? "" : undefined}
           data-mark={props.lead === "mark" ? "" : undefined}
           data-avatar={props.lead === "avatar" ? "" : undefined}
@@ -213,11 +219,23 @@ export const PlaceholderRows = (
               <span class="k2-skel">{"\u00a0"}</span>
             </span>
           </Show>
-          <Show when={props.action}>
+          <Show when={props.action || props.end}>
             <span class="k2-row-end">
-              <span class="k2-btn" data-variant="secondary">
-                <span class="k2-skel">{"\u00a0"}</span>
-              </span>
+              <Show when={props.action}>
+                <span class="k2-btn" data-variant="secondary">
+                  <span class="k2-skel">{"\u00a0"}</span>
+                </span>
+              </Show>
+              <Show when={props.end === "text"}>
+                <span class="k2-text k2-t-meta">
+                  <span class="k2-skel">{"\u00a0"}</span>
+                </span>
+              </Show>
+              <Show when={props.end === "button"}>
+                <span class="k2-btn" data-variant="ghost" data-icon-only="">
+                  <span class="k2-skel">{"\u00a0"}</span>
+                </span>
+              </Show>
             </span>
           </Show>
           <Show when={props.marks}>
