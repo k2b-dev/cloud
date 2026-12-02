@@ -71,8 +71,7 @@ for (const width of [1440, 1024, 390])
     await withPage(width, async (page) => {
       const found = await calculations(page);
       expect(found).toHaveLength(3);
-      for (const one of found)
-        expect(one).toEqual({ ends: 1, last: true, lines: 2, broken: 0, weights: ["13px 600"], inside: true });
+      for (const one of found) expect(one).toEqual({ ends: 1, last: true, lines: 2, broken: 0, weights: ["13px 600"], inside: true });
       const boxes = () =>
         page.evaluate(() =>
           [...document.querySelectorAll(".k2-facts dt, .k2-facts dd")].map((part) => {
@@ -91,5 +90,11 @@ for (const width of [1440, 1024, 390])
       await settled(page);
       expect(await page.locator(".k2-fact-pair[data-total]").first().textContent()).toBe("Brutto415,23 €");
       expect((await measureV2Layout(page)).problems).toEqual([]);
+      // only the sum's rule is allowed: the same line over another pair is still a line inside one thing
+      await page.evaluate(() => {
+        for (const part of document.querySelectorAll<HTMLElement>(".k2-fact-pair:not([data-total]) > :is(dt, dd)"))
+          part.style.borderTop = "1px solid var(--k2-line)";
+      });
+      expect((await measureV2Layout(page)).problems.some((problem) => problem.includes("separates parts of one thing"))).toBe(true);
     });
   }, 20_000);

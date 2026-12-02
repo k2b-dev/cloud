@@ -11880,6 +11880,10 @@
   .k2-ui .k2-facts[data-total][data-fixed] {
     grid-template-columns: 104px minmax(0, max-content);
   }
+  /* a calculation keeps label and amount on one line, as on the desktop */
+  .k2-ui .k2-facts[data-total] > .k2-fact-pair > :is(dt, dd) {
+    padding-block: 6px;
+  }
 }
 
 /* A code to compare at a glance (CodeFigure): large, monospaced, in groups, centred in its place. */
