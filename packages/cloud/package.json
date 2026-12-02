@@ -45,6 +45,10 @@
       "browser": "./src/blocks/view-schema-light.ts",
       "default": "./src/blocks/view-schema.ts"
     },
+    "#capability-widget-manifest": {
+      "browser": "./src/contracts/capability-widget-manifest-light.ts",
+      "default": "./src/contracts/capability-widget-manifest.ts"
+    },
     "#chat-work-list": {
       "browser": "./src/ai/chat/work-list-lazy.tsx",
       "default": "./src/ai/chat/work-list-eager.tsx"

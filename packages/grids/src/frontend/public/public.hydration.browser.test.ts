@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import type { BunPlugin } from "bun";
 import type { Browser, ConsoleMessage } from "playwright";
+import { receptionStylesheet, renderReceptionFrame } from "../../../../../tests/fixtures/reception-frame";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
 
 // The shared document page as the server sends it and the browser takes it over: rendered with hydration keys on the
@@ -21,24 +22,19 @@ const fixture = `
 import { LocaleProvider } from "@k2b/ui";
 import { PublicDocumentShare } from "./documents/[token]/PublicDocumentShare";
 import { PublicFormScreen } from "./forms/[token]/PublicFormScreen";
-const org = { name: "Werkstatt Kern", logo: "/branding/logo" };
-const field = (id, name, type, config = {}) => ({ id, tableId: "TABLE1", name, type, config, required: id === "F1", description: null,
-  deletedAt: null, createdAt: "2026-09-14T12:00:00Z", updatedAt: "2026-09-14T12:00:00Z", position: 0, presentable: false,
-  hideInTable: false, defaultValue: null, indexed: false, uniqueConstraint: false });
-const fields = [field("F1", "Name", "text"), field("F2", "Wunschtermin", "date"), field("F3", "Abholung", "datetime"),
-  field("F4", "Fahrrad", "select", { options: [{ id: "B1", label: "Gazelle Orange C7" }] }), field("F5", "Anzahl", "number"),
-  field("F6", "Notiz", "longtext")];
-export function Fixture() {
-  return <LocaleProvider locale="de"><main class="k2-ui minimal-layout-main">
-    <PublicDocumentShare document={{ filename: "RE-2026-0182.pdf", kind: "PDF",
-      size: "84 KB", issued: "Fr., 27.11.2026", validUntil: "Mi., 02.12.", left: "noch 4 Tage", endsToday: false,
+import { publicFormFixture } from "./public-fixtures";
+export function Fixture(props) {
+  const form = publicFormFixture({ rich: true });
+  form.form.config.fields.find((entry) => entry.fieldId === "F9").defaultValue = "2026-12-02T08:30:00.000Z";
+  return <LocaleProvider locale="de">
+    {props.document ? <PublicDocumentShare sharedBy="Werkstatt Kern" document={{ filename: "RE-2026-0182.pdf", kind: "PDF",
+      size: "84 KB", issued: "Fr., 27.11.2026", validUntil: "Do., 03.12.", left: "noch 2 Tage", endsToday: false,
       downloadHref: "/share/grids/documents/gdl_test/download" }} />
-    <PublicFormScreen org={org} publicToken="frm_test" fields={fields} dateConfig={{ locale: "de", timeZone: "Europe/Berlin" }}
-      form={{ id: "FORM01", name: "Auftrag annehmen", config: { title: "Auftrag annehmen",
-        fields: fields.map((each) => ({ kind: "user_input", fieldId: each.id, ...(each.id === "F3" ? { defaultValue: "2026-12-02T08:30:00.000Z" } : {}) })) } }} />
-  </main></LocaleProvider>;
+      : <PublicFormScreen org={{ name: "Werkstatt Kern" }} {...form} />}
+  </LocaleProvider>;
 }
 `;
+
 const compile = (generate: "ssr" | "dom"): BunPlugin => ({
   name: `grids-public-hydration-${generate}`,
   setup(builder) {
@@ -68,7 +64,7 @@ const serverBuild = await Bun.build({
 import { createComponent } from "solid-js";
 import { renderToString, generateHydrationScript } from "solid-js/web";
 import { Fixture } from "./public.hydration-fixture";
-export const render = () => renderToString(() => createComponent(Fixture, {}));
+export const render = (document) => renderToString(() => createComponent(Fixture, { document }));
 export const hydrationScript = generateHydrationScript();`,
   },
   target: "node",
@@ -83,7 +79,9 @@ if (!serverBuild.success) throw new AggregateError(serverBuild.logs, "Could not 
 for (const output of serverBuild.outputs) writeFileSync(resolve(directory, output.path), await output.text());
 const serverModule = serverBuild.outputs.find((output) => output.kind === "entry-point");
 if (!serverModule) throw new Error("the public pages' SSR fixture has no entry");
-const { render, hydrationScript }: { render: () => string; hydrationScript: string } = await import(resolve(directory, serverModule.path));
+const { render, hydrationScript }: { render: (document: boolean) => string; hydrationScript: string } = await import(
+  resolve(directory, serverModule.path)
+);
 
 const clientEntry = resolve(import.meta.dir, "public.hydration-client.ts");
 const clientBuild = await Bun.build({
@@ -94,7 +92,7 @@ const clientBuild = await Bun.build({
 import { createComponent } from "solid-js";
 import { hydrate } from "solid-js/web";
 import { Fixture } from "./public.hydration-fixture";
-hydrate(() => createComponent(Fixture, {}), document.getElementById("app"));
+hydrate(() => createComponent(Fixture, { document: location.pathname.includes("/documents/") }), document.getElementById("app"));
 document.body.dataset.hydrated = "true";`,
   },
   target: "browser",
@@ -111,59 +109,80 @@ for (const output of clientBuild.outputs) clientScripts.set(`/${output.path.repl
 const clientModule = clientBuild.outputs.find((output) => output.kind === "entry-point");
 if (!clientModule) throw new Error("the public pages' client fixture has no entry");
 
+const frame = await renderReceptionFrame();
 let browser: Browser;
+let css: string;
 beforeAll(async () => {
+  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", resolve(import.meta.dir, "../../../../cloud")))).default;
+  const built = await Bun.build({
+    entrypoints: [receptionStylesheet, resolve(import.meta.dir, "../../styles/app.css")],
+    plugins: [tailwind],
+  });
+  if (!built.success) throw new AggregateError(built.logs, "Could not build reception CSS");
+  css = (await Promise.all(built.outputs.map((output) => output.text()))).join("\n");
   browser = await launchBrowser();
 }, launchHookMs);
 afterAll(async () => {
   await browser?.close();
+  frame.restore();
 });
 
-test("the shared document page and the public form hydrate what the server sent: the same elements, texts, fields and download link", async () => {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
-  const errors = pageErrors(page);
-  page.on("console", (message: ConsoleMessage) => {
-    if (message.type() === "error" || message.type() === "warning") errors.push(message.text());
-  });
-  try {
-    await page.route("http://cloud.test/**", (route) => {
-      const path = new URL(route.request().url()).pathname;
-      // the installation's sign, so its picture stands on both sides
-      if (path === "/branding/logo")
-        return route.fulfill({
-          contentType: "image/svg+xml",
-          body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>',
+for (const width of [1440, 390])
+  for (const documentPage of [false, true])
+    test(`reception ${documentPage ? "document" : "form"} has no hydration shift at ${width}`, async () => {
+      const page = await browser.newPage({ viewport: { width, height: width === 390 ? 844 : 900 }, reducedMotion: "reduce" });
+      const errors = pageErrors(page);
+      page.on("console", (message: ConsoleMessage) => {
+        if (message.type() === "error" || message.type() === "warning") errors.push(message.text());
+      });
+      const address = `http://cloud.test/share/grids/${documentPage ? "documents/gdl_test" : "forms/frm_test"}`;
+      try {
+        await page.route("http://cloud.test/**", (route) => {
+          const path = new URL(route.request().url()).pathname;
+          const script = clientScripts.get(path);
+          if (script !== undefined) return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: script });
+          const body = frame
+            .html({ url: address, operator: "Werkstatt Kern", reception: { width: "document", align: "start" } })
+            .replace(/<div\b[^>]*id="root"[^>]*>[\s\S]*?<\/div>/, `<div id="app">${render(documentPage)}</div>`);
+          if (!body.includes('id="app"')) throw new Error("Reception frame has no hydration root");
+          return route.fulfill({
+            contentType: "text/html",
+            body: `<!doctype html><html lang="de" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body class="k2-ui">${body}${hydrationScript}</body></html>`,
+          });
         });
-      const script = clientScripts.get(path);
-      if (script !== undefined) return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: script });
-      return route.fulfill({
-        contentType: "text/html",
-        body: `<!doctype html><html lang="de"><head><meta charset="utf-8"></head><body class="k2b-ui"><div id="app">${render()}</div>${hydrationScript}</body></html>`,
-      });
-    });
-    await page.goto("http://cloud.test/share/grids/documents/gdl_test");
-    const shape = () =>
-      page.evaluate(() => {
-        const root = document.getElementById("app");
-        return {
-          // what the visitor sees: a closed choice's option list comes only with the browser, hidden (v2 Select)
-          elements: [...(root?.querySelectorAll("*") ?? [])].filter((element) => element.checkVisibility()).length,
-          text: root?.innerText ?? "",
-          download: root?.querySelector('a[href$="/download"]')?.getAttribute("href") ?? null,
-          fields: [...(root?.querySelectorAll("input, textarea") ?? [])].map((input) => [input.id, (input as HTMLInputElement).value]),
-        };
-      });
-    await settled(page);
-    const server = await shape();
-    expect(server.download).toBe("/share/grids/documents/gdl_test/download");
-    // the time of a point in time stands in the visitor's zone on both sides
-    expect(server.fields.map(([, value]) => value)).toContain("09:30");
-    await page.addScriptTag({ url: `http://cloud.test/${clientModule.path.replace(/^\.\//, "")}`, type: "module" });
-    await page.locator('body[data-hydrated="true"]').waitFor();
-    await settled(page);
-    expect(await shape()).toEqual(server);
-    expect(errors).toEqual([]);
-  } finally {
-    await page.close();
-  }
-}, 30_000);
+        await page.goto(address);
+        const shape = () =>
+          page.evaluate(() => {
+            const root = document.getElementById("app");
+            const box = (selector: string) => {
+              const rect = document.querySelector(selector)?.getBoundingClientRect();
+              return rect ? [rect.x, rect.y, rect.width, rect.height] : null;
+            };
+            return {
+              elements: [...(root?.querySelectorAll("*") ?? [])].filter((element) => element.checkVisibility()).length,
+              text: root?.innerText ?? "",
+              download: root?.querySelector('a[href$="/download"]')?.getAttribute("href") ?? null,
+              fields: [...(root?.querySelectorAll("input, textarea") ?? [])].map((input) => [input.id, (input as HTMLInputElement).value]),
+              plate: box(".minimal-reception-plate"),
+              head: box(".gp-pub-head"),
+              firstField: box('.gp-pub-form [data-k2-part="Field"]'),
+            };
+          });
+        await settled(page);
+        const server = await shape();
+        expect(server.plate).not.toBeNull();
+        expect(server.head).not.toBeNull();
+        if (documentPage) expect(server.download).toBe("/share/grids/documents/gdl_test/download");
+        else {
+          expect(server.firstField).not.toBeNull();
+          expect(server.fields.map(([, value]) => value)).toContain("09:30");
+        }
+        await page.addScriptTag({ url: `http://cloud.test/${clientModule.path.replace(/^\.\//, "")}`, type: "module" });
+        await page.locator('body[data-hydrated="true"]').waitFor();
+        await settled(page);
+        expect(await shape()).toEqual(server);
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 30_000);

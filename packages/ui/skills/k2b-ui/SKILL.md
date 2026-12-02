@@ -23,9 +23,9 @@ as an HTML mockup, approved, and then ported without reinterpretation.
 Details: [mockups](references/mockups.md). An agent for an app outside
 Cloud starts with [the handoff](HANDOFF.md). Two phases: the **mockup**
 (steps 1–2) needs only the package's `v2.css` and fonts and works with
-every published version; the **port** (steps 3–6) needs the first
-`@k2b/ui` release after 0.66.0. Run `node <skill>/port/check.mjs` in the
-app before porting: it names what the installed version lacks.
+every published version; the **port** (steps 3–6) needs `@k2b/ui` 0.67.0
+(the few parts that come later: [the handoff](HANDOFF.md#newer-than-0670)).
+Run `node <skill>/port/check.mjs` in the app before porting.
 
 1. **Brief.** Write the screen brief: who uses it for what, the three most
    important things ranked, the hero, what 390, 1024, 1440 and 1920 px show
@@ -120,18 +120,18 @@ place: [primitives](references/primitives.md).
 | You want to show | Use | Recipe |
 | --- | --- | --- |
 | an app's frame: sidebar, head, columns | `Workspace` with `sidebar`, `head`, `primary` | all |
-| the app's sections in the sidebar | `Nav`; fold rare entries with `items`, unique names; one short entry hint allowed from the release after #5059; no group description, `action` icon + tooltip only ([long nav](references/look.md#long-navigation)) | `list-detail.tsx` |
+| the app's sections in the sidebar | `Nav`; fold rare entries with `items`, unique names; one short entry `hint`; no group description, `action` icon + tooltip only ([long nav](references/look.md#long-navigation)) | `list-detail.tsx` |
 | folders or pages in levels: in the sidebar; as rows (a folder's content) | a `Nav` group with `tree` (`load`, `loadMore` for what opens); `Table` with `rowKey` and `tree` | `tree.tsx` |
 | conversations in the sidebar and a chat thread (bubbles, events, day divider, internal note, anchored history, composer slot) | `Nav list phone="page"`; `Canvas` drawing with `Avatar`, `Text`, `Notice`, `Input` (thread/bubble/composer gaps) | `conversations.tsx` |
 | views of the page, or areas of a record | `Tabs` in the head `Bar` or `Pane head`; link tabs use `href` + `endIcon` (normally `arrow-up-right`, choose another if that means something else). Group/divider pattern and gap: [primitives](references/primitives.md) | `mail.tsx`, `record.tsx` |
 | where a sub-page stands | `Path` in the head `Bar start` | – |
 | the one main statement and key figures | `StatusRow` in `Pane status` | `table.tsx` |
 | an exception in the statement ("1 ohne Zugriff") | `StatusRow marks` with a `Chip status` | – |
-| many like things, one per line; a row selected for pairing | `List` of `Row`; pairing uses `Row select={{ selected, onChange }}`: whole-row blue tint, the same quiet divider as every row, no surrounding border; distinct from `current` (open) and `tick` (done); includes a selection checkbox | `mail.tsx` |
+| many like things, one per line; a row selected for pairing | `List` of `Row`; a list without a bound: `VirtualList` with `paging` (next release); pairing uses `Row select={{ selected, mode: "tint" }}`: whole-row blue tint, the same quiet divider as every row, no checkbox or border; distinct from `current` (open) and `tick` (done) | `mail.tsx` |
 | a thing with a face (a base, a file, a table); an overview of such things with figures, people and a history; the first start of an app without data | `Mark` (`Row mark`, `Nav` item `color`, `Tiles color`); `Tiles variant="card"` (+ `create` for the new one); first start: `Pane center`, `Tiles perRow={4}` with `preview` and `onOpen`; tiles the person arranges (a start page's widgets): `Board` | `overview.tsx`, `start.tsx` |
 | who did what; several people at once (a team, who has access) | `Digest activity`; `Avatar.Stack` | `overview.tsx`, `home.tsx` |
 | a short history beside a number | `Spark`; in a cell `Cells.Cell trend` | `home.tsx` |
-| many like things with columns | `Table` | `table.tsx` |
+| many like things with columns | `Table`; rows without a bound: `virtual` and `paging` (next release) | `table.tsx` |
 | a large table: select rows, groups, sticky first column | `Table` with `rowKey`, `select`, `group`, `sticky`; `StatusRow selection` | – |
 | rows the person sorts by a column | a column's `sort` (`href` to the sorted page) and the table's `sort` (the column sorted now) | – |
 | a list or table people filter, sort or group; files, photos, pages as a list, a grid and the open one | `defineListQuery` (`@k2b/ui/v2/list-query`), then `FilterBar` in `Pane status` with `results` and `ListOrder` in its `end` (one row; a `StatusRow selection` takes its place while selecting); for files `Table` column `mark` (thumbnail), `Tiles variant="media"` with `select`, `Preview` in the detail, `Nav quota={<NavQuota … />}` | `files.tsx`, `filtered-table.tsx` |
@@ -160,11 +160,11 @@ place: [primitives](references/primitives.md).
 | a state, tag or count; one amount in a head or headline | `Chip`; table amounts default to plain right-aligned tabular numbers. Approved money-direction language may use row-weight `Chip amount` in rows, `--k2-amount-in`/`-out` and out `variant="mark"` ([look rule 4](references/look.md#4-rows-keep-one-height)) | `table.tsx` |
 | a banner across the top of a page or detail (a place's picture); `slim` above a task | `Cover` directly in the `Pane` (no `src`: no band) | – |
 | a person's or agent's picture | `Person image` on `Avatar`, `RecordHead avatar`, `Row avatar` (initials stay while it loads or fails) | – |
-| a deed under way (saving, sending) | `Button busy`; a deed that cannot be taken now: `disabled` | `actions.tsx` |
+| a deed under way (saving, sending) | `Button busy`, `busy` on an `Action` (next release); a deed that cannot be taken now: `disabled` | `actions.tsx` |
 | a toggle that is on or off (favourite, reply to all) | `Button pressed` (`true` on, `false` off) | `actions.tsx` |
 | a token, key or ID to read and copy | `Facts` item with `mono` and `copy` | – |
 | a free drawing (map, plan) | `Canvas` inside a primitive | `content.tsx`, `record.tsx` |
-| a chart in a v2 screen | `Chart` from `@k2b/ui` (data types in `@k2b/ui/charts`) with `style={{ height: "100%" }}` in a `Canvas` with `height`, directly in its `Section`; no data: `Empty` in place of the `Canvas` | – |
+| a chart in a v2 screen | `Chart` from `@k2b/ui` (data types in `@k2b/ui/charts`) with `style={{ height: "100%" }}` in a `Canvas` with `height`, directly in its `Section`; loading, failed or no data: `Loading`, `Failed` or `Empty` inside it | – |
 | nothing to show (yet) | `Empty` holds the sentence and one way out; the hero only the number + one short word; a table takes `empty` | `states.tsx`, `table.tsx` |
 | server data: load, change, still loading | `query.create` / `query.createInfinite` from the server's `initial` (`enabled` for an interaction), `mutation.create` bound to `Button mutation` ([data](references/data.md)); a later load that replaces the result: `Loading rows lines`, `Table loading`, `Facts loading`, `Cells.Cell loading`; exact result geometry and reserved bands; quiet refetch, load-more and empty rules: [loading](references/look.md#loading-without-real-content) | `mockup/starter.html` |
 | data that never loaded; a failed refresh or "load more" beside content that stays | `Failed` holds the sentence + retry; the hero only the number or "–" + one short word. Beside kept content a `Notice tone="bad"` with a retry, mounted through the retry ([failed loads](references/data.md#failed-loads)) | `states.tsx` |
@@ -225,9 +225,9 @@ says so in the `StatusRow` without a button; something a person must fix is a
 `Notice` that names the deed.
 
 Not there yet (write a `k2b-ui gap` comment, never a replacement):
-the mail and chat composer (comes from `@k2b/editor`), the menus of the
-Markdown editor (the editor itself goes into a `Canvas`, where its toolbar
-follows v2), a code block with highlighting, an image or video viewer, and an assistant
+a chat composer (a letter has `Composer` of `@k2b/editor/composer`), the menus
+of the Markdown editor (`@k2b/editor` itself goes into a `Canvas`, where its
+toolbar follows v2), a code block with highlighting, an image or video viewer, and an assistant
 message or answer card.
 
 Filters, sorts and groups have exactly one way: declare them once with
