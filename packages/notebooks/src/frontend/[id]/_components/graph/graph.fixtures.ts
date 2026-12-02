@@ -270,9 +270,10 @@ export function bigGraph(): NoteGraph {
 /**
  * The worst realistic notebook for the graph and its list: 1,000 notes in nine areas (more areas than colours), titles
  * at the 200-character limit, an address without a break, one letter, no title, emoji, Japanese, Arabic and
- * Vietnamese, a page that 400 notes link to, and notes without a link.
+ * Vietnamese, a page that 400 notes link to, and notes without a link. `perArea` and `total` make it smaller with the
+ * same names: the layout measurement reads every text, and 1,000 rows took WebKit over a minute.
  */
-export function worstGraph(): NoteGraph {
+export function worstGraph({ perArea = 110, total = 1000 } = {}): NoteGraph {
   const random = seededRandom(11);
   const long =
     "Verfahrensanweisung zur Annahme, Prüfung und Einlagerung temperaturgeführter Gefahrstoffe im Außenlager Halle 7 einschließlich Dokumentation der Chargenrückverfolgung und Freigabe durch die Qualitätssicherung";
@@ -305,15 +306,15 @@ export function worstGraph(): NoteGraph {
     const rid = `a${ai}`;
     rows.push({ id: rid, title: area, parent: null, upd: NOW - (ai + 1) * 30 * HOUR });
     links.push(["hub", rid]);
-    for (let ni = 0; ni < 110; ni++) {
+    for (let ni = 0; ni < perArea; ni++) {
       const id = `n${ai}_${ni}`;
       const title = ni < special.length ? special[(ni + ai) % special.length]! : `${area.slice(0, 24) || "Notiz"} ${ni + 1}`;
       rows.push({ id, title, parent: rid, upd: NOW - Math.round(random() * 9000) * HOUR });
       all.push(id);
     }
   });
-  // up to 1,000 notes: the rest of the slots stay unlinked at the top level
-  while (rows.length < 1000) rows.push({ id: `u${rows.length}`, title: `Lose Notiz ${rows.length}`, parent: null, upd: NOW - 400 * HOUR });
+  // up to the total: the rest of the slots stay unlinked at the top level
+  while (rows.length < total) rows.push({ id: `u${rows.length}`, title: `Lose Notiz ${rows.length}`, parent: null, upd: NOW - 400 * HOUR });
   for (const [index, id] of all.entries()) {
     // 400 notes link to the overview, most notes link to one or two others, every 13th to none
     if (index % 13 === 0) continue;
