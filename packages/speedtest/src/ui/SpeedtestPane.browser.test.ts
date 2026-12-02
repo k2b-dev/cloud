@@ -184,6 +184,20 @@ for (const width of [1440, 390])
       const after = await geometry(page);
       const shift = after[0]!.y - initial[0]!.y;
       expect(after.map((part) => ({ ...part, y: part.y - shift }))).toEqual(initial);
+      // what the notice pushes below the edge of the scroller is announced by the fade at its end, as in a v2 pane,
+      // and the fade goes once the end is in view (engines without scroll timelines show none, as in a v2 pane)
+      const scroller = width < 600 ? ".spd-in" : ".spd-main";
+      const fade = () =>
+        page.locator(scroller).evaluate((element) => ({
+          overflows: element.scrollHeight > element.clientHeight + 1,
+          fade: getComputedStyle(element).getPropertyValue("--k2-fade").trim(),
+        }));
+      if (await page.evaluate(() => CSS.supports("animation-timeline: scroll()"))) {
+        expect(await fade()).toEqual({ overflows: true, fade: "40px" });
+        await page.locator(scroller).evaluate((element) => element.scrollTo(0, element.scrollHeight));
+        await settled(page);
+        expect(await fade()).toEqual({ overflows: true, fade: "0px" });
+      }
     } finally {
       await page.close();
     }

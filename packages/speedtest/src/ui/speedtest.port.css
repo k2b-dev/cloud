@@ -92,11 +92,17 @@
   overflow: auto;
 }
 
-/* The columns scroll as a v2 pane does, without a scrollbar of their own: one that appeared when a failure notice took
-   room above them made them 8 px narrower in WebKit, where scrollbar-gutter keeps no room. */
+/* The columns scroll as a v2 pane does, without a scrollbar of their own (one that appeared when a failure notice took
+   room above them made them 8 px narrower in WebKit, where scrollbar-gutter keeps no room). As in a v2 pane, the end of
+   a column fades out over 40 px while more lies below: the fade of @k2b/ui v2 (`k2-fade-end`, which sets `--k2-fade`
+   from the column's own scroll timeline), so a column that does not scroll, or is scrolled to its end, shows none. */
 .spd-side,
 .spd-main {
   scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(#000 calc(100% - var(--k2-fade)), transparent);
+  mask-image: linear-gradient(#000 calc(100% - var(--k2-fade)), transparent);
+  animation: k2-fade-end linear both;
+  animation-timeline: scroll(self block);
 }
 .spd-side::-webkit-scrollbar,
 .spd-main::-webkit-scrollbar {
@@ -327,9 +333,17 @@
 
 /* ── the phone (mockup container 600 px): one column, the measurement with its start first ── */
 @container spd (max-width: 600px) {
+  /* the page scrolls as one, with the same fade at its end */
   .spd-in {
     overflow-y: auto;
     scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(#000 calc(100% - var(--k2-fade)), transparent);
+    mask-image: linear-gradient(#000 calc(100% - var(--k2-fade)), transparent);
+    animation: k2-fade-end linear both;
+    animation-timeline: scroll(self block);
+  }
+  .spd-in::-webkit-scrollbar {
+    display: none;
   }
   .spd-line {
     padding: 0 16px;
