@@ -733,6 +733,7 @@ describe("notebooks capabilities", () => {
       "notebook.list",
       "notebook.read",
       "notebook.search",
+      "recent",
       "tag.list",
       "tag.notes",
       "template.list",
