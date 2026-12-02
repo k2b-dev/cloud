@@ -434,6 +434,8 @@ const timeline = z
       .max(48),
   })
   .refine((block) => block.from < block.to, "from must be before to");
+/** The kinds for widgets: they stand in results and search previews, not in approvals or Code pages. */
+export const WIDGET_BLOCK_KINDS: ReadonlySet<string> = new Set(["Timeline", "List", "Figure", "Ticks", "Status", "Links"]);
 /** The fields each form of a list draws beside `id` and `title`; the mapping decides the form. */
 const LIST_FORMS = {
   units: ["meta", "units", "href"],

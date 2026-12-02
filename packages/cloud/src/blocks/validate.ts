@@ -19,6 +19,7 @@ import {
   blockIcon,
   blockLabel,
   blockShort,
+  WIDGET_BLOCK_KINDS,
 } from "./schema";
 
 export type BlockHost = "page" | "result" | "review" | "preview";
@@ -203,8 +204,7 @@ export function validateBlocks(value: unknown, host: BlockHost, ctx: BlockContex
     if (++nodes > BLOCK_LIMITS.nodes || depth > BLOCK_LIMITS.depth) throw new Error("blocks_limit");
     if (node.kind === "Section") node.children.forEach((child) => check(child, depth + 1));
     // The widget kinds belong to results and search previews; Code pages and approvals take other blocks.
-    if ((host === "page" || host === "review") && ["Timeline", "List", "Figure", "Ticks", "Status", "Links"].includes(node.kind))
-      throw new Error("blocks_host");
+    if ((host === "page" || host === "review") && WIDGET_BLOCK_KINDS.has(node.kind)) throw new Error("blocks_host");
     if (node.kind === "Links") node.items.forEach((item) => validateCloudLink(item.href, host, ctx));
     if (node.kind === "List") checkList(node, host, ctx);
     if (node.kind === "Explorer") {

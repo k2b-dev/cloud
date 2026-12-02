@@ -1,6 +1,6 @@
 import { CAPABILITY_MAX_RESULT_BYTES } from "../contracts/capability-limits";
 import { bindView } from "./bind";
-import type { Block, BlockInput, BlockView } from "./schema";
+import { type Block, type BlockInput, type BlockView, BlockViewSchema } from "./schema";
 import { blocksText } from "./text";
 
 /** The first view level that knows a kind; every kind not named here is level 1. */
@@ -31,4 +31,21 @@ export function resultForViewLevel<T extends { data: unknown; view?: BlockView }
   if (new TextEncoder().encode(JSON.stringify(fitted)).byteLength <= CAPABILITY_MAX_RESULT_BYTES) return fitted;
   const { view: _view, ...rest } = result;
   return rest as T;
+}
+
+/**
+ * A retained result for whoever asks now: the level of the caller that stored it does not matter. A view that cannot be
+ * read any more goes; the data always remains, so a retry learns that its call succeeded.
+ */
+export function retainedResultForViewLevel(body: unknown, level: number, locale?: string): unknown {
+  if (!body || typeof body !== "object" || Array.isArray(body) || !("view" in body) || body.view === undefined) return body;
+  const view = BlockViewSchema.safeParse(body.view);
+  if (view.success)
+    try {
+      return resultForViewLevel(body as { data: unknown; view: BlockView }, level, locale);
+    } catch {
+      // Its bindings do not fit its data any more.
+    }
+  const { view: _view, ...rest } = body;
+  return rest;
 }
