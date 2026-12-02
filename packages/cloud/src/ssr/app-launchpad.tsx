@@ -115,6 +115,7 @@ export function AppLaunchpadButton(props: AppLaunchpadContext & { variant: "rail
       <button
         type="button"
         class="layout-header-title-menu"
+        data-k2-host-navigation=""
         aria-haspopup="dialog"
         onClick={open}
         aria-busy={action.busy() ? "true" : undefined}
@@ -128,7 +129,12 @@ export function AppLaunchpadButton(props: AppLaunchpadContext & { variant: "rail
 
   if (props.variant === "header") {
     return (
-      <IconButton label={props.label ?? t().openApps} onClick={open} aria-busy={action.busy() ? "true" : undefined}>
+      <IconButton
+        data-k2-host-navigation=""
+        label={props.label ?? t().openApps}
+        onClick={open}
+        aria-busy={action.busy() ? "true" : undefined}
+      >
         <i class={`${action.busy() ? "ti ti-loader-2 animate-spin" : "ti ti-grid-dots"} text-lg`} />
       </IconButton>
     );

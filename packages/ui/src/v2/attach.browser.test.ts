@@ -828,7 +828,7 @@ test("the seam of an island works before its frame has loaded; the page hears it
       if (name === "")
         return route.fulfill({
           contentType: "text/html",
-          body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body><solid-island><div id="root"></div></solid-island><span hidden data-k2-workspace-layout></span><script type="module" src="/${islandSplit.entry}"></script></body></html>`,
+          body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body><solid-island><div id="root"></div></solid-island><span hidden data-k2-workspace-layout data-wide="sidebar=wide; Path=/" data-narrow="sidebar=narrow; Path=/"></span><script type="module" src="/${islandSplit.entry}"></script></body></html>`,
         });
       // the chunk that brings the frame to life is slow
       if (name === islandSplit.liveChunk) await held;
@@ -842,6 +842,8 @@ test("the seam of an island works before its frame has loaded; the page hears it
     await page.locator(SEAM).focus();
     await page.keyboard.press("Enter");
     await becomes(page, ".k2-ws-side", 56);
+    // the next page would know it already, though the chunk is still on its way
+    expect(await page.evaluate(() => document.cookie)).toContain("sidebar=narrow");
     release();
     // the island's frame comes first, the page's entry after it
     await page.locator("[data-k2-workspace-layout][data-sidebar-collapsed]").waitFor({ state: "attached" });
@@ -852,6 +854,7 @@ test("the seam of an island works before its frame has loaded; the page hears it
     await page.keyboard.press("Enter");
     await becomes(page, ".k2-ws-side", 248);
     expect(await page.evaluate(() => window.__pageCollapsed)).toEqual([true, false]);
+    expect(await page.evaluate(() => document.cookie)).toContain("sidebar=wide");
     expect(errors).toEqual([]);
   } finally {
     release();

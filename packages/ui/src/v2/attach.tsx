@@ -2,6 +2,7 @@ import { resolveUiMessages } from "../intl/messages";
 import { keyboardPlatform } from "../intl/shortcut";
 import type { GripHandle, Live } from "./attach-live";
 import type { ConfirmOptions } from "./overlays";
+import { keepSidebar } from "./sidebar-mark";
 import type { ToastOptions } from "./toast";
 import { resolveWorkspaceMessages } from "./workspace-messages";
 
@@ -348,43 +349,20 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
   // it comes alive then, so its name and values follow the sidebar
   let wakeSeam: (() => void) | undefined;
   if (element.hasAttribute("data-collapsible") && aside && seam) {
-    // The sidebar is its rail, by its seam or where the columns leave it no more room, or it is not. A change closes an open
-    // menu of the sidebar, whose place moves, and a focus on what this state does not show (a fold, a symbol's menu) goes
-    // to the seam, or where the seam is away to the open place, so it is never lost.
-    let held: Element | null = null;
-    const shown = (part: Element) => part.getClientRects().length > 0;
-    for (const part of [aside, seam]) {
-      // a focus that came before the frame did counts too
-      const hold = () => {
-        if (part.contains(document.activeElement)) held = document.activeElement;
-      };
-      hold();
-      listen(part, "focusin", hold);
-      listen(part, "focusout", () => {
-        // the browser lets go of what is hidden now: that focus is still to be handed on
-        if (held && shown(held)) held = null;
-      });
-    }
-    const settle = () => {
-      const menu = aside.querySelector<HTMLElement>('[data-slot$="-trigger"][aria-haspopup][aria-expanded="true"]');
-      menu?.click();
-      const lost = menu ?? held;
-      if (!lost || shown(lost)) return;
-      held = null;
-      const places = [...aside.querySelectorAll<HTMLElement>('[aria-current="page"], a[href], button:not([disabled])')];
-      const target = shown(seam) ? seam : places.find(shown);
-      const hand = () => {
-        const now = document.activeElement ?? document.body;
-        if (now === document.body || now === lost) target?.focus();
-      };
-      if (menu) target?.focus();
-      else hand();
-      // a menu gives its focus back once it has closed, to a button that is gone by now
-      requestAnimationFrame(hand);
-    };
+    // The hints of the rail, and the menus and the focus of what a change takes away, load for such a sidebar only. A
+    // chunk that does not load leaves the rail with its names, without its hints.
+    const focus = document.activeElement;
+    let gone = false;
+    const rail = import("./rail-live").then(
+      ({ mountRail }) => (gone ? undefined : mountRail(aside, seam, host, focus)),
+      () => undefined,
+    );
+    stops.push(() => {
+      gone = true;
+      void rail.then((parts) => parts?.stop());
+    });
     const tell = (collapsed: boolean) => {
-      // the page's mark follows, so a Workspace an island renders later starts the same way (`WorkspaceLayout`)
-      document.querySelector("[data-k2-workspace-layout]")?.toggleAttribute("data-sidebar-collapsed", collapsed);
+      keepSidebar(collapsed);
       const page = pageOptions();
       const told = options.onSidebarCollapsedChange ?? (typeof page === "object" ? page.onSidebarCollapsedChange : undefined);
       told?.(collapsed);
@@ -393,32 +371,12 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
     };
     const set = (collapsed: boolean) => {
       if (element.hasAttribute("data-collapsed") === collapsed) return;
+      const held = document.activeElement;
       element.toggleAttribute("data-collapsed", collapsed);
-      settle();
+      void rail.then((parts) => parts?.settle(held));
       wakeSeam?.();
       tell(collapsed);
     };
-    // the rail's hints load with it, so the first symbol under the pointer already says its name
-    let narrow: boolean | undefined;
-    const look = () => {
-      if (!aside.clientWidth) return;
-      const now = aside.clientWidth <= 56;
-      if (now) void load().catch(() => {});
-      // at first too: the room may have gone since the frame was attached
-      if (now !== narrow) settle();
-      narrow = now;
-    };
-    // in the next frame, never in the observer's own turn: what loads there watches sizes itself, which WebKit reports as
-    // a resize loop
-    const rail = new ResizeObserver(() => {
-      requestAnimationFrame(look);
-    });
-    rail.observe(aside);
-    stops.push(() => {
-      rail.disconnect();
-      // a sidebar that stays without its rail (its Nav holds something without a symbol now) lets go of the rail's menu too
-      if (aside.isConnected) settle();
-    });
     // what the seam did before the frame was there: the frame does it again, so the page hears it
     const early: unknown = Reflect.get(element, collapseKey);
     Reflect.set(element, collapseKey, set);

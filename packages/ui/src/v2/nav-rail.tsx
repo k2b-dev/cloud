@@ -14,7 +14,7 @@ const entries = (items: readonly NavItem[], locale: string): MenuItem[] =>
     href: item.href,
     onNavigate: item.onNavigate,
     onClick: item.onClick,
-    checked: item.current || undefined,
+    page: item.current,
     meta: item.count === undefined ? undefined : countIn(item.count, locale),
     items: item.items && entries(item.items, locale),
   }));

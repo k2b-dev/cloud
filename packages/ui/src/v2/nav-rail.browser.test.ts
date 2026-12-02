@@ -13,6 +13,7 @@ declare global {
     __railRename?: (name: string) => void;
     /** … and to let it narrow, or not. */
     __railOn?: (on: boolean) => void;
+    __railPrimary?: (shown: boolean) => void;
   }
 }
 
@@ -363,4 +364,56 @@ test("the room that goes as the frame attaches takes no focus with it", async ()
     },
     { width: 1024, open: true },
   );
+});
+
+test("the open page in a fold's menu is a link with its own mark: choosing it goes there and closes the menu", async () => {
+  await withPage(async (page) => {
+    await page.getByRole("button", { name: "Rechnungsausgang" }).click();
+    const menu = page.getByRole("menu");
+    await menu.waitFor({ state: "visible" });
+    const open = menu.locator(".k2-mi", { hasText: "Wir bekommen" });
+    expect(await open.evaluate((entry) => [entry.localName, entry.getAttribute("href"), entry.getAttribute("aria-current")])).toEqual([
+      "a",
+      "#bekommen",
+      "page",
+    ]);
+    expect(await menu.locator("[aria-current]").count()).toBe(1);
+    await open.click();
+    await page.waitForFunction(() => location.hash === "#bekommen");
+    await menu.waitFor({ state: "detached" });
+  });
+});
+
+test("without a main action the other actions keep their order, for the eye and for Tab", async () => {
+  await withPage(async (page) => {
+    await page.evaluate(() => window.__railPrimary?.(false));
+    const deeds = page.locator(".k2-nav-primary > .k2-btn");
+    await deeds.nth(1).waitFor({ state: "visible" });
+    const seen = await deeds.evaluateAll((buttons) =>
+      buttons.map((button) => [button.getAttribute("aria-label"), button.getBoundingClientRect().top] as const),
+    );
+    expect(seen.map(([name]) => name)).toEqual(["Im Auftrag suchen", "Hilfe"]);
+    expect(seen[0]![1]).toBeLessThan(seen[1]![1]);
+  });
+});
+
+test("the phone takes the rail with the focus it held: the host's way to the places has it then", async () => {
+  await withPage(async (page) => {
+    await page.evaluate(() => {
+      const button = document.createElement("button");
+      button.dataset.k2HostNavigation = "";
+      button.textContent = "Auftrag";
+      button.style.cssText = "position: fixed; left: 8px; top: 8px";
+      document.body.append(button);
+    });
+    const fold = page.getByRole("button", { name: "Rechnungsausgang" });
+    await fold.click();
+    await page.getByRole("menu").waitFor({ state: "visible" });
+    await page.keyboard.press("Escape");
+    await page.getByRole("menu").waitFor({ state: "detached" });
+    await settled(page);
+    expect(await fold.evaluate((button) => button === document.activeElement)).toBe(true);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForFunction(() => document.activeElement?.hasAttribute("data-k2-host-navigation") === true);
+  });
 });

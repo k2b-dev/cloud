@@ -23,10 +23,13 @@ export const resolveAppWorkspaceLayoutForSidebar = (
   collapsible: boolean | undefined,
 ): AppWorkspaceLayoutState | null => (collapsible === false && state?.sidebarCollapsed ? { ...state, sidebarCollapsed: false } : state);
 
+/** The cookie that keeps an app's workspace layout for a year, as `document.cookie` takes it. */
+export const appWorkspaceLayoutCookie = (appId: string, state: AppWorkspaceLayoutState, secure: boolean): string =>
+  `${appWorkspaceCookieName(appId)}=${serializeAppWorkspaceLayoutState(state)}; Path=/; Max-Age=31536000; SameSite=Lax${secure ? "; Secure" : ""}`;
+
 /** Keeps an app's workspace layout for a year, so the next page renders it from the server (browser only). */
 export const writeAppWorkspaceLayoutCookie = (appId: string, state: AppWorkspaceLayoutState): void => {
-  const secure = window.location.protocol === "https:" ? "; Secure" : "";
-  document.cookie = `${appWorkspaceCookieName(appId)}=${serializeAppWorkspaceLayoutState(state)}; Path=/; Max-Age=31536000; SameSite=Lax${secure}`;
+  document.cookie = appWorkspaceLayoutCookie(appId, state, window.location.protocol === "https:");
 };
 
 /** The width of the global search's result list the person dragged: `k2b-search-layout=list:<px>`. */

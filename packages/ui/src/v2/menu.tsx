@@ -69,6 +69,8 @@ export type MenuItem = {
   current?: string;
   /** An entry that toggles: `onClick` flips it. */
   checked?: boolean;
+  /** The entry leads to the page that is open: it keeps its link and carries the app's tint. */
+  page?: boolean;
   /** A submenu, opened to the side. */
   items?: readonly MenuEntry[];
   /**
@@ -394,6 +396,9 @@ const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; 
     get disabled() {
       return props.item.disabled;
     },
+    get "aria-current"() {
+      return props.item.page ? ("page" as const) : undefined;
+    },
   };
   // merged, not spread: a spread would read the getters of `shared` (disabled, danger) once
   const keyed = mergeProps(shared, {
@@ -536,7 +541,7 @@ const MenuRoot = (props: MenuRootProps) => {
         <TriggerFace icon={props.icon ?? (iconOnly() ? "dots" : undefined)} label={words()} iconOnly={iconOnly()} chevron={!iconOnly()} />
       </level.Trigger>
       <level.Popup
-        class="k2-menu"
+        class={props.side ? "k2-menu k2-nav-rail-menu" : "k2-menu"}
         data-k2-part="Menu"
         side={props.side ?? "bottom"}
         align={props.side ? "start" : align()}

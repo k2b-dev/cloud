@@ -6941,7 +6941,7 @@
     padding-bottom: 10px;
     background: linear-gradient(var(--k2-line-subtle) 0 0) bottom / 32px 1px no-repeat;
   }
-  .k2-ui .k2-nav-primary > :last-child {
+  .k2-ui .k2-nav[data-primary] > .k2-nav-title > .k2-nav-primary > :last-child {
     order: -1;
   }
   .k2-ui :is(.k2-nav-primary, .k2-nav-rail) > .k2-btn {
@@ -8604,14 +8604,12 @@
   display: flex;
   flex-direction: column;
 }
-/* one line at any length: a long heading ends with "…", it never grows over the menu's edge */
 .k2-ui .k2-mh {
+  display: flex;
+  align-items: flex-end;
   flex: none;
   height: 28px;
-  padding: 8px 8px 4px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  padding: 0 8px 4px;
   font: var(--k2-t-meta);
   font-weight: 500;
   color: var(--k2-subtle);
@@ -8619,7 +8617,27 @@
   -webkit-user-select: none;
 }
 .k2-ui .k2-menu:has(.k2-mi-lead) .k2-mh {
-  padding-inline-start: 32px;
+  padding-left: 32px;
+}
+/* the menu of a fold beside the rail: its heading, the fold's name, keeps its one line (the fold's hint shows it whole),
+   and the open page carries the app's tint, as in the sidebar */
+.k2-ui .k2-nav-rail-menu .k2-mh {
+  display: block;
+  padding: 8px 8px 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.k2-ui .k2-nav-rail-menu:has(.k2-mi-lead) .k2-mh {
+  padding-inline: 32px 8px;
+}
+.k2-ui .k2-nav-rail-menu .k2-mi[aria-current] {
+  background: var(--k2-app-tint);
+  color: var(--k2-app-text);
+  font-weight: 500;
+}
+.k2-ui .k2-nav-rail-menu .k2-mi[aria-current] :is(.k2-icon, .k2-mi-meta) {
+  color: var(--k2-app-text);
 }
 .k2-ui .k2-msep {
   flex: none;

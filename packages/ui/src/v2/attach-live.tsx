@@ -2,8 +2,7 @@ import { createRenderEffect, createRoot, createSignal, onCleanup, Show } from "s
 import { render } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import { useDrawer } from "./behavior/overlays";
-import { type GripOptions, RAIL_PX, useGrip } from "./behavior/resize";
-import { useTip } from "./behavior/tip";
+import { type GripOptions, useGrip } from "./behavior/resize";
 import { custom } from "./marks";
 import { ConfirmDialog, type ConfirmOptions } from "./overlays";
 import { type ToastOptions, Toasts } from "./toast";
@@ -84,70 +83,6 @@ const Parts = (props: {
   sizes.observe(element);
   onCleanup(() => sizes.disconnect());
 
-  // The rail: each symbol says its name beside it under the pointer and with the keyboard's focus (the name is the
-  // symbol's own already, so the hint only shows it). The open sidebar says its names itself and has none.
-  const [hint, setHint] = createSignal("");
-  const [rtl, setRtl] = createSignal(false);
-  const hinted = new Map<HTMLElement, { title: string | null; letGo: () => void }>();
-  const places = new Map<string, HTMLElement>();
-  let made = 0;
-  const say = (place: HTMLElement | undefined) => {
-    const name = place?.getAttribute("aria-label") ?? place?.querySelector(".k2-ni-name")?.textContent ?? "";
-    const count = place?.querySelector(".k2-ni-count")?.textContent;
-    return count ? `${name} · ${count}` : name;
-  };
-  const tip = useTip(() => ({ onPayloadChange: (payload) => setHint(say(places.get(String(payload)))) }), "visual");
-  const hintAll = () => {
-    const width = aside?.clientWidth ?? 0;
-    const symbols = new Set(
-      width > 0 && width <= RAIL_PX
-        ? aside?.querySelectorAll<HTMLElement>(".k2-ni:not([data-fold]), :is(.k2-nav-primary, .k2-nav-rail) > .k2-btn")
-        : [],
-    );
-    for (const [place, hint] of hinted) {
-      // a name that changes meanwhile comes with a title of its own: the latest one is what the open sidebar shows
-      if (symbols.has(place) && place.hasAttribute("title")) {
-        hint.title = place.getAttribute("title");
-        place.removeAttribute("title");
-      }
-      if (symbols.has(place)) continue;
-      hint.letGo();
-      hinted.delete(place);
-    }
-    for (const place of symbols) {
-      if (hinted.has(place)) continue;
-      made += 1;
-      const key = String(made);
-      places.set(key, place);
-      // the browser's own hint would show beside it; it comes back with the open sidebar
-      const title = place.getAttribute("title");
-      place.removeAttribute("title");
-      const unbind = tip.bindTrigger(place, key);
-      hinted.set(place, {
-        title,
-        letGo: () => {
-          unbind();
-          places.delete(key);
-          // a title that came in this very task is the latest one
-          const last = hinted.get(place)?.title ?? null;
-          if (last !== null && !place.hasAttribute("title")) place.setAttribute("title", last);
-        },
-      });
-    }
-    if (aside) setRtl(getComputedStyle(aside).direction === "rtl");
-  };
-  if (aside) {
-    const narrowed = new ResizeObserver(hintAll);
-    narrowed.observe(aside);
-    const changed = new MutationObserver(hintAll);
-    changed.observe(aside, { childList: true, subtree: true, attributes: true, attributeFilter: ["title"] });
-    onCleanup(() => {
-      narrowed.disconnect();
-      changed.disconnect();
-      for (const hint of hinted.values()) hint.letGo();
-    });
-  }
-
   // Picking an entry (a link, a button that opens no disclosure, menu or dialog) closes the drawer; the page it opens is
   // what matters.
   const pick = (event: MouseEvent) => {
@@ -167,18 +102,6 @@ const Parts = (props: {
           backdrop={{ class: "k2-backdrop" }}
           onClick={pick}
         />
-      </Show>
-      <Show when={aside}>
-        <tip.Popup
-          class="k2-tip"
-          data-k2-part="Popover"
-          side={rtl() ? "left" : "right"}
-          sideOffset={8}
-          collisionPadding={8}
-          aria-hidden="true"
-        >
-          {hint()}
-        </tip.Popup>
       </Show>
       {/* it answers on the live host; the workspace keeps the asking function the page finds (`attachWorkspace`) */}
       <ConfirmDialog host={() => props.host} />
@@ -356,10 +279,7 @@ const bindGrip = (grip: HTMLElement): GripHandle | undefined => {
 
 /** Renders the live parts of one workspace into `host`, at the workspace's end (internal; see `attachWorkspace`). */
 export const mountLive = (element: HTMLElement, host: HTMLElement): Live => {
-  // a sidebar that narrows to its rail is never a drawer
-  const toggle = element.hasAttribute("data-collapsible")
-    ? undefined
-    : (element.querySelector<HTMLElement>(':scope > .k2-ws-main > [data-slot="head"] > .k2-ws-toggle') ?? undefined);
+  const toggle = element.querySelector<HTMLElement>(':scope > .k2-ws-main > [data-slot="head"] > .k2-ws-toggle') ?? undefined;
   const aside = element.querySelector<HTMLElement>(":scope > .k2-ws-side") ?? undefined;
   let setDrawer: (next: (was: boolean) => boolean) => void = () => {};
   const stop = render(

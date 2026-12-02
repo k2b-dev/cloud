@@ -9,6 +9,8 @@ declare global {
     __railRename?: (name: string) => void;
     /** Lets the sidebar narrow to its rail, or not. */
     __railOn?: (on: boolean) => void;
+    /** Gives the sidebar its main action, or only two other ones. */
+    __railPrimary?: (shown: boolean) => void;
   }
 }
 
@@ -22,11 +24,13 @@ const choices: readonly MenuEntry[] = [{ label: "Umbenennen" }];
 export function Demo() {
   const [search, setSearch] = createSignal(false);
   const [on, setOn] = createSignal(true);
+  const [primary, setPrimary] = createSignal(true);
   const [name, setName] = createSignal("Rechnungsausgang");
   if (typeof window !== "undefined") {
     window.__railSearch = setSearch;
     window.__railRename = setName;
     window.__railOn = setOn;
+    window.__railPrimary = setPrimary;
   }
   return (
     <Workspace
@@ -38,8 +42,11 @@ export function Demo() {
           title="Auftrag"
           icon="briefcase"
           search={search() ? { label: "Suchen", value: "", onInput: () => {} } : undefined}
-          actions={[{ label: "Im Auftrag suchen", icon: "search", onClick: () => {} }]}
-          primary={{ label: "Neue Rechnung", icon: "plus", onClick: () => {} }}
+          actions={[
+            { label: "Im Auftrag suchen", icon: "search", onClick: () => {} },
+            ...(primary() ? [] : [{ label: "Hilfe", icon: "help", onClick: () => {} }]),
+          ]}
+          primary={primary() ? { label: "Neue Rechnung", icon: "plus", onClick: () => {} } : undefined}
           groups={[
             {
               label: "Kunden",

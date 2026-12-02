@@ -127,7 +127,7 @@ const boxes = (tab: Tab) =>
       }),
   );
 
-const open = async () => {
+const open = async (held?: Promise<void>) => {
   const tab = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: "de" });
   tab.setDefaultTimeout(5000);
   const errors = pageErrors(tab);
@@ -135,6 +135,8 @@ const open = async () => {
   await tab.route(`${origin}/**`, async (route) => {
     const url = new URL(route.request().url());
     const island = /^\/islands\/(.+)$/.exec(url.pathname)?.[1];
+    // a slow chunk: everything an island loads after its own script
+    if (island && held && !scripts.includes(url.pathname)) await held;
     if (island) return route.fulfill({ contentType: "text/javascript", path: join(root, island) });
     if (url.pathname !== "/app/frame") return route.fulfill({ status: 204, body: "" });
     // cookie-store: the server request's header; a write of the page was awaited with storedCookie before the reload
@@ -203,6 +205,34 @@ test("an island's sidebar: the browser's first render is the server's, open and 
     await wide(tab, 248);
     expect(errors).toEqual([]);
   } finally {
+    await tab.context().close();
+  }
+}, 60_000);
+
+test("a sidebar narrowed before the frame has loaded comes narrowed from the server after a reload", async () => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const { tab, errors } = await open(held);
+  try {
+    await tab.goto(`${origin}/app/frame`);
+    await settled(tab);
+    await tab.addScriptTag({ type: "module", url: `${origin}${scripts[0]}` });
+    // the island's own Workspace took the server's markup; the frame that brings it to life is still on its way
+    await tab.waitForFunction(() => document.querySelector("[data-k2-workspace] [data-hk]") === null);
+    await tab.locator(".k2-ws-side + .k2-seam > .k2-grip").focus();
+    await tab.keyboard.press("Enter");
+    await wide(tab, 56);
+    expect(await tab.locator("[data-k2-ws-live]").count()).toBe(0);
+    expect(await kept(tab)).toBe(true);
+    await tab.goto(`${origin}/app/frame`);
+    await settled(tab);
+    await wide(tab, 56);
+    expect(await tab.locator(".k2-ws").getAttribute("data-collapsed")).toBe("");
+    expect(errors).toEqual([]);
+  } finally {
+    release();
     await tab.context().close();
   }
 }, 60_000);

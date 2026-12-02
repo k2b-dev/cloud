@@ -32,6 +32,7 @@ import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
 import { BarFold, Menu, type MenuEntry, type MenuItem } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
+import { keepSidebar } from "./sidebar-mark";
 import { Empty, PlaceholderValue } from "./states";
 import { type StatusToolbar, StatusToolbarContext } from "./status-toolbar";
 import { type Action, type ColumnWidth, columnPx, draggable, type OnNavigate, type Person, type Status, type Width } from "./types";
@@ -247,7 +248,15 @@ export type WorkspaceProps = {
 };
 
 /** What the page knows about its workspaces before they render, such as the sidebar a person hid (a cookie). */
-export type WorkspaceLayoutProps = { sidebarCollapsed?: boolean; children: JSX.Element };
+export type WorkspaceLayoutProps = {
+  sidebarCollapsed?: boolean;
+  /**
+   * The cookies, as `document.cookie` takes them, that keep the sidebar open or narrowed for the next page. The page then
+   * keeps a change at once, also one made before its frame has loaded; the server reads them back as `sidebarCollapsed`.
+   */
+  sidebarCookies?: { open: string; collapsed: string };
+  children: JSX.Element;
+};
 const LayoutContext = createContext<{ sidebarCollapsed?: boolean }>({});
 
 /**
@@ -264,7 +273,13 @@ export const WorkspaceLayout = (props: WorkspaceLayoutProps) => (
     }}
   >
     {props.children}
-    <span hidden data-k2-workspace-layout="" data-sidebar-collapsed={props.sidebarCollapsed ? "" : undefined} />
+    <span
+      hidden
+      data-k2-workspace-layout=""
+      data-sidebar-collapsed={props.sidebarCollapsed ? "" : undefined}
+      data-wide={props.sidebarCookies?.open}
+      data-narrow={props.sidebarCookies?.collapsed}
+    />
   </LayoutContext.Provider>
 );
 
@@ -416,6 +431,7 @@ export const Workspace = (props: WorkspaceProps) => {
             if (typeof set === "function") return set(next);
             element.toggleAttribute("data-collapsed", next);
             Reflect.set(element, collapseKey, next);
+            keepSidebar(next);
           },
           text: () => words().sidebarCollapsed,
         }
