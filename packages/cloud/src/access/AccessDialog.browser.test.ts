@@ -11,7 +11,7 @@ let browser: Browser;
 let css: string;
 let harness: string;
 let icons: { css: string; font: string };
-/** IBM Plex, which Cloud ships: widths measured with a fallback font would not be the product's. */
+/** Onest, which Cloud ships: widths measured with a fallback font would not be the product's. */
 let plex: { css: string; dir: string };
 
 const buildHarness = async () => {
@@ -54,7 +54,7 @@ beforeAll(async () => {
   const font = source.match(/url\((\.\/[^)"']+\.woff2)[^)]*\)/)?.[1];
   if (!font) throw new Error("Missing Tabler WOFF2 file");
   icons = { css: source.replace(font, "https://harness.test/tabler.woff2"), font: resolve(dirname(iconCss), font) };
-  const plexCss = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/plex.css"));
+  const plexCss = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css"));
   plex = {
     css: (await Bun.file(plexCss).text()).replaceAll("./fonts/", "https://harness.test/fonts/"),
     dir: resolve(dirname(plexCss), "fonts"),
@@ -108,8 +108,8 @@ const open = async (width: number, locale: string, variant?: "normal" | "lesen" 
   );
   await page.waitForSelector("dialog[open]");
   await page.evaluate(async () => {
-    await document.fonts.load('600 14px "IBM Plex Sans"');
-    await document.fonts.load('500 12px "IBM Plex Sans"');
+    await document.fonts.load('600 14px "Onest"');
+    await document.fonts.load('500 12px "Onest"');
     await document.fonts.ready;
   });
   await settled(page);

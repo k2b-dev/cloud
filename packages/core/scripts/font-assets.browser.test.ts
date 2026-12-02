@@ -42,8 +42,9 @@ afterAll(async () => {
 test("every face Core serves is optional; the @k2b/ui preset keeps swap for apps that do not preload", async () => {
   const faces = fonts.match(/@font-face\s*\{[^}]*\}/g) ?? [];
   expect(faces.length).toBeGreaterThan(40);
-  expect(faces.filter((face) => !/font-display:\s*optional/.test(face))).toEqual([]);
-  const preset = await readFile(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/plex.css")), "utf8");
+  // the local fallback faces bring no file, so nothing of them arrives late
+  expect(faces.filter((face) => face.includes("url(") && !/font-display:\s*optional/.test(face))).toEqual([]);
+  const preset = await readFile(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")), "utf8");
   expect(preset).toContain("font-display:swap");
 });
 
@@ -81,7 +82,7 @@ const open = async (held: Promise<void> | null, run: (page: Page, served: Promis
 const widths = (page: Page) =>
   page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".k2-btn")].map((button) => button.getBoundingClientRect().width));
 
-test("a Plex face that arrives after the first frame changes no button's width", async () => {
+test("an Onest face that arrives after the first frame changes no button's width", async () => {
   let release = () => {};
   const late = new Promise<void>((resolve) => {
     release = resolve;
@@ -102,17 +103,22 @@ test("a Plex face that arrives after the first frame changes no button's width",
   });
 }, 30_000);
 
-test("a Plex face that is there in time is the one the buttons show", async () => {
-  let fallback: number[] = [];
+/** The weights of Onest that the page's text loaded; the fallback has its width, so no width tells them apart. */
+const onestWeights = (page: Page) =>
+  page.evaluate(() =>
+    [...document.fonts]
+      .filter((face) => face.family.replace(/["']/g, "") === "Onest" && face.status === "loaded")
+      .map((face) => face.weight),
+  );
+
+test("an Onest face that is there in time is the one the buttons show", async () => {
   await open(null, async (page) => {
     await settled(page);
-    fallback = await widths(page);
+    expect(await onestWeights(page)).toEqual([]);
   });
   await open(Promise.resolve(), async (page) => {
     await page.evaluate(() => document.fonts.ready);
     await settled(page);
-    const plex = await widths(page);
-    // Plex sets these words narrower than the fallback; equal widths would mean the face was not used
-    expect(plex.some((width, index) => Math.abs(width - fallback[index]!) > 1)).toBe(true);
+    expect((await onestWeights(page)).length).toBeGreaterThan(0);
   });
 }, 30_000);

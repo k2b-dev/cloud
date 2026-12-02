@@ -123,9 +123,9 @@
   --k2-ink-mix: #000000;
 
   /* the four type roles and three weights */
-  --k2-font: "IBM Plex Sans", system-ui, sans-serif;
+  --k2-font: "Onest", "Onest Fallback", system-ui, sans-serif;
   --k2-font-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
-  --k2-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --k2-font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --k2-t-meta: 400 12px/16px var(--k2-font);
   --k2-t-row: 400 13px/20px var(--k2-font);
   --k2-t-body: 400 14px/20px var(--k2-font);
@@ -1548,7 +1548,6 @@
 }
 .k2-ui .k2-figures-value {
   flex: none;
-  font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
 }
 .k2-ui .k2-figures-value[data-tone="app"] {
@@ -1639,7 +1638,6 @@
 }
 .k2-ui .k2-figure > dd > b {
   font: var(--k2-t-lead);
-  font-variant-numeric: tabular-nums;
 }
 /* a figure with a state: its value in the state's ink after its dot; the words carry the meaning */
 .k2-ui .k2-figure > dd[data-status] > b::before {
@@ -2562,7 +2560,6 @@
 }
 .k2-ui .k2-row {
   display: grid;
-  font-variant-numeric: tabular-nums;
   grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-areas: "lead l1 time" "lead l2 end" "lead l3 marks";
   column-gap: 8px;
@@ -2778,8 +2775,11 @@
 .k2-ui .k2-row:not([data-action]) > .k2-row-end:has(> :not(.k2-btn, [popover])) > .k2-btn {
   margin-block: calc((16px - var(--k2-h-control-small)) / 2);
 }
+/* Marks centre on the line and take no part in its baseline: an avatar's small text or a chip's would move the line
+   by half a pixel in WebKit. */
 .k2-ui .k2-row-marks {
   grid-area: marks;
+  align-self: center;
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -2792,6 +2792,11 @@
 }
 /* The states of an entry under its lines, on the text edge of the title: chips that wrap instead of being cut. They
    take a row of the grid of their own, so a row without them keeps its 40, 52 or 72 px. */
+/* the end of a row is a column: its times, amounts and counts line up; a row's words keep proportional figures. It
+   stands after the rules above, whose `font` shorthand resets the figures. */
+.k2-ui .k2-row > :is(.k2-row-time, .k2-row-end, .k2-row-marks) {
+  font-variant-numeric: tabular-nums;
+}
 .k2-ui .k2-row-states {
   grid-column: l1-start / -1;
   grid-row: 4;
@@ -3239,7 +3244,9 @@
 /* A quiet action keeps the head's 20 px line box; the shared text button owns its small control size. */
 .k2-ui .k2-list-group > .k2-btn[data-variant="text"],
 .k2-ui .k2-group-row > .k2-btn[data-variant="text"] {
-  margin-block: calc((20px - var(--k2-h-control-small)) / 2);
+  /* half a pixel more at the bottom: WebKit rounds the 12 px ascent and descent up to 16 px, so the text of a 28 px
+     button would reach past the head's own baseline box */
+  margin-block: calc((20px - var(--k2-h-control-small)) / 2) calc((20px - var(--k2-h-control-small)) / 2 - 0.5px);
 }
 .k2-ui .k2-list-group-count {
   font: var(--k2-t-meta);

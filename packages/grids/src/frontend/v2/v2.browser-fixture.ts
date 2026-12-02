@@ -89,7 +89,7 @@ export const buildV2Browser = async () => {
   const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
   if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
   const icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
-  const plexCss = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/plex.css"));
+  const plexCss = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css"));
   const plex = { css: (await Bun.file(plexCss).text()).replaceAll("./fonts/", "/fonts/"), dir: join(plexCss, "..", "fonts") };
   const v2Css = readFileSync(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css")), "utf8");
   const css = [
@@ -125,7 +125,7 @@ const pageFor = async (address: string) => {
     .replace(/<link\b[^>]*rel="(?:stylesheet|preload)"[^>]*>/g, "")
     .replace(
       "</head>",
-      `<link rel="stylesheet" href="${origin}/plex.css"><link rel="stylesheet" href="${origin}/tabler-icons.css"><style>${setup.css}</style></head>`,
+      `<link rel="stylesheet" href="${origin}/onest.css"><link rel="stylesheet" href="${origin}/tabler-icons.css"><style>${setup.css}</style></head>`,
     )
     .replace("</body>", `<script type="module" src="${setup.harness.entry}"></script></body>`);
 };
@@ -153,7 +153,7 @@ export const openV2 = async (view: View, address: string, configure?: (tab: Page
     const script = current.harness.scripts.get(url.pathname);
     if (script !== undefined) return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: script });
     if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: current.icons.css });
-    if (url.pathname === "/plex.css") return route.fulfill({ contentType: "text/css", body: current.plex.css });
+    if (url.pathname === "/onest.css") return route.fulfill({ contentType: "text/css", body: current.plex.css });
     if (url.pathname.startsWith("/fonts/")) return route.fulfill({ path: join(current.plex.dir, url.pathname.slice("/fonts/".length)) });
     if (url.pathname === "/tabler-icons.woff2") return route.fulfill({ path: current.icons.font });
     return route.fulfill({ status: 404, json: { message: "Not found" } });

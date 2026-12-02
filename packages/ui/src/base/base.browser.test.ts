@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type axeCore from "axe-core";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser } from "../../test/browser";
+import { launchBrowser, settled } from "../../test/browser";
 import { charts } from "../charts/core";
 import { responsiveChartSvg } from "../content/chart-svg";
 
@@ -17,6 +17,8 @@ declare global {
 // engine renders the shipped stylesheet on a plain HTML page.
 const css = readFileSync(resolve(import.meta.dir, "../../dist/base.css"), "utf8");
 const componentCss = readFileSync(resolve(import.meta.dir, "../../dist/styles.css"), "utf8");
+const preset = (name: string) =>
+  readFileSync(resolve(import.meta.dir, `../../dist/${name}.css`), "utf8").replace(/src:[^;}]+/g, "src:local('none')");
 const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", import.meta.dir), "utf8");
 
 /** A small app written without classes beyond the documented helpers. */
@@ -130,6 +132,26 @@ describe("@k2b/ui base stylesheet in a browser", () => {
 
   // K7: the flow rules alone space siblings, so no element rule can glue a
   // filter bar to the form above it, and helper layouts use only their gap.
+  test("a classless page reads in the families of the preset it loads", async () => {
+    const families = async (preset: string) => {
+      const tab = await browser.newPage();
+      try {
+        await tab.setContent(
+          `<!doctype html><html lang="de"><head><style>${css}</style><style>${preset}</style></head><body><p>Text</p><code>code</code></body></html>`,
+        );
+        await settled(tab);
+        return await tab.evaluate(() =>
+          ["p", "code"].map((tag) => getComputedStyle(document.querySelector(tag)!).fontFamily.split(",")[0]!.replace(/["']/g, "").trim()),
+        );
+      } finally {
+        await tab.close();
+      }
+    };
+    expect(await families("")).toEqual(["Onest", "Geist Mono"]);
+    expect(await families(preset("onest"))).toEqual(["Onest", "Geist Mono"]);
+    expect(await families(preset("plex"))).toEqual(["IBM Plex Sans", "IBM Plex Mono"]);
+  });
+
   test("spaces siblings only through the flow rules", async () => {
     const tab = await open("desktop", "light");
     try {
@@ -437,7 +459,7 @@ describe("@k2b/ui base stylesheet in a browser", () => {
       expect(await style(tab, ".stdlib-chart", "color")).toBe("rgb(250, 250, 250)");
       expect(await style(tab, ".stdlib-chart-line.stdlib-chart-series-3", "stroke")).toBe("rgb(139, 92, 246)");
       expect(await style(tab, ".stdlib-chart-legend-label", "fill")).toBe("rgb(250, 250, 250)");
-      expect(await style(tab, ".stdlib-chart-tick-label", "font-family")).toContain("IBM Plex Sans");
+      expect(await style(tab, ".stdlib-chart-tick-label", "font-family")).toContain("Onest");
       expect(await style(tab, ".stdlib-chart-tick-label", "font-variant-numeric")).toBe("tabular-nums");
     } finally {
       await tab.context().close();

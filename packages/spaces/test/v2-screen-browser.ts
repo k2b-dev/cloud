@@ -58,7 +58,7 @@ export const createScreenBrowser = (entry: string) => {
   let css = "";
   let harness = "";
   let icons = { css: "", font: "" };
-  const plexUrl = import.meta.resolve("@k2b/ui/fonts/plex.css");
+  const plexUrl = import.meta.resolve("@k2b/ui/fonts/onest.css");
   const plex = readFileSync(fileURLToPath(plexUrl), "utf8").replaceAll("./fonts/", "/fonts/");
   const start = async () => {
     harness = await buildHarness(entry);
@@ -124,7 +124,7 @@ export const createScreenBrowser = (entry: string) => {
       if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
       if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
       if (url.pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
-      if (url.pathname === "/plex.css") return route.fulfill({ contentType: "text/css", body: plex });
+      if (url.pathname === "/onest.css") return route.fulfill({ contentType: "text/css", body: plex });
       if (/^\/fonts\/[\w-]+\.woff2$/.test(url.pathname)) {
         return route.fulfill({ path: fileURLToPath(new URL(`.${url.pathname}`, plexUrl)) });
       }

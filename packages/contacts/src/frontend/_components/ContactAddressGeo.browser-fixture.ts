@@ -233,7 +233,7 @@ export const startContactsGeoHarness = async () => {
   if (!build.success) throw new AggregateError(build.logs, "Contacts geo browser build failed");
   const assets = new Map(await Promise.all(build.outputs.map(async (asset) => [basename(asset.path), await asset.arrayBuffer()] as const)));
   const tabler = resolve(Bun.resolveSync("@tabler/icons-webfont/package.json", ui), "../dist");
-  const fontPreset = Bun.resolveSync("@k2b/ui/fonts/plex.css", ui);
+  const fontPreset = Bun.resolveSync("@k2b/ui/fonts/onest.css", ui);
   const fontDirectory = resolve(fontPreset, "../fonts");
   const fonts = (await Bun.file(fontPreset).text()).replaceAll("./fonts/", "/fonts/");
   const css = await appHostCss(resolve(import.meta.dir, "../../styles/app.css"));

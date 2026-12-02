@@ -289,7 +289,7 @@ beforeAll(async () => {
       if (url.pathname === "/harness.js")
         return new Response(bundle, { headers: { "content-type": "application/javascript; charset=utf-8" } });
       if (/^\/(fonts\/)?[a-zA-Z0-9._-]+\.(woff2|css)$/.test(url.pathname))
-        return Promise.resolve(url.pathname.includes("plex-sans-latin-400-normal") ? fontsHeld : undefined).then(
+        return Promise.resolve(url.pathname.includes("onest-latin-400-normal") ? fontsHeld : undefined).then(
           () => new Response(Bun.file(resolve(ui, "dist", url.pathname.slice(1)))),
         );
       // the next note arrives as a snapshot, without a new page
@@ -300,7 +300,7 @@ beforeAll(async () => {
       const collapsed = cookie.includes("book-sidebar=hidden");
       const fullWidth = decodeURIComponent(cookie).includes('"fullWidth":true');
       return new Response(
-        `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style></head>` +
+        `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style></head>` +
           `<body class="k2b-ui" style="margin:0"><div id="root" class="k2-ui" data-k2-host-navigation style="position:fixed;inset:0;display:flex">${pageMarkup(collapsed, fullWidth, url.searchParams.has("reader"), SAMPLES[url.searchParams.get("data") ?? ""])}</div>` +
           // what a full page load would lose, and the article the server sent
           `<script>window.bookPageMarker = "first load"; window.serverArticle = document.getElementById("notebook-book-content");</script>` +
