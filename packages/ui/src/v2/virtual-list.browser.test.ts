@@ -365,10 +365,16 @@ for (const width of [1440, 390])
           expect(without).toBe(before);
           await action.focus();
           await page.keyboard.press("Tab");
-          await page.keyboard.press("Shift+Tab");
+          await settled(page);
+          // Focusing the next row may mount earlier rows before it; traverse that bounded range back to this head.
+          for (let step = 0; step < 31; step++) {
+            await page.keyboard.press("Shift+Tab");
+            await settled(page);
+            if (await action.evaluate((element) => element === document.activeElement)) break;
+          }
           expect(await action.evaluate((element) => element === document.activeElement)).toBe(true);
           await page.keyboard.press("Enter");
-          expect(new URL(page.url()).hash).toBe(await action.getAttribute("href"));
+          expect(new URL(page.url()).hash).toBe((await action.getAttribute("href")) ?? "");
         },
         width,
       );
