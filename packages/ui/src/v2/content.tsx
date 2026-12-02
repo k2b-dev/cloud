@@ -465,7 +465,7 @@ export type RowProps = {
    * cut, on the phone too; the row grows only when they are there (40, 52 and 72 px stay as they are without them).
    */
   states?: JSX.Element;
-  /** The one deed of this entry, a framed button at the end; on the phone it moves under the text. */
+  /** The one deed of this entry, a framed button in its own column beside the time and marks, on the phone too. */
   action?: Action;
   /** At the end: a few icon buttons, such as "Reply" and "More". The row keeps its height with them (52 or 72 px). */
   end?: JSX.Element;

@@ -198,6 +198,10 @@ chooses the columns from the data in the owning screen, without table CSS.
 name this gap when porting a mockup that needs the two-line exception.
 If an unbreakable name cannot fit whole, keep it available in the detail
 and name the layout gap; do not split the word to pretend it fits.
+A row action keeps its own column beside the time or amount at every
+width, including rows of two or three lines. Marks keep their place
+before it, without covering the text.
+
 A number is never cut. A two-line list row uses its two styles for its two lines (the name,
 then `--k2-t-meta`, 12px/16px), so a state in it is colour only. `Row`
 has 8 px padding above and below, a 20 px name line (`--k2-t-row`), and a

@@ -448,7 +448,8 @@ Parts read on their own are `Section`s. A `Row`:
   colour, symbol, word): under the lines on the title's text edge; they
   wrap to more lines instead of being cut, on the phone too, and the row
   grows only when they are there.
-- `action` (one framed button at the end; under the text on the phone; its
+- `action` (one framed button in its own column beside the time or amount,
+  for one to three lines and on the phone too; marks stay before it; its
   name is its words and then the row's title, "Ansehen Angebot Küche", so
   rows with the same deed are told apart: name nothing yourself; on the
   phone a finger hits 44 px of it, its look unchanged),
