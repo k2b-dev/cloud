@@ -211,8 +211,9 @@ describe("the runs list on v2", () => {
         "/admin/observability/runs?tab=minutes",
       ]) {
         const held = Promise.withResolvers<void>();
+        const retryHeld = Promise.withResolvers<void>();
         const { context, tab, errors, calls } = await open(view, address, {
-          answer: (call) => (call === 1 ? { status: 503, until: held.promise } : { delay: 1_000 }),
+          answer: (call) => (call === 1 ? { status: 503, until: held.promise } : { until: retryHeld.promise }),
         });
         try {
           expect(calls).toEqual([]);
@@ -295,17 +296,20 @@ describe("the runs list on v2", () => {
           const retried = tab.waitForRequest((request) => new URL(request.url()).pathname.startsWith("/api/gateway/runs"));
           await tab.getByRole("button", { name: "Retry" }).click();
           await retried;
+          await settled(tab);
           expect(await tab.locator('[data-k2-part="Failed"], [data-k2-part="Empty"]').count()).toBe(0);
           expect(await visibleCount(tab.locator(placeholder))).toBe(count);
           expect(await geometry()).toEqual(shape);
           expect(await tab.locator(".gw-rn-band, .gw-rn-cs, .k2-fbar-results, .k2-status-facts").count()).toBe(0);
           expect(await tab.locator("body").innerText()).not.toContain("Suchindex nachziehen");
+          retryHeld.resolve();
           await tab.waitForFunction(() => !window.document.querySelector('[aria-busy="true"]'));
           await tab.locator(row).filter({ visible: true }).first().waitFor({ state: "visible" });
           expect(calls).toHaveLength(2);
           expect(errors).toEqual([]);
         } finally {
           held.resolve();
+          retryHeld.resolve();
           await context.close();
         }
       }

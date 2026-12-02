@@ -197,6 +197,7 @@ describe("the log list on v2", () => {
         const requested = tab.waitForRequest(listRequest);
         await search.press("Enter");
         await requested;
+        await settled(tab);
         const placeholder =
           view === desktop ? '[data-k2-part="Table"] tr[data-loading]' : '.k2-table-phone [data-k2-part="Loading"] .k2-row';
         expect(await tab.locator(placeholder).count()).toBe(count);
