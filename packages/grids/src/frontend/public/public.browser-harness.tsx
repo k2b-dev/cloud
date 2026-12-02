@@ -113,6 +113,7 @@ render(
                   title: worst ? "Auftrag-für-Reparatur-Wartung-und-Inspektion-von-Lastenrädern-der-Werkstatt-Nord" : "Auftrag annehmen",
                   description: "Sag uns, was am Rad zu tun ist. Wir melden uns innerhalb eines Werktags.",
                   successMessage: "Wir melden uns innerhalb eines Werktags unter der E-Mail-Adresse, die du angegeben hast.",
+                  redirectUrl: search.has("redirect") ? "/answer-received" : undefined,
                   fields: entries,
                 },
               }}

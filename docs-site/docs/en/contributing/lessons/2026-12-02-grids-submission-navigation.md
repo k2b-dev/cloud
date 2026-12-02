@@ -1,0 +1,6 @@
+### A submission stays busy until its destination opens
+
+- **What happened:** A public form released its submit button after starting its success redirect, while the next document could still be loading.
+- **Root cause:** The request handler cleared its busy signal in `finally`, treating request completion as the end of document navigation.
+- **Error class:** A transport lifecycle is mistaken for the user action's lifecycle.
+- **Guard:** Grids browser tests dismiss the unload confirmation and assert that public submission and base creation stay busy after navigation starts. They also cover duplicate submissions, preserved drafts after refusal, and reuse of the public form's exact attempt on retry. The `v2-data-pattern` check rejects separate busy signals beside these writes.

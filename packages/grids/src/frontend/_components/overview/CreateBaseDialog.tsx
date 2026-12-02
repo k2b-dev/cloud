@@ -1,4 +1,5 @@
 import { navigateTo } from "@k2b/ssr/nav";
+import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Button, Check, Dialog, Field, Input, Notice, Select, Text } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, on, Show } from "solid-js";
@@ -31,7 +32,6 @@ export default function CreateBaseDialog(props: { start: string | null; template
   const [description, setDescription] = createSignal("");
   const [sampleData, setSampleData] = createSignal(true);
   const [submitted, setSubmitted] = createSignal(false);
-  const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
 
   // Each opening starts from the template the address names; a template's name stands in until one is typed.
@@ -57,7 +57,7 @@ export default function CreateBaseDialog(props: { start: string | null; template
   const dirty = () => name() !== (template()?.name ?? "") || description().length > 0 || !sampleData();
 
   const close = async () => {
-    if (saving()) return;
+    if (createBase.loading()) return;
     if (
       dirty() &&
       !(await Dialog.confirm({
@@ -71,26 +71,33 @@ export default function CreateBaseDialog(props: { start: string | null; template
     props.onClose();
   };
 
-  const create = async () => {
-    setSubmitted(true);
-    if (!name().trim() || saving()) return;
-    setSaving(true);
-    setError(null);
-    try {
+  const createBase = mutation.create({
+    mutation: async (_: void, { abortSignal }) => {
+      setError(null);
       const chosen = template();
       const response = chosen
-        ? await apiClient.templates[":templateId"].$post({
-            param: { templateId: chosen.id },
-            json: { name: name().trim(), withSampleData: sampleData() },
-          })
-        : await apiClient.bases.$post({ json: { name: name().trim(), description: description().trim() || null } });
+        ? await apiClient.templates[":templateId"].$post(
+            {
+              param: { templateId: chosen.id },
+              json: { name: name().trim(), withSampleData: sampleData() },
+            },
+            { init: { signal: abortSignal } },
+          )
+        : await apiClient.bases.$post(
+            { json: { name: name().trim(), description: description().trim() || null } },
+            { init: { signal: abortSignal } },
+          );
       if (!response.ok) throw new Error(await errorMessage(response, chosen ? t().createFromTemplateFailed : t().createBaseFailed));
       const base = await response.json();
       navigateTo(`/app/grids/${base.id}`);
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : t().createBaseFailed);
-      setSaving(false);
-    }
+      return new Promise<never>(() => {});
+    },
+    onError: (failure) => setError(failure.message),
+  });
+  const create = () => {
+    setSubmitted(true);
+    if (!name().trim() || createBase.loading()) return;
+    return createBase.mutate();
   };
   const submitOnEnter = (event: KeyboardEvent) => {
     if (event.key === "Enter" && !event.isComposing) {
@@ -108,10 +115,10 @@ export default function CreateBaseDialog(props: { start: string | null; template
       }}
       foot={
         <>
-          <Button onClick={() => void close()} disabled={saving()}>
+          <Button onClick={() => void close()} disabled={createBase.loading()}>
             {t().cancel}
           </Button>
-          <Button variant="primary" icon="plus" busy={saving()} onClick={() => void create()}>
+          <Button variant="primary" icon="plus" mutation={createBase} action={create} failed={false}>
             {t().createBase}
           </Button>
         </>

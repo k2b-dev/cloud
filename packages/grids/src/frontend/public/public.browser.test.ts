@@ -358,6 +358,60 @@ describe("the public pages of Grids on v2", () => {
     }
   }, 60_000);
 
+  test("a public submission stays busy, retries the same attempt, and stays locked while its redirect loads", async () => {
+    for (const view of [views[0]!, views[2]!]) {
+      const { context, tab } = await open(view, "/share/grids/forms/frm_test?redirect");
+      const attempts: unknown[] = [];
+      let answer = async () => {};
+      let requestReached = Promise.withResolvers<void>();
+      try {
+        await tab.route(`${origin}/api/grids/forms/public/frm_test/submit`, (route) => {
+          attempts.push(route.request().postDataJSON());
+          requestReached.resolve();
+          answer = () =>
+            route.fulfill(attempts.length === 1 ? { status: 503, json: { message: "Antwort derzeit nicht bestätigt." } } : { json: {} });
+        });
+        const name = tab.getByRole("textbox", { name: /^Name/ });
+        await name.fill("Mia Lindqvist");
+        await tab.getByRole("textbox", { name: /^E-Mail/ }).fill("mia.lindqvist@example.org");
+        const send = tab.getByRole("button", { name: "Absenden" });
+        await name.press("Enter");
+        await tab.locator('button[aria-busy="true"]').waitFor();
+        expect(await name.isDisabled()).toBe(true);
+        await tab.locator("form").evaluate((form: HTMLFormElement) => form.requestSubmit());
+        await send.scrollIntoViewIfNeeded();
+        await shoot(tab, `grids-data-public-busy-light-${view.name}`);
+        await requestReached.promise;
+        await answer();
+        await tab.getByText("Antwort derzeit nicht bestätigt.", { exact: false }).waitFor();
+        expect(attempts).toHaveLength(1);
+        expect(await name.inputValue()).toBe("Mia Lindqvist");
+        expect(await name.isDisabled()).toBe(true);
+        expect(await tab.getByRole("button", { name: "Erneut versuchen", exact: true }).count()).toBe(0);
+        await send.scrollIntoViewIfNeeded();
+        await shoot(tab, `grids-data-public-failed-light-${view.name}`);
+        requestReached = Promise.withResolvers<void>();
+        await send.click();
+        await tab.locator('button[aria-busy="true"]').waitFor();
+        const navigation = tab.waitForEvent("dialog");
+        await requestReached.promise;
+        await answer();
+        const leaving = await navigation;
+        expect(leaving.type()).toBe("beforeunload");
+        await leaving.dismiss();
+        await settled(tab);
+        expect(attempts).toHaveLength(2);
+        expect(attempts[1]).toEqual(attempts[0]);
+        expect(await send.getAttribute("aria-busy")).toBe("true");
+        expect(await send.isDisabled()).toBe(true);
+        expect(await name.isDisabled()).toBe(true);
+        expect(await tab.getByText("Danke, deine Angaben sind angekommen.").count()).toBe(0);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
   test("an optional choice can be cleared; a datetime uses the shared zoned date/time control", async () => {
     submissions.length = 0;
     const { context, tab } = await open(views[0]!, "/share/grids/forms/frm_test?rich");

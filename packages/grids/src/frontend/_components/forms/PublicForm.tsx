@@ -1,4 +1,5 @@
 import type { DateContext } from "@k2b/stdlib";
+import { mutation } from "@k2b/stdlib/solid";
 import { Button, Notice, useLocale } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
@@ -56,9 +57,8 @@ export default function PublicForm(props: PublicFormProps) {
   const [values, setValues] = createSignal<Record<string, unknown>>(initialValues());
   const sections = createFormSections(entries, values());
   const [inlineCreates, setInlineCreates] = createSignal<InlineCreateState>({});
-  const [submitting, setSubmitting] = createSignal(false);
   const [dirty, setDirty] = createSignal(false);
-  const [pending, setPending] = createSignal<Record<string, unknown> | null>(null);
+  const [submissionAttempt, setSubmissionAttempt] = createSignal<Record<string, unknown> | null>(null);
   const [error, setError] = createSignal<string | null>(null);
   const [done, setDone] = createSignal(false);
   const [clientReady, setClientReady] = createSignal(false);
@@ -86,12 +86,12 @@ export default function PublicForm(props: PublicFormProps) {
     });
 
   const setValue = (fieldId: string, value: unknown) => {
-    if (pending()) return;
+    if (submissionAttempt()) return;
     setValues((current) => ({ ...current, [fieldId]: value }));
     setDirty(true);
   };
   const setDrafts = (fieldId: string, drafts: InlineCreateState[string]) => {
-    if (pending()) return;
+    if (submissionAttempt()) return;
     setInlineCreates((current) => ({ ...current, [fieldId]: drafts }));
     setDirty(true);
   };
@@ -99,7 +99,7 @@ export default function PublicForm(props: PublicFormProps) {
     setValues(initialValues());
     setInlineCreates({});
     setAttempted(false);
-    setPending(null);
+    setSubmissionAttempt(null);
     setError(null);
     setDone(false);
   };
@@ -107,7 +107,7 @@ export default function PublicForm(props: PublicFormProps) {
   onMount(() => {
     setClientReady(true);
     const warn = (event: BeforeUnloadEvent) => {
-      if (dirty() || submitting()) {
+      if (dirty() || send.loading()) {
         event.preventDefault();
         event.returnValue = "";
       }
@@ -127,11 +127,40 @@ export default function PublicForm(props: PublicFormProps) {
     return filled;
   };
 
+  const send = mutation.create({
+    mutation: async (_: void, { abortSignal }) => {
+      const fields = entries
+        .map((entry) => fieldsById.get(entry.fieldId))
+        .filter((field): field is FrontendField => Boolean(field && !field.deletedAt));
+      const retrying = submissionAttempt() !== null;
+      const payload =
+        submissionAttempt() ??
+        buildFormSubmitPayload(fields, values(), inlineCreates(), { omitEmpty: true, idempotencyKey: crypto.randomUUID() });
+      setSubmissionAttempt(payload);
+      const response = await apiClient.forms.public[":token"].submit.$post(
+        { param: { token: props.publicToken }, json: payload },
+        { init: { signal: abortSignal } },
+      );
+      if (!response.ok) {
+        // a refusal is final: the person may change the form; anything else keeps this exact attempt for a retry
+        if (!retrying && [400, 401, 403, 404, 422].includes(response.status)) setSubmissionAttempt(null);
+        throw new Error(await errorMessage(response, t().submitFailed));
+      }
+      setDirty(false);
+      const redirect = props.form.config.redirectUrl;
+      if (redirect) {
+        window.location.href = redirect;
+        return new Promise<never>(() => {});
+      }
+    },
+    onError: (failure) => setError(failure.message),
+  });
+
   const submit = async (event: SubmitEvent) => {
     event.preventDefault();
-    if (submitting()) return;
+    if (send.loading()) return;
     setError(null);
-    if (!pending()) {
+    if (!submissionAttempt()) {
       setValues((current) => ({ ...current, ...filledIn() }));
       setAttempted(true);
       const invalid = entries.find((entry) => errors()[entry.fieldId]);
@@ -140,34 +169,7 @@ export default function PublicForm(props: PublicFormProps) {
         return;
       }
     }
-    setSubmitting(true);
-    try {
-      const fields = entries
-        .map((entry) => fieldsById.get(entry.fieldId))
-        .filter((field): field is FrontendField => Boolean(field && !field.deletedAt));
-      const retrying = pending() !== null;
-      const payload =
-        pending() ?? buildFormSubmitPayload(fields, values(), inlineCreates(), { omitEmpty: true, idempotencyKey: crypto.randomUUID() });
-      setPending(payload);
-      const response = await apiClient.forms.public[":token"].submit.$post({ param: { token: props.publicToken }, json: payload });
-      if (!response.ok) {
-        // a refusal is final: the person may change the form; anything else keeps this exact attempt for a retry
-        if (!retrying && [400, 401, 403, 404, 422].includes(response.status)) setPending(null);
-        setError(await errorMessage(response, t().submitFailed));
-        return;
-      }
-      setDirty(false);
-      const redirect = props.form.config.redirectUrl;
-      if (redirect) {
-        window.location.href = redirect;
-        return;
-      }
-      setDone(true);
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : t().submitFailed);
-    } finally {
-      setSubmitting(false);
-    }
+    if ((await send.mutate()) === "success") setDone(true);
   };
 
   const fieldOf = (entryId: string) => {
@@ -225,7 +227,7 @@ export default function PublicForm(props: PublicFormProps) {
         <Show when={linksNewRecords()}>
           <Notice tone="note">{t().linkedRecordsWarning}</Notice>
         </Show>
-        <PublicFieldset disabled={submitting() || pending() !== null}>
+        <PublicFieldset disabled={send.loading() || submissionAttempt() !== null}>
           <For each={sections.groups}>
             {(group) => {
               const grid = () => (
@@ -258,7 +260,7 @@ export default function PublicForm(props: PublicFormProps) {
           {(message) => (
             <Notice tone="bad">
               {message()}
-              <Show when={pending()}> {t().retrySubmission}</Show>
+              <Show when={submissionAttempt()}> {t().retrySubmission}</Show>
             </Notice>
           )}
         </Show>
@@ -266,7 +268,7 @@ export default function PublicForm(props: PublicFormProps) {
           required={anyRequired ? p().requiredNote : undefined}
           onlyTo={p().onlyTo({ name: props.recipient })}
           action={
-            <Button variant="primary" type="submit" icon="send" busy={submitting()}>
+            <Button variant="primary" type="submit" icon="send" mutation={send} failed={false}>
               {props.form.config.submitLabel ?? p().submit}
             </Button>
           }
