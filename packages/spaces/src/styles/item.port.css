@@ -334,13 +334,6 @@
 .it-kmeter::-moz-meter-bar {
   background: var(--k2-ok-dot);
 }
-/* the delete's red on hover, around the attachment row's button */
-:root .it-att-del {
-  display: contents;
-}
-:root .it-att-del button:not(:disabled):hover {
-  color: var(--k2b-danger-text);
-}
 .it-chk.it-on {
   color: var(--k2-n500);
 }

@@ -225,7 +225,7 @@ test.skipIf(isServer)("overview keeps SSR work and ignores superseded tab reques
   }
 });
 
-test.skipIf(isServer)("a failed older page keeps the rows and says so where Load more was; Try again loads it", async () => {
+test.skipIf(isServer)("a failed older page keeps its rows and pager and offers one retry beside them", async () => {
   const dom = createDomTestHarness();
   // v2 controls (the head search) check their elements against the DOM classes.
   installV2Globals(dom);
@@ -283,15 +283,16 @@ test.skipIf(isServer)("a failed older page keeps the rows and says so where Load
     // The rows wait for the reader instead of loading by themselves.
     await Bun.sleep(30);
     expect(pages).toEqual([]);
-    button("Show more")!.click();
+    const pager = button("Show more")!;
+    pager.click();
     await Bun.sleep(30);
     expect(pages).toEqual(["next"]);
     // the next page is as long as the first one the frame shows (seven)
     expect(limits).toEqual(["7"]);
-    // The failure stands where "Load more" was, once; the loaded rows stay.
+    // The failure stands beside the mounted pager, once; the loaded rows stay.
     expect(failed()).toHaveLength(1);
     expect(failed()[0]!.textContent).toContain("Older activity is unavailable");
-    expect(button("Show more")).toBeUndefined();
+    expect(button("Show more") === pager).toBe(true);
     expect(activity()?.textContent).toContain("newer task");
 
     failed()[0]!.querySelector("button")!.click();

@@ -1414,7 +1414,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
           </Show>
 
           <Show when={isEvent() && canEditItem() && props.mailIntegrationAvailable}>
-            <EventInvitations spaceId={spaceId} itemId={item().id} title={item().title} />
+            <EventInvitations spaceId={spaceId} itemId={item().id} title={item().title} initial={props.detail.invitationContext} />
           </Show>
 
           <Show when={!isEvent() && props.detail.work?.progress}>

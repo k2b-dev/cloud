@@ -128,14 +128,13 @@ export const listDestinations = async (params: {
   if (params.actor.resourceBoundSpaceId) return { ok: true, data: [] };
   const targetSpaces = await spaces.list({ subject: params.actor.subject, requiredLevel: "admin" });
   const available = targetSpaces.filter((space) => space.id !== params.sourceSpaceId);
-  const destinations = await Promise.all(
-    available.map(async (space) => ({
-      spaceId: space.id,
-      spaceName: space.name,
-      spaceColor: space.color,
-      columns: await columns.list({ spaceId: space.id }),
-    })),
-  );
+  const destinationColumns = Map.groupBy(await columns.listForSpaces(available.map((space) => space.id)), (column) => column.spaceId);
+  const destinations = available.map((space) => ({
+    spaceId: space.id,
+    spaceName: space.name,
+    spaceColor: space.color,
+    columns: destinationColumns.get(space.id) ?? [],
+  }));
   return { ok: true, data: destinations.filter((destination) => destination.columns.length > 0) };
 };
 

@@ -1,5 +1,5 @@
 import { toAccessMember } from "@k2b/cloud/contracts";
-import type { RequestAuthority } from "@k2b/cloud/server";
+import { REQUEST_IDLE_TIMEOUT_SECONDS, type RequestAuthority } from "@k2b/cloud/server";
 import { logger } from "@k2b/cloud/services";
 import { dates as calendar, type DateContext } from "@k2b/stdlib";
 import { orderBoardColumns } from "@/board-columns";
@@ -15,6 +15,7 @@ import {
 } from "@/contracts";
 import { spacesService } from "@/service";
 import { spacesLive } from "@/service/live";
+import type { MailIntegrationRequest } from "@/service/mail-integration";
 import { spacesPublicResources } from "@/service/public-resources";
 import type { ReactionViewer } from "@/service/reactions";
 import { resolveRecurringOccurrence } from "@/service/recurrence";
@@ -34,7 +35,12 @@ type AuthUser = Pick<User, "id" | "roles">;
 
 const log = logger("spaces:workspace-state");
 
-type WorkspaceRequest = {
+type InvitationReadRequest = {
+  mailIntegrationAvailable?: boolean | Promise<boolean>;
+  mailRequest?: MailIntegrationRequest;
+};
+
+type WorkspaceRequest = InvitationReadRequest & {
   user: AuthUser;
   /** Internal UUID resolved once by the route or API boundary. */
   spaceId: string;
@@ -134,6 +140,7 @@ const projectItemDetail = async (
   return {
     item,
     work: detail.work,
+    invitationContext: detail.invitationContext,
     comments: { ...detail.comments, items: comments },
     commentTarget: { ...detail.commentTarget, itemId: seriesItemId },
     recurringContext: detail.recurringContext ? { ...detail.recurringContext, seriesItemId } : null,
@@ -505,17 +512,54 @@ const resolveRecurringDetail = async (params: {
   };
 };
 
-const loadSelectedItemState = async (params: {
-  selectedItemId: string;
-  selectedOccurrenceId: string | null;
-  itemsResult: ItemListResult;
-  spaceId: string;
-  userId: string;
-  dateConfig?: DateContext;
-  cookieHeader?: string;
-  authorizationHeader?: string;
-  authority: RequestAuthority | null;
-}): Promise<SpaceItemDetail | null> => {
+const loadInvitationContext = async (
+  params: InvitationReadRequest & {
+    spaceId: string;
+    userId: string;
+    item: SpaceItem;
+    canWrite: boolean;
+    authority: RequestAuthority | null;
+    cookieHeader?: string;
+    authorizationHeader?: string;
+  },
+) => {
+  if (!params.canWrite || !params.item.startsAt || !params.item.endsAt || !(await params.mailIntegrationAvailable)) return undefined;
+  try {
+    const result = await spacesService.calendarInvitations.getEventInvitationContext({
+      spaceId: params.spaceId,
+      itemId: params.item.id,
+      subject: params.authority?.accessSubject ?? { type: "user", userId: params.userId },
+      request: {
+        cookie: params.cookieHeader,
+        authorization: params.authorizationHeader,
+        ...params.mailRequest,
+        // Share the ordinary API request budget across every mailbox and identity page.
+        signal: AbortSignal.any([
+          ...(params.mailRequest?.signal ? [params.mailRequest.signal] : []),
+          AbortSignal.timeout(REQUEST_IDLE_TIMEOUT_SECONDS * 1000),
+        ]),
+      },
+    });
+    return result.ok ? result.data : null;
+  } catch {
+    return null;
+  }
+};
+
+const loadSelectedItemState = async (
+  params: InvitationReadRequest & {
+    selectedItemId: string;
+    selectedOccurrenceId: string | null;
+    canWrite: boolean;
+    itemsResult: ItemListResult;
+    spaceId: string;
+    userId: string;
+    dateConfig?: DateContext;
+    cookieHeader?: string;
+    authorizationHeader?: string;
+    authority: RequestAuthority | null;
+  },
+): Promise<SpaceItemDetail | null> => {
   if (!ResourceShortIdSchema.safeParse(params.selectedItemId).success) return null;
   const selectedItemId = await spacesPublicResources.resolvePublicId("items", params.selectedItemId);
   if (!selectedItemId) return null;
@@ -551,7 +595,7 @@ const loadSelectedItemState = async (params: {
     pagination: { page: 1, perPage: COMMENT_PAGE_SIZE },
   });
 
-  const [work, references, links, attachments, checklist, blockedBy, blocks] = await Promise.all([
+  const [work, references, links, attachments, checklist, blockedBy, blocks, invitationContext] = await Promise.all([
     detailItem.startsAt || detailItem.endsAt ? Promise.resolve(undefined) : spacesService.item.work.read(detailItem.id),
     spacesService.item.references.list({ itemId: detailItem.id }),
     spacesService.item.links.listWithPreviews({ itemId: detailItem.id, spaceId: params.spaceId, mode: "cached" }),
@@ -559,8 +603,15 @@ const loadSelectedItemState = async (params: {
     detailItem.startsAt || detailItem.endsAt ? Promise.resolve([]) : spacesService.item.checklist.list({ itemId: detailItem.id }),
     spacesService.item.dependencies.list({ itemId: detailItem.id }),
     spacesService.item.dependencies.listBlocks({ blockerItemId: detailItem.id }),
+    loadInvitationContext({
+      ...params,
+      userId: params.userId,
+      canWrite: params.canWrite && !(recurringContext && !recurringContext.isOverride),
+      item: detailItem,
+    }),
   ]);
   return projectItemDetail({
+    invitationContext,
     item: detailItem,
     work,
     comments,
@@ -805,16 +856,18 @@ export const loadSpacesViewSnapshot = async (
   });
 };
 
-export const loadSpaceItemDetail = async (params: {
-  user: AuthUser;
-  spaceId: string;
-  itemId: string;
-  occurrenceId?: string | null;
-  dateConfig?: DateContext;
-  cookieHeader?: string;
-  authorizationHeader?: string;
-  authority: RequestAuthority | null;
-}): Promise<{ kind: "ok"; detail: SpaceItemDetail } | Extract<SpacesWorkspaceState, { kind: "notFound" | "accessDenied" }>> => {
+export const loadSpaceItemDetail = async (
+  params: InvitationReadRequest & {
+    user: AuthUser;
+    spaceId: string;
+    itemId: string;
+    occurrenceId?: string | null;
+    dateConfig?: DateContext;
+    cookieHeader?: string;
+    authorizationHeader?: string;
+    authority: RequestAuthority | null;
+  },
+): Promise<{ kind: "ok"; detail: SpaceItemDetail } | Extract<SpacesWorkspaceState, { kind: "notFound" | "accessDenied" }>> => {
   const { t } = spaceMessages.resolve(params.dateConfig?.locale ? [params.dateConfig.locale] : []);
   const [space, permissions] = await Promise.all([
     spacesService.space.get({ id: params.spaceId }),
@@ -849,7 +902,7 @@ export const loadSpaceItemDetail = async (params: {
     viewerUserId: params.user.id,
     pagination: { page: 1, perPage: COMMENT_PAGE_SIZE },
   });
-  const [work, references, links, attachments, checklist, blockedBy, blocks] = await Promise.all([
+  const [work, references, links, attachments, checklist, blockedBy, blocks, invitationContext] = await Promise.all([
     detailItem.startsAt || detailItem.endsAt ? Promise.resolve(undefined) : spacesService.item.work.read(detailItem.id),
     spacesService.item.references.list({ itemId: detailItem.id }),
     spacesService.item.links.listWithPreviews({ itemId: detailItem.id, spaceId: params.spaceId, mode: "fill" }),
@@ -857,10 +910,17 @@ export const loadSpaceItemDetail = async (params: {
     detailItem.startsAt || detailItem.endsAt ? Promise.resolve([]) : spacesService.item.checklist.list({ itemId: detailItem.id }),
     spacesService.item.dependencies.list({ itemId: detailItem.id }),
     spacesService.item.dependencies.listBlocks({ blockerItemId: detailItem.id }),
+    loadInvitationContext({
+      ...params,
+      userId: params.user.id,
+      canWrite: permissions.canWrite && !(recurringContext && !recurringContext.isOverride),
+      item: detailItem,
+    }),
   ]);
   return {
     kind: "ok",
     detail: await projectItemDetail({
+      invitationContext,
       item: detailItem,
       work,
       comments,
@@ -909,7 +969,10 @@ export const loadSpacesWorkspaceState = async (params: WorkspaceRequest): Promis
   });
 
   const selectedItemDetail = await loadSelectedItemState({
+    mailIntegrationAvailable: params.mailIntegrationAvailable,
+    mailRequest: params.mailRequest,
     selectedItemId: route.selectedItemId,
+    canWrite: permissions.canWrite,
     selectedOccurrenceId: route.selectedOccurrenceId,
     itemsResult,
     spaceId: params.spaceId,

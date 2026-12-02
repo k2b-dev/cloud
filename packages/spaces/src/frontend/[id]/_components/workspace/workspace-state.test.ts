@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import type { RequestAuthority } from "@k2b/cloud/server";
 import type { SpaceItem } from "@/contracts";
+import type { MailIntegrationRequest } from "@/service/mail-integration";
 import { KANBAN_PAGE_SIZE } from "../kanban/bucket-filter";
 
 // Keep the Cloud and Spaces service fixtures inside their own process so
@@ -54,6 +55,11 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
   const TAG_SHORT_ID = "Tag001";
   const calls: string[] = [];
   let permission = "read";
+  let invitationFailed = false;
+  let invitationRequest: MailIntegrationRequest | undefined;
+  let stallInvitations = false;
+  let referencesPending: Promise<never[]> | undefined;
+  const invitationContext = { mailboxes: [], attendees: [], canCancel: false, lastDelivery: null };
   let memberPermission = "read";
   let itemSpaceId = SPACE_ID;
   let listedCommentRecurrenceId: string | null | undefined;
@@ -189,6 +195,20 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
 
   mock.module("@/service", () => ({
     spacesService: {
+      calendarInvitations: {
+        getEventInvitationContext: async (params: { request: MailIntegrationRequest }) => {
+          calls.push("invitations.context");
+          invitationRequest = params.request;
+          if (stallInvitations)
+            await new Promise((_, reject) => {
+              const signal = params.request.signal!;
+              if (signal.aborted) reject(signal.reason);
+              else signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+            });
+          if (invitationFailed) throw new Error("Unavailable");
+          return { ok: true, data: invitationContext };
+        },
+      },
       space: {
         get: async () => {
           calls.push("space.get");
@@ -228,7 +248,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
           return { ...loadedItem, spaceId: itemSpaceId };
         },
         getRecurringOverride: async () => loadedOverride,
-        references: { list: async () => [] },
+        references: { list: async () => referencesPending ?? [] },
         links: { listWithPreviews: async () => [] },
         work: { read: async () => ({ claim: null, progress: null, result: null }) },
         attachments: { list: async () => [] },
@@ -286,6 +306,10 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
   beforeEach(() => {
     calls.splice(0);
     permission = "read";
+    invitationFailed = false;
+    invitationRequest = undefined;
+    stallInvitations = false;
+    referencesPending = undefined;
     itemSpaceId = SPACE_ID;
     loadedItem = item;
     loadedOverride = null;
@@ -559,6 +583,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
     });
 
     test("loads one generated occurrence with an occurrence-scoped comment target", async () => {
+      permission = "write";
       const recurrenceId = "2026-07-17T09:00:00.000Z";
       loadedItem = {
         ...item,
@@ -573,6 +598,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
       };
 
       const state = await loadSpacesWorkspaceState({
+        mailIntegrationAvailable: true,
         authority,
         user: { id: USER_ID, roles: ["user"] },
         cookieHeader: "session=test",
@@ -584,6 +610,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
 
       expect(state.kind).toBe("ok");
       if (state.kind !== "ok") return;
+      expect(calls).not.toContain("invitations.context");
       expect(state.selectedItemDetail?.recurringContext).toEqual({
         seriesItemId: ITEM_SHORT_ID,
         recurrenceId,
@@ -645,6 +672,90 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
         isOverride: true,
       });
       expect(detail.detail.commentTarget).toEqual({ itemId: ITEM_SHORT_ID, recurrenceId });
+    });
+
+    test("a writable event detail carries invitation context, including a failed read without a retry", async () => {
+      permission = "write";
+      loadedItem = { ...item, startsAt: "2026-07-01T09:00:00.000Z", endsAt: "2026-07-01T10:00:00.000Z" };
+      const read = (mailIntegrationAvailable = true) =>
+        loadSpaceItemDetail({
+          mailIntegrationAvailable,
+          authority: null,
+          user: { id: USER_ID, roles: ["user"] },
+          spaceId: SPACE_ID,
+          itemId: ITEM_ID,
+        });
+      const success = await read();
+      expect(success.kind).toBe("ok");
+      if (success.kind === "ok") expect(success.detail.invitationContext).toEqual(invitationContext);
+      invitationFailed = true;
+      const failed = await read();
+      if (failed.kind !== "ok") throw new Error("Expected event detail");
+      expect(failed.detail.invitationContext).toBeNull();
+      expect(calls.filter((call) => call === "invitations.context")).toHaveLength(2);
+      permission = "read";
+      const readonly = await read();
+      if (readonly.kind !== "ok") throw new Error("Expected event detail");
+      expect(readonly.detail.invitationContext).toBeUndefined();
+      expect(calls.filter((call) => call === "invitations.context")).toHaveLength(2);
+      permission = "write";
+      await read(false);
+      expect(calls.filter((call) => call === "invitations.context")).toHaveLength(2);
+    });
+
+    test("invitation options start beside detail reads and forward tracing and cancellation", async () => {
+      permission = "write";
+      loadedItem = { ...item, startsAt: "2026-07-01T09:00:00.000Z", endsAt: "2026-07-01T10:00:00.000Z" };
+      let release!: (value: never[]) => void;
+      referencesPending = new Promise((resolve) => {
+        release = resolve;
+      });
+      const controller = new AbortController();
+      const pending = loadSpaceItemDetail({
+        authority: null,
+        user: { id: USER_ID, roles: ["user"] },
+        spaceId: SPACE_ID,
+        itemId: ITEM_ID,
+        mailIntegrationAvailable: true,
+        mailRequest: { signal: controller.signal, requestId: "request-one", traceparent: "trace-one", tracestate: "state-one" },
+      });
+      try {
+        for (let turn = 0; turn < 30 && !invitationRequest; turn++) await Promise.resolve();
+        expect(invitationRequest).toMatchObject({ requestId: "request-one", traceparent: "trace-one", tracestate: "state-one" });
+        expect(invitationRequest?.signal?.aborted).toBe(false);
+        controller.abort();
+        expect(invitationRequest?.signal?.aborted).toBe(true);
+      } finally {
+        release([]);
+        await pending;
+      }
+    });
+
+    test("a stalled invitation read ends at the ordinary request budget and preserves a retryable snapshot", async () => {
+      permission = "write";
+      loadedItem = { ...item, startsAt: "2026-07-01T09:00:00.000Z", endsAt: "2026-07-01T10:00:00.000Z" };
+      stallInvitations = true;
+      const deadline = new AbortController();
+      const timeout = spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+      const pending = loadSpaceItemDetail({
+        authority: null,
+        user: { id: USER_ID, roles: ["user"] },
+        spaceId: SPACE_ID,
+        itemId: ITEM_ID,
+        mailIntegrationAvailable: true,
+      });
+      try {
+        for (let turn = 0; turn < 30 && !invitationRequest; turn++) await Promise.resolve();
+        expect(timeout).toHaveBeenCalledWith(10_000);
+        deadline.abort(new DOMException("Timed out", "TimeoutError"));
+        const detail = await pending;
+        if (detail.kind !== "ok") throw new Error("Expected event detail");
+        expect(detail.detail.invitationContext).toBeNull();
+      } finally {
+        deadline.abort();
+        timeout.mockRestore();
+        await pending;
+      }
     });
 
     test("fails closed before reading cursor or snapshot data", async () => {
