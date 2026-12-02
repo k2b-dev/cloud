@@ -1145,7 +1145,10 @@ export const Notice = (props: NoticeProps) => (
     <span class="k2-notice-text">{props.children}</span>
     <Show when={props.actions?.length || props.primary}>
       <span class="k2-notice-end">
-        <For each={props.actions}>{(action) => <ActionButton action={action} variant="text" />}</For>
+        {/* A deed keeps its words while busy: key those, so rebuilt action data keeps focus and a reorder cannot give it to another deed. */}
+        <For each={props.actions?.map((action) => action.label)}>
+          {(_, index) => <ActionButton action={props.actions![index()]!} variant="text" />}
+        </For>
         <Show when={props.primary}>{(primary) => <ActionButton action={primary()} variant="secondary" />}</Show>
       </span>
     </Show>
