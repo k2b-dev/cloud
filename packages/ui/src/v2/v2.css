@@ -9025,6 +9025,72 @@
   display: flex;
 }
 
+/* The one look of the floating bars (SelectionBar, UnsavedBar, ActionBar; approved mockup cloud-dev/selection-bar v8 and
+   the maintainer's decision of 02.12.): light, the app's colour with a 1 px edge a step darker and the float shadow;
+   dark, a light grey (n600) with the darkest ink (n50). Their words, symbols and keys take the ink that reads on the
+   surface, white or black by its lightness, so any app colour keeps 4.5:1; the filled action is that ink with the
+   surface's colour as its words. Each bar is concentric: its radius is that of the button in its corner plus the room
+   around it (16, 14 or 12 px). */
+.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) {
+  --k2-float-bg: var(--k2-app, var(--k2-blue));
+  /* white below the lightness where black reads better, black above it (WCAG: both at 4.5:1 at the turn) */
+  --k2-float-ink: oklch(from var(--k2-float-bg) clamp(0, (0.6 - l) * 1000, 1) 0 0);
+  --k2-float-quiet: color-mix(in srgb, var(--k2-float-ink) 80%, var(--k2-float-bg));
+  --k2-float-bad: var(--k2-float-ink);
+  --k2-float-edge: color-mix(in srgb, var(--k2-float-bg) 80%, #000000);
+  background: var(--k2-float-bg);
+  color: var(--k2-float-ink);
+  box-shadow: 0 0 0 1px var(--k2-float-edge), var(--k2-float);
+}
+@media screen {
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar),
+  .k2-ui.dark :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar),
+  .k2-ui[data-theme="dark"] :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) {
+    --k2-float-bg: var(--k2-n600);
+    --k2-float-ink: var(--k2-n50);
+    --k2-float-bad: color-mix(in srgb, var(--k2-bad) 25%, var(--k2-n50));
+    box-shadow: var(--k2-float);
+  }
+  /* in dark the filled action keeps the page's primary, as the mockup draws it */
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) .k2-btn[data-variant="primary"],
+  .k2-ui.dark :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) .k2-btn[data-variant="primary"],
+  .k2-ui[data-theme="dark"] :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) .k2-btn[data-variant="primary"] {
+    border-color: var(--k2-primary);
+    background: var(--k2-primary);
+    color: var(--k2-primary-ink);
+  }
+}
+.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) .k2-btn:not([data-variant="primary"]) {
+  border-color: transparent;
+  background: transparent;
+  color: var(--k2-float-ink);
+}
+.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) .k2-btn:not([data-variant="primary"]) > .k2-icon {
+  color: var(--k2-float-quiet);
+}
+.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) .k2-btn:not([data-variant="primary"], :disabled):hover {
+  background: color-mix(in srgb, var(--k2-float-ink) 14%, transparent);
+}
+.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) .k2-btn[data-variant="primary"] {
+  border-color: var(--k2-float-ink);
+  background: var(--k2-float-ink);
+  color: var(--k2-float-bg);
+}
+.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) .k2-btn:focus-visible {
+  box-shadow: 0 0 0 2px var(--k2-float-bg), 0 0 0 4px var(--k2-float-ink);
+}
+/* the dot of the save bar reads on the surface: the ink in light, the waiting colour mixed into it in dark */
+.k2-ui .k2-scroll > .k2-unsaved > .k2-dot {
+  background: var(--k2-float-ink);
+}
+@media screen {
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-scroll > .k2-unsaved > .k2-dot,
+  .k2-ui.dark .k2-scroll > .k2-unsaved > .k2-dot,
+  .k2-ui[data-theme="dark"] .k2-scroll > .k2-unsaved > .k2-dot {
+    background: color-mix(in srgb, var(--k2-warn-dot) 50%, var(--k2-n50));
+  }
+}
+
 /* UnsavedBar: the unsaved changes of a settings form (look rule 12), "• 1 Änderung nicht gespeichert · Verwerfen ·
    Speichern" on a light floating card (the approved settings frames: one line, an edge and a shadow, no lines of the
    frame), 22 px above the bottom of its pane, in the middle. It never covers what it is about: while it shows, the pane
@@ -9047,11 +9113,11 @@
   display: flex;
   align-items: center;
   gap: 12px;
+  box-sizing: border-box;
+  height: 44px;
   padding: 8px 8px 8px 16px;
-  background: var(--k2-surface);
-  color: var(--k2-text);
-  border-radius: 12px;
-  box-shadow: 0 0 0 1px var(--k2-card-edge), var(--k2-float);
+  /* concentric: the radius of the button in its corner and the 8 px around it */
+  border-radius: calc(var(--k2-r-control) + 8px);
   font: var(--k2-t-row);
 }
 /* docked in the pane's room, out of the column's flow */
@@ -9157,11 +9223,10 @@
   display: flex;
   align-items: center;
   gap: 2px;
+  height: 44px;
   padding: 8px 8px 8px 16px;
-  background: var(--k2-surface);
-  color: var(--k2-text);
-  border-radius: 12px;
-  box-shadow: 0 0 0 1px var(--k2-card-edge), var(--k2-float);
+  /* concentric: the radius of "Aufheben" in its corner and the 8 px around it */
+  border-radius: calc(var(--k2-r-control) + 8px);
   font: var(--k2-t-row);
   white-space: nowrap;
 }
@@ -9221,9 +9286,9 @@
 .k2-ui .k2-selbar-clear kbd {
   font: 500 10.5px/1 var(--k2-font-mono);
   padding: 2px 4px;
-  border: 1px solid var(--k2-line);
+  border: 1px solid color-mix(in srgb, var(--k2-float-ink) 40%, var(--k2-float-bg));
   border-radius: 5px;
-  color: var(--k2-subtle);
+  color: var(--k2-float-quiet);
 }
 .k2-ui .k2-selbar-fail {
   display: flex;
@@ -9231,7 +9296,7 @@
   gap: 6px;
   min-width: 0;
   margin-right: 8px;
-  color: var(--k2-bad);
+  color: var(--k2-float-bad);
 }
 .k2-ui .k2-selbar-why {
   min-width: 0;
@@ -9277,6 +9342,8 @@
   /* 44 px to touch: the bar is 56 px with 6 px around its buttons */
   .k2-ui .k2-selbar {
     --k2-selbar-button: 44px;
+    /* concentric: the 44 px buttons with 6 px around them */
+    border-radius: calc(var(--k2-r-control) + 6px);
     left: 12px;
     right: 12px;
     translate: none;
@@ -9355,11 +9422,11 @@
   display: flex;
   align-items: center;
   gap: 2px;
+  box-sizing: border-box;
+  height: calc(var(--k2-h-control-small) + 8px);
   padding: 4px;
-  background: var(--k2-surface);
-  color: var(--k2-text);
-  border-radius: var(--k2-r-round);
-  box-shadow: 0 0 0 1px var(--k2-card-edge), var(--k2-float);
+  /* concentric: the radius of its buttons and the 4 px around them */
+  border-radius: calc(var(--k2-r-control) + 4px);
 }
 .k2-ui .k2-actionbar-item {
   display: flex;
@@ -9369,7 +9436,6 @@
   height: var(--k2-h-control-small);
   padding: 0 10px;
   gap: 6px;
-  border-radius: var(--k2-r-round);
 }
 .k2-ui .k2-actionbar-item[data-primary] > .k2-btn {
   padding: 0 8px 0 12px;
@@ -9388,20 +9454,20 @@
 .k2-ui .k2-actionbar-keys {
   font: 500 10.5px/1 var(--k2-font-mono);
   padding: 1px 4px;
-  border: 1px solid var(--k2-line);
+  border: 1px solid color-mix(in srgb, var(--k2-float-ink) 40%, var(--k2-float-bg));
   border-radius: 5px;
-  color: var(--k2-subtle);
-  background: var(--k2-surface);
+  color: var(--k2-float-quiet);
+  background: transparent;
   white-space: nowrap;
 }
 .k2-ui .k2-actionbar-item[data-primary] .k2-actionbar-keys {
-  color: var(--k2-white);
-  background: transparent;
-  border-color: rgb(255 255 255 / 0.45);
+  color: inherit;
+  border-color: color-mix(in srgb, currentColor 45%, transparent);
 }
 @media not all and (min-width: 768px) {
   .k2-ui .k2-actionbar {
     align-self: stretch;
+    height: calc(var(--k2-h-control) + 8px);
     bottom: calc(16px + env(safe-area-inset-bottom, 0px));
     margin: auto 0 calc(16px + env(safe-area-inset-bottom, 0px));
   }

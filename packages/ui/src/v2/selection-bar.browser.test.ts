@@ -82,13 +82,13 @@ for (const width of [1440, 390])
       const [left, top, barWidth, barHeight] = after.bar!;
       const [paneLeft, paneTop, paneWidth, paneHeight] = after.pane!;
       if (width < 768) {
-        expect([left! - paneLeft!, paneLeft! + paneWidth! - (left! + barWidth!), barHeight, after.radius]).toEqual([12, 12, 56, "12px"]);
+        expect([left! - paneLeft!, paneLeft! + paneWidth! - (left! + barWidth!), barHeight, after.radius]).toEqual([12, 12, 56, "14px"]);
         expect(paneTop! + paneHeight! - (top! + barHeight!)).toBe(16);
         // the floating main action gives way
         await page.locator(".k2-fab").waitFor({ state: "hidden" });
       } else {
         expect(Math.abs(left! + barWidth! / 2 - (paneLeft! + paneWidth! / 2))).toBeLessThanOrEqual(1);
-        expect([barHeight, after.radius, paneTop! + paneHeight! - (top! + barHeight!)]).toEqual([44, "12px", 22]);
+        expect([barHeight, after.radius, paneTop! + paneHeight! - (top! + barHeight!)]).toEqual([44, "16px", 22]);
       }
       await page.getByText("12 ausgewählt", { exact: true }).waitFor();
       expect((await measureV2Layout(page, { root: ".k2-ws" })).problems).toEqual([]);

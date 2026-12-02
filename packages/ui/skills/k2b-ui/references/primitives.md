@@ -1571,6 +1571,12 @@ For a button whose only deed is its menu, use `Menu` with words or an
   one floating bar at a time. Offer `all` only where the server knows the
   number and runs the deed on the whole list. Use it in place of
   `StatusRow selection` in a list.
+- The floating bars (`SelectionBar`, `UnsavedBar`, `ActionBar`) share one
+  look: in light the app's colour with an edge a step darker, in dark a
+  light grey; their words, symbols and keys take the ink that reads on that
+  surface (white or black, 4.5:1 for any app colour), and the filled action
+  is that ink with the surface's colour as its words. Each is concentric:
+  its radius is that of the button in its corner plus the room around it.
 - `useToast()`: call it in the component, then
   `toast("In „Lieferanten“ verschoben", { undo: moveBack, status: "ok" })`.
   The returned id goes to `toast.dismiss(id)` to close only that toast without running its action, even before the Workspace loads; gone or unknown ids do nothing.
