@@ -99,7 +99,6 @@ import type { AssistantProjectContextSnapshot } from "../project-context";
 import type { SecretTitles } from "../secret-titles";
 import type { AssistantSidebarChat, AssistantSidebarSnapshot } from "../sidebar";
 import type { WaitingAutomation } from "../waiting-automations";
-import AssistantApprovalsView from "./AssistantApprovalsView";
 import AssistantAuthoringStop from "./AssistantAuthoringStop";
 import {
   AssistantChatContextContent,
@@ -167,7 +166,6 @@ import { resolveChatFileLink } from "./chat-file-link";
 import { revealChatDelivery } from "./chat-sidebar-layout";
 import { chatSidebarMessages } from "./chat-sidebar-messages";
 import { AssistantCodeDecisionEntry } from "./code-decision-deferred";
-import { AssistantCodeDetail, AssistantCodeView } from "./code-deferred-views";
 import type { CodeOverviewPage } from "./code-overview";
 import { AssistantCodeVersionCard } from "./code-version-card-deferred";
 import { createCodeVersionCardStore } from "./code-version-card-store";
@@ -3566,43 +3564,8 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     <>
       <PanelTop />
       <Show
+        // The views beside the chat (Waiting for you, Code, the settings) are the frames' own.
         when={!mainView()}
-        fallback={
-          <>
-            <Show
-              when={codeOpen()}
-              fallback={
-                <AssistantApprovalsView
-                  initial={approvalsRendered() ? props.approvals.page : undefined}
-                  questions={() => waiting().entries}
-                  questionsPage={openQuestions}
-                  onJump={(question) => void jumpToQuestion(question)}
-                  initialAutomations={approvalsRendered() ? props.initialAutomations : undefined}
-                  timeZone={props.timeZone}
-                />
-              }
-            >
-              <Show
-                when={codeRendered() && props.code?.detail}
-                fallback={
-                  <AssistantCodeView
-                    userId={props.userId}
-                    timeZone={props.timeZone}
-                    initial={codeRendered() ? props.code?.page : undefined}
-                    onCreateInChat={createFromCodeView}
-                  />
-                }
-              >
-                {(detail) => <AssistantCodeDetail data={detail()} />}
-              </Show>
-            </Show>
-            <Show when={props.embedded}>
-              <div class="mx-auto w-full max-w-3xl shrink-0 px-[var(--ui-space-section)] pb-[var(--ui-space-section)]">
-                <PanelRow />
-              </div>
-            </Show>
-          </>
-        }
       >
         <Show
           keyed
@@ -3873,6 +3836,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     artifactWorkspace,
     artifactCopy,
     MainContent,
+    PanelRow,
     TabsContent,
     codeHref,
     activeConversation,

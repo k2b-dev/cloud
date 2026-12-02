@@ -19,7 +19,7 @@ mock.module("@k2b/cloud/browser/live", () => ({
 const bootstrap = createDomTestHarness();
 const { WAITING_NOW, waitingChatHistory, waitingFixture, waitingStripSummary } = await import("./waiting-questions.fixture");
 const { LocaleProvider } = await import("@k2b/ui");
-// The shared count logic, seen through the panel, which keeps the v1 sidebar; the v2 page has its own browser tests.
+// The shared count logic, seen through the panel, which has no sidebar; the v2 page has its own browser tests.
 const { default: Workspace } = await import("./AssistantPanel.island");
 // The v2 page: its sidebar (Nav) carries the dots and the count of what waits.
 const { default: PageWorkspace } = await import("./AssistantWorkspace.island");
@@ -48,6 +48,9 @@ const chat = (id: string, title: string, runStatus: AiConversation["runStatus"])
   createdAt: now,
   updatedAt: now,
 });
+
+/** "Waiting for you" as both frames draw it: the v2 pane in the chat's place. */
+const WAITING = '[data-k2-part="Pane"][aria-label="Wartet auf dich"]';
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -370,10 +373,7 @@ test("the page Waiting for you lists the same entries as the row", async () => {
     .entries.map((entry) => entry.replace(/ in .*$/, ""))
     .sort();
   await openFromRow(h);
-  const page = () =>
-    [...h.root.querySelectorAll(".assistant-waiting-page .assistant-waiting-page__row-title")]
-      .map((title) => title.textContent ?? "")
-      .sort();
+  const page = () => [...h.root.querySelectorAll(`${WAITING} [data-waiting-question]`)].map((title) => title.textContent ?? "").sort();
   await waitFor(() => page().length === 2);
   expect(page()).toEqual(row);
   expect(page()).toEqual(["Lieferavise sortieren braucht ein Secret", "Version 2 einschalten"]);
@@ -385,7 +385,7 @@ test("the page Waiting for you lists the same entries as the row", async () => {
   await waitFor(() => page().includes("Morgenbriefing braucht einen Chat"));
   expect(page()).toEqual(["Morgenbriefing braucht einen Chat", "Version 2 einschalten"]);
   // Nothing on the page shows a loading state for it.
-  expect(h.root.querySelector(".assistant-waiting-page [aria-busy='true']")).toBeNull();
+  expect(h.root.querySelector(`${WAITING} [aria-busy='true']`)).toBeNull();
 });
 
 /** A request Mail asks about, as the approvals list returns it, and the same request in the row's list. */
@@ -426,7 +426,7 @@ test("an approval decided on the page keeps its receipt; a new one elsewhere app
   const h = mount(server, here);
   await waitFor(() => subscriptions.length > 0);
   await openFromRow(h);
-  const cards = () => [...h.root.querySelectorAll<HTMLElement>(".assistant-waiting-page article.cloud-approval")];
+  const cards = () => [...h.root.querySelectorAll<HTMLElement>(`${WAITING} article.cloud-approval`)];
   await waitFor(() => cards().length === 1);
   const loads = h.approvalLoads();
 
@@ -450,7 +450,7 @@ test("an approval decided on the page keeps its receipt; a new one elsewhere app
   await h.changed("Wart42");
   await waitFor(() => cards().some((entry) => entry.textContent?.includes("Angebot 2")));
   expect(h.approvalLoads()).toBe(loads + 1);
-  expect(h.root.querySelector(".assistant-waiting-page [aria-busy='true']")).toBeNull();
+  expect(h.root.querySelector(`${WAITING} [aria-busy='true']`)).toBeNull();
 });
 
 test("twenty approvals plus a newer Code version remain reachable with the row's count, including paging retry", async () => {
@@ -472,25 +472,25 @@ test("twenty approvals plus a newer Code version remain reachable with the row's
 
   expect(h.strip()!.querySelector(".assistant-waiting__more")?.getAttribute("aria-label")).toContain("21");
   await openFromRow(h);
-  const cards = () => h.root.querySelectorAll(".assistant-waiting-page article.cloud-approval");
-  const more = () => h.root.querySelector<HTMLButtonElement>(".assistant-waiting-page > .cloud-approvals__more > button");
+  const cards = () => h.root.querySelectorAll(`${WAITING} article.cloud-approval`);
+  const more = () => waitingMore(h);
   await waitFor(() => cards().length === 20 && more() !== null);
   const first = cards()[0];
-  expect(h.root.querySelector('[data-kind="code_activate"]')).toBeNull();
+  expect(versionRow(h)).toBeNull();
   more()!.click();
   // Other sections can already contain alerts; wait for this page's continuation to fail before retrying it.
-  await waitFor(() => Boolean(more()?.parentElement?.querySelector("[role='alert']")));
+  await waitFor(() => Boolean(more()?.closest("[role='alert']")));
   expect(cards()[0]).toBe(first);
   expect(more()!.textContent).toBe("Erneut versuchen");
   expect(more()!.disabled).toBe(false);
   server.pageFails = false;
   more()!.click();
-  await waitFor(() => h.root.querySelector('[data-kind="code_activate"]') !== null);
+  await waitFor(() => versionRow(h) !== null);
   expect(cards()[0]).toBe(first);
-  expect(cards().length + h.root.querySelectorAll('[data-kind="code_activate"]').length).toBe(21);
-  expect(h.root.querySelector('[data-kind="code_activate"]')!.textContent).toContain("Version 2 einschalten");
+  expect(cards().length + h.root.querySelectorAll(`${WAITING} [data-waiting-question]`).length).toBe(21);
+  expect(versionRow(h)!.textContent).toContain("Version 2 einschalten");
   expect(more()).toBeNull();
-  expect(h.root.querySelector(".assistant-waiting-page [aria-busy='true']")).toBeNull();
+  expect(h.root.querySelector(`${WAITING} [aria-busy='true']`)).toBeNull();
 });
 
 const questionPage = (items: AiOpenQuestion[], cursor?: AiOpenQuestionsCursor) =>
@@ -515,7 +515,7 @@ const openFromRow = async (h: ReturnType<typeof mount>) => {
     // One entry has no "+n": the page's address opens it, as Back and Forward do.
     h.window.history.pushState(null, "", "/app/assistant/panel?approvals=1");
     h.window.dispatchEvent(new h.window.PopStateEvent("popstate"));
-    await waitFor(() => h.root.querySelector(".assistant-waiting-page") !== null);
+    await waitFor(() => h.root.querySelector(WAITING) !== null);
     return;
   }
   h.strip()!.querySelector<HTMLButtonElement>(".assistant-waiting__more")!.click();
@@ -525,15 +525,19 @@ const openFromRow = async (h: ReturnType<typeof mount>) => {
   [...h.root.ownerDocument.querySelectorAll<HTMLElement>('[role="menuitem"]')]
     .find((item) => item.textContent?.includes("Alle ansehen"))!
     .click();
-  await waitFor(() => h.root.querySelector(".assistant-waiting-page") !== null);
+  await waitFor(() => h.root.querySelector(WAITING) !== null);
 };
 const openWaitingPage = async (h: ReturnType<typeof mount>) => {
   await waitFor(() => subscriptions.length > 0);
   await openFromRow(h);
-  await waitFor(() => h.root.querySelector(".assistant-waiting-page article.cloud-approval") !== null);
+  await waitFor(() => h.root.querySelector(`${WAITING} article.cloud-approval`) !== null);
 };
+/** "Load more", or "Try again" after a failed read. */
 const waitingMore = (h: ReturnType<typeof mount>) =>
-  h.root.querySelector<HTMLButtonElement>(".assistant-waiting-page > .cloud-approvals__more > button");
+  h.root.querySelector<HTMLButtonElement>(`${WAITING} [data-k2-part="Band"] button, ${WAITING} [data-k2-part="Failed"] button`);
+/** The row of the version to switch on. */
+const versionRow = (h: ReturnType<typeof mount>) =>
+  h.root.querySelector(`${WAITING} [data-waiting-question="code:v2"]`)?.closest<HTMLElement>('[data-k2-part="Row"]') ?? null;
 
 test("one click crosses approval-only pages to reach a version beyond forty approvals and focuses its action", async () => {
   const here = chat("Wart42", "Wartung Oktober", "idle");
@@ -547,16 +551,14 @@ test("one click crosses approval-only pages to reach a version beyond forty appr
   const h = mount(server, here);
   await openWaitingPage(h);
   const more = waitingMore(h)!;
-  expect(more.dataset.size).toBe("sm");
-  expect(more.dataset.variant).toBe("link");
-  expect(more.querySelector(".ti-chevron-down")).not.toBeNull();
+  expect(more.textContent).toContain("Mehr laden");
   more.focus();
   more.click();
-  await waitFor(() => h.root.querySelector('[data-kind="code_activate"]') !== null);
+  await waitFor(() => versionRow(h) !== null);
   expect(h.questionPageLoads.map((cursor) => cursor.id)).toEqual([approvals[19]!.question.id, approvals[39]!.question.id]);
-  expect(h.root.querySelector('[data-kind="code_activate"]')!.textContent).toContain(version.short);
+  expect(versionRow(h)!.textContent).toContain(version.short);
   expect(waitingMore(h)).toBeNull();
-  const action = h.root.querySelector('[data-kind="code_activate"] button');
+  const action = versionRow(h)!.querySelector("button");
   expect(h.document.activeElement).toBe(action);
 });
 
@@ -572,8 +574,8 @@ test("a live snapshot keeps loaded versions in place while reconciling overlaps 
   const h = mount(server, here);
   await openWaitingPage(h);
   waitingMore(h)!.click();
-  await waitFor(() => h.root.querySelector('[data-kind="code_activate"]') !== null);
-  const row = h.root.querySelector('[data-kind="code_activate"]')!;
+  await waitFor(() => versionRow(h) !== null);
+  const row = versionRow(h)!;
   const action = row.querySelector<HTMLButtonElement>("button")!;
   action.focus();
   let release = () => {};
@@ -587,12 +589,12 @@ test("a live snapshot keeps loaded versions in place while reconciling overlaps 
   server.questions = questionPage(server.allQuestions);
   await h.changed("Wart42");
   await waitFor(() => h.questionPageLoads.length === 3);
-  expect(h.root.querySelector('[data-kind="code_activate"]') === row).toBe(true);
+  expect(versionRow(h) === row).toBe(true);
   expect(h.document.activeElement).toBe(action);
   release();
   await waitFor(() => h.questionPageLoads.length === 4);
-  await waitFor(() => h.root.querySelector(".assistant-waiting-page [aria-busy='true']") === null);
-  expect(h.root.querySelector('[data-kind="code_activate"]') === row).toBe(true);
+  await waitFor(() => h.root.querySelector(`${WAITING} [aria-busy='true']`) === null);
+  expect(versionRow(h) === row).toBe(true);
   expect(h.document.activeElement).toBe(action);
   expect(waitingMore(h)).toBeNull();
   expect(h.root.querySelectorAll(`[data-waiting-question="${version.id}"]`)).toHaveLength(1);
@@ -602,7 +604,7 @@ test("a live snapshot keeps loaded versions in place while reconciling overlaps 
   server.allQuestions = server.allQuestions.filter((item) => item.id !== version.id);
   server.questions = questionPage(server.allQuestions);
   await h.changed("Wart42");
-  await waitFor(() => h.root.querySelector('[data-kind="code_activate"]') === null);
+  await waitFor(() => versionRow(h) === null);
   expect(h.questionPageLoads).toHaveLength(6);
 });
 
@@ -622,19 +624,19 @@ test("a failed live reconciliation keeps loaded rows and offers retry even after
   const h = mount(server, here);
   await openWaitingPage(h);
   waitingMore(h)!.click();
-  await waitFor(() => h.root.querySelector('[data-kind="code_activate"]') !== null);
-  const row = h.root.querySelector('[data-kind="code_activate"]');
+  await waitFor(() => versionRow(h) !== null);
+  const row = versionRow(h);
   fail = true;
   await h.changed("Wart42");
-  await waitFor(() => Boolean(waitingMore(h)?.parentElement?.querySelector(".cloud-approvals__more-error")));
-  expect(h.root.querySelector('[data-kind="code_activate"]') === row).toBe(true);
+  await waitFor(() => Boolean(waitingMore(h)?.closest("[role='alert']")));
+  expect(versionRow(h) === row).toBe(true);
   const retry = waitingMore(h)!;
   expect(retry.disabled).toBe(false);
   expect(retry.textContent).toBe("Erneut versuchen");
   fail = false;
   retry.click();
   await waitFor(() => waitingMore(h) === null);
-  expect(h.root.querySelector('[data-kind="code_activate"]') === row).toBe(true);
+  expect(versionRow(h) === row).toBe(true);
   expect(h.questionPageLoads).toHaveLength(5);
 });
 
@@ -650,8 +652,8 @@ test("a loaded version moving onto the first page keeps one row and its focus", 
   const h = mount(server, here);
   await openWaitingPage(h);
   waitingMore(h)!.click();
-  await waitFor(() => h.root.querySelector('[data-kind="code_activate"]') !== null);
-  const row = h.root.querySelector('[data-kind="code_activate"]');
+  await waitFor(() => versionRow(h) !== null);
+  const row = versionRow(h);
   const action = row!.querySelector<HTMLButtonElement>("button")!;
   action.focus();
   server.allQuestions = [version];
@@ -661,8 +663,8 @@ test("a loaded version moving onto the first page keeps one row and its focus", 
   // The live read settles: the snapshot's sidebar load, then the page's own reconciliation.
   await waitFor(() => h.sidebarLoads.length > 0);
   await Bun.sleep(50);
-  expect(h.root.querySelectorAll('[data-kind="code_activate"]')).toHaveLength(1);
-  expect(h.root.querySelector('[data-kind="code_activate"]') === row).toBe(true);
+  expect(h.root.querySelectorAll(`[data-waiting-question="${version.id}"]`)).toHaveLength(1);
+  expect(versionRow(h) === row).toBe(true);
   expect(h.document.activeElement).toBe(action);
   expect(waitingMore(h)).toBeNull();
   expect(h.questionPageLoads).toHaveLength(2);

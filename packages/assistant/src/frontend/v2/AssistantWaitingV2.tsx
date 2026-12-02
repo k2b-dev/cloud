@@ -1,8 +1,8 @@
 import type { AiOpenQuestion } from "@k2b/cloud/ai";
 import Approvals from "@k2b/cloud/approvals/list";
 import { useLocale } from "@k2b/ui";
-import { Band, Button, Canvas, Empty, Failed, List, Loading, Pane, Row, Section, StatusRow, useToast } from "@k2b/ui/v2";
-import { createSignal, For, onMount, Show } from "solid-js";
+import { type Action, Band, Button, Canvas, Empty, Failed, List, Loading, Pane, Row, Section, StatusRow, useToast } from "@k2b/ui/v2";
+import { createSignal, For, type JSX, onMount, Show } from "solid-js";
 import type { WaitingAutomation } from "../../waiting-automations";
 import { type AssistantApprovalsViewProps, createWaitingPage } from "../AssistantApprovalsView";
 import { automationMessages } from "../AssistantWaitingAutomations";
@@ -20,7 +20,15 @@ const EntryTitle = (props: { entry: { id: string; short: string } }) => (
  * about, and the person's automations that need them, each a section of rows with the one way to act. The same state
  * as the v1 view (`createWaitingPage`), so the row above the field, its count and this page agree.
  */
-export default function AssistantWaitingV2(props: AssistantApprovalsViewProps & { total: () => number }) {
+export default function AssistantWaitingV2(
+  props: AssistantApprovalsViewProps & {
+    total: () => number;
+    /** The way back to the chat where no sidebar leads there (the side panel). */
+    back?: Action;
+    /** The side panel's row of "New chat" and "All chats" under the view, as under the chat. */
+    end?: JSX.Element;
+  },
+) {
   const locale = useLocale();
   const t = () => assistantMessages.resolve([locale()]).t;
   const a = () => automationMessages.resolve([locale()]).t;
@@ -80,6 +88,8 @@ export default function AssistantWaitingV2(props: AssistantApprovalsViewProps & 
   return (
     <Pane
       label={t().waitingForYou}
+      back={props.back}
+      wideBack={Boolean(props.back)}
       // The statement only stands when it is true: not while the page loads, not beside a failed read.
       status={
         <Show when={!page.loading() && page.approvals()}>
@@ -96,9 +106,9 @@ export default function AssistantWaitingV2(props: AssistantApprovalsViewProps & 
                   {/* k2b-ui gap: the shared approval list on v2 comes with #4200 (@k2b/cloud/approvals/v2); until then
                       v1's list draws itself here. Keyed by the page read, as in v1. */}
                   <Canvas label={t().waitingApprovals}>
-                    {/* Inside the drawing the list keeps the pane's text edge of 20 px. This padding and the Canvas go with #4200,
+                    {/* Inside the drawing the list keeps the pane's text edge. This padding and the Canvas go with #4200,
                         whose v2 list stands on the pane's edge by itself. */}
-                    <div style={{ padding: "0 20px" }}>
+                    <div style={{ padding: "0 var(--k2-edge, 20px)" }}>
                       <Show when={approvals()} keyed>
                         {(current) => <Approvals app="assistant" initial={current} />}
                       </Show>
@@ -158,6 +168,7 @@ export default function AssistantWaitingV2(props: AssistantApprovalsViewProps & 
       >
         <Failed text={t().waitingFailed} onRetry={() => void page.loadMore()} />
       </Show>
+      {props.end}
     </Pane>
   );
 }
