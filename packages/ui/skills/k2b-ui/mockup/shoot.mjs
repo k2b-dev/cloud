@@ -218,6 +218,42 @@ try {
           return findings;
         });
         for (const finding of rowAndHead) console.warn(`${label} ${width}: ${finding}`);
+        // Rows of several fields (recipes/row-box.tsx): its states, lines and corners.
+        const rowBoxes = await page.evaluate(() => {
+          const findings = new Set();
+          const near = (a, b) => Math.abs(a - b) <= 1.1;
+          const px = Number.parseFloat;
+          for (const editor of document.querySelectorAll('[data-v2="RowBox"], [data-v2^="RowBox "]')) {
+            for (const row of editor.querySelectorAll(".zk-row")) {
+              const line = getComputedStyle(row);
+              if (px(line.borderTopWidth) + px(line.borderBottomWidth) > 0) findings.add("a line between rows; space parts them");
+              const box = row.querySelector(".zk-box");
+              if (!box) continue;
+              if (
+                ["src", "need", "invalid", "locked"].some((state) => box.hasAttribute(`data-${state}`) || row.hasAttribute(`data-${state}`))
+              )
+                findings.add("a state on the box or row; it stands on its cell");
+              const at = box.getBoundingClientRect();
+              const frame = getComputedStyle(box);
+              const radius = px(frame.borderTopLeftRadius) - px(frame.borderTopWidth);
+              for (const cell of box.querySelectorAll(".zk-c")) {
+                const area = cell.getBoundingClientRect();
+                if (!area.width) continue;
+                const style = getComputedStyle(cell);
+                const corners = [
+                  [near(area.left, at.left + 1) && near(area.top, at.top + 1), style.borderTopLeftRadius],
+                  [near(area.right, at.right - 1) && near(area.top, at.top + 1), style.borderTopRightRadius],
+                  [near(area.left, at.left + 1) && near(area.bottom, at.bottom - 1), style.borderBottomLeftRadius],
+                  [near(area.right, at.right - 1) && near(area.bottom, at.bottom - 1), style.borderBottomRightRadius],
+                ];
+                if (corners.some(([there, own]) => there && Math.abs(px(own) - radius) > 0.5))
+                  findings.add(`a corner cell without the box's inner radius of ${radius} px; its edge is cut`);
+              }
+            }
+          }
+          return [...findings];
+        });
+        for (const finding of rowBoxes) console.warn(`${label} ${width}: row box: ${finding}`);
         // Mockup roles, not library APIs; see references/mockups.md. Inspect initial positions after fonts have
         // loaded, before the measurement probes can change the DOM. All findings stay non-fatal.
         const threadAndOverlays = await page.evaluate(() => {

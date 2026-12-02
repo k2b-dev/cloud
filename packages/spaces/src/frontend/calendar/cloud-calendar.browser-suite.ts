@@ -117,7 +117,7 @@ const pageHtml = (data: Case, url: URL) => {
     `<link rel="stylesheet" href="/ui/onest.css"><link rel="stylesheet" href="/ui/tabler.css"><style>${css}</style>` +
     "<style>solid-client,solid-island{display:contents}</style></head>" +
     // The page as Spaces draws it on v2: the workspace fills the window.
-    `<body class="k2b-ui" data-theme="${theme}" style="margin:0"><main class="k2-ui" style="display:flex;flex-direction:column;height:100dvh;box-sizing:border-box">${serverBody(data, `${url.pathname}${url.search}`)}</main>` +
+    `<body class="k2b-ui" data-theme="${theme}" style="margin:0"><main class="k2-ui" data-k2-host-navigation style="display:flex;flex-direction:column;height:100dvh;box-sizing:border-box">${serverBody(data, `${url.pathname}${url.search}`)}</main>` +
     `<script>${controller}</script><script type="module">await document.fonts.ready;document.documentElement.dataset.serverStatus=document.querySelector('${STATUS}')?.textContent??'';` +
     (data.holdMount ? "await new Promise(resolve=>{window.mountCalendar=resolve});" : "") +
     "await Promise.all(Array.from(document.querySelectorAll('solid-island'),e=>import('/_ssr/'+e.dataset.id+'.js')));document.documentElement.dataset.ready='true';</script></body></html>"

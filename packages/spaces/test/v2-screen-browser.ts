@@ -82,7 +82,7 @@ export const createScreenBrowser = (entry: string) => {
     `<!doctype html><html lang="${locale}" class="light" data-state="${state}"><head><meta charset="utf-8">` +
     `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="${ORIGIN}/tabler-icons.css">` +
     `<style>${css}</style><style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
-    `<body class="k2b-ui k2-ui"${pageMenu ? " data-k2-host-menu" : ""}><div id="root"></div><script type="module" src="/harness.js"></script></body></html>`;
+    `<body class="k2b-ui k2-ui" ${pageMenu ? "data-k2-host-menu" : "data-k2-host-navigation"}><div id="root"></div><script type="module" src="/harness.js"></script></body></html>`;
 
   /** Opens an address; `pages` are the paths the harness answers as a page, `api` answers everything under `/api/`. */
   const open = async (

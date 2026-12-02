@@ -453,15 +453,17 @@ stacked one under the other.
   the views take the remaining width and overflow through `Tabs`, not a
   second row. There is one search place. The supported composition is a
   `Bar` with location and `Tabs` in an `Inline` in `start`, controls in
-  `end`; do not add a separate `Pane head` for views. Current port gap:
-  `Workspace head` makes that `Bar` 56 px, with no 44 px prop, and its
-  drawer trigger is tablet-only. A standalone mockup without the Cloud
-  shell draws the menu button and its navigation sheet in that one row
-  (`#menu` in the starter). **Standalone navigation port gap (#5059 item
-  39):** v2 `Workspace` supplies neither on the phone. Until it does, the
-  host owns the menu and sheet; report the missing standalone frame support
-  rather than claim `Workspace` provides it. The 44 px height gap is
-  separate (#5059 item 5).
+  `end`; do not add a separate `Pane head` for views. A standalone
+  `Workspace` with a sidebar supplies the menu button and this 44 px row.
+  The menu opens the sidebar as the existing navigation sheet, keeping its
+  nodes and state. A host that already owns the phone bar marks the v2
+  scope with `data-k2-host-search`, `data-k2-host-menu` or
+  `data-k2-host-navigation`; its own bar remains the single menu, including
+  inside nested `k2-ui` scopes. Use the navigation marker when the host
+  offers neither search nor a page menu. The server sends the standalone
+  head at its final height before any client script runs. A static
+  mockup without the Cloud shell draws the same button and sheet
+  (`#menu` in the starter).
   While a detail is open, its back/location takes the same bar and the
   list's views give way (`Pane back`), as the starter's `#detail` shows.
 - The main action floats at the bottom right (48 px high); the end of
