@@ -1,6 +1,8 @@
-import { AdminGuardError, withAdminTransaction, withAccountAdminTransaction } from "./accounts/admin-guard";
-import { AppApprovalError, type AppApprovalConfig, readAppApprovalConfig } from "./app-approval-config";
-export { AppApprovalError, readAppApprovalConfig, type AppApprovalConfig } from "./app-approval-config";
+import { AdminGuardError, withAccountAdminTransaction, withAdminTransaction } from "./accounts/admin-guard";
+import { type AppApprovalConfig, AppApprovalError, readAppApprovalConfig } from "./app-approval-config";
+
+export { type AppApprovalConfig, AppApprovalError, readAppApprovalConfig } from "./app-approval-config";
+
 import type { SQL } from "bun";
 import type { z } from "zod";
 import { lazySync } from "../_internal/process-sync";

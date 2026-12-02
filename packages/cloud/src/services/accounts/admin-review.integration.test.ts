@@ -1,21 +1,20 @@
 import { afterAll, beforeAll, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
+import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
 import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { sql } from "../../runtime/clients";
-import * as settings from "../settings";
 import { freeipa } from "../../server/services";
 import { accountLifecycle } from "../account-lifecycle";
 import { processIpaBackfillAccount } from "../account-lifecycle/ipa-backfill";
-import { setAccountAdmin } from "./admins";
-import { remoteAdminMutation } from "./admin-remote";
-import { setExpiry } from "../ipa/users";
-import { lockAdmins, withAdminTransaction, listUsableAdmins } from "./admin-guard";
 import { removeMember } from "../ipa/groups";
-import { session } from "../session";
-import { accountsAppService } from "./app";
-import { deleteUser, demoteToGuest } from "../ipa/users";
-import * as users from "./users";
-import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
+import { deleteUser, demoteToGuest, setExpiry } from "../ipa/users";
 import { providers } from "../providers";
+import { session } from "../session";
+import * as settings from "../settings";
+import { listUsableAdmins, lockAdmins, withAdminTransaction } from "./admin-guard";
+import { remoteAdminMutation } from "./admin-remote";
+import { setAccountAdmin } from "./admins";
+import { accountsAppService } from "./app";
+import * as users from "./users";
 
 suiteFor("database", "valkey")("administrator review regressions", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;

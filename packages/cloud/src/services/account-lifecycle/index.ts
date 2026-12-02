@@ -1,10 +1,10 @@
-import { listUsableAdmins, withAdminTransaction } from "../accounts/admin-guard";
 import type { User } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { err, fail, freeipa, ok, type Result } from "../../server/services";
 import { dates } from "../../shared";
 import { accountLockedSql } from "../account-lock";
 import { getConfiguredExpiryDays, parseIpaAccountTransitionPolicy } from "../account-model";
+import { listUsableAdmins, withAdminTransaction } from "../accounts/admin-guard";
 import { applyIpaAccountTransitionPolicy } from "../accounts/switching";
 import { audit } from "../audit";
 import { getFreeIpaConfig } from "../freeipa-config";

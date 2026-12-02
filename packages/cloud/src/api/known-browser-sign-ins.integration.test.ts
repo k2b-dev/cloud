@@ -3,8 +3,10 @@ import { Hono } from "hono";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
 import "../../../../scripts/fixtures/authorization-preload";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { env } from "../config/env";
 import * as requestContext from "../server/request-context";
+import { lockAdmins } from "../services/accounts/admin-guard";
 import { AppApprovalError, appApproval } from "../services/app-approval";
 import { authFlows } from "../services/auth-flows";
 import {
@@ -20,8 +22,6 @@ import * as settings from "../services/settings";
 import { webauthn } from "../services/webauthn";
 import { createAppApprovalRoutes } from "./app-approval";
 import { createAuthRoutes } from "./auth";
-import { meterSql } from "../../../../scripts/fixtures/sql-meter";
-import { lockAdmins } from "../services/accounts/admin-guard";
 
 // Same real authority and route fixtures as legal-consent.integration.test.ts.
 // Only credential verification is stubbed; session.create and persistence remain real.

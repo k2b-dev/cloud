@@ -100,10 +100,7 @@ export const isOAuthTokenEpochCurrent = (payload: JWTPayload, liveEpoch: unknown
 };
 
 /** Resolve the live OAuth client/principal, then check current account-category policy. */
-export const resolveOAuthTokenActor = async (
-  payload: JWTPayload,
-  query: typeof sql = sql,
-): Promise<AuthenticatedOAuthToken | null> => {
+export const resolveOAuthTokenActor = async (payload: JWTPayload, query: typeof sql = sql): Promise<AuthenticatedOAuthToken | null> => {
   const clientId = getStringClaim(payload, "client_id");
   if (!clientId) return null;
   const scopes = parseScopeClaim(payload);

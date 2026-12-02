@@ -1,4 +1,3 @@
-import { AdminGuardError, withAdminTransaction } from "./accounts/admin-guard";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import {
   type AuthenticationResponseJSON,
@@ -15,6 +14,7 @@ import type { User, WebAuthnPasskey } from "../contracts/shared";
 import { redis, sql } from "../runtime/clients";
 import { isAccountLocked } from "./account-lock";
 import { accounts } from "./accounts";
+import { AdminGuardError, withAdminTransaction } from "./accounts/admin-guard";
 import { audit } from "./audit";
 import { logger } from "./logging";
 import { isUniqueViolation, toPgTextArray } from "./postgres";
@@ -50,6 +50,7 @@ type StoredWebAuthnPasskey = WebAuthnPasskey & {
 };
 
 import { resolveWebAuthnRp, type WebAuthnRp } from "./webauthn-rp";
+
 export { resolveWebAuthnRp, type WebAuthnRp } from "./webauthn-rp";
 
 const loadRp = async (): Promise<WebAuthnRp> =>

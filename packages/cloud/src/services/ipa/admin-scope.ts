@@ -1,9 +1,9 @@
 import type { SQL } from "bun";
 import type { MutationResult } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
-import { audit, type AuditActor } from "../audit";
-import { getFreeIpaConfig } from "../freeipa-config";
 import { AdminScopeChangeError, listUsableAdmins } from "../accounts/admin-guard";
+import { type AuditActor, audit } from "../audit";
+import { getFreeIpaConfig } from "../freeipa-config";
 
 export const readIpaAdminScope = async (tx: SQL) => {
   const config = await getFreeIpaConfig(tx);

@@ -1,10 +1,10 @@
-import { adminMutation } from "../../accounts/admin-guard";
-import { setAccountAdmin } from "../../accounts/admins";
 import type { MutationResult, UserProfile } from "../../../contracts/shared";
 import { coreUserEventPublisher } from "../../../events/core-user-created";
 import { sql } from "../../../runtime/clients";
 import { isAccountCategoryAllowed } from "../../account-category-policy";
 import { writeDeletedAccountAudit } from "../../account-lifecycle/audit";
+import { adminMutation } from "../../accounts/admin-guard";
+import { setAccountAdmin } from "../../accounts/admins";
 import { emailAlreadyUsed, findAccountsByEmail, lockAccountEmail, normalizeAccountEmail } from "../../accounts/email-write";
 import { type EmergencyIdentityRow, hasReservedEmergencyUid, ordinaryAccountIdentity } from "../../accounts/identity";
 import { resolveStoredAdminState } from "../../accounts/model";

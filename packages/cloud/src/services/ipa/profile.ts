@@ -8,9 +8,9 @@
 import { sql } from "../../runtime/clients";
 
 import { calculateIpaProfileFromGroupNames } from "../account-model";
+import { withAccountAdminTransaction } from "../accounts/admin-guard";
 import { ordinaryAccountIdentity } from "../accounts/identity";
 import { getFreeIpaConfig } from "../freeipa-config";
-import { withAccountAdminTransaction } from "../accounts/admin-guard";
 
 type DbRow = Record<string, unknown>;
 

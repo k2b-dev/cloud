@@ -1,19 +1,19 @@
 import { afterAll, beforeAll, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
-import { sql } from "../../runtime/clients";
-import { audit } from "../audit";
-import * as settings from "../settings";
-import * as localUsers from "../providers/local/users";
-import { deleteForUser } from "../webauthn";
-import { buildProjectedUser } from "../session/user";
-import { accountLifecycle } from "../account-lifecycle";
-import { createAppApprovalService, type AppDeviceActions } from "../app-approval";
-import { appDeviceProofMessage, type AppDeviceProof, type AppDeviceRequest, AppDevicePublicKeySchema } from "../../contracts/app-approval";
-import { createTestBrowserSignIn } from "../session/session.test-fixture";
-import { session } from "../session";
 import settingsRoutes from "../../api/admin-core-settings";
+import { type AppDeviceProof, AppDevicePublicKeySchema, type AppDeviceRequest, appDeviceProofMessage } from "../../contracts/app-approval";
+import { sql } from "../../runtime/clients";
+import { accountLifecycle } from "../account-lifecycle";
+import { type AppDeviceActions, createAppApprovalService } from "../app-approval";
+import { audit } from "../audit";
+import * as localUsers from "../providers/local/users";
+import { session } from "../session";
+import { createTestBrowserSignIn } from "../session/session.test-fixture";
+import { buildProjectedUser } from "../session/user";
+import * as settings from "../settings";
+import { deleteForUser } from "../webauthn";
+import { AdminGuardError, listUsableAdmins, lockAdmins, withAdminTransaction } from "./admin-guard";
 import { setAccountAdmin, setAccountLocked } from "./admins";
-import { AdminGuardError, listUsableAdmins, withAdminTransaction, lockAdmins } from "./admin-guard";
 
 let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
 // The imported browser-sign-in fixture releases its keys in a global teardown first.

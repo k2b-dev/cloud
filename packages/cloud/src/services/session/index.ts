@@ -1,4 +1,3 @@
-import { withAccountAdminTransaction } from "../accounts/admin-guard";
 import type { SQL } from "bun";
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
@@ -13,6 +12,7 @@ import { describeRequest } from "../../server/request-context";
 import { isAccountCategoryAllowed } from "../account-category-policy";
 import { isAccountLocked } from "../account-lock";
 import { isAccountExpired } from "../account-model";
+import { withAccountAdminTransaction } from "../accounts/admin-guard";
 import { audit } from "../audit";
 import { IDENTITY_CLOCK_TOLERANCE_SECONDS, IDENTITY_ROLLOUT_MARGIN_MS } from "../identity/constants";
 import { invalidateIdentitySignerCache, type PreparedIdentitySigner, prepareIdentitySigner } from "../identity/key-ring";

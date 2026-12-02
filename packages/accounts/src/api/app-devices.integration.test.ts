@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, setSystemTime, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { type AuthContext, auth } from "@k2b/cloud/server";
 import { pwaDevices } from "@k2b/cloud/services";
@@ -8,8 +8,8 @@ import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import "../../../../scripts/fixtures/authorization-preload";
+import { AppApprovalError, appApproval } from "@k2b/cloud/services/app-approval";
 import users from "./users";
-import { appApproval, AppApprovalError } from "@k2b/cloud/services/app-approval";
 
 const suite = suiteFor("database", "nats", "valkey");
 const created: string[] = [];

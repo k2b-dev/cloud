@@ -1,14 +1,14 @@
-import { afterAll, afterEach, beforeEach, expect, spyOn, test, setSystemTime } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
+import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
+import { lockAdmins, withAdminTransaction } from "../accounts/admin-guard";
 import * as settings from "../settings";
 import { preserveTestSettings } from "../settings/settings.test-fixture";
 import * as groups from "./groups";
 import { add as addIpaGroup } from "./groups";
 import { syncFromIpa, syncUser } from "./sync";
-import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
-import { lockAdmins, withAdminTransaction } from "../accounts/admin-guard";
 
 // A full sync reconciles every FreeIPA account in the database, so this suite owns its database.
 if (testInfra.database && testInfra.valkey && testInfra.nats) {

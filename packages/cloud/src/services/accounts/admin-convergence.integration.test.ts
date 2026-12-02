@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:test";
 import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { sql } from "../../runtime/clients";
-import * as settings from "../settings";
 import { IDENTITY_REFRESH_TIMEOUT_MS } from "../identity/constants";
 import { getIdentityRuntimeConfig, invalidateIdentityRuntimeConfig } from "../identity/runtime-config.last-release.test-fixture";
+import * as settings from "../settings";
 import { applySourceAdmins } from "./source-admins";
 
 suiteFor("database", "valkey")("rolling administrator convergence", () => {

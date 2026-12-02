@@ -7,8 +7,8 @@ import { requireInvocation } from "../server/middleware/invocation";
 import { type CloudInvocationClaims, verifyInvocationToken } from "../services/identity/invocation-token";
 import { buildProjectedUser } from "../services/session/user";
 import { settingsService } from "../services/settings/app";
-import { registerSettings } from "../services/settings/defaults";
 import { CORE_SETTINGS } from "../services/settings/core-settings";
+import { registerSettings } from "../services/settings/defaults";
 import * as diagnostics from "../services/settings/env-status";
 import { createSettingsOpsRoutes, settingsInvocationOperation } from "./settings-ops";
 

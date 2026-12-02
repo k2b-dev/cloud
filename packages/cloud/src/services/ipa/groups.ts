@@ -1,13 +1,13 @@
 import type { BaseGroup, GroupMember, MutationResult } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
+import { adminMutation } from "../accounts/admin-guard";
+import type { AuditActor } from "../audit";
 import { toPgUuidArray } from "../postgres";
+import { guardIpaAdminGroupChange } from "./admin-scope";
 import { ensureFreeIpaMutationAvailable, getIpaUrl } from "./guard";
 import { updateProfileForAffectedUsers, updateUserIpaProfile } from "./profile";
 import { ipaEntryId } from "./reactivation";
-import { adminMutation } from "../accounts/admin-guard";
-import { guardIpaAdminGroupChange } from "./admin-scope";
-import type { AuditActor } from "../audit";
 
 type DbRow = Record<string, unknown>;
 

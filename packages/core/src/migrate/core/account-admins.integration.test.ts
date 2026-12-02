@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { decryptValue, encryptValue } from "@k2b/cloud/services/settings/crypto";
 import { SQL } from "bun";
 import { createDisposableDatabase, databaseSuite } from "../../../../../scripts/fixtures/test-infra";
-import { migrateAccountAdmins, migrateAccountAdminSchema } from "./account-admins";
+import { migrateAccountAdminSchema, migrateAccountAdmins } from "./account-admins";
 
 databaseSuite()("account admin expansion beside last-release readers and writers", () => {
   let original: Awaited<ReturnType<typeof createDisposableDatabase>>;

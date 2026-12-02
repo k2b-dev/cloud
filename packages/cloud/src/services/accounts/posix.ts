@@ -1,4 +1,3 @@
-import { AdminGuardError, type AdminChange, withAdminTransaction } from "./admin-guard";
 import {
   DEFAULT_LINUX_IDENTITY_CONFIGURATION,
   isPosixName,
@@ -15,6 +14,7 @@ import { getFreeIpaConfig } from "../freeipa-config";
 import { readCompleteIpaList } from "../ipa/sync-planning";
 import * as settings from "../settings";
 import { decryptValue } from "../settings/crypto";
+import { type AdminChange, AdminGuardError, withAdminTransaction } from "./admin-guard";
 import { create as createLocalGroup } from "./local-groups";
 
 const CONFIG_KEY = "linux.identity_config";

@@ -1,6 +1,8 @@
 import { remoteAdminMutation } from "./admin-remote";
 import { setAccountAdmin } from "./admins";
+
 export { setAccountLocked as setLocked } from "./admins";
+
 import type { SQL } from "bun";
 import type { BaseUser, MutationResult, PaginationResponse, Role, User, UserProfile, UserProvider } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";

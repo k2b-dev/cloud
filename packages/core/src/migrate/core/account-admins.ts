@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { withTableLock, addColumns } from "@k2b/cloud/services/migration-ddl";
+import { addColumns, withTableLock } from "@k2b/cloud/services/migration-ddl";
 import { invalidateSettingsCache } from "@k2b/cloud/services/settings";
 import { decryptValue, encryptValue } from "@k2b/cloud/services/settings/crypto";
 import type { TransactionSQL } from "bun";

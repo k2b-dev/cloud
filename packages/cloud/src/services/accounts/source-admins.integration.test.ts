@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { sql } from "../../runtime/clients";
-import { applySourceAdmins } from "./source-admins";
-import { withAdminTransaction } from "./admin-guard";
 import * as settings from "../settings";
+import { withAdminTransaction } from "./admin-guard";
+import { applySourceAdmins } from "./source-admins";
 
 suiteFor("database", "valkey")("source administrator reports", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;

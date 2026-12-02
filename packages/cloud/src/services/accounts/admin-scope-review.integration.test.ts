@@ -1,20 +1,20 @@
-import { afterAll, beforeAll, beforeEach, afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
-import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
-import { sql } from "../../runtime/clients";
-import * as settings from "../settings";
-import { freeipa } from "../../server/services";
-import { removeMember, del } from "../ipa/groups";
-import { accountsAppService } from "./app";
-import { session } from "../session";
-import { buildProjectedUser } from "../session/user";
-import { createTestBrowserSignIn } from "../session/session.test-fixture";
-import routes from "../../api/admin-core-settings";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { migratePasskeyRpIds } from "../../../../../packages/core/src/migrate/core/passkey-rp";
+import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
+import routes from "../../api/admin-core-settings";
+import { sql } from "../../runtime/clients";
+import type { RequestAuthority } from "../../server/middleware/auth";
+import { freeipa } from "../../server/services";
+import { del, removeMember } from "../ipa/groups";
+import { providers } from "../providers";
+import { session } from "../session";
+import { createTestBrowserSignIn } from "../session/session.test-fixture";
+import { buildProjectedUser } from "../session/user";
+import * as settings from "../settings";
+import { encryptValue } from "../settings/crypto";
 import { lockAdmins } from "./admin-guard";
 import { listAdminSources, previewSourceAdminOwner, requireAdminMappingConfirmation } from "./admin-sources";
-import type { RequestAuthority } from "../../server/middleware/auth";
-import { providers } from "../providers";
-import { encryptValue } from "../settings/crypto";
+import { accountsAppService } from "./app";
 
 let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
 afterAll(async () => {

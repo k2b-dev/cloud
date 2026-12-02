@@ -3,11 +3,11 @@ import { z } from "zod";
 // Concrete modules, not the server barrel: defineApp imports this file, and the barrel imports defineApp.
 import { type AuthContext, auth } from "../server/middleware/auth";
 import { v } from "../server/middleware/validator";
+import { touchesAdminSignIn } from "../services/accounts/admin-guard";
 import { readAdminSettingsCatalog } from "../services/settings/admin-catalog";
 import { settingsService } from "../services/settings/app";
 import { SETTINGS_MAP } from "../services/settings/defaults";
 import { readEnvSettingsStatus } from "../services/settings/env-status";
-import { touchesAdminSignIn } from "../services/accounts/admin-guard";
 
 export const settingsInvocationOperation = (method: string, key: string) => {
   try {

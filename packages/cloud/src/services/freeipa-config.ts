@@ -1,8 +1,8 @@
 import { X509Certificate } from "node:crypto";
-import { setFreeIpaTlsResolver } from "../server/services/freeipa/tls";
 import type { SQL } from "bun";
-import { readStates, SettingUnreadableError } from "./settings/store";
+import { setFreeIpaTlsResolver } from "../server/services/freeipa/tls";
 import { coreSettings } from "./settings/api";
+import { readStates, SettingUnreadableError } from "./settings/store";
 
 const MAX_CA_CERT_BYTES = 256 * 1024;
 const PEM_CERTIFICATE_PATTERN = /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g;

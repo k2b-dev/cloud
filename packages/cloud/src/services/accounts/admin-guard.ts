@@ -2,11 +2,11 @@ import type { SQL, SQLQuery } from "bun";
 import type { MutationResult } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { readAppApprovalConfig } from "../app-approval-config";
-import { audit, type AuditActor, type AuditTarget } from "../audit";
+import { type AuditActor, type AuditTarget, audit } from "../audit";
 import { getFreeIpaConfig } from "../freeipa-config";
 import { readStates } from "../settings/store";
-import { adminSql, emergencyIdentitySql } from "./identity";
 import { resolveWebAuthnRp } from "../webauthn-rp";
+import { adminSql, emergencyIdentitySql } from "./identity";
 
 export type AdminChange = { action: string; actor?: AuditActor; target?: AuditTarget; forced?: boolean };
 export const touchesAdminSignIn = (keys: string[]): boolean =>

@@ -3,9 +3,9 @@ import { sql } from "../../runtime/clients";
 
 import { freeipa } from "../../server/services/freeipa";
 import { getConfiguredExpiryDays } from "../account-model";
+import { listUsableAdmins, lockAdmins, losesAdminInvariant, withAdminTransaction } from "../accounts/admin-guard";
 import { getFreeIpaConfig } from "../freeipa-config";
 import { logger } from "../logging";
-import { listUsableAdmins, lockAdmins, losesAdminInvariant, withAdminTransaction } from "../accounts/admin-guard";
 
 const log = logger("auth:ipa:backfill");
 const DAY_MS = 24 * 60 * 60 * 1000;
