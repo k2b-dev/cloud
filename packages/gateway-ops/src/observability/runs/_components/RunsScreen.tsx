@@ -258,7 +258,7 @@ export default function RunsScreen(props: RunsScreenProps) {
     // "1+" is more than one: the plural
     return t().runsCount({ count: more ? `${number(shown)}+` : number(shown), n: more ? shown + 1 : shown });
   };
-  const singlePart = () => (single() ? parts()[0] : undefined);
+  const singlePart = () => (parts().length === 1 ? parts()[0] : undefined);
   const pages = () => {
     const part = singlePart();
     if (!part) return 1;
@@ -644,7 +644,7 @@ export default function RunsScreen(props: RunsScreenProps) {
             )}
           </Show>
 
-          {/* the runs: one line each, grouped by kind, a run opens beside the list */}
+          {/* A run opens beside the list; loaded groups keep their places while another result is read. */}
           {/* the count and the order of the list, quiet above it: the tab and the hero already say what matters */}
           <div class="gw-rn-listhead" aria-busy={loading() ? "true" : undefined}>
             <span>{lead()}</span>
@@ -766,14 +766,14 @@ export default function RunsScreen(props: RunsScreenProps) {
           </Show>
         </div>
       </Canvas>
-      <Show when={!failed() && !loading()}>
+      <Show when={!failed()}>
         {/* each kind beside others shows its newest; its own list pages through all of it */}
-        <Show when={!single() && parts().some((part) => part.more)}>
+        <Show when={parts().length > 1 && parts().some((part) => part.more)}>
           <Bar
             end={
               <For each={parts().filter((part) => part.more)}>
                 {(part) => (
-                  <Button variant="text" href={runsHref(query(), onlyKind(part.kind))} forward>
+                  <Button variant="text" href={runsHref(query(), onlyKind(part.kind))} disabled={loading()} forward>
                     {part.total === null
                       ? t().showMore({ kind: kindLabel(part.kind) })
                       : t().showAll({ count: number(part.total), kind: kindLabel(part.kind) })}
@@ -783,15 +783,15 @@ export default function RunsScreen(props: RunsScreenProps) {
             }
           />
         </Show>
-        <Show when={single() && pages() > 1}>
+        <Show when={parts().length === 1 && pages() > 1}>
           <Bar
             start={<Text type="meta">{t().pageOf({ page: page(), pages: pages() })}</Text>}
             end={
               <>
-                <Button icon="chevron-left" href={href({ page: page() - 1, run: null })} disabled={page() <= 1}>
+                <Button icon="chevron-left" href={href({ page: page() - 1, run: null })} disabled={loading() || page() <= 1}>
                   {t().previous}
                 </Button>
-                <Button href={href({ page: page() + 1, run: null })} disabled={page() >= pages()} forward>
+                <Button href={href({ page: page() + 1, run: null })} disabled={loading() || page() >= pages()} forward>
                   {t().next}
                 </Button>
               </>
@@ -859,10 +859,7 @@ export default function RunsScreen(props: RunsScreenProps) {
         }
       >
         <Notice tone="note">{t().minutesNote}</Notice>
-        <Show
-          when={!failed() && (loading() || !minutes()?.error)}
-          fallback={<Failed text={t().minutesUnavailable} onRetry={() => void load(state())} />}
-        >
+        <Show when={!failed() && data() !== null} fallback={<Failed text={t().minutesUnavailable} onRetry={() => void load(state())} />}>
           <Table
             label={t().minutesTab}
             rows={data()?.minutes ?? []}
@@ -893,15 +890,15 @@ export default function RunsScreen(props: RunsScreenProps) {
               { title: t().longest, width: { min: 100, default: 110 }, align: "end", cell: (row) => ms(row.maxDurationMs), drop: true },
             ]}
           />
-          <Show when={!loading() && minutePages() > 1}>
+          <Show when={minutePages() > 1}>
             <Bar
               start={<Text type="meta">{t().pageOf({ page: page(), pages: minutePages() })}</Text>}
               end={
                 <>
-                  <Button icon="chevron-left" href={href({ page: page() - 1, run: null })} disabled={page() <= 1}>
+                  <Button icon="chevron-left" href={href({ page: page() - 1, run: null })} disabled={loading() || page() <= 1}>
                     {t().previous}
                   </Button>
-                  <Button href={href({ page: page() + 1, run: null })} disabled={page() >= minutePages()} forward>
+                  <Button href={href({ page: page() + 1, run: null })} disabled={loading() || page() >= minutePages()} forward>
                     {t().next}
                   </Button>
                 </>

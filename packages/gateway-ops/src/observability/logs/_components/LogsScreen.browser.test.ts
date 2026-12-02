@@ -170,7 +170,7 @@ describe("the log list on v2", () => {
     }
   }, 60_000);
 
-  test("later filters use the current row count and height, and supersede an older read", async () => {
+  test("later filters replace the current rows in place and supersede an older read", async () => {
     for (const view of [desktop, { width: 390, height: 844, touch: true }]) {
       const { context, tab, errors, calls } = await open(view, "/admin/observability/logs?time=last-15m&live=off", {
         answer: (call) => ({ delay: call === 1 ? 2_000 : 500 }),
@@ -179,7 +179,7 @@ describe("the log list on v2", () => {
         expect(calls).toEqual([]);
         const row = view === desktop ? '[data-k2-part="Table"] tbody tr' : '.k2-table-phone [data-k2-part="Row"]';
         const count = await tab.locator(row).count();
-        const height = (await tab.locator(row).first().boundingBox())!.height;
+        const top = (await tab.locator(row).first().boundingBox())!.y;
         const search = tab.getByRole("searchbox", { name: "Search messages" });
         await search.fill("Greylisting");
         const requested = tab.waitForRequest(listRequest);
@@ -188,10 +188,9 @@ describe("the log list on v2", () => {
         const placeholder =
           view === desktop ? '[data-k2-part="Table"] tr[data-loading]' : '.k2-table-phone [data-k2-part="Loading"] .k2-row';
         expect(await tab.locator(placeholder).count()).toBe(count);
-        // settled: the deliberately held later read is the subject; measure its placeholders before the answer.
-        const placeholderHeight = (await tab.locator(placeholder).first().boundingBox())!.height;
-        // k2b-ui gap (#5101): Table always reserves two lines on the phone; this wrapped log row occupies 20 px more.
-        expect(height - placeholderHeight).toBe(view === desktop ? 0 : 20);
+        expect(await tab.locator(row).count()).toBe(view === desktop ? count : 0);
+        // settled: the deliberately held later read is the subject; its replacement starts at the same place.
+        expect((await tab.locator(placeholder).first().boundingBox())!.y).toBe(top);
         await shoot(tab, `later-load-light-${view.width}`);
         await search.fill("Upstream mail");
         await search.press("Enter");
@@ -200,6 +199,55 @@ describe("the log list on v2", () => {
         expect(await tab.getByRole("row", { name: /Greylisting/ }).count()).toBe(0);
         expect(calls).toHaveLength(2);
         expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("grouped later reads reserve the visible group heads as well as entries", async () => {
+    for (const view of [desktop, { width: 390, height: 844, touch: true }]) {
+      for (const group of ["minute", "source"]) {
+        const { context, tab } = await open(view, `/admin/observability/logs?time=last-15m&live=off&group=${group}`, {
+          answer: () => ({ delay: 500 }),
+        });
+        try {
+          const visible =
+            view === desktop
+              ? '[data-k2-part="Table"] tbody tr'
+              : '.k2-table-phone [data-k2-part="List"] > [data-k2-part="Row"], .k2-table-phone [data-k2-part="List"] > .k2-bar[role="presentation"]';
+          const count = await tab.locator(visible).count();
+          const search = tab.getByRole("searchbox", { name: "Search messages" });
+          await search.fill("Greylisting");
+          const requested = tab.waitForRequest(listRequest);
+          await search.press("Enter");
+          await requested;
+          const placeholder =
+            view === desktop ? '[data-k2-part="Table"] tr[data-loading]' : '.k2-table-phone [data-k2-part="Loading"] .k2-row';
+          expect(await tab.locator(placeholder).count()).toBe(count);
+          await tab.getByText("3 of 3 entries").waitFor();
+        } finally {
+          await context.close();
+        }
+      }
+    }
+  }, 60_000);
+
+  test.skip("later loading rows keep equal heights (waits for the shared Loading row height, lane UP #5059 item 34)", async () => {
+    for (const view of [desktop, { width: 390, height: 844, touch: true }]) {
+      const { context, tab } = await open(view, "/admin/observability/logs?time=last-15m&live=off", { answer: () => ({ delay: 500 }) });
+      try {
+        const row = view === desktop ? '[data-k2-part="Table"] tbody tr' : '.k2-table-phone [data-k2-part="Row"]';
+        const height = (await tab.locator(row).first().boundingBox())!.height;
+        const search = tab.getByRole("searchbox", { name: "Search messages" });
+        await search.fill("Greylisting");
+        const requested = tab.waitForRequest(listRequest);
+        await search.press("Enter");
+        await requested;
+        const placeholder =
+          view === desktop ? '[data-k2-part="Table"] tr[data-loading]' : '.k2-table-phone [data-k2-part="Loading"] .k2-row';
+        // settled: the deliberately held later read is the state whose geometry must match.
+        expect((await tab.locator(placeholder).first().boundingBox())!.height).toBe(height);
       } finally {
         await context.close();
       }
@@ -238,6 +286,27 @@ describe("the log list on v2", () => {
       expect(await tab.locator('tr[data-loading], [data-k2-part="Loading"]').count()).toBe(0);
       await tab.getByText("3 of 3 entries").waitFor();
       expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("cleanup after a failed server read leaves one failure and no false live retry claim", async () => {
+    const { context, tab, calls } = await open(desktop, "/admin/observability/logs?time=last-15m", {
+      state: "loadfail",
+      answer: () => ({ status: 503 }),
+    });
+    try {
+      await tab.route(`${origin}/api/logging/cleanup?**`, (route) => route.fulfill({ json: { deleted: 2 } }));
+      await tab.getByRole("button", { name: "More log actions" }).click();
+      await tab.getByRole("menuitem", { name: "Clean up old entries…" }).click();
+      const response = tab.waitForResponse((response) => listRequest(response.request()));
+      await tab.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
+      await response;
+      await settled(tab);
+      expect(calls).toHaveLength(1);
+      expect(await tab.locator('[data-k2-part="Failed"]').count()).toBe(1);
+      expect(await tab.getByText("Live: the log store does not answer, trying again").count()).toBe(0);
     } finally {
       await context.close();
     }

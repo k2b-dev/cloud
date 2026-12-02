@@ -143,6 +143,7 @@ describe("the service pages of Observability on v2", () => {
       expect(calls).toEqual([]);
       await question.getByRole("button", { name: "Lauf abbrechen" }).click();
       await tab.locator('[data-k2-part="Toast"]').waitFor();
+      expect(await tab.locator('[data-k2-part="Toast"]').innerText()).toContain("Workflow-Lauf konnte nicht abgebrochen werden.");
       expect(calls).toEqual([{ path: "/api/gateway/workflows/runs/6f1c2d3e-0000-4000-8000-000000000001/cancel", body: null }]);
       await tab.getByRole("button", { name: "Erneut versuchen" }).click();
       await question.waitFor();
@@ -488,6 +489,41 @@ describe("the service pages of Observability on v2", () => {
       expect(await tab.getByRole("button", { name: "Speichern" }).isDisabled()).toBe(false);
       expect(errors).toEqual([]);
     } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("independent token revocations each send a DELETE while the other is pending", async () => {
+    const deletes: string[] = [];
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { context, tab, errors } = await open(desktop, "metrics", "/admin/observability/metrics?twoTokens=1", {
+      api: async (route, url) => {
+        deletes.push(url.pathname);
+        await held;
+        await route.fulfill({ json: { success: true } });
+      },
+    });
+    try {
+      const buttons = tab.getByRole("button", { name: /Token.*widerrufen/ });
+      expect(await buttons.count()).toBe(2);
+      for (const index of [0, 1]) {
+        await buttons.nth(index).click();
+        const question = tab.getByRole("alertdialog");
+        await question.waitFor();
+        const requested = tab.waitForRequest((request) => request.method() === "DELETE");
+        await question.getByRole("button", { name: "Widerrufen", exact: true }).click();
+        await requested;
+        await question.waitFor({ state: "detached" });
+      }
+      expect(deletes).toEqual(["/api/gateway/metrics/tokens/t1", "/api/gateway/metrics/tokens/t2"]);
+      release();
+      await tab.getByText("Noch keine Bearer-Token für Metriken vorhanden.").waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      release();
       await context.close();
     }
   }, 60_000);

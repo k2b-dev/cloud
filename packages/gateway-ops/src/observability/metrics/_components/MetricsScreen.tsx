@@ -64,7 +64,6 @@ const EXPIRY = ["30", "90", "365", "never", "date"] as const;
 export default function MetricsScreen(props: MetricsScreenProps) {
   const locale = useLocale();
   const t = () => gatewayOpsMessages.resolve([locale()]).t;
-  const toast = useToast();
   const query = createMemo(() => metricsQuery(locale(), props.sources, props.state.filters.source));
   const go = (next: MetricsState, replace = false) => {
     const href = metricsHref(query(), next);
@@ -77,25 +76,6 @@ export default function MetricsScreen(props: MetricsScreenProps) {
   const [revoked, setRevoked] = createSignal<ReadonlySet<string>>(new Set());
   const tokens = () => props.tokens.filter((token) => !revoked().has(token.id));
   const create = { label: t().newToken, icon: "plus", onClick: () => setTokenDialogOpen(true) };
-
-  const revocation = mutation.create({
-    mutation: async (token: MetricsTokenRow, { abortSignal }) => {
-      const response = await fetch(`/api/gateway/metrics/tokens/${encodeURIComponent(token.id)}`, {
-        method: "DELETE",
-        signal: abortSignal,
-      });
-      if (!response.ok) {
-        const body = (await response.json().catch(() => null)) as { message?: string } | null;
-        throw new Error(body?.message ?? t().revokeMetricsTokenFailed);
-      }
-      setRevoked(new Set([...revoked(), token.id]));
-      toast(t().metricsTokenRevoked, { status: "ok" });
-    },
-  });
-  const revoke = async (token: MetricsTokenRow) => {
-    if (await confirm({ title: t().revokeMetricsToken, description: t().revokeTokenConfirm({ name: token.name }), confirm: t().revoke }))
-      return revocation.mutate(token);
-  };
 
   return (
     <AdminWorkspace nav={props.nav}>
@@ -156,25 +136,7 @@ export default function MetricsScreen(props: MetricsScreenProps) {
         <Section icon="key" title={t().bearerTokens} count={tokens().length} summary={t().bearerTokensDescription}>
           <Show when={tokens().length > 0} fallback={<Empty icon="key" text={t().noMetricsTokens} action={create} />}>
             <List label={t().bearerTokens}>
-              <For each={tokens()}>
-                {(token) => (
-                  <Row
-                    icon="key"
-                    lines={[token.name, token.line]}
-                    end={
-                      <Button
-                        variant="ghost"
-                        icon="key-off"
-                        label={t().revokeNamedToken({ name: token.name })}
-                        title={t().revokeMetricsToken}
-                        mutation={revocation}
-                        failed={(error) => error.message}
-                        action={() => void revoke(token)}
-                      />
-                    }
-                  />
-                )}
-              </For>
+              <For each={tokens()}>{(token) => <TokenRow token={token} onRevoked={(id) => setRevoked(new Set([...revoked(), id]))} />}</For>
             </List>
           </Show>
         </Section>
@@ -215,6 +177,48 @@ export default function MetricsScreen(props: MetricsScreenProps) {
       </Pane>
       <CreateTokenDialog open={tokenDialogOpen()} onOpenChange={setTokenDialogOpen} timeZone={props.timeZone} />
     </AdminWorkspace>
+  );
+}
+
+function TokenRow(props: { token: MetricsTokenRow; onRevoked: (id: string) => void }) {
+  const locale = useLocale();
+  const t = () => gatewayOpsMessages.resolve([locale()]).t;
+  const toast = useToast();
+  const revocation = mutation.create({
+    mutation: async (token: MetricsTokenRow, { abortSignal }) => {
+      const response = await fetch(`/api/gateway/metrics/tokens/${encodeURIComponent(token.id)}`, {
+        method: "DELETE",
+        signal: abortSignal,
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { message?: string } | null;
+        throw new Error(body?.message ?? t().revokeMetricsTokenFailed);
+      }
+      props.onRevoked(token.id);
+      toast(t().metricsTokenRevoked, { status: "ok" });
+    },
+  });
+  const revoke = async (token: MetricsTokenRow) => {
+    if (await confirm({ title: t().revokeMetricsToken, description: t().revokeTokenConfirm({ name: token.name }), confirm: t().revoke }))
+      return revocation.mutate(token);
+  };
+
+  return (
+    <Row
+      icon="key"
+      lines={[props.token.name, props.token.line]}
+      end={
+        <Button
+          variant="ghost"
+          icon="key-off"
+          label={t().revokeNamedToken({ name: props.token.name })}
+          title={t().revokeMetricsToken}
+          mutation={revocation}
+          failed={(error) => error.message}
+          action={() => void revoke(props.token)}
+        />
+      }
+    />
   );
 }
 

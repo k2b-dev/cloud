@@ -153,14 +153,39 @@ const shoot = async (tab: Page, name: string) => {
 describe("the runs list on v2", () => {
   test("failed server reads keep their failure until the operator retries", async () => {
     for (const address of ["/admin/observability/runs", "/admin/observability/runs?tab=minutes"]) {
-      const { context, tab, errors, calls } = await open(desktop, address, { state: "storefailed" });
+      const { context, tab, errors, calls } = await open(desktop, address, { state: "storefailed", answer: () => ({ delay: 500 }) });
       try {
         expect(calls).toEqual([]);
         expect(await tab.locator('[data-k2-part="Failed"]').count()).toBe(1);
+        const requested = tab.waitForRequest((request) => new URL(request.url()).pathname.startsWith("/api/gateway/runs"));
         await tab.getByRole("button", { name: "Retry" }).click();
+        await requested;
+        expect(await tab.locator('[data-k2-part="Empty"]').count()).toBe(0);
+        expect(await tab.locator('[data-k2-part="Failed"]').count()).toBe(1);
         await tab.locator('[data-k2-part="Failed"]').waitFor({ state: "detached" });
         expect(calls).toHaveLength(1);
         expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("run and minute pagers stay mounted and disabled during a later read", async () => {
+    for (const address of ["/admin/observability/runs?kind=job", "/admin/observability/runs?tab=minutes"]) {
+      const { context, tab } = await open(desktop, address, { state: "huge", answer: () => ({ delay: 500 }) });
+      try {
+        const pager = tab.getByText("Page 1 of 10", { exact: true });
+        const original = await pager.elementHandle();
+        const search = tab.getByRole("searchbox", { name: "Search runs" });
+        await search.fill("Postfach");
+        const requested = tab.waitForRequest((request) => new URL(request.url()).pathname.startsWith("/api/gateway/runs"));
+        await search.press("Enter");
+        await requested;
+        expect(await original!.evaluate((element) => element.isConnected)).toBe(true);
+        expect(await pager.isVisible()).toBe(true);
+        expect(await tab.getByRole("button", { name: "Next", exact: true }).getAttribute("aria-disabled")).toBe("true");
+        await tab.waitForFunction(() => !window.document.querySelector('[aria-busy="true"]'));
       } finally {
         await context.close();
       }

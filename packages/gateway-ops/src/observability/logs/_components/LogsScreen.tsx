@@ -135,7 +135,7 @@ export default function LogsScreen(props: LogsScreenProps) {
   const active = () => snapshot.loading() || snapshot.refreshing();
   const refreshing = () => readMode() === "replace" && (active() || (!snapshot.error() && snapshot.data()?.source !== source()));
   const error = () => (!data() && snapshot.data()?.error) || (!refreshing() && readMode() === "replace" && snapshot.error());
-  const liveFailed = () => readMode() === "quiet" && snapshot.error() !== null;
+  const liveFailed = () => Boolean(data()) && readMode() === "quiet" && snapshot.error() !== null;
   const load = async (next: LogsState, quiet = false): Promise<boolean> => {
     // A timer never interrupts a person's read, and a failed SSR read waits for their retry.
     if (quiet && (active() || !data() || snapshot.data()?.source !== source())) return true;
@@ -247,6 +247,18 @@ export default function LogsScreen(props: LogsScreenProps) {
   const levelChip = (level: LogLevel) => {
     const status = levelStatus[level as keyof typeof levelStatus];
     return status ? <Chip status={status}>{levelWord(level)}</Chip> : <Chip>{levelWord(level)}</Chip>;
+  };
+  const visibleRowCount = () => {
+    let count = rows().length;
+    let previous: string | undefined;
+    if (state().group) {
+      for (const row of rows()) {
+        const key = state().group === "source" ? row.source : row.minute;
+        if (key !== previous) count++;
+        previous = key;
+      }
+    }
+    return count;
   };
   const groupOf = (row: LogRow) => {
     const all = rows();
@@ -394,14 +406,14 @@ export default function LogsScreen(props: LogsScreenProps) {
               </Notice>
             )}
           </Show>
-          <Show when={readMode() === "quiet" && snapshot.error() && !live()}>
+          <Show when={data() && readMode() === "quiet" && snapshot.error() && !live()}>
             <Failed text={t().storeUnavailable} onRetry={() => void load(state())} />
           </Show>
           <Show when={!error()} fallback={<Failed text={t().storeUnavailable} onRetry={() => void load(state())} />}>
             <Table
               label={t().logs}
               rows={rows()}
-              loading={refreshing() && rows().length > 0 ? { rows: rows().length, lines: 1 } : false}
+              loading={refreshing() && rows().length > 0 ? { rows: visibleRowCount(), lines: 1 } : false}
               rowKey={(row) => row.id}
               sticky
               current={props.entry ?? undefined}
@@ -445,15 +457,15 @@ export default function LogsScreen(props: LogsScreenProps) {
                 { title: t().duration, width: { min: 80, default: 100 }, align: "end", cell: (row) => row.duration ?? "—", drop: true },
               ]}
             />
-            <Show when={!refreshing() && pages() > 1}>
+            <Show when={pages() > 1}>
               <Bar
                 start={<Text type="meta">{t().pageOf({ page: page(), pages: pages() })}</Text>}
                 end={
                   <>
-                    <Button icon="chevron-left" href={href({ page: page() - 1 })} disabled={page() <= 1}>
+                    <Button icon="chevron-left" href={href({ page: page() - 1 })} disabled={refreshing() || page() <= 1}>
                       {t().previous}
                     </Button>
-                    <Button href={href({ page: page() + 1 })} disabled={page() >= pages()} forward>
+                    <Button href={href({ page: page() + 1 })} disabled={refreshing() || page() >= pages()} forward>
                       {t().next}
                     </Button>
                   </>
@@ -477,7 +489,7 @@ export default function LogsScreen(props: LogsScreenProps) {
         onOpenChange={setCleanupOpen}
         onDone={(deleted) => {
           toast(t().deleted({ count: deleted }), { status: "ok" });
-          setReadMode("quiet");
+          setReadMode(data() ? "quiet" : "replace");
           // A confirming read must start after the deletion, even when an older read is already running.
           void snapshot.invalidate().catch(() => {});
         }}
