@@ -495,7 +495,14 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
               <Show when={olderVersionsFailed()}>
                 <Notice
                   tone="bad"
-                  actions={[{ label: t().retry, disabled: versionPages.loadingMore(), onClick: () => void versionPages.loadMore() }]}
+                  actions={[
+                    {
+                      label: t().retry,
+                      icon: "refresh",
+                      disabled: versionPages.loadingMore(),
+                      onClick: () => void versionPages.loadMore(),
+                    },
+                  ]}
                 >
                   {olderVersionsError()}
                 </Notice>

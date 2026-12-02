@@ -1,5 +1,5 @@
 import { LocaleProvider } from "@k2b/ui";
-import { Notice, type TilePreview } from "@k2b/ui/v2";
+import type { TilePreview } from "@k2b/ui/v2";
 import { render } from "solid-js/web";
 import { openNewNotebookDialog } from "../../create-notebook-dialog";
 import NotebooksStart, { type StartTemplate } from "./NotebooksStart";
@@ -141,18 +141,7 @@ const lang = url.searchParams.get("lang") === "en" ? "en" : "de";
 const root = document.getElementById("root");
 if (root) {
   document.documentElement.lang = lang;
-  if (url.searchParams.has("notice-fixture"))
-    render(
-      () => (
-        <div>
-          {(["note", "warn", "bad", "ai"] as const).map((tone) => (
-            <Notice tone={tone}>Ein kurzer Hinweis ohne Titel.</Notice>
-          ))}
-        </div>
-      ),
-      root,
-    );
-  else if (url.searchParams.has("switcher"))
+  if (url.searchParams.has("switcher"))
     // a notebook page that is not v2 yet: its switcher opens the same dialog in a v2 scope of its own
     render(
       () => (

@@ -106,6 +106,10 @@
 .nb-details .nb-dsec:first-child {
   border-top: 0;
 }
+/* The section owns one edge; the inset Notice owns the card's edge, so its frame spans the section's full width. */
+.nb-details .nb-notice-frame {
+  margin-inline: calc(-1 * var(--k2-edge));
+}
 /* The outline is a v2 List (tree lines, #4759) whose rows carry the pane's edge themselves; the section already
    does, so its frame steps out by one edge and the rows' text starts on the section's text edge. */
 .nb-details .nb-tree {

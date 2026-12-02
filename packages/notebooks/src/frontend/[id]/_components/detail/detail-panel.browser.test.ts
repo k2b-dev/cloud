@@ -83,6 +83,7 @@ for (const width of [1440, 390]) {
       await (await moreBacklinks(page)).click();
       const notice = links.locator('[data-k2-part="Notice"]');
       await notice.waitFor();
+      expect(Math.abs((await notice.boundingBox())!.x - (await links.locator("h3").boundingBox())!.x)).toBeLessThanOrEqual(0.5);
       const strip = await notice.elementHandle();
       const height = (await notice.boundingBox())!.height;
       if (process.env.QM_SCREENSHOTS === "1") await page.screenshot({ path: `notebooks-validation/backlinks-failed-light-${width}.png` });

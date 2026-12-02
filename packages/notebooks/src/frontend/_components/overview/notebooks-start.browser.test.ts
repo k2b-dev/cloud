@@ -10,38 +10,6 @@ import { launchBrowser, pageErrors, settled } from "../../../../../ui/test/brows
 // v2 (the notebook switcher): the test answers the notebooks API itself and records what the page asked.
 const ui = `${resolve(import.meta.dir, "../../../../../ui")}/`;
 const created: { path: string; body: unknown }[] = [];
-test("measure the shared Notice without a title at both widths", async () => {
-  for (const width of [1440, 390]) {
-    const page = await open(width, "/app/notebooks?notice-fixture");
-    try {
-      await page.locator('[data-k2-part="Notice"]').first().waitFor();
-      await settled(page);
-      const positions = await page.locator('[data-k2-part="Notice"]').evaluateAll((notices) =>
-        notices.map((notice) => {
-          const icon = notice.querySelector(".k2-icon") ?? notice.firstElementChild!;
-          const text = notice.querySelector(".k2-notice-text")!;
-          const range = document.createRange();
-          range.setStart(text.firstChild!, 0);
-          range.setEnd(text.firstChild!, 1);
-          const line = range.getBoundingClientRect();
-          const sign = icon.getBoundingClientRect();
-          return {
-            tone: notice.getAttribute("data-tone"),
-            iconCentre: sign.y + sign.height / 2,
-            firstTextCentre: line.y + line.height / 2,
-            delta: sign.y + sign.height / 2 - line.y - line.height / 2,
-          };
-        }),
-      );
-      console.info("NOTICE NO TITLE", width, positions);
-      expect(positions.length).toBe(4);
-      if (process.env.QM_SCREENSHOTS === "1") await page.screenshot({ path: `notebooks-validation/notice-fixture-light-${width}.png` });
-    } finally {
-      await page.close();
-    }
-  }
-}, 60_000);
-
 for (const width of [1440, 390])
   test(`${width}: failed notebook creation keeps the form and its recovery`, async () => {
     const page = await open(width, "/app/notebooks?new=blank");
@@ -166,9 +134,7 @@ const open = async (width = 1440, path = "/app/notebooks"): Promise<Page> => {
   errors.push(pageErrors(page));
   await page.goto(new URL(path, httpServer.url).href);
   await page
-    .locator(
-      path.includes("notice-fixture") ? '[data-k2-part="Notice"]' : path.includes("switcher") ? "#root button" : "[data-k2-workspace]",
-    )
+    .locator(path.includes("switcher") ? "#root button" : "[data-k2-workspace]")
     .first()
     .waitFor();
   await page.evaluate(() => document.fonts.ready);

@@ -1140,12 +1140,17 @@ export default function NoteDetails(props: NoteDetailsProps) {
                   </Show>
                   {/* A failed page keeps the loaded rows and says so with Retry. */}
                   <Show when={backlinksFailed()}>
-                    <Notice
-                      tone="bad"
-                      actions={[{ label: t().retry, disabled: backlinksLoading(), onClick: () => void loadMoreBacklinks() }]}
-                    >
-                      {t().backlinksLoadShort}
-                    </Notice>
+                    <div class="nb-notice-frame">
+                      <Notice
+                        inset
+                        tone="bad"
+                        actions={[
+                          { label: t().retry, icon: "refresh", disabled: backlinksLoading(), onClick: () => void loadMoreBacklinks() },
+                        ]}
+                      >
+                        {t().backlinksLoadShort}
+                      </Notice>
+                    </div>
                   </Show>
                   <Show when={backlinksHasNext() && !backlinksFailed() && !backlinksLoading()}>
                     <div class="nb-secend">
@@ -1426,7 +1431,14 @@ export default function NoteDetails(props: NoteDetailsProps) {
           <Show when={activityRefreshFailed() && activityItems().length > 0}>
             <Notice
               tone="bad"
-              actions={[{ label: t().reload, disabled: noteActivity.loadingMore() || noteActivity.refreshing(), onClick: retryActivity }]}
+              actions={[
+                {
+                  label: t().reload,
+                  icon: "refresh",
+                  disabled: noteActivity.loadingMore() || noteActivity.refreshing(),
+                  onClick: retryActivity,
+                },
+              ]}
             >
               {t().activityLoadShort}
             </Notice>
