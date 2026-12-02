@@ -98,9 +98,16 @@ export function NoticeRow(props: NoticeRowProps): JSX.Element {
   const [held, setHeld] = createSignal(0);
   // The room a row that started by loading keeps for its unknown content, at the width it was drawn at.
   let floor = 0;
+  // The text the held height was measured with. A font can only take back what was measured with this text: once the
+  // row shows another state, such as an answer given elsewhere, it keeps the height its question needed.
+  let heldFor = "";
+  const hold = (height: number) => {
+    heldFor = host?.textContent ?? "";
+    setHeld(height);
+  };
   const holdAnew = () => {
     setHeld(0);
-    if (host && reserve() !== false) setHeld(Math.max(floor, host.getBoundingClientRect().height));
+    if (host && reserve() !== false) hold(Math.max(floor, host.getBoundingClientRect().height));
   };
   // It loads and shows no controls: its height is kept, not measured.
   const blind = () =>
@@ -128,13 +135,13 @@ export function NoticeRow(props: NoticeRowProps): JSX.Element {
           holdAnew();
         });
       } else if (reserve() === false) setHeld(0);
-      else if (box.height > held()) setHeld(box.height);
+      else if (box.height > held()) hold(box.height);
     });
     observer.observe(host);
     // A fallback font can be wider than the font it stands for: what the row held for it goes when that font arrives.
     // Another font of the page says nothing about this row, and room kept for unknown content belongs to no font.
     const fontArrived = (event: Event) => {
-      if (!host || blind()) return;
+      if (!host || blind() || host.textContent !== heldFor) return;
       const own = getComputedStyle(host)
         .fontFamily.replaceAll(/["']/g, "")
         .split(/\s*,\s*/);

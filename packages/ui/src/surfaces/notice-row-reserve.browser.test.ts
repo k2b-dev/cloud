@@ -140,6 +140,26 @@ const fontArrives = (page: Page, family?: string) =>
     document.fonts.dispatchEvent(Object.assign(new Event("loadingdone"), { fontfaces: [{ family: name ?? own }] }));
   }, family);
 
+// An answer given elsewhere ends the question in place: the row keeps its height, and its own font arriving later does
+// not take back what the question needed, as the text it was measured with is gone.
+for (const label of ["Enable", "Send the question about invoice 2026-118 to Mrs Berger"])
+  test(`a question ended elsewhere keeps its height when the row's own font arrives later (${label.length > 10 ? "stacked" : "short"})`, async () => {
+    for (const width of [390, 320]) {
+      const { page, errors, sent } = await open(width, "light", { label, eyebrow: true });
+      try {
+        await set(page, "elsewhere");
+        const ended = await geometry(page);
+        expect([width, ended.card, ended.below]).toEqual([width, sent.card, sent.below]);
+        await fontArrives(page);
+        const after = await geometry(page);
+        expect([width, after.card, after.below]).toEqual([width, sent.card, sent.below]);
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }
+  }, 60_000);
+
 test("a font that arrives while the row loads moves nothing, neither its own nor another", async () => {
   for (const start of ["open", "loading"] as const) {
     const { page, errors } = await open(390, "light", { label: "Enable", eyebrow: false, sentence: "Version 1 is ready.", start });
