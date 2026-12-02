@@ -418,6 +418,27 @@ export default function HostsScreen(props: HostsScreenProps) {
       </>
     ) : undefined;
 
+  const createGroupRemoval = (fqdn: string, cn: string) =>
+    mutation.create({
+      mutation: async (_: void, { abortSignal }) => {
+        const response = await apiClient[":fqdn"].hostgroups.$delete(
+          { param: { fqdn }, json: { hostgroup: cn } },
+          { init: { signal: abortSignal } },
+        );
+        if (!response.ok) throw new Error(t().notDone);
+        return done();
+      },
+    });
+  const groupRemovals = new Map<string, ReturnType<typeof createGroupRemoval>>();
+  const groupRemoval = (fqdn: string, cn: string) => {
+    const id = JSON.stringify([fqdn, cn]);
+    const existing = groupRemovals.get(id);
+    if (existing) return existing;
+    const created = createGroupRemoval(fqdn, cn);
+    groupRemovals.set(id, created);
+    return created;
+  };
+
   // ── Records ───────────────────────────────────────────────────────────────────────────────────────────────────
   const hostRecord = (host: IpaHost) => {
     // back to the group this host was opened from
@@ -465,16 +486,7 @@ export default function HostsScreen(props: HostsScreenProps) {
                 </Button>
               }
               remove={(cn) => {
-                const remove = mutation.create({
-                  mutation: async (_: void, { abortSignal }) => {
-                    const response = await apiClient[":fqdn"].hostgroups.$delete(
-                      { param: { fqdn: host.fqdn }, json: { hostgroup: cn } },
-                      { init: { signal: abortSignal } },
-                    );
-                    if (!response.ok) throw new Error(t().notDone);
-                    return done();
-                  },
-                });
+                const remove = groupRemoval(host.fqdn, cn);
                 return (
                   <Button
                     variant="ghost"
