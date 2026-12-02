@@ -164,7 +164,9 @@
 .wht-addf {
   position: relative;
   display: inline-flex;
-  /* room for the focus ring inside the Canvas */
+  align-items: center;
+  /* as high as the menu's button over it, with room for the focus ring inside the Canvas */
+  min-height: var(--k2-h-control);
   padding: 3px;
 }
 .wht-addf-face {
