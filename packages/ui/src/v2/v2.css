@@ -7293,6 +7293,17 @@
   gap: 8px;
   align-items: center;
 }
+/* Adjacent deeds follow the first title line, including a wrapped title. Opposite margins preserve their grid
+   contribution and the notice height; phone deeds below the text retain their placement. */
+.k2-ui .k2-notice[data-title] > .k2-notice-end {
+  --k2-notice-deed: var(--k2-h-control-small);
+  align-self: start;
+  margin-top: calc((20px - var(--k2-notice-deed)) / 2);
+  margin-bottom: calc((var(--k2-notice-deed) - 20px) / 2);
+}
+.k2-ui .k2-notice[data-title] > .k2-notice-end:has(> .k2-btn:not([data-variant="text"])) {
+  --k2-notice-deed: var(--k2-h-control);
+}
 .k2-ui .k2-notice .k2-btn:not([data-variant]) {
   background: var(--k2-surface);
 }
@@ -9646,6 +9657,10 @@
     grid-column: 2;
     grid-row: auto;
     padding-left: 0;
+    margin: 8px 0 4px -8px;
+  }
+  .k2-ui .k2-notice[data-title] > .k2-notice-end {
+    align-self: center;
     margin: 8px 0 4px -8px;
   }
   .k2-ui .k2-notice:not([data-title], [data-bare]) > .k2-notice-end {
