@@ -68,8 +68,8 @@ for (const width of [1440, 390]) {
         expect(row.off).toBeLessThanOrEqual(0.5);
         expect(row.inside).toBe(true);
       }
-      // the rows keep the heights they had before the sign stood in the middle
-      expect(rows.map((row) => row.height)).toEqual(width === 390 ? [60, 60, 60, 60] : [44, 43, 40, 40]);
+      // a row keeps its height: 44 with a mark (56 on the phone), 40 without (60 on the phone)
+      expect(rows.map((row) => row.height)).toEqual(width === 390 ? [56, 56, 60, 60] : [44, 44, 40, 40]);
     });
   });
 
