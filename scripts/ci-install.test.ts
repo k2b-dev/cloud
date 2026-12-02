@@ -6,7 +6,7 @@ import { install } from "./ci-install";
 
 test("succeeds on the first attempt without cleaning or retrying", async () => {
   const clean = mock(async () => {});
-  const log = mock(() => {});
+  const log = mock((_message: string) => {});
   expect((await install({ command: ["bun", "-e", "process.exit(0)"], clean, log })).code).toBe(0);
   expect(clean).not.toHaveBeenCalled();
   expect(log.mock.calls).toHaveLength(1);
@@ -15,7 +15,7 @@ test("succeeds on the first attempt without cleaning or retrying", async () => {
 
 test("returns a non-stall failure's exit code without cleaning or retrying", async () => {
   const clean = mock(async () => {});
-  const log = mock(() => {});
+  const log = mock((_message: string) => {});
   expect((await install({ command: ["bun", "-e", "process.exit(3)"], clean, log })).code).toBe(3);
   expect(clean).not.toHaveBeenCalled();
   expect(log.mock.calls).toEqual([
@@ -67,7 +67,7 @@ const stalledInstall = async (bothStall: boolean, ignoreTerm = false) => {
   const dir = await mkdtemp(join(tmpdir(), "cloud-ci-install-"));
   const counter = join(dir, "attempts");
   const clean = mock(async () => {});
-  const log = mock(() => {});
+  const log = mock((_message: string) => {});
   try {
     const { code } = await install({
       command: [
