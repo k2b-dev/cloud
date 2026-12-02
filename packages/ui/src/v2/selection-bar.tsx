@@ -151,8 +151,8 @@ export const SelectionBar = (props: SelectionBarProps) => {
         ? 0
         : Number.parseFloat(getComputedStyle(own).getPropertyValue("--k2-selbar-button")) + 2;
       own.removeAttribute("data-k2-measuring");
-      // 12 px from the pane's edges on the phone, 16 px on a wide screen
-      const room = pane.clientWidth - (matchMedia("not all and (min-width: 768px)").matches ? 24 : 32);
+      // 12 px from the pane's edges, as the UnsavedBar
+      const room = pane.clientWidth - 24;
       let fits = items.length;
       let need = whole;
       while (fits > 0 && need > room + 0.5) {

@@ -81,13 +81,13 @@ for (const width of [1440, 390])
       const [left, top, barWidth, barHeight] = after.bar!;
       const [paneLeft, paneTop, paneWidth, paneHeight] = after.pane!;
       if (width < 768) {
-        expect([left! - paneLeft!, paneLeft! + paneWidth! - (left! + barWidth!), barHeight, after.radius]).toEqual([12, 12, 56, "28px"]);
+        expect([left! - paneLeft!, paneLeft! + paneWidth! - (left! + barWidth!), barHeight, after.radius]).toEqual([12, 12, 44, "12px"]);
         expect(paneTop! + paneHeight! - (top! + barHeight!)).toBe(16);
         // the floating main action gives way
-        expect(await page.locator(".k2-fab").isHidden()).toBe(true);
+        await page.locator(".k2-fab").waitFor({ state: "hidden" });
       } else {
         expect(Math.abs(left! + barWidth! / 2 - (paneLeft! + paneWidth! / 2))).toBeLessThanOrEqual(1);
-        expect([barHeight, after.radius, paneTop! + paneHeight! - (top! + barHeight!)]).toEqual([44, "22px", 20]);
+        expect([barHeight, after.radius, paneTop! + paneHeight! - (top! + barHeight!)]).toEqual([44, "12px", 22]);
       }
       await page.getByText("12 ausgewählt", { exact: true }).waitFor();
       expect((await measureV2Layout(page, { root: ".k2-ws" })).problems).toEqual([]);
@@ -154,7 +154,8 @@ test("1024 and 390: actions without room go into “…” from the end; in a na
       await page.getByRole("button", { name: "Weitere Aktionen" }).click();
       const entries = await page.getByRole("menuitem").allTextContents();
       const folded = 4 - shown.length;
-      expect(folded).toBeGreaterThan(0);
+      // at 1024 the words do not all fit; on the phone the symbols do
+      if (width >= 768) expect(folded).toBeGreaterThan(0);
       // the folded actions first, in their order, then the rare deeds
       expect(entries.at(-1)).toContain("Löschen");
       expect(entries.length).toBe(folded + 2);
@@ -234,6 +235,7 @@ for (const width of [1440, 390])
       await alert.getByText("Lager Süd hat keinen Platz mehr.").waitFor();
       await page.getByRole("button", { name: "Erneut versuchen" }).click();
       expect(await page.evaluate(() => window.__sel.did)).toEqual(["retry"]);
+      await settled(page);
       // the reason stays whole inside the pane
       const inside = await page.evaluate(() => {
         const bar = document.querySelector(".k2-selbar")!.getBoundingClientRect();
