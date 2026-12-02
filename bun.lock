@@ -156,7 +156,7 @@
         "@k2b/rsql": "1.2.1",
         "@k2b/ssr": "0.23.2",
         "@k2b/stdlib": "0.36.1",
-        "@k2b/sync": "7.1.1",
+        "@k2b/sync": "7.2.0",
         "@k2b/ui": "0.66.0",
         "@modelcontextprotocol/sdk": "1.32.2",
         "@napi-rs/canvas": "1.1.0",
@@ -986,7 +986,7 @@
     "bun-plugin-tailwind@0.1.2": "patches/bun-plugin-tailwind@0.1.2.patch",
   },
   "overrides": {
-    "@k2b/sync": "7.1.1",
+    "@k2b/sync": "7.2.0",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@xmldom/xmldom": "0.9.12",
     "body-parser": "2.4.0",
@@ -1007,7 +1007,7 @@
     "@firecrawl/anydoc": "0.2.4",
     "@k2b/nessi": "1.3.0",
     "@k2b/rsql": "1.2.1",
-    "@k2b/sync": "7.1.1",
+    "@k2b/sync": "7.2.0",
     "@nats-io/jetstream": "3.4.0",
     "@nats-io/transport-node": "3.4.0",
     "@types/bun": "1.4.2",
@@ -1392,7 +1392,7 @@
 
     "@k2b/stdlib": ["@k2b/stdlib@workspace:packages/stdlib"],
 
-    "@k2b/sync": ["@k2b/sync@7.1.1", "", { "dependencies": { "@nats-io/jetstream": "3.4.0", "@nats-io/kv": "3.4.0", "@nats-io/nats-core": "3.4.0", "@nats-io/obj": "3.4.0" } }, "sha512-DpWYFSuhKri95k48/c1tgO4yTqv1alrwluyaxiEStLgcGi4AZ2CNeG4tGv0HJam9hXeJ7Do9yYcufd4KtLSSRA=="],
+    "@k2b/sync": ["@k2b/sync@7.2.0", "", { "dependencies": { "@nats-io/jetstream": "3.4.0", "@nats-io/kv": "3.4.0", "@nats-io/nats-core": "3.4.0", "@nats-io/obj": "3.4.0" } }, "sha512-xAY8Kz2TbvkLmGr44DJsjIb7ak1zE0NDLY27YMYRDSv/9DhO775p6vCZh0a5IY8BwhM7zP5+9Pf3juieCYLJew=="],
 
     "@k2b/ui": ["@k2b/ui@workspace:packages/ui"],
 
