@@ -1,0 +1,62 @@
+# Data: load and change
+
+One way for every v2 island that reads or writes server data. It comes from
+`@k2b/stdlib/solid` and the v2 `Button`; the rule `v2-data-pattern` flags a
+hand-made busy signal beside a raw `fetch`/`$post`, and a query without
+`initial` or `enabled`. Full contract and examples:
+[Keep server-backed island state current](/en/docs/frontend/server-backed-island-state).
+
+| You need | Use |
+| --- | --- |
+| data the page shows when it opens | the server loads it; the island gets it as `query.create({ source, initial: { source, data }, load })` |
+| data that only an interaction asks for (a dialog, a detail inside the island) | `query.create({ …, enabled: () => open() })` |
+| a long list that grows | `query.createInfinite({ source, initial: { source, pages: [firstPage] }, loadPage, getNextCursor })` |
+| a change: save, delete, run | `mutation.create({ mutation: (vars, { abortSignal }) => … })` bound to `<Button mutation={m} action={() => m.mutate(vars)}>` |
+| a form | `onSubmit` calls `m.mutate(values)`; `<Button type="submit" mutation={m}>` |
+| a change that shows at once | `optimistic.create` from `@k2b/stdlib/solid`, its `onError` offering `failure.retry()` |
+
+## First picture
+
+- The server fills every initial table, list, record and figure. No island
+  starts with a client fetch, and no first paint shows a loading state.
+- `initial.source` equals the query's first `source()`, so hydration does
+  not fetch again.
+- A server read that failed is passed as failed (for example `null`), and
+  the island shows `Failed` with its retry. It does not fetch by itself.
+
+## Later loads
+
+- A load whose result is not on screen yet shows placeholders in the shape
+  of that result. That covers another filter, source or page, a retry after
+  an error, a refresh the person asked for, and a detail opening:
+  `Table loading={{ rows, lines }}`, `Facts loading`, or `Loading` in the
+  row shape, with `rows` the count on screen now. Nothing moves when the
+  data comes.
+- A refresh that only confirms what is on screen keeps the content mounted:
+  after the person's own save, on a timer, or after a live invalidation.
+  Focus and open menus stay.
+- "Load more" adds placeholder rows after the loaded rows, never in their
+  place.
+- An empty result keeps its empty state during a load. Never guess a
+  page-size count of placeholders.
+
+## Changes
+
+- The bound Button is busy while the call runs and takes no second press.
+  Each failure shows one toast with "Erneut versuchen".
+  - `failed="Nicht gespeichert"` sets the sentence, and
+    `failed={(error) => error.message}` shows the server's words.
+  - `failed={false}` keeps a fixable error at its place (a field error, a
+    `Notice`).
+  - Do not toast again in `onError`.
+- Read the outcome of `mutate()`: only `"success"` closes an editor or
+  clears a draft. `dropped`, `aborted` and `superseded` keep the input.
+- Rows may share one mutation. Only the pressed button is busy and
+  reports, and Retry repeats that row.
+- A mutation that ends by leaving the page (`location.assign`, a reload)
+  stays loading until the page is gone. After starting the navigation,
+  return a promise that never settles, so the form stays locked.
+- Ask before the work (`confirm`, a dialog) and only then call `mutate()`,
+  so nothing is busy while the question is open.
+- After a successful change, `invalidate()` or `refresh()` the query that
+  shows it; this is a quiet refresh (see above).

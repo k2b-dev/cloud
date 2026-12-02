@@ -167,7 +167,7 @@ place: [primitives](references/primitives.md).
 | a free drawing (map, plan) | `Canvas` inside a primitive | `content.tsx`, `record.tsx` |
 | a chart in a v2 screen | `Chart` from `@k2b/ui` (data types in `@k2b/ui/charts`) with `style={{ height: "100%" }}` in a `Canvas` with `height`, directly in its `Section`; no data: `Empty` in place of the `Canvas` | – |
 | nothing to show (yet) | `Empty` holds the sentence and one way out; the hero only the number + one short word; a table takes `empty` | `states.tsx`, `table.tsx` |
-| data still loading | `Loading` in the data's shape, with no real text, numbers, buttons, pagination or group heads; reserve late bands. A table, `Facts` and `Cells.Cell` take `loading` ([loading limits](references/look.md#loading-without-real-content)) | `states.tsx` |
+| server data: load, change, still loading | the server's `initial` for `query.create` / `query.createInfinite` (`enabled` for an interaction), `mutation.create` bound to `Button mutation` ([data](references/data.md)); a later load shows `Loading` in the data's shape, with no real text, numbers, buttons, pagination or group heads; reserve late bands. A table, `Facts` and `Cells.Cell` take `loading` ([loading limits](references/look.md#loading-without-real-content)) | `states.tsx` |
 | data that failed to load once | `Failed` holds the sentence + retry; the hero only the number or "–" + one short word | `states.tsx` |
 | a search in a head | `HeadSearch` with `label`, `value`, `onInput` (its symbol, "/" and its words come with it); with `end` for a filter | – |
 | a search in a status row | `Input type="search"` with `icon`, `onKeyDown`, `ref`, `end` | – |
