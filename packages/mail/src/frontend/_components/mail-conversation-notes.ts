@@ -1,6 +1,6 @@
+import { importOnDemand } from "@k2b/cloud/browser/reload";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { announce, toast, useLocale } from "@k2b/ui";
-import { Dialog } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { ConversationComment } from "../../service/collaboration";
@@ -112,7 +112,11 @@ export function createMailConversationNotes(props: {
   const removeNote = mutations.create<ConversationComment | null, ConversationComment>({
     mutation: async (note, { abortSignal }) => {
       const conversationId = props.conversationId();
-      const confirmed = await Dialog.confirm({
+      // the question is v2's, loaded when asked, so the v1 workspace's eager code stays without it; a load that fails
+      // says so with Reload and deletes nothing
+      const v2 = await importOnDemand(() => import("@k2b/ui/v2"));
+      if (!v2) return null;
+      const confirmed = await v2.Dialog.confirm({
         title: t().deleteCommentTitle,
         description: t().deletedAuditTrail,
         confirm: t().deleteComment,

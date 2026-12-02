@@ -2,7 +2,7 @@ import { importOnDemand } from "@k2b/cloud/browser/reload";
 import type { DateContext } from "@k2b/stdlib";
 import { toast, useLocale } from "@k2b/ui";
 import { Avatar, Button, Canvas, Chip, Dialog, Input, Menu, Notice, Pane, Text, useToast } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, on, Show } from "solid-js";
+import { type ComponentProps, createMemo, createSignal, For, lazy, on, Show } from "solid-js";
 import type { DraftDerivationKind, SenderIdentity } from "../../../contracts";
 import type { ConversationComment } from "../../../service/collaboration";
 import type { MailWorkspaceMessage } from "../../../service/workspace";
@@ -26,9 +26,9 @@ import { mailSenderIdentityStatusMessages, senderUnavailableDetail } from "../ma
 import { showsConversationSummary } from "../mail-summary-presentation";
 import { type ReaderFact, ReaderFoot, ReaderHead, ReaderMessage, ReaderNote } from "./MailboxPort";
 import { MailDeliveryNoticeV2 } from "./MailDeliveryNoticeV2";
-import { MailLinkItemDialogV2 } from "./MailLinkItemDialogV2";
+import type { MailLinkItemDialogV2 as LinkDialog } from "./MailLinkItemDialogV2";
 import { createMailV2Reply, type MailV2Session } from "./MailReplyV2";
-import { MailSummaryDialogV2 } from "./MailSummaryDialogV2";
+import type { MailSummaryDialogV2 as SummaryDialog } from "./MailSummaryDialogV2";
 import MailSummaryV2 from "./MailSummaryV2";
 import { copyMailAsText } from "./mail-copy-text-action";
 import { mailV2FileIcon, mailV2FileSize } from "./mail-v2-files";
@@ -36,6 +36,17 @@ import { mailV2MenuEntries } from "./mail-v2-menu";
 import type { MailV2Text } from "./mail-v2-messages";
 import { createMailV2ReaderMenus } from "./mail-v2-reader-menus";
 import { mailV2MessageTime } from "./mail-v2-time";
+
+// The reader's dialogs load when first opened, outside the workspace's eager budget. A load that fails says so with
+// Reload (`importOnDemand`), and the dialog stays away.
+const MailSummaryDialogV2 = lazy(async () => {
+  const loaded = await importOnDemand(() => import("./MailSummaryDialogV2"));
+  return { default: loaded?.MailSummaryDialogV2 ?? ((_: ComponentProps<typeof SummaryDialog>) => null) };
+});
+const MailLinkItemDialogV2 = lazy(async () => {
+  const loaded = await importOnDemand(() => import("./MailLinkItemDialogV2"));
+  return { default: loaded?.MailLinkItemDialogV2 ?? ((_: ComponentProps<typeof LinkDialog>) => null) };
+});
 
 /**
  * The message frame's defaults on v2 (mockup mail.html): reading text in IBM Plex Sans 14/22 (the frame loads Cloud's
