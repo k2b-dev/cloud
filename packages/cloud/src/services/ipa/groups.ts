@@ -53,6 +53,11 @@ const ipaMutationError = (response: Awaited<ReturnType<typeof freeipa.client.cal
   status: response.error ? freeipa.util.mapIpaErrorCode(response.error.code) : 500,
 });
 
+const membershipError = (failures: [string, string][] | undefined, unchangedMessage: string, fallback: string): string | null => {
+  const failure = Array.isArray(failures) ? failures.find(([, message]) => message !== unchangedMessage) : undefined;
+  return failure ? failure[1] || fallback : null;
+};
+
 export const get = async (params: { id: string }): Promise<BaseGroup | null> => {
   const row = await getIpaGroupById(params.id);
   return row ? toBaseGroup(row) : null;
@@ -457,14 +462,6 @@ export const addMember = async (params: {
   if (params.user) {
     const [userRow] = await sql<DbRow[]>`SELECT uid FROM auth.users WHERE id = ${params.user} AND provider = 'ipa'`;
     if (!userRow) return { ok: false, error: "IPA user not found", status: 404 };
-    const [existing] = await sql<DbRow[]>`
-      SELECT 1
-      FROM auth.user_groups_v2
-      WHERE user_id = ${params.user}::uuid
-        AND group_id = ${group.id}::uuid
-      LIMIT 1
-    `;
-    if (existing) return { ok: false, error: "User is already a direct member of this group", status: 409 };
     userUid = userRow.uid as string;
   }
 
@@ -472,14 +469,6 @@ export const addMember = async (params: {
   if (params.group) {
     childGroup = await getIpaGroupById(params.group);
     if (!childGroup) return { ok: false, error: "IPA group not found", status: 404 };
-    const [existing] = await sql<DbRow[]>`
-      SELECT 1
-      FROM auth.group_groups_v2
-      WHERE parent_group_id = ${group.id}::uuid
-        AND child_group_id = ${childGroup.id}::uuid
-      LIMIT 1
-    `;
-    if (existing) return { ok: false, error: "Group is already a direct member of this group", status: 409 };
   }
 
   const options: Record<string, unknown> = {};
@@ -495,25 +484,21 @@ export const addMember = async (params: {
   });
   if (response.error) return ipaMutationError(response);
 
-  const result = response.result?.result as Record<string, unknown> | undefined;
-  const memberFailed = (result?.failed as Record<string, unknown> | undefined)?.member as Record<string, unknown> | undefined;
-  if (userUid && Array.isArray(memberFailed?.user) && memberFailed.user.length > 0) {
-    return { ok: false, error: (memberFailed.user[0] as [string, string])[1] || "Failed to add user to group", status: 400 };
-  }
-  if (childGroup && Array.isArray(memberFailed?.group) && memberFailed.group.length > 0) {
-    return { ok: false, error: (memberFailed.group[0] as [string, string])[1] || "Failed to add group to group", status: 400 };
-  }
+  const failed = response.result?.failed?.member;
+  const userError = userUid ? membershipError(failed?.user, "This entry is already a member", "Failed to add user to group") : null;
+  const groupError = childGroup ? membershipError(failed?.group, "This entry is already a member", "Failed to add group to group") : null;
 
-  if (params.user) {
+  if (params.user && !userError) {
     await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${params.user}, ${group.id}) ON CONFLICT DO NOTHING`;
     await updateUserIpaProfile(params.user);
   }
-  if (childGroup) {
+  if (childGroup && !groupError) {
     await sql`INSERT INTO auth.group_groups_v2 (parent_group_id, child_group_id) VALUES (${group.id}, ${childGroup.id}) ON CONFLICT DO NOTHING`;
     await updateProfileForAffectedUsers(childGroup.id);
   }
 
-  return { ok: true, data: undefined };
+  const error = userError ?? groupError;
+  return error ? { ok: false, error, status: 400 } : { ok: true, data: undefined };
 };
 
 export const removeMember = async (params: {
@@ -553,20 +538,15 @@ export const removeMember = async (params: {
   });
   if (response.error) return ipaMutationError(response);
 
-  const result = response.result?.result as Record<string, unknown> | undefined;
-  const memberFailed = (result?.failed as Record<string, unknown> | undefined)?.member as Record<string, unknown> | undefined;
-  if (userUid && Array.isArray(memberFailed?.user) && memberFailed.user.length > 0) {
-    return { ok: false, error: (memberFailed.user[0] as [string, string])[1] || "Failed to remove user from group", status: 400 };
-  }
-  if (childGroup && Array.isArray(memberFailed?.group) && memberFailed.group.length > 0) {
-    return { ok: false, error: (memberFailed.group[0] as [string, string])[1] || "Failed to remove group from group", status: 400 };
-  }
+  const failed = response.result?.failed?.member;
+  const userError = userUid ? membershipError(failed?.user, "This entry is not a member", "Failed to remove user from group") : null;
+  const groupError = childGroup ? membershipError(failed?.group, "This entry is not a member", "Failed to remove group from group") : null;
 
-  if (params.user) {
+  if (params.user && !userError) {
     await sql`DELETE FROM auth.user_groups_v2 WHERE user_id = ${params.user} AND group_id = ${group.id}`;
     await updateUserIpaProfile(params.user);
   }
-  if (childGroup) {
+  if (childGroup && !groupError) {
     const affectedUsers = await sql<DbRow[]>`
       WITH RECURSIVE child_groups AS (
         SELECT ${childGroup.id}::uuid AS group_id
@@ -586,7 +566,8 @@ export const removeMember = async (params: {
     }
   }
 
-  return { ok: true, data: undefined };
+  const error = userError ?? groupError;
+  return error ? { ok: false, error, status: 400 } : { ok: true, data: undefined };
 };
 
 export const addManager = async (params: {
@@ -604,14 +585,6 @@ export const addManager = async (params: {
   if (params.user) {
     const [userRow] = await sql<DbRow[]>`SELECT uid FROM auth.users WHERE id = ${params.user} AND provider = 'ipa'`;
     if (!userRow) return { ok: false, error: "IPA user not found", status: 404 };
-    const [existing] = await sql<DbRow[]>`
-      SELECT 1
-      FROM auth.group_manager_users_v2
-      WHERE group_id = ${group.id}::uuid
-        AND user_id = ${params.user}::uuid
-      LIMIT 1
-    `;
-    if (existing) return { ok: false, error: "User is already a direct manager of this group", status: 409 };
     userUid = userRow.uid as string;
   }
 
@@ -619,14 +592,6 @@ export const addManager = async (params: {
   if (params.group) {
     managerGroup = await getIpaGroupById(params.group);
     if (!managerGroup) return { ok: false, error: "IPA group not found", status: 404 };
-    const [existing] = await sql<DbRow[]>`
-      SELECT 1
-      FROM auth.group_manager_groups_v2
-      WHERE group_id = ${group.id}::uuid
-        AND manager_group_id = ${managerGroup.id}::uuid
-      LIMIT 1
-    `;
-    if (existing) return { ok: false, error: "Group is already a direct manager of this group", status: 409 };
   }
 
   const options: Record<string, unknown> = {};
@@ -642,23 +607,21 @@ export const addManager = async (params: {
   });
   if (response.error) return ipaMutationError(response);
 
-  const result = response.result?.result as Record<string, unknown> | undefined;
-  const managerFailed = (result?.failed as Record<string, unknown> | undefined)?.membermanager as Record<string, unknown> | undefined;
-  if (userUid && Array.isArray(managerFailed?.user) && managerFailed.user.length > 0) {
-    return { ok: false, error: (managerFailed.user[0] as [string, string])[1] || "Failed to add user as manager", status: 400 };
-  }
-  if (managerGroup && Array.isArray(managerFailed?.group) && managerFailed.group.length > 0) {
-    return { ok: false, error: (managerFailed.group[0] as [string, string])[1] || "Failed to add group as manager", status: 400 };
-  }
+  const failed = response.result?.failed?.membermanager;
+  const userError = userUid ? membershipError(failed?.user, "This entry is already a member", "Failed to add user as manager") : null;
+  const groupError = managerGroup
+    ? membershipError(failed?.group, "This entry is already a member", "Failed to add group as manager")
+    : null;
 
-  if (params.user) {
+  if (params.user && !userError) {
     await sql`INSERT INTO auth.group_manager_users_v2 (group_id, user_id) VALUES (${group.id}, ${params.user}) ON CONFLICT DO NOTHING`;
   }
-  if (managerGroup) {
+  if (managerGroup && !groupError) {
     await sql`INSERT INTO auth.group_manager_groups_v2 (group_id, manager_group_id) VALUES (${group.id}, ${managerGroup.id}) ON CONFLICT DO NOTHING`;
   }
 
-  return { ok: true, data: undefined };
+  const error = userError ?? groupError;
+  return error ? { ok: false, error, status: 400 } : { ok: true, data: undefined };
 };
 
 export const removeManager = async (params: {
@@ -698,23 +661,21 @@ export const removeManager = async (params: {
   });
   if (response.error) return ipaMutationError(response);
 
-  const result = response.result?.result as Record<string, unknown> | undefined;
-  const managerFailed = (result?.failed as Record<string, unknown> | undefined)?.membermanager as Record<string, unknown> | undefined;
-  if (userUid && Array.isArray(managerFailed?.user) && managerFailed.user.length > 0) {
-    return { ok: false, error: (managerFailed.user[0] as [string, string])[1] || "Failed to remove user as manager", status: 400 };
-  }
-  if (managerGroup && Array.isArray(managerFailed?.group) && managerFailed.group.length > 0) {
-    return { ok: false, error: (managerFailed.group[0] as [string, string])[1] || "Failed to remove group as manager", status: 400 };
-  }
+  const failed = response.result?.failed?.membermanager;
+  const userError = userUid ? membershipError(failed?.user, "This entry is not a member", "Failed to remove user as manager") : null;
+  const groupError = managerGroup
+    ? membershipError(failed?.group, "This entry is not a member", "Failed to remove group as manager")
+    : null;
 
-  if (params.user) {
+  if (params.user && !userError) {
     await sql`DELETE FROM auth.group_manager_users_v2 WHERE group_id = ${group.id} AND user_id = ${params.user}`;
   }
-  if (managerGroup) {
+  if (managerGroup && !groupError) {
     await sql`DELETE FROM auth.group_manager_groups_v2 WHERE group_id = ${group.id} AND manager_group_id = ${managerGroup.id}`;
   }
 
-  return { ok: true, data: undefined };
+  const error = userError ?? groupError;
+  return error ? { ok: false, error, status: 400 } : { ok: true, data: undefined };
 };
 
 export const getManagedGroupsByName = async (params: { id: string }): Promise<string[]> => {
