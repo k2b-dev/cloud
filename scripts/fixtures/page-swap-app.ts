@@ -5,7 +5,7 @@
  * runs the platform contract in Chromium or WebKit (`TEST_BROWSER`):
  *
  * - links inside the app swap without a document load; Back and Forward too;
- * - a direct visit renders the page on the server;
+ * - a direct visit renders the page on the server, with foreign providers blocked;
  * - a failing swap loads the document once and reports the fallback;
  * - a link to another application stays a document load;
  * - 50 swaps leave listeners, timers, sockets and the head at their size after the first round.
@@ -167,7 +167,11 @@ export async function startPageSwapApp(options: PageSwapAppOptions): Promise<Pag
           .replace(/<script type="module"(?![^>]*data-ssr-assets)[^>]*>[\s\S]*?<\/script>/g, "")
           .replace(/<link\b[^>]*rel="stylesheet"[^>]*>/g, "")
           .replace("</head>", '<link rel="stylesheet" href="/harness.css"></head>');
-        return new Response(html, { status: response.status, headers: response.headers });
+        // Keep providers offline without Playwright interception: WebKit can cancel an intercepted keepalive POST
+        // before it reaches the server when a fallback loads the document (#5287).
+        const headers = new Headers(response.headers);
+        headers.set("content-security-policy", "default-src 'self' data: blob: 'unsafe-inline' 'unsafe-eval'");
+        return new Response(html, { status: response.status, headers });
       },
     });
     browser = await launchBrowser();
@@ -372,11 +376,6 @@ export function pageSwapContract(name: string, app: () => PageSwapApp, contract:
     // Without it, the shell stores the browser's time zone and reloads the page once.
     await context.addCookies([{ name: "cloud.timezone", value: "UTC", url: app().origin }]);
     await context.addInitScript(footprintScript);
-    // The contract runs offline: a provider image or tile would make layout and timing depend on the network.
-    await context.route(
-      (url) => url.origin !== app().origin,
-      (route) => route.abort(),
-    );
     const page = await context.newPage();
     page.setDefaultTimeout(10_000);
     const errors: string[] = [];
@@ -430,12 +429,30 @@ export function pageSwapContract(name: string, app: () => PageSwapApp, contract:
     await columnMounted(page);
   };
 
-  test(`${name}: a direct visit renders the page on the server`, async () => {
+  test(`${name}: a direct visit renders the page on the server and blocks foreign providers`, async () => {
     const response = await fetch(`${app().origin}${contract.second}`);
     expect(response.status).toBe(200);
     expect(await response.text()).toContain("data-nav-root");
     const tab = await open(contract.second);
-    await tab.close();
+    try {
+      await tab.page.evaluate(() => {
+        const blocked = (event: SecurityPolicyViolationEvent) => {
+          const origin = new URL(event.blockedURI, location.href).origin;
+          if (origin !== "https://page-swap-offline.invalid") return;
+          document.documentElement.dataset.pageSwapBlockedProvider = origin;
+          document.removeEventListener("securitypolicyviolation", blocked);
+        };
+        document.addEventListener("securitypolicyviolation", blocked);
+        void fetch("https://page-swap-offline.invalid/").catch(() => {});
+      });
+      await waitInPage(
+        tab.page,
+        "the offline policy blocks a foreign provider",
+        () => document.documentElement.dataset.pageSwapBlockedProvider === "https://page-swap-offline.invalid",
+      );
+    } finally {
+      await tab.close();
+    }
   });
 
   for (const width of [390, 1440]) {
