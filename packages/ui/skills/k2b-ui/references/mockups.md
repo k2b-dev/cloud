@@ -135,13 +135,19 @@ A mockup ports mechanically when it already speaks the library's language.
 - **SSR first, later loads only.** The server fills every initial table,
   list and record: no client-side first load and no loading state on first
   paint. A mockup never draws a first-paint loading screen. Its loading
-  scenes represent later loads: filter change, next page, refetch, opening
-  a detail inside an island, or retry. Set `data-v2-load="later"` on the
-  loading scene's body or data region (`#loading`, `#loading-detail`).
-  Each later load shows placeholders in the exact shape of its result:
+  scenes represent later loads: filter/source/page change, explicit reload,
+  opening a detail inside an island, or retry. Quiet refetches after a save,
+  a timer or a live invalidation keep content visible, with no placeholders.
+  Use `#refetch` for a quiet scene; reserve `#loading` for replacement scenes.
+  Load-more keeps existing rows and appends placeholders after them; an
+  empty result stays empty while loading again, with no guessed rows.
+  Set `data-v2-load="later"` on the loading scene's body or data region
+  (`#loading`, `#loading-detail`).
+  Each replacement of a nonempty result shows placeholders in its exact shape:
   same rows, heights, columns, lead slots and reserved bands; nothing moves
-  on arrival. In a loading hash the `Pane` data area contains blank placeholders only:
-  no visible real text, buttons, pagination or `ListGroup`s. App/nav chrome
+  on arrival. In a replacement loading hash the `Pane` data area contains
+  blank placeholders only: no visible real text, buttons, pagination or
+  `ListGroup`s. App/nav chrome
   stays outside it; the loading announcement is screen-reader-only.
   `shoot.mjs` warns on that real content. Reserve the bands that arrive
   later and mark what follows with a unique `data-v2-anchor="rows"`
@@ -161,11 +167,27 @@ A mockup ports mechanically when it already speaks the library's language.
   Differences above 1 px or missing counterparts produce non-fatal
   `console.warn` diagnostics with the first differences, like the existing
   anchor check. Include both states in one run; missing marks can hide drift.
-  Use `Loading rows lines lead`, `Table loading={{ rows, lines }}`, `Facts loading`
-  and `Cells.Cell loading` where their shape fits. Query snapshots retain
-  previous values for refetch geometry; table lead shapes, whole-pane
-  blanking and unknown result sizes are gaps to name, not invented props. See
+  Use `Loading` (with the rows' slots), `Table loading={{ rows, lines }}`, `Facts loading`
+  and `Cells.Cell loading` where their shape fits. Query `initial` seeds SSR;
+  `refreshing()` retains data but does not distinguish quiet refetch from
+  replacement. The screen owns that decision. `loadingMore()` means append
+  placeholders after `pages()`. An empty first page belongs in `initial.pages`
+  (not zero pages). Query snapshots retain values for replacement geometry;
+  table lead shapes, whole-pane blanking and unknown result sizes are gaps
+  to name, not invented props. See
   [loading limits](look.md#loading-without-real-content).
+- **Load-more and empty-reload proof.** For `default,loading-more` (or
+  `detail,loading-more-detail`, either order), mark the result region with a
+  unique `data-v2-anchor` in both scenes and `data-v2-load="more"` while
+  appending. Mark every retained `data-v2="Row"` with a stable unique
+  `data-v2-row-key`, and every appended `Row` with `data-v2-placeholder`.
+  `shoot.mjs` compares retained keys/order, visibility and x/y/width/height
+  within 1 px, and warns if placeholders precede or overlap retained rows.
+  For an empty result loading again, put `data-v2-result="empty"` and
+  `data-v2-load="later"` on its data region; the empty message stays visible.
+  Any measurable `Row` with `data-v2-placeholder`, or a `Loading` block in
+  that region, warns. These marks describe mockup scenes, not component APIs.
+  Missing marks or an omitted comparison scene can hide findings.
 - **Behaviour is not designed anew.** Menus, dialogs, popovers, form
   fields, pickers, toasts, focus rings and long lists are drawn in their v2
   look (take it from a recipe or the UI pages in Fibel) and marked.
