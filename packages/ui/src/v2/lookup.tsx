@@ -164,6 +164,10 @@ export const Lookup = (props: LookupProps) => {
   }));
 
   const [listId, setListId] = createSignal<string>();
+  // a listbox is there only while it holds options; the matches' head stays in sight in every state
+  const offeredShown = () => showList() && offered().length > 0;
+  const hasOptions = () => chosen().length > 0 || offeredShown();
+  const heading = () => (loadedFor() && showList() ? t().resultsFor({ query: loadedFor() }) : t().results);
   // core names a group by its label through the group's id, which a label is handed here (no renderer context does it)
   const chosenGroup = createUniqueId();
   const offeredGroup = createUniqueId();
@@ -224,7 +228,7 @@ export const Lookup = (props: LookupProps) => {
           ref={field}
           type="search"
           aria-label={t().search({ field: props.label })}
-          aria-controls={listId()}
+          aria-controls={hasOptions() ? listId() : undefined}
           autocomplete="off"
           spellcheck={false}
           value={query()}
@@ -252,30 +256,50 @@ export const Lookup = (props: LookupProps) => {
           }
         }}
       >
-        <list.Root
-          ref={(element: HTMLElement) => queueMicrotask(() => setListId(element.id || undefined))}
-          class="k2-lookup-list"
-          aria-label={props.label}
-          aria-busy={phase() === "loading" ? "true" : undefined}
+        {/* A list holds options: with none (loading, empty, failed) its head stands alone, in the same place, and the
+            state below says what is the matter. */}
+        <Show
+          when={hasOptions()}
+          fallback={
+            <div class="k2-lookup-list">
+              <div class="k2-opt-head" aria-hidden="true">
+                {heading()}
+              </div>
+            </div>
+          }
         >
-          <Show when={chosen().length > 0}>
-            <list.Group class="k2-opt-group" id={chosenGroup}>
-              <list.GroupLabel class="k2-opt-head" id={chosenGroup} group={chosenGroup}>
-                {t().chosen}
-              </list.GroupLabel>
-              <For each={chosen()}>{Option}</For>
-            </list.Group>
-          </Show>
-          <list.Group class="k2-opt-group" id={offeredGroup}>
-            <list.GroupLabel class="k2-opt-head" id={offeredGroup} group={offeredGroup}>
-              {loadedFor() && showList() ? t().resultsFor({ query: loadedFor() }) : t().results}
-            </list.GroupLabel>
-            <Show when={showList() && offered().length > 0}>
-              <For each={offered()}>{Option}</For>
+          <list.Root
+            ref={(element: HTMLElement) => queueMicrotask(() => setListId(element.id || undefined))}
+            class="k2-lookup-list"
+            aria-label={props.label}
+            aria-busy={phase() === "loading" ? "true" : undefined}
+          >
+            <Show when={chosen().length > 0}>
+              <list.Group class="k2-opt-group" id={chosenGroup}>
+                <list.GroupLabel class="k2-opt-head" id={chosenGroup} group={chosenGroup}>
+                  {t().chosen}
+                </list.GroupLabel>
+                <For each={chosen()}>{Option}</For>
+              </list.Group>
             </Show>
-          </list.Group>
-        </list.Root>
-        <Show when={!(showList() && offered().length > 0)}>
+            <Show
+              when={offeredShown()}
+              fallback={
+                <div class="k2-opt-head" aria-hidden="true">
+                  {heading()}
+                </div>
+              }
+            >
+              <list.Group class="k2-opt-group" id={offeredGroup}>
+                <list.GroupLabel class="k2-opt-head" id={offeredGroup} group={offeredGroup}>
+                  {heading()}
+                </list.GroupLabel>
+                <For each={offered()}>{Option}</For>
+              </list.Group>
+            </Show>
+          </list.Root>
+        </Show>
+        <Show when={!offeredShown()}>
           <div class="k2-lookup-state">
             <Show when={phase() === "error"}>
               <Failed text={t().loadFailed} onRetry={() => run(query().trim())} />
