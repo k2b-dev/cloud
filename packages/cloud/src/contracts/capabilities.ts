@@ -31,6 +31,7 @@ export * from "./capability-streams";
 
 import { z } from "zod";
 import { assertViewData, BoundViewSchema, checkViewBinding, ViewSchema } from "#block-view-schema";
+import { CapabilityWidgetManifestSchema } from "#capability-widget-manifest";
 import { blockDataAtPath } from "../blocks/path";
 import type { BlockView } from "../blocks/schema";
 import type { RequestAuthority } from "../server/middleware/auth";
@@ -39,8 +40,11 @@ import { CommandPathSchema } from "./commands";
 import { type PlatformPermission, PlatformPermissionSchema } from "./outgoing-mail";
 import type { AccessSubject, RequestActor, User } from "./shared";
 import { AuthenticatedPrincipalSchema } from "./shared";
+import type { DashboardWidgetSize } from "./widget-limits";
 
 export const CAPABILITY_PROTOCOL_VERSION = 2 as const;
+/** Dashboard tile size transported by Core as invocation metadata, outside the Query input. */
+export const CAPABILITY_WIDGET_SIZE_HEADER = "x-cloud-widget-size";
 export const CAPABILITY_MAX_REQUEST_BYTES = 256 * 1024;
 export { CAPABILITY_MAX_RESULT_BYTES } from "./capability-limits";
 export const CAPABILITY_MAX_CATALOG_BYTES = 2 * 1024 * 1024;
@@ -722,6 +726,8 @@ export const UniversalSearchDataSchema = z.array(CloudResourceViewSchema).max(10
 export type UniversalSearchData = z.infer<typeof UniversalSearchDataSchema>;
 
 export type CapabilityExecutionContext = {
+  /** Dashboard tile metadata, present only for widget invocations. */
+  widget?: { size: DashboardWidgetSize };
   /** One read-only cross-app dependency under this invocation, through Core. */
   query?: <T extends z.ZodType>(
     invocation: CapabilityInvocationBody & { appId: string; capabilityId: string; signal?: AbortSignal },
@@ -890,6 +896,21 @@ export type CapabilityOperationPresentationTranslation = {
   data?: CapabilitySchemaPresentation;
   /** Search-tag presentation keyed by the stable tag token. */
   searchTags?: Readonly<Record<string, { title?: string; description?: string }>>;
+  /** Widget setting copy keyed by input field and stable enum value. */
+  widget?: {
+    /** Translated labels and text hints; values and resource types stay unchanged. */
+    settings?: Record<
+      string,
+      {
+        /** Setting label in this locale. */
+        label?: string;
+        /** Choice labels keyed by the declared enum values. */
+        options?: Record<string, string>;
+        /** Text hint in this locale. */
+        placeholder?: string;
+      }
+    >;
+  };
   /** Queries only: what the Query did, in this locale; see `CapabilityPresentationCatalog.doneTitles`. */
   doneTitle?: string;
   /** @deprecated removed with the next major; return per-call review forms. */
@@ -961,6 +982,31 @@ export type CapabilityAppHandler<Input extends z.ZodType, Data extends z.ZodType
   ) => CapabilityInvocationResult<z.output<Data>> | Promise<CapabilityInvocationResult<z.output<Data>>>;
 };
 
+/** Dashboard presentation for an app-wide Query whose input supplies its tile settings. */
+export type CapabilityWidgetDefinition = {
+  /** Offered tile sizes; at least one, without duplicates. */
+  sizes: readonly DashboardWidgetSize[];
+  /** Initial tile size; defaults to the largest offered size. */
+  defaultSize?: DashboardWidgetSize;
+  /** Offer first in the gallery; defaults to false. */
+  suggest?: boolean;
+  /**
+   * One base-locale label per input field; at most four optional or defaulted fields.
+   * Only widget Queries allow optional or defaulted inputRefs; ordinary Queries require them without defaults.
+   */
+  settings?: Record<
+    string,
+    {
+      /** Human label in the application's base locale. */
+      label: string;
+      /** Choice labels keyed by every enum value, with no extra keys. */
+      options?: Record<string, string>;
+      /** Optional hint for a text setting. */
+      placeholder?: string;
+    }
+  >;
+};
+
 export type CapabilityQueryDefinition<
   Input extends z.ZodType = z.ZodType<any>,
   Data extends z.ZodType = z.ZodType<any>,
@@ -983,6 +1029,7 @@ export type CapabilityQueryDefinition<
    * Top-level string input fields that name a resource this Query reads, as `{ field: "localType" }`, for an app-wide
    * Query that takes the resource in its input rather than as a target. Code page hosting checks each named resource
    * for the visitor like a target (G1). It grants and checks nothing by itself; the Query still authorizes the caller.
+   * Fields are required without defaults, except widget settings, which must be optional or have a default.
    */
   inputRefs?: Readonly<Record<string, string>>;
   appOnly?: never;
@@ -994,6 +1041,8 @@ export type CapabilityQueryDefinition<
   openWorld: boolean;
   stream?: CapabilityStreamDefinition;
   universalSearch?: CapabilityUniversalSearchDefinition;
+  /** Expose this app-wide Query as a dashboard widget; settings come from its input schema. */
+  widget?: CapabilityWidgetDefinition;
   run: (
     input: z.output<Input>,
     context: CapabilityExecutionContext,
@@ -1156,11 +1205,14 @@ const CapabilityOperationManifestBaseSchema = z
   })
   .strict();
 
+export type { CapabilityWidgetManifest } from "./capability-widget-manifest";
 export const CapabilityQueryManifestSchema = CapabilityOperationManifestBaseSchema.extend({
   code: z.literal(false).optional(),
   inputRefs: z.record(z.string().min(1).max(100), CapabilityLocalIdSchema).optional(),
   appOnly: z.literal(true).optional(),
   openWorld: z.boolean(),
+  /** Dashboard metadata for this Query; absent for ordinary Queries. */
+  widget: CapabilityWidgetManifestSchema.optional(),
   universalSearch: z
     .object({
       tags: z.array(CapabilitySearchTagManifestSchema).max(100),

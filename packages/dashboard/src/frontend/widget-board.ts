@@ -1,5 +1,5 @@
 import type { WidgetAnswer, WidgetLoadRequest } from "@k2b/cloud/browser/widgets";
-import { streamWidgets, type WidgetResponse, type WidgetStreamLine } from "@k2b/cloud/browser/widgets";
+import { streamWidgets, type WidgetAnswerResponse, type WidgetStreamLine } from "@k2b/cloud/browser/widgets";
 
 import { type DashboardBoardEntry, widgetRequestSettings } from "../shared";
 
@@ -9,7 +9,7 @@ import { type DashboardBoardEntry, widgetRequestSettings } from "../shared";
  */
 export type DashboardTileState =
   | { status: "loading" }
-  | { status: "ok"; widget: WidgetResponse }
+  | { status: "ok"; widget: WidgetAnswerResponse }
   | { status: "empty" | "forbidden" | "timeout" | "error" };
 
 export type DashboardTiles = Record<string, DashboardTileState>;
