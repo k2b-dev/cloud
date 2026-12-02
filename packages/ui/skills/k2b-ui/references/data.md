@@ -52,8 +52,10 @@ hand-made busy signal beside a raw `fetch`/`$post`, and a query without
 - Read the outcome of `mutate()`: only `"success"` closes an editor or
   clears a draft. `dropped`, `aborted` and `superseded` keep the input.
 - A row's deed that runs on its own (delete, revoke, download) gets one
-  mutation per row, made in a small row component. Rows run in parallel
-  as before.
+  mutation per row id, kept in a map by id and created once per id.
+  A list re-renders its rows when their objects change; a mutation made
+  in the row's render would start over and forget the running call.
+  Rows run in parallel as before.
 - Rows may share one mutation only when one call at a time is right,
   such as a reorder. Only the pressed button is busy and reports, and
   Retry repeats that row. A press on another row while one runs is
