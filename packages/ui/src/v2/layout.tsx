@@ -79,9 +79,11 @@ const SeamGrip = (props: { grip: SeamGrip }) => {
     reset: () => props.grip.width.default,
     direction: () => props.grip.direction(),
     measure: (element) => props.grip.measure(element),
-    // the row of columns around the seam and every column in it
+    // the row of columns around the seam and every column in it; a `Seam` stands in a root of its own, whose parent is
+    // that row (a host of 1 px never changes size, so watching it would leave the grip's value behind its column)
     observe: (element) => {
-      const row = element.parentElement?.parentElement;
+      const seam = element.parentElement;
+      const row = seam?.parentElement?.classList.contains("k2-seam-host") ? seam.parentElement.parentElement : seam?.parentElement;
       return row ? [row, ...row.children] : [];
     },
   });

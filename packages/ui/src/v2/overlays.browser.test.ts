@@ -285,11 +285,14 @@ for (const [width, height, expected] of [
             ["Enter", 340],
           ] as const) {
             await page.keyboard.press(key);
+            // the grip says the width the column has once it is laid out (measured after the resize), so both are awaited
             await page.waitForFunction(
-              (px) => document.querySelector('[aria-label="Vorschau"]')?.getBoundingClientRect().width === px,
+              (px) =>
+                document.querySelector('[aria-label="Vorschau"]')?.getBoundingClientRect().width === px &&
+                document.querySelector('[role="separator"][aria-label="Breite der Vorschau"]')?.getAttribute("aria-valuenow") ===
+                  String(px),
               wide,
             );
-            expect(await grip.getAttribute("aria-valuenow")).toBe(String(wide));
           }
           // a drag to the start widens it by the way the pointer went
           const at = await box(grip);
