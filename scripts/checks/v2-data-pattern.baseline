@@ -12,7 +12,6 @@ packages/accounts/src/frontend/users/detail/pair-cloud-app.tsx | 1
 packages/accounts/src/frontend/users/detail/user-dialogs.tsx | 4
 packages/accounts/src/frontend/users/new/DenyRequestDialog.tsx | 1
 packages/accounts/src/frontend/users/new/NewUserScreen.tsx | 1
-packages/cloud/src/ssr/code-page/v2/CodeProject.tsx | 1
 packages/core/src/pages/admin/_area/CacheSection.tsx | 1
 packages/core/src/pages/admin/_area/LegacySection.tsx | 1
 packages/core/src/pages/admin/ai/BudgetsScreen.tsx | 1
