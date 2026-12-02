@@ -642,6 +642,8 @@ permission, and a limit from `1` to `500`. It does not expand `public` or
 `authenticated` into every account.
 Search results list exact login-name matches first, then exact display-name
 matches, so a limit never hides them.
+Search also matches granting group names, preserving word order within each
+name. Repeated inheritance paths do not repeat a name for search.
 
 For a bounded machine-recipient query, use
 `recursiveServiceAccountGroupIdsSubquery(serviceAccountId)` from
