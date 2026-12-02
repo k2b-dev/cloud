@@ -80,7 +80,8 @@ export default function FilesTree() {
           ]}
         />
       }
-      head={<Bar start={<Path label="Ort" items={[{ label: "Projekte", href: "/files/projekte" }, { label: "Website" }]} />} />}
+      // The tree already links to Projekte; the path names it without a second link.
+      head={<Bar start={<Path label="Ort" items={[{ label: "Projekte" }, { label: "Website" }]} />} />}
       primary={{ label: "Hochladen", icon: "upload" }}
     >
       <Pane label="Website" status={<StatusRow lead="4 Einträge" facts={[{ value: "3,4 MB" }]} />}>

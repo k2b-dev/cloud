@@ -1,15 +1,20 @@
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
+import { initializeTestPlatform } from "../../../../../scripts/fixtures/platform";
 import {
   bindProcessApplicationId,
   clearProcessApplicationId,
   getProcessApplicationId,
   getProcessPlatformPermissions,
 } from "../../_internal/process-identity";
+import { closePlatformClients } from "../../runtime/clients";
 import { audit } from "../audit";
 import * as enqueue from "./enqueue";
 import { mail } from "./index";
 import { MailQuotaError } from "./messages";
 import { OutgoingMailError } from "./store";
+
+beforeAll(() => initializeTestPlatform());
+afterAll(() => closePlatformClients());
 
 const message = { to: ["reader@example.org"], subject: "Hello", text: "Hello" };
 let previousId: ReturnType<typeof getProcessApplicationId>;
