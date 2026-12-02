@@ -1,5 +1,5 @@
 import { mutation, query } from "@k2b/stdlib/solid";
-import { Button, Canvas, Dialog, Failed, Icon, Input, Table, Text, useLocale, useToast } from "@k2b/ui/v2";
+import { Button, Canvas, Dialog, Failed, Icon, Input, Notice, Table, Text, useLocale, useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { AdminBrowseResult, FileEntry, FileVersion } from "../../contracts";
@@ -33,13 +33,9 @@ export default function Versions(props: {
     }),
   });
   const currentVersions = () => (versions.data()?.source === versionSource() ? versions.data()?.items : undefined);
-  const [readPresentation, setReadPresentation] = createSignal<"explicit" | "quiet">("quiet");
-  const foreground = () => (versions.loading() || versions.refreshing()) && (!currentVersions() || readPresentation() === "explicit");
-  const retry = async () => {
-    setReadPresentation("explicit");
-    await versions.refresh();
-    setReadPresentation("quiet");
-  };
+  const foreground = () => (versions.loading() || versions.refreshing()) && currentVersions() === undefined;
+  const readFailed = createMemo<boolean>((failed) => Boolean(versions.error()) || (versions.refreshing() && failed), false);
+  const failedMessage = createMemo<string>((message) => versions.error()?.message ?? message, t().failed);
   const [deleteTarget, setDeleteTarget] = createSignal<FileVersion>();
   const [typed, setTyped] = createSignal("");
   const path = () => (props.entry ? fullPath(props.browse, props.entry) : "");
@@ -91,7 +87,18 @@ export default function Versions(props: {
             <code class="fa-muted">{path()}</code>
           </div>
           <p class="fa-hint fa-small">{t().versionsLead}</p>
-          <Show when={versions.error()}>{(error) => <Failed text={error().message} onRetry={() => void retry()} />}</Show>
+          <Show when={currentVersions() !== undefined && readFailed()}>
+            <Notice
+              tone="bad"
+              inset
+              actions={[{ label: t().retry, disabled: versions.refreshing(), onClick: () => void versions.refresh() }]}
+            >
+              {failedMessage()}
+            </Notice>
+          </Show>
+          <Show when={currentVersions() === undefined && versions.error()}>
+            {(error) => <Failed text={error().message} onRetry={() => void versions.refresh()} />}
+          </Show>
           <Show when={currentVersions()?.length || foreground()}>
             <Table
               label={t().versions}
@@ -145,7 +152,7 @@ export default function Versions(props: {
               ]}
             />
           </Show>
-          <Show when={currentVersions()?.length === 0 && !versions.error()}>
+          <Show when={currentVersions()?.length === 0}>
             <p class="fa-hint">{t().noVersions}</p>
           </Show>
         </div>

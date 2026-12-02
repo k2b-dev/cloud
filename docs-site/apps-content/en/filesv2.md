@@ -409,7 +409,8 @@ uncertain. Template-created files retain the template reference.
 
 The administration activity view keeps a failed initial read visible until you
 choose **Retry**. If storage names could not be loaded, their retry appears
-beside the activity; the entries and filters remain available.
+in a compact warning beside the activity; the entries and filters remain available.
+The warning stays in place while you retry.
 
 ### Find changes in Activity
 
@@ -516,7 +517,9 @@ are not an outage.
 Public links open with the entries or received names loaded by the server.
 Opening another folder shows placeholders for the current rows; **Load more**
 keeps the existing entries while the next page loads. Failed reads offer
-**Retry**. A failed download offers **Try again** for that file or ZIP.
+**Retry**. A failed received-name refresh keeps the names visible with a compact
+warning and **Try again**; both stay in place during the retry. A failed download
+offers **Try again** for that file or ZIP.
 
 A share is either a download bundle of entries or an upload inbox for one
 folder, always inside one base. Download shares show the current contents,
@@ -573,6 +576,10 @@ filter and search. Directory details show the full name, current state, root,
 path, and relevant ownership information. Missing directories can also be
 created from that dialog. The Overview refresh action updates root statistics
 and reloads the view; index rebuilding remains a separate, confirmed action.
+
+If reloading saved versions in the administration fails, the last loaded list
+stays visible with a compact warning and **Try again**. The warning and list
+remain in place during the retry.
 
 Each area has its own enabled state, named Filegate root,
 optional relative prefix, and home, group, and archive subdirectories. The

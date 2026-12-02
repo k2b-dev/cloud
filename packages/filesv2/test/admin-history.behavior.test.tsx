@@ -439,7 +439,11 @@ describe("Files administration history", () => {
       },
     });
     expect(requests).toEqual([]);
-    buttonNamed(dom.root, "Retry")!.click();
+    const notice = dom.root.querySelector('[data-k2-part="Notice"]');
+    const table = dom.root.querySelector("table");
+    expect(notice).not.toBeNull();
+    expect(dom.root.querySelector('[data-k2-part="Failed"]')).toBeNull();
+    buttonNamed(dom.root, "Try again")!.click();
     await flush();
     expect(requests).toEqual([{ bindingIds: later.bindingId }]);
     replies[0]!.reject(new Error("offline"));
@@ -447,8 +451,12 @@ describe("Files administration history", () => {
     expect(text()).toContain("Storage names could not be loaded.");
     // Retry is visible beside the history; loaded rows and filters stay intact.
     expect(text()).toContain("report.pdf");
-    buttonNamed(dom.root, "Retry")!.click();
+    buttonNamed(dom.root, "Try again")!.click();
     await flush();
+    expect(dom.root.querySelector('[data-k2-part="Notice"]')).toBe(notice);
+    expect(dom.root.querySelector("table")).toBe(table);
+    expect(table?.textContent).toContain("report.pdf");
+    expect(dom.root.querySelector('[data-k2-part="Loading"]')).toBeNull();
     expect(requests).toEqual([{ bindingIds: later.bindingId }, { bindingIds: later.bindingId }]);
     replies[1]!.resolve({ items: [later], next: null });
     await flush();

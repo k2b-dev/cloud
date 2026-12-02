@@ -296,7 +296,12 @@ test("a download stays busy when an invalid pagination cursor replaces the folde
     const original = await download.elementHandle();
     await download.click();
     expect(await download.getAttribute("aria-busy")).toBe("true");
+    const restarted = page.waitForRequest((request) => {
+      const url = new URL(request.url());
+      return url.pathname === "/share/filesv2/s/test-token/api" && !url.searchParams.has("after");
+    });
     await page.getByRole("button", { name: "Load more" }).click();
+    await restarted;
     await page.locator('[data-k2-part="Loading"]').waitFor();
     releaseRead();
     await download.waitFor();
@@ -383,44 +388,68 @@ test.each([1440, 390])(
   60_000,
 );
 
-test("inbox names keep their initial snapshot, append placeholders and show a failed read with retry", async () => {
-  const page = await open("inbox");
-  try {
-    let calls = 0;
-    let release = () => {};
-    await page.route("**/share/filesv2/inbox/test-token/api?*", async (route) => {
-      calls++;
-      await new Promise<void>((resolve) => {
+test.each([1440, 390])(
+  "inbox name retries keep the compact failure strip and loaded rows (%s)",
+  async (width) => {
+    const page = await open("inbox", width);
+    const gates = Array.from({ length: 3 }, () => {
+      let release = () => {};
+      const promise = new Promise<void>((resolve) => {
         release = resolve;
       });
-      await route.fulfill(
-        calls === 2
-          ? { status: 503, json: { code: "unavailable", message: "Names offline" } }
-          : { json: { uploadedNames: [calls === 1 ? "Second.pdf" : "Recovered.pdf"], next: "more" } },
-      );
+      return { promise, release };
     });
-    expect(hydrationReads.get(page)).toEqual([]);
-    expect(calls).toBe(0);
-    const names = page.getByRole("region", { name: "Received file names" });
-    await page.getByRole("button", { name: "Load more" }).click();
-    await names.locator('[data-k2-part="Loading"]').waitFor();
-    expect(await names.getByText("Receipt.pdf", { exact: true }).count()).toBe(1);
-    expect(await names.locator('[data-k2-part="Loading"] .k2-row:visible').count()).toBe(2);
-    release();
-    await names.getByText("Second.pdf", { exact: true }).waitFor();
-    await page.getByRole("button", { name: "Load more" }).click();
-    await names.locator('[data-k2-part="Loading"]').waitFor();
-    expect(await names.locator('[data-k2-part="Loading"] .k2-row:visible').count()).toBe(1);
-    release();
-    await page.locator('[data-k2-part="Failed"]').waitFor();
-    const retried = page.waitForRequest("**/share/filesv2/inbox/test-token/api?*");
-    await page.getByRole("button", { name: "Retry" }).click();
-    await retried;
-    release();
-    await names.getByText("Recovered.pdf", { exact: true }).waitFor();
-    expect(calls).toBe(3);
-    expect(await page.locator('[data-k2-part="Failed"]').count()).toBe(0);
-  } finally {
-    await page.close();
-  }
-}, 60_000);
+    try {
+      let calls = 0;
+      await page.route("**/share/filesv2/inbox/test-token/api?*", async (route) => {
+        const call = calls++;
+        await gates[call]!.promise;
+        await route.fulfill(
+          call === 1
+            ? { status: 503, json: { code: "unavailable", message: "Names offline" } }
+            : { json: { uploadedNames: [call === 0 ? "Second.pdf" : "Recovered.pdf"], next: "more" } },
+        );
+      });
+      expect(hydrationReads.get(page)).toEqual([]);
+      expect(calls).toBe(0);
+      const names = page.getByRole("region", { name: "Received file names" });
+      await page.getByRole("button", { name: "Load more" }).click();
+      await names.locator('[data-k2-part="Loading"]').waitFor();
+      expect(await names.getByText("Receipt.pdf", { exact: true }).count()).toBe(1);
+      expect(await names.locator('[data-k2-part="Loading"] .k2-row:visible').count()).toBe(2);
+      gates[0]!.release();
+      await names.getByText("Second.pdf", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "Load more" }).click();
+      await names.locator('[data-k2-part="Loading"]').waitFor();
+      expect(await names.locator('[data-k2-part="Loading"] .k2-row:visible').count()).toBe(1);
+      gates[1]!.release();
+      const notice = page.locator('[data-k2-part="Notice"][data-tone="bad"]');
+      await notice.waitFor();
+      expect(await page.locator('[data-k2-part="Failed"]').count()).toBe(0);
+      const strip = await notice.elementHandle();
+      const receipt = await names.getByText("Receipt.pdf", { exact: true }).elementHandle();
+      const height = (await notice.boundingBox())!.height;
+      const rowsHeight = (await names.boundingBox())!.height;
+      await shot(page, "inbox-names-failure", width);
+      const retried = page.waitForRequest("**/share/filesv2/inbox/test-token/api?*");
+      await notice.getByRole("button", { name: "Try again" }).click();
+      await retried;
+      await settled(page);
+      expect(await strip!.evaluate((node) => node.isConnected)).toBe(true);
+      expect(await receipt!.evaluate((node) => node.isConnected)).toBe(true);
+      expect(Math.abs((await notice.boundingBox())!.height - height)).toBeLessThanOrEqual(1);
+      expect(Math.abs((await names.boundingBox())!.height - rowsHeight)).toBeLessThanOrEqual(1);
+      expect(await names.locator('[data-k2-part="Loading"]').count()).toBe(0);
+      await shot(page, "inbox-names-retry", width);
+      gates[2]!.release();
+      await names.getByText("Recovered.pdf", { exact: true }).waitFor();
+      expect(calls).toBe(3);
+      expect(await page.locator('[data-k2-part="Failed"]').count()).toBe(0);
+      expect(await notice.count()).toBe(0);
+    } finally {
+      for (const gate of gates) gate.release();
+      await page.close();
+    }
+  },
+  60_000,
+);

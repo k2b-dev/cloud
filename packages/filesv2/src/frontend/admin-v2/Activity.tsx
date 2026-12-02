@@ -13,6 +13,7 @@ import {
   Menu,
   type MenuEntry,
   type NavProps,
+  Notice,
   Pane,
   Table,
   Text,
@@ -164,22 +165,20 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
   const limited = () => visiblePages().some((page) => page.searchLimitReached);
   const unavailable = () => filters().baseId?.startsWith("freeipa:") || isHistoryUnavailable(pages.error());
 
-  const labelsFailed = () => labelsEnabled() && (!!labelRead.error() || labelRead.data() === null);
+  const labelsFailed = createMemo<boolean>(
+    (failed) => labelsEnabled() && (Boolean(labelRead.error()) || labelRead.data() === null || (labelRead.refreshing() && failed)),
+    false,
+  );
   const labelsLoading = () => labelRead.loading() || labelRead.refreshing();
   const initialFailed = () => pages.pages().some((result) => result.source === source() && result.page === null);
-  const [readPresentation, setReadPresentation] = createSignal<"explicit" | "quiet">("quiet");
-  const retry = async () => {
-    setReadPresentation("explicit");
-    await pages.refresh();
-    setReadPresentation("quiet");
-  };
+  const retry = () => pages.refresh();
   const previousRows = createMemo(() =>
     historyRows(
       pages.pages().flatMap((result) => result.page?.items ?? []),
       { batches: true },
     ),
   );
-  const placeholders = () => (pages.loading() || pages.refreshing()) && (visiblePages().length === 0 || readPresentation() === "explicit");
+  const placeholders = () => (pages.loading() || pages.refreshing()) && visiblePages().length === 0;
   const knownEmpty = () => previousRows().length === 0 && pages.pages().some((result) => result.page !== null);
   const tableRows = createMemo(() => (placeholders() ? previousRows() : rows()));
   const rowGroups = createMemo(
@@ -297,7 +296,7 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
         : undefined;
   const baseOf = (row: ReturnType<typeof rows>[number]) => {
     const base = entryBase(row.lead, byBinding());
-    return base ? adminBaseLabel(base, a(), locale()) : labelsLoading() ? a().basesLoading : a().unknownBase;
+    return base ? adminBaseLabel(base, a(), locale()) : labelsLoading() && !labelsFailed() ? a().basesLoading : a().unknownBase;
   };
 
   return (
@@ -357,7 +356,9 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
               </div>
             </Show>
             <Show when={labelsFailed()}>
-              <Failed text={a().basesFailed} onRetry={() => void labelRead.refresh()} />
+              <Notice tone="bad" inset actions={[{ label: a().retry, disabled: labelsLoading(), onClick: () => void labelRead.refresh() }]}>
+                {a().basesFailed}
+              </Notice>
             </Show>
             <Switch>
               <Match when={unavailable()}>

@@ -57,14 +57,10 @@ export default function PublicInbox(props: { token: string; share: PublicShare; 
     if (!names.loading() && !names.refreshing() && !names.loadingMore()) setNameRevision(uploadRevision());
   });
   const received = () => names.pages().flatMap((page) => page.uploadedNames);
-  const [readPresentation, setReadPresentation] = createSignal<"explicit" | "quiet">("quiet");
-  const retryNames = () => {
-    setReadPresentation("explicit");
-    setRetryRevision((value) => value + 1);
-  };
-  createEffect(() => {
-    if (!names.loading() && !names.refreshing()) setReadPresentation("quiet");
-  });
+  // A first-page retry changes source: stale covers the gap before that queued read starts refreshing.
+  const namesFailed = createMemo<boolean>((failed) => Boolean(names.error()) || ((names.refreshing() || names.stale()) && failed), false);
+  const failedMessage = createMemo<string>((message) => names.error()?.message ?? message, b().publicLinkUnavailableDescription);
+  const retryNames = () => setRetryRevision((value) => value + 1);
   const [uploaded, setUploaded] = createSignal<string[]>([]);
   // The same queue as in the workspace: one batch, byte-weighted progress, failed files retried in place.
   const uploads = createUploadQueue<null>({
@@ -238,11 +234,6 @@ export default function PublicInbox(props: { token: string; share: PublicShare; 
               <Loading rows={Math.max(names.pages().at(-1)?.uploadedNames.length ?? 0, 1)} lines={1} lead="mark" />
             ) : undefined
           }
-          loading={
-            readPresentation() === "explicit" && (names.loading() || names.refreshing()) && received().length > 0 ? (
-              <Loading rows={received().length} lines={1} lead="mark" />
-            ) : undefined
-          }
           icon="file"
           hasMore={names.hasMore()}
           more={
@@ -251,7 +242,12 @@ export default function PublicInbox(props: { token: string; share: PublicShare; 
             </Button>
           }
         />
-        <Show when={names.error()}>{(error) => <Failed text={error().message} onRetry={() => void retryNames()} />}</Show>
+        <Show when={names.pages().length > 0 && namesFailed()}>
+          <Notice tone="bad" inset actions={[{ label: b().retry, disabled: names.refreshing(), onClick: retryNames }]}>
+            {failedMessage()}
+          </Notice>
+        </Show>
+        <Show when={names.pages().length === 0 && names.error()}>{(error) => <Failed text={error().message} onRetry={retryNames} />}</Show>
       </Show>
     </PublicTask>
   );

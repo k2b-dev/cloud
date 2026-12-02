@@ -84,6 +84,146 @@ const open = async (state: string) => {
   return page;
 };
 const posted = (path: string) => sent.filter((request) => request.method !== "GET" && request.path === path);
+const shot = async (page: Page, name: string, width: number) => {
+  if (!process.env.FILESV2_DATA_SHOTS) return;
+  mkdirSync(process.env.FILESV2_DATA_SHOTS, { recursive: true });
+  await page.screenshot({ path: resolve(process.env.FILESV2_DATA_SHOTS, `${name}-light-${width}.png`), fullPage: true });
+};
+
+test.each([1440, 390])(
+  "activity label retries keep the compact failure strip and loaded rows (%s)",
+  async (width) => {
+    const page = await open("aktivitaet-label-fehler");
+    const gates = Array.from({ length: 2 }, () => {
+      let release = () => {};
+      const promise = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return { promise, release };
+    });
+    try {
+      await page.setViewportSize({ width, height: 900 });
+      const rows = page.locator(width === 1440 ? "table" : ".k2-table-phone");
+      const original = await rows.elementHandle();
+      const notice = page.locator('[data-k2-part="Notice"][data-tone="bad"]');
+      await notice.waitFor();
+      const strip = await notice.elementHandle();
+      const height = (await notice.boundingBox())!.height;
+      const rowsHeight = (await rows.boundingBox())!.height;
+      expect(await page.locator('[data-k2-part="Failed"]').count()).toBe(0);
+      let reads = 0;
+      await page.route("**/api/filesv2/admin/activity/bases*", async (route) => {
+        const read = reads++;
+        await gates[read]!.promise;
+        const items = (new URL(route.request().url()).searchParams.get("bindingIds") ?? "").split(",").map((bindingId) => ({
+          id: `cloud:groups:${bindingId}`,
+          bindingId,
+          area: "cloud",
+          kind: "groups",
+          name: "recovered",
+          displayName: "Wiederhergestellte Ablage",
+          root: "cloud",
+          path: "groups/recovered",
+        }));
+        await route.fulfill(
+          read === 0 ? { status: 503, json: { code: "unavailable", message: "Offline" } } : { json: { items, next: null } },
+        );
+      });
+      for (const read of [0, 1]) {
+        const requested = page.waitForRequest("**/api/filesv2/admin/activity/bases*");
+        await notice.getByRole("button", { name: "Erneut versuchen" }).click();
+        await requested;
+        await settled(page);
+        expect(await strip!.evaluate((node) => node.isConnected)).toBe(true);
+        expect(await original!.evaluate((node) => node.isConnected)).toBe(true);
+        expect(await rows.textContent()).toContain("Ansicht Front Eiche.jpg");
+        expect(await page.locator('[data-k2-part="Loading"]:visible').count()).toBe(0);
+        expect(Math.abs((await notice.boundingBox())!.height - height)).toBeLessThanOrEqual(1);
+        expect(Math.abs((await rows.boundingBox())!.height - rowsHeight)).toBeLessThanOrEqual(1);
+        await shot(page, "activity-labels-retry", width);
+        gates[read]!.release();
+        if (read === 0) {
+          await notice.getByRole("button", { name: "Erneut versuchen" }).waitFor({ state: "visible" });
+          await page.waitForFunction(() => !document.querySelector('[data-k2-part="Notice"] button')?.hasAttribute("disabled"));
+          await shot(page, "activity-labels-failure", width);
+        }
+      }
+      await notice.waitFor({ state: "hidden" });
+      expect(reads).toBe(2);
+      expect(await rows.textContent()).toContain("Wiederhergestellte Ablage");
+    } finally {
+      for (const gate of gates) gate.release();
+      await page.close();
+    }
+  },
+  60_000,
+);
+
+test.each([1440, 390])(
+  "version refresh retries keep the compact failure strip and loaded rows (%s)",
+  async (width) => {
+    const page = await open("ablagen-inhalt");
+    let release = () => {};
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    try {
+      let reads = 0;
+      await page.route("**/api/filesv2/admin/versions*", async (route) => {
+        if (route.request().method() === "DELETE") {
+          await route.fulfill({ json: { deleted: true } });
+          return;
+        }
+        reads++;
+        if (reads === 1) {
+          await route.fulfill({
+            json: [{ id: "v1", created: "2026-11-29T12:00:00Z", size: 42, pinned: false, comment: "Alte Fassung", author: "Mira" }],
+          });
+        } else if (reads === 2) {
+          await route.fulfill({ status: 503, json: { code: "unavailable", message: "Offline" } });
+        } else {
+          await pending;
+          await route.fulfill({ json: [] });
+        }
+      });
+      const versions = page.getByRole("button", { name: /^Versionen von/, includeHidden: true }).first();
+      const loaded = page.waitForResponse("**/api/filesv2/admin/versions*");
+      await versions.locator("xpath=ancestor::tr").hover();
+      await versions.click();
+      await loaded;
+      const dialog = page.getByRole("dialog", { name: "Versionen", exact: true });
+      await dialog.getByRole("cell", { name: /Alte Fassung/ }).waitFor();
+      const row = await dialog.getByRole("cell", { name: /Alte Fassung/ }).elementHandle();
+      await dialog.getByRole("button", { name: /^Version vom/ }).click();
+      await dialog.getByRole("textbox").fill((await dialog.locator("code").textContent())!);
+      await dialog.getByRole("button", { name: "Endgültig löschen", exact: true }).click();
+      const notice = dialog.locator('[data-k2-part="Notice"][data-tone="bad"]');
+      await notice.waitFor();
+      await page.setViewportSize({ width, height: 900 });
+      await settled(page);
+      const strip = await notice.elementHandle();
+      const height = (await notice.boundingBox())!.height;
+      expect(await dialog.locator('[data-k2-part="Failed"]').count()).toBe(0);
+      await shot(page, "versions-refresh-failure", width);
+      const requested = page.waitForRequest("**/api/filesv2/admin/versions*");
+      await notice.getByRole("button", { name: "Erneut versuchen" }).click();
+      await requested;
+      await settled(page);
+      expect(await strip!.evaluate((node) => node.isConnected)).toBe(true);
+      expect(await row!.evaluate((node) => node.isConnected)).toBe(true);
+      expect(await dialog.locator('[data-k2-part="Loading"]').count()).toBe(0);
+      expect(Math.abs((await notice.boundingBox())!.height - height)).toBeLessThanOrEqual(1);
+      await shot(page, "versions-refresh-retry", width);
+      release();
+      await notice.waitFor({ state: "hidden" });
+      expect(reads).toBe(3);
+    } finally {
+      release();
+      await page.close();
+    }
+  },
+  60_000,
+);
 
 test("a failed server activity read waits for Retry and reports a failed retry in place", async () => {
   const page = await open("aktivitaet-fehler");

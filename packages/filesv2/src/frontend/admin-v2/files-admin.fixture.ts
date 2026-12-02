@@ -514,6 +514,16 @@ export const activityStates: Record<string, () => FilesAdminData> = {
     baseLabels: bases,
     initial: null,
   }),
+  "aktivitaet-label-fehler": () => ({
+    view: "activity",
+    filters: {},
+    now: fixtureNow,
+    timeZone: "Europe/Berlin",
+    retentionDays: 365,
+    bases: null,
+    baseLabels: null,
+    initial: { filters: {}, page: activityPage(activityEntries) },
+  }),
   "aktivitaet-filter": () => ({
     view: "activity",
     filters: { action: "item.purge", when: "7" },
