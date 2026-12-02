@@ -44,7 +44,14 @@ Files with its folder tree: the sidebar's `Nav` group takes a `tree`, the table 
 - They sort by a column, select many rows or group them.
 - On the phone it becomes two-line rows (`phone`).
 
-`Chip amount="in"` shows text on the surface, `amount="out"` secondary text on n100; both keep a neutral control border and direction arrow, with the sign supplied in the text, for one amount in a head or headline.
+`Chip amount="in"` shows text on the surface, `amount="out"` secondary text on n100; both keep a control border and a direction arrow. Supply the sign in the text. An app can set `--k2-amount-in` and `--k2-amount-out` on its scope to readable text colours; the badge derives a 10% tint from that ink on its neutral ground. Without those tokens the neutral colours stay. Supply theme-specific inks that keep at least 4.5:1 on the tint and surface; for example teal `#0f766e` in light / `#5eead4` in dark and violet `#6d28d9` / `#c4b5fd`.
+
+`variant="mark"` keeps only the arrow in a circle and the number, with a transparent outer ground. Both variants can stand in a table or list row and inherit the row's type, so the state adds no third type style. The arrow's accessible name says “incoming” or “outgoing” (German: “eingehend” or “ausgehend”) in the inherited locale.
+
+```tsx
+<Chip amount="in">+ 1.250,00 €</Chip>
+<Chip amount="out" variant="mark">− 532,30 €</Chip>
+```
 
 ## Parts
 
@@ -52,13 +59,13 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### List
 
-Many like things, one per line; `label` names it. Rows part with a quiet line, and the open row takes the tint of the app the rows belong to (`color`, the page's app by default); a row chosen in a selection is blue. A list ends without a line; only a grid table ends with the clear one.
+Many like things, one per line; `label` names it. Every pair of rows parts with the same quiet line, including selected, current and tinted rows. The open row takes the tint of the app the rows belong to (`color`, the page's app by default); a row chosen in a selection is blue. A list ends without a line; only a grid table ends with the clear one.
 
 A row that can be chosen (`select`) shows its box under the pointer and with the keyboard's focus, over its symbol, person or dot and in their place, so nothing moves; while anything is chosen (`active`) every row shows it. A click on the box with Shift, and Shift with an arrow key, mark a range (`range`): the app sets every row from the last one changed without Shift up to this one to `selected`. Space chooses the row. A row with `drag` can be dragged with the mouse onto a sidebar place with `drop: navDrop({ accepts, onDrop })`, such as a mail onto a folder; the place shows that it takes it, and one that refuses stays as it is. Offer the same move in the row's menu for the keyboard and the phone.
 
 <Props of="List" />
 
-A long list in parts of one kind, such as an activity by day or the members of a group as people and agents, takes `ListGroup` between its rows: a head in the row's type with its count quiet beside it ("Heute 20"), the clear line and 16 px of air above it, no line under it, so groups part more strongly than rows and no two lines meet. The count is a number in the page's language. Parts that are read on their own, with their own head and deeds, are `Section`s; the groups of a table are its `group`.
+A long list in parts of one kind, such as an activity by day or the members of a group as people and agents, takes `ListGroup` between its rows: a head in the row's type with its count quiet beside it ("Heute 20"), the clear line and 16 px of air above it, no line under it, so groups part more strongly than rows and no two lines meet. The count is a number in the page's language. Optional `action` adds one quiet text action after the label and count, on the same baseline. The head supplies its small size, as `Tools` does; no size prop is needed. Parts that are read on their own, with their own head and deeds, are `Section`s; the groups of a table are its `group`.
 
 <Props of="ListGroup" />
 
@@ -78,6 +85,10 @@ One entry: one to three lines, a lead, a time, marks and one action; `current`, 
 
 Columns of like things: fixed widths, cut text, dropped columns and two-line rows on the phone; the last column takes the rest of the row, or the one marked `rest` (the name, with a quiet "Geändert" after it at its width); a column of states takes `Chip status quiet`, a dot and a word. A state that asks for something is `ok`, `warn` or `bad`; one that asks for nothing is `neutral` (a grey dot: "Online", "Entwurf"), `open` (a hollow ring: "Öffnet Sa. um 10:00") or `running` (a turning blue ring that stands still for less motion: "Läuft"). Every state keeps its word. Rows part with a quiet line, the head with a clear one; the open row takes the tint of its app (`color`), a chosen row the blue of a selection. One column may show each row's data over time as [`Ticks`](/en/ui/v2/content). On a touch screen the grips of the head stay visible; after a touch on the head each takes a 44 px target until a touch lands elsewhere.
 
+A cell with `{ lines: [first, second] }` makes data rows 52 px high, including tables with `select`. Text starts at the top with 8 px above it; the selection checkbox stays vertically centred.
+
+`group(row)` can return an `action` alongside `key`, `head`, `meta` and `count`. It appears as one quiet text action after the group name and figures, with the same small control size on the table and phone list. Give it a meaningful `label` and an `href` or `onClick`.
+
 <Props of="Table Column" />
 
 ### Trees
@@ -88,7 +99,7 @@ Places in levels: a `Nav` group's `tree` (each place a `NavTreeNode`) and a tabl
 
 ### StatusRow
 
-Above the rows: the one statement, key figures and filters; a selection bar while rows are selected. Deeds without room go whole into a "…" menu from the end, the way out stays at the end. Its `status`
+Above the rows: the one statement, key figures and filters. When a table follows directly, its column head joins this block: no line above the column labels, one clear line below them. When the table becomes a phone list without column labels, the status row keeps that closing line. While rows are selected, it becomes a selection bar. Deeds without room go whole into a "…" menu from the end, the way out stays at the end. Its `status`
 (`ok`, `warn`, `bad`) puts the sign of the state before the statement in its colour, such as a check where all
 sources are up to date; the statement says it in words. On the phone the key figures stay in the row's one line where
 they fit, whole, and the row keeps its 52 px; put what must stay in the statement itself. A trend at the end (a `Spark`)

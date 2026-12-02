@@ -25,18 +25,18 @@ const dateConfig = { locale: "de", timeZone: "Europe/Berlin" };
 
 describe("the quiet line under a share's title", () => {
   test("a list says what it holds and until when the link lasts, in the visitor's zone", () => {
-    expect(publicShareMeta(share, { dateConfig })).toBe("1 Ordner, 2 Dateien · verfügbar bis 14. Dezember 2026, 18:00");
+    expect(publicShareMeta(share, { dateConfig })).toBe("1 Ordner, 2 Dateien · bis 14. Dezember 2026, 18:00");
   });
 
   test("without folders the list also says how much it holds", () => {
     const files = { ...share, items: share.items.filter((item) => !item.directory) };
-    expect(publicShareMeta(files, { dateConfig })).toBe("2 Dateien · 4,08 MB · verfügbar bis 14. Dezember 2026, 18:00");
+    expect(publicShareMeta(files, { dateConfig })).toBe("2 Dateien · 4,08 MB · bis 14. Dezember 2026, 18:00");
   });
 
   test("one file is the file itself: its name and size", () => {
     const one = { ...share, items: [share.items[2]!] };
     expect(singleFile(one)?.name).toBe("Ablauf-Sommerfest.pdf");
-    expect(publicShareMeta(one, { dateConfig })).toBe("Ablauf-Sommerfest.pdf · 180 KB · verfügbar bis 14. Dezember 2026, 18:00");
+    expect(publicShareMeta(one, { dateConfig })).toBe("Ablauf-Sommerfest.pdf · 180 KB · bis 14. Dezember 2026, 18:00");
     // one folder, a later page, or an open folder is never shown as a single file
     expect(singleFile({ ...share, items: [share.items[0]!] })).toBeNull();
     expect(singleFile({ ...one, next: "cursor" })).toBeNull();

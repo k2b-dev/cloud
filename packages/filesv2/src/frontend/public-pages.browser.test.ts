@@ -68,9 +68,9 @@ const base: PublicShare = {
 const shares: Record<State, PublicShare | null | "locked"> = {
   file: {
     ...base,
-    title: "Plakat Lesenacht",
-    note: "Hier das Plakat für die Lesenacht. Bitte noch nicht weitergeben.",
-    items: [file("Lesenacht-Plakat-A2.pdf", 2_400_000)],
+    title: "Plakat Werkstattfest",
+    note: "Hier das Plakat fürs Werkstattfest. Bitte noch nicht weitergeben.",
+    items: [file("Werkstattfest-Plakat-A2.pdf", 2_400_000)],
   },
   download: base,
   "download-worst": {
@@ -172,6 +172,7 @@ const serverPage = async (state: State) => {
         legalLinks: [
           { label: "Impressum", href: "/impressum" },
           { label: "Datenschutz", href: "/datenschutz" },
+          { label: "Nutzungsbedingungen", href: "/terms" },
         ],
       },
     ],
@@ -190,7 +191,10 @@ const serverPage = async (state: State) => {
       createComponent(MinimalLayout, {
         c,
         ui: "v2",
-        reception: { width: state === "uploads" ? "document" : publicShareWidth(share) },
+        reception: {
+          width: state === "uploads" ? "document" : publicShareWidth(share),
+          align: state === "locked" || state === "gone" ? "center" : "start",
+        },
         get children() {
           if (state === "uploads")
             return createComponent(PublicTask, {
@@ -223,6 +227,7 @@ const serverPage = async (state: State) => {
 
 let browser: Browser;
 let css: string;
+let harness: string;
 beforeAll(async () => {
   const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", ui))).default;
   const styles = [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../styles.css")];
@@ -231,6 +236,33 @@ beforeAll(async () => {
   const [appCss, globalCss] = await Promise.all(built.map((build) => build.outputs[0]!.text()));
   const v2Css = readFileSync(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css")), "utf8");
   css = ["@layer properties, theme, base, components, utilities;", appCss, globalCss, v2Css].join("\n");
+  const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
+  const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
+  const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
+  const client = await Bun.build({
+    entrypoints: [resolve(import.meta.dir, "PublicShare.browser-harness.tsx")],
+    target: "browser",
+    format: "iife",
+    conditions: ["browser"],
+    plugins: [
+      {
+        name: "public-share-client",
+        setup(builder) {
+          builder.onLoad({ filter: /\.tsx$/ }, async ({ path }) => {
+            const result = await transformAsync(await Bun.file(path).text(), {
+              filename: path,
+              babelrc: false,
+              configFile: false,
+              presets: [typescript, [solid, { generate: "dom", hydratable: false }]],
+            });
+            return { contents: result.code, loader: "js" };
+          });
+        },
+      },
+    ],
+  });
+  if (!client.success) throw new AggregateError(client.logs, "Could not compile the public share client.");
+  harness = await client.outputs[0]!.text();
   if (shotsDir) mkdirSync(shotsDir, { recursive: true });
   browser = await launchBrowser();
 }, launchHookMs);
@@ -238,7 +270,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const open = async (view: View, state: State) => {
+const open = async (view: View, state: State, theme: "light" | "dark" = "light", preview?: Promise<void>) => {
   const rendered = await serverPage(state);
   const context = await browser.newContext({
     viewport: { width: view.width, height: view.height },
@@ -246,7 +278,7 @@ const open = async (view: View, state: State) => {
     isMobile: view.touch,
     hasTouch: view.touch,
     reducedMotion: "reduce",
-    colorScheme: "light",
+    colorScheme: theme,
     locale: "de-DE",
   });
   const tab = await context.newPage();
@@ -254,44 +286,60 @@ const open = async (view: View, state: State) => {
   const errors = pageErrors(tab);
   await tab.route(`${origin}/**`, async (route) => {
     const url = new URL(route.request().url());
+    if (url.pathname === "/public-share-client.js") return route.fulfill({ contentType: "text/javascript", body: harness });
     if (url.pathname.startsWith("/ui/")) return route.fulfill({ path: resolve(ui, "dist", url.pathname.slice(4)) });
     // Core serves the installation's logo, Cloud's own without one
     if (url.pathname === "/branding/logo") return route.fulfill({ path: resolve(ui, "../cloud/public/logo.svg") });
     // the picture route: a single file's large preview, an image's small one for its row
-    if (url.pathname.endsWith("/api/preview"))
+    if (url.pathname.endsWith("/api/preview")) {
+      if (preview) await preview;
       return route.fulfill({ contentType: "image/svg+xml", body: url.searchParams.get("size") === "small" ? PHOTO : POSTER });
+    }
     if (url.pathname.startsWith("/share/"))
       return route.fulfill({
         contentType: "text/html; charset=utf-8",
         body:
-          `<!doctype html><html lang="de" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Freigabe</title>` +
+          `<!doctype html><html lang="de" class="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Freigabe</title>` +
           `<link rel="stylesheet" href="${origin}/ui/plex.css"><link rel="stylesheet" href="${origin}/ui/tabler.css"><style>${css}</style></head>` +
           `<body class="k2b-ui k2-ui" style="${rendered.style}">${rendered.html}</body></html>`,
       });
     return route.fulfill({ status: 404, body: "" });
   });
-  await tab.goto(`${origin}/share/filesv2/s/tok_Example01`);
-  await tab.evaluate(() => window.document.fonts.ready);
-  await settled(tab);
+  await tab.goto(`${origin}/share/filesv2/s/tok_Example01`, { waitUntil: "domcontentloaded" });
+  if (preview) await settledWhileLoading(tab);
+  else {
+    await tab.evaluate(() => window.document.fonts.ready);
+    await settled(tab);
+  }
   return { context, tab, errors };
+};
+
+/**
+ * While the test holds the preview on purpose, WebKit keeps `document.fonts.ready` pending until the document has
+ * loaded (Chromium resolves it as soon as no font is loading), so `settled` would wait for the held picture forever.
+ * The page's own condition instead: no font loading any more, then two frames.
+ */
+const settledWhileLoading = async (tab: Page) => {
+  await tab.waitForFunction(() => document.fonts.status === "loaded");
+  await tab.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 };
 
 /** The first page of the shared poster, as the preview route answers with a picture. */
 const POSTER =
-  '<svg xmlns="http://www.w3.org/2000/svg" width="420" height="594" viewBox="0 0 420 594"><rect width="420" height="594" fill="#1e293b"/>' +
-  '<circle cx="110" cy="120" r="190" fill="#f97316"/><circle cx="400" cy="420" r="150" fill="#38bdf8"/>' +
-  '<text x="42" y="520" font-family="sans-serif" font-size="30" font-weight="600" fill="#fff">Lesenacht</text></svg>';
+  '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="480" viewBox="0 0 400 480"><rect width="400" height="480" fill="#1e293b"/>' +
+  '<circle cx="120" cy="90" r="160" fill="#f97316"/><circle cx="344" cy="332" r="112" fill="#38bdf8"/>' +
+  '<text x="40" y="426" font-family="sans-serif" font-size="15" font-weight="600" fill="#fff">Werkstattfest</text></svg>';
 /** A photo's small preview. */
 const PHOTO =
   '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">' +
   '<stop offset="0" stop-color="#fdba74"/><stop offset="1" stop-color="#f472b6"/></linearGradient></defs><rect width="64" height="64" fill="url(#g)"/></svg>';
 
-const shoot = async (tab: Page, name: string) => {
-  if (shotsDir) await tab.screenshot({ path: join(shotsDir, `${name}.png`), fullPage: true });
+const shoot = async (tab: Page, name: string, fullPage = true) => {
+  if (shotsDir) await tab.screenshot({ path: join(shotsDir, `${name}.png`), fullPage });
 };
 
 const headings: Record<State, string> = {
-  file: "Plakat Lesenacht",
+  file: "Plakat Werkstattfest",
   download: "Fotos Sommerfest 2026",
   "download-worst": "Ausschreibungsunterlagen-Neubau-Werkstatthalle-Nordhausen-Bauabschnitt-2-final-freigegeben",
   inbox: "Belege November",
@@ -333,9 +381,7 @@ describe("filesv2 share pages on v2", () => {
           if (view.width >= 768) expect(Math.round(column!.x + column!.width / 2)).toBe(view.width / 2);
           if (state === "file") {
             // one file: its name and size in the quiet line, the note of who shared it, its first page
-            expect(await tab.locator(".fp-meta").textContent()).toBe(
-              "Lesenacht-Plakat-A2.pdf · 2,4 MB · verfügbar bis 14. Dezember 2026, 18:00",
-            );
+            expect(await tab.locator(".fp-meta").textContent()).toBe("Werkstattfest-Plakat-A2.pdf · 2,4 MB · bis 14. Dezember 2026, 18:00");
             expect(await tab.locator(".fp-note > span").textContent()).toBe("Notiz von Jonas Kern");
             const picture = tab.locator(".fp-preview > img");
             await picture.waitFor({ state: "visible" });
@@ -351,7 +397,7 @@ describe("filesv2 share pages on v2", () => {
             expect(await tab.locator(".fp-row button.fp-row-face").count()).toBe(share.items.filter((item) => item.directory).length);
           }
           if (state === "download") {
-            expect(await tab.locator(".fp-meta").textContent()).toBe("1 Ordner, 6 Dateien · verfügbar bis 14. Dezember 2026, 18:00");
+            expect(await tab.locator(".fp-meta").textContent()).toBe("1 Ordner, 6 Dateien · bis 14. Dezember 2026, 18:00");
             expect(await tab.locator(".fp-row .fp-mark > img").count()).toBe(4);
             // a row's picture is the small preview from the link's own picture route, never a direct file address
             expect(await tab.locator(".fp-row .fp-mark > img").first().getAttribute("src")).toBe(
@@ -370,4 +416,130 @@ describe("filesv2 share pages on v2", () => {
           await context.close();
         }
       }, 20_000);
+});
+
+const fileViews = [
+  { width: 1440, height: 900, theme: "light" },
+  { width: 1440, height: 900, theme: "dark" },
+  { width: 1024, height: 900, theme: "light" },
+  { width: 390, height: 844, theme: "light" },
+  { width: 390, height: 844, theme: "dark" },
+] as const;
+
+describe("the approved file on the reception wash", () => {
+  test("the preview spans a wider phone column and keeps a landscape file's own ratio", async () => {
+    const { context, tab } = await open({ name: "767", width: 767, height: 900, touch: true }, "file");
+    try {
+      expect((await tab.locator(".fp-preview").boundingBox())!.width).toBe(
+        (await tab.locator(".minimal-reception-col").boundingBox())!.width,
+      );
+      const picture = tab.locator(".fp-preview > img");
+      await picture.evaluate(async (element) => {
+        const image = element as HTMLImageElement;
+        image.src = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="320"><rect width="640" height="320" fill="white"/></svg>')}`;
+        await image.decode();
+      });
+      const landscape = (await picture.boundingBox())!;
+      expect((landscape.width - 2) / (landscape.height - 2)).toBeCloseTo(2, 2);
+    } finally {
+      await context.close();
+    }
+  });
+  for (const view of fileViews)
+    test(`${view.theme} ${view.width}: paper, head and first client render match the approved file`, async () => {
+      let release = () => {};
+      const pending = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const { context, tab, errors } = await open(
+        { ...view, name: String(view.width), touch: view.width < 768 },
+        "file",
+        view.theme,
+        pending,
+      );
+      try {
+        const measure = () =>
+          tab.evaluate(() => {
+            const box = (selector: string) => {
+              const rect = document.querySelector(selector)!.getBoundingClientRect();
+              return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, right: rect.right, bottom: rect.bottom };
+            };
+            const style = (selector: string) => getComputedStyle(document.querySelector(selector)!);
+            const layers: string[] = [];
+            let layer = document.querySelector(".fp-preview");
+            while (layer && !layer.matches(".minimal-layout-main")) {
+              const value = getComputedStyle(layer);
+              if (value.backgroundColor !== "rgba(0, 0, 0, 0)" || value.backgroundImage !== "none" || value.boxShadow !== "none")
+                layers.push(layer.className);
+              layer = layer.parentElement;
+            }
+            return {
+              plate: box(".minimal-reception-plate"),
+              head: box(".fp-head"),
+              sign: box(".fp-head > .fp-mark"),
+              title: box(".fp-grow h1"),
+              meta: box(".fp-meta"),
+              action: box(".fp-end > button"),
+              note: box(".fp-note"),
+              preview: box(".fp-preview > img"),
+              layers,
+              edge: style(".fp-preview > img").borderTopWidth,
+              radius: style(".fp-preview > img").borderTopLeftRadius,
+              signRadius: style(".fp-head > .fp-mark").borderTopLeftRadius,
+              titleSize: style(".fp-grow h1").fontSize,
+              metaFont: style(".fp-meta").font,
+              noteFont: style(".fp-note").font,
+              metaColor: style(".fp-meta").color,
+              noteColor: style(".fp-note").color,
+            };
+          });
+        const server = await measure();
+        expect(server.layers).toEqual([]);
+        expect(server.edge).toBe("1px");
+        expect(server.radius).toBe("6px");
+        expect(server.signRadius).toBe("10px");
+        expect([server.sign.width, server.sign.height]).toEqual([40, 40]);
+        expect(server.titleSize).toBe("18px");
+        expect(server.metaFont).toBe(server.noteFont);
+        expect(server.metaColor).toBe(server.noteColor);
+        expect(server.title.x - server.sign.right).toBe(14);
+        expect(server.meta.y - server.title.bottom).toBe(4);
+        expect(server.note.y - server.head.bottom).toBe(16);
+        expect(server.preview.y - server.note.bottom).toBe(24);
+        expect(server.preview.x).toBe(server.head.x);
+        expect(server.preview.width).toBe(Math.min(400, view.width - 32));
+        expect(server.preview.height / server.preview.width).toBeCloseTo(1.2, 2);
+        expect(server.plate.y).toBe(view.width < 768 ? 40 : 64);
+        expect(server.head.y - server.plate.bottom).toBe(view.width < 768 ? 28 : 40);
+        if (view.width < 768) {
+          expect(server.action.width).toBe(server.head.width);
+          expect(server.action.height).toBe(44);
+          expect(server.action.y - server.meta.bottom).toBe(18);
+        } else {
+          expect(server.action.right).toBe(server.head.right);
+          expect(server.action.y - server.head.y).toBe(2);
+        }
+        await tab.addScriptTag({ url: `${origin}/public-share-client.js` });
+        const share = shares.file as PublicShare;
+        await tab.evaluate((props) => window.mountPublicShare(props), {
+          token: "tok_Example01",
+          share,
+          meta: publicShareMeta(share, { dateConfig: { locale: "de", timeZone: "Europe/Berlin" } }),
+        });
+        await settledWhileLoading(tab);
+        expect(await measure()).toEqual(server);
+        release();
+        await tab.locator(".fp-preview > img").evaluate((image) => (image as HTMLImageElement).decode());
+        await settled(tab);
+        const loaded = await measure();
+        expect(Math.abs(loaded.preview.height - server.preview.height)).toBeLessThan(1);
+        expect(loaded.preview.y).toBe(server.preview.y);
+        expect(loaded.layers).toEqual([]);
+        await shoot(tab, `05-datei-${view.theme}-${view.width}`, false);
+        expect(errors).toEqual([]);
+      } finally {
+        release();
+        await context.close();
+      }
+    }, 30_000);
 });

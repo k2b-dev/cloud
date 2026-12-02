@@ -405,7 +405,7 @@ describe("where a Code page stands", () => {
             else expect(warning.top).toBeGreaterThanOrEqual(owner.bottom - 1);
             expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
             // The plate right under the frame's top edge, as on the frame's other tall pages (40 px on the phone).
-            expect(Math.round(plate.top)).toBe(width < 768 ? 40 : 48);
+            expect(Math.round(plate.top)).toBe(width < 768 ? 40 : 64);
             // The frame's footer with the legal links, the language and the theme follows the page; at 1440 the
             // survey and the footer fit the first window, as in the mockup.
             const footer = (await box(tab, "footer.minimal-layout-footer"))!;
@@ -485,7 +485,7 @@ describe("where a Code page stands", () => {
         try {
           const colours = await tab.evaluate(() => ({
             card: getComputedStyle(document.querySelector(".code-page-host")!).backgroundColor,
-            main: getComputedStyle(document.querySelector("main[data-reception]")!).backgroundColor,
+            main: getComputedStyle(document.querySelector("main[data-reception]")!, "::before").backgroundColor,
           }));
           expect(colours.card).toBe(colours.main);
           expect(colours.card).not.toBe("rgb(255, 255, 255)");

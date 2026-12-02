@@ -6,6 +6,7 @@ import { type GripOptions, useGrip } from "./behavior/resize";
 import { custom } from "./marks";
 import { ConfirmDialog, type ConfirmOptions } from "./overlays";
 import { type ToastOptions, Toasts } from "./toast";
+import { writeWidthCookie } from "./width-cookie";
 import { resolveWorkspaceMessages } from "./workspace-messages";
 
 // The parts of an attached Workspace that need @ui-sdk/core: the sidebar's drawer, the alert dialog of
@@ -122,6 +123,7 @@ type GripPlace = Pick<GripOptions, "measure" | "observe"> & {
   value: () => number;
   write: (px: number) => void;
   direction: 1 | -1;
+  retained?: HTMLElement;
   /** The workspace whose sidebar this grip shuts and opens (`Workspace collapsible`). */
   collapses?: HTMLElement;
 };
@@ -147,6 +149,7 @@ const placeOf = (grip: HTMLElement): GripPlace | undefined => {
     if (!(col instanceof HTMLElement) || !head || !scroller) return undefined;
     return {
       value: () => pixels(col.style.width),
+      retained: col,
       write: (px) => {
         col.style.width = `${px}px`;
       },
@@ -185,6 +188,7 @@ const placeOf = (grip: HTMLElement): GripPlace | undefined => {
   if (!(moving instanceof HTMLElement)) return undefined;
   return {
     ...property(moving, "--k2-pane-w"),
+    retained: moving,
     direction: moving === after ? -1 : 1,
     measure: () => {
       const rendered = moving.getBoundingClientRect().width;
@@ -220,14 +224,25 @@ const bindGrip = (grip: HTMLElement): GripHandle | undefined => {
       label: () => (workspace ? (shut() ? words.sidebarSeamCollapsed : words.sidebarSeam) : named),
       value,
       onChange: (px) => {
-        setValue(px);
-        place.write(px);
+        const retained = place.retained;
+        const key = retained?.dataset.k2WidthKey;
+        const max = Number(retained?.dataset.k2WidthMax);
+        const next = key && Number.isFinite(max) ? Math.max(pixels(grip.getAttribute("aria-valuemin")), Math.min(max, px)) : px;
+        setValue(next);
+        place.write(next);
+        if (key) writeWidthCookie(key, Number(retained?.dataset.k2WidthIndex), next);
       },
       // a seam that shuts its column says 0 as its minimum and keeps the column's own in data-min
       min: () => pixels(grip.dataset.min ?? grip.getAttribute("aria-valuemin")),
       reset: () => pixels(grip.dataset.reset),
       direction: () => place.direction,
-      measure: place.measure,
+      measure: (element) => {
+        const measured = place.measure(element);
+        const max = Number(place.retained?.dataset.k2WidthMax);
+        return measured && place.retained?.dataset.k2WidthKey && Number.isFinite(max)
+          ? { ...measured, max: Math.min(measured.max, max) }
+          : measured;
+      },
       observe: place.observe,
       collapse: workspace
         ? {

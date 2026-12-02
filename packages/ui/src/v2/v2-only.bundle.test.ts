@@ -207,3 +207,24 @@ test("Board brings the board along, and only it", async () => {
   expect(modules["v2/behavior/board.tsx"]).toBeGreaterThan(0);
   expect(modules["v2/nav-tree.tsx"]).toBeUndefined();
 }, 60_000);
+
+// A bound Button adds only its busy reading, a press taken before its watcher loads and a hook that loads its failure
+// watcher after mount; the watcher, the page lookup, failure copy and toast rendering never ship in the island itself.
+// Measured 02.12.2026 (Bun 1.4.4, minified, with the shared-row disable): 4,010 B of this package with the Button, plus a tenth for
+// growing, as the lean budget above (before the binding, on a0f0b611f8: 3,629 B).
+const buttonBudget = Math.ceil(4_010 * 1.1);
+for (const bound of [false, true])
+  test(`a Button ${bound ? "bound to a mutation" : "alone"} keeps failure reporting lazy and within its measure`, async () => {
+    const source = bound
+      ? `import { Button } from ${v2Index};\nconsole.log(() => Button({ children: "Save", mutation: { status: () => "idle", settledAt: () => null, retry: async () => "dropped" }, action: () => {} }));\n`
+      : `import { Button } from ${v2Index};\nconsole.log(Button);\n`;
+    const modules = await islandModules(source);
+    const total = Object.values(modules).reduce((sum, bytes) => sum + bytes, 0);
+    console.info(
+      `Button ${bound ? "bound" : "alone"}: ${total} bytes of packages/ui/src (budget ${buttonBudget})`,
+      modules["v2/button.tsx"],
+    );
+    expect(total).toBeLessThanOrEqual(buttonBudget);
+    for (const module of ["v2/toast.tsx", "v2/toast-host.ts", "v2/behavior/toast.tsx", "v2/button-failure.ts", "v2/overlay-messages.ts"])
+      expect(modules[module], module).toBeUndefined();
+  }, 60_000);

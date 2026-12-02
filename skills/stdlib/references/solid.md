@@ -247,6 +247,7 @@ loaded page count from page one, following newly returned cursors. The complete 
 committed atomically; an early terminal cursor may produce fewer pages. A source change loads only
 the new first page and keeps the old page chain renderable until that page commits. Setting
 `enabled` to false aborts an active load-more and preserves the last-good page chain.
+Initial data with zero pages counts as no initial data: the query loads the first page.
 
 A page whose next cursor is the cursor it was loaded with (compared with `Object.is`) fails
 with `error()` instead of loading itself again; the last-good pages stay. Longer cycles such as
