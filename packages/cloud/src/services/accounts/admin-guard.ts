@@ -35,6 +35,18 @@ export class AdminGuardError extends Error {
   }
 }
 
+export class AdminScopeChangeError extends Error {
+  readonly code = "ADMIN_REMOVE_FIRST";
+  readonly status = 409;
+  constructor(readonly affectedAccounts: { id: string; uid: string; displayName: string | null }[]) {
+    super(
+      `Remove administrator authority through its owner before changing directory scope for: ${affectedAccounts
+        .map((account) => (account.displayName ? `${account.displayName} (${account.uid})` : account.uid))
+        .join(", ")}.`,
+    );
+  }
+}
+
 /** Always first, before any table or row lock. Repeatable-read snapshots cannot enforce this invariant. */
 export const lockAdmins = async (tx: SQL): Promise<void> => {
   const [isolation] = await tx`SELECT current_setting('transaction_isolation') AS level`;
@@ -184,7 +196,7 @@ export const withAdminTransaction = async <T>(change: AdminChange, write: (tx: S
   try {
     return await db.begin((tx) => guardAdmins(tx, change, () => write(tx)));
   } catch (error) {
-    if (error instanceof AdminGuardError)
+    if (error instanceof AdminGuardError || error instanceof AdminScopeChangeError)
       await audit.record(
         {
           action: change.action,
@@ -192,6 +204,7 @@ export const withAdminTransaction = async <T>(change: AdminChange, write: (tx: S
           actor: change.actor,
           target: change.target,
           error: { code: error.code, message: error.message },
+          ...(error instanceof AdminScopeChangeError ? { metadata: { affectedAccounts: error.affectedAccounts } } : {}),
         },
         db,
       );
@@ -207,7 +220,8 @@ export const adminMutation = async <T>(
   try {
     return await withAdminTransaction(change, write, db);
   } catch (error) {
-    if (error instanceof AdminGuardError) return { ok: false, error: error.message, status: error.status, code: error.code };
+    if (error instanceof AdminGuardError || error instanceof AdminScopeChangeError)
+      return { ok: false, error: error.message, status: error.status, code: error.code };
     throw error;
   }
 };

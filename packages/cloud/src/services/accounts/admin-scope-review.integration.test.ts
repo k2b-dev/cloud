@@ -101,21 +101,24 @@ suiteFor("database", "valkey")("administrator scope and mapping review", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
   test.each(["freeipa.groups.base_sync", "freeipa.groups.base_ipa_realm"])(
-    "changing %s cannot spend the last administrator",
+    "changing %s requires removing administrator authority first",
     async (key) => {
       const response = await save({ [key]: ["other"] });
       expect(response.status).toBe(409);
-      expect(await response.json()).toMatchObject({ code: "LAST_ADMIN" });
+      expect(await response.json()).toMatchObject({ code: "ADMIN_REMOVE_FIRST", affectedAccounts: [{ id, uid: "directory-admin" }] });
       expect(await settings.get<string[]>(key)).toEqual([key.endsWith("base_sync") ? "cloud" : "people"]);
     },
   );
   test("an attributed group refusal has exactly one durable denied audit", async () => {
     await sql`DELETE FROM auth.user_groups_v2 WHERE user_id=${id}::uuid AND group_id=${realm}::uuid`;
     await sql`INSERT INTO auth.group_groups_v2(parent_group_id,child_group_id) VALUES (${realm}::uuid,${child}::uuid)`;
-    expect(await accountsAppService.group.member.remove({ actor: actor(), id: realm, groupId: child })).toMatchObject({
+    const result = await accountsAppService.group.member.remove({ actor: actor(), id: realm, groupId: child });
+    expect(result).toMatchObject({
       ok: false,
       error: { code: "ADMIN_REMOVE_FIRST" },
     });
+    if (result.ok) throw new Error("Expected scope refusal");
+    expect(result.error.message).toContain("directory-admin");
     expect(
       await sql<
         { actor_user_id: string; outcome: string }[]
@@ -126,7 +129,7 @@ suiteFor("database", "valkey")("administrator scope and mapping review", () => {
   test.each(["base_sync", "base_ipa_realm"])("the compatibility projection cannot supply real %s membership", async (scope) => {
     const response = await save({ [`freeipa.groups.${scope}`]: ["cloud:admin"] });
     expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({ code: "LAST_ADMIN" });
+    expect(await response.json()).toMatchObject({ code: "ADMIN_REMOVE_FIRST", affectedAccounts: [{ id, uid: "directory-admin" }] });
   });
   test("an older group mirror refuses uncertainty instead of approving a destructive directory change", async () => {
     const unrelated = await group("unrelated");
@@ -164,16 +167,21 @@ suiteFor("database", "valkey")("administrator scope and mapping review", () => {
     expect(await del({ id: root, ipaSession: "fixture" })).toMatchObject({ ok: false, code: "ADMIN_SCOPE_UNCERTAIN" });
     expect(rpc).not.toHaveBeenCalled();
   });
-  test.each(["delete", "bulk"] as const)("resetting scope through %s cannot spend the last administrator", async (mode) => {
+  test.each([
+    ["base_sync", "delete"],
+    ["base_sync", "bulk"],
+    ["base_ipa_realm", "delete"],
+    ["base_ipa_realm", "bulk"],
+  ] as const)("resetting %s through %s requires removing administrator authority first", async (scope, mode) => {
     const response =
       mode === "delete"
-        ? await routes.request("/freeipa.groups.base_sync", { method: "DELETE", headers })
-        : await save({}, { resets: ["freeipa.groups.base_sync"] });
+        ? await routes.request(`/freeipa.groups.${scope}`, { method: "DELETE", headers })
+        : await save({}, { resets: [`freeipa.groups.${scope}`] });
     expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({ code: "LAST_ADMIN" });
-    expect(await settings.get<string[]>("freeipa.groups.base_sync")).toEqual(["cloud"]);
+    expect(await response.json()).toMatchObject({ code: "ADMIN_REMOVE_FIRST", affectedAccounts: [{ id, uid: "directory-admin" }] });
+    expect(await settings.get<string[]>(`freeipa.groups.${scope}`)).toEqual([scope === "base_sync" ? "cloud" : "people"]);
     expect(await sql`SELECT 1 FROM audit.events WHERE outcome='allowed'`).toHaveLength(0);
-    expect(await sql`SELECT 1 FROM audit.events WHERE outcome='denied' AND error_code='LAST_ADMIN'`).toHaveLength(1);
+    expect(await sql`SELECT 1 FROM audit.events WHERE outcome='denied' AND error_code='ADMIN_REMOVE_FIRST'`).toHaveLength(1);
   });
   test("an empty administrator mapping is rejected even with Core ownership", async () => {
     expect((await save({ "freeipa.admin_groups": [] })).status).toBe(400);
@@ -198,8 +206,48 @@ suiteFor("database", "valkey")("administrator scope and mapping review", () => {
     expect((await save({}, { resets: ["freeipa.admin_groups"], confirmedAdmins: { granted: [], revoked: [] } })).status).toBe(204);
     expect(await settings.get<string[]>("freeipa.admin_groups")).toEqual(["admins"]);
   });
-  test("scope changes are allowed with another permanent usable administrator", async () => {
-    await sql`INSERT INTO auth.users(uid,source,profile,is_admin,mail) VALUES ('core','core','user',true,'core@example.test')`;
+  test.each(["base_sync", "base_ipa_realm"])(
+    "scope changes refuse every affected admin despite a permanent Core admin (%s)",
+    async (scope) => {
+      await sql`INSERT INTO auth.users(uid,source,profile,is_admin,mail) VALUES ('core','core','user',true,'core@example.test')`;
+      const response = await save({ [`freeipa.groups.${scope}`]: ["other"] });
+      expect(response.status).toBe(409);
+      const body = await response.json();
+      expect(body).toMatchObject({ code: "ADMIN_REMOVE_FIRST", affectedAccounts: [{ id, uid: "directory-admin" }] });
+      expect(body.message).toContain("directory-admin");
+      expect(await sql`SELECT 1 FROM audit.events WHERE outcome='allowed'`).toHaveLength(0);
+      expect(
+        await sql`SELECT 1 FROM audit.events WHERE outcome='denied' AND error_code='ADMIN_REMOVE_FIRST' AND actor_user_id=${id}::uuid`,
+      ).toHaveLength(1);
+    },
+  );
+  test("scope refusals name all affected usable admins and omit ordinary accounts", async () => {
+    const [other] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,source,profile,is_admin,display_name,mail)
+      VALUES ('second-admin','freeipa','user',true,'Second person','second@example.test') RETURNING id`;
+    const [ordinary] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,source,profile,is_admin,mail)
+      VALUES ('ordinary','freeipa','user',false,'ordinary@example.test') RETURNING id`;
+    await sql`INSERT INTO auth.ipa_user_effective_groups(user_id,group_name)
+      SELECT id,name FROM auth.users CROSS JOIN unnest(ARRAY['cloud','people']) AS name WHERE id IN (${other!.id}::uuid,${ordinary!.id}::uuid)`;
+    const response = await save({ "freeipa.groups.base_sync": ["other"] });
+    expect(response.status).toBe(409);
+    const body = await response.json();
+    expect(body.affectedAccounts).toEqual([
+      { id, uid: "directory-admin", displayName: "" },
+      { id: other!.id, uid: "second-admin", displayName: "Second person" },
+    ]);
+    expect(body.message).toContain("Second person (second-admin)");
+  });
+  test("removing a configured scope contribution requires admin removal even with another path", async () => {
+    await settings.set("freeipa.groups.base_sync", ["cloud", "alternate-cloud"]);
+    await sql`INSERT INTO auth.ipa_user_effective_groups(user_id,group_name) VALUES (${id}::uuid,'alternate-cloud')`;
+    const response = await save({ "freeipa.groups.base_sync": ["alternate-cloud"] });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "ADMIN_REMOVE_FIRST" });
+  });
+  test("adding scope and removing an unused configured group preserve administrators", async () => {
+    expect((await save({ "freeipa.groups.base_sync": ["cloud", "unused"] })).status).toBe(204);
+    expect((await save({ "freeipa.groups.base_sync": ["cloud"] })).status).toBe(204);
+    await sql`UPDATE auth.users SET is_admin=false WHERE id=${id}::uuid`;
     expect((await save({ "freeipa.groups.base_sync": ["other"] })).status).toBe(204);
   });
   test("a fresh unrelated group can be deleted without rejecting all directory mutations", async () => {

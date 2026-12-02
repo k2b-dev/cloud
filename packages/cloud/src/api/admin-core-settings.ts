@@ -1,4 +1,4 @@
-import { AdminGuardError, listUsableAdmins, touchesAdminSignIn, withAdminTransaction } from "../services/accounts/admin-guard";
+import { AdminGuardError, AdminScopeChangeError, touchesAdminSignIn, withAdminTransaction } from "../services/accounts/admin-guard";
 /**
  * Admin API for platform-wide runtime settings.
  *
@@ -23,7 +23,7 @@ import { ConfigConflict } from "../services/config-conflict";
 import { validateFreeIpaCaCert } from "../services/freeipa-config";
 import { ImageMetadataError } from "../services/image-metadata";
 import { testFreeIpaConnection } from "../services/ipa/connection";
-import { guardIpaAdminScopeSettings } from "../services/ipa/admin-scope";
+import { guardIpaAdminScopeSettings, readIpaAdminScope } from "../services/ipa/admin-scope";
 import { ConfirmedBrowserSignInError } from "../services/session/recent";
 import { GotenbergRenderError, testGotenberg } from "../services/pdf";
 import * as settings from "../services/settings";
@@ -41,6 +41,11 @@ import {
 
 const SourceAdminPreviewSchema = z.object({ granted: z.array(z.uuid()), revoked: z.array(z.uuid()) }).strict();
 const SourceOwnerSchema = z.object({ enabled: z.boolean(), confirmed: SourceAdminPreviewSchema.optional() }).strict();
+const AdminScopeRefusalSchema = z.object({
+  message: z.string(),
+  code: z.literal("ADMIN_REMOVE_FIRST"),
+  affectedAccounts: z.array(z.object({ id: z.uuid(), uid: z.string(), displayName: z.string().nullable() })),
+});
 
 const BulkUpdatesSchema = z
   .object({
@@ -370,6 +375,7 @@ const app = new Hono<AuthContext>()
           z.union([
             z.object({ message: z.string(), errors: z.record(z.string(), z.string()), code: z.literal("setting_unreadable").optional() }),
             z.object({ message: z.string(), code: z.enum(["LAST_ADMIN", "ADMIN_PREVIEW_CHANGED", "ADMIN_UPGRADE_PENDING"]) }),
+            AdminScopeRefusalSchema,
           ]),
           "Stored setting unreadable, access conflict, administrator protection, changed preview or upgrade wait",
         ),
@@ -458,7 +464,7 @@ const app = new Hono<AuthContext>()
           // versions it sends, as every change of a document and every acceptance do.
           if (touchesLegalDocuments([...Object.keys(validatedValues), ...resets])) await lockLegalDocuments(tx);
           await assertSettingVersions(expectedUpdatedAt, tx);
-          const beforeScope = changesIpaScope(keys) ? await listUsableAdmins(tx) : undefined;
+          const beforeScope = changesIpaScope(keys) ? await readIpaAdminScope(tx) : undefined;
           if (keys.includes("freeipa.admin_groups"))
             await requireAdminMappingConfirmation(
               tx,
@@ -519,6 +525,8 @@ const app = new Hono<AuthContext>()
             );
         });
       } catch (error) {
+        if (error instanceof AdminScopeChangeError)
+          return c.json({ message: error.message, code: error.code, affectedAccounts: error.affectedAccounts }, 409);
         if (error instanceof ConfirmedBrowserSignInError) return c.json({ message: error.message, code: error.code }, 403);
         if (error instanceof AdminGuardError) return c.json({ message: error.message, code: error.code }, 409);
         if (error instanceof settings.SettingUnreadableError) {
@@ -555,53 +563,80 @@ const app = new Hono<AuthContext>()
       return c.body(null, 204);
     },
   )
-  .delete("/:key{.+}", auth.requireRole("admin"), async (c) => {
-    const key = c.req.param("key");
-    if (!isKnownSetting(key)) {
-      return c.json({ message: `Unknown setting "${key}"` }, 400);
-    }
-    if (key === "freeipa.groups.admin") return c.json({ message: "Reserved administrator compatibility setting" }, 400);
-    if (key === GEO_KEY) return c.json({ message: GEO_KEY_DEDICATED, errors: { [GEO_KEY]: GEO_KEY_DEDICATED } }, 400);
+  .delete(
+    "/:key{.+}",
+    auth.requireRole("admin"),
+    describeRoute({
+      tags: ["Administration"],
+      summary: "Reset a platform setting",
+      ...requiresAdmin,
+      responses: {
+        204: { description: "Setting reset" },
+        400: { description: "Unknown or reserved setting" },
+        403: { description: "A source-owned administrator mapping requires a recent direct browser sign-in" },
+        409: jsonResponse(
+          z.union([
+            AdminScopeRefusalSchema,
+            z.object({
+              message: z.string(),
+              code: z.enum(["LAST_ADMIN", "ADMIN_PREVIEW_CHANGED", "ADMIN_UPGRADE_PENDING", "setting_unreadable"]),
+            }),
+          ]),
+          "Administrator protection, changed preview, upgrade wait or unreadable setting",
+        ),
+      },
+    }),
+    async (c) => {
+      const key = c.req.param("key");
+      if (!isKnownSetting(key)) {
+        return c.json({ message: `Unknown setting "${key}"` }, 400);
+      }
+      if (key === "freeipa.groups.admin") return c.json({ message: "Reserved administrator compatibility setting" }, 400);
+      if (key === GEO_KEY) return c.json({ message: GEO_KEY_DEDICATED, errors: { [GEO_KEY]: GEO_KEY_DEDICATED } }, 400);
 
-    try {
-      await (touchesAdminSignIn([key])
-        ? (write: (tx: typeof sql) => Promise<void>) =>
-            withAdminTransaction(
-              { action: "settings.reset", actor: { userId: c.get("user").id }, target: { type: "setting", id: key } },
-              write,
-            )
-        : (write: (tx: typeof sql) => Promise<void>) => sql.begin(write))(async (tx) => {
-        const beforeScope = changesIpaScope([key]) ? await listUsableAdmins(tx) : undefined;
-        if (key === "freeipa.admin_groups") await requireAdminMappingConfirmation(tx, auth.getAuthority(c), SETTINGS_MAP.get(key)!.default);
-        await settings.remove(key, tx);
-        if (beforeScope) await guardIpaAdminScopeSettings(tx, beforeScope);
-        await audit.record(
-          { action: "settings.reset", outcome: "allowed", actor: { userId: c.get("user").id }, target: { type: "setting", id: key } },
-          tx,
-        );
-        if (key.startsWith("user.category."))
+      try {
+        await (touchesAdminSignIn([key])
+          ? (write: (tx: typeof sql) => Promise<void>) =>
+              withAdminTransaction(
+                { action: "settings.reset", actor: { userId: c.get("user").id }, target: { type: "setting", id: key } },
+                write,
+              )
+          : (write: (tx: typeof sql) => Promise<void>) => sql.begin(write))(async (tx) => {
+          const beforeScope = changesIpaScope([key]) ? await readIpaAdminScope(tx) : undefined;
+          if (key === "freeipa.admin_groups")
+            await requireAdminMappingConfirmation(tx, auth.getAuthority(c), SETTINGS_MAP.get(key)!.default);
+          await settings.remove(key, tx);
+          if (beforeScope) await guardIpaAdminScopeSettings(tx, beforeScope);
           await audit.record(
-            {
-              action: "accounts.categories.configure",
-              outcome: "allowed",
-              actor: { userId: c.get("user").id },
-              target: { type: "setting", id: key },
-              metadata: { reset: true },
-            },
+            { action: "settings.reset", outcome: "allowed", actor: { userId: c.get("user").id }, target: { type: "setting", id: key } },
             tx,
           );
-      });
-    } catch (error) {
-      if (error instanceof ConfirmedBrowserSignInError) return c.json({ message: error.message, code: error.code }, 403);
-      if (error instanceof AdminGuardError) return c.json({ message: error.message, code: error.code }, 409);
-      if (error instanceof settings.SettingUnreadableError) return error.getResponse();
-      if (error instanceof HTTPException) return error.getResponse();
-      console.error(`[settings] failed to reset "${key}"`, error);
-      return c.json({ message: "Reset failed" }, 500);
-    }
-    await invalidateCommittedSettings([key]);
-    return c.body(null, 204);
-  });
+          if (key.startsWith("user.category."))
+            await audit.record(
+              {
+                action: "accounts.categories.configure",
+                outcome: "allowed",
+                actor: { userId: c.get("user").id },
+                target: { type: "setting", id: key },
+                metadata: { reset: true },
+              },
+              tx,
+            );
+        });
+      } catch (error) {
+        if (error instanceof AdminScopeChangeError)
+          return c.json({ message: error.message, code: error.code, affectedAccounts: error.affectedAccounts }, 409);
+        if (error instanceof ConfirmedBrowserSignInError) return c.json({ message: error.message, code: error.code }, 403);
+        if (error instanceof AdminGuardError) return c.json({ message: error.message, code: error.code }, 409);
+        if (error instanceof settings.SettingUnreadableError) return error.getResponse();
+        if (error instanceof HTTPException) return error.getResponse();
+        console.error(`[settings] failed to reset "${key}"`, error);
+        return c.json({ message: "Reset failed" }, 500);
+      }
+      await invalidateCommittedSettings([key]);
+      return c.body(null, 204);
+    },
+  );
 
 export default app;
 export type ApiType = typeof app;

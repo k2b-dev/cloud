@@ -70,9 +70,10 @@ Deleting a directory group checks its nested members too. If the local group
 mirror cannot establish the administrators' scope or be verified against the
 last complete sync, Cloud refuses the change with `ADMIN_SCOPE_UNCERTAIN`.
 Refresh the complete mirror, including groups needed to establish scope, then
-retry. Changes to the realm and synchronization-scope settings must also
-preserve the last usable administrator and the last usable administrator
-without an expiry date.
+retry. Changes to the realm and synchronization-scope settings follow the same
+rule: first remove administrator authority from every affected usable account,
+even when another administrator or another scope path remains. Otherwise the
+change returns `ADMIN_REMOVE_FIRST` and names the affected accounts.
 
 While FreeIPA determines administrators, changing `freeipa.admin_groups`
 requires the same recent browser sign-in and confirmed preview as changing

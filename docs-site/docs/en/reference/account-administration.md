@@ -67,6 +67,13 @@ use the default mapping's preview. A plain settings `DELETE` cannot confirm a
 mapping reset while source ownership is on. Empty mapping lists return `400`
 regardless of ownership. Preview and list responses are never cached.
 
+Changing or resetting `freeipa.groups.base_sync` or
+`freeipa.groups.base_ipa_realm` returns `409 ADMIN_REMOVE_FIRST` when removing a
+configured scope group affects any usable administrator. Remove that account's
+administrator authority through its owner first, even if another administrator
+or scope path remains. The refusal includes `affectedAccounts` with each
+account's `id`, `uid` and nullable `displayName`; no setting in the save changes.
+
 `cld admin accounts sources list` reads the same state; JSON output includes
 the individual protected reports and warnings. It does not change ownership.
 For rollout timing and recovery, see
