@@ -15,10 +15,17 @@ render(
     <LocaleProvider locale="en">
       {screen === "security" ? (
         <SecurityScreen {...securityProps()} />
-      ) : screen === "quiet" ? (
+      ) : screen === "quiet" || screen === "quiet-timer" ? (
         <AccountWorkspace user={userView} place="notifications">
           <Pane label="Do not disturb">
-            <QuietTimeSection initial={quietSettings} dateConfig={{ timeZone: "Europe/Berlin", locale: "en", firstDayOfWeek: 1 }} />
+            <QuietTimeSection
+              initial={
+                screen === "quiet-timer"
+                  ? { ...quietSettings, state: { ...quietSettings.state, nextStart: "2026-11-24T11:00:00.000Z" } }
+                  : quietSettings
+              }
+              dateConfig={{ timeZone: "Europe/Berlin", locale: "en", firstDayOfWeek: 1 }}
+            />
           </Pane>
         </AccountWorkspace>
       ) : null}

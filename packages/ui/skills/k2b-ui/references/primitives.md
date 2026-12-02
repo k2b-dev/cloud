@@ -480,7 +480,9 @@ link; this content rule deliberately uses only the row's link. A `Row`:
   colour, symbol, word): under the lines on the title's text edge; they
   wrap to more lines instead of being cut, on the phone too, and the row
   grows only when they are there.
-- `action` (one framed button at the end; under the text on the phone; its
+- `action` (one framed button; in two-line rows with a time or amount and
+  three-line rows it keeps its own column on the phone too, with marks
+  before it. Other phone rows put it under the text; its
   name is its words and then the row's title, "Ansehen Angebot Küche", so
   rows with the same deed are told apart: name nothing yourself; on the
   phone a finger hits 44 px of it, its look unchanged),
@@ -724,14 +726,15 @@ hours (`from`, `to`, `now` from the server, `spans` with `start`, `end`,
   "in Arbeit"), `tag` (+ `color`), `amount` (`out` or `in`), `ai`, or
   plain; `icon`; `onClick` or `href` makes it a control, `pressed` marks an
   active filter. Never a colour without a word. `status` is `ok`, `warn`
-  or `bad` where the state asks for something, else one of three that ask
+  or `bad`: `ok` is normal, with a quiet grey dot; a problem uses amber or red.
+  Three other states ask
   for nothing: `neutral` (a grey dot: it is so, "Online", "Entwurf"),
   `open` (a hollow ring: not yet or closed now, "Öffnet Sa. um 10:00"),
   `running` (a blue ring that turns, still for less motion: "Läuft").
   Colour stays for state only; "Pausiert" is `warn` or `open`.
   `amount="in"` uses text on the surface; `"out"` uses secondary text on n100, both with a control border and direction arrow; supply the sign in the text. The host may set `--k2-amount-in` / `--k2-amount-out` as readable inks per theme (4.5:1 on their tint and surface); the badge derives a 10% tint from the one ink. `variant="mark"` keeps the arrow in a circle and the number without a badge ground. Table amounts default to plain tabular numbers; in an app with an approved money-direction language both may stand in rows, where they inherit the row's type and weight; the arrow names its direction in the inherited locale.
-  With `status`, `quiet` drops the tinted round: the dot in the colour of
-  the state and its word, on the chip's height. A state that asks for
+  With `status`, `quiet` drops the tinted round: a grey dot for `ok`,
+  a coloured dot for `warn` or `bad`, and its word on the chip's height. A state that asks for
   nothing keeps its word in the ink of the text ("● Aktiv"); `warn` and
   `bad` colour their word too, keeping the row's weight ("● Dringend"). Colour and mark carry the state. Use it for a column of states in a dense table or list, where a
   chip on every line is too loud.
@@ -868,7 +871,7 @@ screens. Compact buttons keep 28 px.
   Bind `mutation.create()` from `@k2b/stdlib/solid`: `<Button mutation={save} action={() => save.mutate(vars)}>Speichern</Button>`.
   Pending/loading is busy; each new failure reports once in the page toaster (a detached region without Workspace).
   `failed="Nicht gespeichert"` sets the sentence, `failed={(error) => error.message}` shows the server's words; `failed={false}` leaves a fixable error at its place.
-  Rows may share one mutation: only the pressed button is busy and reports, and Retry repeats that row.
+  A row deed that runs on its own (delete, revoke) gets one mutation per row id (kept in a map by id); rows share one only when one call at a time is right (only the pressed button is busy and reports, a press on another row is dropped).
   A submit button binds the same mutation as the form onSubmit; retry uses action, else mutation.retry().
   Do not toast again in onError when a Button reports. A dialog's Cancel calls mutation.abort().
 - `Setting`: `label`, `name`, `hint`, `error`, `was` ("12 Std.": an unsaved
@@ -1202,7 +1205,10 @@ screens. Compact buttons keep 28 px.
   framed in its tone, rounded; such as "Kurz gesagt" or an internal note
   above a conversation; `icon={false}` drops the sign, its words then start
   at the inner edge, as the internal note). Use it for errors with a way out instead of
-  "try again" buttons of your own.
+  "try again" buttons of your own. Without a title its sign and adjacent
+  deeds centre on the first text line, even when the message wraps. A
+  phone deed under the text leaves the sign at that first line; a short
+  band stays vertically centred.
 - `Digest`: the newest few without lines: `items: { icon, color?, date,
   title, state: { icon, label, tone? }, text, href? }[]`, or `activity`:
   who did what, `{ person, text, time, place?, href?, onNavigate? }[]`
@@ -1454,12 +1460,26 @@ status row above it never move.
   waits and cannot be retried there, such as an error page; data to load
   again is `Failed`).
 - `Loading`: `rows` (3 when not set; give as many as usually come),
-  `lines` (1, 2 or 3, as the rows that will come), `lead` (`mark` or
-  `avatar`, matching their lead so its size and the text edge stay in place). It stands where the
-  `List` will stand; a `Table` takes `loading` itself.
+  `lines` (1, 2 or 3 text slots, as `Row.lines`), `lead` (`icon`, `mark` or
+  `avatar`), `action` (`icon` for a button with a symbol), `time`, `marks` (reserve the result's corresponding
+  slots, including the action's own line on the phone), `end` (`text` for
+  words after the action, `button` for one icon button, such as "…"; words
+  share the title's baseline, so leaving them out moves that line). For wrapping, give
+  each text slot's visual line count: `lines={{ wide: [1, 1], narrow: [1, 2] }}`
+  reserves a two-slot row whose second slot wraps to two lines below 768 px.
+  Both tuples have the same length. Measure representative result text at
+  the same available width; unknown content cannot be predicted. Three-slot
+  rows truncate, so normally use one visual line per slot. `groups={[2, 3]}`
+  replaces `rows` with two `ListGroup` heads and five rows;
+  `groups={[{ rows: 2, head: "section" }]}` reserves a `Section` head,
+  its two rows and its bottom spacing and line. It stands where the
+  result will stand; a `Table` takes `loading` itself and retains existing
+  group heads and their row counts during later loads. Reserved controls
+  take no focus, and loading is announced once.
 - `Failed`: `text` (what could not be loaded and what stays as it is),
-  `onRetry`; the button says "Erneut versuchen". Only for data that failed
-  to load once, in its place. Never in a status row: a connection that
+  `onRetry`; the button says "Erneut versuchen". Only for data that never
+  loaded, in its place; beside content that stays, a `Notice` strip with a
+  retry ([failed loads](data.md#failed-loads)). Never in a status row: a connection that
   retries on its own says so in the `StatusRow` without a button, and
   something a person must fix is a `Notice` that names the deed.
 

@@ -1,6 +1,7 @@
 import { coreClient } from "@k2b/cloud/clients/core";
 import type { GeoIpAdminStatus } from "@k2b/cloud/contracts";
 import { settingsSaveControls } from "@k2b/cloud/ssr/settings-draft";
+import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Button, type NavProps, Notice, Popover, useToast } from "@k2b/ui/v2";
 import { createSignal, type JSX, Show } from "solid-js";
@@ -31,25 +32,27 @@ const TestFreeIpa = (props: { onFailure: (reason: string | null) => void }) => {
   const t = () => settingsMessages.resolve([locale()]).t;
   const n = () => adminToasts.resolve([locale()]).t;
   const toast = useToast();
-  const [busy, setBusy] = createSignal(false);
+
   const pending = () => (settingsSaveControls()?.state ?? "saved") !== "saved";
-  const run = async () => {
-    setBusy(true);
-    props.onFailure(null);
-    try {
-      const response = await coreClient.admin.core.settings["test-freeipa"].$post();
-      const body = (await response.json().catch(() => null)) as { message?: string } | null;
-      if (!response.ok) throw new Error(body?.message ?? t().freeIpaTestFailed({ status: response.status }));
-      toast(n().freeIpaReachable, { status: "ok" });
-    } catch (error) {
-      props.onFailure(error instanceof Error ? error.message : String(error));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const runMutation = mutation.create({
+    mutation: async (_: void, { abortSignal }) => {
+      props.onFailure(null);
+      try {
+        const response = await coreClient.admin.core.settings["test-freeipa"].$post(undefined, { init: { signal: abortSignal } });
+        const body = (await response.json().catch(() => null)) as { message?: string } | null;
+        if (!response.ok) throw new Error(body?.message ?? t().freeIpaTestFailed({ status: response.status }));
+        toast(n().freeIpaReachable, { status: "ok" });
+      } catch (error) {
+        if (abortSignal.aborted) throw error;
+        props.onFailure(error instanceof Error ? error.message : String(error));
+        throw error;
+      }
+    },
+  });
+  const run = async () => runMutation.mutate();
   return (
     <Popover tip={pending() ? t().testFreeIpaPending : t().testFreeIpaSaved}>
-      <Button icon="plug-connected" busy={busy()} disabled={pending()} onClick={() => void run()}>
+      <Button icon="plug-connected" disabled={pending()} mutation={runMutation} failed={false} action={() => void run()}>
         {t().testConnection}
       </Button>
     </Popover>
@@ -125,7 +128,7 @@ export type SigninFormScreenProps = Frame & {
 /** A registry section of the Sign-in & security area; Sign-in adds the app sign-in state and the sign-in locations. */
 export function SigninFormScreen(props: SigninFormScreenProps) {
   const locale = useLocale();
-  const _s = () => settingsMessages.resolve([locale()]).t;
+
   const n = () => adminToasts.resolve([locale()]).t;
   const [failure, setFailure] = createSignal<string | null>(null);
   return (
