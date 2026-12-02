@@ -10,6 +10,7 @@ import type { MachineStorage } from "../src/machine-contracts";
 const moduleDom = isServer ? undefined : createDomTestHarness();
 afterAll(() => moduleDom?.cleanup());
 const calls: { kind: string; input: unknown; resolve: (response: Response) => void }[] = [];
+let refreshes = 0;
 const pickers: { onChange: (value: PickedPrincipal[]) => void; target?: { id: string } }[] = [];
 if (!isServer) {
   const request = (kind: string) => (input: unknown) =>
@@ -31,7 +32,12 @@ if (!isServer) {
     },
   }));
   const nav = await import("@k2b/ssr/nav");
-  mock.module("@k2b/ssr/nav", () => ({ ...nav, refreshCurrentPath: () => {} }));
+  mock.module("@k2b/ssr/nav", () => ({
+    ...nav,
+    refreshCurrentPath: () => {
+      refreshes++;
+    },
+  }));
 }
 const settle = async () => {
   for (let index = 0; index < 30; index++) await Promise.resolve();
@@ -61,6 +67,7 @@ describe("machine forms retry the current draft; revocations keep their confirme
     await cleanup();
     calls.length = 0;
     pickers.length = 0;
+    refreshes = 0;
   });
   const mount = async () => {
     const { Workspace } = await import("@k2b/ui/v2");
@@ -145,6 +152,70 @@ describe("machine forms retry the current draft; revocations keep their confirme
     await settle();
     expect(submit.isConnected).toBe(false);
     expect(dom.document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  test.each([
+    ["grant", "first save"],
+    ["grant", "retry"],
+    ["create", "first save"],
+    ["create", "retry"],
+  ])("a successful %s %s keeps edits made while saving for the next press", async (kind, attempt) => {
+    const { dom, machines, setCreating } = await mount();
+    if (kind === "grant") machines.startGrant();
+    else setCreating(true);
+    await settle();
+    const picker = kind === "grant" ? pickers.find((entry) => entry.target?.id === "A")! : pickers.find((entry) => !entry.target)!;
+    picker.onChange([picked("principal-a")]);
+    await settle();
+    const dialog = [...dom.document.querySelectorAll<HTMLElement>('[role="dialog"]')].at(-1)!;
+    const submit = button(dialog, kind === "grant" ? "Grant access" : "Create storage");
+    submit.click();
+    await settle();
+    if (attempt === "retry") {
+      calls[0]!.resolve(Response.json({ code: "unavailable", message: "Offline" }, { status: 503 }));
+      await settle();
+      button(dom.document, "Try again").click();
+      await settle();
+    }
+    const active = calls.length - 1;
+    expect(calls[active]!.input).toEqual(
+      kind === "grant"
+        ? { param: { id: "A" }, json: { principal: picked("principal-a").principal, path: "", permission: "read" } }
+        : { json: { ownerId: "principal-a", area: "cloud" } },
+    );
+    picker.onChange([picked("principal-b")]);
+    if (kind === "grant") {
+      const input = dialog.querySelector<HTMLInputElement>('input[placeholder="/"]')!;
+      input.value = "newer/path";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      await import(new URL("./v2/select-live.js", import.meta.resolve("@k2b/ui")).href);
+      dialog.querySelector<HTMLButtonElement>('[role="combobox"]')!.click();
+      await settle();
+      [...dom.document.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((option) => option.textContent?.trim() === "Read and write")!
+        .click();
+    }
+    calls[active]!.resolve(Response.json({}));
+    await settle();
+    expect(submit.isConnected).toBe(true);
+    expect(submit.getAttribute("aria-busy")).not.toBe("true");
+    expect(refreshes).toBe(0);
+    if (kind === "grant") {
+      expect(dialog.querySelector<HTMLInputElement>('input[placeholder="/"]')!.value).toBe("newer/path");
+      expect(dialog.querySelector('[role="combobox"]')!.textContent).toContain("Read and write");
+    }
+    submit.click();
+    await settle();
+    expect(calls).toHaveLength(active + 2);
+    expect(calls[active + 1]!.input).toEqual(
+      kind === "grant"
+        ? { param: { id: "A" }, json: { principal: picked("principal-b").principal, path: "newer/path", permission: "write" } }
+        : { json: { ownerId: "principal-b", area: "cloud" } },
+    );
+    calls[active + 1]!.resolve(Response.json({}));
+    await settle();
+    expect(submit.isConnected).toBe(false);
+    expect(refreshes).toBe(1);
   });
 
   test.each(["grant", "create"])("cancelling a failed %s unmounts its bound button", async (kind) => {

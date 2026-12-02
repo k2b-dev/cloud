@@ -72,6 +72,11 @@ export const createMachines = (props: {
     const [who, setWho] = createSignal<PickedPrincipal[]>([]);
     const [path, setPath] = createSignal("");
     const [level, setLevel] = createSignal<Level>("read");
+    let saved = false;
+    const close = () => {
+      setGranting(undefined);
+      if (saved) refreshCurrentPath();
+    };
     const grant = mutation.create({
       mutation: async (_: void, { abortSignal }) => {
         const id = dialog.storageId;
@@ -80,30 +85,41 @@ export const createMachines = (props: {
         const principal = picked.principal;
         if (principal.type !== "user" && principal.type !== "group" && principal.type !== "service_account") throw new Error(t().failed);
         // A Code account never manages: the same ceiling as the initial form submission.
-        const permission = picked.display.serviceAccountKind === "code" && level() === "admin" ? "write" : level();
+        const submittedPath = path().trim();
+        const submittedLevel = level();
+        const permission = picked.display.serviceAccountKind === "code" && submittedLevel === "admin" ? "write" : submittedLevel;
         await read(
           await endpoint[":id"].grants.$post(
-            { param: { id }, json: { principal, path: path().trim(), permission } },
+            { param: { id }, json: { principal, path: submittedPath, permission } },
             { init: { signal: abortSignal } },
           ),
           t().failed,
         );
-        setGranting(undefined);
-        setWho([]);
-        setPath("");
-        setLevel("read");
+        saved = true;
         toast(t().done, { status: "ok" });
-        refreshCurrentPath();
+        const current = who()[0]?.principal;
+        const samePrincipal =
+          principal.type === "user"
+            ? current?.type === "user" && current.userId === principal.userId
+            : principal.type === "group"
+              ? current?.type === "group" && current.groupId === principal.groupId
+              : current?.type === "service_account" && current.serviceAccountId === principal.serviceAccountId;
+        if (samePrincipal && path().trim() === submittedPath && level() === submittedLevel) {
+          setWho([]);
+          setPath("");
+          setLevel("read");
+          close();
+        }
       },
     });
     return (
       <Dialog
         title={t().grantAccess}
         open
-        onOpenChange={(next) => !next && !grant.loading() && setGranting(undefined)}
+        onOpenChange={(next) => !next && !grant.loading() && close()}
         foot={
           <>
-            <Button disabled={grant.loading()} onClick={() => setGranting(undefined)}>
+            <Button disabled={grant.loading()} onClick={close}>
               {t().cancel}
             </Button>
             <Button
@@ -147,6 +163,11 @@ export const createMachines = (props: {
   };
   const CreateDialog = () => {
     const [owner, setOwner] = createSignal<PickedPrincipal[]>([]);
+    let saved = false;
+    const close = () => {
+      props.onCreating(false);
+      if (saved) refreshCurrentPath();
+    };
     const creation = mutation.create({
       mutation: async (_: void, { abortSignal }) => {
         const picked = owner()[0];
@@ -156,24 +177,26 @@ export const createMachines = (props: {
           !["agent", "standalone"].includes(picked.display.serviceAccountKind ?? "")
         )
           throw new Error(t().wrongOwner);
-        await read(
-          await endpoint.$post({ json: { ownerId: picked.principal.serviceAccountId, area: "cloud" } }, { init: { signal: abortSignal } }),
-          t().failed,
-        );
-        setOwner([]);
-        props.onCreating(false);
+        const ownerId = picked.principal.serviceAccountId;
+        await read(await endpoint.$post({ json: { ownerId, area: "cloud" } }, { init: { signal: abortSignal } }), t().failed);
+        saved = true;
         toast(t().done, { status: "ok" });
-        refreshCurrentPath();
+        const current = owner()[0]?.principal;
+        // A different owner is another creation draft, never an edit of the storage just created.
+        if (current?.type === "service_account" && current.serviceAccountId === ownerId) {
+          setOwner([]);
+          close();
+        }
       },
     });
     return (
       <Dialog
         title={t().newMachineStorageTitle}
         open
-        onOpenChange={(next) => !next && !creation.loading() && props.onCreating(false)}
+        onOpenChange={(next) => !next && !creation.loading() && close()}
         foot={
           <>
-            <Button disabled={creation.loading()} onClick={() => props.onCreating(false)}>
+            <Button disabled={creation.loading()} onClick={close}>
               {t().cancel}
             </Button>
             <Button
