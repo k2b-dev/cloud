@@ -170,7 +170,29 @@ can call `setRequestTimeout(c, seconds)` from `@k2b/cloud/server`. Each call
 restarts the idle timer. Only integer values from 0 to 240 are accepted; other
 values throw `RangeError`. The 240-second maximum matches how long the gateway
 waits for an app's response headers. It stays below Bun's limit of 255 seconds
-per connection, so the gateway can still answer a timed-out upstream with 502.
+per connection, so the gateway can still answer its own expired upstream wait
+with 504.
+
+A GET that computes silently for longer than the app's 10-second idle timeout
+loses its upstream connection unless the handler raises the timeout **before**
+that work. The native timer is coarse, so 10 seconds is not an exact deadline.
+The gateway returns 503 for this close; its 240-second wait does not extend the
+app's idle timeout. It sends a request only once, including on a previously
+used upstream connection. A client or an external proxy can still retry.
+
+```ts
+import { REQUEST_IDLE_TIMEOUT_SECONDS, setRequestTimeout } from "@k2b/cloud/server";
+
+router.get("/report", async (c) => {
+  setRequestTimeout(c, 60);
+  try {
+    const report = await buildReport(c.req.raw.signal);
+    return c.json(report);
+  } finally {
+    setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_SECONDS);
+  }
+});
+```
 
 Call `setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_SECONDS)` (10) in `finally`
 once the handler starts answering, including error responses. Bun retains a

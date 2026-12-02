@@ -73,6 +73,40 @@ heartbeat. Restarting the application republishes immediately. Catalog cleanup
 uses registry changes and pending deletion deadlines; an early timer firing
 re-arms the remaining grace period.
 
+## Diagnose silent HTTP requests
+
+Application servers use a 10-second connection idle timeout. A GET that computes
+without sending data beyond that interval loses its connection unless its
+handler calls `setRequestTimeout(c, seconds)` before the work, then restores
+`REQUEST_IDLE_TIMEOUT_SECONDS` in `finally`. The timer is coarse; elapsed time
+can exceed the configured interval. The gateway's 240-second upstream wait
+does not raise the app's timeout. See [Answer slow requests](/en/docs/server/http#answer-slow-requests)
+for the public helper and a GET example. Stream with regular traffic or use a
+background job when the work exceeds the 240-second synchronous budget.
+
+The gateway does not replay requests on a closed keep-alive connection. With
+Bun 1.4.4, it opens a fresh upstream connection for requests without a body;
+streamed request bodies keep connection reuse because Bun cannot replay them.
+This adds a TCP connection per bodyless request and a TLS handshake for HTTPS
+upstreams. The client-to-gateway connection can still be reused.
+
+Before response headers, failures have these outcomes:
+
+| Failure | HTTP status | Telemetry `errorKind` | App availability |
+| --- | --- | --- | --- |
+| Upstream closes the connection, including an app idle timeout | 503 | `upstream_connection_closed` | Unchanged |
+| Gateway's upstream wait expires | 504 | `upstream_timeout` | Unchanged |
+| App cannot be reached, such as a refused connection or DNS failure | 503 | `upstream_unavailable` | Temporarily unavailable |
+| Client disconnects | 499 in telemetry | `null` | Unchanged |
+
+Bun reports an app idle close as `ECONNRESET`. The gateway cannot distinguish
+that close from a process crash or another peer reset; correlate the event
+with app logs and health. A connection close alone does not mark the whole app
+down. An already-started response stream can fail after its status was sent;
+the gateway cannot replace that status with 503 or 504. Request telemetry
+records the status at response headers and does not revise it after a later
+body failure. A request without a registered route still returns 502.
+
 ## Allow synchronous capability responses
 
 Synchronous capability Queries now have a shared 45-second dispatch budget,
@@ -258,7 +292,7 @@ registered; the last replica's clean stop removes it at once. A crashed
 instance stops renewing its liveness key, which ages out after 180 seconds.
 Until then, the crashed instance counts as live. If the last running replica
 stops cleanly in that time, the shared entries stay until their own 180-second
-TTL ends, and the gateway answers the app's routes with 502 upstream errors.
+TTL ends, and the gateway answers the app's routes with 503 upstream errors.
 Shared entries also expire after 180 seconds if no replica renews them.
 
 During a rollout, the most recently started live instance's entry wins.
@@ -375,7 +409,7 @@ runs. Short windows remain; see
 
 - within 180 seconds after a replica crashed, a clean stop of the last running
   replica keeps the shared entries until their own 180-second TTL ends, and the
-  gateway answers the app's routes with `502` meanwhile;
+  gateway answers the app's routes with `503` meanwhile;
 - while replicas of the previous version run, during the rollout to this
   release and during a rollback, a stopping replica can delete the shared entry
   once; surviving replicas restore it within 60 seconds;
@@ -396,7 +430,7 @@ lifecycle stop hooks and release its dependencies, ending with Sync.
 
 An unfinished response body can still break at the deadline, so streaming
 clients must reconnect. A request without response headers can still become a
-gateway 502 when its connection is forced closed. Drain at the ingress before
+gateway 503 when its connection is forced closed. Drain at the ingress before
 sending `SIGTERM` when endpoint propagation would otherwise send new traffic
 to the departing replica; new connections to its closed listener cannot be
 served. Readiness is 503 as soon as shutdown begins, including requests on an

@@ -79,13 +79,13 @@ describe("upstream response wait", () => {
           calls.push(seconds);
         },
       );
-      expect(response.status).toBe(outcome === "success" ? 200 : outcome === "disconnect" ? 499 : 502);
+      expect(response.status).toBe(outcome === "success" ? 200 : outcome === "disconnect" ? 499 : outcome === "timeout" ? 504 : 502);
       expect(calls).toEqual([255, "fetch", 10]);
       if (outcome === "timeout") {
         expect(req.signal.aborted).toBe(false);
-        expect(logs).toEqual(["Upstream unavailable"]);
+        expect(logs).toEqual(["Upstream timed out"]);
         expect(stats.byApp.get("timeout-timeout")?.errors).toBe(1);
-        expect(telemetry).toHaveBeenCalledWith(expect.objectContaining({ status: 502, errorKind: "upstream_unavailable" }));
+        expect(telemetry).toHaveBeenCalledWith(expect.objectContaining({ status: 504, errorKind: "upstream_timeout" }));
       }
       expect(upstream).toHaveBeenCalledTimes(1);
       expect(upstream.mock.calls[0]?.[1]).toMatchObject({ timeout: 240_000, signal: req.signal });

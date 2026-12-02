@@ -10,6 +10,8 @@ export const REQUEST_IDLE_TIMEOUT_MAX_SECONDS = 240;
 
 /**
  * Restart this request's bounded idle timer while waiting to answer.
+ * Raise it before silent work (including GET handlers) exceeds the default 10 seconds;
+ * the gateway's longer upstream wait does not extend an app's idle timeout.
  * Zero disables the idle timer for a stream with its own abort deadline; restore it when the stream ends.
  * Bun retains the raised timeout on the keep-alive socket after the response,
  * so restore REQUEST_IDLE_TIMEOUT_SECONDS once the handler starts answering.
