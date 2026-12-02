@@ -35,9 +35,10 @@ render(() => createComponent(NoticeRow, {
   get children() { return state() === "long" ? "This newer version is ready to enable after you review the changes." : state() === "failed" ? "This version could not be enabled." : state() === "loading" ? "This version is loading …" : "This version is ready to enable."; },
   get detail() { return state() === "loading" ? "Checking the current status" : "Mailbox · reads mail · daily at 8:00 · keeps the current version until you enable this one"; },
   detailTitle: "Mailbox · reads mail · daily at 8:00 · keeps the current version until you enable this one",
+  get eyebrow() { return state() === "wrapped-eyebrow" ? { label: "Approval · Mail", end: "Expires in 23 hours" } : undefined; },
   actions: ({ narrow }) => state() === "loading" || state() === "terminal" ? undefined : [
     ...(state() === "single" ? [] : [createComponent(Button, { variant: narrow ? "secondary" : "link", size: narrow ? "md" : "sm", children: "See everything" })]),
-    createComponent(Button, { variant: "ai", size: narrow ? "md" : "sm", children: "Enable", onClick: () => setState("loading") }),
+    createComponent(Button, { variant: "ai", size: narrow ? "md" : "sm", wrap: true, get children() { return state().startsWith("wrapped") ? "Send the question about invoice 2026-118 to Mrs Berger" : "Enable"; }, onClick: () => setState("loading") }),
   ],
 }), document.getElementById("summary"));
 const grid = document.getElementById("grid");
@@ -254,3 +255,33 @@ for (const width of [1440, 390])
       }
     });
   }
+
+for (const width of [390, 320])
+  for (const state of ["wrapped", "wrapped-eyebrow"])
+    test(`at ${width}px a row card grows with an action of several lines and cuts nothing (${state})`, async () => {
+      const page = await load(width);
+      try {
+        const card = page.locator("#summary .k2b-notice-card");
+        const short = (await card.boundingBox())!.height;
+        await page.evaluate((value) => window.noticeRow(value), state);
+        await settled(page);
+        const root = (await card.boundingBox())!;
+        const quiet = (await card.locator(".k2b-notice-card__description").boundingBox())!;
+        const buttons = await card
+          .locator(".k2b-notice-card__actions > *")
+          .evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().toJSON()));
+        // The label takes several lines here, or the test proves nothing.
+        expect(buttons.at(-1)!.height).toBeGreaterThan(60);
+        expect(root.height).toBeGreaterThan(short);
+        for (const button of buttons) {
+          // Every button starts below the quiet line and ends inside the card's inset.
+          expect(button.y).toBeGreaterThanOrEqual(quiet.y + quiet.height + 8);
+          expect(button.y + button.height).toBeLessThanOrEqual(root.y + root.height - 10);
+        }
+        // Nothing below the card starts inside it.
+        const next = (await page.locator("#following").boundingBox())!;
+        expect(next.y).toBeGreaterThanOrEqual(root.y + root.height);
+      } finally {
+        await page.close();
+      }
+    });
