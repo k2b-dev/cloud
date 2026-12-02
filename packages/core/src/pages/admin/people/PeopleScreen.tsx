@@ -1,14 +1,16 @@
 import { coreClient } from "@k2b/cloud/clients/core";
 import { type PeopleEntry, type PeopleOverview, type PeoplePage, PeoplePageSchema } from "@k2b/cloud/contracts";
+import { groupDisplayName } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { query as dataQuery } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Canvas, Empty, Failed, FilterBar, HeadSearch, type NavProps, Pane, Tabs, VirtualList } from "@k2b/ui/v2";
+import { Bar, Canvas, Empty, Failed, FilterBar, HeadSearch, type NavProps, Pane, Tabs, VirtualList } from "@k2b/ui/v2";
 import type { LookupItem } from "@k2b/ui/v2/list-query";
 import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { z } from "zod";
 import { peopleMessages } from "./messages";
-import { ColumnHead, Hero, PersonRow, type PortContext, RowPlaceholders } from "./people.port";
+import PersonRecordPane, { type OpenPerson } from "./PersonRecordPane";
+import { ColumnHead, EndStrip, Hero, PersonRow, type PortContext, RowPlaceholders } from "./people.port";
 import {
   apiParams,
   isNarrowed,
@@ -26,6 +28,8 @@ import { type Clock, stripEnd } from "./words";
 export type PeopleScreenProps = {
   nav: NavProps;
   state: PeopleListState;
+  /** The account open beside the list. */
+  open: OpenPerson | null;
   /** The first page; null when it could not be read. */
   first: PeoplePage | null;
   /** The figures over the list; null when they could not be read. */
@@ -45,12 +49,12 @@ const GroupsSchema = z.object({
   ),
 });
 /** Groups for the filter, through the directory the access editors use. */
-const searchGroups = async (params: Record<string, string>, signal: AbortSignal): Promise<LookupItem[]> => {
+const searchGroups = async (params: Record<string, string>, locale: string, signal: AbortSignal): Promise<LookupItem[]> => {
   const response = await fetch(`/api/accounts/entities?${new URLSearchParams({ kinds: "group", ...params })}`, { signal });
   if (!response.ok) throw new Error(`groups ${response.status}`);
   return GroupsSchema.parse(await response.json()).items.map(({ group }) => ({
     value: group.id,
-    label: group.name,
+    label: groupDisplayName(group.name, locale),
     ...(group.description ? { meta: group.description } : {}),
   }));
 };
@@ -78,9 +82,10 @@ export default function PeopleScreen(props: PeopleScreenProps) {
   const query = createMemo(() =>
     peopleQuery(locale(), {
       load: async (text, context) => ({
-        items: await searchGroups({ search: text.trim(), per_page: String(context.limit) }, context.signal),
+        items: await searchGroups({ search: text.trim(), per_page: String(context.limit) }, locale(), context.signal),
       }),
-      resolve: (values, context) => searchGroups({ group_ids: values.join(","), per_page: String(values.length) }, context.signal),
+      resolve: (values, context) =>
+        searchGroups({ group_ids: values.join(","), per_page: String(values.length) }, locale(), context.signal),
     }),
   );
   const [state, setState] = createSignal<PeopleListState>(props.state);
@@ -160,7 +165,7 @@ export default function PeopleScreen(props: PeopleScreenProps) {
   const search = (text: string) => {
     const next = query().set(state(), "q", text.trim());
     if (!next) return;
-    history.pushState(history.state, "", href(next));
+    history.pushState(history.state, "", peopleHref(query(), next, props.open?.id));
     setState(next);
   };
   onMount(() => {
@@ -169,10 +174,6 @@ export default function PeopleScreen(props: PeopleScreenProps) {
     onCleanup(() => removeEventListener("popstate", back));
   });
 
-  const newAction = () => {
-    const label = kind() === "guest" ? t().newGuest : kind() === "agent" ? t().newAgent : t().newPerson;
-    return { label, icon: "plus", href: `${PEOPLE_PATH}?new=${kind() ?? "person"}` };
-  };
   const base = () => viewState(viewOf(state()));
   const empty = () =>
     state().search && !Object.values(state().filters).some((value) => value !== undefined) ? (
@@ -187,14 +188,16 @@ export default function PeopleScreen(props: PeopleScreenProps) {
       <Empty
         icon={kind() === "agent" ? "robot" : "users"}
         text={kind() === "agent" ? `${t().noAgents} ${t().noAgentsText}` : kind() === "guest" ? t().noGuests : t().noPeople}
-        action={newAction()}
       />
     );
 
+  const strip = () =>
+    !props.overview || none() || kind() === "agent" ? undefined : (
+      <EndStrip ctx={ctx()} ends={figures()?.ends ?? []} endLabel={stripEnd(clock(), figures()?.ends.length ?? 30)} />
+    );
   const hero = (phone = false) => (
     <Hero
-      ctx={ctx()}
-      needs={figures()?.needs ?? null}
+      figure={figures() ? number(figures()?.needs ?? 0) : null}
       word={!props.overview ? t().unknown : none() && kind() === "agent" ? t().agents : t().needYou({ count: figures()?.needs ?? 0 })}
       meta={
         !props.overview || none()
@@ -203,115 +206,132 @@ export default function PeopleScreen(props: PeopleScreenProps) {
               count: number(figures()?.total ?? 0),
             })
       }
-      ends={!props.overview || none() || kind() === "agent" ? null : (figures()?.ends ?? null)}
-      endLabel={stripEnd(clock(), figures()?.ends.length ?? 30)}
+      // beside an open account the figure stands alone, as the mockup draws it
+      beside={props.open ? undefined : strip()}
       phone={phone}
       grouped={grouped() && listed() && !failed()}
-      action={
-        phone ? undefined : (
-          <Button variant="primary" icon="plus" href={newAction().href}>
-            {newAction().label}
-          </Button>
-        )
-      }
     />
   );
 
+  const pane = () => (
+    <Pane
+      label={t().people}
+      scrollKey="admin-people"
+      width={props.open ? { min: 340, default: 432 } : undefined}
+      head={
+        <>
+          <Canvas label={t().people}>{hero()}</Canvas>
+          <Bar
+            start={
+              <Tabs
+                label={t().kinds}
+                items={[
+                  tab(undefined, t().all, counts()?.all),
+                  tab("people", t().internal, counts()?.people),
+                  tab("guests", t().guests, counts()?.guests),
+                  tab("agents", t().agents, counts()?.agents),
+                ]}
+              />
+            }
+            end={
+              <HeadSearch
+                name="q"
+                label={t().searchPeople}
+                placeholder={t().searchPeople}
+                // the field stands open with its key, as the mockup draws it; beside an open record it is its symbol
+                end={props.open ? undefined : "/"}
+                value={state().search ?? ""}
+                send={{
+                  action: props.open ? `${PEOPLE_PATH}/${props.open.id}` : PEOPLE_PATH,
+                  params: query().serialize({ ...state(), search: undefined }),
+                  onSearch: search,
+                }}
+              />
+            }
+          />
+          {/* the columns' names stay while the rows scroll under them */}
+          <Show when={listed() && !failed()}>
+            <Canvas label={t().people}>
+              <ColumnHead t={t()} grouped={grouped()} />
+            </Canvas>
+          </Show>
+        </>
+      }
+      status={
+        <FilterBar
+          query={query()}
+          state={state()}
+          onChange={setState}
+          base={base()}
+          icons={FILTER_ICONS}
+          names={{ "member-of": props.groupNames }}
+          timeZone={props.timeZone}
+          results={
+            narrowed() && current() ? t().shownOf({ shown: number(total()), total: number(figures()?.total ?? total()) }) : undefined
+          }
+        />
+      }
+    >
+      {/* on the phone the figures stand under the tabs and scroll away with the rows */}
+      <Canvas label={t().people}>{hero(true)}</Canvas>
+      <Show
+        when={!failed()}
+        fallback={<Failed text={t().loadFailed} onRetry={() => (retried() ? void list.refresh() : setRetried(true))} />}
+      >
+        <Show when={listed()} fallback={empty()}>
+          <Canvas label={t().people}>
+            <div class="pl pl-list" data-beside={props.open && grouped() ? "" : undefined}>
+              <Show when={!replacing()} fallback={<RowPlaceholders rows={Math.min(entries().length, 40)} />}>
+                <VirtualList
+                  label={t().people}
+                  items={entries()}
+                  rowKey={(entry) => entry.id}
+                  restoreKey="admin-people"
+                  marked
+                  // two lines beside an open account
+                  lines={props.open ? 2 : 1}
+                  group={
+                    !grouped()
+                      ? undefined
+                      : (entry) =>
+                          entry.need
+                            ? { key: "need", label: t().needYouHead, count: number(figures()?.needs ?? 0) }
+                            : { key: "rest", label: t().everyoneElse, count: number((figures()?.total ?? 0) - (figures()?.needs ?? 0)) }
+                  }
+                  paging={list}
+                >
+                  {(entry, index) => (
+                    <PersonRow
+                      ctx={ctx()}
+                      entry={entry}
+                      href={peopleHref(query(), state(), entry.id)}
+                      current={props.open?.id === entry.id}
+                      last={lastOf(index)}
+                    />
+                  )}
+                </VirtualList>
+              </Show>
+            </div>
+          </Canvas>
+        </Show>
+      </Show>
+    </Pane>
+  );
   return (
     <AdminWorkspace
       nav={props.nav}
-      primary={newAction()}
       // the room of a record beside the list, also while none is open: the bar stays where it is when one opens
       detail={400}
     >
-      <Pane
-        label={t().people}
-        scrollKey="admin-people"
-        head={
-          <>
-            <Canvas label={t().people}>{hero()}</Canvas>
-            <Bar
-              start={
-                <Tabs
-                  label={t().kinds}
-                  items={[
-                    tab(undefined, t().all, counts()?.all),
-                    tab("people", t().internal, counts()?.people),
-                    tab("guests", t().guests, counts()?.guests),
-                    tab("agents", t().agents, counts()?.agents),
-                  ]}
-                />
-              }
-              end={
-                <HeadSearch
-                  name="q"
-                  label={t().searchPeople}
-                  placeholder={t().searchPeople}
-                  value={state().search ?? ""}
-                  send={{ action: PEOPLE_PATH, params: query().serialize({ ...state(), search: undefined }), onSearch: search }}
-                />
-              }
-            />
-            {/* the columns' names stay while the rows scroll under them */}
-            <Show when={listed() && !failed()}>
-              <Canvas label={t().people}>
-                <ColumnHead t={t()} grouped={grouped()} />
-              </Canvas>
-            </Show>
-          </>
-        }
-        status={
-          <FilterBar
-            query={query()}
-            state={state()}
-            onChange={setState}
-            base={base()}
-            icons={FILTER_ICONS}
-            names={{ "member-of": props.groupNames }}
-            timeZone={props.timeZone}
-            results={
-              narrowed() && current() ? t().shownOf({ shown: number(total()), total: number(figures()?.total ?? total()) }) : undefined
-            }
-          />
-        }
-      >
-        {/* on the phone the figures stand under the tabs and scroll away with the rows */}
-        <Canvas label={t().people}>{hero(true)}</Canvas>
-        <Show
-          when={!failed()}
-          fallback={<Failed text={t().loadFailed} onRetry={() => (retried() ? void list.refresh() : setRetried(true))} />}
-        >
-          <Show when={listed()} fallback={empty()}>
-            <Canvas label={t().people}>
-              <div class="pl">
-                <Show when={!replacing()} fallback={<RowPlaceholders rows={Math.min(entries().length, 40)} />}>
-                  <VirtualList
-                    label={t().people}
-                    items={entries()}
-                    rowKey={(entry) => entry.id}
-                    restoreKey="admin-people"
-                    marked
-                    lines={1}
-                    group={
-                      !grouped()
-                        ? undefined
-                        : (entry) =>
-                            entry.need
-                              ? { key: "need", label: t().needYouHead, count: number(figures()?.needs ?? 0) }
-                              : { key: "rest", label: t().everyoneElse, count: number((figures()?.total ?? 0) - (figures()?.needs ?? 0)) }
-                    }
-                    paging={list}
-                  >
-                    {(entry, index) => (
-                      <PersonRow ctx={ctx()} entry={entry} href={peopleHref(query(), state(), entry.id)} last={lastOf(index)} />
-                    )}
-                  </VirtualList>
-                </Show>
-              </div>
-            </Canvas>
-          </Show>
-        </Show>
-      </Pane>
+      {/* without an open account the list is the page: a split would keep a place for "nothing chosen" */}
+      <Show when={props.open} fallback={pane()}>
+        {(open) => (
+          <Pane.Split>
+            {pane()}
+            <PersonRecordPane open={open()} clock={clock()} back={peopleHref(query(), state())} />
+          </Pane.Split>
+        )}
+      </Show>
     </AdminWorkspace>
   );
 }

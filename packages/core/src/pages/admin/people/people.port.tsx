@@ -3,8 +3,9 @@
 // `PeopleScreen.tsx`, built with @k2b/ui, and the rows stand in its VirtualList.
 
 import type { PeopleEntry } from "@k2b/cloud/contracts";
+import { groupDisplayName } from "@k2b/cloud/shared";
 import { Avatar, Mark, Text } from "@k2b/ui/v2";
-import { For, type JSX, Show } from "solid-js";
+import { children, For, type JSX, Show } from "solid-js";
 import type { PeopleMessages } from "./messages";
 import { type Clock, seenWords, stateWords } from "./words";
 
@@ -15,76 +16,86 @@ export type PortContext = { t: PeopleMessages; clock: Clock; number: (value: num
 const GROUP_COLORS = ["#1d4ed8", "#7c3aed", "#0f766e", "#b45309", "#be185d", "#15803d", "#0e7490", "#9a3412", "#4d7c0f", "#4338ca"];
 export const groupColor = (name: string) =>
   GROUP_COLORS[[...name].reduce((sum, sign) => sum + sign.charCodeAt(0), 0) % GROUP_COLORS.length]!;
-const AGENT_COLOR = "#7c3aed";
+export const AGENT_COLOR = "#7c3aed";
+
+/** An account's own picture, where it has one. */
+export const avatarOf = (entry: Pick<PeopleEntry, "id" | "avatarHash">) =>
+  entry.avatarHash ? `/api/accounts/users/${encodeURIComponent(entry.id)}/avatar?rev=${encodeURIComponent(entry.avatarHash)}` : undefined;
 
 /** The picture of an account: a person's face, or an agent's robot with its own picture over it. */
 export const Sign = (props: { entry: Pick<PeopleEntry, "id" | "kind" | "name" | "avatarHash"> }) => {
-  const image = () =>
-    props.entry.avatarHash
-      ? `/api/accounts/users/${encodeURIComponent(props.entry.id)}/avatar?rev=${encodeURIComponent(props.entry.avatarHash)}`
-      : undefined;
   return (
-    <Show when={props.entry.kind === "agent"} fallback={<Avatar name={props.entry.name} image={image()} decorative />}>
-      <Mark icon="robot" color={AGENT_COLOR} image={image()} />
+    <Show when={props.entry.kind === "agent"} fallback={<Avatar name={props.entry.name} image={avatarOf(props.entry)} decorative />}>
+      <Mark icon="robot" color={AGENT_COLOR} image={avatarOf(props.entry)} />
     </Show>
   );
 };
 
-export const kindWord = (entry: PeopleEntry, t: PeopleMessages) => ({ person: t.person, guest: t.guest, agent: t.agent })[entry.kind];
+export const kindWord = (entry: Pick<PeopleEntry, "kind">, t: PeopleMessages) =>
+  ({ person: t.person, guest: t.guest, agent: t.agent })[entry.kind];
 const extraWords = (entry: PeopleEntry, t: PeopleMessages) =>
   [entry.admin ? t.admin : "", entry.source === "freeipa" ? "FreeIPA" : ""].filter(Boolean);
 const groupWords = (entry: PeopleEntry, ctx: PortContext) =>
-  entry.groupCount > 1 ? ctx.t.groupCount({ count: ctx.number(entry.groupCount) }) : (entry.group?.name ?? "");
+  entry.groupCount > 1
+    ? ctx.t.groupCount({ count: ctx.number(entry.groupCount) })
+    : entry.group
+      ? groupDisplayName(entry.group.name, ctx.clock.locale)
+      : "";
 
-/** The hero: how many accounts need an administrator, and the accounts that end in the next weeks. */
+/** The hero: the one figure that matters, what it counts, and what stands beside it. */
 export const Hero = (props: {
-  ctx: PortContext;
-  /** Null when the figures could not be read. */
-  needs: number | null;
+  /** Null when it could not be read. */
+  figure: string | null;
   word: string;
   meta: string | null;
-  ends: readonly number[] | null;
-  endLabel: string;
+  /** Beside the figure, such as the strip of ending accounts. */
+  beside?: JSX.Element;
   action?: JSX.Element;
   /** The phone's own place: under the tabs, scrolling away with the rows. */
   phone?: boolean;
   /** A group's head follows, with its own line. */
   grouped?: boolean;
-}) => (
-  <div class="pl pl-hero" data-port="" data-phone={props.phone ? "" : undefined} data-grouped={props.grouped ? "" : undefined}>
-    <span class="pl-fig">{props.needs === null ? "–" : props.ctx.number(props.needs)}</span>
-    <div class="pl-what">
-      <b>{props.word}</b>
-      <Show when={props.meta}>{(meta) => <small>{meta()}</small>}</Show>
+}) => {
+  // resolved once: a slot is an element, and asking for it twice would make it twice
+  const beside = children(() => props.beside);
+  const action = children(() => props.action);
+  return (
+    <div class="pl pl-hero" data-port="" data-phone={props.phone ? "" : undefined} data-grouped={props.grouped ? "" : undefined}>
+      <span class="pl-fig">{props.figure ?? "–"}</span>
+      <div class="pl-what">
+        <b>{props.word}</b>
+        <Show when={props.meta}>{(meta) => <small>{meta()}</small>}</Show>
+      </div>
+      <Show when={beside() || action()}>
+        <span class="pl-end" data-bare={beside() ? undefined : ""}>
+          {beside()}
+          <Show when={action()}>
+            <span class="pl-action">{action()}</span>
+          </Show>
+        </span>
+      </Show>
     </div>
-    <span class="pl-end" data-bare={props.ends ? undefined : ""}>
-      <Show when={props.ends}>
-        {(ends) => (
-          <span class="pl-strip" role="img" aria-label={`${props.ctx.t.endStrip}: ${ends().reduce((sum, value) => sum + value, 0)}`}>
-            <span class="pl-bars">
-              <For each={ends()}>
-                {(value, day) => <i class={value ? (day() < 14 ? "pl-soon" : "pl-later") : undefined} data-count={Math.min(4, value)} />}
-              </For>
-            </span>
-            <small>
-              <span>{props.ctx.t.today}</span>
-              <span>
-                {props.ctx.t.endSoon({
-                  count: ends().reduce((sum, value) => sum + value, 0),
-                  text: props.ctx.number(ends().reduce((sum, value) => sum + value, 0)),
-                })}
-              </span>
-              <span>{props.endLabel}</span>
-            </small>
-          </span>
-        )}
-      </Show>
-      <Show when={props.action}>
-        <span class="pl-action">{props.action}</span>
-      </Show>
+  );
+};
+
+/** The accounts that end on each of the next days. */
+export const EndStrip = (props: { ctx: PortContext; ends: readonly number[]; endLabel: string }) => {
+  const sum = () => props.ends.reduce((total, value) => total + value, 0);
+  return (
+    <span class="pl-strip" data-port="" role="img" aria-label={`${props.ctx.t.endStrip}: ${sum()}`}>
+      <span class="pl-bars">
+        <For each={props.ends}>
+          {(value, day) => <i class={value ? (day() < 14 ? "pl-soon" : "pl-later") : undefined} data-count={Math.min(4, value)} />}
+        </For>
+      </span>
+      <small>
+        <span>{props.ctx.t.today}</span>
+        <span>{props.ctx.t.endSoon({ count: sum(), text: props.ctx.number(sum()) })}</span>
+        <span>{props.endLabel}</span>
+      </small>
     </span>
-  </div>
-);
+  );
+};
 
 /** The names of the columns; the rows say what they hold in their own words, so the line is only seen. */
 export const ColumnHead = (props: { t: PeopleMessages; grouped: boolean }) => (
@@ -101,8 +112,26 @@ export const ColumnHead = (props: { t: PeopleMessages; grouped: boolean }) => (
   </div>
 );
 
+/** The name a row leads with; it opens the thing from anywhere on its row. */
+export const RowName = (props: { name: string; href?: string; current?: boolean }) => (
+  <Show
+    when={props.href}
+    fallback={
+      <span class="pl-t" data-port="" title={props.name}>
+        {props.name}
+      </span>
+    }
+  >
+    {(href) => (
+      <a class="pl-t" data-port="" href={href()} title={props.name} aria-current={props.current ? "page" : undefined}>
+        {props.name}
+      </a>
+    )}
+  </Show>
+);
+
 /** One account: a line of columns in a wide list, two lines beside an open record and on the phone. */
-export const PersonRow = (props: { ctx: PortContext; entry: PeopleEntry; href: string; current?: boolean; last?: boolean }) => {
+export const PersonRow = (props: { ctx: PortContext; entry: PeopleEntry; href?: string; current?: boolean; last?: boolean }) => {
   const t = () => props.ctx.t;
   const state = () => stateWords(props.entry, t(), props.ctx.clock);
   const groups = () => groupWords(props.entry, props.ctx);
@@ -112,9 +141,7 @@ export const PersonRow = (props: { ctx: PortContext; entry: PeopleEntry; href: s
     <div class="pl-row" data-port="" data-current={props.current ? "" : undefined} data-last={props.last ? "" : undefined}>
       <span class="pl-name">
         <Sign entry={props.entry} />
-        <a class="pl-t" href={props.href} title={props.entry.name} aria-current={props.current ? "page" : undefined}>
-          {props.entry.name}
-        </a>
+        <RowName name={props.entry.name} href={props.href} current={props.current} />
       </span>
       <span class="pl-mail pl-cut" title={props.entry.mail ?? undefined}>
         {props.entry.mail ?? <span class="pl-q">–</span>}

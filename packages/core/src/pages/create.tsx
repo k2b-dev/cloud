@@ -14,6 +14,7 @@ import { railRedirect } from "./admin/apps/area";
 import appsAccessPage from "./admin/apps/page";
 import { cliPage, generalPage, legalPage, pdfPage, placesPage } from "./admin/base/page";
 import codeAdminPage from "./admin/code/page";
+import { groupsPage } from "./admin/groups/page";
 import maintenanceAdminPage from "./admin/maintenance/page";
 import {
   appsPage as outgoingMailAppsPage,
@@ -70,6 +71,8 @@ export const createPagesRouter = (options?: { brandingPublicDir?: string }): Hon
     .use("/admin/settings/*", middleware.noTransform())
     // Sign-in & security came from those tabs: Linux identities and account operations list other people's records.
     .use("/admin/signin", middleware.noTransform())
+    .use("/admin/groups", middleware.noTransform())
+    .use("/admin/groups/*", middleware.noTransform())
     .use("/admin/people", middleware.noTransform())
     .use("/admin/people/*", middleware.noTransform())
     .use("/admin/signin/*", middleware.noTransform())
@@ -131,7 +134,11 @@ export const createPagesRouter = (options?: { brandingPublicDir?: string }): Hon
     .get("/admin/base/pdf", auth.requireRole("admin", ssr.access), ...pdfPage)
     .get("/admin/base/places", auth.requireRole("admin", ssr.access), ...placesPage)
     .get("/admin/base/cli", auth.requireRole("admin", ssr.access), ...cliPage)
+    // Managers of groups open it without the admin bar; the page refuses everyone else.
+    .get("/admin/groups", auth.requireRole("user", ssr.access), ...groupsPage)
+    .get("/admin/groups/:id", auth.requireRole("user", ssr.access), ...groupsPage)
     .get("/admin/people", auth.requireRole("admin", ssr.access), ...peoplePage)
+    .get("/admin/people/:id", auth.requireRole("admin", ssr.access), ...peoplePage)
     .get("/admin/signin", auth.requireRole("admin", ssr.access), ...signinPage)
     .get("/admin/signin/registration", auth.requireRole("admin", ssr.access), ...registrationPage)
     .get("/admin/signin/security", auth.requireRole("admin", ssr.access), ...adminSecurityPage)

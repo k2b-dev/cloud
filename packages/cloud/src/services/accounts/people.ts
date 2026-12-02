@@ -1,5 +1,6 @@
 import type { SQLQuery } from "bun";
 import { z } from "zod";
+import type { Administrators } from "../../contracts/group-directory";
 import type { PeopleEntry, PeopleKind, PeopleNeed, PeopleOverview, PeoplePage } from "../../contracts/people";
 import { sql } from "../../runtime/clients";
 import { getFreeIpaConfig } from "../freeipa-config";
@@ -47,7 +48,7 @@ END)`;
  * People and agents as one relation, each with why it needs an administrator. Personal keys, app keys and Code accounts
  * are no people and stay out. The emergency access never needs anyone: it is meant to lie unused.
  */
-const peopleSql = (groupsAdmin: readonly string[], now: Date): SQLQuery => sql`
+export const peopleSql = (groupsAdmin: readonly string[], now: Date): SQLQuery => sql`
   SELECT a.*, CASE
       WHEN a.kind <> 'agent' AND a.source = 'core' AND NOT a.emergency AND a.expires <= ${now}::timestamptz + interval '14 days' THEN 'ends'
       WHEN a.kind = 'agent' AND NOT a.locked AND a.key_ends <= ${now}::timestamptz + interval '14 days' THEN 'key'
@@ -75,7 +76,7 @@ const peopleSql = (groupsAdmin: readonly string[], now: Date): SQLQuery => sql`
   ) a`;
 
 /** When the need of a row arose or ends. */
-const needAtSql = (): SQLQuery => sql`CASE p.need WHEN 'ends' THEN p.expires WHEN 'key' THEN p.key_ends
+export const needAtSql = (): SQLQuery => sql`CASE p.need WHEN 'ends' THEN p.expires WHEN 'key' THEN p.key_ends
   WHEN 'admin' THEN COALESCE(p.last_seen, p.created_at) WHEN 'invited' THEN p.created_at END`;
 
 /**
@@ -108,6 +109,24 @@ const decodeCursor = (text: string): Cursor | null => {
 export const isPeopleCursor = (text: string): boolean => decodeCursor(text) !== null;
 
 const iso = (value: unknown): string | null => (value ? (value as Date).toISOString() : null);
+
+/** A row of `peopleSql` with the moment of its need and, where the caller reads them, its first group and their number. */
+export const toPeopleEntry = (row: DbRow): PeopleEntry => ({
+  id: row.id as string,
+  kind: row.kind as PeopleKind,
+  name: row.name as string,
+  handle: (row.handle as string | null) ?? null,
+  mail: (row.mail as string | null) ?? null,
+  avatarHash: (row.avatar_hash as string | null) ?? null,
+  source: row.source as "core" | "freeipa",
+  admin: Boolean(row.admin),
+  locked: Boolean(row.locked),
+  expires: iso(row.expires),
+  lastSeen: iso(row.last_seen),
+  group: row.group_id ? { id: row.group_id as string, name: row.group_name as string } : null,
+  groupCount: Number(row.group_count ?? 0),
+  need: row.need ? { reason: row.need as PeopleNeed["reason"], at: iso(row.need_at)! } : null,
+});
 
 /** Whether a query narrows the list beyond its kind; such a list is flat, by name. */
 export const isFiltered = (query: PeopleQuery): boolean =>
@@ -199,24 +218,7 @@ export const listPeople = async (query: PeopleQuery, after?: string, now: Date =
   const page = rows.slice(0, PEOPLE_PAGE);
   const last = page.at(-1);
   return {
-    items: page.map(
-      (row): PeopleEntry => ({
-        id: row.id as string,
-        kind: row.kind as PeopleKind,
-        name: row.name as string,
-        handle: (row.handle as string | null) ?? null,
-        mail: (row.mail as string | null) ?? null,
-        avatarHash: (row.avatar_hash as string | null) ?? null,
-        source: row.source as "core" | "freeipa",
-        admin: Boolean(row.admin),
-        locked: Boolean(row.locked),
-        expires: iso(row.expires),
-        lastSeen: iso(row.last_seen),
-        group: row.group_id ? { id: row.group_id as string, name: row.group_name as string } : null,
-        groupCount: Number(row.group_count ?? 0),
-        need: row.need ? { reason: row.need as PeopleNeed["reason"], at: iso(row.need_at)! } : null,
-      }),
-    ),
+    items: page.map(toPeopleEntry),
     // an empty first page has no row to carry the count
     total: cursor ? null : Number(page[0]?.total ?? 0),
     next:
@@ -254,4 +256,21 @@ export const peopleOverview = async (today: string, now: Date = new Date()): Pro
     };
   };
   return { person: countsOf("person"), guest: countsOf("guest"), agent: countsOf("agent") };
+};
+
+/** Who administers this Cloud, in one statement: how many, and the first four by name. */
+export const listAdministrators = async (now: Date = new Date()): Promise<Administrators> => {
+  const groupsAdmin = (await getFreeIpaConfig()).groupsAdmin;
+  const rows = await sql<DbRow[]>`
+    SELECT p.id, p.name, p.avatar_hash, COUNT(*) OVER ()::int AS total
+    FROM (${peopleSql(groupsAdmin, now)}) p WHERE p.admin
+    ORDER BY LOWER(p.name), p.id LIMIT 4`;
+  return {
+    total: Number(rows[0]?.total ?? 0),
+    first: rows.map((row) => ({
+      id: row.id as string,
+      name: row.name as string,
+      avatarHash: (row.avatar_hash as string | null) ?? null,
+    })),
+  };
 };

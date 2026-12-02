@@ -1,4 +1,4 @@
-/* MOCKUP PORT: cloud/core-personen-v2 v3 (approved 02.12.), Administration › Anmeldung › Personen. The mockup's CSS nearly
+/* MOCKUP PORT: cloud/core-personen-v2 v3 (approved 02.12.), Administration › Anmeldung › Personen and Gruppen. The mockup's CSS nearly
    1:1, scoped to `.pl` inside the screen's Canvas. It reads tokens only and never names a v2 class.
    Token map: --k2-app-text (hero figure, open row), --app-soft → a 32 % mix of --k2-app, --soft → --k2-line-subtle,
    --figure → --k2-t-figure. Where the mockup asks the window, the port asks its list: the email column from 1080 px
@@ -261,7 +261,325 @@
   height: var(--k2-h-row-mark);
 }
 
+/* Gruppen: name, what for, members, contains, managed by, opens */
+.pl-gcols {
+  grid-template-columns: 24% 14% 19% 19% minmax(0, 1fr);
+}
+.pl :is(.pl-about, .pl-narrow) {
+  display: none;
+}
+.pl-admins {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  border-radius: var(--k2-r-control);
+}
+.pl-admins:hover {
+  text-decoration: underline;
+}
+
+/* ── an open record: sections of lines ── */
+.pl-sec {
+  border-top: 1px solid var(--k2-line);
+  padding: 0 var(--k2-edge) 10px;
+}
+.pl-sec:first-child {
+  border-top: 0;
+}
+.pl-sec > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding-top: 8px;
+}
+.pl-sec h2 {
+  font: var(--k2-t-body);
+  font-weight: 600;
+}
+.pl-sec h2 em,
+.pl-sec header p {
+  font: var(--k2-t-meta);
+  font-style: normal;
+  color: var(--k2-subtle);
+  font-variant-numeric: tabular-nums;
+}
+.pl-sec-end {
+  margin-left: auto;
+  flex: none;
+}
+.pl-prob {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  gap: 0 10px;
+  align-items: center;
+  padding: 12px var(--k2-edge);
+  border-bottom: 1px solid var(--k2-line);
+}
+.pl-prob > :first-child {
+  justify-self: center;
+  align-self: start;
+  margin-top: 2px;
+  color: var(--k2-n500);
+}
+.pl-prob b {
+  display: block;
+  font-weight: 500;
+}
+.pl-prob small {
+  display: block;
+  max-width: 560px;
+  font: var(--k2-t-meta);
+  color: var(--k2-text-2);
+}
+.pl-prob[data-tone="warn"] :is(b, :first-child:not(span, small)) {
+  color: var(--k2-warn-ink);
+}
+.pl-prob[data-tone="bad"] :is(b, :first-child:not(span, small)) {
+  color: var(--k2-bad);
+}
+.pl-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pl-line {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  gap: 0 10px;
+  align-items: center;
+  min-height: 40px;
+  border-top: 1px solid var(--k2-line-subtle);
+}
+.pl-lines > .pl-line:first-child {
+  border-top: 0;
+}
+/* a row of the virtual list fills its place; the line above the first is the section's own */
+div.pl-line {
+  height: 100%;
+  border-top: 0;
+  border-bottom: 1px solid var(--k2-line-subtle);
+  margin: 0 var(--k2-edge);
+}
+div.pl-line[data-last] {
+  border-bottom: 0;
+}
+.pl-lead {
+  display: grid;
+  place-items: center;
+  color: var(--k2-n500);
+}
+.pl-words {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+  min-width: 0;
+  padding: 8px 0;
+}
+.pl-words b {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.pl-words > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.pl-words > span {
+  color: var(--k2-subtle);
+}
+div.pl-line .pl-words {
+  flex-wrap: nowrap;
+}
+div.pl-line .pl-words > * {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+div.pl-line .pl-words > b {
+  flex: 0 1 auto;
+}
+.pl a.pl-ref {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--k2-blue) 55%, var(--k2-surface));
+  text-underline-offset: 3px;
+}
+.pl-line-end {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.pl-seen {
+  color: var(--k2-subtle);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.pl-none {
+  margin: 0;
+  padding: 0 0 10px;
+  color: var(--k2-subtle);
+}
+.pl-apps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 24px;
+  margin: 0;
+  padding: 4px 0 10px;
+  border-bottom: 1px solid var(--k2-line-subtle);
+}
+.pl-apps > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  font-weight: 500;
+}
+.pl-apps .pl-q {
+  font-weight: 400;
+}
+
+/* ── an open account: its facts beside its groups and devices where there is much room ── */
+.pl-record-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--k2-n300) transparent;
+}
+.pl-dcols {
+  flex: 1 0 auto;
+}
+/* the facts bring the text edge themselves */
+.pl-facts {
+  margin: 0 calc(-1 * var(--k2-edge));
+}
+.pl-dcols > .pl-ctx {
+  border-top: 1px solid var(--k2-line);
+}
+@container pl (min-width: 1000px) {
+  .pl-dcols {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 400px;
+  }
+  .pl-dcols > .pl-ctx {
+    border-top: 0;
+    border-left: 1px solid var(--k2-line);
+  }
+}
+
+/* ── an open group: everyone in it, and its details beside them where there is room, as a part of their own where not ── */
+.pl-record {
+  height: 100%;
+}
+.pl-grp {
+  height: 100%;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+}
+.pl-gtabs {
+  display: flex;
+  gap: 20px;
+  height: 44px;
+  padding: 0 var(--k2-edge);
+  border-bottom: 1px solid var(--k2-line);
+}
+.pl-gtabs a {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.pl-gtabs b {
+  font-weight: 400;
+  color: var(--k2-subtle);
+}
+.pl-gtabs a[aria-current] {
+  border-color: var(--k2-app-text);
+  font-weight: 500;
+}
+.pl-grp > :is(.pl-gmem, .pl-ctx) {
+  overflow: auto;
+  min-height: 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--k2-n300) transparent;
+}
+.pl-grp:not([data-details]) > .pl-ctx,
+.pl-grp[data-details] > .pl-gmem {
+  display: none;
+}
+/* the head stays while the members scroll under it; its name stands in the tab beside the details */
+.pl-sec[data-kind="members"] {
+  padding: 0 0 24px;
+}
+.pl-sec[data-kind="members"] > header {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  min-height: 48px;
+  padding: 8px var(--k2-edge);
+  background: var(--k2-surface);
+  border-bottom: 1px solid var(--k2-line);
+}
+.pl-sec[data-kind="members"] .pl-sec-end {
+  width: 170px;
+}
+.pl-sec[data-kind="members"] > .pl-none {
+  padding: 12px var(--k2-edge);
+}
+.pl-sec[data-kind="members"] h2 {
+  display: none;
+}
+@container pl (min-width: 680px) {
+  .pl-grp {
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr) 300px;
+  }
+  .pl-gtabs {
+    display: none;
+  }
+  .pl-grp:not([data-details]) > .pl-ctx,
+  .pl-grp[data-details] > .pl-gmem {
+    display: block;
+  }
+  .pl-grp > .pl-ctx {
+    border-left: 1px solid var(--k2-line);
+  }
+  .pl-grp > .pl-ctx > .pl-sec {
+    padding-block: 12px 8px;
+  }
+  .pl-grp > .pl-ctx > .pl-sec > header {
+    min-height: 28px;
+    padding: 0;
+  }
+  .pl-grp > .pl-ctx > .pl-sec h2 {
+    font: var(--k2-t-row);
+    font-weight: 600;
+  }
+  .pl-grp > .pl-ctx .pl-words {
+    flex-direction: column;
+    gap: 0;
+  }
+  .pl-sec[data-kind="members"] h2 {
+    display: block;
+  }
+}
+@container pl (min-width: 1000px) {
+  .pl-grp {
+    grid-template-columns: minmax(0, 1fr) 400px;
+  }
+}
 @container pl (min-width: 1080px) {
+  .pl .pl-about {
+    display: block;
+  }
+  .pl-row.pl-gcols,
+  .pl-cols.pl-gcols {
+    grid-template-columns: 18% 25% 12% 14% 14% minmax(0, 1fr);
+  }
   .pl .pl-mail {
     display: block;
   }
@@ -276,6 +594,10 @@
   :is(.pl-cols, .pl-row) {
     grid-template-columns: minmax(0, 1fr) 24% 168px 13% 14% 196px 116px;
   }
+}
+/* beside an open record no column head parts the pane's own line from the first group's: the second is cut away */
+.pl-list[data-beside] {
+  transform: translateY(-1px);
 }
 /* beside an open record and on the phone: the name and when, then what it is and its state */
 @container pl (max-width: 599px) {
@@ -294,8 +616,11 @@
   .pl .pl-row > * {
     padding: 0;
   }
-  .pl .pl-row > :is(.pl-kind, .pl-groups, .pl-until) {
+  .pl .pl-row > :is(.pl-kind, .pl-groups, .pl-wide) {
     display: none;
+  }
+  .pl .pl-row > .pl-narrow {
+    display: block;
   }
   .pl-name {
     display: contents;
@@ -332,6 +657,16 @@
     color: var(--k2-subtle);
   }
   .pl-state .pl-until {
+    display: none;
+  }
+}
+@container pl (max-width: 480px) {
+  .pl-words,
+  div.pl-line .pl-words {
+    flex-direction: column;
+    gap: 0;
+  }
+  .pl-seen {
     display: none;
   }
 }

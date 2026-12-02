@@ -25,6 +25,9 @@ export const seenWords = (iso: string | null, t: PeopleMessages, clock: Clock): 
   return ago < 30 ? new Intl.RelativeTimeFormat(clock.locale, { numeric: "auto" }).format(-ago, "day") : dayText(day, clock.locale);
 };
 
+/** The last day of an account as words. */
+export const lastDayText = (iso: string, clock: Clock): string => dayText(lastDay(iso), clock.locale);
+
 const endWords = (iso: string, t: PeopleMessages, clock: Clock): { text: string; tone: "warn" | "bad" } => {
   const day = lastDay(iso);
   const left = daysBetween(dayIn(clock.now, clock.timeZone), day);
@@ -63,4 +66,31 @@ export const stripEnd = (clock: Clock, days: number): string => {
   const today = dayIn(clock.now, clock.timeZone);
   const last = new Date(Date.parse(`${today}T00:00:00Z`) + (days - 1) * DAY_MS);
   return new Intl.DateTimeFormat(clock.locale, { day: "2-digit", month: "2-digit", timeZone: "UTC" }).format(last);
+};
+
+/** What a record says about why it needs an administrator. */
+export const needNotice = (
+  entry: Pick<PeopleEntry, "need">,
+  t: PeopleMessages,
+  clock: Clock,
+): { title: string; text: string; tone: "warn" | "bad"; icon: string } | null => {
+  const { need } = entry;
+  if (!need) return null;
+  const today = dayIn(clock.now, clock.timeZone);
+  if (need.reason === "ends") {
+    const day = lastDay(need.at);
+    const left = daysBetween(today, day);
+    return {
+      title: left < 0 ? t.deletesNow : left === 0 ? t.deletesToday : left === 1 ? t.deletesTomorrow : t.deletesIn({ days: left }),
+      text: t.deletesText({ day: dayText(day, clock.locale) }),
+      tone: left <= 1 ? "bad" : "warn",
+      icon: "alert-triangle",
+    };
+  }
+  const day = dayText(dayIn(need.at, clock.timeZone), clock.locale);
+  const days = Math.max(0, daysBetween(dayIn(need.at, clock.timeZone), today));
+  if (need.reason === "key") return { title: t.keyEndsTitle({ day }), text: t.keyEndsText, tone: "warn", icon: "key" };
+  return need.reason === "admin"
+    ? { title: t.adminAwayTitle({ days }), text: t.adminAwayText, tone: "warn", icon: "shield-exclamation" }
+    : { title: t.invitedTitle({ days }), text: t.invitedText({ day }), tone: "warn", icon: "mail" };
 };

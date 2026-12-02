@@ -1,0 +1,255 @@
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Administrators, CloudRuntime, GroupDirectoryEntry, GroupMembersPage, GroupRecord, User } from "@k2b/cloud/contracts";
+import type { AuthContext } from "@k2b/cloud/server";
+import { accountsAppService } from "@k2b/cloud/services";
+import { openShellPage, type ShellAssets } from "@k2b/cloud/ssr/shell-page.test-fixture";
+import { measureV2Layout } from "@k2b/ui/v2/testing";
+import { Hono } from "hono";
+import type { Browser } from "playwright";
+import { stubRailSnapshot } from "../../../../../../tests/fixtures/rail-snapshot";
+import { launchBrowser, launchHookMs } from "../../../../../ui/test/browser";
+import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
+import { axeViolations, buildHarness, openAlive, places, runtime, shellAssets, user } from "../people/directory-shell.test-fixture";
+import type { GroupsScreenProps } from "./GroupsScreen";
+import {
+  administrators,
+  directoryGroup,
+  extremes,
+  groups,
+  house,
+  houseRest,
+  lonelyGroup,
+  manyAdministrators,
+  membersPage,
+  page,
+  workshop,
+  worstGroup,
+} from "./groups.fixture";
+import { recordState } from "./query";
+
+// The real Gruppen page in the Cloud shell, from invented groups. `CLOUD_PEOPLE_SHOTS=<dir>` also saves light pictures.
+const root = mkdtempSync(join(tmpdir(), "groups-shell-"));
+registerSsrTestPlugin({ dev: true, rootDir: root });
+process.once("exit", () => rmSync(root, { recursive: true, force: true }));
+const { groupsPage } = await import("./page");
+// after the compiler is registered: the navigation module renders JSX
+const { adminNavigation } = await import("@k2b/cloud/ssr");
+const shots = process.env.CLOUD_PEOPLE_SHOTS;
+
+const manager = { ...user, roles: ["user", "group-manager"], manages: ["lager"], managesGroupIds: [groups[6]!.id] } satisfies User;
+type Open = { record: GroupRecord; members: GroupMembersPage };
+type Data = {
+  items: GroupDirectoryEntry[] | null;
+  administrators: Administrators | null;
+  as?: User;
+  /** The group open beside the list; null: the address names one that does not exist. */
+  open?: Open | null;
+};
+const all: Data = { items: groups, administrators };
+const worst: Data = { items: [...extremes, ...groups], administrators: manyAdministrators };
+const managed: Data = { items: groups.slice(6, 9).map((group) => ({ ...group, apps: [] })), administrators: null, as: manager };
+
+const missing = "0193f2a4-71c8-7000-9000-999999999999";
+const pathOf = (data: Data) => (data.open === undefined ? "/admin/groups" : `/admin/groups/${data.open?.record.id ?? missing}`);
+
+const firstHtml = async (search: string, data: Data) => {
+  const spies = [
+    stubRailSnapshot(),
+    spyOn(accountsAppService.people, "administrators").mockImplementation(async () => {
+      if (!data.administrators) throw new Error("unavailable");
+      return { ok: true, data: data.administrators };
+    }),
+    spyOn(accountsAppService.group, "directory").mockImplementation(async () => {
+      if (!data.items) throw new Error("unavailable");
+      return { ok: true, data: page(data.items) };
+    }),
+    spyOn(accountsAppService.group, "record").mockImplementation(async () =>
+      data.open ? { ok: true, data: data.open.record } : { ok: false, error: { code: "NOT_FOUND", message: "", status: 404 } },
+    ),
+    spyOn(accountsAppService.group, "everyone").mockImplementation(async () =>
+      data.open ? { ok: true, data: data.open.members } : { ok: false, error: { code: "NOT_FOUND", message: "", status: 404 } },
+    ),
+  ];
+  try {
+    const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
+    app.use("*", async (c, next) => {
+      c.set("actor", { kind: "user", user: data.as ?? user });
+      c.set("user", data.as ?? user);
+      c.set("runtime", runtime);
+      await next();
+    });
+    app.get("/admin/groups", async (c, next) => (c.req.query("nav") === "" ? c.json(adminNavigation(c)) : next()));
+    app.get("/admin/groups", ...groupsPage);
+    app.get("/admin/groups/:id", ...groupsPage);
+    return await (
+      await app.request(`${search === "?nav" ? "/admin/groups" : pathOf(data)}${search}`, { headers: { "Accept-Language": "de" } })
+    ).text();
+  } finally {
+    for (const spy of spies) spy.mockRestore();
+  }
+};
+
+const openGroups = async (search: string, data: Data, width: number, api: object = page([]), members: object = membersPage([])) => {
+  const html = await firstHtml(search, data);
+  const props: GroupsScreenProps = {
+    nav: data.as ? null : (JSON.parse(await firstHtml("?nav", data)) as NonNullable<GroupsScreenProps["nav"]>),
+    search: new URLSearchParams(search).get("q") ?? "",
+    first: data.items ? page(data.items) : null,
+    administrators: data.administrators,
+    apps: Object.fromEntries(runtime.apps.map((app) => [app.id, { name: app.name, icon: app.icon.replace("ti ti-", "") }])),
+    open:
+      data.open === undefined
+        ? null
+        : {
+            id: data.open?.record.id ?? missing,
+            record: data.open?.record ?? null,
+            failed: false,
+            members: data.open?.members ?? null,
+            ...recordState(new URLSearchParams(search)),
+          },
+  };
+  return openAlive(browser, assets, harness, {
+    path: `${pathOf(data)}${search}`,
+    html,
+    width,
+    screen: "GroupsScreen",
+    props,
+    api: { "/api/admin/core/groups": api, ...(data.open ? { [`/api/admin/core/groups/${data.open.record.id}/members`]: members } : {}) },
+  });
+};
+
+let browser: Browser;
+let assets: ShellAssets;
+let harness: string;
+beforeAll(async () => {
+  assets = await shellAssets();
+  harness = await buildHarness();
+  if (shots) mkdirSync(shots, { recursive: true });
+  browser = await launchBrowser();
+}, launchHookMs);
+afterAll(async () => {
+  await browser?.close();
+});
+
+describe("Gruppen in the Cloud shell", () => {
+  test("first picture and live screen keep the v2 rules and their places at every width, in every state", async () => {
+    for (const [name, search, data] of [
+      ["23-gruppen", "", all],
+      ["32-gruppen-leer", "", { items: [], administrators }],
+      ["33-gruppen-nichts", "?q=muehlbauer", { items: [], administrators }],
+      ["36-gruppen-fehler", "", { items: null, administrators: null }],
+      ["38-gruppen-worst", "", worst],
+      ["verwalter", "", managed],
+      ["24-gruppe", "", { ...all, open: workshop }],
+      ["24-gruppe-details", "?details=", { ...all, open: workshop }],
+      ["26-freeipa-gruppe", "", { ...all, open: directoryGroup }],
+      ["47-gruppe-312", "", { ...all, open: house }],
+      ["gruppe-worst", "", { ...worst, open: worstGroup }],
+      ["gruppe-worst-details", "?details=", { ...worst, open: worstGroup }],
+      ["gruppe-leer", "", { ...worst, open: lonelyGroup }],
+      ["gruppe-fehlt", "", { ...all, open: null }],
+      ["verwalter-gruppe", "", { ...managed, open: { ...workshop, record: { ...workshop.record, opens: null } } }],
+    ] satisfies [string, string, Data][])
+      for (const width of [1920, 1440, 1024, 390]) {
+        const { context, tab, errors } = await openGroups(search, data, width);
+        const still = await openShellPage(browser, assets, {
+          path: `${pathOf(data)}${search}`,
+          html: await firstHtml(search, data),
+          width,
+        });
+        try {
+          if (shots) await tab.screenshot({ path: join(shots, `alive-${name}-${width}.png`) });
+          for (const picture of [still.tab, tab])
+            expect({
+              name,
+              width,
+              problems: (await measureV2Layout(picture, { root: "[data-k2-workspace]" })).problems,
+              sideways: await picture.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
+            }).toEqual({ name, width, problems: [], sideways: 0 });
+          expect(await places(tab)).toEqual(await places(still.tab));
+          if (width !== 1920) expect({ name, width, axe: await axeViolations(tab) }).toEqual({ name, width, axe: [] });
+          // one way back on the phone: the pane's own, so the record's × gives way
+          if (data.open) expect(await tab.getByRole("link", { name: "Schließen" }).isVisible()).toBe(width !== 390);
+          if (shots && name === "23-gruppen")
+            await Bun.write(join(shots, `places-gruppen-${width}.json`), JSON.stringify(await places(tab), null, 1));
+          expect([...errors, ...still.errors]).toEqual([]);
+        } finally {
+          await context.close();
+          await still.context.close();
+        }
+      }
+  }, 600_000);
+
+  test("a group's members load on while scrolling, once each, and a search narrows them on the server", async () => {
+    const { context, tab, errors } = await openGroups("", { ...all, open: house }, 1440, page([]), houseRest);
+    try {
+      const members = tab.getByRole("list", { name: "Mitglieder" });
+      await members.getByText("Person 001").waitFor();
+      expect(await members.locator(".pl-line:visible").count()).toBeLessThan(60);
+      await tab.locator(".pl-gmem").evaluate((column) => column.scrollTo(0, column.scrollHeight));
+      await members
+        .getByText(/^Person 10\d$/)
+        .first()
+        .waitFor();
+      await tab.locator(".pl-gmem").evaluate((column) => column.scrollTo(0, column.scrollHeight));
+      await members.getByText("Person 312").waitFor();
+
+      const search = tab.getByRole("searchbox", { name: "Mitglied suchen" });
+      await search.fill("person 2");
+      const request = tab.waitForRequest((wanted) => wanted.url().includes("/members?q=person"));
+      await search.press("Enter");
+      await request;
+      expect(new URL(tab.url()).searchParams.get("member")).toBe("person 2");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a narrow record shows its members or its details, and the address says which", async () => {
+    const { context, tab, errors } = await openGroups("", { ...all, open: workshop }, 1024);
+    try {
+      const parts = tab.getByRole("navigation", { name: "Bereiche der Gruppe" });
+      await tab.getByRole("list", { name: "Mitglieder" }).waitFor();
+      await parts.getByRole("link", { name: "Details" }).click();
+      await tab.getByRole("heading", { name: "Enthaltene Gruppen" }).waitFor();
+      expect(await tab.getByRole("list", { name: "Mitglieder" }).isVisible()).toBe(false);
+      expect(new URL(tab.url()).searchParams.has("details")).toBe(true);
+      await parts.getByRole("link", { name: "Mitglieder" }).click();
+      await tab.getByRole("list", { name: "Mitglieder" }).waitFor();
+      expect(new URL(tab.url()).search).toBe("");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a search goes to the server and to the address, and back returns to every group", async () => {
+    const { context, tab, errors } = await openGroups("", all, 1440, page(groups.filter((group) => group.name === "lager")));
+    try {
+      const heads = tab.locator(".k2-list-group:visible");
+      expect(await heads.allInnerTexts()).toEqual(["Core\n9", "FreeIPA\n3\nIn FreeIPA verwalten"]);
+      const search = tab.getByRole("searchbox", { name: "Gruppe suchen" });
+      await search.focus();
+      await search.fill("lager");
+      const request = tab.waitForRequest((wanted) => wanted.url().includes("/api/admin/core/groups?q=lager"));
+      await search.press("Enter");
+      await request;
+      await tab.getByRole("list", { name: "Gruppen" }).getByText("werkstatt").waitFor({ state: "detached" });
+      expect(new URL(tab.url()).searchParams.get("q")).toBe("lager");
+      expect(await heads.allInnerTexts()).toEqual(["Core\n1"]);
+      const again = tab.waitForRequest(
+        (wanted) => new URL(wanted.url()).pathname === "/api/admin/core/groups" && !wanted.url().includes("q="),
+      );
+      await tab.goBack();
+      await again;
+      expect(new URL(tab.url()).search).toBe("");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+});

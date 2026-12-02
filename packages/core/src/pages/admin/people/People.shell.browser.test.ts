@@ -1,20 +1,40 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import type { CloudRuntime, PeopleEntry, PeopleOverview, User } from "@k2b/cloud/contracts";
+import { join } from "node:path";
+import type { CloudRuntime, PeopleEntry, PeopleOverview } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
-import { accountsAppService } from "@k2b/cloud/services";
-import { loadShellAssets, openShellPage, type ShellAssets } from "@k2b/cloud/ssr/shell-page.test-fixture";
+import { accountsAppService, appApproval, pwaDevices, serviceAccountCredentials } from "@k2b/cloud/services";
+import { openShellPage, type ShellAssets } from "@k2b/cloud/ssr/shell-page.test-fixture";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import { Hono } from "hono";
 import type { Browser } from "playwright";
-import { cloudShellSheets } from "../../../../../../scripts/fixtures/cloud-shell-sheets";
 import { stubRailSnapshot } from "../../../../../../tests/fixtures/rail-snapshot";
 import { launchBrowser, launchHookMs } from "../../../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
+import { axeViolations, buildHarness, openAlive, places, runtime, shellAssets, user } from "./directory-shell.test-fixture";
 import type { PeopleScreenProps } from "./PeopleScreen";
-import { emptyOverview, extremes, many, needing, others, overview, PEOPLE_NOW, page, worstOverview } from "./people.fixture";
+import type { OpenPerson } from "./PersonRecordPane";
+import {
+  agentOpen,
+  awayAdmin,
+  emptyOverview,
+  ending,
+  extremes,
+  fromFreeIpa,
+  invitedGuest,
+  lockedPerson,
+  many,
+  milan,
+  needing,
+  others,
+  overview,
+  PEOPLE_NOW,
+  page,
+  unreadParts,
+  worstOverview,
+  worstPerson,
+} from "./people.fixture";
 
 // The real Personen page in the Cloud shell, from invented people: its first HTML with the shell's own stylesheets keeps
 // the v2 layout rules at 1440, 1024 and 390 px. `CLOUD_PEOPLE_SHOTS=<dir>` also saves light pictures.
@@ -25,44 +45,28 @@ const { peoplePage } = await import("./page");
 // after the compiler is registered: the navigation module renders JSX
 const { adminNavigation } = await import("@k2b/cloud/ssr");
 const { parsePeople, peopleQuery } = await import("./query");
-const ui = resolve(import.meta.dir, "../../../../../ui");
 const shots = process.env.CLOUD_PEOPLE_SHOTS;
 
-const user = {
-  id: "11111111-1111-4111-8111-111111111111",
-  uid: "ada.renz",
-  roles: ["user", "admin"],
-  provider: "local",
-  profile: "user",
-  givenname: "Ada",
-  sn: "Renz",
-  displayName: "Ada Renz",
-  mail: "ada.renz@example.test",
-  avatarHash: null,
-  ipa: null,
-  accountExpires: null,
-  lastLoginLocal: null,
-  memberofGroup: [],
-  memberofGroupIds: [],
-  manages: [],
-  managesGroupIds: [],
-} satisfies User;
-const runtime = {
-  apps: [
-    { id: "files", name: "Dateien", icon: "ti ti-folder", description: "", adminHref: "/admin/files", routes: ["/app/files"] },
-    { id: "mail", name: "Mail", icon: "ti ti-mail", description: "", adminHref: "/admin/mail", routes: ["/app/mail"] },
-    {
-      id: "gateway-ops",
-      name: "Observability",
-      icon: "ti ti-heart-rate-monitor",
-      description: "",
-      routes: ["/admin/observability"],
-      adminNav: [{ section: "observability", label: "O", links: [{ href: "/admin/observability", icon: "ti-x", label: "O" }] }],
-    },
-  ],
-} as unknown as CloudRuntime;
-
-type Data = { items: PeopleEntry[] | null; total?: number; next?: string; overview: PeopleOverview | null };
+type Data = {
+  items: PeopleEntry[] | null;
+  total?: number;
+  next?: string;
+  overview: PeopleOverview | null;
+  /** The account open beside the list; null: the address names one that does not exist. */
+  open?: OpenPerson | null;
+};
+const missing = "0193f2a4-71c8-7000-8000-999999999999";
+const pathOf = (data: Data) => (data.open === undefined ? "/admin/people" : `/admin/people/${data.open?.id ?? missing}`);
+const gone = { ok: false as const, error: { code: "NOT_FOUND" as const, message: "", status: 404 as const } };
+/** The keys as the service answers them. */
+const keysOf = (open: OpenPerson | null | undefined) => ({
+  items: (open?.keys?.items ?? []).map((key) => ({
+    ...key,
+    tokenPrefix: key.prefix.replace("cld_", "").replace("…", ""),
+    scopes: key.modelsOnly ? ["ai:inference"] : ["read", "write", "admin"],
+  })),
+  total: open?.keys?.total ?? 0,
+});
 const worst: Data = {
   items: [...needing, ...extremes.filter((entry) => entry.need), ...extremes.filter((entry) => !entry.need), ...others],
   total: 12_480,
@@ -81,6 +85,21 @@ const firstHtml = async (search: string, data: Data) => {
       if (!data.items) throw new Error("unavailable");
       return { ok: true, data: page(data.items, data.total) };
     }),
+    spyOn(accountsAppService.people, "record").mockImplementation(async () =>
+      data.open?.record ? { ok: true, data: data.open.record } : gone,
+    ),
+    spyOn(appApproval, "listUserDevices").mockImplementation((async () => {
+      if (!data.open?.confirming) throw new Error("unavailable");
+      return data.open.confirming;
+    }) as unknown as typeof appApproval.listUserDevices),
+    spyOn(pwaDevices, "listUserDevices").mockImplementation((async () => {
+      if (!data.open?.phones) throw new Error("unavailable");
+      return data.open.phones;
+    }) as unknown as typeof pwaDevices.listUserDevices),
+    spyOn(serviceAccountCredentials, "listOverview").mockImplementation((async () => {
+      if (!data.open?.keys) throw new Error("unavailable");
+      return keysOf(data.open);
+    }) as unknown as typeof serviceAccountCredentials.listOverview),
   ];
   try {
     const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
@@ -92,45 +111,17 @@ const firstHtml = async (search: string, data: Data) => {
     });
     app.get("/admin/people", async (c, next) => (c.req.query("nav") === "" ? c.json(adminNavigation(c)) : next()));
     app.get("/admin/people", ...peoplePage);
-    return await (await app.request(`/admin/people${search}`, { headers: { "Accept-Language": "de" } })).text();
+    app.get("/admin/people/:id", ...peoplePage);
+    return await (
+      await app.request(`${search === "?nav" ? "/admin/people" : pathOf(data)}${search}`, { headers: { "Accept-Language": "de" } })
+    ).text();
   } finally {
     for (const spy of spies) spy.mockRestore();
   }
 };
 
-/** The screen's harness: the real screen alive in the real page's island. */
-const buildHarness = async (): Promise<string> => {
-  const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
-  const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
-  const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
-  const build = await Bun.build({
-    entrypoints: [resolve(import.meta.dir, "People.shell-harness.tsx")],
-    target: "browser",
-    format: "iife",
-    conditions: ["browser"],
-    plugins: [
-      {
-        name: "solid-people-shell",
-        setup(builder) {
-          builder.onLoad({ filter: /\.tsx$/ }, async ({ path }) => {
-            const result = await transformAsync(await Bun.file(path).text(), {
-              filename: path,
-              babelrc: false,
-              configFile: false,
-              presets: [typescript, [solid, { generate: "dom", hydratable: false }]],
-            });
-            return { contents: result.code, loader: "js" };
-          });
-        },
-      },
-    ],
-  });
-  if (!build.success) throw new AggregateError(build.logs, "Personen shell harness build failed");
-  return build.outputs[0]!.text();
-};
-
 /** The page with its screen alive; `api` answers the list's own requests. */
-const openAlive = async (search: string, data: Data, width: number, api: object = page([])) => {
+const openPeople = async (search: string, data: Data, width: number, api: object = page([])) => {
   const html = await firstHtml(search, data);
   const nav = JSON.parse(await firstHtml("?nav", data)) as PeopleScreenProps["nav"];
   const props: PeopleScreenProps = {
@@ -139,20 +130,20 @@ const openAlive = async (search: string, data: Data, width: number, api: object 
     first: data.items ? page(data.items, data.total, data.next) : null,
     overview: data.overview,
     groupNames: [],
+    open:
+      data.open === undefined
+        ? null
+        : (data.open ?? { id: missing, record: null, failed: false, confirming: null, phones: null, keys: null }),
     now: PEOPLE_NOW,
     timeZone: "Europe/Berlin",
   };
-  return openShellPage(browser, assets, {
-    path: `/admin/people${search}`,
+  return openAlive(browser, assets, harness, {
+    path: `${pathOf(data)}${search}`,
     html,
     width,
-    extra: {
-      html: `<script type="application/json" id="people-props">${JSON.stringify(props).replaceAll("<", "\\u003c")}</script><script src="/__people-harness.js"></script>`,
-      files: {
-        "/__people-harness.js": { type: "text/javascript; charset=utf-8", body: harness },
-        "GET /api/admin/core/people": { type: "application/json", body: JSON.stringify(api) },
-      },
-    },
+    screen: "PeopleScreen",
+    props,
+    api: { "/api/admin/core/people": api },
   });
 };
 
@@ -161,9 +152,7 @@ let assets: ShellAssets;
 let harness: string;
 beforeAll(async () => {
   setSystemTime(new Date(PEOPLE_NOW));
-  assets = await loadShellAssets(
-    await cloudShellSheets({ id: "core", css: resolve(import.meta.dir, "../../../styles/app.css") }, import.meta.dir),
-  );
+  assets = await shellAssets();
   harness = await buildHarness();
   if (shots) mkdirSync(shots, { recursive: true });
   browser = await launchBrowser();
@@ -209,36 +198,31 @@ describe("Personen in the Cloud shell", () => {
       ["01-personen", "", all],
       ["05-filter-aktiv", "?status=locked", { items: others.filter((entry) => entry.locked), overview }],
       ["38-worst", "", worst],
+      ["06-person", "", { ...all, open: milan }],
+      ["07-gast-endet", "", { ...all, open: ending }],
+      ["08-gesperrt", "", { ...all, open: lockedPerson }],
+      ["09-freeipa-konto", "", { ...all, open: fromFreeIpa }],
+      ["10-admin-weg", "", { ...all, open: awayAdmin }],
+      ["11-eingeladen", "", { ...all, open: invitedGuest }],
+      ["12-agent", "", { ...all, open: agentOpen }],
+      ["person-worst", "", { ...worst, open: worstPerson }],
+      ["person-teile-fehlen", "", { ...all, open: unreadParts }],
+      ["person-fehlt", "", { ...all, open: null }],
     ] satisfies [string, string, Data][])
       for (const width of [1920, 1440, 1024, 390]) {
-        const { context, tab, errors } = await openAlive(search, data, width);
+        const { context, tab, errors } = await openPeople(search, data, width);
         try {
           if (shots) await tab.screenshot({ path: join(shots, `alive-${name}-${width}.png`) });
           const layout = await measureV2Layout(tab, { root: "[data-k2-workspace]" });
           expect({ name, width, problems: layout.problems }).toEqual({ name, width, problems: [] });
+          if (width !== 1920) expect({ name, width, axe: await axeViolations(tab) }).toEqual({ name, width, axe: [] });
           // the first picture and the live screen stand at the same places
           const still = await openShellPage(browser, assets, {
-            path: `/admin/people${search}`,
+            path: `${pathOf(data)}${search}`,
             html: await firstHtml(search, data),
             width,
           });
           try {
-            const places = (page: typeof tab) =>
-              page.evaluate(() =>
-                [...document.querySelectorAll(".pl-hero, .pl-cols, .pl-row")]
-                  .filter((element) => element.getClientRects().length > 0)
-                  .slice(0, 12)
-                  .map((element) => {
-                    const box = element.getBoundingClientRect();
-                    return [
-                      element.className,
-                      Math.round(box.top),
-                      Math.round(box.left),
-                      Math.round(box.width),
-                      Math.round(box.height),
-                    ].join(" ");
-                  }),
-              );
             expect(await places(tab)).toEqual(await places(still.tab));
             if (shots && name === "01-personen")
               await Bun.write(join(shots, `places-${width}.json`), JSON.stringify(await places(tab), null, 1));
@@ -250,11 +234,11 @@ describe("Personen in the Cloud shell", () => {
           await context.close();
         }
       }
-  }, 240_000);
+  }, 600_000);
 
   test("a long list mounts what is in view, loads the next page while scrolling and keeps each account once", async () => {
     const rows = many(230);
-    const { context, tab, errors } = await openAlive(
+    const { context, tab, errors } = await openPeople(
       "",
       { items: rows.slice(0, 100), total: 230, next: "cursor", overview },
       1440,
@@ -275,8 +259,7 @@ describe("Personen in the Cloud shell", () => {
         .locator(".k2-scroll")
         .first()
         .evaluate((element) => element.scrollTo(0, element.scrollHeight));
-      await list.getByRole("link", { name: "Person 00230" }).waitFor();
-      expect(await list.getByRole("link", { name: "Person 00230" }).getAttribute("href")).toContain("/admin/people/");
+      await list.getByText("Person 00230").waitFor();
       expect(await list.getByRole("listitem").last().getAttribute("aria-setsize")).toBe("230");
       // all-forms: also after the whole list is loaded
       expect(await list.getByRole("listitem").count()).toBeLessThan(40);
@@ -288,7 +271,7 @@ describe("Personen in the Cloud shell", () => {
 
   test("a search goes to the server and to the address, and back returns to the whole list", async () => {
     const found = others.filter((entry) => entry.name.startsWith("Hannah"));
-    const { context, tab, errors } = await openAlive("", all, 1440, page(found));
+    const { context, tab, errors } = await openPeople("", all, 1440, page(found));
     try {
       expect(await tab.locator(".k2-list-group:visible").allInnerTexts()).toEqual(["Brauchen dich\n5", "Alle anderen\n307"]);
       const search = tab.getByRole("searchbox", { name: "Name, E-Mail oder Kennung" });
@@ -298,8 +281,8 @@ describe("Personen in the Cloud shell", () => {
       await search.press("Enter");
       await request;
       const list = tab.getByRole("list", { name: "Personen" });
-      await list.getByRole("link", { name: "Ada Renz" }).waitFor({ state: "detached" });
-      expect(await list.getByRole("link").allInnerTexts()).toEqual(["Hannah Stein"]);
+      await list.getByText("Ada Renz").waitFor({ state: "detached" });
+      expect(await list.locator(".pl-t:visible").allInnerTexts()).toEqual(["Hannah Stein"]);
       expect(new URL(tab.url()).searchParams.get("q")).toBe("hannah");
       // a narrowed list is one list by name, with how many of all it holds
       const heads = tab.locator(".k2-list-group:visible");
@@ -315,11 +298,11 @@ describe("Personen in the Cloud shell", () => {
   }, 60_000);
 
   test("a list that could not be loaded says so and loads on retry", async () => {
-    const { context, tab, errors } = await openAlive("", { items: null, overview: null }, 1440, page([...needing, ...others], 22));
+    const { context, tab, errors } = await openPeople("", { items: null, overview: null }, 1440, page([...needing, ...others], 22));
     try {
       await tab.getByText("Die Personen ließen sich nicht laden.").waitFor();
       await tab.getByRole("button", { name: "Erneut versuchen" }).click();
-      await tab.getByRole("link", { name: "Ada Renz" }).waitFor();
+      await tab.getByRole("list", { name: "Personen" }).getByText("Ada Renz").waitFor();
       expect(errors).toEqual([]);
     } finally {
       await context.close();

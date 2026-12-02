@@ -1,4 +1,5 @@
-import type { PeopleEntry, PeopleNeed, PeopleOverview, PeoplePage } from "@k2b/cloud/contracts";
+import type { PeopleEntry, PeopleNeed, PeopleOverview, PeoplePage, PersonRecord } from "@k2b/cloud/contracts";
+import type { OpenPerson } from "./PersonRecordPane";
 
 // Invented people for the render and browser tests and their pictures, as the approved mockup draws them: no production
 // data. The moment is fixed, so every word about days is the same on any day the tests run.
@@ -128,3 +129,92 @@ export const page = (items: PeopleEntry[], total: number | null = items.length, 
   total,
   next,
 });
+
+const called = (name: string) => [...needing, ...others, ...extremes].find((entry) => entry.name === name)!;
+/** An open account of the list, as the page reads it. */
+const opened = (name: string, over: Partial<PersonRecord> = {}, beside: Partial<OpenPerson> = {}): OpenPerson => {
+  const { group: _group, groupCount: _count, ...entry } = called(name);
+  return {
+    id: entry.id,
+    failed: false,
+    record: {
+      ...entry,
+      createdAt: "2026-09-01T08:00:00.000Z",
+      lockedAt: null,
+      groups: [],
+      inherited: [],
+      passkeys: { count: entry.kind === "agent" || !entry.lastSeen ? 0 : 1, lastUsedAt: entry.kind === "agent" ? null : entry.lastSeen },
+      ...over,
+    },
+    confirming: [],
+    phones: [],
+    keys: { items: [], total: 0 },
+    ...beside,
+  };
+};
+const standing = (name: string, description: string | null = null, over: Partial<PersonRecord["groups"][number]> = {}) => ({
+  id: id(800 + name.length),
+  name,
+  description,
+  source: "core" as const,
+  manages: false,
+  ...over,
+});
+const device = (name: string, paired: string, used: number) => ({
+  id: id(700 + name.length),
+  name,
+  createdAt: paired,
+  lastUsedAt: day(used),
+});
+const key = (name: string, over: Partial<NonNullable<OpenPerson["keys"]>["items"][number]> = {}) => ({
+  id: id(600 + name.length),
+  name,
+  prefix: "cld_19bd…",
+  modelsOnly: false,
+  lastUsedAt: day(-1),
+  expiresAt: null,
+  ...over,
+});
+export const milan = opened(
+  "Milan Horvat",
+  {
+    groups: [standing("lager", null, { manages: true }), standing("werkstatt", null, { manages: true })],
+    inherited: [{ id: id(850), name: "alle-im-haus", via: ["werkstatt", "lager"] }],
+    passkeys: { count: 2, lastUsedAt: day(0) },
+  },
+  {
+    confirming: [device("Telefon", "2026-09-12T09:00:00.000Z", 0)],
+    phones: [device("Tablet Werkstatt", "2026-10-03T09:00:00.000Z", -3)],
+    keys: { items: [key("Skripte Lager")], total: 1 },
+  },
+);
+export const fromFreeIpa = opened("Felix Thal", {
+  groups: [standing("ipa-labor", null, { source: "freeipa" }), standing("bereitschaft", "Notdienst am Wochenende")],
+});
+export const ending = opened("Tom Oswald", { groups: [standing("lager", "Wareneingang, Lagerorte und Versand")] });
+export const lockedPerson = opened("Mira Solberg", { lockedAt: day(-14) });
+export const invitedGuest = opened("Felix Thom");
+export const awayAdmin = opened("Henrik Brandt");
+export const agentOpen = opened(
+  "Import Buchhaltung",
+  { groups: [standing("alle-im-haus", "Personen, Gäste und Agenten")] },
+  {
+    keys: {
+      items: [key("Nachtlauf", { expiresAt: day(5) }), key("Monatsabschluss", { modelsOnly: true, lastUsedAt: null })],
+      total: 2,
+    },
+  },
+);
+const longName = "donaudampfschifffahrtsgesellschaftskapitaensmuetzenfabrikation-nord-und-sued";
+export const worstPerson = opened(
+  "Donaudampfschifffahrtsgesellschaftskapitänsmützenfabrikant",
+  {
+    mail: "extrem-langer-name-ohne-leerzeichen@eine-sehr-lange-domain.example",
+    handle: longName,
+    groups: [standing(longName, "Eine sehr lange Beschreibung dessen, wofür diese Gruppe da ist, mit allem, was dazu gehört")],
+    inherited: [{ id: id(851), name: longName, via: [longName, "x", "y"] }],
+    passkeys: { count: 12, lastUsedAt: day(-964) },
+  },
+  { confirming: null, phones: [device(longName, "2020-01-01T09:00:00.000Z", -964)], keys: { items: [key(longName)], total: 1_234 } },
+);
+export const unreadParts = opened("Ada Renz", {}, { confirming: null, phones: null, keys: null });

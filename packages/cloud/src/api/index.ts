@@ -32,6 +32,7 @@ import adminCoreSettingsRoutes from "./admin-core-settings";
 import adminDirectorySharesRoutes from "./admin-directory-shares";
 import adminGeoRoutes from "./admin-geo";
 import adminGeoIpRoutes from "./admin-geoip";
+import adminGroupRoutes from "./admin-groups";
 import adminIdentityRoutes from "./admin-identity";
 import adminLifecycleRoutes from "./admin-lifecycle";
 import adminLinuxIdentityRoutes from "./admin-linux-identities";
@@ -107,6 +108,7 @@ const buildCoreApi = (options: CoreApiOptions) => {
     .route("/admin/core/announcements", adminAnnouncementRoutes)
     .route("/admin/core/outgoing-mail", adminOutgoingMailRoutes)
     .route("/admin/core/people", adminPeopleRoutes)
+    .route("/admin/core/groups", adminGroupRoutes)
     .route("/admin/core/storage", adminStorageRoutes)
     .route("/admin/core/settings", adminCoreSettingsRoutes)
     .route("/admin/core/rail", adminRailRoutes)

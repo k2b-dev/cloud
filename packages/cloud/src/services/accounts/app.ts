@@ -1,6 +1,10 @@
 import { accountCategory } from "../../contracts/account-categories";
 import type { PersonAvatar } from "../../contracts/avatar";
+import type { Administrators, GroupDirectoryPage } from "../../contracts/group-directory";
+import type { GroupMembersPage } from "../../contracts/group-members";
+import type { GroupRecord } from "../../contracts/group-record";
 import type { PeopleOverview, PeoplePage } from "../../contracts/people";
+import type { PersonRecord } from "../../contracts/person-record";
 import type {
   AccountDirectoryEntry,
   AccountDirectoryPerson,
@@ -48,11 +52,15 @@ import { type AccountsActor, canMutateManagedGroup, hasOnlySelfUpdateFields, isA
 import type { AvatarChange, AvatarState } from "./avatar";
 import { listDuplicateEmails } from "./duplicate-emails";
 import * as entities from "./entities";
+import { type GroupDirectoryScope, listGroupDirectory } from "./group-directory";
+import { listGroupMembers } from "./group-members";
+import { loadGroupRecord } from "./group-record";
 import { type GroupRelationsQuery, loadGroupRelations } from "./group-relations";
 import * as groups from "./groups";
 import { mutateMachineGroupMember } from "./machine-group-management";
 import type { AccountsNotificationSender } from "./notification-sender";
-import { listPeople, type PeopleQuery, peopleOverview } from "./people";
+import { listAdministrators, listPeople, type PeopleQuery, peopleOverview } from "./people";
+import { loadPersonRecord } from "./person-record";
 import { PosixError } from "./posix";
 import { accountRequestsEnabled } from "./request-policy";
 import * as users from "./users";
@@ -303,6 +311,14 @@ const authorizeGroupMutation = async <T>(params: {
   });
 };
 
+/** Whose groups someone reads in Administration: an administrator every group, a manager the Core groups they manage. */
+const groupScope = (actor: AccountsActor): Result<GroupDirectoryScope> =>
+  isAdminActor(actor)
+    ? ok({ all: true })
+    : actor.roles.includes("user") && actor.roles.includes("group-manager")
+      ? ok({ managedBy: actor.userId })
+      : fail(err.forbidden("Group management access required"));
+
 const buildAccountRequestWhereClause = (config: {
   access: { userId: string; isAdmin: boolean };
   filter?: { status?: AccountRequestStatus; scope?: AccountRequestScope };
@@ -346,6 +362,14 @@ export const accountsAppService = {
       isAdminActor(config.actor)
         ? ok(await listPeople(config.query, config.after, config.now))
         : fail(err.forbidden("Admin access required")),
+    /** One person, guest or agent of that list. */
+    record: async (config: { actor: AccountsActor; id: string; now?: Date }): Promise<Result<PersonRecord>> => {
+      if (!isAdminActor(config.actor)) return fail(err.forbidden("Admin access required"));
+      const record = await loadPersonRecord(config.id, config.now);
+      return record ? ok(record) : fail(err.notFound("Account"));
+    },
+    administrators: async (config: { actor: AccountsActor; now?: Date }): Promise<Result<Administrators>> =>
+      isAdminActor(config.actor) ? ok(await listAdministrators(config.now)) : fail(err.forbidden("Admin access required")),
     overview: async (config: { actor: AccountsActor; today: string; now?: Date }): Promise<Result<PeopleOverview>> =>
       isAdminActor(config.actor) ? ok(await peopleOverview(config.today, config.now)) : fail(err.forbidden("Admin access required")),
   },
@@ -1022,6 +1046,28 @@ export const accountsAppService = {
   },
 
   group: {
+    /**
+     * The list of Administration › Sign-in › Groups: every group for an administrator, the Core groups they manage for
+     * anyone else who manages some.
+     */
+    directory: async (config: { actor: AccountsActor; search?: string; after?: string }): Promise<Result<GroupDirectoryPage>> => {
+      const scope = groupScope(config.actor);
+      return scope.ok ? ok(await listGroupDirectory(scope.data, config.search, config.after)) : scope;
+    },
+    /** One group of that list, for whoever the list is. */
+    record: async (config: { actor: AccountsActor; id: string }): Promise<Result<GroupRecord>> => {
+      const scope = groupScope(config.actor);
+      if (!scope.ok) return scope;
+      const record = await loadGroupRecord(scope.data, config.id);
+      return record ? ok(record) : fail(err.notFound("Group"));
+    },
+    /** Everyone in one group of that list, directly or through the groups it contains. */
+    everyone: async (config: { actor: AccountsActor; id: string; search?: string; after?: string }): Promise<Result<GroupMembersPage>> => {
+      const scope = groupScope(config.actor);
+      if (!scope.ok) return scope;
+      const page = await listGroupMembers(scope.data, config.id, config.search, config.after);
+      return page ? ok(page) : fail(err.notFound("Group"));
+    },
     list: async (config: {
       pagination?: PageParams;
       filter?: { search?: string };
