@@ -67,6 +67,8 @@ export const platformMessages = i18n.define({
       backgroundJobs: "Background jobs",
       apps: "Apps",
       openApps: "Open apps",
+      /** The phone bar's "…" with the page's own menu, until the page names it. */
+      pageMenu: "More actions",
       appMenu: "Menu",
       findApps: "Find an app…",
       noAppsFound: "No matching apps.",
@@ -182,6 +184,7 @@ export const platformMessages = i18n.define({
       allApps: "Alle Apps",
       navigation: "Navigation",
       openApps: "Apps öffnen",
+      pageMenu: "Weitere Aktionen",
       home: "Start",
       profile: "Profil",
       displayName: "Anzeigename",

@@ -1,4 +1,7 @@
-import { ButtonLink, type DataTableColumn, type DataTableRenderCell } from "@k2b/ui";
+import { ButtonLink, type DataTableColumn, type DataTableRenderCell, markdownReferenceIcon } from "@k2b/ui";
+import type { JSX } from "solid-js";
+import { cloudResourceHref } from "../contracts/resource-href";
+import { CloudResourceRefSchema } from "../contracts/resource-reference";
 import type { DescriptionJson as JsonValue } from "./json";
 
 /**
@@ -45,7 +48,25 @@ const ROW_LINK_COLUMN = "__open";
 export const descriptionTable = (spec: DescriptionObject, links?: DescriptionRowLinks) => {
   const columns = descriptionTableColumns(descriptionList(spec.columns).filter(descriptionObject));
   const linked = links?.hrefs.some(Boolean) ? links : undefined;
+  const refs = descriptionObject(spec.refs) ? spec.refs : undefined;
+  const footer = descriptionObject(spec.footer) ? spec.footer : undefined;
+  /** A Cloud object a cell names, by row key and column; its text is the title the reader may see. */
+  const refOf = (key: string, column: string): { type: string; id: string } | undefined => {
+    const row = refs?.[key];
+    const ref = descriptionObject(row) ? row[column] : undefined;
+    // The description is JSON from anywhere: only a well-formed type and id become a Cloud open link.
+    const parsed = CloudResourceRefSchema.safeParse(descriptionObject(ref) ? { type: ref.type, id: ref.id } : undefined);
+    return parsed.success ? parsed.data : undefined;
+  };
+  const reference = (ref: { type: string; id: string }, text: string) => (
+    <a class="k2b-reference" data-reference="page" href={cloudResourceHref(ref)}>
+      <i class={`k2b-reference__icon ti ${markdownReferenceIcon("page")}`} aria-hidden="true" />
+      {text}
+    </a>
+  );
   const renderCell: DataTableRenderCell<DescriptionTableRow> = ({ row, col, value, render }) => {
+    const ref = refOf(row.key, col.id);
+    if (ref) return reference(ref, descriptionText(row.cells[col.id]));
     if (col.id !== ROW_LINK_COLUMN) return render(value);
     const href = linked?.hrefs[Number(row.key)];
     const external = href?.startsWith("https://");
@@ -66,6 +87,18 @@ export const descriptionTable = (spec: DescriptionObject, links?: DescriptionRow
     rows: descriptionList(spec.rows)
       .filter(descriptionObject)
       .map((cells, index): DescriptionTableRow => ({ key: String(index), cells })),
-    ...(linked ? { renderCell } : {}),
+    ...(linked || refs ? { renderCell } : {}),
+    // One more row under the rows, such as their sum; it never sorts or filters with them.
+    ...(footer
+      ? {
+          footer: {
+            values: footer,
+            renderCell: ({ col, render }: { col: { id: string }; render: (value: unknown) => JSX.Element }) => {
+              const ref = refOf("footer", col.id);
+              return ref ? reference(ref, descriptionText(footer[col.id])) : render(footer[col.id] ?? null);
+            },
+          },
+        }
+      : {}),
   };
 };

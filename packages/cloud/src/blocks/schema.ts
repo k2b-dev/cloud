@@ -2,6 +2,7 @@ import { chartNumberFormatSchema, chartSchema } from "@k2b/editor/chart-schema";
 import { z } from "zod";
 import { CODE_REQUEST_LIMITS } from "../code/request-limits";
 import { CAPABILITY_MAX_REVIEW_CONTENT_BYTES } from "../contracts/capability-limits";
+import { CloudResourceReferenceSchema } from "../contracts/resource-reference";
 
 /** Initial SSR rendering budget. The tree takes at most half of the response envelope. */
 export const BLOCK_LIMITS = Object.freeze({
@@ -15,6 +16,12 @@ export const BLOCK_LIMITS = Object.freeze({
   details: 100,
   stats: 6,
   trend: 60,
+  // Charts take the measured contract of Gustav's chart renderer (CLOUD_AI_CHART_MAX_*): 8 series of 480 values, 3,840
+  // marks; a daily series over a year fits. An explorer holds as many rows as its charts can draw marks.
+  chartSeries: 8,
+  chartValues: 480,
+  chartMarks: 3840,
+  explorerViews: 6,
 });
 const text = z.string().max(BLOCK_LIMITS.bytes);
 const contentText = z.string().max(CAPABILITY_MAX_REVIEW_CONTENT_BYTES);
@@ -54,9 +61,9 @@ export const CodePageFieldSchema = z
   });
 /** Use the current portable chart description. Its owner moves from editor to ui/charts with the chart lane. */
 export const CodeChartDescriptionSchema = chartSchema({
-  maxSeries: 8,
-  maxValues: BLOCK_LIMITS.rows,
-  maxMarks: BLOCK_LIMITS.rows * 8,
+  maxSeries: BLOCK_LIMITS.chartSeries,
+  maxValues: BLOCK_LIMITS.chartValues,
+  maxMarks: BLOCK_LIMITS.chartMarks,
 });
 export type CodeChartDescription = z.infer<typeof CodeChartDescriptionSchema>;
 /** A Tabler icon class such as `ti ti-package`; a name only, never markup. */
@@ -231,13 +238,16 @@ const table = pageLeaf.options[2].extend({
         .extend({
           key: fieldName.optional(),
           path: BlockPathSchema.optional(),
-          type: z.enum(["text", "number", "date", "datetime", "status", "bar", "amount", "flow", "delta"]).optional(),
+          /** `ref`: a Cloud object `{ type, id, title? }`, shown by its name for the reader and opened through Cloud. */
+          type: z.enum(["text", "number", "date", "datetime", "status", "bar", "amount", "flow", "delta", "ref"]).optional(),
         })
         .refine((column) => (column.key !== undefined) !== (column.path !== undefined), "A column names exactly one key or path"),
     )
     .min(1)
     .max(BLOCK_LIMITS.columns),
   rows: collection,
+  /** One more row under the rows, such as their sum; its cells follow the columns' paths and never sort with the rows. */
+  footer: z.record(z.string(), z.unknown()).optional(),
   rowId: BlockPathSchema.optional(),
   rowHref: BlockPathSchema.optional(),
 });
@@ -302,6 +312,52 @@ const draft = z.strictObject({
     .min(1)
     .max(BLOCK_LIMITS.fields),
 });
+/** A column id of an explorer: free text as Gustav writes it, never a prototype key. */
+const explorerId = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .refine((value) => !["__proto__", "constructor", "prototype"].includes(value));
+/** A Cloud object in a reference cell: its type and id, and the title it carries for the reader. */
+export const BlockReferenceSchema = CloudResourceReferenceSchema.pick({ type: true, id: true, title: true });
+const explorerCell = z.union([text, z.number().finite(), z.null(), BlockReferenceSchema]);
+const explorerAxes = { id: explorerId, label: blockShortLabel, x: explorerId };
+const explorerYs = z.union([explorerId, z.array(explorerId).min(1).max(BLOCK_LIMITS.chartSeries)]);
+/**
+ * One dataset, several charts of it and the table of the rows shown, with an optional filter (a column whose values
+ * the reader shows or hides), a step (a column the reader steps through, such as the year) and a comparison of two
+ * steps. Rows are objects keyed by column id; their checks live in `./explorer`.
+ */
+const explorer = z.strictObject({
+  kind: z.literal("Explorer"),
+  title: panelTitle,
+  subtitle: z.string().min(1).max(300).optional(),
+  columns: z
+    .array(
+      z.strictObject({
+        id: explorerId,
+        label: blockShortLabel.optional(),
+        type: z.enum(["text", "number", "date", "datetime", "ref"]),
+        format: numberFormat.optional(),
+      }),
+    )
+    .min(1)
+    .max(BLOCK_LIMITS.columns),
+  rows: z.array(z.record(z.string(), explorerCell)).max(BLOCK_LIMITS.chartMarks),
+  views: z
+    .array(
+      z.discriminatedUnion("kind", [
+        z.strictObject({ ...explorerAxes, kind: z.literal("bar"), y: explorerId }),
+        z.strictObject({ ...explorerAxes, kind: z.literal("line"), y: explorerYs, series: explorerId.optional() }),
+        z.strictObject({ ...explorerAxes, kind: z.literal("scatter"), y: explorerYs, series: explorerId.optional() }),
+        z.strictObject({ ...explorerAxes, kind: z.literal("heatmap"), y: explorerId, value: explorerId }),
+      ]),
+    )
+    .min(1)
+    .max(BLOCK_LIMITS.explorerViews),
+  controls: z.strictObject({ filter: explorerId.optional(), step: explorerId.optional(), compare: z.boolean().optional() }).optional(),
+});
 const sharedLeaves = [
   pageLeaf.options[0].extend({ text: contentText }),
   pageLeaf.options[1],
@@ -317,7 +373,18 @@ const image = z.strictObject({
   ratio: z.number().finite().positive().optional(),
   caption: contentText.optional(),
 });
-const boundLeaf = z.union([...sharedLeaves, table, detail, pageLeaf.options[5], pageLeaf.options[6], cards, image, choice, draft]);
+const boundLeaf = z.union([
+  ...sharedLeaves,
+  table,
+  detail,
+  pageLeaf.options[5],
+  pageLeaf.options[6],
+  cards,
+  explorer,
+  image,
+  choice,
+  draft,
+]);
 type BlockSection = {
   kind: "Section";
   title: string;
@@ -359,6 +426,7 @@ const inputLeaf = z.union([
   detail.extend({ items: z.union([detail.shape.items, BlockBindingSchema]) }),
   pageLeaf.options[6].extend({ items: z.union([pageLeaf.options[6].shape.items, BlockBindingSchema]) }),
   cards.extend({ items: z.union([collection, BlockBindingSchema]) }),
+  explorer.extend({ rows: z.union([explorer.shape.rows, BlockBindingSchema]) }),
   image,
   choice.extend({ options: z.union([choice.shape.options, BlockBindingSchema]) }),
   draft,

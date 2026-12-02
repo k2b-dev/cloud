@@ -1,11 +1,12 @@
 import { type AuthContext, auth, getLocale, middleware, requiresAuth, respond, v } from "@k2b/cloud/server";
 import type { PreviewReadResult } from "@k2b/cloud/services";
+import { FilegateError } from "@k2b/filegate";
 import { ok } from "@k2b/stdlib";
 import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { DownloadInputSchema } from "../contracts";
 import { requestCall } from "../files-call";
-import { filesService } from "../service";
+import { FilesError, filesService } from "../service";
 import { errorMessage } from "./messages";
 
 const PreviewQuery = DownloadInputSchema.extend({ rev: z.string().min(1).max(256), size: z.enum(["small", "large", "pdf", "text"]) });
@@ -89,6 +90,33 @@ export const previewApi = new Hono<AuthContext>()
       );
       // A picture that cannot be drawn reads as no picture, like an entry the caller may not read.
       return previewResponse(c, read, () => "not_found");
+    },
+  )
+  .get(
+    "/entries/:id/download",
+    middleware.openapi({
+      summary: "Download one entry",
+      description:
+        "Downloads one file by its filesv2.entry ref, the download link of capability views such as the search preview. Access is checked when the link is followed, then the browser is sent to a direct download valid for 60 seconds. An entry the caller cannot read answers like a missing one.",
+      ...requiresAuth,
+      responses: {
+        302: { description: "Redirect to the direct download" },
+        404: { description: "No readable file" },
+      },
+    }),
+    v("param", z.object({ id: z.string().min(1).max(512) })),
+    async (c) => {
+      c.header("Cache-Control", "no-store");
+      try {
+        // A GET changes nothing: following the link leaves the person's recent entries as they are.
+        const lease = await filesService.downloadById(requestCall(c), c.req.valid("param").id, { remember: false });
+        return c.redirect(lease.url, 302);
+      } catch (error) {
+        // A refused, foreign, or folder entry reads exactly like a missing one, as its picture does.
+        if ((error instanceof FilesError || error instanceof FilegateError) && [400, 403, 404].includes(error.status))
+          throw new FilesError("not_found", 404);
+        throw error;
+      }
     },
   )
   .post(

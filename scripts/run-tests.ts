@@ -6,6 +6,8 @@
  *   bun run test --browser          only non-integration files that start a browser through packages/ui/test/browser
  *   bun run test --filter gateway   suites whose name or path contains "gateway" (repeat for a union)
  *   bun run test --exclude grids    everything except suites matching "grids"
+ *   bun run test --workspaces "packages/mail packages/chat"
+ *                                   only these workspace directories and the workspace root suites; `all` selects every suite
  *   bun run test --shard 2/4        slice balanced by measured suite time in scripts/test-weights.json
  *   bun run test --list             print the selected suite names without running or connecting
  *   bun run test --max-minutes 20   fail the run when it takes longer than 20 minutes, even when every suite passed
@@ -69,6 +71,8 @@ export type Options = {
   list?: boolean;
   filters?: string[];
   exclude?: string;
+  /** Workspace directories to test, from scripts/affected-workspaces.ts; the root suites always run. */
+  workspaces?: string[];
   shard?: { index: number; total: number };
   maxMinutes?: number;
 };
@@ -284,6 +288,13 @@ export const selectSuites = (
     const needle = options.exclude;
     selected = selected.filter((suite) => !matches(suite, needle));
   }
+  const workspaces = options.workspaces;
+  if (workspaces) {
+    selected = selected.filter((suite) => {
+      const dir = relative(workspaceRoot, suite.cwd);
+      return dir === "tests" || dir === "scripts" || workspaces.includes(dir);
+    });
+  }
   if (options.shard) {
     const { index, total } = options.shard;
     selected = planShards(selected, total, options.integration ? weights.integration : options.browser ? weights.browser : weights.unit)[
@@ -306,7 +317,13 @@ export const parseArgs = (argv: string[]): Options => {
       options.filters ??= [];
       options.filters.push(value);
     } else if (arg === "--exclude") options.exclude = argv[++i];
-    else if (arg === "--shard") {
+    else if (arg === "--workspaces") {
+      const value = argv[++i];
+      if (value === undefined || value.startsWith("--"))
+        throw new Error('--workspaces expects "all" or workspace directories separated by spaces');
+      const dirs = value.split(" ").filter(Boolean);
+      if (!dirs.includes("all")) options.workspaces = dirs;
+    } else if (arg === "--shard") {
       const match = /^(\d+)\/(\d+)$/.exec(argv[++i] ?? "");
       const index = Number(match?.[1]);
       const total = Number(match?.[2]);

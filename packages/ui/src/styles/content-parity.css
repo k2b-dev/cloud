@@ -197,11 +197,12 @@
   white-space: nowrap;
 }
 
-/* One row: navigation, the period title, the application's controls right
-   after it, and Today, the views, and the actions at the end. A narrower
-   calendar first draws filter chips as icons, then gives the controls a row
-   of their own, and a phone keeps Today and the actions beside the title.
-   Nothing draws a line below the header. */
+/* One row: the navigation "Today ‹ › title", the application's controls
+   right after it, and the views and the actions at the end. The title comes
+   last in the navigation, so a longer one never moves Today or the arrows. A
+   narrower calendar first draws filter chips as icons, then gives the
+   controls a row of their own, and a phone keeps the views and the actions
+   beside the title. Nothing draws a line below the header. */
 .k2b-ui .k2b-calendar-header {
   position: relative;
   display: flex;
@@ -225,6 +226,11 @@
 .k2b-ui .k2b-calendar-header__navigation {
   flex: none;
   gap: 0.25rem;
+}
+
+/* Today stands a little apart from the arrows it leads. */
+.k2b-ui .k2b-calendar-header__navigation > .k2b-calendar-header__today {
+  margin-inline-end: 0.25rem;
 }
 
 .k2b-ui .k2b-calendar-header__content {
@@ -341,15 +347,15 @@
 
 }
 
-/* A phone: navigation, title, Today, and the actions, then the views and the
-   application's controls as icons. */
+/* A phone: Today, the arrows, the title, the views as a menu, and the
+   actions, then the application's controls as icons. */
 @container k2b-calendar-header (max-width: 40rem) {
   .k2b-ui .k2b-calendar-header__actions {
     display: contents;
   }
 
-  /* The navigation never gets narrower than its arrows and title, so the application's controls go to a row of their
-     own before they could cover an arrow; the rest of the row goes to the title. */
+  /* The navigation never gets narrower than Today, its arrows, and its title, so the application's controls go to a
+     row of their own before they could cover an arrow; the rest of the row goes to the title. */
   .k2b-ui .k2b-calendar-header__navigation {
     flex: 1 1 0;
     min-width: min-content;
@@ -361,7 +367,11 @@
     font-size: 0.9375rem;
   }
 
-  /* Today and the actions sit at the end of the row, so a shorter title moves nothing; reserving the widest title
+  .k2b-ui .k2b-calendar-header__navigation > .k2b-calendar-header__today {
+    margin-inline-end: 0.125rem;
+  }
+
+  /* The views and the actions sit at the end of the row, so a shorter title moves nothing; reserving the widest title
      would push them into another row. */
   .k2b-ui .k2b-calendar-header__title-size {
     display: none;
@@ -369,11 +379,6 @@
 
   .k2b-ui .k2b-calendar-header__actions > * {
     order: 2;
-  }
-
-  .k2b-ui .k2b-calendar-header__actions > .k2b-calendar-header__today {
-    order: 1;
-    margin-inline-start: auto;
   }
 
   /* The views are a menu in the one row (CalendarViewMenu), never a row of segments of their own. */
@@ -384,6 +389,11 @@
   .k2b-ui .k2b-calendar-header__actions > .k2b-calendar-view-menu {
     display: block;
     order: 1;
+  }
+
+  /* The first of the views and the actions takes the rest of the row before it. */
+  .k2b-ui .k2b-calendar-header__actions > :is(.k2b-calendar-view-menu, :first-child) {
+    margin-inline-start: auto;
   }
 
   .k2b-ui .k2b-calendar-header__content {
@@ -6422,6 +6432,19 @@
 .k2b-ui :is(.k2b-content-markdown a, .k2b-text-link):hover {
   text-decoration-color: var(--k2b-link-accent);
   text-decoration-thickness: 1.5px;
+}
+
+/* Where a web link goes: its host after its words, quieter and not underlined, so words from a model or another person
+   never pass as one of Cloud's own actions. */
+.k2b-ui .k2b-text-link__host {
+  /* not the message's words: a selection or a quote never takes it along, as the code bar and the "edited" mark */
+  -webkit-user-select: none;
+  user-select: none;
+  display: inline-block;
+  margin-inline-start: 0.375em;
+  color: var(--k2b-text-muted);
+  font-size: 0.875em;
+  text-decoration: none;
 }
 
 .k2b-ui .k2b-text-link__external {

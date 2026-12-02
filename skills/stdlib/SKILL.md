@@ -10,7 +10,7 @@ description: >
   catalogs, locale resolution, Accept-Language parsing, timing, streaming,
   DATEV CSV, DATEV XML Belegtransfer packages, SEPA XML, camt.052 imports, E-Invoices, money, taxes, allocation, Result errors, caching,
   search params, text formatting, fuzzy matching, syntax highlighting,
-  QR codes, file icons, gradients, SVG avatars, browser file
+  exact decimals, scaled integers, formula arithmetic, QR codes, file icons, gradients, SVG avatars, browser file
   downloads, ZIP archives, file pickers, OPFS, image processing, cookies,
   clipboard, notifications, browser kvStore, theme toggling, SolidJS
   mutations, owner-local and infinite queries, hotkeys, drag-and-drop, localStorage sync, click-outside,
@@ -18,6 +18,10 @@ description: >
 ---
 
 # @k2b/stdlib
+
+For DATEV Debitoren/Kreditoren and Kontenbeschriftungen read/write APIs,
+encoding detection and row diagnostics, read `references/finance.md`.
+These APIs are absent from 0.36.1 and older; check the installed finance exports.
 
 DATEV CSV `documentGuid` (Beleglink) and XML `kind: "documentImage"` require
 `@k2b/stdlib >= 0.36.0`. Read `references/finance.md` and `references/datev-xml.md`
@@ -122,6 +126,7 @@ usage, read the matching detailed reference first.
 | Charts of any kind | Not in stdlib: `Chart` from `@k2b/ui/charts`; pure SVG drawing from `@k2b/ui/charts/core` |
 | In-memory TTL cache with optional lazy `onMiss` | `cache` |
 | Exact money, tax, CSV amounts, credits and allocation | `money` |
+| Exact quantities, scaled integers and formula intermediates; one rounding at the target | `decimal` (root); read `references/core.md` |
 | Typed success/error service results | `result`, `ok`, `fail`, `err`, `unwrap`, `tryCatch` |
 | QR payloads and QR SVG rendering | `qr` from `@k2b/stdlib/qr` |
 | Avatar SVGs and WebP data URL parsing | `svg` |

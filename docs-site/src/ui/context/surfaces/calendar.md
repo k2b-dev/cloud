@@ -143,13 +143,17 @@ follow, the hour gutter stays in view, and the vertical scrollbar stays at the
 frame's edge. An event or day that is selected or focused at the start edge
 stops beside the hour gutter, not under it.
 
+The head starts with "Today ‹ › title": the title comes last, so a longer
+month or week name never moves Today or the arrows. `toolbarContent` follows
+the title, and the views and `toolbarActions` end the row.
+
 Limit the switcher with `views`, or leave it out with `viewSwitcher={false}`
 when the page shows the views elsewhere, such as tabs in its head; the view
 commands stay. Below a 40 rem wide head, such as on a phone, the head is one
-row: the arrows, the title, which ends in "…" before anything moves to a
-second row, Today, and the views as a menu that names the view on screen
+row: Today, the arrows, the title, which ends in "…" before anything moves to a
+second row, and the views as a menu that names the view on screen
 ("Week ▾"), never a segmented control. `toolbarContent` that does not fit
-beside the arrows and Today takes a second row; it never covers an arrow. The button opens its list through
+beside them takes a second row; it never covers an arrow. The button opens its list through
 `popovertarget`, and the views in it are the switcher's links, so the server's page
 switches views before any script runs. `getDateHref`, `getViewHref`, and
 `getEventHref` keep navigation functional in the server response.

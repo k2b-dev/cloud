@@ -6,7 +6,9 @@ import {
 import { codeOwnPath } from "../contracts/code-routes";
 import { blockDataAtPath } from "./bind";
 import { assertBlockData, assertNoDroppedBlockKeys } from "./data";
-import { BLOCK_LIMITS, type Block, BlockPathSchema, BlockSchema } from "./schema";
+import { checkExplorer } from "./explorer";
+import { withoutForeignReferenceTitles } from "./references";
+import { BLOCK_LIMITS, type Block, BlockPathSchema, BlockReferenceSchema, BlockSchema } from "./schema";
 
 export type BlockHost = "page" | "result" | "review" | "preview";
 export type BlockContext = {
@@ -70,6 +72,14 @@ const mapped = (item: unknown, path: string[], required = false): unknown => {
   return value;
 };
 
+/** Every rule of an explorer its shape cannot state: column references, distinct values, marks and axes. */
+function checkExplorerBlock(node: Extract<Block, { kind: "Explorer" }>): void {
+  const issues: { path: (string | number)[]; message: string }[] = [];
+  checkExplorer(node, { addIssue: ({ path, message }) => issues.push({ path, message }), issues });
+  // Each broken rule with its place, so Gustav and an app's tests can fix the view.
+  if (issues.length) throw new Error("blocks_explorer", { cause: issues });
+}
+
 /** Pure host validation of an already bound tree. Transport owners separately cap the complete envelope. */
 export function validateBlocks(value: unknown, host: BlockHost, ctx: BlockContext): Block[] {
   const maxBytes =
@@ -98,6 +108,11 @@ export function validateBlocks(value: unknown, host: BlockHost, ctx: BlockContex
   const check = (node: Block, depth: number): void => {
     if (++nodes > BLOCK_LIMITS.nodes || depth > BLOCK_LIMITS.depth) throw new Error("blocks_limit");
     if (node.kind === "Section") node.children.forEach((child) => check(child, depth + 1));
+    if (node.kind === "Explorer") {
+      // Code pages draw their own panels; an explorer is a view of a result, an approval or a search preview.
+      if (host === "page") throw new Error("blocks_host");
+      checkExplorerBlock(node);
+    }
     if (node.kind === "Form" || node.kind === "Button") {
       if (host !== "page") throw new Error("blocks_host");
       codeOwnPath(ctx.codeId ?? ctx.appId, node.action);
@@ -139,14 +154,29 @@ export function validateBlocks(value: unknown, host: BlockHost, ctx: BlockContex
         )
           throw new Error("blocks_table_columns");
       } else if (node.columns.some((column) => !column.path)) throw new Error("blocks_table_columns");
-      for (const row of node.rows) {
+      const cells = (row: unknown) => {
         for (const column of node.columns) {
           const cell = mapped(row, column.path ?? [column.key!]);
+          if (cell === undefined || cell === null) continue;
+          // A reference column holds Cloud objects and nothing else; its title is only a name, never access.
+          if (column.type === "ref") {
+            if (!BlockReferenceSchema.safeParse(cell).success) throw new Error("blocks_table_cell");
+            continue;
+          }
           // A cell is one plain value or a list of them, such as the options of a multiple choice field.
           const plain = (value: unknown) => ["string", "number", "boolean"].includes(typeof value);
-          if (cell !== undefined && cell !== null && !plain(cell) && !(Array.isArray(cell) && cell.every(plain)))
-            throw new Error("blocks_table_cell");
+          if (!plain(cell) && !(Array.isArray(cell) && cell.every(plain))) throw new Error("blocks_table_cell");
         }
+      };
+      if (node.footer !== undefined) {
+        if (host === "page") throw new Error("blocks_host");
+        // The sum row has a cell only where a column reads one: every key starts some column's path.
+        const named = new Set(node.columns.map((column) => (column.path ?? [column.key!])[0]));
+        if (Object.keys(node.footer).some((key) => !named.has(key))) throw new Error("blocks_table_footer");
+        cells(node.footer);
+      }
+      for (const row of node.rows) {
+        cells(row);
         if (node.rowId) mapped(row, node.rowId, true);
         if (node.rowHref) {
           const href = mapped(row, node.rowHref);
@@ -204,5 +234,6 @@ export function validateBlocks(value: unknown, host: BlockHost, ctx: BlockContex
       if (view !== undefined) assertBlockData(view, CAPABILITY_MAX_RESULT_BYTES);
     }
   }
-  return blocks;
+  // An app names only its own objects; another app's object waits for the reader's own name (./references.ts).
+  return withoutForeignReferenceTitles(blocks, ctx.appId);
 }
