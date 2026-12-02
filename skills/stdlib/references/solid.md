@@ -19,6 +19,13 @@ import { mutation, optimistic, query, timed, hotkeys, dnd, detailPanel, localSto
 Async mutation controller with reactive loading/error/data signals, abort, and retry. Follows a pattern similar to React Query's `useMutation`.
 Unlike lifecycle-bound Solid primitives, `mutation.create()` does not require a reactive owner.
 
+When a browser restores the page from its back/forward cache (`pageshow` with
+`persisted: true`), calls still pending or loading end through `abort()`.
+Their promises resolve `"aborted"`, `settledAt()` updates, and `onAbort` and
+`onFinally` run without `onError`. This also releases a mutation waiting forever
+after starting a document navigation. Completed calls and form input stay intact;
+ordinary page loads are unaffected. No browser listener is installed during SSR.
+
 ### API
 
 ```ts
@@ -225,6 +232,13 @@ load fails, the source changes, the query is aborted, or the owner is disposed.
 through `error()`. Only `invalidate()` rejects because it represents successful snapshot coverage
 for adapter acknowledgement.
 
+On a back/forward cache restore (`pageshow.persisted`), mounted, enabled queries abort a
+running canonical load and restart with the same cause and pending invalidations. Last-good
+data and loading flags stay continuous; `refresh()` and `invalidate()` follow the restarted
+load. An active `loadMore()` is cancelled and resolves without appending pages; callers can
+request it again. Idle, paused, and disposed queries do not load on restore, and server
+rendering registers no restore listener.
+
 Errors thrown by computations that read the query's signals are not stored in `error()`;
 they reach the nearest Solid error boundary or surface as unhandled errors. A committed
 snapshot stays committed, so `invalidate()` still resolves.
@@ -247,6 +261,12 @@ loaded page count from page one, following newly returned cursors. The complete 
 committed atomically; an early terminal cursor may produce fewer pages. A source change loads only
 the new first page and keeps the old page chain renderable until that page commits. Setting
 `enabled` to false aborts an active load-more and preserves the last-good page chain.
+Initial data with zero pages counts as no initial data: the query loads the first page.
+
+A page whose next cursor is the cursor it was loaded with (compared with `Object.is`) fails
+with `error()` instead of loading itself again; the last-good pages stay. Longer cycles such as
+A → B → A are not detected. Empty pages are fine as long as their cursor advances. Use strings
+or numbers as cursors.
 
 stdlib never flattens or deduplicates page items. Pagination cursors remain separate from opaque
 invalidation metadata such as event cursors. Viewport observation, transport lifecycle,

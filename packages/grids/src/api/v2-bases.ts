@@ -1,0 +1,263 @@
+import { AccessEntrySchema, CAPABILITY_RESOURCE_COLORS, ErrorResponseSchema, PrincipalSchema } from "@k2b/cloud/contracts";
+import { type AuthContext, auth, getLocale, jsonResponse, respond } from "@k2b/cloud/server";
+import { err, fail, ok } from "@k2b/stdlib";
+import { Hono } from "hono";
+import { describeRoute } from "hono-openapi";
+import { z } from "zod";
+import { app } from "../config";
+import { baseMemberPermission, grantBaseAccess, listBaseAccess, revokeBaseAccess, updateBaseAccess } from "../v2/access";
+import { createBase, deleteBase, getBase, isBaseIcon, listBases, restoreBackup, updateBase } from "../v2/bases";
+import { setGroups } from "../v2/tables";
+import v2TablesApi from "./v2-tables";
+import { v } from "./validator";
+
+const Level = z.enum(["read", "write", "admin"]);
+const PersonSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  kind: z.enum(["user", "code", "service_account"]),
+  avatarHash: z.string().optional(),
+});
+const GroupSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  tables: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,62}$/)).max(200),
+});
+const BaseSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  icon: z.string(),
+  color: z.enum(CAPABILITY_RESOURCE_COLORS),
+  permission: Level,
+  schemaVersion: z.number(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  tables: z.array(
+    z.object({
+      name: z.string(),
+      label: z.string(),
+      records: z.number(),
+      createdSince: z.number().optional(),
+      changedAt: z.string().nullable(),
+      changedBy: PersonSchema.nullable(),
+    }),
+  ),
+  groups: z.array(GroupSchema),
+  activity: z.array(
+    z.object({
+      at: z.string(),
+      by: PersonSchema,
+      table: z.string(),
+      record: z.number(),
+      op: z.enum(["insert", "update", "delete"]),
+      title: z.string().optional(),
+    }),
+  ),
+});
+const BaseListSchema = z.array(BaseSchema.pick({ id: true, name: true, icon: true, color: true, updatedAt: true }));
+const GroupsSchema = z.object({ version: z.number().int().min(0), groups: z.array(GroupSchema).max(50) }).strict();
+const NameSchema = z.object({ name: z.string().min(1).max(200) });
+/** Name, icon and colour of a base; each is optional, one is needed. */
+const IdentitySchema = z
+  .object({
+    name: z.string().min(1).max(200).optional(),
+    icon: z.string().max(40).refine(isBaseIcon, "An icon comes from Cloud's icon catalogue.").optional(),
+    color: z.enum(CAPABILITY_RESOURCE_COLORS).optional(),
+  })
+  .strict()
+  .refine((value) => value.name !== undefined || value.icon !== undefined || value.color !== undefined, "Name a change.");
+const Id = z.object({ id: z.string().uuid() });
+const AccessId = z.object({ id: z.string().uuid(), accessId: z.string().uuid() });
+const errors = {
+  400: jsonResponse(ErrorResponseSchema, "Invalid input"),
+  403: jsonResponse(ErrorResponseSchema, "Forbidden"),
+  404: jsonResponse(ErrorResponseSchema, "Not found, or Grids v2 is switched off"),
+};
+
+/**
+ * Grids v2 bases, mounted at `/api/grids/v2/bases`. While the admin switch `grids.v2_preview` is off, every route
+ * answers 404 before any access check, as if v2 did not exist.
+ */
+const v2BasesApi = new Hono<AuthContext>()
+  .use("*", async (c, next) => {
+    if (!(await app.settings.get("grids.v2_preview"))) return respond(c, fail(err.notFound("Not found")));
+    await next();
+  })
+  .use(auth.requireRole("authenticated"))
+  .get(
+    "/",
+    describeRoute({
+      tags: ["Grids v2:Base"],
+      summary: "List the bases the caller may read",
+      responses: { 200: jsonResponse(BaseListSchema, "Bases, oldest first"), ...errors },
+    }),
+    v("query", z.object({ limit: z.coerce.number().int().min(1).max(1000).optional(), after: z.string().uuid().optional() })),
+    async (c) => {
+      const query = c.req.valid("query");
+      return respond(c, await listBases({ actor: c.get("actor"), accessSubject: c.get("accessSubject") }, query));
+    },
+  )
+  .post(
+    "/",
+    describeRoute({
+      tags: ["Grids v2:Base"],
+      summary: "Create an empty base; the caller manages it",
+      responses: { 200: jsonResponse(BaseSchema, "The new base"), ...errors },
+    }),
+    v("json", NameSchema),
+    async (c) => respond(c, await createBase(c.req.valid("json"), { actor: c.get("actor"), accessSubject: c.get("accessSubject") })),
+  )
+  .get(
+    "/:id",
+    describeRoute({
+      tags: ["Grids v2:Base"],
+      summary: "Read one base with its tables; `since` adds how many records each table gained since then",
+      responses: { 200: jsonResponse(BaseSchema, "The base"), ...errors },
+    }),
+    v("param", Id),
+    v("query", z.object({ since: z.string().datetime({ offset: true }).optional() })),
+    async (c) =>
+      respond(
+        c,
+        await getBase(c.req.valid("param").id, { actor: c.get("actor"), accessSubject: c.get("accessSubject") }, c.req.valid("query")),
+      ),
+  )
+  .patch(
+    "/:id",
+    describeRoute({
+      tags: ["Grids v2:Base"],
+      summary: "Change a base's name, icon or colour (Manage)",
+      responses: { 200: jsonResponse(BaseSchema, "The base"), ...errors },
+    }),
+    v("param", Id),
+    v("json", IdentitySchema),
+    async (c) =>
+      respond(
+        c,
+        await updateBase(c.req.valid("param").id, c.req.valid("json"), { actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
+      ),
+  )
+  .delete(
+    "/:id",
+    describeRoute({
+      tags: ["Grids v2:Base"],
+      summary: "Delete a base and everything in it (Manage)",
+      responses: { 200: jsonResponse(z.null(), "Deleted"), ...errors },
+    }),
+    v("param", Id),
+    async (c) => respond(c, await deleteBase(c.req.valid("param").id, { actor: c.get("actor"), accessSubject: c.get("accessSubject") })),
+  )
+  .put(
+    "/:id/groups",
+    describeRoute({
+      tags: ["Grids v2:Base"],
+      summary: "Replace the table groups of the base's navigation (Manage)",
+      responses: {
+        200: jsonResponse(z.object({ schemaVersion: z.number(), groups: z.array(GroupSchema) }), "The groups"),
+        ...errors,
+      },
+    }),
+    v("param", Id),
+    v("json", GroupsSchema),
+    async (c) =>
+      respond(
+        c,
+        await setGroups(c.req.valid("param").id, c.req.valid("json"), { actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
+      ),
+  )
+  .post(
+    "/:id/restore",
+    describeRoute({
+      tags: ["Grids v2:Base"],
+      summary: "Bring back the backup from before the newest change that removed data; the restore is a version (Manage)",
+      responses: { 200: jsonResponse(z.object({ schemaVersion: z.number() }), "The base's version after the restore"), ...errors },
+    }),
+    v("param", Id),
+    v("json", z.object({ version: z.number().int().min(0), before: z.number().int().min(1) }).strict()),
+    async (c) =>
+      respond(
+        c,
+        await restoreBackup(c.req.valid("param").id, c.req.valid("json"), { actor: c.get("actor"), accessSubject: c.get("accessSubject") }),
+      ),
+  )
+  .get(
+    "/:id/access",
+    describeRoute({
+      tags: ["Grids v2:Base"],
+      summary: "Who has access; everyone with access of their own may read it",
+      responses: { 200: jsonResponse(z.array(AccessEntrySchema), "Grants"), ...errors },
+    }),
+    v("param", Id),
+    async (c) => {
+      const caller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
+      const { id } = c.req.valid("param");
+      if ((await baseMemberPermission(id, caller)) === "none") return respond(c, fail(err.notFound("Base")));
+      return respond(c, ok(await listBaseAccess(id)));
+    },
+  )
+  .post(
+    "/:id/access",
+    describeRoute({
+      tags: ["Grids v2:Base"],
+      summary: "Grant access (Manage)",
+      responses: { 200: jsonResponse(AccessEntrySchema, "The grant"), ...errors },
+    }),
+    v("param", Id),
+    v("json", z.object({ principal: PrincipalSchema, permission: Level })),
+    async (c) => {
+      const body = c.req.valid("json");
+      return respond(
+        c,
+        await grantBaseAccess({
+          baseId: c.req.valid("param").id,
+          principal: body.principal,
+          permission: body.permission,
+          caller: { actor: c.get("actor"), accessSubject: c.get("accessSubject"), locale: getLocale(c) },
+        }),
+      );
+    },
+  )
+  .patch(
+    "/:id/access/:accessId",
+    describeRoute({
+      tags: ["Grids v2:Base"],
+      summary: "Change a grant (Manage)",
+      responses: { 200: jsonResponse(z.null(), "Changed"), ...errors },
+    }),
+    v("param", AccessId),
+    v("json", z.object({ permission: Level })),
+    async (c) => {
+      const { id, accessId } = c.req.valid("param");
+      return respond(
+        c,
+        await updateBaseAccess({
+          baseId: id,
+          accessId,
+          permission: c.req.valid("json").permission,
+          caller: { actor: c.get("actor"), accessSubject: c.get("accessSubject"), locale: getLocale(c) },
+        }),
+      );
+    },
+  )
+  .delete(
+    "/:id/access/:accessId",
+    describeRoute({
+      tags: ["Grids v2:Base"],
+      summary: "Revoke a grant (Manage)",
+      responses: { 200: jsonResponse(z.null(), "Revoked"), ...errors },
+    }),
+    v("param", AccessId),
+    async (c) => {
+      const { id, accessId } = c.req.valid("param");
+      return respond(
+        c,
+        await revokeBaseAccess({
+          baseId: id,
+          accessId,
+          caller: { actor: c.get("actor"), accessSubject: c.get("accessSubject"), locale: getLocale(c) },
+        }),
+      );
+    },
+  )
+  .route("/:id/tables", v2TablesApi);
+
+export default v2BasesApi;

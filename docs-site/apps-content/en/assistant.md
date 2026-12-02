@@ -231,10 +231,9 @@ identity keeps each personal workspace bound to a user.
 After a connection interruption, Assistant reloads the current chat and resumes
 updates.
 
-## Find detailed product help
+## Related developer documentation
 
-Open **Help** inside Assistant for chats, message actions, files,
-personalization, and guidance for better requests. Developers can read
+Developers can read
 [Chat runtime and streaming](/en/docs/ai/chat-runtime-and-streaming),
 [Files, Projects, and personalization](/en/docs/ai/files-projects-and-personalization), and
 [Tools and approvals](/en/docs/ai/tools-and-approvals) for the shared contracts
@@ -378,7 +377,7 @@ The Code Mode skill contains complete PDF options and Finance API references.
 
 Use **New chat** in Cloud search to start a conversation without sending a message. Within a project, the context action creates a chat in that project. The current chat exposes message search and marking the chat done or reopening it when no response is active.
 
-Available keyboard shortcuts appear next to actions and in Layout Help.
+Available keyboard shortcuts appear next to actions.
 
 ### Search chats from the global palette
 

@@ -48,7 +48,7 @@ export const buildMessageDocument = (
   /** The host's own CSS after the document's rules, never message content: for a host that shows part of a message. */
   hostStyle = "",
   /**
-   * The page's origin, to set the text in Cloud's shared typeface (v2 pilot): the frame then loads exactly
+   * The page's origin, to set the text in Cloud's shared typeface (v2): the frame then loads exactly
    * `/public/fonts.css` and its faces from there, and nothing else. Without it the document loads no font at all.
    */
   sharedFontsOrigin?: string,

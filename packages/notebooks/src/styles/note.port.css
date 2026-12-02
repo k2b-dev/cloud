@@ -222,6 +222,11 @@
   white-space: nowrap;
   transform: translateX(-50%);
 }
+/* "Saving …" after edits stayed on their way for 2 s: the same place, quiet, no sign */
+.nb-note .nb-pill-status[data-tone="quiet"] {
+  background: var(--k2-n100);
+  color: var(--k2-n600);
+}
 .nb-note .nb-done,
 .nb-note .nb-fab {
   display: none;

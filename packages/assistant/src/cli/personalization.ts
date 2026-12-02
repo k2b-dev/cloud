@@ -1,20 +1,36 @@
-import type { AiMemory, AiUserPrefs } from "@k2b/cloud/ai";
+import type { AiAnswerStyle, AiMemory, AiUserPrefs } from "@k2b/cloud/ai";
 import { arg, command, confirmFlag, flag, readCliInput } from "@k2b/cloud/cli";
 import { jsonRequest, printRows, printValue, queryString, readApi, requireConfirmation } from "./shared";
 
-type PersonalizationSettings = Pick<AiUserPrefs, "memoryEnabled" | "memoryLearningEnabled">;
+/**
+ * The answer styles the server takes (`AI_ANSWER_STYLES`). The CLI imports types only from `@k2b/cloud/ai`: a value
+ * from its index pulls server modules with dynamic imports into the CLI, which must bundle into one file.
+ */
+const ANSWER_STYLES = ["short", "balanced", "detailed"] as const satisfies readonly AiAnswerStyle[];
+
+type PersonalizationSettings = Pick<AiUserPrefs, "memoryEnabled" | "memoryLearningEnabled" | "about">;
 
 const settingsView = (prefs: AiUserPrefs): PersonalizationSettings => ({
   memoryEnabled: prefs.memoryEnabled,
   memoryLearningEnabled: prefs.memoryLearningEnabled,
+  about: prefs.about,
 });
+
+/** One table line per value: a role written over several lines prints on one. */
+const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim() || "-";
 
 const printSettings = (ctx: Parameters<typeof printValue>[0], prefs: AiUserPrefs): void => {
   const settings = settingsView(prefs);
   printValue(
     ctx,
     settings,
-    [`Personalization\t${settings.memoryEnabled ? "on" : "off"}`, `Learning\t${settings.memoryLearningEnabled ? "on" : "off"}`].join("\n"),
+    [
+      `Personalization\t${settings.memoryEnabled ? "on" : "off"}`,
+      `Learning\t${settings.memoryLearningEnabled ? "on" : "off"}`,
+      `Name\t${oneLine(settings.about.name)}`,
+      `Role\t${oneLine(settings.about.role)}`,
+      `Answer style\t${settings.about.answerStyle ?? "none"}`,
+    ].join("\n"),
   );
 };
 
@@ -95,25 +111,36 @@ export const assistantPersonalizationCommands = [
     },
   }),
   command("personalization status", {
-    summary: "Show personalization and learning status",
+    summary: "Show personalization, learning, and what Assistant knows about you",
     async run({ ctx }) {
       printSettings(ctx, await readApi<AiUserPrefs>(ctx, "/prefs"));
     },
   }),
   command("personalization configure", {
-    summary: "Enable or disable personalization use and learning",
+    summary: "Configure personalization, learning, and what Assistant knows about you",
     flags: {
       use: flag.enum(["on", "off"] as const, { description: "Use saved facts, preferences, and workflow defaults in Assistant chats" }),
       learning: flag.enum(["on", "off"] as const, { description: "Learn durable personalization from private chats" }),
+      name: flag.string({ description: 'What Assistant calls you (at most 80 characters); "" clears it' }),
+      role: flag.string({ description: 'What you do (at most 500 characters); "" clears it' }),
+      "answer-style": flag.enum([...ANSWER_STYLES, "none"] as const, { description: "How Assistant answers you; none clears it" }),
     },
     async run({ ctx, flags }) {
-      if (!flags.use && !flags.learning) throw new Error("Supply --use or --learning.");
+      const style = flags["answer-style"];
+      const about = {
+        ...(flags.name !== undefined ? { name: flags.name } : {}),
+        ...(flags.role !== undefined ? { role: flags.role } : {}),
+        ...(style ? { answerStyle: style === "none" ? null : style } : {}),
+      };
+      const aboutChanged = Object.keys(about).length > 0;
+      if (!flags.use && !flags.learning && !aboutChanged) throw new Error("Supply --use, --learning, --name, --role, or --answer-style.");
       const prefs = await readApi<AiUserPrefs>(
         ctx,
         "/prefs",
         jsonRequest("PUT", {
           ...(flags.use ? { memoryEnabled: flags.use === "on" } : {}),
           ...(flags.learning ? { memoryLearningEnabled: flags.learning === "on" } : {}),
+          ...(aboutChanged ? { about } : {}),
         }),
       );
       printSettings(ctx, prefs);

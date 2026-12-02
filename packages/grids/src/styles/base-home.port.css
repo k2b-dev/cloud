@@ -3,13 +3,22 @@
    where one exists; the rest keep the mockup's number. It only reads tokens and never names a v2 class.
    Scope: `.gp-home`, inside the base home's Canvas (frame/BaseHome.tsx). */
 
+/* The drawing of a Canvas that fills its pane scrolls itself (CanvasProps.height "fill"): the head scrolls away, the
+   column heads stay. As the pane's own scroll area, without a scrollbar of its own. */
 .gp-home {
   container: gp-home / inline-size;
   display: flex;
   flex-direction: column;
   min-height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
   font: var(--k2-t-row);
   color: var(--k2-text-2);
+}
+.gp-home::-webkit-scrollbar {
+  display: none;
 }
 .gp-home :where(h2, p, ol) {
   margin: 0;
@@ -116,8 +125,8 @@
 .gp-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;
-  flex: 1;
-  min-height: 0;
+  /* as tall as its places at least, so the line beside the last changes runs to their end */
+  flex: 1 0 auto;
 }
 .gp-body.gp-solo {
   grid-template-columns: minmax(0, 1fr);
@@ -268,6 +277,13 @@
 .gp-bad {
   color: var(--k2-bad);
   font-weight: 500;
+}
+/* a long group's last row, quiet as the sidebar's "N weitere" (#4772): the next page of its places */
+.gp-more .gp-mark {
+  --c: var(--k2-n600);
+}
+.gp-more .gp-open {
+  color: var(--k2-muted);
 }
 .gp-new {
   color: var(--k2-text);
@@ -486,6 +502,10 @@
     padding: 9px 16px 9px 60px;
     border-top: 1px solid var(--k2-line-subtle);
   }
+  /* "N weitere" is one line in its row: its words stand in the middle of the place's two lines */
+  .gp-tbl tbody tr.gp-more {
+    grid-template-areas: "place place place";
+  }
   .gp-tbl td {
     display: block;
     height: auto;
@@ -551,6 +571,10 @@
   .gp-tbl td.gp-num:nth-child(3) .gp-new {
     color: var(--k2-muted);
     font-weight: 400;
+  }
+  /* nothing new since Monday: the phone shows no "+0" (mockup p-home); the wide table keeps its grey "0" */
+  .gp-tbl td.gp-num:nth-child(3) .gp-new.gp-zero {
+    display: none;
   }
   .gp-plus {
     display: inline;

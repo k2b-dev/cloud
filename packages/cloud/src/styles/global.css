@@ -37,9 +37,11 @@
 @import "./blocks.css";
 @import "./blocks-panels.port.css";
 @import "./code-page.css";
+@import "./code-project.port.css";
 @import "./feat-code.css";
 @import "./input.css";
 @import "./resource-search.css";
+@import "./search-dialog.port.css";
 @import "./file-chooser.css";
 @import "./profile-picture.css";
 @import "./panel.css";
@@ -437,7 +439,7 @@ solid-island {
     background: transparent;
     box-shadow: none;
   }
-  /* The room of the phone bar's search, help and app menu at its end: three 2 rem buttons, their gaps and the bar's
+  /* The room of the phone bar's search, panel and app menu at its end: three 2 rem buttons, their gaps and the bar's
      edge. Set on the canvas, so the bar and the content below it read the same width. */
   .cloud-app-canvas[data-layout-authenticated] {
     --cloud-phone-bar-controls: 7.5rem;

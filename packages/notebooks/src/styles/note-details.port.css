@@ -131,14 +131,11 @@
   background: none;
   cursor: pointer;
 }
-/* on the phone the details are a page of their own with the way back above them (the pane's Back): the head's close
-   x leaves, as `Button closes` does in a head bar */
+/* on the phone the details are a sheet over the note with its grip above the head (Pane phone="sheet", #4915): the
+   head's close x stays, it is the sheet's way out */
 @media not all and (min-width: 768px) {
   .nb-dhead {
     padding: 20px 8px 14px var(--k2-edge);
-  }
-  .nb-dhead .nb-x [data-closes] {
-    display: none;
   }
   .nb-dhead .nb-pres {
     margin-top: 6px;

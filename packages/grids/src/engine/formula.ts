@@ -190,7 +190,7 @@ function conditionBody(c: Condition, fields: Field[], ref: (name: string) => str
     case "empty":
       return `(${ref(field(c.ref).name)} IS NULL)`;
     case "draft":
-      return `("state" = 'draft')`;
+      return `(${ref("state")} = 'draft')`;
     default: {
       const [a, b] = c.args;
       const op = comparators[c.op];

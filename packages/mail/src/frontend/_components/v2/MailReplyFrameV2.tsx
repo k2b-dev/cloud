@@ -5,7 +5,7 @@ import type { MailReplyFrameChoice, MailReplyFrameParts } from "../mail-reply-fr
 import type { MailV2Text } from "./mail-v2-messages";
 
 /**
- * The open reply of the v2 pilot: the mockup's composer around Mail's own draft. The head says to whom and from which
+ * The open reply of the v2: the mockup's composer around Mail's own draft. The head says to whom and from which
  * sender, with Cc and Bcc; the text is Mail's editor; the foot holds the four tools, "More", the status, Discard and
  * Send. Every deed is the composer's own (`MailComposer`): the frame places it and decides nothing.
  *

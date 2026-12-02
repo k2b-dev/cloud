@@ -276,6 +276,8 @@ test("table tree on the phone: the top level as rows of the list, also while row
     await page.setViewportSize({ width: 1440, height: 900 });
     await row(page, "Projekte").locator(".k2-tree-chev").click();
     await page.setViewportSize({ width: 390, height: 800 });
+    // the phone form builds its rows when it shows, before that frame is painted: read them once the page settled
+    await settled(page);
     const names = await page
       .locator(".k2-table-phone .k2-row")
       .evaluateAll((rows) => rows.map((element) => element.textContent?.trim() ?? ""));

@@ -107,7 +107,7 @@ test("the open row is tinted in the colour of the app its rows belong to: the pa
       expect(await background('table[aria-label="Belege"] tr[aria-current] > td')).toBe(await tint("#7c3aed"));
       // a row chosen in a selection keeps the blue of a selection, apart from the open row (Mail's "2 ausgewählt")
       expect(await background('table[aria-label="Belege"] tr[data-selected] > td')).toBe(await resolved(page, "var(--k2-blue-tint)"));
-      // the quiet line under a tinted row leaves, as in study B: the tint parts it; the line keeps its pixel, so nothing moves
+      // Every divider stays the same quiet line, including under current and selected rows.
       const under = (selector: string) =>
         page.evaluate((target) => {
           const element = document.querySelector(target);
@@ -120,7 +120,7 @@ test("the open row is tinted in the colour of the app its rows belong to: the pa
         'table[aria-label="Positionen"] tr[aria-current] > td',
         'table[aria-label="Belege"] tr[data-selected] > td',
       ])
-        expect([selector, await under(selector)]).toEqual([selector, "1px rgba(0, 0, 0, 0)"]);
+        expect([selector, await under(selector)]).toEqual([selector, `1px ${await resolved(page, "var(--k2-line-subtle)")}`]);
       // a row that is not open keeps its quiet line
       expect(await under(".k2-list > .k2-row:not([data-current])")).toBe(`1px ${await resolved(page, "var(--k2-line-subtle)")}`);
     } finally {

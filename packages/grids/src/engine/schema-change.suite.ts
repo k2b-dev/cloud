@@ -1,0 +1,362 @@
+import { describe, expect, test } from "bun:test";
+import { applyChange, GridsBase } from "./base";
+import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
+import type { BaseSchema, Field, Table } from "./model";
+import { applySchema, continueAuditAfter, previewSchema, retire, schemaVersions, unretire } from "./schema-change";
+import { GridsDbError, type Host } from "./store";
+
+const code = async (p: Promise<unknown>) =>
+  p.then(
+    () => "ok",
+    (e: unknown) => (e instanceof GridsDbError ? e.code : Promise.reject(e)),
+  );
+
+const customers: Table = {
+  name: "customer",
+  label: "Kunden",
+  fields: [
+    { name: "name", type: "text", required: true, maxLength: 100 },
+    { name: "tier", type: "select", options: ["a", "b"] },
+    { name: "email", type: "text" },
+  ],
+  rules: {},
+};
+const orders: Table = {
+  name: "orders",
+  label: "Aufträge",
+  fields: [
+    { name: "customer_id", type: "reference", table: "customer", required: true },
+    { name: "note", type: "text" },
+  ],
+  rules: {},
+};
+const withTables = (version: number, ...tables: Table[]): BaseSchema => ({ version, tables });
+const withFields = (t: Table, fields: Field[]): Table => ({ ...t, fields });
+
+/** Schema changes from the configuration: every step on a base with records, on every host. */
+export function schemaChangeSuite(host: Host) {
+  describe(`schema changes on ${host.kind}`, () => {
+    let n = 0;
+    const empty = () => GridsBase.create(host, `sc${n++}`, { version: 1, tables: [] }, frozenClock());
+    const apply = (base: GridsBase, next: BaseSchema) =>
+      applySchema(base, anna, next, { expectVersion: base.schema.version, backupName: `pre_v${base.schema.version + 1}` });
+    /** A base with customers and orders pointing to them, the case that rules out rebuilding tables. */
+    const seeded = async () => {
+      const base = await empty();
+      await apply(base, withTables(1, customers, orders));
+      const mia = await base.insert(anna, "customer", { name: "Mia", tier: "a" });
+      const tom = await base.insert(anna, "customer", { name: "Tom", tier: "b", email: "tom@example.org" });
+      await base.insert(anna, "orders", { customer_id: mia, note: "12" });
+      return { base, mia, tom };
+    };
+
+    test("tables come into an empty base and enforce their rules at once", async () => {
+      const base = await empty();
+      const result = await apply(base, withTables(1, customers));
+      expect(result.version).toBe(2);
+      expect(await code(base.insert(anna, "customer", { tier: "a" }))).toBe("required");
+      expect(await code(base.insert(anna, "customer", { name: "x", tier: "z" }))).toBe("check");
+      expect(await code(base.insert(anna, "customer", { name: "Mia", tier: "a" }))).toBe("ok");
+      const versions = await schemaVersions(base);
+      expect(versions[0]!.version).toBe(2);
+    });
+
+    test("rules of a table others point to change without rebuilding it", async () => {
+      const { base, mia } = await seeded();
+      const more = withFields(customers, [
+        { name: "name", type: "text", required: true, maxLength: 3 },
+        { name: "tier", type: "select", options: ["a", "b", "c"] },
+        { name: "email", type: "text" },
+      ]);
+      await apply(base, withTables(base.schema.version, more, orders));
+      expect(await code(base.insert(anna, "customer", { name: "Ida", tier: "c" }))).toBe("ok");
+      expect(await code(base.insert(anna, "customer", { name: "Ida Lang", tier: "c" }))).toBe("check");
+      // Orders still point to their customers.
+      expect((await base.get("orders", 1))!.customer_id).toBe(mia);
+    });
+
+    test("a change the stored records would break is shown first and refused", async () => {
+      const { base } = await seeded();
+      const fewer = withFields(customers, [
+        { name: "name", type: "text", required: true, maxLength: 100 },
+        { name: "tier", type: "select", options: ["a"] },
+        { name: "email", type: "text" },
+      ]);
+      const preview = await previewSchema(base, withTables(base.schema.version, fewer, orders));
+      expect(preview.violations).toEqual([{ table: "customer", rows: 1, ids: [2] }]);
+      expect(await code(apply(base, withTables(base.schema.version, fewer, orders)))).toBe("schema_rows");
+      const required = withFields(customers, [...customers.fields, { name: "phone", type: "text", required: true }]);
+      expect((await previewSchema(base, withTables(base.schema.version, required, orders))).violations[0]!.rows).toBe(2);
+      expect(await code(apply(base, withTables(base.schema.version, required, orders)))).toBe("schema_rows");
+      const unique = withFields(customers, [customers.fields[0]!, customers.fields[1]!, { name: "email", type: "text", unique: true }]);
+      await base.update(anna, "customer", 1, { email: "tom@example.org" });
+      expect((await previewSchema(base, withTables(base.schema.version, unique, orders))).duplicates).toEqual([
+        { table: "customer", field: "email", values: 1 },
+      ]);
+      expect(await code(apply(base, withTables(base.schema.version, unique, orders)))).toBe("unique");
+    });
+
+    test("fields come and go; removing one takes a backup first", async () => {
+      const { base } = await seeded();
+      const added = withFields(customers, [...customers.fields, { name: "phone", type: "text" }]);
+      await apply(base, withTables(base.schema.version, added, orders));
+      await base.update(ben, "customer", 1, { phone: "0711" });
+      expect((await base.get("customer", 1))!.phone).toBe("0711");
+      const removed = await apply(base, withTables(base.schema.version, customers, orders));
+      expect(removed.backup).not.toBeNull();
+      expect((await base.get("customer", 1))!.phone).toBeUndefined();
+      expect(removed.preview.destructive).toBe(true);
+    });
+
+    test("a text field becomes a number through the preview's conversion", async () => {
+      const { base } = await seeded();
+      const retyped = withFields(orders, [orders.fields[0]!, { name: "note", type: "decimal", scale: 2 }]);
+      const preview = await previewSchema(base, withTables(base.schema.version, customers, retyped));
+      expect(preview.conversions[0]).toMatchObject({ field: "note", convertible: 1, failingCount: 0 });
+      await apply(base, withTables(base.schema.version, customers, retyped));
+      expect((await base.get("orders", 1))!.note).toBe(1200);
+    });
+
+    test("values that do not convert refuse the change, or become empty when the person says so", async () => {
+      const { base, mia } = await seeded();
+      const id = await base.insert(anna, "orders", { customer_id: mia, note: "zwölf" });
+      const retyped = withFields(orders, [orders.fields[0]!, { name: "note", type: "decimal", scale: 2 }]);
+      const next = withTables(base.schema.version, customers, retyped);
+      expect((await previewSchema(base, next)).conversions[0]).toMatchObject({ convertible: 1, failingCount: 1 });
+      expect(await code(apply(base, next))).toBe("conversion");
+      await applySchema(base, anna, next, { expectVersion: base.schema.version, backupName: "pre", clearFailing: true });
+      expect((await base.get("orders", 1))!.note).toBe(1200);
+      expect((await base.get("orders", id))!.note).toBeNull();
+    });
+
+    test("computed fields added to stored records get their values; on finalised records they are refused", async () => {
+      const base = await GridsBase.create(host, `sc${n++}`, invoicesSchema, frozenClock());
+      const customer = await base.insert(anna, "customer", { name: "Mia" });
+      const id = await base.insert(anna, "invoice", {
+        customer_id: customer,
+        issue_date: "2026-11-30",
+        kind: "invoice",
+        lines: sampleLines,
+      });
+      const invoice = base.schema.tables.find((t) => t.name === "invoice")!;
+      const withCount: Table = {
+        ...invoice,
+        fields: [
+          ...invoice.fields,
+          { name: "net_twice", type: "money", currency: "EUR", formula: { op: "mul", args: [{ ref: "net_total" }, { const: "2" }] } },
+        ],
+      };
+      const next = { ...base.schema, tables: base.schema.tables.map((t) => (t.name === "invoice" ? withCount : t)) };
+      await applySchema(base, anna, next, { expectVersion: base.schema.version, backupName: "pre" });
+      expect((await base.get("invoice", id))!.net_twice).toBe(43464);
+      await base.finalise(ben, "invoice", id, { vat_total: 4055, gross_total: 25787, pdf: "file:a", einvoice: "file:b" });
+      const again: Table = {
+        ...withCount,
+        fields: [
+          ...withCount.fields,
+          { name: "net_half", type: "money", currency: "EUR", formula: { op: "div", args: [{ ref: "net_total" }, { const: "2" }] } },
+        ],
+      };
+      const later = { ...base.schema, tables: base.schema.tables.map((t) => (t.name === "invoice" ? again : t)) };
+      expect((await previewSchema(base, later)).blocked[0]).toMatchObject({ table: "invoice", field: "net_half", finalised: 1 });
+      expect(await code(applySchema(base, anna, later, { expectVersion: base.schema.version, backupName: "pre2" }))).toBe("blocked");
+    });
+
+    test("Langtext, Ja/Nein, a moment in time and an app object store what they promise", async () => {
+      const base = await empty();
+      const note: Table = {
+        name: "visit",
+        label: "Besuche",
+        record: "Besuch",
+        fields: [
+          { name: "report", type: "longtext" },
+          { name: "done", type: "boolean" },
+          { name: "at", type: "date", time: true },
+          { name: "mail", type: "app", app: "mail" },
+        ],
+        rules: {},
+      };
+      await apply(base, withTables(1, note));
+      const id = await base.insert(anna, "visit", { report: "x".repeat(5000), done: true, at: "2026-11-30T09:15:00Z", mail: "mail:42" });
+      expect(await base.get("visit", id)).toMatchObject({ done: true, at: "2026-11-30T09:15:00Z", mail: "mail:42" });
+      // Grids refuses a number for Ja/Nein itself; the base refuses it from SQL that does not come from Grids.
+      expect(await code(base.insert(anna, "visit", { done: 2 }))).toBe("value");
+      expect(await code(base.tx(anna, [{ sql: "INSERT INTO visit (done) VALUES (2)" }]))).toBe("check");
+      expect(await code(base.insert(anna, "visit", { at: "2026-11-30" }))).toBe("check");
+      expect(await code(base.insert(anna, "visit", { at: "2026-11-30T09:15:00+01:00" }))).toBe("check");
+      expect((await base.get("visit", await base.insert(anna, "visit", { done: false })))!.done).toBe(false);
+    });
+
+    test("audit changes continue above a restore floor, including a multi-row type conversion", async () => {
+      const base = await empty();
+      const table: Table = { name: "meter", label: "Meter", fields: [{ name: "value", type: "text" }], rules: {} };
+      await apply(base, withTables(base.schema.version, table));
+      await base.insert(anna, "meter", { value: "12" });
+      await base.insert(anna, "meter", { value: "34" });
+      await continueAuditAfter(base.store, 50);
+      await base.insert(anna, "meter", { value: "56" });
+      await continueAuditAfter(base.store, 100);
+      await apply(base, withTables(base.schema.version, withFields(table, [{ name: "value", type: "integer" }])));
+      expect((await base.store.query("SELECT id FROM grids_audit ORDER BY id")).map((row) => row.id)).toEqual([1, 2, 51, 101, 102, 103]);
+    });
+
+    test("audit changes continue above a restore floor when the direct conversion writes first", async () => {
+      const base = await empty();
+      await apply(
+        base,
+        withTables(base.schema.version, { name: "meter", label: "Meter", fields: [{ name: "value", type: "text" }], rules: {} }),
+      );
+      await base.insert(anna, "meter", { value: "12" });
+      await base.insert(anna, "meter", { value: "34" });
+      await continueAuditAfter(base.store, 50);
+      await applyChange(
+        base,
+        anna,
+        { op: "change_type", table: "meter", field: "value", to: { name: "value", type: "integer" } },
+        {
+          backupName: "pre_floor",
+        },
+      );
+      expect((await base.store.query("SELECT id FROM grids_audit ORDER BY id")).map((row) => row.id)).toEqual([1, 2, 51, 52]);
+    });
+
+    test("a retired generation refuses every write and does not open; only its own restore or the lock holder lets it go", async () => {
+      const { base, mia } = await seeded();
+      expect(await retire(base.store, "r1")).toBe(true);
+      expect(await retire(base.store, "r2")).toBe(false);
+      expect(await code(base.insert(anna, "customer", { name: "Ida" }))).toBe("restoring");
+      expect(await code(base.update(anna, "customer", mia, { tier: "b" }))).toBe("restoring");
+      expect(
+        await code(
+          apply(base, withTables(base.schema.version, withFields(customers, [...customers.fields, { name: "x", type: "text" }]), orders)),
+        ),
+      ).toBe("restoring");
+      expect((await base.get("customer", mia))!.tier).toBe("a");
+      expect(await code(GridsBase.open(base.store, frozenClock()))).toBe("moved");
+      // Another restore's token lets nothing go; the own one, or no token (the lock holder's recovery), does.
+      await unretire(base.store, "r2");
+      expect(await code(base.insert(anna, "customer", { name: "Ida" }))).toBe("restoring");
+      await unretire(base.store, "r1");
+      expect(await code(base.insert(anna, "customer", { name: "Ida" }))).toBe("ok");
+      await retire(base.store, "r3");
+      await unretire(base.store);
+      expect(await code(base.insert(anna, "customer", { name: "Ole" }))).toBe("ok");
+    });
+
+    test("a number keeps its places: changing them would read every stored value wrongly, so it is refused", async () => {
+      const prices: Table = {
+        name: "price",
+        label: "Preise",
+        fields: [
+          { name: "amount", type: "decimal", scale: 2 },
+          { name: "lines", type: "list", maxItems: 10, fields: [{ name: "qty", type: "decimal", scale: 3 }] },
+        ],
+        rules: {},
+      };
+      const base = await empty();
+      await apply(base, withTables(1, prices));
+      await base.insert(anna, "price", { amount: 1234, lines: [{ qty: 1500 }] });
+      const wider = withFields(prices, [{ name: "amount", type: "decimal", scale: 3 }, prices.fields[1]!]);
+      expect(await code(apply(base, withTables(base.schema.version, wider)))).toBe("schema");
+      const column = withFields(prices, [
+        prices.fields[0]!,
+        { name: "lines", type: "list", maxItems: 10, fields: [{ name: "qty", type: "decimal", scale: 2 }] },
+      ]);
+      expect(await code(apply(base, withTables(base.schema.version, column)))).toBe("schema");
+      // A label is no number: it changes freely.
+      const relabelled = withFields(prices, [{ name: "amount", label: "Betrag", type: "decimal", scale: 2 }, prices.fields[1]!]);
+      expect(await code(apply(base, withTables(base.schema.version, relabelled)))).toBe("ok");
+      expect((await base.get("price", 1))!.amount).toBe(1234);
+    });
+
+    test("money keeps its currency, also in a list column; a removed list column takes a backup and respects finalised lists", async () => {
+      const base = await GridsBase.create(host, `sc${n++}`, invoicesSchema, frozenClock());
+      const customer = await base.insert(anna, "customer", { name: "Mia" });
+      const id = await base.insert(anna, "invoice", {
+        customer_id: customer,
+        issue_date: "2026-11-30",
+        kind: "invoice",
+        lines: sampleLines,
+      });
+      const invoice = base.schema.tables.find((t) => t.name === "invoice")!;
+      const swap = (fields: Field[]) => ({
+        ...base.schema,
+        tables: base.schema.tables.map((t) => (t.name === "invoice" ? { ...invoice, fields } : t)),
+      });
+      const money = invoice.fields.find((f) => f.type === "money" && !("formula" in f && f.formula))!;
+      const inUsd = invoice.fields.map((f) => (f === money ? { ...money, currency: "USD" } : f));
+      expect(await code(applySchema(base, anna, swap(inUsd), { expectVersion: base.schema.version, backupName: "usd" }))).toBe("schema");
+      const lines = invoice.fields.find((f) => f.type === "list")!;
+      if (lines.type !== "list") throw new Error("invoice lines");
+      const moneyColumn = lines.fields.find((x) => x.type === "money")!;
+      const columnInUsd = invoice.fields.map((f) =>
+        f === lines ? { ...lines, fields: lines.fields.map((x) => (x === moneyColumn ? { ...moneyColumn, currency: "USD" } : x)) } : f,
+      );
+      expect(await code(applySchema(base, anna, swap(columnInUsd), { expectVersion: base.schema.version, backupName: "usd2" }))).toBe(
+        "schema",
+      );
+      // A column nothing computes from goes with a backup; once a list is finalised, it is blocked.
+      const spare = lines.fields.find((x) => x.name === "vat_rate")!;
+      const without = invoice.fields.map((f) => (f === lines ? { ...lines, fields: lines.fields.filter((x) => x !== spare) } : f));
+      const preview = await previewSchema(base, swap(without));
+      expect(preview.destructive).toBe(true);
+      await base.finalise(ben, "invoice", id, { vat_total: 4055, gross_total: 25787, pdf: "file:a", einvoice: "file:b" });
+      expect((await previewSchema(base, swap(without))).blocked[0]).toMatchObject({ table: "invoice", field: lines.name });
+    });
+
+    test("an empty table that finalises can be removed; its running number goes with it", async () => {
+      const receipts: Table = {
+        name: "receipt",
+        label: "Belege",
+        fields: [
+          { name: "no", type: "sequence", prefix: "B-", width: 4 },
+          { name: "title", type: "text" },
+        ],
+        rules: { finalise: { sequenceField: "no" } },
+      };
+      const base = await empty();
+      await apply(base, withTables(1, receipts));
+      expect(await code(apply(base, withTables(base.schema.version)))).toBe("ok");
+      expect(base.schema.tables).toEqual([]);
+      // The guard against deleting running numbers is back for every other write.
+      expect(await base.store.query("SELECT count(*) AS n FROM sqlite_master WHERE name = 'grids_sequences_keep'")).toEqual([{ n: 1 }]);
+    });
+
+    test("a write built from an older schema is refused by the base, also from another process", async () => {
+      const { base } = await seeded();
+      const stale = await GridsBase.open(base.store, frozenClock());
+      await apply(
+        base,
+        withTables(base.schema.version, withFields(customers, [...customers.fields, { name: "phone", type: "text" }]), orders),
+      );
+      expect(await code(stale.insert(anna, "customer", { name: "Ida" }))).toBe("schema_changed");
+      expect(await code(base.insert(anna, "customer", { name: "Ida", phone: "0711" }))).toBe("ok");
+      // The marker a write leaves is gone afterwards: a schema change and the next write run as before.
+      expect(await base.store.query("SELECT count(*) AS n FROM grids_meta WHERE key = 'expect'")).toEqual([{ n: 0 }]);
+    });
+
+    test("a base made before the schema guard gets it when it is opened, before its first write", async () => {
+      const { base } = await seeded();
+      await base.store.transaction([{ sql: "DROP TRIGGER grids_context_schema" }]);
+      const stale = await GridsBase.open(base.store, frozenClock());
+      expect(await base.store.query("SELECT count(*) AS n FROM sqlite_master WHERE name = 'grids_context_schema'")).toEqual([{ n: 1 }]);
+      await apply(
+        base,
+        withTables(base.schema.version, withFields(customers, [...customers.fields, { name: "phone", type: "text" }]), orders),
+      );
+      expect(await code(stale.insert(anna, "customer", { name: "Ida" }))).toBe("schema_changed");
+      // Opening a base that has it changes nothing.
+      await GridsBase.open(base.store, frozenClock());
+      expect(await base.store.query("SELECT count(*) AS n FROM sqlite_master WHERE name = 'grids_context_schema'")).toEqual([{ n: 1 }]);
+    });
+
+    test("a change based on an older schema is refused", async () => {
+      const { base } = await seeded();
+      const stale = base.schema.version;
+      await apply(base, withTables(stale, withFields(customers, [...customers.fields, { name: "a", type: "text" }]), orders));
+      expect(await code(applySchema(base, anna, withTables(stale, customers, orders), { expectVersion: stale, backupName: "x" }))).toBe(
+        "changed",
+      );
+    });
+  });
+}

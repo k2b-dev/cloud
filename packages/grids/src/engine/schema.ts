@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { searchDdl, systemColumns, tableSupport, tableTriggers } from "./ddl";
 import { conditionSql, FormulaError } from "./formula";
-import type { BaseSchema, Condition, Field, Formula, ListField, Table } from "./model";
+import type { BaseSchema, Condition, Field, Formula, ListField } from "./model";
 import { GridsDbError } from "./store";
 
 /**
@@ -61,7 +61,7 @@ const moneyField = z
     formula: formula.optional(),
   })
   .strict();
-const dateField = z.object({ ...base, type: z.literal("date") }).strict();
+const dateField = z.object({ ...base, type: z.literal("date"), time: z.boolean().optional() }).strict();
 const selectField = z.object({ ...base, type: z.literal("select"), options: z.array(z.string().min(1).max(200)).min(1).max(500) }).strict();
 const listField = z.union([textField, integerField, decimalField, moneyField, selectField]);
 const field = z.union([
@@ -74,6 +74,9 @@ const field = z.union([
   z.object({ ...base, type: z.literal("reference"), table: name }).strict(),
   z.object({ ...base, type: z.literal("person"), multiple: z.boolean().optional() }).strict(),
   z.object({ ...base, type: z.literal("file") }).strict(),
+  z.object({ ...base, type: z.literal("longtext") }).strict(),
+  z.object({ ...base, type: z.literal("boolean") }).strict(),
+  z.object({ ...base, type: z.literal("app"), app: z.string().regex(/^[a-z][a-z0-9-]{0,62}$/) }).strict(),
   z.object({ ...base, type: z.literal("sequence"), prefix: z.string().max(40), width: z.number().int().min(1).max(12) }).strict(),
   z
     .object({
@@ -101,6 +104,7 @@ const table = z
   .object({
     name: name.refine((n) => !n.startsWith("grids_")),
     label,
+    record: label.optional(),
     fields: z.array(field).max(500),
     rules: z
       .object({
@@ -121,7 +125,10 @@ const table = z
       .strict(),
   })
   .strict();
-const baseSchema = z.object({ version: z.number().int().min(0), tables: z.array(table).max(200) }).strict();
+const group = z.object({ name: z.string().trim().min(1).max(200), tables: z.array(name).max(200) }).strict();
+const baseSchema = z
+  .object({ version: z.number().int().min(0), tables: z.array(table).max(200), groups: z.array(group).max(50).optional() })
+  .strict();
 
 /** Parse a schema from outside, or refuse it with code "schema". */
 export function parseSchema(input: unknown): BaseSchema {
@@ -179,6 +186,14 @@ function meaningIssue(schema: BaseSchema): string | null {
   // SQLite's schema names and catalog: a table named like them could make a qualified name look harmless.
   const sqliteName = schema.tables.find((t) => ["main", "temp"].includes(t.name) || t.name.startsWith("sqlite_"));
   if (sqliteName) return `${sqliteName.name} is a reserved table name`;
+  const groups = schema.groups ?? [];
+  const dupGroup = duplicate(groups.map((g) => g.name));
+  if (dupGroup) return `group ${dupGroup} twice`;
+  const grouped = groups.flatMap((g) => g.tables);
+  const unknown = grouped.find((n) => !tables.has(n));
+  if (unknown) return `a group names the unknown table ${unknown}`;
+  const twice = duplicate(grouped);
+  if (twice) return `table ${twice} is in two groups`;
   for (const t of schema.tables) {
     const field = (name: string) => t.fields.find((f) => f.name === name);
     const dupField = duplicate(t.fields.map((f) => f.name));
@@ -244,7 +259,9 @@ function meaningIssue(schema: BaseSchema): string | null {
   const objects = schema.tables.flatMap((t) => [
     t.name,
     ...tableTriggers(t, schema).map((x) => x.name),
-    ...[...tableSupport(t), searchDdl(t) ?? ""].flatMap((sql) => /^CREATE (?:VIRTUAL )?(?:TABLE|INDEX) "([^"]+)"/.exec(sql)?.[1] ?? []),
+    ...[...tableSupport(t), searchDdl(t) ?? ""].flatMap(
+      (sql) => /^CREATE (?:VIRTUAL |UNIQUE )?(?:TABLE|INDEX) "([^"]+)"/.exec(sql)?.[1] ?? [],
+    ),
   ]);
   const clash = duplicate(objects);
   return clash ? `${clash} is generated twice` : null;

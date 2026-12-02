@@ -38,6 +38,7 @@ import { apiClient } from "@/api/client";
 import type { PublicNoteComment } from "@/api/public-resources";
 import { notebookCommandMessages } from "../../../../commands";
 import type { NoteAuthors, NotebookActivityActor } from "../../../../lib/activity-actions";
+import type { NoteLook } from "../../../../lib/note-appearance";
 import type { PresentationMode } from "../../../../lib/presentation-mode";
 import type { Backlink } from "../../../../service/links";
 import type { NoteDetailRelations } from "../../../../service/route-state";
@@ -48,6 +49,8 @@ import { buildGraphUrl, buildNoteUrl, buildTagPageUrl, buildVersionsUrl } from "
 import { notebookWorkspaceMessages } from "../../messages";
 import { type Attachment, confirmAndDownload } from "../editor/attachments-client";
 import { CONNECT_SETTLE_MS } from "../editor/sync-state";
+import { NoteSymbolGlyph } from "../look/NoteLook";
+import { NOTE_LOOK_EVENT } from "../look/note-look";
 import { setDetailPanelOpen } from "../settings/NotebookSettingsStore";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
 import {
@@ -134,6 +137,8 @@ export type NoteDetailsProps = {
   notebookId: string;
   noteId: string;
   noteTitle: string;
+  /** The note's symbol, shown in the head's sign. */
+  noteIcon?: string | null;
   contentMd: string | null;
   createdAt: string;
   updatedAt: string;
@@ -166,6 +171,7 @@ type SoftNavigatedDetail = {
   backlinksTotal: number;
   relations: NoteDetailRelations;
   namedBlocks: NamedBlockSummary[];
+  look?: NoteLook;
 };
 
 type NoteActivityItem = {
@@ -253,6 +259,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
   const [tasks, setTasks] = createSignal<TaskProgress>(props.taskProgress);
   const [noteId, setNoteId] = createSignal(props.noteId);
   const [noteTitle, setNoteTitle] = createSignal(props.noteTitle);
+  const [noteIcon, setNoteIcon] = createSignal(props.noteIcon ?? null);
   const [contentMd, setContentMd] = createSignal(props.contentMd);
   const [historyIncomplete, setHistoryIncomplete] = createSignal(props.historyIncomplete);
   const [backlinks, setBacklinks] = createSignal<Backlink[]>(props.backlinks);
@@ -690,6 +697,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
       }
       setNoteId(detail.noteId);
       setNoteTitle(detail.noteTitle);
+      setNoteIcon(detail.look?.icon ?? null);
       setContentMd(detail.contentMd);
       setHistoryIncomplete(detail.historyIncomplete);
       setCreatedAt(detail.createdAt);
@@ -724,6 +732,12 @@ export default function NoteDetails(props: NoteDetailsProps) {
       const detail = (event as CustomEvent<{ noteId?: string; title?: string }>).detail;
       if (detail?.noteId === noteId() && detail.title) setNoteTitle(detail.title);
     };
+    const onLook = (event: Event) => {
+      const detail = (event as CustomEvent<{ noteId?: string; look?: NoteLook }>).detail;
+      if (detail?.noteId === noteId() && detail.look) setNoteIcon(detail.look.icon);
+    };
+    window.addEventListener(NOTE_LOOK_EVENT, onLook);
+    onCleanup(() => window.removeEventListener(NOTE_LOOK_EVENT, onLook));
     const onWorkspaceEvent = (event: Event) => {
       const detail = (event as CustomEvent<WorkspaceEventDetail>).detail?.event;
       if (detail?.type === "note.updated" && detail.note.id === noteId() && detail.note.historyIncomplete === true) {
@@ -1306,6 +1320,8 @@ export default function NoteDetails(props: NoteDetailsProps) {
     <Show when={open()}>
       <Pane
         detail
+        // on the phone a sheet over the note, as the mockup's phone shows it (#4915); every way to close it takes `back`
+        phone="sheet"
         label={t().noteDetails}
         width={{ min: 300, default: 360 }}
         // the head below names the note, so the way back says only where it leads, never the same name twice
@@ -1357,7 +1373,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
               <div class="nb-dhead" ref={headElement}>
                 <div class="nb-hrow">
                   <span class="nb-sign" aria-hidden="true">
-                    <i class="ti ti-file-text" />
+                    <NoteSymbolGlyph icon={noteIcon()} fallback="ti ti-file-text" />
                   </span>
                   <div class="nb-oname">
                     <h2 title={noteTitle() || t().untitled}>{noteTitle() || t().untitled}</h2>
@@ -1612,7 +1628,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
           </Match>
 
           <Match when={view() === "attachments"}>
-            <Section title={t().attachments} count={visibleAttachments().length || undefined}>
+            <Section level={3} title={t().attachments} count={visibleAttachments().length || undefined}>
               <Show
                 when={!attachmentMetadata.error()}
                 fallback={<Failed text={t().attachmentsLoadDescription} onRetry={() => void attachmentMetadata.refresh()} />}
@@ -1642,6 +1658,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
             {/* Read-only for everyone with access of their own; public-link readers never get the list. */}
             <Show when={props.accessVisible}>
               <Section
+                level={3}
                 title={t().access}
                 summary={t().accessWholeNotebook}
                 actions={
@@ -1680,7 +1697,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
             </Show>
 
             <Show when={namedBlocks().length > 0}>
-              <Section title={t().references} count={namedBlocks().length}>
+              <Section level={3} title={t().references} count={namedBlocks().length}>
                 <Index each={namedBlocks()}>
                   {(block) => (
                     <Row
@@ -1694,12 +1711,17 @@ export default function NoteDetails(props: NoteDetailsProps) {
               </Section>
             </Show>
 
-            <Section title={t().properties} more={{ label: t().openVersionHistory, href: buildVersionsUrl(props.notebookId, noteId()) }}>
+            <Section
+              level={3}
+              title={t().properties}
+              more={{ label: t().openVersionHistory, href: buildVersionsUrl(props.notebookId, noteId()) }}
+            >
               <Facts items={propertyFacts} />
             </Section>
 
             {/* The log loads after the first paint and is the last section, so nothing above it moves when it arrives. */}
             <Section
+              level={3}
               title={t().activity}
               more={
                 !noteActivity.error() && noteActivity.hasMore() && (activityExpanded() || hiddenActivity() === 0)

@@ -4,7 +4,7 @@
 
 ## Use FloatingWindow
 
-Use it for long-lived reference work such as Help, an assistant, or a preview that belongs beside the main task, and for a draft that should stay open while the person keeps working, such as a new message.
+Use it for long-lived reference work such as an assistant or a preview that belongs beside the main task, and for a draft that should stay open while the person keeps working, such as a new message.
 
 Use a dialog when the user must finish or dismiss the task before continuing. Use an `AppWorkspace.Detail` when the content belongs to the current selection.
 
@@ -127,11 +127,11 @@ Open them from an island or another component with browser code. Do not call the
 ```tsx
 const close = openFloatingWindow(
   (closeWindow: FloatingWindowClose) => (
-    <HelpReader articleId={articleId} onClose={closeWindow} />
+    <DocumentPreview fileId={fileId} onClose={closeWindow} />
   ),
   {
-    title: "Help",
-    icon: "ti ti-help",
+    title: "Preview",
+    icon: "ti ti-file-text",
     accent: app.appearance.accent,
     initialWidth: 520,
     initialHeight: 640,

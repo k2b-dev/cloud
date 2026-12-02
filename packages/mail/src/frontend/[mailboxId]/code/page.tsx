@@ -6,13 +6,11 @@ import { withOneAccessRead } from "../../../service/access";
 import { requestContactDirectory } from "../../../service/contact-directory";
 import { CountRefreshBusy } from "../../../service/view-count-cache";
 import { loadMailboxCodePageData } from "../../../service/workspace";
-import MailboxCode from "../../MailboxCode.island";
+import MailboxCodeV2 from "../../MailboxCodeV2.island";
 import { opensMailCodeCatchUp } from "../../mail-code-catch-up-address";
 import { loadMailCodeCatchUp } from "../../mail-code-catch-up-data";
 import { opensMailCodeHistory } from "../../mail-code-history-address";
 import { loadMailCodeHistory } from "../../mail-code-history-data";
-import { mailCodeHistoryMessages } from "../../mail-code-history-messages";
-import { mailCodeMessages } from "../../mail-code-messages";
 import { loadMailSidebarData } from "../../mail-sidebar-data";
 import { mailPageMessages } from "../../pages-messages";
 import { projectMailboxCodePageData, resolveSsrMailboxId } from "../../ssr-public-boundary";
@@ -57,32 +55,23 @@ export default ssr<AuthContext>(async (c) => {
     const catchUp = opensMailCodeCatchUp(url) ? await loadMailCodeCatchUp(c, mailbox, code) : undefined;
     const history = !catchUp && opensMailCodeHistory(url) ? await loadMailCodeHistory(context, mailboxId, url, codeHref) : undefined;
     if (history && !history.ok) return ssr.error(c, history.error.status);
-    const { t: codeText } = mailCodeMessages.resolve([locale]);
-    const { t: historyText } = mailCodeHistoryMessages.resolve([locale]);
     return () => (
       <Layout
         c={c}
         context={{ scope: ref }}
         printHint={t.printHint}
         fullPage
+        ui="v2"
         workspaceSidebarCollapsible={false}
-        title={[
-          { title: t.breadcrumbStart, href: "/" },
-          { title: t.breadcrumbMail, href: "/app/mail" },
-          { title: mailbox.mailbox.name, href: `/app/mail/${mailbox.mailbox.id}` },
-          ...(catchUp
-            ? [{ title: t.breadcrumbCode, href: codeHref }, { title: codeText.title }]
-            : history
-              ? [{ title: t.breadcrumbCode, href: codeHref }, { title: historyText.title }]
-              : [{ title: t.breadcrumbCode }]),
-        ]}
+        title={[{ title: mailbox.mailbox.name, href: `/app/mail/${mailbox.mailbox.id}` }, { title: t.breadcrumbCode }]}
       >
-        <MailboxCode
+        <MailboxCodeV2
           mailbox={mailbox}
           sidebar={sidebar}
           code={code}
           currentUserEmail={user.mail}
           contactDirectory={directory}
+          tab={catchUp ? "catchUp" : history ? "history" : "code"}
           catchUp={catchUp}
           history={history?.ok ? history.data : undefined}
         />

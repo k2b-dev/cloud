@@ -57,7 +57,7 @@ remain available.
 Core removes its remembered registration and package assignment, app keys and
 service accounts with their grants, settings and domains, rail entries and
 chooser/consent preferences, notification definitions and deliveries,
-approvals and remembered approval grants, Help/search documents and app Skill
+approvals and remembered approval grants, app Skill
 catalogs, app-owned Code, workflow runs/scopes and their AI admission/budget
 state, event subscriptions/outbox data, and its own capability execution and
 idempotency records. Explicit grants to this app are removed from other
@@ -135,7 +135,7 @@ Assistant; Compose does not enforce this order automatically.
 The built-in FAQ application is removed from this release. **Upgrading
 permanently deletes all FAQ entries**, including translations, audiences and
 their order. Core drops the FAQ schema even when the application is absent.
-Application Help continues to work; the new release publishes no FAQ image.
+The new release publishes no FAQ image.
 
 Before stopping the old service, export your entries with an administrator
 profile connected to the old installation. Choose an unused output filename:
@@ -154,8 +154,7 @@ and Markdown answer into a note, in the desired order. Keep language variants
 in separate notes or sections. Review the notebook's sharing before copying:
 FAQ audiences are not converted into notebook access. Notebooks requires
 sign-in and notebook access; it does not replace anonymous FAQ publication.
-In-app Help remains application-authored documentation and does not import your
-FAQ entries automatically. Export before upgrading: after the migration,
+Export before upgrading: after the migration,
 the entries can only be recovered from a pre-upgrade backup or export.
 
 Stop and remove the old service using your previous Compose configuration,
@@ -174,8 +173,7 @@ secret from deployment configuration after the service is gone. Core also
 deletes the application's remembered registration, package assignment, app
 keys and service accounts with their grants, settings and domains, rail
 entries and chooser/consent preferences, notification definitions and
-deliveries, approvals and remembered approval grants, Help/search documents
-and app Skill catalogs, app-owned Code, workflow runs/scopes and their AI
+deliveries, approvals and remembered approval grants, app Skill catalogs, app-owned Code, workflow runs/scopes and their AI
 admission/budget state, event subscriptions/outbox data, and its own capability
 execution and idempotency records. Explicit FAQ grants are removed from other
 workloads' mandates; affected active mandates are paused and audited.
@@ -1382,11 +1380,19 @@ Spaces adds read-only `calendar.list` and `calendar.events` Queries and
 `GET /api/spaces/calendar/sources` and `GET /api/spaces/calendar/events` for
 unbound user-backed callers, and the read-only page `/app/spaces/calendar`
 (**Calendar** in the Spaces sidebar), which shows every source a person can
-read. The existing Space iCal link and `event.agenda` remain available. No new service, configuration, migration, or subscription is
+read. The existing Space iCal link and `event.agenda` remain available. No new service, configuration, or subscription is
 needed. Verify source discovery and one authorized event read after upgrading;
 a healthy container alone does not prove that the caller can read a calendar.
 The aggregate reader has a 42-day view range, 100-calendar selection,
 60-call/six-concurrent-call budget, 4 MiB page budget, and caller deadline.
+
+Spaces builds two additional per-Space due-date indexes in the background
+after migration. Startup and calendar reads continue while they build;
+reads can take longer until the indexes are ready. Verify a busy week's
+entries on every day after upgrading. The first HTML carries the days in
+view and their display fields; opening an entry loads its details.
+An incomplete-calendar warning remains after a successful detail read;
+use **Try again** to reload the calendar.
 
 ### Enable Code access to Spaces
 
@@ -2324,19 +2330,7 @@ recovery after a lost response.
 
 ## Optional BM25 search ranking
 
-Help publication and native full-text search require the Core-managed Postgres
-schema. Every supported PostgreSQL version (15 to 17) provides this baseline.
-Apps renew their Help collection through the existing app heartbeat; Core owns
-bounded cleanup of expired collections. See [In-product Help](/en/docs/platform/help).
-
-On upgrade, Core adds four columns to `help.documents` during setup: `kind`,
-`needs`, `next_id`, and `related`. Update Core before applications that publish
-Help. Until Core adds the columns, an updated application that publishes Help
-fails its first registration and does not start. Every application republishes
-its Help once after its update because the manifest revision changed. Old
-collections expire as usual after six minutes without renewal.
-
-Help, Notebooks, Mail, Assistant conversations, AI memories, and AI Skills
+Notebooks, Mail, Assistant conversations, AI memories, and AI Skills
 search with native PostgreSQL full-text search. BM25 ranking with
 `pg_textsearch` is optional; it changes the order of matches, not which
 matches a user may see. This integration was verified with `pg_textsearch`
@@ -2354,7 +2348,6 @@ first: enabling BM25 is easy to undo only while the library is still loaded.
 
 | Application | BM25 indexes |
 | --- | --- |
-| Help (Core) | `help.help_bm25_english_idx`, `help.help_bm25_german_idx`, `help.help_bm25_simple_idx` |
 | Assistant conversations (Core) | `ai.conversations_search_bm25_idx`, `ai.messages_search_bm25_idx` |
 | AI memories (Core) | `ai.memories_search_bm25_idx` |
 | AI Skills (Core) | `ai.skills_search_bm25_idx` |
@@ -2367,12 +2360,11 @@ package is installed. Without the preload this fails and setup continues with
 native search. With the preload and a database role that may create the
 extension, it succeeds. A Postgres image that preloads `pg_textsearch`
 therefore creates the extension and the AI and Notebooks indexes on the next
-start, and from then on the database needs the library. Core sets up Help
-before its AI, so the Help indexes follow on the second Core start, and Mail
+start, and from then on the database needs the library. Mail
 builds its index on its first start after the extension exists. Run step 3
 before restarting to create every index in one pass.
 
-Help and Mail check extension and index availability on every search, so
+Mail checks extension and index availability on every search, so
 running processes use the indexes once they are ready. Assistant
 conversations, AI memories, AI Skills, and Notebooks check once per process
 and use new indexes after Core or Notebooks restarts. If the extension or an
@@ -2404,9 +2396,6 @@ Native search cannot take over, because it reads the same tables:
 
 - Core setup stops with this error, so Core does not start. Notebooks setup
   fails the same way.
-- Any application, built-in or not, that publishes Help content the database
-  does not hold yet, for example after an upgrade, does not start: it writes
-  those articles to `help.documents` when it starts.
 - Mail usually starts, but conversation lists, messages, search, and
   synchronization fail, because they read and write `mail.message_contents`.
   An upgrade whose Mail setup changes that table stops Mail setup too.

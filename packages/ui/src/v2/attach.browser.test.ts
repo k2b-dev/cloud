@@ -362,6 +362,40 @@ test("a grip of the server's markup moves its column by keys and by pointer, and
   });
 });
 
+test("a toast dismissed before the live parts load stays gone and never runs Undo", async () => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    await withSplitPage(
+      async (fulfil) => {
+        await held;
+        await fulfil();
+      },
+      async (page) => {
+        await page.evaluate(() => {
+          const id = window.__frameToast("Karte entfernt", {
+            undo: () => {
+              throw new Error("dismiss ran Undo");
+            },
+          });
+          window.__frameToast.dismiss(id);
+          window.__frameToast("Bericht gespeichert");
+        });
+        expect(await page.locator(".k2-toast").count()).toBe(0);
+        release();
+        await page.locator(".k2-toast", { hasText: "Bericht gespeichert" }).waitFor();
+        await settled(page);
+        expect(await page.locator(".k2-toast", { hasText: "Karte entfernt" }).count()).toBe(0);
+        expect(await page.getByRole("button", { name: "Rückgängig" }).count()).toBe(0);
+      },
+    );
+  } finally {
+    release();
+  }
+});
+
 test("a key on a grip before the live parts are there moves the column once they are", async () => {
   let release = () => {};
   const held = new Promise<void>((resolve) => {

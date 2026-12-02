@@ -11,6 +11,7 @@ import {
   Show,
   untrack,
 } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import { prefersReducedMotion } from "../motion";
 import { brakedScroll, GESTURE_GAP_MS, SETTLE_RADIUS, settleTarget, stopCrossing, stopIndexAt, wheelPixels } from "./calendar-day-scroll";
 import {
@@ -24,9 +25,9 @@ import {
   dayY,
   dayYTerms,
   markerLanes,
-  readDayGeometry,
   termsCss,
 } from "./calendar-days";
+import { CalendarDayOverflow } from "./calendar-overflow";
 import { EventChip, eventHref } from "./calendar-shared";
 import {
   AllDayChips,
@@ -43,6 +44,7 @@ import {
   longDay,
   markerAbove,
   nightHours,
+  readDayGeometry,
   shortDay,
   soonNote,
   TimeBand,
@@ -86,7 +88,14 @@ export const CalendarDayView = (props: TimeViewProps) => {
   });
   // Today and the day the reader opened never fold, so a day opened from the month shows its hours to create in.
   const groups = createMemo(() =>
-    dayGroups(keys(), (key) => view.dayOf(key).empty, new Set([view.nowKey(), view.anchorKey(), ...unfolded()])),
+    dayGroups(
+      keys(),
+      (key) => {
+        const omitted = props.owner.omittedByDay?.[key] ?? 0;
+        return view.dayOf(key).empty && !(Number.isInteger(omitted) && omitted > 0);
+      },
+      new Set([view.nowKey(), view.anchorKey(), ...unfolded()]),
+    ),
   );
   const unfold = (keys: readonly string[]) => setUnfolded((value) => new Set([...value, ...keys]));
   let runs = 0;
@@ -683,7 +692,7 @@ const DaySection = (props: {
       data-selected={selectedDay() ? "true" : undefined}
     >
       <header class="k2b-calendar-days__head">
-        <h2 class="k2b-calendar-days__title" id={headingId}>
+        <Dynamic component={`h${view.props.owner.headingLevel ?? 2}` as const} class="k2b-calendar-days__title" id={headingId}>
           <button
             type="button"
             class="k2b-calendar-days__title-button"
@@ -699,7 +708,7 @@ const DaySection = (props: {
             <span class="k2b-calendar-days__long">{longDay(view, props.dayKey)}</span>
             <span class="k2b-calendar-days__short">{shortDay(view, props.dayKey, true)}</span>
           </button>
-        </h2>
+        </Dynamic>
         <span class="k2b-calendar-days__note" data-cheer={view.cheered() === props.dayKey ? "true" : undefined}>
           <span class="k2b-calendar-days__soon">
             <Show when={soon()}>
@@ -721,6 +730,17 @@ const DaySection = (props: {
             </span>
           )}
         </Show>
+        <CalendarDayOverflow
+          owner={view.props.owner}
+          dayKey={props.dayKey}
+          events={[
+            ...new Set([
+              ...model().bands.map((band) => band.item),
+              ...model().markers.map((marker) => marker.item),
+              ...model().spans.map((span) => span.item),
+            ]),
+          ]}
+        />
         <span class="k2b-calendar-days__summary">{daySummary(view, props.dayKey)}</span>
       </header>
       {/* Always one line, also while empty, so an all-day entry that arrives later moves nothing in the common case;
@@ -959,9 +979,9 @@ const EmptyRun = (props: { view: TimeView; keys: string[]; onUnfold: (keys: read
       aria-labelledby={headingId}
     >
       <header class="k2b-calendar-days__head">
-        <h2 class="k2b-calendar-days__title" id={headingId}>
+        <Dynamic component={`h${view.props.owner.headingLevel ?? 2}` as const} class="k2b-calendar-days__title" id={headingId}>
           <span class="k2b-calendar-days__run">{title()}</span>
-        </h2>
+        </Dynamic>
         <span class="k2b-calendar-days__note" />
         <For each={props.keys.filter((key) => view.props.owner.dayBadges?.[key])}>
           {(key) => {

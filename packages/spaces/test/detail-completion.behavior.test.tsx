@@ -9,7 +9,7 @@ const writerId = "33333333-3333-4333-8333-333333333333";
 const item: SpaceItem = {
   id: "Item01",
   spaceId: "Space1",
-  columnId: null,
+  columnId: "Col001",
   title: "Planning",
   description: null,
   location: null,
@@ -18,6 +18,7 @@ const item: SpaceItem = {
   endsAt: null,
   allDay: false,
   deadline: null,
+  deadlineAllDay: false,
   estimatedDurationMinutes: null,
   activeBlockerCount: 0,
   priority: null,
@@ -55,30 +56,31 @@ const waitFor = async (condition: () => boolean) => {
 /** Lets the panel finish what an answer started (announce, refetch) before the DOM goes away. */
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
+/** The detail snapshot of the task, as the server sends it with the page. */
+const detail = {
+  item,
+  comments: { items: [], page: 1, perPage: 50, total: 0, hasNext: false },
+  commentTarget: { itemId: item.id, recurrenceId: null },
+  recurringContext: null,
+  references: [],
+  links: [],
+  attachments: [],
+  checklist: [],
+  blockedBy: [],
+  blocks: [],
+};
+
 const mountPanel = async () => {
   const dom = createDomTestHarness();
   dom.root.className = "k2b-ui";
-  const { default: ItemDetailPanel } = await import("../src/frontend/[id]/_components/detail/ItemDetailPanel");
+  Object.assign(globalThis, { HTMLInputElement: dom.window.HTMLInputElement, HTMLSlotElement: dom.window.HTMLSlotElement });
+  const { DetailPaneFixture } = await import("./detail-pane");
   const dispose = render(
-    () =>
-      createComponent(ItemDetailPanel, {
-        item,
-        columns: [],
-        tags: [],
-        wormholes: [],
-        spaceId: item.spaceId,
-        baseUrl: "/app/spaces/Space1",
-        currentUserId: writerId,
-        initialCommentsPage: { items: [], page: 1, perPage: 50, total: 0, hasNext: false },
-        commentTarget: { itemId: item.id, recurrenceId: null },
-        recurringContext: null,
-        canWrite: true,
-        mailIntegrationAvailable: false,
-        scrollPreserveKey: "test-detail",
-      }),
+    () => createComponent(DetailPaneFixture, { detail: () => detail, canWrite: true, currentUserId: writerId }),
     dom.root,
   );
-  const done = () => dom.root.querySelector<HTMLButtonElement>(".spaces-details-done")!;
+  // the head's Mark complete (the foot's stands for it on the phone)
+  const done = () => dom.root.querySelector<HTMLButtonElement>(".it-dhead button[data-floats]")!;
   return {
     dom,
     done,

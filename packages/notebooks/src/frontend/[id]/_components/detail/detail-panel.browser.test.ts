@@ -485,7 +485,25 @@ test("the outline carries the panel: rings, faces and dots arrive in place, and 
   }
 }, 60_000);
 
-test("390: the details are the phone's page of the map: comments as a row of the index, taller rows, a heading closes and jumps", async () => {
+for (const way of ["Escape", "×"] as const)
+  test(`390: the details are a sheet over the note, and ${way} closes it`, async () => {
+    const { page, release } = await open(390, false, "mockup");
+    try {
+      const sheet = page.locator('[data-k2-part="Pane"][data-detail]');
+      // a modal dialog over the note: the note stays in sight behind it, above the sheet's top edge
+      expect(await sheet.getAttribute("aria-modal")).toBe("true");
+      const top = (await sheet.boundingBox())!.y;
+      expect(top).toBeGreaterThan(0);
+      if (way === "Escape") await page.keyboard.press("Escape");
+      else await page.locator('.nb-dhead button[aria-label="Notizdetails schließen"], .nb-dhead .nb-x [data-closes]').first().click();
+      await sheet.waitFor({ state: "detached" });
+    } finally {
+      release();
+      await page.close();
+    }
+  }, 60_000);
+
+test("390: the details are a map for the phone: comments as a row of the index, taller rows, a heading closes and jumps", async () => {
   const { page, release } = await open(390, false, "mockup");
   try {
     // the comments' short list gives way to their row of the index

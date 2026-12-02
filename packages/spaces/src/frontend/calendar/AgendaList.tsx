@@ -8,22 +8,22 @@ import {
   itemColor,
   itemKey,
   itemTitle,
-  type SourcedCalendarItem,
+  type ShownCalendarItem,
   shiftDateKey,
 } from "./calendar-model";
 import { useCalendarViewMessages } from "./messages";
 
 type Props = {
   date: string;
-  items: readonly SourcedCalendarItem[];
+  items: readonly ShownCalendarItem[];
   lookup: CalendarLookup;
   today: string;
   selectedKey?: string;
   dateConfig?: DateContext;
-  onOpen: (item: SourcedCalendarItem, anchor: HTMLElement) => void;
+  onOpen: (item: ShownCalendarItem, anchor: HTMLElement) => void;
 };
 
-type Row = { item: SourcedCalendarItem; sort: number; time: string; end: string | null };
+type Row = { item: ShownCalendarItem; sort: number; time: string; end: string | null };
 
 /** The 14 days from the list's date, day by day: today always, other days only when they have something. */
 export default function AgendaList(props: Props) {

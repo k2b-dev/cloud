@@ -19,7 +19,7 @@ import { mailV2MenuEntries } from "./mail-v2-menu";
 import { mailV2Messages } from "./mail-v2-messages";
 
 /**
- * The menus of the open conversation in Mail's v2 pilot: "Later" and "…" of the reader's head. They are v1's menus,
+ * The menus of the open conversation in Mail's v2: "Later" and "…" of the reader's head. They are v1's menus,
  * built by the same shared parts (`mailConversationMenuItems`, the conversation's state and links) with the same
  * controller actions, so both readers offer the same. Answers (reply, reply all, forward) belong to the reply and join
  * when it is rebuilt on v2; printing joins with a v2 print view.

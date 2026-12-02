@@ -6,9 +6,12 @@ const connectTimeoutSeconds = 5;
  * What the test database is doing right now, across every private database on the server, for the log of a failed
  * suite: statements still running, what each waits on and which backends block it. A statement can outlive its test,
  * and hold the locks the next suite then waits for.
+ * Both connection and statement have a budget, so a teardown snapshot can fit before its hook deadline.
  */
-export const describeDatabaseActivity = async (url: string): Promise<string> => {
-  const sql = new SQL({ url, max: 1, connectionTimeout: connectTimeoutSeconds });
+export const describeDatabaseActivity = async (url: string, timeoutSeconds = connectTimeoutSeconds): Promise<string> => {
+  const target = new URL(url);
+  target.searchParams.set("statement_timeout", String(timeoutSeconds * 1_000));
+  const sql = new SQL({ url: target.toString(), max: 1, connectionTimeout: timeoutSeconds });
   try {
     const rows = await sql<{ pid: number; database: string; wait: string | null; blocked_by: number[]; seconds: number; query: string }[]>`
       SELECT pid, datname AS database, wait_event_type || ':' || wait_event AS wait,

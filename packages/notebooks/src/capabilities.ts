@@ -61,6 +61,7 @@ import {
 import { notebookCapabilityMessages } from "./capability-messages";
 import { notebooksCapabilityPresentation } from "./capability-presentation";
 import { NoteComposeInputSchema } from "./commands";
+import { noteSignClass } from "./lib/note-appearance";
 import { noteContentHash, summarizeNoteEditBlocks } from "./lib/note-edit";
 import { noteReaderView } from "./note-reader-view";
 import { NOTEBOOK_RESOURCE_TYPE, NOTEBOOKS_APP_ID, readableNotebookPrincipals } from "./service/access";
@@ -457,7 +458,7 @@ const runNoteSearch = async (input: UniversalSearchInput, context: CapabilityExe
     ref: { type: "notebooks.note", id: note.shortId },
     title: note.title,
     preview: cleanSearchSnippet(snippet) ?? compactSnippet(note.contentMd),
-    icon: "ti ti-file-text",
+    icon: noteSignClass(note.icon, "ti ti-file-text"),
     priority: 8,
     metadata: [
       { label: t.type, value: t.note },
