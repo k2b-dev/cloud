@@ -92,6 +92,7 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     resolvedNote && !resolvedNote.row ? await readNoteInNotebook(notebookId, resolvedNote.shortId) : (resolvedNote?.row ?? null);
 
   const selected = await loadSelectedNote({
+    requestId: c.req.header("x-request-id")?.slice(0, 200) ?? crypto.randomUUID(),
     notebookId,
     notebookShortId: notebook.shortId,
     selectedNoteId,
@@ -316,6 +317,7 @@ async function resolveSelectedNote(params: {
 }
 
 async function loadSelectedNote(params: {
+  requestId: string;
   geoCaller?: CapabilityCaller;
   notebookId: string;
   notebookShortId: string;
@@ -442,6 +444,7 @@ async function loadSelectedNote(params: {
   }
 
   const routeState = await loadSelectedNoteRouteState({
+    requestId: params.requestId,
     notebookId: params.notebookId,
     notebookShortId: params.notebookShortId,
     noteId: params.selectedNoteId,
