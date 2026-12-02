@@ -1,0 +1,110 @@
+import { i18n } from "@k2b/stdlib";
+import { useLocale } from "@k2b/ui";
+
+/** The words of "Recent", the start page of Files (cloud-dev/files-v2-mockup v4, image 14). */
+export const startMessages = i18n.define({
+  baseLocale: "en",
+  messages: {
+    en: {
+      files: "Files",
+      recent: "Recent",
+      activity: "Activity",
+      shares: "Shares",
+      storage: "Storage",
+      personal: "Personal",
+      folders: "Folders",
+      favorites: "Favorites",
+      showAllFavorites: "Show all",
+      showFewerFavorites: "Show fewer",
+      removeFavorite: (name: string) => `Remove ${name} from favorites`,
+      favoriteRemoved: "Removed from favorites.",
+      favoriteFailed: "The favorite could not be removed.",
+      noFavorites: "No favorites yet. Mark files or folders with the star in their details.",
+      recentTitle: "Opened lately",
+      noRecent: "Files you open or download appear here.",
+      today: "Today",
+      yesterday: "Yesterday",
+      opened: "opened",
+      newFromOthers: "New from others",
+      sinceYesterday: "since yesterday",
+      allActivity: "Activity",
+      noNews: "Nobody else changed anything in your storage since yesterday.",
+      newsFailed: "What others changed could not be loaded.",
+      someone: "Someone",
+      visitor: "A link visitor",
+      system: "Files",
+      did: (action: string) =>
+        (
+          ({
+            "file.create": "created",
+            "folder.create": "created",
+            "file.upload": "uploaded",
+            "file.overwrite": "overwrote",
+            "file.edit": "edited",
+            "item.rename": "renamed",
+            "item.move": "moved",
+            "item.copy": "copied",
+            "item.trash": "moved to the trash",
+            "item.restore": "restored",
+            "share.create": "shared",
+            "share.revoke": "revoked a link for",
+            "version.restore": "restored a version of",
+          }) as Record<string, string>
+        )[action] ?? "changed",
+    },
+    de: {
+      files: "Dateien",
+      recent: "Zuletzt",
+      activity: "Aktivität",
+      shares: "Freigaben",
+      storage: "Ablagen",
+      personal: "Persönlich",
+      folders: "Ordner",
+      favorites: "Favoriten",
+      showAllFavorites: "Alle anzeigen",
+      showFewerFavorites: "Weniger anzeigen",
+      removeFavorite: (name: string) => `${name} aus den Favoriten entfernen`,
+      favoriteRemoved: "Aus den Favoriten entfernt.",
+      favoriteFailed: "Der Favorit ließ sich nicht entfernen.",
+      noFavorites: "Noch keine Favoriten. Markiere Dateien oder Ordner in ihren Details mit dem Stern.",
+      recentTitle: "Zuletzt geöffnet",
+      noRecent: "Dateien, die du öffnest oder herunterlädst, erscheinen hier.",
+      today: "Heute",
+      yesterday: "Gestern",
+      opened: "geöffnet",
+      newFromOthers: "Neu von anderen",
+      sinceYesterday: "seit gestern",
+      allActivity: "Aktivität",
+      noNews: "Seit gestern hat niemand sonst etwas in deinen Ablagen geändert.",
+      newsFailed: "Was andere geändert haben, ließ sich nicht laden.",
+      someone: "Jemand",
+      visitor: "Ein Besucher eines Links",
+      system: "Dateien",
+      did: (action: string) =>
+        (
+          ({
+            "file.create": "hat angelegt:",
+            "folder.create": "hat angelegt:",
+            "file.upload": "hat hochgeladen:",
+            "file.overwrite": "hat überschrieben:",
+            "file.edit": "hat bearbeitet:",
+            "item.rename": "hat umbenannt:",
+            "item.move": "hat verschoben:",
+            "item.copy": "hat kopiert:",
+            "item.trash": "hat in den Papierkorb gelegt:",
+            "item.restore": "hat wiederhergestellt:",
+            "share.create": "hat geteilt:",
+            "share.revoke": "hat einen Link widerrufen:",
+            "version.restore": "hat eine Version wiederhergestellt:",
+          }) as Record<string, string>
+        )[action] ?? "hat geändert:",
+    },
+  },
+});
+
+export type StartMessages = ReturnType<typeof startMessages.resolve>["t"];
+
+export const useStartMessages = () => {
+  const locale = useLocale();
+  return () => startMessages.resolve([locale()]).t;
+};

@@ -42,6 +42,13 @@ export const showsOverview = (params: URLSearchParams, storageCount: number) =>
   !searchState(params) &&
   !["trash", "shares", "recent", "favorites", "activity"].includes(params.get("view") ?? "");
 
+/**
+ * "Zuletzt" is the start of Files: the address names no storage, folder, file, search or view. It replaces "Alle
+ * Ablagen", also for a single storage (Valentin, 02.12.2026).
+ */
+export const showsStart = (params: URLSearchParams) =>
+  !["base", "path", "file", "view"].some((key) => params.get(key)) && !searchState(params);
+
 const WHEN: readonly ActivityWhen[] = ["today", "7", "30", "365"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
