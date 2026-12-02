@@ -10106,6 +10106,10 @@
 .k2-ui .k2-loading .k2-row-marks > .k2-chip > .k2-chip-text > .k2-skel {
   width: 48px;
 }
+/* the time stands at the end of its column, as its text does, so the bars end on one edge with the marks */
+.k2-ui .k2-loading .k2-row-time > .k2-skel {
+  margin-left: auto;
+}
 /* Keep the chip's first flex child's baseline, with the original square bar's width and appearance. */
 .k2-ui .k2-loading .k2-row-marks > .k2-chip {
   background: none;

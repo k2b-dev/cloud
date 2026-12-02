@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser } from "playwright";
 import { createComponent } from "solid-js";
@@ -62,13 +62,6 @@ for (const width of [1440, 390])
           .locator(".k2-loading .k2-skel")
           .evaluateAll((bars) => bars.map((bar) => bar.getBoundingClientRect().width));
         console.info(JSON.stringify({ engine: browserName, width, example, geometry, widths }));
-        if (process.env.CLOUD_PHONE_SHOTS && width === 390 && example === "table-chip") {
-          mkdirSync(process.env.CLOUD_PHONE_SHOTS, { recursive: true });
-          for (const state of ["loaded", "loading"])
-            await page
-              .locator(`[data-state="${state}"]`)
-              .screenshot({ path: resolve(process.env.CLOUD_PHONE_SHOTS, `table-${state}-light-390.png`) });
-        }
         expect(geometry).toHaveLength(2);
         expect(geometry[0]!.height).toBeGreaterThan(0);
         expect(geometry[0]!.height).toBe(geometry[1]!.height);
@@ -100,6 +93,15 @@ for (const width of [1440, 390])
               rows.map((row) => ({ time: row.hasAttribute("data-time"), marks: !!row.querySelector(".k2-row-marks") })),
             );
           expect(slots).toEqual(loadedSlots);
+          // the bars of the time and the marks end on one edge, as the loaded row's do
+          const edges = await loading.locator(".k2-row").evaluateAll((rows) =>
+            rows.flatMap((row) => {
+              const time = row.querySelector(".k2-row-time > .k2-skel")?.getBoundingClientRect().right;
+              const marks = row.querySelector(".k2-row-marks > .k2-skel")?.getBoundingClientRect().right;
+              return time !== undefined && marks !== undefined ? [Math.abs(time - marks)] : [];
+            }),
+          );
+          for (const edge of edges) expect(edge).toBeLessThanOrEqual(0.5);
           if (example === "table-slots") expect(slots.map((slot) => slot.time)).toEqual([true, true, false]);
           const leads = await loading
             .locator(".k2-row")
