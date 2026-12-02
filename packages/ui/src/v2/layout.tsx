@@ -33,6 +33,7 @@ import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
 import { BarFold, Menu, type MenuEntry, type MenuItem } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
+import { createPaneFloat, PaneFloatContext } from "./pane-float";
 import { Empty, PlaceholderValue } from "./states";
 import { type StatusToolbar, StatusToolbarContext } from "./status-toolbar";
 import { type Action, type ColumnWidth, columnPx, draggable, type OnNavigate, type Person, type Status, type Width } from "./types";
@@ -683,7 +684,13 @@ export const Pane = (props: PaneProps) => {
   });
   // whether the status is a toolbar of the list (StatusRow, FilterBar): only a toolbar joins the head as one block
   const [toolbars, setToolbars] = createSignal<readonly StatusToolbar[]>([]);
-  const status = resolveChildren(() => <StatusToolbarContext.Provider value={setToolbars}>{props.status}</StatusToolbarContext.Provider>);
+  // the pane's floating bars, never two at once (pane-float.ts): its head, status and content share them
+  const float = createPaneFloat();
+  const status = resolveChildren(() => (
+    <PaneFloatContext.Provider value={float}>
+      <StatusToolbarContext.Provider value={setToolbars}>{props.status}</StatusToolbarContext.Provider>
+    </PaneFloatContext.Provider>
+  ));
   // the head's bar takes the toolbar between its start and its end, and says what it made of it
   const [block, setBlock] = createSignal<string>();
   const head = resolveChildren(() => {
@@ -701,7 +708,11 @@ export const Pane = (props: PaneProps) => {
         tell: setBlock,
       };
     };
-    return <HeadBlockContext.Provider value={claim}>{props.head}</HeadBlockContext.Provider>;
+    return (
+      <PaneFloatContext.Provider value={float}>
+        <HeadBlockContext.Provider value={claim}>{props.head}</HeadBlockContext.Provider>
+      </PaneFloatContext.Provider>
+    );
   });
   let section: HTMLElement | undefined;
   const sheet = () => props.detail === true && props.phone === "sheet" && props.back !== undefined;
@@ -809,7 +820,9 @@ export const Pane = (props: PaneProps) => {
       </Show>
       <div class="k2-scroll" data-scroll-preserve={props.scrollKey}>
         <ColumnsContext.Provider value={undefined}>
-          <InnerContext.Provider value={registerInner}>{props.children}</InnerContext.Provider>
+          <PaneFloatContext.Provider value={float}>
+            <InnerContext.Provider value={registerInner}>{props.children}</InnerContext.Provider>
+          </PaneFloatContext.Provider>
         </ColumnsContext.Provider>
       </div>
     </section>

@@ -1,0 +1,323 @@
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, untrack, useContext } from "solid-js";
+import { useLocale } from "../intl/locale";
+import { Button } from "./button";
+import { Icon } from "./marks";
+import { Menu, type MenuEntry, type MenuItem } from "./menu";
+import { PaneFloatContext, type StatusSelection } from "./pane-float";
+import { useSelectionMessages } from "./selection-messages";
+
+/** One deed on what is chosen. */
+export type SelectionAction = {
+  /** The words, such as "Verschieben"; they stay its name where the bar shows only its symbol. */
+  label: string;
+  /** A Tabler icon name without the `ti-` prefix: in a narrow column the action is its symbol. */
+  icon: string;
+  /** The one filled action of the bar, if any. */
+  primary?: boolean;
+  onClick: () => void;
+  disabled?: boolean;
+  /** The deed runs: its symbol turns, every other part of the bar rests. */
+  busy?: boolean;
+};
+
+export type SelectionBarProps = {
+  /** How many entries are chosen. With none the bar is not there; its room at the end of the list stays. */
+  count: number;
+  /**
+   * The whole list, where the server knows its number and runs the deeds on all of it: while the loaded entries are
+   * all chosen (`selected` false) the bar offers "Alle 312 wählen"; once taken (`selected`) it says "Alle 312
+   * ausgewählt". Leave it out where the server cannot act on the whole list.
+   */
+  all?: { total: number; selected: boolean; onSelect: () => void };
+  /** The deeds on what is chosen, in their order; at most one `primary`. What has no room goes into "…" from the end. */
+  actions: readonly SelectionAction[];
+  /**
+   * The rare deeds, always in "…" after the actions that had no room. A deed that destroys stands only here, `danger`,
+   * and asks first (`Dialog.confirm`).
+   */
+  more?: readonly MenuEntry[];
+  /** Clears what is chosen: "Aufheben" and Escape. */
+  onClear: () => void;
+  /** A deed that failed: its title and reason stay in the bar with "Erneut versuchen", and what is chosen stays. */
+  failure?: { title: string; reason: string; onRetry: () => void };
+};
+
+/** What Escape belongs to before the selection: an open dialog, menu or list, or a control that holds something open. */
+const ownedEscape = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [aria-expanded="true"]';
+/** The views and filters of a list, which rest while entries are chosen: another view would change what is chosen. */
+const resting = '.k2-tabs, .k2-fbar, .k2-order, [data-k2-part="StatusRow"]:not([data-selecting]) > .k2-bar-end';
+
+/**
+ * The floating bar of what is chosen in a list or table (approved mockup cloud-dev/selection-bar): the count, the deeds
+ * on it, "…" and "Aufheben" with Escape, at the bottom of its pane in the middle, in the shape of the `UnsavedBar`; on
+ * the phone across the pane above the safe area and the keyboard, in place of the floating main action. Put it last
+ * in the `Pane` of the list, also while nothing is chosen: the room of the bar stays at the end of the list, so the
+ * last entry stands above it scrolled to the end and nothing moves when it comes.
+ *
+ * - The bar measures its pane: below 600 px the actions keep their symbols; what still has no room goes whole into
+ *   "…" from the end, before the rare deeds (`more`). The count and the way out never go.
+ * - While entries are chosen the views and filters of the list rest: in place, at their height, quiet and out of reach.
+ * - One floating bar at a time: while the pane's `UnsavedBar` shows, what is chosen stands in the pane's `StatusRow`.
+ * - A toolbar with one Tab stop: the arrows, Home and End move in it. The count is said politely. Escape belongs to an
+ *   open menu or question first, then it clears; the focus goes back to where it came from, such as a row's box.
+ */
+export const SelectionBar = (props: SelectionBarProps) => {
+  const t = useSelectionMessages();
+  const locale = useLocale();
+  const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
+  const float = useContext(PaneFloatContext);
+  const yielded = () => float?.unsaved() === true;
+  const on = () => props.count > 0 && !yielded();
+  const busy = () => props.actions.some((action) => action.busy);
+  const count = () => (props.all?.selected ? t().all({ count: number(props.all.total) }) : t().chosen({ count: number(props.count) }));
+
+  // how many actions stand in the bar; the rest is in "…" (measured below)
+  const [shown, setShown] = createSignal(Number.POSITIVE_INFINITY);
+  const menu = createMemo((): MenuEntry[] => {
+    const folded: MenuItem[] = props.failure
+      ? []
+      : props.actions.slice(shown()).map((action) => ({
+          label: action.label,
+          icon: action.icon,
+          disabled: action.disabled || busy(),
+          onClick: action.onClick,
+        }));
+    const rare = props.more ?? [];
+    return [...folded, ...(folded.length && rare.length ? ["separator" as const] : []), ...rare];
+  });
+
+  let bar: HTMLDivElement | undefined;
+  /** Where the focus was before the bar: a row's box, the head's box; it goes back there when the selection clears. */
+  let before: HTMLElement | undefined;
+  const clear = () => {
+    if (busy()) return;
+    const held = bar?.contains(document.activeElement) === true || document.activeElement === document.body;
+    props.onClear();
+    if (held) queueMicrotask(() => before?.isConnected && before.focus());
+  };
+
+  // While the UnsavedBar shows, what is chosen stands in the status row.
+  createEffect(() => {
+    if (!float || !yielded() || props.count === 0) return;
+    onCleanup(
+      float.offer(
+        (): StatusSelection => ({
+          count: count(),
+          actions: [
+            ...props.actions.map((action) => ({ ...action, disabled: action.disabled || (busy() && !action.busy) })),
+            ...(props.more?.length ? [{ label: t().more, icon: "dots", items: props.more }] : []),
+          ],
+          clear: { label: t().clearSelection, onClick: clear, disabled: busy() },
+        }),
+      ),
+    );
+  });
+
+  onMount(() => {
+    if (!bar) return;
+    const own = bar;
+    const pane = own.closest<HTMLElement>(".k2-pane") ?? own.parentElement ?? own;
+
+    // the views and filters of the list rest while entries are chosen
+    createEffect(() => {
+      if (!on()) return;
+      const scopes = [pane.querySelector(':scope > [data-slot="head"]'), pane.querySelector(':scope > [data-slot="status"]')];
+      // a list that is the workspace's own column (not a detail) rests the views of the workspace's head too
+      const main = pane.parentElement?.closest(".k2-ws-main");
+      const own =
+        pane.parentElement === main || (pane.parentElement?.classList.contains("k2-split") && pane.parentElement.parentElement === main);
+      if (main && own && !pane.hasAttribute("data-detail")) scopes.push(main.querySelector(':scope > [data-slot="head"]'));
+      const parts = scopes.flatMap((scope) => (scope ? [...scope.querySelectorAll<HTMLElement>(resting)] : []));
+      for (const part of parts) {
+        part.setAttribute("data-k2-resting", "");
+        part.inert = true;
+      }
+      onCleanup(() => {
+        for (const part of parts) {
+          part.removeAttribute("data-k2-resting");
+          part.inert = false;
+        }
+      });
+    });
+
+    // The bar measures its pane: with every action at its whole width, how many fit beside the count and the way out.
+    const fit = () => {
+      if (!on() || props.failure) return setShown(Number.POSITIVE_INFINITY);
+      own.setAttribute("data-k2-measuring", "");
+      const items = [...own.querySelectorAll<HTMLElement>(":scope > .k2-selbar-acts > .k2-selbar-item")];
+      const widths = items.map((item) => item.getBoundingClientRect().width + 2);
+      const whole = own.getBoundingClientRect().width;
+      const more = own.querySelector(":scope > .k2-selbar-more")
+        ? 0
+        : Number.parseFloat(getComputedStyle(own).getPropertyValue("--k2-selbar-button")) + 2;
+      own.removeAttribute("data-k2-measuring");
+      // 12 px from the pane's edges on the phone, 16 px on a wide screen
+      const room = pane.clientWidth - (matchMedia("not all and (min-width: 768px)").matches ? 24 : 32);
+      let fits = items.length;
+      let need = whole;
+      while (fits > 0 && need > room + 0.5) {
+        fits -= 1;
+        need -= widths[fits]!;
+        if (fits === items.length - 1) need += more;
+      }
+      setShown(fits);
+    };
+    let frame = 0;
+    const later = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    };
+    const sizes = new ResizeObserver(later);
+    sizes.observe(pane);
+    onCleanup(() => {
+      sizes.disconnect();
+      cancelAnimationFrame(frame);
+    });
+    createEffect(() => {
+      // a new selection, other actions, a failure or other words: measure again
+      on();
+      props.actions.length;
+      props.failure;
+      props.all?.selected;
+      for (const action of props.actions) action.label;
+      untrack(later);
+    });
+
+    // one Tab stop: the arrows, Home and End move in the bar
+    const stops = () =>
+      [...own.querySelectorAll<HTMLElement>("button:not([disabled]), a[href]")].filter((item) => item.getClientRects().length > 0);
+    let stop: HTMLElement | undefined;
+    const rove = () => {
+      const items = stops();
+      if (!stop || !items.includes(stop)) stop = items[0];
+      for (const item of items) item.tabIndex = item === stop ? 0 : -1;
+    };
+    const watch = new MutationObserver(rove);
+    watch.observe(own, { subtree: true, childList: true, attributes: true, attributeFilter: ["disabled", "data-folded", "hidden"] });
+    rove();
+    onCleanup(() => watch.disconnect());
+    own.addEventListener("focusin", (event) => {
+      if (event.target instanceof HTMLElement && stops().includes(event.target)) {
+        stop = event.target;
+        rove();
+      }
+    });
+    own.addEventListener("keydown", (event) => {
+      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key) || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.target instanceof Element && event.target.closest(ownedEscape) && event.target.closest(".k2-selbar") !== own) return;
+      const items = stops();
+      const at = items.indexOf(document.activeElement as HTMLElement);
+      if (at < 0) return;
+      const rtl = getComputedStyle(own).direction === "rtl";
+      const step = (event.key === "ArrowRight") !== rtl ? 1 : -1;
+      const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : (at + step + items.length) % items.length;
+      event.preventDefault();
+      stop = items[next];
+      rove();
+      stop?.focus();
+    });
+
+    // where the focus comes from, and Escape
+    const remember = (event: FocusEvent) => {
+      if (event.target instanceof HTMLElement && !own.contains(event.target) && pane.contains(event.target)) before = event.target;
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || !on()) return;
+      const target = event.target;
+      if (target instanceof Element && target !== document.body && (!pane.contains(target) || target.closest(ownedEscape))) return;
+      event.preventDefault();
+      clear();
+    };
+    document.addEventListener("focusin", remember);
+    document.addEventListener("keydown", escape);
+    onCleanup(() => {
+      document.removeEventListener("focusin", remember);
+      document.removeEventListener("keydown", escape);
+    });
+  });
+
+  return (
+    <div
+      ref={bar}
+      class="k2-selbar"
+      data-k2-part="SelectionBar"
+      role="toolbar"
+      aria-label={t().region}
+      data-on={on() ? "" : undefined}
+      data-failed={props.failure ? "" : undefined}
+      inert={!on()}
+    >
+      <Show
+        when={props.failure}
+        fallback={
+          <span class="k2-selbar-count" aria-live="polite">
+            {count()}
+          </span>
+        }
+      >
+        {(failure) => (
+          <span class="k2-selbar-fail" role="alert">
+            <Icon name="alert-circle" />
+            <span class="k2-selbar-why">
+              <b>{failure().title}</b>
+              <span class="k2-selbar-colon">: </span>
+              <span class="k2-selbar-reason">{failure().reason}</span>
+            </span>
+          </span>
+        )}
+      </Show>
+      <Show when={props.all && !props.all.selected && !props.failure}>
+        <Button variant="text" disabled={busy()} onClick={() => props.all?.onSelect()}>
+          {t().selectAll({ count: number(props.all?.total ?? 0) })}
+        </Button>
+      </Show>
+      <span class="k2-selbar-sep" aria-hidden="true" />
+      <span class="k2-selbar-acts">
+        <Show
+          when={props.failure}
+          fallback={
+            <For each={props.actions}>
+              {(action, index) => (
+                <span class="k2-selbar-item" data-folded={index() >= shown() ? "" : undefined}>
+                  <Button
+                    variant={action.primary ? "primary" : "ghost"}
+                    icon={action.icon}
+                    label={action.label}
+                    title={action.label}
+                    disabled={action.disabled || (busy() && !action.busy)}
+                    busy={action.busy}
+                    onClick={() => action.onClick()}
+                  >
+                    {action.label}
+                  </Button>
+                </span>
+              )}
+            </For>
+          }
+        >
+          {(failure) => (
+            <span class="k2-selbar-item">
+              <Button variant="ghost" icon="refresh" label={t().retry} title={t().retry} onClick={() => failure().onRetry()}>
+                {t().retry}
+              </Button>
+            </span>
+          )}
+        </Show>
+      </span>
+      <Show when={menu().length > 0}>
+        <span class="k2-selbar-more">
+          <Menu label={t().more} items={menu()} disabled={busy()} />
+        </span>
+      </Show>
+      <span class="k2-selbar-sep" aria-hidden="true" />
+      <span class="k2-selbar-clear">
+        <Button variant="ghost" icon="x" label={t().clearSelection} title={t().clearSelection} disabled={busy()} onClick={clear}>
+          <span>{t().clear}</span>
+          <kbd aria-hidden="true" data-k2-glyph="">
+            Esc
+          </kbd>
+        </Button>
+      </span>
+    </div>
+  );
+};

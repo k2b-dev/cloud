@@ -92,6 +92,7 @@ const catalogs = {
   V2Controls: (await import("../v2/control-messages")).checkControlMessages,
   V2Now: (await import("../v2/now-line")).checkNowMessages,
   V2Unsaved: (await import("../v2/unsaved-messages")).checkUnsavedMessages,
+  V2Selection: (await import("../v2/selection-messages")).checkSelectionMessages,
 };
 
 describe("@k2b/ui message catalogs", () => {

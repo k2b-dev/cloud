@@ -8819,6 +8819,37 @@
   display: flex;
 }
 
+/* The one shape of the floating bars (UnsavedBar, SelectionBar), the notebook's tool pill (.nb-pill): 44 px, round, a
+   1 px line, the float shadow, round buttons of 32 px, 20 px above the bottom of their pane; on the phone 56 px with
+   round buttons of 44 px to touch (approved mockup cloud-dev/selection-bar v4). */
+.k2-ui :is(.k2-scroll > .k2-unsaved, .k2-selbar) {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 44px;
+  border: 1px solid var(--k2-line);
+  border-radius: 22px;
+  background: var(--k2-surface);
+  color: var(--k2-text);
+  box-shadow: var(--k2-float);
+  font: var(--k2-t-row);
+}
+.k2-ui :is(.k2-scroll > .k2-unsaved, .k2-selbar) .k2-btn {
+  height: 32px;
+  border-radius: 16px;
+}
+@media not all and (min-width: 768px) {
+  .k2-ui :is(.k2-scroll > .k2-unsaved, .k2-selbar) {
+    height: 56px;
+    border-radius: 28px;
+  }
+  .k2-ui :is(.k2-scroll > .k2-unsaved, .k2-selbar) .k2-btn {
+    height: 44px;
+    border-radius: 22px;
+  }
+}
+
 /* UnsavedBar: the unsaved changes of a settings form (look rule 12), "• 1 Änderung nicht gespeichert · Verwerfen ·
    Speichern" on a light floating card (the approved settings frames: one line, an edge and a shadow, no lines of the
    frame), 22 px above the bottom of its pane, in the middle. It never covers what it is about: while it shows, the pane
@@ -8827,31 +8858,29 @@
    pane it spans the pane, 12 px from its edges and 16 px above the bottom and the safe area. */
 .k2-ui .k2-pane:has(> .k2-scroll > .k2-unsaved) {
   position: relative;
-  /* the bar (its control and 8 px around it), 12 px over it, and under it 22 px, or on a narrow pane 16 px and the
-     safe area, whichever is more */
-  padding-bottom: calc(var(--k2-h-control-small) + 16px + 12px + max(22px, 16px + env(safe-area-inset-bottom, 0px)));
+  /* the bar (44 px), 12 px over it, and under it 20 px, or on a narrow pane 16 px and the safe area, whichever is
+     more */
+  padding-bottom: calc(44px + 12px + max(20px, 16px + env(safe-area-inset-bottom, 0px)));
 }
 .k2-ui .k2-scroll > .k2-unsaved {
   position: sticky;
-  bottom: 22px;
+  bottom: 20px;
   z-index: 3;
   align-self: center;
   max-width: calc(100% - 24px);
-  margin: auto 0 22px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 8px 8px 16px;
-  background: var(--k2-surface);
-  color: var(--k2-text);
-  border-radius: 12px;
-  box-shadow: 0 0 0 1px var(--k2-card-edge), var(--k2-float);
-  font: var(--k2-t-row);
+  margin: auto 0 20px;
+  padding: 0 6px 0 16px;
+}
+.k2-ui .k2-unsaved > .k2-dot {
+  margin-right: 8px;
+}
+.k2-ui .k2-unsaved > .k2-unsaved-text {
+  margin-right: 10px;
 }
 /* docked in the pane's room, out of the column's flow */
 .k2-ui .k2-pane > .k2-scroll > .k2-unsaved {
   position: absolute;
-  bottom: 22px;
+  bottom: 20px;
   left: 50%;
   translate: -50% 0;
   margin: 0;
@@ -8878,10 +8907,14 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* its buttons in the small control height, as in the mockup: the bar stays one slim line */
+/* its buttons round, 32 px, the quiet one without a frame: the bar stays one slim line */
 .k2-ui .k2-unsaved > .k2-btn {
   flex: none;
-  height: var(--k2-h-control-small);
+  padding: 0 12px;
+}
+.k2-ui .k2-unsaved > .k2-btn:not([data-variant="primary"]) {
+  border-color: transparent;
+  background: none;
 }
 /* the end fade of a column gives way while the bar stands at its bottom: it would wash the bar out */
 .k2-ui .k2-split > .k2-pane > .k2-scroll:has(> .k2-unsaved) {
@@ -8921,6 +8954,9 @@
    bottom of the window, in the column's flow, with the room of its own height at the end (the last row stands above
    it scrolled to the end), and the pane keeps no room of its own. */
 @media not all and (min-width: 768px) {
+  .k2-ui .k2-pane:has(> .k2-scroll > .k2-unsaved) {
+    padding-bottom: calc(56px + 12px + 16px + env(safe-area-inset-bottom, 0px));
+  }
   .k2-ui .k2-split > .k2-pane:not([data-detail]):has(> .k2-scroll > .k2-unsaved) {
     position: static;
     padding-bottom: 0;
@@ -8929,6 +8965,203 @@
     position: sticky;
     left: auto;
     right: auto;
+  }
+}
+
+/* SelectionBar: what is chosen in a list (approved mockup cloud-dev/selection-bar): the count, its deeds, "…" and
+   "Aufheben" on a floating pill at the bottom of its pane, in the middle, 20 px above the edge; the shape of the
+   notebook's tool pill and of the UnsavedBar: 44 px, round, a 1 px line, the float shadow, 6 px inside, round buttons
+   of 32 px. On the phone across the pane, 12 px from its edges, 56 px high with buttons of 44 px. */
+.k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar) {
+  position: relative;
+}
+.k2-ui .k2-selbar {
+  --k2-selbar-button: 32px;
+  position: absolute;
+  z-index: 3;
+  bottom: 20px;
+  left: 50%;
+  translate: -50% 0;
+  max-width: calc(100% - 32px);
+  padding: 0 6px;
+  white-space: nowrap;
+}
+/* the bar is there while entries are chosen; its room at the end of the list always is (below) */
+.k2-ui .k2-selbar:not([data-on]) {
+  visibility: hidden;
+}
+/* measured at its whole width once, before the browser paints (selection-bar.tsx) */
+.k2-ui .k2-selbar[data-k2-measuring] {
+  max-width: none;
+  width: max-content;
+}
+.k2-ui .k2-selbar-count {
+  flex: none;
+  padding: 0 8px 0 10px;
+}
+.k2-ui .k2-selbar-sep {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin: 0 6px;
+  background: var(--k2-line);
+}
+.k2-ui .k2-selbar-acts {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+}
+.k2-ui .k2-selbar-item {
+  display: flex;
+  flex: none;
+}
+.k2-ui .k2-selbar-item[data-folded] {
+  display: none;
+}
+.k2-ui .k2-selbar[data-k2-measuring] .k2-selbar-item[data-folded] {
+  display: flex;
+}
+.k2-ui .k2-selbar .k2-btn {
+  flex: none;
+  padding: 0 12px;
+  gap: 6px;
+  border: 0;
+}
+.k2-ui .k2-selbar .k2-btn[data-variant="ghost"] {
+  color: var(--k2-n800);
+}
+.k2-ui .k2-selbar .k2-btn[data-variant="ghost"] > .k2-icon {
+  color: var(--k2-text-2);
+}
+.k2-ui .k2-selbar .k2-btn[data-variant="text"] {
+  padding: 0 10px;
+}
+.k2-ui .k2-selbar-more .k2-btn {
+  width: var(--k2-selbar-button);
+  padding: 0;
+  justify-content: center;
+}
+.k2-ui .k2-selbar-clear .k2-btn-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.k2-ui .k2-selbar-clear kbd {
+  font: 500 10.5px/1 var(--k2-font-mono);
+  padding: 2px 4px;
+  border: 1px solid var(--k2-line);
+  border-radius: 5px;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-selbar-fail {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0 8px 0 10px;
+  color: var(--k2-bad);
+}
+.k2-ui .k2-selbar-why {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.k2-ui .k2-selbar-why > b {
+  font-weight: 500;
+}
+/* The room of the bar stays at the end of the list, chosen or not: nothing moves when it comes, and scrolled to the end
+   the last entry stands above it (the bar, 20 px under it and 12 px over it). A table that scrolls in itself (a virtual
+   table, a grid) keeps it at its own end. */
+.k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar) {
+  --k2-selbar-room: calc(44px + 20px + 12px);
+}
+.k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar):not(:has(> .k2-scroll > :is(.k2-table-scroll[data-virtual], .k2-table-scroll[data-grid]))) > .k2-scroll {
+  padding-bottom: var(--k2-selbar-room);
+}
+.k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar) > .k2-scroll > :is(.k2-table-scroll[data-virtual], .k2-table-scroll[data-grid]) {
+  padding-bottom: var(--k2-selbar-room);
+}
+/* while entries are chosen the views and filters of the list rest: in place, at their height, quiet and out of reach */
+.k2-ui [data-k2-resting] :is(.k2-tab, .k2-btn, .k2-chip, .k2-fbar-item) {
+  color: var(--k2-subtle);
+}
+.k2-ui [data-k2-resting] .k2-tab[aria-current] {
+  border-bottom-color: var(--k2-n200);
+}
+/* the bar measures its pane: below 600 px the actions keep their symbols; the words stay their names */
+@container k2-pane (max-width: 599px) {
+  .k2-ui .k2-selbar-acts .k2-btn-label,
+  .k2-ui .k2-selbar-clear .k2-btn-label {
+    display: none;
+  }
+  .k2-ui .k2-selbar-acts .k2-btn,
+  .k2-ui .k2-selbar-clear .k2-btn {
+    width: var(--k2-selbar-button);
+    padding: 0;
+    justify-content: center;
+  }
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-selbar {
+    --k2-selbar-button: 44px;
+    left: 12px;
+    right: 12px;
+    translate: none;
+    max-width: none;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    padding: 0 5px 0 6px;
+  }
+  .k2-ui .k2-selbar-acts {
+    margin-left: auto;
+  }
+  .k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar) {
+    --k2-selbar-room: calc(56px + 16px + 12px + env(safe-area-inset-bottom, 0px));
+  }
+  /* a grid table gives way to its rows of two lines on the phone, which stand in the pane's own scroll */
+  .k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar):has(> .k2-scroll > .k2-table-scroll[data-grid]) > .k2-scroll {
+    padding-bottom: var(--k2-selbar-room);
+  }
+  /* a failure keeps its whole reason: the bar grows upwards, over the list's room, and moves nothing */
+  .k2-ui .k2-selbar[data-failed] {
+    height: auto;
+    min-height: 56px;
+    padding-block: 5px;
+  }
+  .k2-ui .k2-selbar[data-failed] .k2-selbar-acts {
+    margin-left: 0;
+  }
+  .k2-ui .k2-selbar-fail {
+    flex: 1;
+    align-items: flex-start;
+    margin-right: 4px;
+  }
+  .k2-ui .k2-selbar-why {
+    display: grid;
+  }
+  .k2-ui .k2-selbar-colon {
+    display: none;
+  }
+  .k2-ui .k2-selbar-reason {
+    font: var(--k2-t-meta);
+    white-space: normal;
+  }
+  /* the floating main action gives way while entries are chosen */
+  .k2-ui .k2-ws:has(.k2-selbar[data-on]) > .k2-fab {
+    display: none;
+  }
+  /* a split's list is the page on the phone and the page scrolls: the bar keeps its place at the bottom of the window,
+     in the list's flow, and its height is the room at the end */
+  .k2-ui .k2-split > .k2-pane:not([data-detail]):has(> .k2-scroll > .k2-selbar) {
+    position: static;
+  }
+  .k2-ui .k2-split > .k2-pane:not([data-detail]) > .k2-scroll > .k2-selbar {
+    position: sticky;
+    left: auto;
+    right: auto;
+    margin: auto 12px calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+  .k2-ui .k2-split > .k2-pane:not([data-detail]):has(> .k2-scroll > .k2-selbar) > .k2-scroll {
+    padding-bottom: 0;
   }
 }
 

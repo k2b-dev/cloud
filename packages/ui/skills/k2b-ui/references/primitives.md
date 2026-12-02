@@ -1526,6 +1526,22 @@ For a button whose only deed is its menu, use `Menu` with words or an
   `short` words replace the label there, and actions with `folds` move into
   its "…". Not for a page's own actions (head) or a form's save
   (`UnsavedBar`).
+- `SelectionBar`: `count`, `actions: { label, icon, primary?, onClick,
+  disabled?, busy? }[]`, `more?` (menu entries), `onClear`, `all?: {
+  total, selected, onSelect }`, `failure?: { title, reason, onRetry }`.
+  What is chosen in a list or table: the count, its deeds, "…" and
+  "Aufheben" (Escape) on a floating pill at the bottom of the pane, in the
+  middle, 44 px (56 px across the pane on the phone, where the floating main
+  action gives way). Put it last in the `Pane` of the list, also while
+  nothing is chosen: its room stays at the end of the list, so nothing
+  moves when it comes. Below 600 px of the pane the actions keep their
+  symbols; what has no room goes into "…" from the end, before `more`. A
+  deed that destroys stands only in `more`, `danger`, and asks first. While
+  entries are chosen the views and filters of the list rest in place. While
+  the pane's `UnsavedBar` shows, what is chosen stands in its `StatusRow`:
+  one floating bar at a time. Offer `all` only where the server knows the
+  number and runs the deed on the whole list. Use it in place of
+  `StatusRow selection` in a list.
 - `useToast()`: call it in the component, then
   `toast("In „Lieferanten“ verschoben", { undo: moveBack, status: "ok" })`.
   The returned id goes to `toast.dismiss(id)` to close only that toast without running its action, even before the Workspace loads; gone or unknown ids do nothing.
