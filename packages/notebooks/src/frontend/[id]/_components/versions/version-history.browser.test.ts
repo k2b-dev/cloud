@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
 import { hoverInPlace, launchBrowser, pageErrors, settled } from "../../../../../../ui/test/browser";
+import { recordLoadedList } from "../../../../../test/loaded-list-proof";
 import type { VersionSample } from "./version-history.browser-harness";
 
 const ui = `${resolve(import.meta.dir, "../../../../../../ui")}/`;
@@ -141,8 +142,12 @@ for (const width of [1440, 390])
       const height = (await notice.boundingBox())!.height;
       expect(await page.locator(".nb-vr").count()).toBe(3);
       if (process.env.QM_SCREENSHOTS === "1") await page.screenshot({ path: `notebooks-validation/versions-failed-light-${width}.png` });
-      await notice.getByRole("button", { name: "Erneut versuchen" }).click();
+      const retry = notice.getByRole("button", { name: "Erneut versuchen" });
+      await retry.focus();
+      await retry.press("Enter");
       await page.locator('[data-k2-part="Loading"]').waitFor();
+      expect(await retry.isEnabled()).toBe(true);
+      expect(await retry.evaluate((button) => button === document.activeElement)).toBe(true);
       expect(await strip!.evaluate((element) => element.isConnected)).toBe(true);
       expect((await notice.boundingBox())!.height).toBe(height);
       expect(await page.locator('[data-k2-part="Failed"]').count()).toBe(0);
@@ -152,6 +157,17 @@ for (const width of [1440, 390])
       await notice.waitFor({ state: "detached" });
     } finally {
       release();
+      await page.context().close();
+    }
+  }, 60_000);
+for (const width of [1440, 390])
+  test(`${width}: loaded versions keep main boxes and styles`, async () => {
+    const page = await open({ viewport: { width, height: 900 }, colorScheme: "light" }, "de", false, null, "paged");
+    try {
+      await settle(page);
+      expect(await page.locator(".nb-vr").count()).toBe(3);
+      await recordLoadedList(`versions-loaded-light-${width}`, page.locator(".nb-versions"), page);
+    } finally {
       await page.context().close();
     }
   }, 60_000);

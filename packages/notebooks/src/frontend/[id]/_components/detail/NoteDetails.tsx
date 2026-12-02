@@ -1124,32 +1124,41 @@ export default function NoteDetails(props: NoteDetailsProps) {
                   <h3 id="nb-details-linked-by">
                     {t().linkedBy} <em>{formatCount(backlinksTotal())}</em>
                   </h3>
-                  <div class="nb-section-frame">
-                    <List label={t().linkedBy}>
-                      <For each={backlinks()}>
-                        {(link) => (
-                          <Row
-                            href={linkItem(link).href}
-                            lines={[linkItem(link).title]}
-                            time={linkItem(link).trailing ?? relative(link.updatedAt)}
-                          />
-                        )}
-                      </For>
-                    </List>
-                    <Show when={backlinksLoading()}>
-                      <Loading rows={Math.max(1, Math.min(BACKLINKS_PAGE, backlinksTotal() - backlinks().length))} lines={1} time />
-                    </Show>
+                  <div class="nb-lrows">
+                    <For each={backlinks()}>
+                      {(link) => (
+                        <a class="nb-lrow" href={linkItem(link).href}>
+                          <span class="nb-nm">{linkItem(link).title}</span>
+                          <span class="nb-meta">{linkItem(link).trailing ?? relative(link.updatedAt)}</span>
+                        </a>
+                      )}
+                    </For>
                   </div>
+                  <Show when={backlinksLoading()}>
+                    <div class="nb-backlinks-loading">
+                      <span class="sr-only" role="status" aria-live="polite">
+                        {t().loadingMore}
+                      </span>
+                      <div aria-hidden="true">
+                        <For each={Array.from({ length: Math.max(1, Math.min(BACKLINKS_PAGE, backlinksTotal() - backlinks().length)) })}>
+                          {() => (
+                            <div class="nb-lrow nb-lrow-loading">
+                              <span class="nb-nm">
+                                <span class="nb-link-bar" />
+                              </span>
+                              <span class="nb-meta">
+                                <span class="nb-link-bar" />
+                              </span>
+                            </div>
+                          )}
+                        </For>
+                      </div>
+                    </div>
+                  </Show>
                   {/* A failed page keeps the loaded rows and says so with Retry. */}
                   <Show when={backlinksFailed()}>
-                    <div class="nb-section-frame">
-                      <Notice
-                        inset
-                        tone="bad"
-                        actions={[
-                          { label: t().retry, icon: "refresh", disabled: backlinksLoading(), onClick: () => void loadMoreBacklinks() },
-                        ]}
-                      >
+                    <div class="nb-notice-frame">
+                      <Notice inset tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void loadMoreBacklinks() }]}>
                         {t().backlinksLoadShort}
                       </Notice>
                     </div>
@@ -1389,7 +1398,8 @@ export default function NoteDetails(props: NoteDetailsProps) {
                     void noteActivity.loadMore();
                   },
                 }
-              : !noteActivity.loadingMore() && (activityExpanded() || hiddenActivity() > 0)
+              : // Keep Show less mounted during a read: removing it while inserting loading rows moves the Notice and loses focus.
+                activityExpanded() || hiddenActivity() > 0
                 ? {
                     label: activityExpanded() ? t().showLess : t().showMore({ count: hiddenActivity() }),
                     onClick: () => setActivityExpanded(!activityExpanded()),
@@ -1437,7 +1447,6 @@ export default function NoteDetails(props: NoteDetailsProps) {
                 {
                   label: t().reload,
                   icon: "refresh",
-                  disabled: noteActivity.loadingMore() || noteActivity.refreshing(),
                   onClick: retryActivity,
                 },
               ]}

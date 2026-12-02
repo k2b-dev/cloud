@@ -499,7 +499,6 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
                     {
                       label: t().retry,
                       icon: "refresh",
-                      disabled: versionPages.loadingMore(),
                       onClick: () => void versionPages.loadMore(),
                     },
                   ]}

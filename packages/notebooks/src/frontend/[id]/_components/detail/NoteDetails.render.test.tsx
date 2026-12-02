@@ -173,7 +173,7 @@ describe("the note's details on v2", () => {
         const linkedBy = titled(document, "Verlinkt von");
         expect(text(linkedBy)).toContain("Onboarding");
         expect(text(linkedBy)).toContain("Handbuch Versand");
-        expect(text(linkedBy?.querySelector(".k2-row") ?? null)).not.toContain("Verlinkt von");
+        expect(text(linkedBy?.querySelector(".nb-lrow") ?? null)).not.toContain("Verlinkt von");
         expect(titled(document, "Verweist auf")?.querySelector('a[href="/app/notebooks/book01/notes/n5"]')).not.toBeNull();
         expect(titled(document, "Verknüpfungen")).toBeNull();
       },

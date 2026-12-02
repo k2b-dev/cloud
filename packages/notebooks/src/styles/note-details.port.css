@@ -106,8 +106,8 @@
 .nb-details .nb-dsec:first-child {
   border-top: 0;
 }
-/* Lists, loading rows and inset notices own their edge, so their frame spans the section's full width. */
-.nb-details .nb-section-frame {
+/* An inset notice owns its edge, so its frame spans the section's full width. */
+.nb-details .nb-notice-frame {
   margin-inline: calc(-1 * var(--k2-edge));
 }
 /* The outline is a v2 List (tree lines, #4759) whose rows carry the pane's edge themselves; the section already
@@ -154,6 +154,18 @@
   white-space: nowrap;
   font: var(--k2-t-meta);
   color: var(--k2-n500);
+}
+/* Later backlink pages keep the port rows geometry, including the two text baselines. */
+.nb-details .nb-lrow-loading .nb-nm {
+  width: 55%;
+}
+.nb-details .nb-lrow-loading .nb-meta {
+  width: 48px;
+}
+.nb-details .nb-link-bar {
+  display: block;
+  height: 1lh;
+  background: linear-gradient(var(--k2-n100) 0 0) left center / 100% 12px no-repeat;
 }
 .nb-details a.nb-lrow:hover .nb-nm,
 .nb-details button.nb-lrow:hover .nb-nm {
