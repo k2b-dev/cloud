@@ -22,12 +22,12 @@ import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { InBarStart, watchFold } from "./bar-fold";
 import { ActionButton } from "./button";
-import { SidebarDeedsContext } from "./columns-context";
+import { RailContext } from "./columns-context";
 import { RowOpen } from "./content";
 import { Input, MarkCheck } from "./controls";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Dot, Icon, Mark, type MarkProps, RecordMark } from "./marks";
-import { Menu, type MenuEntry, type MenuItem, MenuTab } from "./menu";
+import { Menu, type MenuEntry, type MenuItem, MenuTab, RailMenu } from "./menu";
 import type { NavDrop } from "./nav-drop";
 import type { NavFace } from "./nav-face";
 import type { NavTreeGroup } from "./nav-tree";
@@ -101,7 +101,11 @@ export type NavItem = NavEntryBase &
     | {
         /** The entries it folds away; they stand one level further in. */
         items: readonly NavItem[];
-        icon?: undefined;
+        /**
+         * Its symbol in the rail, where the entry opens its entries as a menu beside it (`Workspace collapsible`). A fold
+         * without one keeps its sidebar from the rail.
+         */
+        icon?: string;
         face?: undefined;
         color?: undefined;
         href?: undefined;
@@ -271,7 +275,7 @@ const NavRunning = (props: { label: string }) => (
 
 const NavEntry = (props: { item: NavItem; level?: number }): JSX.Element => (
   <Show when={props.item.items} fallback={<NavPlace item={props.item} level={levelOf(props.item, props.level)} />}>
-    {(items) => <NavFold item={props.item} items={items()} level={levelOf(props.item, props.level)} />}
+    {(items) => <NavFold item={props.item} items={items()} level={levelOf(props.item, props.level)} top={props.level === undefined} />}
   </Show>
 );
 
@@ -341,8 +345,24 @@ const currentNavPath = (items: readonly NavItem[]): string[] | undefined => {
   }
 };
 
+/** The entries of a fold as a menu beside the rail. */
+const railEntries = (items: readonly NavItem[], locale: string): MenuItem[] =>
+  items.map((item) => ({
+    label: item.label,
+    icon: item.icon,
+    color: item.color,
+    href: item.href,
+    onNavigate: item.onNavigate,
+    onClick: item.onClick,
+    checked: item.current || undefined,
+    meta: item.count === undefined ? undefined : countIn(item.count, locale),
+    items: item.items && railEntries(item.items, locale),
+  }));
+
 /** A folding entry: a button that shows or hides its entries below it, one level further in. */
-const NavFold = (props: { item: NavItem; items: readonly NavItem[]; level: number }) => {
+const NavFold = (props: { item: NavItem; items: readonly NavItem[]; level: number; top: boolean }) => {
+  const locale = useLocale();
+  const rail = useContext(RailContext);
   const id = createUniqueId();
   const current = createMemo(() => JSON.stringify(currentNavPath(props.items)));
   const holdsCurrent = () => current() !== undefined;
@@ -375,6 +395,23 @@ const NavFold = (props: { item: NavItem; items: readonly NavItem[]; level: numbe
       <div class="k2-nav-fold" id={id} role="group" aria-labelledby={`${id}-fold`} hidden={!open()}>
         <Index each={props.items}>{(item) => <NavEntry item={item()} level={props.level + 1} />}</Index>
       </div>
+      {/* the rail's way to the same entries: its symbol opens them as a menu to the side (v2.css shows one of the two) */}
+      <Show when={props.top && rail?.wanted() && props.item.icon}>
+        {(icon) => (
+          <span class="k2-nav-rail" data-holds-current={holdsCurrent() ? "" : undefined}>
+            <RailMenu
+              icon={icon()}
+              label={[props.item.label, props.item.count === undefined ? undefined : countIn(props.item.count, locale())]
+                .filter(Boolean)
+                .join(", ")}
+              items={[{ title: props.item.label, items: railEntries(props.items, locale()) }]}
+            />
+            <Show when={props.item.count !== undefined}>
+              <span class="k2-ni-count" aria-hidden="true" />
+            </Show>
+          </span>
+        )}
+      </Show>
     </>
   );
 };
@@ -390,8 +427,11 @@ export const Nav = (props: NavProps) => {
   // A part passed as JSX is made once, here, and read from here (as `Workspace` does with its parts).
   const list = resolveChildren(() => props.list);
   const switcher = resolveChildren(() => props.switcher);
-  // the main action and the symbols also stand at the start of the Workspace's head while the sidebar does not stand
-  const release = useContext(SidebarDeedsContext)?.({ primary: () => props.primary, actions: () => props.actions });
+  // a rail shows symbols only: a tree, a search field, the app's own rows or a fold without a symbol have none to show
+  const whole = (items: readonly NavItem[] = []) => items.every((item) => !item.items || item.icon);
+  const release = useContext(RailContext)?.claim(
+    () => !props.search && !list() && props.groups.every((group) => group.items && whole(group.items)) && whole(props.foot),
+  );
   if (release) onCleanup(release);
   return (
     <nav class="k2-nav" data-k2-part="Nav" aria-label={props.title}>

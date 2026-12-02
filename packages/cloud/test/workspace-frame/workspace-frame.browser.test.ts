@@ -117,7 +117,7 @@ const markup = (tab: Tab) =>
 
 /** Where every part of the page stands. */
 const boxes = (tab: Tab) =>
-  tab.$$eval("[data-k2-workspace], [data-k2-workspace] [data-k2-part], .k2-ws-deeds, .k2-ws-side, .k2-grip", (parts) =>
+  tab.$$eval("[data-k2-workspace], [data-k2-workspace] [data-k2-part], .k2-ws-side, .k2-grip", (parts) =>
     parts
       .filter((part) => !part.closest("[data-k2-ws-live]"))
       .map((part) => {
@@ -160,6 +160,10 @@ const open = async () => {
   return { tab, errors, load };
 };
 
+/** The sidebar is `px` wide. */
+const wide = (tab: Tab, px: number) =>
+  tab.waitForFunction((px) => Math.round(document.querySelector(".k2-ws-side")!.getBoundingClientRect().width) === px, px);
+
 /** What the app's cookie says now, as the server will read it. */
 const kept = async (tab: Tab) => {
   const cookie = await storedCookie(tab, cookieName);
@@ -172,31 +176,30 @@ test("an island's sidebar: the browser's first render is the server's, open and 
     const first = await load();
     expect(first).not.toContain('data-collapsed=""');
     expect(first).not.toContain("data-sidebar-collapsed");
-    await tab.locator(".k2-ws-side").waitFor({ state: "visible" });
-    await tab.locator(".k2-ws-deeds").waitFor({ state: "hidden" });
+    await wide(tab, 248);
 
     // collapsed: the cookie says so, and the next page comes collapsed from the server
     await tab.locator(".k2-ws-side + .k2-seam > .k2-grip").focus();
     await tab.keyboard.press("Enter");
-    await tab.locator(".k2-ws-side").waitFor({ state: "hidden" });
+    await wide(tab, 56);
     expect(await kept(tab)).toBe(true);
     const second = await load();
     expect(second).toMatch(/data-collapsed=""/);
     expect(second).toMatch(/data-sidebar-collapsed=""/);
-    await tab.locator(".k2-ws-side").waitFor({ state: "hidden" });
+    await wide(tab, 56);
 
-    // the deeds of the head call through after the reload
-    await tab.locator(".k2-ws-deeds").getByRole("button", { name: "Neuer Auftrag" }).click();
-    await tab.locator(".k2-ws-deeds").getByRole("button", { name: "In Auftrag suchen" }).click();
+    // the deeds of the rail call through after the reload
+    await tab.locator(".k2-ws-side").getByRole("button", { name: "Neuer Auftrag" }).click();
+    await tab.locator(".k2-ws-side").getByRole("button", { name: "In Auftrag suchen" }).click();
     expect(await tab.evaluate(() => window.__frameDeeds)).toEqual(["create", "search"]);
 
     // and open again
     await tab.locator(".k2-ws-side + .k2-seam > .k2-grip").focus();
     await tab.keyboard.press("Enter");
-    await tab.locator(".k2-ws-side").waitFor({ state: "visible" });
+    await wide(tab, 248);
     expect(await kept(tab)).toBe(false);
     expect(await load()).not.toContain('data-collapsed=""');
-    await tab.locator(".k2-ws-side").waitFor({ state: "visible" });
+    await wide(tab, 248);
     expect(errors).toEqual([]);
   } finally {
     await tab.context().close();

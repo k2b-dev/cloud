@@ -7,7 +7,6 @@ import {
   createSignal,
   createUniqueId,
   For,
-  Index,
   type JSX,
   Match,
   on,
@@ -25,9 +24,9 @@ import { useUiMessages } from "../intl/messages";
 import type { PageAccent } from "./accent";
 import { Announcer } from "./announce";
 import { type Fold, InBarStart, watchFold } from "./bar-fold";
-import { type GripOptions, useGrip } from "./behavior/resize";
+import { type GripOptions, RAIL_PX, useGrip } from "./behavior/resize";
 import { ActionButton, CopyButton } from "./button";
-import { type Column, ColumnsContext, type DetailEmpty, InnerContext, type SidebarDeeds, SidebarDeedsContext } from "./columns-context";
+import { type Column, ColumnsContext, type DetailEmpty, InnerContext, RailContext } from "./columns-context";
 import { RowOpen } from "./content";
 import { MarkCheck } from "./controls";
 import { linkOr } from "./link";
@@ -171,24 +170,26 @@ export type WorkspaceProps = {
   /** The sidebar's minimum and default width; 200 and 248 px when not set. */
   sidebarWidth?: Width;
   /**
-   * The name of the sidebar's grip, such as "Width of the sidebar", where the sidebar does not collapse
-   * (`collapsible={false}`); a sidebar that collapses names its seam itself ("Seitenleiste – ziehen oder Eingabe zum
-   * Einklappen").
+   * The name of the sidebar's grip, such as "Width of the sidebar", where the sidebar only changes its width; one that
+   * narrows to its rail (`collapsible`) names its seam itself.
    */
   sidebarLabel?: string;
   /**
-   * The sidebar collapses on a wide screen, without a button: its seam, dragged below half the sidebar's minimum, snaps
-   * it shut, and dragged out again opens it (at least at its minimum, as wide as it was with Enter). While it is shut the
-   * seam stays at the start of the workspace. The seam is a separator in the Tab order: the arrows move it, the arrow
-   * past the minimum shuts it and the other arrow opens it, Enter shuts and opens it; Mod+Alt+S does the same from
-   * anywhere, and the focus in a sidebar that shuts goes to its seam. `attachWorkspace` reports each change
-   * (`onSidebarCollapsedChange`) for the page to keep. A command of the page ("Hide navigation") does the same with
-   * `toggleWorkspaceSidebar()`. On by default; `false` keeps the sidebar open (its seam then only moves its width, and
-   * Enter puts it back to its default).
+   * The sidebar also narrows to a rail of symbols, 56 px wide; it never leaves the page. No button does it: the seam,
+   * dragged below half the sidebar's minimum, snaps to the rail, and dragged out again opens the sidebar (at least at its
+   * minimum, as wide as it was with Enter). The seam is a separator in the Tab order: the arrows move it, the arrow past
+   * the minimum narrows and the other arrow opens, Enter does both; Mod+Alt+S does the same from anywhere, and a focus on
+   * what the rail does not show goes to the seam. Where the columns leave the sidebar no room (a drawer otherwise), the
+   * rail stands. In the rail an entry is its symbol with its name as a hint, a count is a mark, a group's label is a
+   * line, and a fold opens as a menu to the side (in an island; the server's page has no menus); the deeds of entries and
+   * groups are in the open sidebar. Off by default. It has no effect while the sidebar's first `Nav` holds something
+   * without a symbol: a fold without an `icon`, a tree, a `list` or a `search`. `attachWorkspace` reports each change
+   * (`onSidebarCollapsedChange`) for the page to keep, and a command of the page does the same with
+   * `toggleWorkspaceSidebar()`.
    */
   collapsible?: boolean;
   /**
-   * The sidebar starts hidden, as the person left it; read it on the server (a cookie), so the page comes with the
+   * The sidebar starts as its rail, as the person left it; read it on the server (a cookie), so the page comes with the
    * right width. Inside `WorkspaceLayout` it comes from there when not set.
    */
   sidebarCollapsed?: boolean;
@@ -323,20 +324,17 @@ export const Workspace = (props: WorkspaceProps) => {
   // A part passed as JSX is made once, here, and read from here: reading the prop again would make it again (the
   // server's `Show` reads `when` more than once), and the browser would look for nodes the server never sent.
   const id = createUniqueId();
-  // the main action of the sidebar's first Nav, which stands at the start of the head while the sidebar does not stand
-  const [navDeeds, setNavDeeds] = createSignal<SidebarDeeds>();
-  const claimDeeds = (deeds: SidebarDeeds) => {
-    if (untrack(navDeeds)) return undefined;
-    setNavDeeds(deeds);
-    return () => setNavDeeds(undefined);
+  // whether the sidebar's first Nav can be a rail of symbols (every entry has one); without it nothing collapses
+  const [fits, setFits] = createSignal<Accessor<boolean>>();
+  const rail = {
+    wanted: () => props.collapsible === true,
+    claim: (next: Accessor<boolean>) => {
+      if (untrack(fits)) return undefined;
+      setFits(() => next);
+      return () => setFits(undefined);
+    },
   };
-  // the main action first ("+"), then the symbols (the search), as Valentin's head rule orders them
-  const headDeeds = (): readonly Action[] => {
-    const deeds = navDeeds();
-    const primary = deeds?.primary();
-    return [...(primary ? [primary] : []), ...(deeds?.actions() ?? [])];
-  };
-  const sidebar = resolveChildren(() => <SidebarDeedsContext.Provider value={claimDeeds}>{props.sidebar}</SidebarDeedsContext.Provider>);
+  const sidebar = resolveChildren(() => <RailContext.Provider value={rail}>{props.sidebar}</RailContext.Provider>);
   const head = resolveChildren(() => props.head);
   const top = resolveChildren(() => props.top);
   // `detailEmpty` written as an object in JSX is a getter that makes its hero anew on every read: read it once here.
@@ -369,14 +367,12 @@ export const Workspace = (props: WorkspaceProps) => {
     const panes = list.length + (detail ? 1 : 0);
     return width().default + 1 + list.reduce((sum, column) => sum + column.need, 0) + detail + Math.max(0, panes - 1);
   };
-  const collapsible = () => props.collapsible !== false && !!sidebar();
+  const collapsible = () => rail.wanted() && !!sidebar() && fits()?.() === true;
   // without the provider (an island in the browser) from the page's mark, read once
   const page = layout.sidebarCollapsed === undefined ? pageLayout() : {};
   const collapsed = () => collapsible() && (props.sidebarCollapsed ?? layout.sidebarCollapsed ?? page.sidebarCollapsed ?? false);
   // whether the sidebar is shut now: the server's state, then every change `attachWorkspace` makes (its seam, Mod+Alt+S)
   const [shut, setShut] = createSignal(untrack(collapsed));
-  // whether the sidebar is a drawer now, which only the browser's width says
-  const [drawn, setDrawn] = createSignal(false);
   const accent = () => props.accent?.vars;
   // Below that room (from 768 px on; the phone has its own pages) the sidebar is a drawer: one container query on
   // this workspace's width. It is the one rule here that is made per workspace, since the room is the workspace's own.
@@ -384,8 +380,11 @@ export const Workspace = (props: WorkspaceProps) => {
   const drawerRule = () =>
     `@media (min-width: 768px) { .k2-ui [data-k2-ws="${id}"] > .k2-ws-side { max-width: calc(100% - ${room() - width().default}px); } ` +
     `@container k2-ws-${id} (width < ${room()}px) { ` +
-    `.k2-ui [data-k2-ws="${id}"] > :is(.k2-ws-side, .k2-ws-side + .k2-seam) { display: none; } ` +
-    `.k2-ui [data-k2-ws="${id}"] > .k2-ws-main { --k2-ws-toggle: inline-flex; --k2-ws-drawer: 1; } } }`;
+    (collapsible()
+      ? `.k2-ui [data-k2-ws="${id}"] > .k2-ws-side { width: ${RAIL_PX}px; min-width: 0; max-width: none; } ` +
+        `.k2-ui [data-k2-ws="${id}"] > .k2-ws-side + .k2-seam > .k2-grip { display: none; } } }`
+      : `.k2-ui [data-k2-ws="${id}"] > :is(.k2-ws-side, .k2-ws-side + .k2-seam) { display: none; } ` +
+        `.k2-ui [data-k2-ws="${id}"] > .k2-ws-main { --k2-ws-toggle: inline-flex; --k2-ws-drawer: 1; } } }`);
   let element: HTMLDivElement | undefined;
   // The sidebar's width while its grip has moved it; its default until then. It gives the columns at most what they
   // need beyond their minimum (the room above without the sidebar's default).
@@ -399,11 +398,8 @@ export const Workspace = (props: WorkspaceProps) => {
     direction: () => 1,
     measure: () => {
       if (!element) return undefined;
-      const max = element.clientWidth - room() + width().default;
-      // shut, the sidebar has no width, and its seam still opens it
-      if (element.hasAttribute("data-collapsed")) return { now: 0, max };
       const now = element.querySelector(":scope > .k2-ws-side")?.getBoundingClientRect().width;
-      return now ? { now, max } : undefined;
+      return now ? { now, max: element.clientWidth - room() + width().default } : undefined;
     },
     collapse: collapsible()
       ? {
@@ -426,18 +422,15 @@ export const Workspace = (props: WorkspaceProps) => {
   // likely cause being a page from an older release.
   const [attachFailed, setAttachFailed] = createSignal(false);
   onMount(() => {
-    const target = element;
-    if (target) {
-      // `attachWorkspace` keeps both states on the element: collapsed, and a drawer, which only the browser's width says
-      const follow = new MutationObserver(() => {
-        setShut(target.hasAttribute("data-collapsed"));
-        setDrawn(target.hasAttribute("data-drawer"));
-      });
-      follow.observe(target, { attributeFilter: ["data-collapsed", "data-drawer"] });
+    if (element) {
+      const target = element;
+      const follow = new MutationObserver(() => setShut(target.hasAttribute("data-collapsed")));
+      follow.observe(target, { attributes: true, attributeFilter: ["data-collapsed"] });
       onCleanup(() => follow.disconnect());
     }
     createEffect(
       on(bound, () => {
+        const target = element;
         if (target)
           withAttach(
             ({ attachRenderedWorkspace }) => attachRenderedWorkspace(target),
@@ -462,8 +455,6 @@ export const Workspace = (props: WorkspaceProps) => {
       style={custom({
         ...accent(),
         "--k2-ws-side": `${sideWidth()}px`,
-        // how many of the sidebar's deeds stand at the start of the head while the sidebar does not (v2.css)
-        "--k2-ws-deeds": String(sidebar() ? headDeeds().length : 0),
         "--k2-ws-side-min": `${width().min}px`,
         "container-name": sidebar() ? `k2-ws-${id}` : undefined,
       })}
@@ -490,15 +481,6 @@ export const Workspace = (props: WorkspaceProps) => {
               >
                 <Icon name="layout-sidebar" />
               </button>
-              {/* The sidebar's deeds, only while the sidebar is collapsed or a drawer: while it stands, its own are the one
-                  place of them, in the markup too. The server knows a collapsed sidebar; a drawer the browser finds, and
-                  the head keeps the room of the deeds from the server on (--k2-ws-lead), so nothing moves. */}
-              <Show when={(shut() || drawn()) && headDeeds().length}>
-                <span class="k2-ws-deeds">
-                  {/* by place, so a deed that changes (its label, disabled) keeps its button and the focus on it */}
-                  <Index each={headDeeds()}>{(action) => <ActionButton action={action()} variant="ghost" iconOnly />}</Index>
-                </span>
-              </Show>
             </Show>
             {head()}
           </div>

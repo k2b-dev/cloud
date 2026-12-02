@@ -1,52 +1,16 @@
-import { createSignal, Show } from "solid-js";
-import { Bar, Button, List, Menu, type MenuEntry, Nav, Pane, Row, Text, Workspace } from "../src/v2";
-
-declare global {
-  interface Window {
-    /** The deeds of the sidebar a person chose, in order. */
-    __navDeeds?: string[];
-    /** Puts another row in the place of the sidebar's one, as a list that loads anew does. */
-    __navReplaceRow?: () => void;
-  }
-}
-
-const did = (deed: string) => () => {
-  window.__navDeeds = [...(window.__navDeeds ?? []), deed];
-};
-const create = { label: "Neue Rechnung", icon: "plus", onClick: did("create") };
-const choices: readonly MenuEntry[] = [
-  { label: "Rechnung", onClick: did("rechnung") },
-  { label: "Weitere", items: [{ label: "Gutschrift", onClick: did("gutschrift") }] },
-];
+import { Nav, Pane, Text, Workspace } from "../src/v2";
 
 // A sidebar as the approved compact mockup draws it (01.12.): the app's name with its search, two groups with labels,
 // plain entries with counts, a fold with a quiet line under its name that holds the open entry one level further in,
-// and groups of money with amounts as counts; its main action ("Neue Rechnung") also stands in the head while the
-// sidebar is collapsed or a drawer. The numbers of nav-compact.browser.test come from that mockup.
-export function Frame(props: { headless?: boolean }) {
-  const [row, setRow] = createSignal("Küchenfront Eiche");
-  if (typeof window !== "undefined") window.__navReplaceRow = () => setRow("Küchenfront Nussbaum");
+// and groups of money with amounts as counts. The numbers of nav-compact.browser.test come from that mockup.
+export function Demo() {
   return (
     <Workspace
-      head={props.headless ? undefined : <Bar start={<Text type="lead">Wir bekommen</Text>} />}
-      primary={create}
       sidebar={
         <Nav
           title="Auftrag"
           icon="briefcase"
-          actions={[{ label: "Im Auftrag suchen", icon: "search", onClick: did("search") }]}
-          primary={props.headless ? { ...create, items: choices } : create}
-          list={
-            props.headless ? (
-              <List label="Zuletzt">
-                <Menu.Context items={choices}>
-                  <Show when={row()} keyed>
-                    {(name) => <Row lines={[name]} href="#kuechenfront" />}
-                  </Show>
-                </Menu.Context>
-              </List>
-            ) : undefined
-          }
+          actions={[{ label: "Im Auftrag suchen", icon: "search", onClick: () => {} }]}
           groups={[
             {
               label: "Kunden",
@@ -85,7 +49,7 @@ export function Frame(props: { headless?: boolean }) {
               label: "Geld",
               items: [
                 { label: "Fälligkeiten", icon: "calendar-due", count: 9, href: "#faellig" },
-                { label: "Konten", icon: "building-bank", href: "#konten", menu: choices },
+                { label: "Konten", icon: "building-bank", href: "#konten" },
                 { label: "Offene Posten", icon: "arrows-join-2", count: 12, href: "#opos" },
               ],
             },
@@ -102,10 +66,7 @@ export function Frame(props: { headless?: boolean }) {
     >
       <Pane label="Liste">
         <Text>Wir bekommen</Text>
-        {props.headless ? <Button>Beleg öffnen</Button> : undefined}
       </Pane>
     </Workspace>
   );
 }
-
-export const Demo = () => <Frame />;

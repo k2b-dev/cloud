@@ -1,7 +1,6 @@
 import { resolveUiMessages } from "../intl/messages";
 import { keyboardPlatform } from "../intl/shortcut";
 import type { GripHandle, Live } from "./attach-live";
-import { counterpart, ownDeeds, takeLeave } from "./leaving";
 import type { ConfirmOptions } from "./overlays";
 import type { ToastOptions } from "./toast";
 import { resolveWorkspaceMessages } from "./workspace-messages";
@@ -341,8 +340,8 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
     listen(toggle, "focus", prefetch);
   }
 
-  // The collapse of the sidebar on a wide screen: its seam (`useGrip` `collapse`), Mod+Alt+S, and the state kept by the
-  // caller. Shut, the sidebar is gone and its seam stays at the start of the workspace, the one way back.
+  // The sidebar that narrows to a rail of symbols: its seam (`useGrip` `collapse`), Mod+Alt+S, and the state kept by the
+  // caller. The rail stays, so the sidebar never leaves the page.
   const seam = element.querySelector<HTMLElement>(":scope > .k2-ws-side + .k2-seam > .k2-grip");
   // a seam of the server's markup comes alive with its first use; shut or opened by Mod+Alt+S or a command before that,
   // it comes alive then, so its name and values follow the sidebar
@@ -350,23 +349,37 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
   if (element.hasAttribute("data-collapsible") && aside && seam) {
     const set = (collapsed: boolean) => {
       if (element.hasAttribute("data-collapsed") === collapsed) return;
-      // The focus on what goes away moves, so it is never lost: from the sidebar that shuts to the seam that brings it
-      // back, and from a deed in the head, which leaves as the sidebar opens, to the same deed there or else the seam.
-      const left = takeLeave(collapsed ? aside : head?.querySelector(":scope > .k2-ws-deeds"));
+      // a menu of the sidebar stands beside a place that moves: it closes first, and counts as its button
+      const menu = aside.querySelector<HTMLElement>('[data-slot$="-trigger"][aria-haspopup][aria-expanded="true"]');
+      menu?.click();
+      const held = menu ?? (aside.contains(document.activeElement) ? document.activeElement : null);
       element.toggleAttribute("data-collapsed", collapsed);
-      left((from) => (collapsed ? seam : (counterpart(aside, from) ?? seam)));
+      // the focus on what this state does not show (a fold, a symbol's menu, a deed) moves to the seam, so it is never lost
+      if (held && !held.getClientRects().length) {
+        seam.focus();
+        // a menu gives its focus back once it has closed, to a button that is gone by now
+        if (menu)
+          requestAnimationFrame(() => {
+            if ((document.activeElement ?? document.body) === document.body) seam.focus();
+          });
+      }
       wakeSeam?.();
       // the page's mark follows, so a Workspace an island renders later starts the same way (`WorkspaceLayout`)
       document.querySelector("[data-k2-workspace-layout]")?.toggleAttribute("data-sidebar-collapsed", collapsed);
       (options.onSidebarCollapsedChange ?? pageOptions()?.onSidebarCollapsedChange)?.(collapsed);
     };
+    // the rail's hints load with it, so the first symbol under the pointer already says its name
+    const rail = new ResizeObserver(() => {
+      if (aside.clientWidth > 0 && aside.clientWidth <= 56) void load().catch(() => {});
+    });
+    rail.observe(aside);
+    stops.push(() => rail.disconnect());
     Reflect.set(element, collapseKey, set);
     stops.push(() => Reflect.deleteProperty(element, collapseKey));
-    // Mod+Alt+S and `toggleWorkspaceSidebar`: in a narrow window the sidebar is a drawer, and they open and close it
+    // Mod+Alt+S and `toggleWorkspaceSidebar`; where the columns leave it no more room than its rail, nothing to toggle
     const toggleSidebar = (): boolean => {
-      if (toggle && toggle.getClientRects().length > 0) void withLive((parts) => parts.toggleDrawer()).catch(() => {});
-      else if (seam.getClientRects().length > 0) set(!element.hasAttribute("data-collapsed"));
-      else return false;
+      if (!seam.getClientRects().length) return false;
+      set(!element.hasAttribute("data-collapsed"));
       return true;
     };
     Reflect.set(element, sidebarKey, toggleSidebar);
@@ -383,51 +396,6 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
       )
         return;
       if (toggleSidebar()) event.preventDefault();
-    });
-  }
-
-  // Whether the sidebar is a drawer now: the drawer's button shows exactly then (the stylesheet decides). The Workspace
-  // reads it from the element, as it reads the collapse, and shows the sidebar's deeds in its head in both states.
-  if (head && aside && toggle && typeof ResizeObserver !== "undefined") {
-    const look = () => {
-      const now = toggle.getClientRects().length > 0;
-      if (now === element.hasAttribute("data-drawer")) return;
-      // the sidebar stands again: a deed of the head that leaves with its focus hands it to the same one there
-      const left = now || element.hasAttribute("data-collapsed") ? undefined : takeLeave(head.querySelector(":scope > .k2-ws-deeds"));
-      element.toggleAttribute("data-drawer", now);
-      left?.((from) => counterpart(aside, from));
-    };
-    look();
-    const sizes = new ResizeObserver(look);
-    sizes.observe(toggle);
-    // the state stays: a frame that attaches again (its sidebar changed) finds it, and looks anew
-    stops.push(() => sizes.disconnect());
-  }
-
-  // A Workspace Solid renders keeps the deeds in its head itself; for the server's, whose deeds are links, copies of the
-  // sidebar's own stand in, "+" first.
-  if (!rendered && head && aside) {
-    let deeds: HTMLElement | undefined;
-    const sync = () => {
-      const stands = head.querySelector(":scope > .k2-ws-deeds");
-      if (!element.hasAttribute("data-collapsed") && !element.hasAttribute("data-drawer")) return stands?.remove();
-      const source = ownDeeds(aside);
-      const links = [...(source?.querySelectorAll<HTMLElement>(":scope > a.k2-btn") ?? [])];
-      if (stands || !links.length) return;
-      if (source?.hasAttribute("data-primary") && source.lastElementChild === links.at(-1)) links.unshift(...links.splice(-1));
-      deeds = document.createElement("span");
-      deeds.className = "k2-ws-deeds";
-      deeds.append(...links.map((link) => link.cloneNode(true)));
-      if (toggle) toggle.after(deeds);
-      else head.prepend(deeds);
-    };
-    sync();
-    const states = new MutationObserver(sync);
-    states.observe(element, { attributes: true, attributeFilter: ["data-collapsed", "data-drawer"] });
-    stops.push(() => {
-      states.disconnect();
-      // a frame that is let go keeps no copy: nothing would take it away as the sidebar stands again
-      deeds?.remove();
     });
   }
 
@@ -495,10 +463,10 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
 };
 
 /**
- * Hides or shows the sidebar of the page's first workspace that has the collapse (`collapsible`), as its seam and
- * Mod+Alt+S do: on a wide screen it collapses or expands it, and `onSidebarCollapsedChange` hears the change; where
- * the sidebar is a drawer, it opens or closes the drawer. For a command of the page, such as "Hide navigation" in a
- * search. Returns false when no attached workspace has the collapse or its sidebar shows neither way (the phone).
+ * Narrows the sidebar of the page's first workspace that has the rail (`collapsible`) to its symbols, or opens it again,
+ * as its seam and Mod+Alt+S do; `onSidebarCollapsedChange` hears the change. For a command of the page, such as "Narrow
+ * navigation" in a search. Returns false when no attached workspace has the rail, or its columns leave the sidebar no
+ * more room than it, or it does not stand (the phone).
  */
 export const toggleWorkspaceSidebar = (root?: ParentNode): boolean => {
   if (typeof document === "undefined") return false;

@@ -1,5 +1,4 @@
 import { type Accessor, createContext, type JSX } from "solid-js";
-import type { Action } from "./types";
 
 /**
  * A column of the workspace and what it needs at least: its minimum, or 400 px for a column without a width; a detail
@@ -34,10 +33,8 @@ export const OverPage = (props: { children: JSX.Element }) => (
 );
 
 /**
- * The deeds at the top of the sidebar's first `Nav`: its main action (`Nav primary`, such as "Neue Rechnung") and its
- * symbols (`Nav actions`, such as the app's search), which the `Workspace` shows at the start of its head while the
- * sidebar does not stand (a drawer, or collapsed). The Nav hands them over while it is made, so the server's head has
- * them; it gives back its release, for when that Nav goes.
+ * How the first `Nav` of a Workspace's sidebar tells it whether the sidebar can narrow to a rail of symbols (every entry
+ * has one), and learns whether the Workspace asks for it (`Workspace collapsible`).
  */
-export type SidebarDeeds = { primary: Accessor<Action | undefined>; actions: Accessor<readonly Action[] | undefined> };
-export const SidebarDeedsContext = createContext<(deeds: SidebarDeeds) => (() => void) | undefined>();
+export type Rail = { wanted: Accessor<boolean>; claim: (fits: Accessor<boolean>) => (() => void) | undefined };
+export const RailContext = createContext<Rail>();

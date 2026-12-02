@@ -541,12 +541,12 @@ test("a Workspace sends its top across the columns in the server's markup, betwe
   expect(without).not.toContain('data-slot="top"');
 });
 
-// No button puts the sidebar away: the server sends its seam as the one way, named for it, with the state it renders
-// (shut: its grip says 0 and "Eingeklappt"), so nothing changes when the page comes alive.
-test("a Workspace's sidebar collapses by its seam from the server on; no button for it, and collapsible={false} keeps a plain grip", async () => {
+// The server sends the rail and its seam with the state it renders (narrowed: its grip says 56 and "Nur Symbole"), so
+// nothing changes when the page comes alive; a sidebar the rail cannot show, or one that asks for none, only moves.
+test("a Workspace's sidebar narrows to a rail from the server on where it asks and every entry has a symbol; otherwise its grip is plain", async () => {
   const { Nav } = await import("./components");
   const { LocaleProvider } = await import("../intl/locale");
-  const page = (props: { collapsible?: boolean; sidebarCollapsed?: boolean }) =>
+  const page = (props: { collapsible?: boolean; sidebarCollapsed?: boolean }, nav: Partial<Parameters<typeof Nav>[0]> = {}) =>
     renderToString(() =>
       createComponent(LocaleProvider, {
         locale: "de",
@@ -555,31 +555,46 @@ test("a Workspace's sidebar collapses by its seam from the server on; no button 
             ...props,
             sidebarLabel: "Breite der Seitenleiste",
             get sidebar() {
-              return createComponent(Nav, { title: "Chat", icon: "message", groups: [] });
+              return createComponent(Nav, { title: "Chat", icon: "message", groups: [], ...nav });
             },
             children: createComponent(Pane, { label: "Liste", children: "" }),
           });
         },
       }),
     );
-  const open = page({});
+  const open = page({ collapsible: true });
   expect(open).not.toMatch(/k2-nav-away|k2-ws-collapse|data-collapse-in-nav/);
   expect(open).toMatch(/data-collapsible=""/);
   expect(open).toMatch(
-    /role="separator"[^>]*aria-label="Seitenleiste – ziehen oder Eingabe zum Einklappen"|aria-label="Seitenleiste – ziehen oder Eingabe zum Einklappen"[^>]*role="separator"/,
+    /role="separator"[^>]*aria-label="Seitenleiste – ziehen oder Eingabe für die Symbolleiste"|aria-label="Seitenleiste – ziehen oder Eingabe für die Symbolleiste"[^>]*role="separator"/,
   );
-  expect(open).toMatch(/aria-valuemin="0"/);
+  expect(open).toMatch(/aria-valuemin="56"/);
   expect(open).toMatch(/data-min="200"/);
-  const shut = page({ sidebarCollapsed: true });
+  const shut = page({ collapsible: true, sidebarCollapsed: true });
   expect(shut).toMatch(/data-collapsed=""/);
   expect(shut).toContain('aria-label="Seitenleiste – ziehen oder Eingabe zum Ausklappen"');
-  expect(shut).toMatch(/aria-valuenow="0"/);
-  expect(shut).toContain('aria-valuetext="Eingeklappt"');
-  const plain = page({ collapsible: false });
-  expect(plain).not.toContain("data-collapsible");
-  expect(plain).toContain('aria-label="Breite der Seitenleiste"');
-  expect(plain).toMatch(/aria-valuemin="200"/);
-  expect(plain).not.toContain("data-min");
+  expect(shut).toMatch(/aria-valuenow="56"/);
+  expect(shut).toContain('aria-valuetext="Nur Symbole"');
+  const fold = { label: "Archiv", items: [{ label: "2025", icon: "folder", href: "#2025" }] };
+  const plains = [
+    page({ sidebarCollapsed: true }),
+    // no symbol for the fold, no symbols for the app's own rows, no room for a field
+    page({ collapsible: true, sidebarCollapsed: true }, { groups: [{ items: [fold] }] }),
+    page({ collapsible: true, sidebarCollapsed: true }, { foot: [fold] }),
+    page({ collapsible: true, sidebarCollapsed: true }, { list: "Zeilen" }),
+    page({ collapsible: true, sidebarCollapsed: true }, { search: { label: "Suchen", value: "", onInput: () => {} } }),
+  ];
+  for (const plain of plains) {
+    expect(plain).not.toMatch(/data-collapsible|data-collapsed/);
+    expect(plain).toContain('aria-label="Breite der Seitenleiste"');
+    expect(plain).toMatch(/aria-valuemin="200"/);
+    expect(plain).not.toContain("data-min");
+  }
+  // with a symbol the fold stands in the rail as the button of a menu
+  const folds = page({ collapsible: true }, { groups: [{ items: [{ ...fold, icon: "archive" }] }] });
+  expect(folds).toMatch(/data-collapsible=""/);
+  expect(folds).toContain("k2-nav-rail");
+  expect(page({}, { groups: [{ items: [{ ...fold, icon: "archive" }] }] })).not.toContain("k2-nav-rail");
 });
 
 // An island renders its Workspace again in the browser, without the provider: the page carries the state as a mark.

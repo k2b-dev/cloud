@@ -84,19 +84,22 @@ The working surface of an app: one per screen.
   field from its bar (a head with a path opens it over the first row).
 - In the browser: the frame is server markup, and one frame entry per page
   brings what it needs. `attachWorkspaces()` binds the drawer of the sidebar,
-  its collapse (on by default, `collapsible={false}` keeps it open; no
-  button: the sidebar's seam, dragged below half the sidebar's minimum,
-  snaps it shut and stays at the workspace's start, dragged out again it
-  opens; on the seam Enter shuts and opens it, the arrow past the minimum
-  shuts it, the other arrow opens it; Mod+Alt+S does both from anywhere;
-  `onSidebarCollapsedChange` of `attachWorkspaces` also hears the Workspaces
-  islands render, which start from the mark `WorkspaceLayout` writes),
-  the grips of its seams and tables
+  the rail of its sidebar (`collapsible`, off by default; no button: the
+  sidebar's seam, dragged below half the sidebar's minimum, snaps to a rail of
+  symbols, 56 px wide, dragged out again it opens; on the seam Enter does
+  both, the arrow past the minimum narrows, the other arrow opens; Mod+Alt+S
+  does both from anywhere; where the columns leave no room the rail stands in
+  place of the drawer; `onSidebarCollapsedChange` of `attachWorkspaces` also
+  hears the Workspaces islands render, which start from the mark
+  `WorkspaceLayout` writes; it has no effect while the `Nav` holds something
+  without a symbol: a fold without `icon`, a `tree`, a `list`, a `search`; a
+  fold's menu in the rail needs an island; switch it on only where the symbols
+  tell the places apart), the grips of its seams and tables
   and the folds of the `Nav`, and answers `Dialog.confirm` and `useToast`; the
   drawer, the alert dialog and the toaster load on their first use, a grip
   when the pointer or the focus reaches it. A `Table` with column widths
   stands inside the Workspace, or its column grips do nothing. A command of
-  the page, such as "Hide navigation" in a search, calls
+  the page, such as "Narrow navigation" in a search, calls
   `toggleWorkspaceSidebar()`: it does what the seam and Mod+Alt+S do. What
   takes a function (a `primary` or `Nav` entry with `onClick`, a group menu)
   works only inside an island; give it an `href` to keep it server markup. A
@@ -1079,12 +1082,8 @@ screens. Compact buttons keep 28 px.
   for several create kinds, use a contextual `label`, omit `items`, and
   change the kind inside the draft rather than before it.
   Pass the same action as `Workspace` `primary`, which floats on the
-  phone. While the sidebar does not stand (a drawer, or collapsed) from
-  768 px on, the first Nav's `primary` and then its `actions` (the search)
-  also stand at the start of the `Workspace` head (beside the drawer's
-  button), and the head's words move past them. A collapsed sidebar's seam
-  shows its line and grip under the pointer and on focus, and names itself
-  in a tooltip. No button hides the sidebar: its seam does (`Workspace`). `list` holds the app's own rows after the groups (a `List` of
+  phone. The sidebar narrows to symbols only with `Workspace collapsible`
+  (a fold then needs an `icon`). `list` holds the app's own rows after the groups (a `List` of
   `Row`s, such as conversations): made once, like the other parts of a
   frame, they reach the column's edges and scroll on their own above the
   foot; virtualize a long list. Its rows part with a line from their text

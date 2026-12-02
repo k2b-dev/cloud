@@ -73,13 +73,14 @@ export function Demo() {
                 place("Gesendet", "send"),
                 {
                   label: "Mehr",
+                  icon: "dots",
                   hint: "Archiv, Papierkorb und Spam dieses Postfachs anzeigen und verwalten.",
                   nested: true,
                   items: [place("Archiv", "archive"), place("Papierkorb", "trash"), place("Spam", "alert-octagon")],
                 },
                 // a sync of the mailbox runs here, and one finished in "Rechnungen"
                 { ...place("Lieferanten", "folder"), dot: "running" },
-                { label: "Rechnungen", dot: "ok", items: [place("Offen", "folder"), place("Bezahlt", "folder")] },
+                { label: "Rechnungen", icon: "folders", dot: "ok", items: [place("Offen", "folder"), place("Bezahlt", "folder")] },
                 // the rest of a long group in place: its words alone do not say what it shows, its spoken label does
                 { label: "12 weitere", icon: "dots", spokenLabel: "12 weitere Postfächer", onClick: did("more-mailboxes") },
               ],

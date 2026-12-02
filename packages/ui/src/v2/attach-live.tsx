@@ -2,7 +2,8 @@ import { createRenderEffect, createRoot, createSignal, onCleanup, Show } from "s
 import { render } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import { useDrawer } from "./behavior/overlays";
-import { type GripOptions, useGrip } from "./behavior/resize";
+import { type GripOptions, RAIL_PX, useGrip } from "./behavior/resize";
+import { useTip } from "./behavior/tip";
 import { custom } from "./marks";
 import { ConfirmDialog, type ConfirmOptions } from "./overlays";
 import { type ToastOptions, Toasts } from "./toast";
@@ -24,8 +25,6 @@ export type GripHandle = { press: (event: PointerEvent) => void; key: (event: Ke
 export type Live = {
   /** Brings a grip of the server's workspace alive; nothing when the page holds no column for it. */
   bindGrip: (grip: HTMLElement) => GripHandle | undefined;
-  /** Opens the drawer, or closes it when it is open. */
-  toggleDrawer: () => void;
   openDrawer: () => void;
   ask: (options: ConfirmOptions) => Promise<boolean>;
   show: (message: string, options: ToastOptions | undefined, id: string) => void;
@@ -85,6 +84,60 @@ const Parts = (props: {
   sizes.observe(element);
   onCleanup(() => sizes.disconnect());
 
+  // The rail: each symbol says its name beside it under the pointer and with the keyboard's focus (the name is the
+  // symbol's own already, so the hint only shows it). The open sidebar says its names itself and has none.
+  const [hint, setHint] = createSignal("");
+  const [rtl, setRtl] = createSignal(false);
+  const hinted = new Map<HTMLElement, () => void>();
+  const places = new Map<string, HTMLElement>();
+  let made = 0;
+  const say = (place: HTMLElement | undefined) => {
+    const name = place?.getAttribute("aria-label") ?? place?.querySelector(".k2-ni-name")?.textContent ?? "";
+    const count = place?.querySelector(".k2-ni-count")?.textContent;
+    return count ? `${name} · ${count}` : name;
+  };
+  const tip = useTip(() => ({ onPayloadChange: (payload) => setHint(say(places.get(String(payload)))) }), "visual");
+  const hintAll = () => {
+    const width = aside?.clientWidth ?? 0;
+    const symbols = new Set(
+      width > 0 && width <= RAIL_PX
+        ? aside?.querySelectorAll<HTMLElement>(".k2-ni:not([data-fold]), :is(.k2-nav-primary, .k2-nav-rail) > .k2-btn")
+        : [],
+    );
+    for (const [place, letGo] of hinted) {
+      if (symbols.has(place)) continue;
+      letGo();
+      hinted.delete(place);
+    }
+    for (const place of symbols) {
+      if (hinted.has(place)) continue;
+      made += 1;
+      const key = String(made);
+      places.set(key, place);
+      // the browser's own hint would show beside it; it comes back with the open sidebar
+      const title = place.getAttribute("title");
+      place.removeAttribute("title");
+      const unbind = tip.bindTrigger(place, key);
+      hinted.set(place, () => {
+        unbind();
+        places.delete(key);
+        if (title !== null) place.setAttribute("title", title);
+      });
+    }
+    if (aside) setRtl(getComputedStyle(aside).direction === "rtl");
+  };
+  if (aside) {
+    const narrowed = new ResizeObserver(hintAll);
+    narrowed.observe(aside);
+    const changed = new MutationObserver(hintAll);
+    changed.observe(aside, { childList: true, subtree: true });
+    onCleanup(() => {
+      narrowed.disconnect();
+      changed.disconnect();
+      for (const letGo of hinted.values()) letGo();
+    });
+  }
+
   // Picking an entry (a link, a button that opens no disclosure, menu or dialog) closes the drawer; the page it opens is
   // what matters.
   const pick = (event: MouseEvent) => {
@@ -104,6 +157,18 @@ const Parts = (props: {
           backdrop={{ class: "k2-backdrop" }}
           onClick={pick}
         />
+      </Show>
+      <Show when={aside}>
+        <tip.Popup
+          class="k2-tip"
+          data-k2-part="Popover"
+          side={rtl() ? "left" : "right"}
+          sideOffset={8}
+          collisionPadding={8}
+          aria-hidden="true"
+        >
+          {hint()}
+        </tip.Popup>
       </Show>
       {/* it answers on the live host; the workspace keeps the asking function the page finds (`attachWorkspace`) */}
       <ConfirmDialog host={() => props.host} />
@@ -175,8 +240,6 @@ const placeOf = (grip: HTMLElement): GripPlace | undefined => {
       direction: 1,
       measure: () => {
         const max = row.clientWidth - pixels(row.dataset.k2Room) + pixels(grip.dataset.reset);
-        // shut, the sidebar has no width, and its seam still opens it
-        if (row.hasAttribute("data-collapsed")) return { now: 0, max };
         const now = before.getBoundingClientRect().width;
         return now ? { now, max } : undefined;
       },
@@ -232,7 +295,7 @@ const bindGrip = (grip: HTMLElement): GripHandle | undefined => {
         place.write(next);
         if (key) writeWidthCookie(key, Number(retained?.dataset.k2WidthIndex), next);
       },
-      // a seam that shuts its column says 0 as its minimum and keeps the column's own in data-min
+      // a seam that narrows its column to a rail says the rail as its minimum and keeps the column's own in data-min
       min: () => pixels(grip.dataset.min ?? grip.getAttribute("aria-valuemin")),
       reset: () => pixels(grip.dataset.reset),
       direction: () => place.direction,
@@ -293,7 +356,6 @@ export const mountLive = (element: HTMLElement, host: HTMLElement): Live => {
   const region = host.querySelector("[data-k2-toaster]");
   return {
     bindGrip,
-    toggleDrawer: () => setDrawer((was) => !was),
     openDrawer: () => setDrawer(() => true),
     // a question or a toast after `stop` finds no dialog or toaster: it is not asked (false) and not shown
     ask: (options) => {

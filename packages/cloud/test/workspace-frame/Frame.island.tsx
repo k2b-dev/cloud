@@ -15,6 +15,7 @@ const did = (deed: string) => () => {
 export default function Frame() {
   return (
     <Workspace
+      collapsible
       head={<Bar start={<Text type="lead">Offene Aufträge</Text>} />}
       sidebar={
         <Nav

@@ -119,12 +119,18 @@ test("hints describe an entry and a closed fold, wrap without clipping, and leav
   });
 });
 
-test("collapsing the sidebar hides hints with its labels, and restoring it shows them", async () => {
+test("the rail hides the hints and says the names without showing them; opened again, the sidebar shows both", async () => {
   await withPage(async (page) => {
-    await page.getByRole("separator", { name: "Seitenleiste – ziehen oder Eingabe zum Einklappen" }).focus();
+    await page.getByRole("separator", { name: "Seitenleiste – ziehen oder Eingabe für die Symbolleiste" }).focus();
     await page.keyboard.press("Enter");
     await page.locator(".k2-ni-hint").first().waitFor({ state: "hidden" });
-    await page.locator(".k2-ni-name").first().waitFor({ state: "hidden" });
+    expect(await page.getByRole("button", { name: /^Posteingang\s*3$/ }).count()).toBe(1);
+    expect(
+      await page
+        .locator(".k2-ni-name")
+        .first()
+        .evaluate((name) => name.getBoundingClientRect().width),
+    ).toBeLessThanOrEqual(1);
     await page.keyboard.press("Enter");
     await page.locator(".k2-ni-hint").first().waitFor();
   });

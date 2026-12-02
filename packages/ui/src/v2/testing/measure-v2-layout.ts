@@ -916,8 +916,6 @@ function measureInPage(options: InPage): DomResult {
     const grips: DomResult["grips"] = [];
     const standInsOf = (element: Element) => Array.from(element.querySelectorAll("k2-stand-in"));
     for (const element of Array.from(root.querySelectorAll(options.grips)).filter(visible)) {
-      // the seam of a collapsed sidebar rests at the workspace's start, inside its edge, on no line of its own
-      if (element.parentElement?.matches(".k2-ws[data-collapsed] > .k2-ws-side + .k2-seam")) continue;
       const r = element.getBoundingClientRect();
       const centre = r.left + r.width / 2;
       const own = new Set([element, ...standInsOf(element)]);
@@ -1102,7 +1100,6 @@ export async function measureV2Layout(page: Page, options: V2LayoutOptions = {})
         ({ root, grips: selector }) =>
           Array.from(document.querySelector(root)?.querySelectorAll(selector) ?? [])
             .filter((element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true }))
-            .filter((element) => !element.parentElement?.matches(".k2-ws[data-collapsed] > .k2-ws-side + .k2-seam"))
             .map((element) => element.getBoundingClientRect())
             .filter((r) => r.width > 0 && r.height > 0)
             .map((r) => [r.left, r.top, r.width, r.height]),

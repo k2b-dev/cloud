@@ -18,13 +18,15 @@ let browser: Browser;
 let bundle: string;
 let live: string;
 let markup: string;
+let rail: string;
 let islandSplit: Split;
 const css = `${transparentIslands(readFileSync(resolve(import.meta.dir, "v2.css"), "utf8"))}\n[hidden]{display:none}`;
 beforeAll(async () => {
-  [bundle, live, markup, split, islandSplit] = await Promise.all([
+  [bundle, live, markup, rail, split, islandSplit] = await Promise.all([
     demoBundle("frame"),
     demoBundle("frame-live"),
     serverMarkup("frame"),
+    serverMarkup("frame-rail"),
     splitBuild("frame", "attach-live.tsx"),
     splitBuild("frame-live", "attach.tsx"),
   ]);
@@ -115,21 +117,21 @@ const SEAM = ".k2-ws-side + .k2-seam > .k2-grip";
 const boxes = (page: Page) =>
   page.$$eval("[data-k2-part]", (parts) =>
     parts
-      .filter((part) => !part.closest("[data-k2-ws-live], .k2-ws-deeds"))
+      .filter((part) => !part.closest("[data-k2-ws-live]"))
       .map((part) => {
         const box = part.getBoundingClientRect();
         return `${part.getAttribute("data-k2-part")} ${[box.x, box.y, box.width, box.height].map(Math.round).join(",")}`;
       }),
   );
 
-const withPage = async (width: number, run: (page: Page) => Promise<void>, prepare?: (page: Page) => Promise<void>, sent = markup) => {
+const withPage = async (width: number, run: (page: Page) => Promise<void>, prepare?: (page: Page) => Promise<void>, body = markup) => {
   const page = await browser.newPage({ viewport: { width, height: 800 } });
   await prepare?.(page);
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   try {
     await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body>${sent}</body></html>`,
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body>${body}</body></html>`,
     );
     await settled(page);
     const before = await boxes(page);
@@ -143,6 +145,10 @@ const withPage = async (width: number, run: (page: Page) => Promise<void>, prepa
     await page.close();
   }
 };
+
+/** The frame whose sidebar narrows to its rail. */
+const withRail = (width: number, run: (page: Page) => Promise<void>, prepare?: (page: Page) => Promise<void>) =>
+  withPage(width, run, prepare, rail);
 
 test("the server's markup is the frame: no toaster, dialog or drawer until the page attaches it", () => {
   expect(markup).toContain("data-k2-workspace ");
@@ -173,8 +179,8 @@ test("in a narrow window the drawer holds the sidebar's own nodes and gives them
 });
 
 test("no button puts the sidebar away: its seam is a separator that says how, and the phone has no seam", async () => {
-  await withPage(1024, async (page) => {
-    const seam = page.getByRole("separator", { name: "Seitenleiste – ziehen oder Eingabe zum Einklappen" });
+  await withRail(1024, async (page) => {
+    const seam = page.getByRole("separator", { name: "Seitenleiste – ziehen oder Eingabe für die Symbolleiste" });
     await seam.waitFor({ state: "attached" });
     expect(await seam.getAttribute("tabindex")).toBe("0");
     expect(await page.locator(".k2-ws-collapse, .k2-nav-away").count()).toBe(0);
@@ -201,54 +207,53 @@ const drag = async (page: Page, dx: number) => {
   await page.mouse.up();
 };
 
-test("dragged narrow, the sidebar snaps shut; dragged out again, it opens at least at its minimum", async () => {
-  await withPage(1440, async (page) => {
-    const side = page.locator(".k2-ws-side");
+test("dragged narrow, the sidebar snaps to its rail; dragged out again, it opens at least at its minimum", async () => {
+  await withRail(1440, async (page) => {
     const workspace = page.locator(".k2-ws");
     // narrower than the minimum but not past its half: the sidebar stays at its minimum
     await drag(page, -70);
     await becomes(page, ".k2-ws-side", 200);
     expect(await workspace.getAttribute("data-collapsed")).toBeNull();
-    // past half the minimum (248 - 160 = 88 < 100): shut
+    // past half the minimum (200 - 160 = 40 < 100): its rail
     await drag(page, -160);
-    await side.waitFor({ state: "hidden" });
+    await becomes(page, ".k2-ws-side", 56);
     expect(await workspace.getAttribute("data-collapsed")).toBe("");
     await settled(page);
-    // shut, the seam stays at the start of the workspace, inside its card, says so, and draws no second line there
+    // the rail stands, and its seam is its edge, where it says how to open it
     const seen = await page.evaluate((selector) => {
       const grip = document.querySelector(selector)!;
-      const card = document.querySelector(".k2-ws")!.getBoundingClientRect();
-      const box = grip.getBoundingClientRect();
+      const side = document.querySelector(".k2-ws-side")!.getBoundingClientRect();
       return {
-        inside: box.left >= card.left && box.left - card.left <= 2,
-        line: getComputedStyle(grip.parentElement!).backgroundColor,
+        edge: Math.round(grip.parentElement!.getBoundingClientRect().left - side.right),
         label: grip.getAttribute("aria-label"),
+        title: grip.getAttribute("title"),
         now: grip.getAttribute("aria-valuenow"),
+        least: grip.getAttribute("aria-valuemin"),
         text: grip.getAttribute("aria-valuetext"),
       };
     }, SEAM);
     expect(seen).toEqual({
-      inside: true,
-      line: "rgba(0, 0, 0, 0)",
+      edge: 0,
       label: "Seitenleiste – ziehen oder Eingabe zum Ausklappen",
-      now: "0",
-      text: "Eingeklappt",
+      title: "Seitenleiste – ziehen oder Eingabe zum Ausklappen",
+      now: "56",
+      least: "56",
+      text: "Nur Symbole",
     });
     expect((await measureV2Layout(page)).problems).toEqual([]);
-    // dragged out less than half the minimum: still shut
-    await drag(page, 60);
+    // dragged out, but not past half the minimum: still the rail
+    await drag(page, 30);
     expect(await workspace.getAttribute("data-collapsed")).toBe("");
     // dragged out past it: open, at its minimum
     await drag(page, 140);
-    await side.waitFor({ state: "visible" });
     await becomes(page, ".k2-ws-side", 200);
-    expect(await page.locator(SEAM).getAttribute("aria-label")).toBe("Seitenleiste – ziehen oder Eingabe zum Einklappen");
+    expect(await page.locator(SEAM).getAttribute("aria-label")).toBe("Seitenleiste – ziehen oder Eingabe für die Symbolleiste");
     expect(await page.evaluate(() => window.__collapsed)).toEqual([true, false]);
   });
 });
 
 test("Escape during a drag that shut the sidebar opens it again as it was", async () => {
-  await withPage(1440, async (page) => {
+  await withRail(1440, async (page) => {
     const box = await page.locator(SEAM).boundingBox();
     if (!box) throw new Error("no seam of the sidebar");
     const y = box.y + box.height / 2;
@@ -256,146 +261,90 @@ test("Escape during a drag that shut the sidebar opens it again as it was", asyn
     await page.mouse.down();
     await page.waitForFunction((selector) => document.querySelector(selector)?.hasAttribute("data-dragging") === true, SEAM);
     await page.mouse.move(box.x - 200, y, { steps: 6 });
-    await page.locator(".k2-ws-side").waitFor({ state: "hidden" });
+    await becomes(page, ".k2-ws-side", 56);
     await page.keyboard.press("Escape");
     await page.mouse.up();
-    await page.locator(".k2-ws-side").waitFor({ state: "visible" });
     await becomes(page, ".k2-ws-side", 248);
     expect(await page.evaluate(() => window.__collapsed)).toEqual([true, false]);
   });
 });
 
 test("the keys on the seam: Enter shuts and opens, the arrow past the minimum shuts, the other arrow opens, the width stays", async () => {
-  await withPage(1440, async (page) => {
+  await withRail(1440, async (page) => {
     const seam = page.locator(SEAM);
-    const side = page.locator(".k2-ws-side");
     await seam.focus();
     await page.keyboard.press("ArrowRight");
     await becomes(page, ".k2-ws-side", 256);
     await page.keyboard.press("Enter");
-    await side.waitFor({ state: "hidden" });
+    await becomes(page, ".k2-ws-side", 56);
     // the focus stays on the seam, the one way back
     expect(await page.evaluate((selector) => document.activeElement === document.querySelector(selector), SEAM)).toBe(true);
     // shut, the arrow towards the sidebar does nothing; Enter opens it as wide as it was
     await page.keyboard.press("ArrowLeft");
     expect(await page.locator(".k2-ws").getAttribute("data-collapsed")).toBe("");
     await page.keyboard.press("Enter");
-    await side.waitFor({ state: "visible" });
     await becomes(page, ".k2-ws-side", 256);
     // at its minimum the next arrow shuts it, the other arrow opens it again
     await page.keyboard.press("Home");
     await becomes(page, ".k2-ws-side", 200);
     await page.keyboard.press("ArrowLeft");
-    await side.waitFor({ state: "hidden" });
+    await becomes(page, ".k2-ws-side", 56);
     await page.keyboard.press("ArrowRight");
-    await side.waitFor({ state: "visible" });
     await becomes(page, ".k2-ws-side", 200);
     expect(await page.evaluate(() => window.__collapsed)).toEqual([true, false, true, false]);
   });
 });
 
-test("Mod+Alt+S shuts and opens the sidebar, and the focus in a sidebar that shuts goes to its seam", async () => {
-  await withPage(1440, async (page) => {
-    const side = page.locator(".k2-ws-side");
-    await page.getByRole("link", { name: "Eingang" }).focus();
+test("Mod+Alt+S narrows and opens the sidebar; a focus that the rail still shows stays, one it does not goes to the seam", async () => {
+  await withRail(1440, async (page) => {
+    const seamHas = () => page.evaluate((selector) => document.activeElement === document.querySelector(selector), SEAM);
+    const entry = page.getByRole("link", { name: "Eingang" });
+    await entry.focus();
     await page.keyboard.press("Control+Alt+KeyS");
-    await side.waitFor({ state: "hidden" });
-    expect(await page.evaluate((selector) => document.activeElement === document.querySelector(selector), SEAM)).toBe(true);
+    await becomes(page, ".k2-ws-side", 56);
+    expect(await entry.evaluate((element) => element === document.activeElement)).toBe(true);
     await page.keyboard.press("Control+Alt+KeyS");
-    await side.waitFor({ state: "visible" });
-    expect(await page.evaluate(() => window.__collapsed)).toEqual([true, false]);
+    await becomes(page, ".k2-ws-side", 248);
+    // a fold of the open sidebar is a symbol with a menu in the rail
+    await page.getByRole("button", { name: "Archiv" }).first().focus();
+    await page.keyboard.press("Control+Alt+KeyS");
+    await becomes(page, ".k2-ws-side", 56);
+    expect(await seamHas()).toBe(true);
+    expect(await page.evaluate(() => window.__collapsed)).toEqual([true, false, true]);
   });
 });
 
-test("a server's Workspace: the head holds the sidebar's links only while the sidebar is collapsed or a drawer", async () => {
-  const links = (page: Page) =>
-    page.$$eval(".k2-ws-deeds > a", (each) => each.map((link) => `${link.getAttribute("aria-label")} ${link.getAttribute("href")}`));
-  const both = ["Neuer Auftrag #neu", "Suchen #suchen"];
-  expect(markup.match(/aria-label="Neuer Auftrag"/g)).toHaveLength(1);
-  await withPage(1440, async (page) => {
-    expect(await links(page)).toEqual([]);
+test("a command of the page narrows and opens the sidebar as its seam does, and does nothing without the rail, on the phone or once detached", async () => {
+  await withRail(1440, async (page) => {
     expect(await page.evaluate(() => window.__toggleSidebar())).toBe(true);
-    await page.locator(".k2-ws-deeds").waitFor({ state: "visible" });
-    expect(await links(page)).toEqual(both);
-    // the one a person (and a screen reader) meets: the sidebar's own is hidden with it
-    expect(await page.getByRole("link", { name: "Neuer Auftrag" }).count()).toBe(1);
-    await page.getByRole("link", { name: "Neuer Auftrag" }).click();
-    expect(await page.evaluate(() => location.hash)).toBe("#neu");
-    expect(await page.evaluate(() => window.__toggleSidebar())).toBe(true);
-    await page.locator(".k2-ws-deeds").waitFor({ state: "detached" });
-  });
-  await withPage(900, async (page) => {
-    await page.locator(".k2-ws-deeds").waitFor({ state: "visible" });
-    expect(await links(page)).toEqual(both);
-    // the window grows, and the sidebar's own link takes the focus of the copy that leaves
-    await page.locator(".k2-ws-deeds").getByRole("link", { name: "Neuer Auftrag" }).focus();
-    await page.setViewportSize({ width: 1440, height: 800 });
-    await page.locator(".k2-ws-deeds").waitFor({ state: "detached" });
-    await settled(page);
-    expect(
-      await page.evaluate(() => [
-        document.activeElement?.getAttribute("aria-label"),
-        Boolean(document.activeElement?.closest(".k2-ws-side")),
-      ]),
-    ).toEqual(["Neuer Auftrag", true]);
-  });
-});
-
-test("a server's Workspace that is let go keeps no copy of the sidebar's links in its head", async () => {
-  await withPage(900, async (page) => {
-    await page.locator(".k2-ws-deeds").waitFor({ state: "visible" });
-    await page.evaluate(() => window.__detach());
-    await page.setViewportSize({ width: 1440, height: 800 });
-    await settled(page);
-    expect(await page.locator(".k2-ws-deeds").count()).toBe(0);
-    expect(await page.getByRole("link", { name: "Neuer Auftrag" }).count()).toBe(1);
-  });
-});
-
-test("a server's Workspace whose first Nav has no deeds shows none of a later Nav's, for which the head keeps no room", async () => {
-  const nav = markup.slice(markup.indexOf('<nav class="k2-nav"'), markup.indexOf("</nav>") + "</nav>".length);
-  const bare = nav.replace(/<span class="k2-nav-primary"[\s\S]*?<\/span>(?=<\/div>)/, "");
-  expect(bare).not.toBe(nav);
-  await withPage(
-    1440,
-    async (page) => {
-      expect(await page.evaluate(() => window.__toggleSidebar())).toBe(true);
-      await page.locator(".k2-ws-side").waitFor({ state: "hidden" });
-      await settled(page);
-      expect(await page.locator(".k2-ws-deeds").count()).toBe(0);
-    },
-    undefined,
-    markup.replace(nav, `${bare}${nav}`),
-  );
-});
-
-test("a command of the page hides and shows the sidebar as its seam does, opens the drawer where it is one, and nothing once detached", async () => {
-  await withPage(1440, async (page) => {
-    const side = page.locator(".k2-ws-side");
-    expect(await page.evaluate(() => window.__toggleSidebar())).toBe(true);
-    await side.waitFor({ state: "hidden" });
+    await becomes(page, ".k2-ws-side", 56);
     // the seam of the server's markup comes alive with the change and says it
     await page.waitForFunction(
       (selector) => document.querySelector(selector)?.getAttribute("aria-label") === "Seitenleiste – ziehen oder Eingabe zum Ausklappen",
       SEAM,
     );
     expect(await page.evaluate(() => window.__toggleSidebar())).toBe(true);
-    await side.waitFor({ state: "visible" });
+    await becomes(page, ".k2-ws-side", 248);
     expect(await page.evaluate(() => window.__collapsed)).toEqual([true, false]);
     await page.evaluate(() => window.__detach());
     expect(await page.evaluate(() => window.__toggleSidebar())).toBe(false);
     expect(await page.evaluate(() => window.__collapsed)).toEqual([true, false]);
   });
-  await withPage(900, async (page) => {
-    const drawer = page.locator(".k2-drawer");
-    expect(await page.evaluate(() => window.__toggleSidebar())).toBe(true);
-    await drawer.waitFor();
-    expect(await page.evaluate(() => window.__toggleSidebar())).toBe(true);
-    await drawer.waitFor({ state: "detached" });
-    expect(await page.evaluate(() => window.__collapsed)).toEqual([]);
+  // a sidebar that does not narrow has nothing to hide, as a column and as a drawer
+  for (const width of [1440, 900])
+    await withPage(width, async (page) => {
+      expect(await page.evaluate(() => window.__toggleSidebar())).toBe(false);
+      expect(await page.evaluate(() => window.__collapsed)).toEqual([]);
+    });
+  // where the columns leave it no more room, the rail stays and its seam moves nothing
+  await withRail(900, async (page) => {
+    await becomes(page, ".k2-ws-side", 56);
+    await page.locator(SEAM).waitFor({ state: "hidden" });
+    await page.locator(".k2-ws-toggle").waitFor({ state: "hidden" });
+    expect(await page.evaluate(() => window.__toggleSidebar())).toBe(false);
   });
   // on the phone the sidebar leaves: there is nothing to hide
-  await withPage(390, async (page) => {
+  await withRail(390, async (page) => {
     expect(await page.evaluate(() => window.__toggleSidebar())).toBe(false);
   });
 });
@@ -653,7 +602,7 @@ test("the sidebar in the open drawer stays reactive, and a sidebar that goes and
 });
 
 test("Mod+Alt+S is no shortcut while typing: not in a field, not with AltGr, not while composing", async () => {
-  await withPage(1440, async (page) => {
+  await withRail(1440, async (page) => {
     await page.getByRole("textbox", { name: "Notiz" }).focus();
     await page.keyboard.press("Control+Alt+KeyS");
     await page.evaluate(() => {
@@ -748,7 +697,7 @@ test("the notice stands above an open modal dialog and can be pressed there", as
 });
 
 test("on a Mac, Cmd+Option+S works also where Gecko reports Option as AltGr, and in a field; a textbox role is a field", async () => {
-  await withPage(
+  await withRail(
     1440,
     async (page) => {
       await page.evaluate(() => {
@@ -816,18 +765,17 @@ test("an island's sidebar that becomes collapsible collapses by its seam: the Wo
     // `collapsible={false}`: the seam only moves the width, and Enter puts it back to its default
     expect(await page.locator(SEAM).getAttribute("aria-label")).toBe("Sidebar");
     await page.evaluate(() => window.__collapsible(true));
-    const seam = page.getByRole("separator", { name: "Seitenleiste – ziehen oder Eingabe zum Einklappen" });
+    const seam = page.getByRole("separator", { name: "Seitenleiste – ziehen oder Eingabe für die Symbolleiste" });
     await seam.waitFor({ state: "attached" });
     await seam.focus();
     await page.keyboard.press("Enter");
-    await page.locator(".k2-ws-side").waitFor({ state: "hidden" });
+    await becomes(page, ".k2-ws-side", 56);
     expect(await page.locator(SEAM).getAttribute("aria-label")).toBe("Seitenleiste – ziehen oder Eingabe zum Ausklappen");
     // the island's grip opens it by a drag too
     await drag(page, 150);
-    await page.locator(".k2-ws-side").waitFor({ state: "visible" });
     await becomes(page, ".k2-ws-side", 200);
     await drag(page, -200);
-    await page.locator(".k2-ws-side").waitFor({ state: "hidden" });
+    await becomes(page, ".k2-ws-side", 56);
     expect(errors).toEqual([]);
   } finally {
     await page.close();
@@ -847,11 +795,11 @@ test("an island's Workspace starts as the page's layout says and keeps its colla
     await page.waitForFunction(() => window.__mounted === true);
     await page.evaluate(() => window.__attachPage());
     await page.evaluate(() => window.__collapsible(true));
-    await page.locator(".k2-ws-side").waitFor({ state: "hidden" });
+    await becomes(page, ".k2-ws-side", 56);
     await settled(page);
     await page.locator(SEAM).focus();
     await page.keyboard.press("Enter");
-    await page.locator(".k2-ws-side").waitFor({ state: "visible" });
+    await becomes(page, ".k2-ws-side", 248);
     // the island hands its change to the page's frame entry, and the page's mark follows for the next island
     expect(await page.evaluate(() => window.__pageCollapsed)).toEqual([false]);
     expect(await page.locator("[data-k2-workspace-layout]").getAttribute("data-sidebar-collapsed")).toBeNull();

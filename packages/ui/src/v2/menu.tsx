@@ -158,6 +158,8 @@ type MenuRootProps = MenuProps & {
   pointerOnly?: boolean;
   /** Made from an `Action` with `items`: it folds into a bar's "…" as a submenu with these entries (see `ActionMenu`). */
   folds?: boolean;
+  /** Opens to the side of its button, at its top, as the entries of a fold beside the rail do. */
+  beside?: boolean;
 };
 
 /**
@@ -496,12 +498,16 @@ const MenuRoot = (props: MenuRootProps) => {
     const folded = fold && trigger && fold.host() === trigger ? fold.entries() : [];
     return folded.length ? [...folded, "separator", ...props.items] : props.items;
   };
+  const [rtl, setRtl] = createSignal(false);
   const [align, setAlign] = createSignal<"start" | "end">("end");
   const phone = usePhone();
   const level = useMenuLevels(() => ({
     presentation: phone() ? "sheet" : "popover",
     onOpenChange: (open: boolean) => {
-      if (open) setAlign(alignTo(trigger));
+      if (open) {
+        setAlign(alignTo(trigger));
+        setRtl(trigger !== undefined && getComputedStyle(trigger).direction === "rtl");
+      }
     },
   }));
   return (
@@ -533,7 +539,14 @@ const MenuRoot = (props: MenuRootProps) => {
       >
         <TriggerFace icon={props.icon ?? (iconOnly() ? "dots" : undefined)} label={words()} iconOnly={iconOnly()} chevron={!iconOnly()} />
       </level.Trigger>
-      <level.Popup class="k2-menu" data-k2-part="Menu" side="bottom" align={align()} sideOffset={4} collisionPadding={edgeRoom}>
+      <level.Popup
+        class="k2-menu"
+        data-k2-part="Menu"
+        side={!props.beside ? "bottom" : rtl() ? "left" : "right"}
+        align={props.beside ? "start" : align()}
+        sideOffset={props.beside ? 8 : 4}
+        collisionPadding={edgeRoom}
+      >
         <Entries level={level} entries={items()} />
       </level.Popup>
     </>
@@ -609,23 +622,13 @@ export type MenuContextProps = {
  * menu key at the thing. The thing keeps its own element; nothing wraps it.
  */
 const MenuContext = (props: MenuContextProps) => {
-  const [open, setOpen] = createSignal(false);
-  const level = useMenuLevels(() => ({ onOpenChange: setOpen }));
+  const level = useMenuLevels();
   const resolved = resolveChildren(() => props.children);
   const element = () => resolved.toArray().find((node): node is HTMLElement => node instanceof HTMLElement);
   createEffect(() => {
     const area = element();
     if (!area || props.disabled) return;
     onCleanup(level.bindContext(area));
-  });
-  // no button of the menu's own says that it is open: while it is, its thing (also one that took the place of the first)
-  // carries the way to close it, for a part of the page that leaves with it (leaving.ts)
-  createEffect(() => {
-    const area = element();
-    if (!area || !open()) return;
-    const carry = (close?: () => void) => Reflect.set(area, Symbol.for("k2b.ui.v2.closeMenu"), close);
-    carry(level.close);
-    onCleanup(() => carry());
   });
   // The menu stands at the end of the page, not beside the thing: a role="menu" inside a list is no list item, and
   // a sibling after a row would end the list's last-row rules while the menu is open.
@@ -647,6 +650,9 @@ export const Menu = Object.assign(PublicMenu, { Context: MenuContext });
 
 /** The menu of an `Action` with `items` (internal to `ActionButton`): a bar's "…" takes it in as a submenu. */
 export const ActionMenu = (props: MenuProps) => <MenuRoot {...props} folds />;
+
+/** The menu of a fold beside the rail (internal to `Nav`). */
+export const RailMenu = (props: MenuProps) => <MenuRoot {...props} beside />;
 
 /** The "…" of a tree place or a media tile (internal, see `MenuRootProps`). */
 export const PointerMenu = (props: MenuProps) => <MenuRoot {...props} pointerOnly />;

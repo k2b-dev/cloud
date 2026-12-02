@@ -102,8 +102,7 @@ export default function GridsFrame(props: GridsFrameProps) {
           <Nav
             title={t().sidebar}
             icon="table"
-            // Search and New in the row of the app's name; the Workspace also shows them in its head while the sidebar
-            // does not stand there (a drawer, or collapsed)
+            // Search and New in the row of the app's name
             actions={[{ label: t().searchGrids, icon: "search", onClick: search }]}
             primary={create()}
             switcher={
