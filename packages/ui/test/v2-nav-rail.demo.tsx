@@ -19,7 +19,9 @@ declare global {
 const worst = () => typeof location !== "undefined" && location.search.includes("worst");
 const long = (words: string) => (worst() ? `${words} mit einem sehr langen Namen, der in keine Seitenleiste dieser Breite passt` : words);
 const many = (count: number) => (worst() ? count * 1000 + 234 : count);
-const choices: readonly MenuEntry[] = [{ label: "Umbenennen" }];
+const choices: readonly MenuEntry[] = [
+  { title: long("Bearbeiten mit einer Überschrift, die länger ist als das Menü breit"), items: [{ label: "Umbenennen" }] },
+];
 
 export function Demo() {
   const [search, setSearch] = createSignal(false);

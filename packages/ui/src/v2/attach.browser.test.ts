@@ -814,51 +814,105 @@ test("an island's Workspace starts as the page's layout says and keeps its colla
   }
 });
 
-test("the seam of an island works before its frame has loaded; the page hears it once both are there, in any order", async () => {
+for (const cookie of [true, false])
+  test(`the seam of an island works before its frame has loaded: ${cookie ? "the cookie has it at once, with another tab's width, and once" : "the page hears it once both are there, in any order"}`, async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 800 } });
+    page.setDefaultTimeout(4000);
+    const errors = pageErrors(page);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    try {
+      await page.route("https://k2.test/**", async (route) => {
+        const name = new URL(route.request().url()).pathname.slice(1);
+        if (name === "")
+          return route.fulfill({
+            contentType: "text/html",
+            body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body><solid-island><div id="root"></div></solid-island><span hidden data-k2-workspace-layout${cookie ? ' data-cookie="sidebar"' : ""}></span><script type="module" src="/${islandSplit.entry}"></script></body></html>`,
+          });
+        // the chunk that brings the frame to life is slow
+        if (name === islandSplit.liveChunk) await held;
+        return route.fulfill({ contentType: "text/javascript", body: readFileSync(join(islandSplit.directory, name), "utf8") });
+      });
+      // WebKit holds the load event back for the slow chunk
+      await page.goto("https://k2.test/", { waitUntil: "domcontentloaded" });
+      await page.waitForFunction(() => window.__mounted === true);
+      await page.evaluate(() => window.__collapsible(true));
+      await page.locator(".k2-ws[data-collapsible]").waitFor({ state: "attached" });
+      // another tab keeps a width of its own after this page came from the server
+      const write = (state: object) =>
+        page.evaluate((value) => {
+          document.cookie = `sidebar=${encodeURIComponent(JSON.stringify(value))}; Path=/`;
+        }, state);
+      const read = () =>
+        page.evaluate(() => {
+          const raw = document.cookie.split("; ").find((each) => each.startsWith("sidebar="));
+          return raw && JSON.parse(decodeURIComponent(raw.slice("sidebar=".length)));
+        });
+      await write({ version: 2, sidebarWidth: 320 });
+      await page.locator(SEAM).focus();
+      await page.keyboard.press("Enter");
+      await becomes(page, ".k2-ws-side", 56);
+      // the next page would know it already, though the chunk is still on its way, and the other tab keeps its width
+      expect(await read()).toEqual({ version: 2, sidebarWidth: 320, ...(cookie ? { sidebarCollapsed: true } : {}) });
+      // meanwhile another tab opens its sidebar: the frame that loads now does not keep the old change a second time
+      if (cookie) await write({ version: 2, sidebarWidth: 320, sidebarCollapsed: false });
+      release();
+      // the island's frame comes first, the page's entry after it
+      await page.locator("[data-k2-workspace-layout][data-sidebar-collapsed]").waitFor({ state: "attached" });
+      await page.evaluate(() => window.__attachPage());
+      await settled(page);
+      if (cookie) expect(await read()).toEqual({ version: 2, sidebarWidth: 320, sidebarCollapsed: false });
+      else expect(await page.evaluate(() => window.__pageCollapsed)).toEqual([true]);
+      await becomes(page, ".k2-ws-side", 56);
+      await page.locator(SEAM).focus();
+      await page.keyboard.press("Enter");
+      await becomes(page, ".k2-ws-side", 248);
+      expect(await page.evaluate(() => window.__pageCollapsed)).toEqual(cookie ? [false] : [true, false]);
+      expect(errors).toEqual([]);
+    } finally {
+      release();
+      await page.close();
+    }
+  });
+
+test("without the chunk of its hints the rail shows its names as titles, and still hands its focus on to the phone", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 800 } });
   page.setDefaultTimeout(4000);
   const errors = pageErrors(page);
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const built = await splitBuild("frame", "rail-live.tsx");
   try {
     await page.route("https://k2.test/**", async (route) => {
       const name = new URL(route.request().url()).pathname.slice(1);
       if (name === "")
         return route.fulfill({
           contentType: "text/html",
-          body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body><solid-island><div id="root"></div></solid-island><span hidden data-k2-workspace-layout data-wide="sidebar=wide; Path=/" data-narrow="sidebar=narrow; Path=/"></span><script type="module" src="/${islandSplit.entry}"></script></body></html>`,
+          body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body><button class="host" style="position:fixed;left:8px;top:8px;z-index:9">Auftrag</button>${rail}<span hidden data-k2-workspace-layout data-navigation=".host"></span><script type="module" src="/${built.entry}"></script></body></html>`,
         });
-      // the chunk that brings the frame to life is slow
-      if (name === islandSplit.liveChunk) await held;
-      return route.fulfill({ contentType: "text/javascript", body: readFileSync(join(islandSplit.directory, name), "utf8") });
+      if (name === built.liveChunk) return route.abort();
+      return route.fulfill({ contentType: "text/javascript", body: readFileSync(join(built.directory, name), "utf8") });
     });
-    // WebKit holds the load event back for the slow chunk
-    await page.goto("https://k2.test/", { waitUntil: "domcontentloaded" });
+    await page.goto("https://k2.test/");
     await page.waitForFunction(() => window.__mounted === true);
-    await page.evaluate(() => window.__collapsible(true));
-    await page.locator(".k2-ws[data-collapsible]").waitFor({ state: "attached" });
-    await page.locator(SEAM).focus();
-    await page.keyboard.press("Enter");
+    await settled(page);
+    await page.keyboard.press("Control+Alt+KeyS");
     await becomes(page, ".k2-ws-side", 56);
-    // the next page would know it already, though the chunk is still on its way
-    expect(await page.evaluate(() => document.cookie)).toContain("sidebar=narrow");
-    release();
-    // the island's frame comes first, the page's entry after it
-    await page.locator("[data-k2-workspace-layout][data-sidebar-collapsed]").waitFor({ state: "attached" });
-    await page.evaluate(() => window.__attachPage());
-    expect(await page.evaluate(() => window.__pageCollapsed)).toEqual([true]);
-    await becomes(page, ".k2-ws-side", 56);
-    await page.locator(SEAM).focus();
-    await page.keyboard.press("Enter");
+    const entry = page.locator(".k2-ws-side .k2-ni", { hasText: "Eingang" });
+    await page.waitForFunction(() => document.querySelector(".k2-ws-side a.k2-ni")?.getAttribute("title") === "Eingang");
+    await entry.focus();
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.waitForFunction(() => document.activeElement?.matches(".host") === true);
+    // opened again on a wide screen, the sidebar says its names itself
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await page.keyboard.press("Control+Alt+KeyS");
     await becomes(page, ".k2-ws-side", 248);
-    expect(await page.evaluate(() => window.__pageCollapsed)).toEqual([true, false]);
-    expect(await page.evaluate(() => document.cookie)).toContain("sidebar=wide");
-    expect(errors).toEqual([]);
+    await page.waitForFunction(() => document.querySelector(".k2-ws-side a.k2-ni")?.getAttribute("title") === "");
+    // the refused chunk is the page's own report
+    expect(errors.filter((error) => !error.includes(built.liveChunk))).toEqual([]);
   } finally {
-    release();
     await page.close();
+    rmSync(built.directory, { recursive: true, force: true });
   }
 });
 

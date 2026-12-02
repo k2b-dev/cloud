@@ -106,8 +106,9 @@ The working surface of an app: one per screen.
   does both from anywhere; where the columns leave no room the rail stands in
   place of the drawer; `onSidebarCollapsedChange` of `attachWorkspaces` also
   hears the Workspaces islands render, which start from the mark
-  `WorkspaceLayout` writes; with its `sidebarCookies` a change is kept at
-  once, also before the frame has loaded; on the phone a focus the rail held
+  `WorkspaceLayout` writes; with its `sidebarCookie` (the name of a
+  JSON cookie) a change of `sidebarCollapsed` is kept at once, also before the
+  frame has loaded; on the phone a focus the rail held
   goes to the host's `navigation` (a selector of its buttons); it has no effect while the `Nav` holds something
   without a symbol: a fold or a deed without `icon`, a `tree`, a `list`, a
   `switcher`, a `search`; a
@@ -1472,6 +1473,8 @@ For a button whose only deed is its menu, use `Menu` with words or an
   (one quiet sentence under the words, such as what a level of access allows or
   why a disabled entry cannot be chosen; the entry grows to two lines), `checked`
   (an entry that toggles; `onClick` flips it, the tick stands at the end),
+  `page` (the entry leads to the page that is open: a link with
+  `aria-current`, in the app's tint),
   `items` (a submenu to the side), or `panel` (`menuPanel((close) => …)`,
   which brings the panel's code along, so a menu without a panel loads none
   of it; a panel such as a `DatePicker` as the next step: a dialog of its own that takes

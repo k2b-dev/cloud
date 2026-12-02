@@ -65,13 +65,12 @@ export const navRail: RailLook = {
     nav.groups.every((group) => group.items !== undefined && named(group.items)) &&
     named(nav.foot),
   // `attachWorkspace` does it, keeps the focus and tells the page. Until it is there the seam does it alone, keeps it for
-  // the next page and leaves it, so the frame tells the page once it has loaded.
+  // the next page or, where the page names no cookie, leaves it, so the frame tells the page once it has loaded.
   collapse: (workspace, collapsed) => {
     const set: unknown = Reflect.get(workspace, collapseKey);
     if (typeof set === "function") return set(collapsed);
     workspace.toggleAttribute("data-collapsed", collapsed);
-    Reflect.set(workspace, collapseKey, collapsed);
-    keepSidebar(collapsed);
+    if (!keepSidebar(collapsed)) Reflect.set(workspace, collapseKey, collapsed);
   },
   fold: Fold,
 };

@@ -421,3 +421,21 @@ test("the phone takes the rail with the focus it held: the host's way to the pla
     await page.waitForFunction(() => document.activeElement?.matches(".host-menu") === true);
   });
 });
+
+test("an ordinary menu keeps its heading as it was, however long: only the rail's menu is one line", async () => {
+  await withPage(
+    async (page) => {
+      await page.locator(".k2-ni-row").hover();
+      await page.locator(".k2-ni-row > .k2-btn").click();
+      const heading = page.locator(".k2-menu .k2-mh");
+      await heading.waitFor({ state: "visible" });
+      expect(
+        await heading.evaluate((element) => {
+          const style = getComputedStyle(element);
+          return [style.display, style.whiteSpace, style.textOverflow];
+        }),
+      ).toEqual(["flex", "normal", "clip"]);
+    },
+    { open: true },
+  );
+});

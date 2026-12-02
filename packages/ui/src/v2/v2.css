@@ -8619,8 +8619,7 @@
 .k2-ui .k2-menu:has(.k2-mi-lead) .k2-mh {
   padding-left: 32px;
 }
-/* the menu of a fold beside the rail: its heading, the fold's name, keeps its one line (the fold's hint shows it whole),
-   and the open page carries the app's tint, as in the sidebar */
+/* the menu of a fold beside the rail: its heading, the fold's name, keeps its one line (the fold's hint shows it whole) */
 .k2-ui .k2-nav-rail-menu .k2-mh {
   display: block;
   padding: 8px 8px 4px;
@@ -8631,12 +8630,13 @@
 .k2-ui .k2-nav-rail-menu:has(.k2-mi-lead) .k2-mh {
   padding-inline: 32px 8px;
 }
-.k2-ui .k2-nav-rail-menu .k2-mi[aria-current] {
+/* an entry of the page that is open carries the app's tint, as in the sidebar */
+.k2-ui .k2-mi[aria-current] {
   background: var(--k2-app-tint);
   color: var(--k2-app-text);
   font-weight: 500;
 }
-.k2-ui .k2-nav-rail-menu .k2-mi[aria-current] :is(.k2-icon, .k2-mi-meta) {
+.k2-ui .k2-mi[aria-current] :is(.k2-icon, .k2-mi-meta) {
   color: var(--k2-app-text);
 }
 .k2-ui .k2-msep {

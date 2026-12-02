@@ -250,10 +250,11 @@ export type WorkspaceProps = {
 export type WorkspaceLayoutProps = {
   sidebarCollapsed?: boolean;
   /**
-   * The cookies, as `document.cookie` takes them, that keep the sidebar open or narrowed for the next page. The page then
-   * keeps a change at once, also one made before its frame has loaded; the server reads them back as `sidebarCollapsed`.
+   * The name of the cookie (JSON) whose `sidebarCollapsed` keeps the sidebar for the next page. A change is then kept at
+   * once, also one made before the page's frame has loaded, and changes nothing else in the cookie; the server reads it
+   * back as `sidebarCollapsed`. Without it the page hears the change (`onSidebarCollapsedChange`) and keeps it itself.
    */
-  sidebarCookies?: { open: string; collapsed: string };
+  sidebarCookie?: string;
   /**
    * The host's own buttons to the places, as a selector: on the phone the sidebar leaves, and a focus it held goes to the
    * first of them that shows.
@@ -281,8 +282,7 @@ export const WorkspaceLayout = (props: WorkspaceLayoutProps) => (
       hidden
       data-k2-workspace-layout=""
       data-sidebar-collapsed={props.sidebarCollapsed ? "" : undefined}
-      data-wide={props.sidebarCookies?.open}
-      data-narrow={props.sidebarCookies?.collapsed}
+      data-cookie={props.sidebarCookie}
       data-navigation={props.navigation}
     />
   </LayoutContext.Provider>

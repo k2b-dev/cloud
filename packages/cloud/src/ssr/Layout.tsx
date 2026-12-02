@@ -3,7 +3,7 @@ import { AppWorkspace, appWorkspaceLayoutStyle, keyboardPlatform, LocaleProvider
 import { WorkspaceLayout } from "@k2b/ui/v2";
 import type { JSX } from "solid-js/jsx-runtime";
 import {
-  appWorkspaceLayoutCookie,
+  appWorkspaceCookieName,
   readAppWorkspaceLayoutCookie,
   readSearchListWidthCookie,
   resolveAppWorkspaceLayoutForSidebar,
@@ -211,27 +211,16 @@ export default function Layout(props: LayoutProps) {
     readAppWorkspaceLayoutCookie(cookie, currentApp?.id),
     workspaceSidebarCollapsible,
   );
-  // the cookies a v2 page keeps its sidebar with before its frame entry is there (`WorkspaceFrame` writes the same)
-  const sidebarCookies = () => {
-    if (!currentApp) return undefined;
-    const state = workspaceLayout ?? { version: 2 as const };
-    const secure =
-      new URL(c.req.raw.url).protocol === "https:" || c.req.raw.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() === "https";
-    return {
-      open: appWorkspaceLayoutCookie(currentApp.id, { ...state, sidebarCollapsed: false }, secure),
-      collapsed: appWorkspaceLayoutCookie(currentApp.id, { ...state, sidebarCollapsed: true }, secure),
-    };
-  };
   // A v2 page's Workspace renders on the server with the sidebar as the person left it; one frame entry attaches it.
   const pageContent = () =>
     props.ui === "v2" ? (
       <WorkspaceLayout
         sidebarCollapsed={workspaceLayout?.sidebarCollapsed}
-        sidebarCookies={sidebarCookies()}
+        sidebarCookie={currentApp && appWorkspaceCookieName(currentApp.id)}
         navigation=".layout-header-title-menu, .cloud-launchpad-news button"
       >
         {props.children}
-        <WorkspaceFrame appId={currentApp?.id} />
+        <WorkspaceFrame />
       </WorkspaceLayout>
     ) : (
       props.children

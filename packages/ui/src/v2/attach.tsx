@@ -349,31 +349,83 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
   // it comes alive then, so its name and values follow the sidebar
   let wakeSeam: (() => void) | undefined;
   if (element.hasAttribute("data-collapsible") && aside && seam) {
-    // The hints of the rail, and the menus and the focus of what a change takes away, load for such a sidebar only. A
-    // chunk that does not load leaves the rail with its names, without its hints.
-    const focus = document.activeElement;
+    const shown = (part: Element) => part.getClientRects().length > 0;
+    const all = (selector: string) => aside.querySelectorAll<HTMLElement>(selector);
+    let held: Element | null = null;
+    const hold = () => {
+      const now = document.activeElement;
+      if (now && (now === seam || aside.contains(now))) held = now;
+    };
+    // a focus that came before the frame did counts too
+    hold();
+    for (const part of [aside, seam]) {
+      listen(part, "focusin", hold);
+      // the browser lets go of what is hidden now: that focus is still to be handed on
+      listen(part, "focusout", () => {
+        if (held && shown(held)) held = null;
+      });
+    }
+    // An open menu of the sidebar closes as its place moves. A focus on what this state does not show (a fold, a symbol's
+    // menu, on the phone the whole sidebar) goes to the seam, to a place that stands, or to the host's own way to them.
+    const settle = () => {
+      const menu = all('[data-slot$="-trigger"][aria-haspopup][aria-expanded="true"]')[0];
+      menu?.click();
+      const from = menu ?? held;
+      if (!from || shown(from)) return;
+      held = null;
+      const host = document.querySelector<HTMLElement>("[data-k2-workspace-layout]")?.dataset.navigation;
+      const places = host ? document.querySelectorAll<HTMLElement>(host) : [];
+      const target = [seam, ...all('[aria-current="page"], a[href], button:not([disabled])'), ...places].find(shown);
+      const hand = () => {
+        const now = document.activeElement ?? document.body;
+        if (now === document.body || now === from) target?.focus();
+      };
+      if (menu) target?.focus();
+      hand();
+      // a menu gives its focus back once it has closed, to a button that is gone by now
+      requestAnimationFrame(hand);
+    };
+    // the hints load for such a sidebar only; without them each symbol shows its name as a title
+    let plain = false;
     let gone = false;
-    const rail = import("./rail-live").then(
-      ({ mountRail }) => (gone ? undefined : mountRail(aside, seam, host, focus)),
-      () => undefined,
+    const hints = import("./rail-live").then(
+      ({ mountHints }) => (gone ? undefined : mountHints(aside, host)),
+      () => {
+        plain = true;
+        look();
+        return undefined;
+      },
     );
+    // The room may take or give the open sidebar too, and a phone's width takes all of it. In the next frame, never in the
+    // observer's own turn, which WebKit reports as a resize loop once something there watches sizes itself.
+    let state: number | undefined;
+    const look = () => {
+      const now = !aside.clientWidth ? 0 : aside.clientWidth <= 56 ? 1 : 2;
+      if (plain) for (const place of all(".k2-ni")) place.title = now === 1 ? (place.querySelector(".k2-ni-name")?.textContent ?? "") : "";
+      if (now !== state) settle();
+      state = now;
+    };
+    const sizes = new ResizeObserver(() => requestAnimationFrame(look));
+    sizes.observe(aside);
     stops.push(() => {
       gone = true;
-      void rail.then((parts) => parts?.stop());
+      sizes.disconnect();
+      // a sidebar that stays without its rail (its Nav holds something without a symbol now) lets go of the menu too
+      if (aside.isConnected) settle();
+      void hints.then((stop) => stop?.());
     });
     const tell = (collapsed: boolean) => {
-      keepSidebar(collapsed);
+      const kept = keepSidebar(collapsed);
       const page = pageOptions();
       const told = options.onSidebarCollapsedChange ?? (typeof page === "object" ? page.onSidebarCollapsedChange : undefined);
       told?.(collapsed);
       // the page's frame entry is not there yet: it hears the last change once it is
-      if (!told && typeof page !== "object") Reflect.set(document, pageKey, collapsed);
+      if (!kept && !told && typeof page !== "object") Reflect.set(document, pageKey, collapsed);
     };
     const set = (collapsed: boolean) => {
       if (element.hasAttribute("data-collapsed") === collapsed) return;
-      const held = document.activeElement;
       element.toggleAttribute("data-collapsed", collapsed);
-      void rail.then((parts) => parts?.settle(held));
+      settle();
       wakeSeam?.();
       tell(collapsed);
     };

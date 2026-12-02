@@ -69,7 +69,7 @@ export type MenuItem = {
   current?: string;
   /** An entry that toggles: `onClick` flips it. */
   checked?: boolean;
-  /** The entry leads to the page that is open: it keeps its link and carries the app's tint. */
+  /** The entry leads to the page that is open (`aria-current`): it keeps its link and carries the app's tint. */
   page?: boolean;
   /** A submenu, opened to the side. */
   items?: readonly MenuEntry[];
