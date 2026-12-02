@@ -1015,7 +1015,7 @@ screens. Compact buttons keep 28 px.
   field changed back is no change), `discard()` and `saved(stored, sent)`
   (a field changed while the save ran keeps its change). `UnsavedBar draft
   onSave`, last in the form's `Pane`, shows "• **1 Änderung** nicht gespeichert ·
-  Verwerfen · Speichern" on a light card floating at the bottom of the pane (across it on the phone)
+  Verwerfen · Speichern" on a floating bar at the bottom of the pane (across it on the phone)
   only while something changed. While it shows, the pane keeps a room of its
   own at its bottom and the column ends above it, so it covers no field,
   scrolled or not, also over a form a `Canvas` draws; it moves nothing.
