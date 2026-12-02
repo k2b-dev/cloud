@@ -133,7 +133,6 @@
   line-height: 34px;
   font-weight: 600;
   color: var(--k2-app-text);
-  font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
 }
 .gw-rn-what {
@@ -176,7 +175,6 @@
   line-height: 24px;
   font-weight: 600;
   color: var(--k2-text);
-  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   display: flex;
   align-items: baseline;

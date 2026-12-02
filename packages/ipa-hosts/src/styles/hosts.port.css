@@ -143,7 +143,6 @@
   font: var(--k2-t-figure);
   color: var(--ih-ink);
   letter-spacing: -0.015em;
-  font-variant-numeric: tabular-nums;
 }
 .ih .ih-n span {
   font-size: 14px;
@@ -627,7 +626,6 @@
   line-height: 20px;
   font-weight: 600;
   white-space: nowrap;
-  font-variant-numeric: tabular-nums;
 }
 .ih .ih-bfig dd[data-warn] {
   color: var(--k2-warn-ink);

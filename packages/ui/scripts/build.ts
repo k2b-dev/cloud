@@ -169,7 +169,7 @@ await writeFile(
   `${shippedV2Css(await readFile(resolve(root, "src/v2/v2.css"), "utf8"))}\n${await readFile(resolve(root, "src/styles/chart.css"), "utf8")}`,
 );
 
-await writeFile(resolve(dist, "global.css"), '@import "./styles.css";\n@import "./plex.css";\n@import "./tabler.css";\n');
+await writeFile(resolve(dist, "global.css"), '@import "./styles.css";\n@import "./onest.css";\n@import "./tabler.css";\n');
 
 await writeFile(buildComplete, "");
 

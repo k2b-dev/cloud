@@ -93,7 +93,7 @@ afterAll(async () => {
 });
 
 const head = () =>
-  `<link rel="stylesheet" href="${origin}/ui/plex.css"><link rel="stylesheet" href="${origin}/tabler-icons.css"><style>${css}</style>`;
+  `<link rel="stylesheet" href="${origin}/ui/onest.css"><link rel="stylesheet" href="${origin}/tabler-icons.css"><style>${css}</style>`;
 /** The title each Venue page gives its layout: Start, Standorte, then the open venue and its settings where they apply. */
 const pageTitle = (address: string): Crumb[] => {
   const [, , , id, view] = new URL(address, origin).pathname.split("/");

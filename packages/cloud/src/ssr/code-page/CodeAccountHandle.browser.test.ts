@@ -10,7 +10,7 @@ let browser: Browser;
 let harness: string;
 let css: string;
 let icons: string;
-/** IBM Plex, which Cloud ships, so the wrap is measured with the product's widths. */
+/** Onest, which Cloud ships, so the wrap is measured with the product's widths. */
 let plex: string;
 beforeAll(async () => {
   const ui = resolve(import.meta.dir, "../../../../ui");
@@ -52,10 +52,10 @@ beforeAll(async () => {
     /url\([^)]+\)/,
     `url("data:font/woff2;base64,${Buffer.from(await Bun.file(resolve(dirname(iconPath), font)).arrayBuffer()).toString("base64")}")`,
   );
-  const plexPath = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/plex.css"));
+  const plexPath = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css"));
   const plexSource = await Bun.file(plexPath).text();
   const plexFiles = [...new Set(plexSource.match(/\.\/fonts\/[^)"']+\.woff2/g) ?? [])];
-  if (!plexFiles.length) throw new Error("Missing IBM Plex WOFF2 files");
+  if (!plexFiles.length) throw new Error("Missing Onest WOFF2 files");
   plex = plexSource;
   for (const file of plexFiles)
     plex = plex.replaceAll(
@@ -88,7 +88,7 @@ for (const width of [390, 1200])
       });
       await page.addScriptTag({ content: harness });
       await page.evaluate(async () => {
-        await Promise.all(['400 14px "IBM Plex Sans"', '400 13px "IBM Plex Mono"'].map((font) => document.fonts.load(font)));
+        await Promise.all(['400 14px "Onest"', '400 13px "Geist Mono"'].map((font) => document.fonts.load(font)));
         await document.fonts.ready;
       });
       expect(await page.evaluate(() => document.fonts.check("16px tabler-icons"))).toBe(true);
@@ -104,12 +104,12 @@ for (const width of [390, 1200])
         return {
           family: getComputedStyle(handle).fontFamily.split(",")[0]!.replaceAll('"', ""),
           smaller: Number.parseFloat(getComputedStyle(handle).fontSize) < Number.parseFloat(getComputedStyle(lead).fontSize),
-          mono: document.fonts.check('400 13px "IBM Plex Mono"'),
+          mono: document.fonts.check('400 13px "Geist Mono"'),
         };
       });
-      expect(face).toEqual({ family: "IBM Plex Mono", smaller: true, mono: true });
-      // N4-l127-schrift, mockup v31 `abgelehnt · cron · 390`: the head line is set in the page's small step, so on a
-      // phone the sentence and "· Kennung" share line 1 and the handle with Copy moves below; on desktop it is one line.
+      expect(face).toEqual({ family: "Geist Mono", smaller: true, mono: true });
+      // N4-l127-schrift: the head line is set in the page's small step. The separator stays on the sentence's line, the
+      // label may stand there or move down, and the handle never splits: one line on desktop, two on a phone.
       await settled(page);
       const natural = await page.evaluate(() => {
         const lead = document.querySelector<HTMLElement>(".cloud-code__lead")!;
@@ -123,17 +123,29 @@ for (const width of [390, 1200])
         const label = document.createRange();
         label.selectNodeContents(labelNode);
         const middle = (box: DOMRect) => box.top + box.height / 2;
-        const [end, mark, code] = [
+        const handle = document.querySelector<HTMLElement>("[data-code-handle]")!;
+        const [end, mark, separator, code, button] = [
           quote.getBoundingClientRect(),
           label.getBoundingClientRect(),
-          document.querySelector<HTMLElement>("[data-code-handle]")!.getBoundingClientRect(),
+          lead.querySelector('[aria-hidden="true"]')!.getBoundingClientRect(),
+          handle.getBoundingClientRect(),
+          lead.querySelector("button")!.getBoundingClientRect(),
         ];
         return {
-          labelOnSentenceLine: Math.abs(middle(end) - middle(mark)) < 6,
+          separatorOnSentenceLine: Math.abs(middle(end) - middle(separator)) < 6,
+          labelNotAboveHandle: mark.top <= code.bottom,
           handleOnSentenceLine: Math.abs(middle(end) - middle(code)) < 6,
+          handleBesideCopy: Math.abs(middle(code) - middle(button)) < 6,
+          handleOneLine: handle.getClientRects().length === 1,
         };
       });
-      expect(natural).toEqual({ labelOnSentenceLine: true, handleOnSentenceLine: width >= 600 });
+      expect(natural).toEqual({
+        separatorOnSentenceLine: true,
+        labelNotAboveHandle: true,
+        handleOnSentenceLine: width >= 600,
+        handleBesideCopy: true,
+        handleOneLine: true,
+      });
       // The head line and its handle read in the muted text colour, as the mockup's note does.
       const tone = await page.evaluate(() => {
         const lead = document.querySelector<HTMLElement>(".cloud-code__lead")!;
@@ -159,7 +171,7 @@ for (const width of [390, 1200])
         text.selectNodeContents(sentence);
         const probe = document.createElement("span");
         probe.style.whiteSpace = "pre";
-        probe.textContent = " · Kennung";
+        probe.textContent = "\u00a0· Kennung";
         lead.append(probe);
         lead.style.width = `${Math.ceil(text.getBoundingClientRect().width + probe.getBoundingClientRect().width) + 12}px`;
         probe.remove();
@@ -229,13 +241,13 @@ test("code, kbd, samp and pre are monospace unless they ask for sans", async () 
       ),
     );
     expect(faces).toEqual([
-      "Text code-7k2q9m4xwt K S: IBM Plex Sans",
-      "code-7k2q9m4xwt: IBM Plex Mono",
-      "K: IBM Plex Mono",
-      "S: IBM Plex Mono",
-      "Block: IBM Plex Mono",
-      "Plain-text mail: IBM Plex Sans",
-      "Sans code: IBM Plex Sans",
+      "Text code-7k2q9m4xwt K S: Onest",
+      "code-7k2q9m4xwt: Geist Mono",
+      "K: Geist Mono",
+      "S: Geist Mono",
+      "Block: Geist Mono",
+      "Plain-text mail: Onest",
+      "Sans code: Onest",
     ]);
   } finally {
     await page.close();

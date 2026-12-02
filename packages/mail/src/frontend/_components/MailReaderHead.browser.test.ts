@@ -57,11 +57,11 @@ const server = Bun.serve({
     const url = new URL(request.url);
     if (url.pathname === "/harness.js") return new Response(harness, { headers: { "Content-Type": "text/javascript; charset=utf-8" } });
     if (url.pathname === "/styles.css") return new Response(css, { headers: { "Content-Type": "text/css; charset=utf-8" } });
-    if (url.pathname === "/tabler.css" || url.pathname === "/plex.css" || url.pathname.endsWith(".woff2"))
+    if (url.pathname === "/tabler.css" || url.pathname === "/onest.css" || url.pathname.endsWith(".woff2"))
       return new Response(Bun.file(uiDist + url.pathname.slice(1)));
     return new Response(
       '<!doctype html><html class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
-        '<link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><link rel="stylesheet" href="/styles.css"></head>' +
+        '<link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><link rel="stylesheet" href="/styles.css"></head>' +
         '<body class="k2b-ui" style="margin:0"><div id="root" style="width:960px"></div><script src="/harness.js"></script></body></html>',
       { headers: { "Content-Type": "text/html" } },
     );
@@ -118,9 +118,9 @@ describe("Mail reader head chips", () => {
         expect(chips.map((chip) => chip.text)).toEqual(
           locale === "en" ? ["Waiting for reply", "gjpqy", "Rechnung", "Tag"] : ["Wartet auf Antwort", "gjpqy", "Rechnung", "Tag"],
         );
-        expect(await page.evaluate(() => document.fonts.check('500 12px "IBM Plex Sans"'))).toBe(true);
+        expect(await page.evaluate(() => document.fonts.check('500 12px "Onest"'))).toBe(true);
         for (const chip of chips) {
-          expect(chip.family).toContain("IBM Plex Sans");
+          expect(chip.family).toContain("Onest");
           expect(chip).toMatchObject({ fits: true, chipHeight: 24 });
         }
       } finally {

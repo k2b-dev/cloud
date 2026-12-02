@@ -63,7 +63,7 @@ describe("Code page: overview (Bild 19 to 21)", () => {
   test("the head says the state in one large word, the place and version in one quiet line, and offers Gustav and More", () => {
     const page = text("overview");
     expect(page).toContain("Automationen laufen · Version 4");
-    expect(page).toContain("Postfach info@moebel-beispiel.de · Version 4, eingeschaltet am 28.10. von Ben Schulz");
+    expect(page).toContain("Postfach info@moebel-beispiel.de · Version 4 seit 28.10. von Ben Schulz");
     expect(page).toContain("Mit Gustav ändern");
     // "View code" and the account line with its handle are gone; the handle lives in the menu.
     expect(page).not.toContain("Code ansehen");

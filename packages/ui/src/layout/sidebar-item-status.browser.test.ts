@@ -9,7 +9,7 @@ import { hoverInPlace, launchBrowser } from "../../test/browser";
 const ui = resolve(import.meta.dir, "../..");
 const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8");
 const assets = "http://k2b-ui.test/";
-const fonts = ["plex.css", "tabler.css"]
+const fonts = ["onest.css", "tabler.css"]
   .map((file) => readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, `url($1${assets}`))
   .join("\n");
 
@@ -248,13 +248,9 @@ const load = async (theme: "light" | "dark", viewport: keyof typeof viewports = 
   // A face that arrives late changes text sizes, which is not the row's doing.
   await page.evaluate(() =>
     Promise.all(
-      [
-        "400 12px 'IBM Plex Sans'",
-        "500 12px 'IBM Plex Sans'",
-        "600 12px 'IBM Plex Sans'",
-        "700 12px 'IBM Plex Sans'",
-        "16px tabler-icons",
-      ].map((font) => document.fonts.load(font)),
+      ["400 12px 'Onest'", "500 12px 'Onest'", "600 12px 'Onest'", "700 12px 'Onest'", "16px tabler-icons"].map((font) =>
+        document.fonts.load(font),
+      ),
     ),
   );
   await page.addScriptTag({ content: script });

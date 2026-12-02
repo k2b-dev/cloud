@@ -11,7 +11,7 @@ import { launchBrowser, settled } from "../../test/browser";
 const ui = resolve(import.meta.dir, "../..");
 const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8");
 const assets = "http://k2b-ui.test/";
-const fonts = ["plex.css", "tabler.css"]
+const fonts = ["onest.css", "tabler.css"]
   .map((file) => readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, `url($1${assets}`))
   .join("\n");
 const TEST_TIMEOUT = 30_000;
@@ -75,9 +75,7 @@ const open = async (width: number, context: BrowserContextOptions = {}): Promise
     #app{display:flex;flex-direction:column;justify-content:flex-end;height:100%;max-width:760px;margin:0 auto;box-sizing:border-box;padding:0 12px 12px;container:k2b-chat / size}</style></head>
     <body class="k2b-ui" style="background:var(--k2b-surface)"><div id="app"></div></body></html>`);
   await page.evaluate(async () => {
-    await Promise.all(
-      ["400 14px 'IBM Plex Sans'", "400 16px 'IBM Plex Sans'", "16px tabler-icons"].map((font) => document.fonts.load(font)),
-    );
+    await Promise.all(["400 14px 'Onest'", "400 16px 'Onest'", "16px tabler-icons"].map((font) => document.fonts.load(font)));
   });
   await page.addScriptTag({ content: script });
   await page.locator(".k2b-chat-composer__field textarea:not(.k2b-chat-composer__measure)").waitFor();
