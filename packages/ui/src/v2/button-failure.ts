@@ -12,7 +12,7 @@ import { pageToaster } from "./toast-host";
 const presses = new WeakMap<object, readonly [button: symbol, since: number | null]>();
 /** The settle each mutation was last reported for, so Buttons that share one report a failure once. */
 const reported = new WeakMap<object, number>();
-/** The Buttons on the page that are bound to a mutation: whether each can be pressed now. */
+/** The Buttons on the page that are bound to a mutation: whether each takes a press now, by its own rule. */
 const bound = new WeakMap<object, Set<() => boolean>>();
 
 const running = (mutation: ButtonMutation) => mutation.status() === "pending" || mutation.status() === "loading";
@@ -26,14 +26,15 @@ const running = (mutation: ButtonMutation) => mutation.status() === "pending" ||
  *   at mount: anything newer that failed meanwhile is reported as soon as this runs. The pressed Button reports; a call
  *   no Button pressed (a form's Enter, a hotkey, a floating copy) is reported by the first watcher. Retry repeats
  *   exactly the failed call with its variables, never what is selected now. When every Button bound to the mutation is
- *   gone or disabled, it does nothing and says so.
+ *   gone or takes no press (disabled, busy), it does nothing and says so.
  *
  * Returns the press, which the Button calls on a click it accepts.
  */
 export const watchButtonFailures = (
-  props: { mutation?: ButtonMutation; disabled?: boolean; failed?: string | false | ((error: Error) => string) },
+  props: { mutation?: ButtonMutation; failed?: string | false | ((error: Error) => string) },
   seen: number | null,
   active: () => boolean,
+  enabled: () => boolean,
   elsewhere: (other: boolean) => void,
   early?: readonly [since: number | null],
 ) => {
@@ -67,7 +68,6 @@ export const watchButtonFailures = (
   createEffect(() => {
     const mutation = props.mutation;
     if (!mutation) return;
-    const enabled = () => !props.disabled;
     const buttons = bound.get(mutation) ?? new Set();
     bound.set(mutation, buttons.add(enabled));
     onCleanup(() => buttons.delete(enabled));
@@ -96,13 +96,13 @@ export const watchButtonFailures = (
         reported.set(mutation, settledAt);
         const failed = props.failed;
         const message = typeof failed === "function" ? failed(mutation.error() ?? new Error(words().failed)) : (failed ?? words().failed);
-        const run = mutation.failure();
+        const run = mutation.failure?.();
         const retry = () => {
-          if (![...(bound.get(mutation) ?? [])].some((enabled) => enabled())) return say(words().retryOver);
+          if (![...(bound.get(mutation) ?? [])].some((pressable) => pressable())) return say(words().retryOver);
           if (active()) press(mutation, true);
           return run?.retry();
         };
-        say(message, retry);
+        say(message, run ? retry : undefined);
       },
     ),
   );

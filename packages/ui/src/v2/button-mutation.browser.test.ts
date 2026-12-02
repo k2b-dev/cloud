@@ -265,7 +265,7 @@ test("a call no button pressed (a hotkey, a floating copy) is retried as it was 
   }
 });
 
-for (const now of ["enabled", "disabled", "gone"] as const)
+for (const now of ["enabled", "disabled", "busy", "gone"] as const)
   test(`Retry repeats the failed call and not what is selected now; a button that is ${now} then`, async () => {
     const page = await open("selection");
     const errors = pageErrors(page);
@@ -278,6 +278,7 @@ for (const now of ["enabled", "disabled", "gone"] as const)
       await toast.waitFor();
       await page.evaluate(() => window.__buttonMutation.select("B"));
       if (now === "disabled") await page.evaluate(() => window.__buttonMutation.disable(true));
+      if (now === "busy") await page.evaluate(() => window.__buttonMutation.occupy(true));
       if (now === "gone") await page.evaluate(() => window.__buttonMutation.unmount());
       await settled(page);
       await toast.getByRole("button", { name: "Erneut versuchen" }).click();
@@ -292,7 +293,7 @@ for (const now of ["enabled", "disabled", "gone"] as const)
         await startWork(page);
         expect(await page.evaluate(() => window.__buttonMutation.names())).toEqual(["A", "A", "B"]);
       } else {
-        await page.getByText("Das lässt sich hier nicht mehr wiederholen.").waitFor();
+        await page.getByText("Das lässt sich hier jetzt nicht wiederholen.").waitFor();
         expect(await page.evaluate(() => window.__buttonMutation.names())).toEqual(["A"]);
         expect(await page.evaluate(() => window.__buttonMutation.state().status)).toBe("error");
         expect(await visibleCount(toast.getByRole("button", { name: "Erneut versuchen" }))).toBe(0);

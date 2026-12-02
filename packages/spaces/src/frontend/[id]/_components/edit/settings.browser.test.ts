@@ -281,9 +281,11 @@ for (const view of [wide, phone])
     const pending = new Promise<Response>((resolve) => {
       finish = resolve;
     });
+    const sent: { name: string }[] = [];
     const { context, tab } = await open(view, "", "/app/spaces/Space1/settings?tab=workflow", (url, route) => {
-      if (url.pathname.endsWith("/columns") && route.request().method() === "POST") return pending;
-      return undefined;
+      if (!url.pathname.endsWith("/columns") || route.request().method() !== "POST") return undefined;
+      sent.push(route.request().postDataJSON());
+      return sent.length === 1 ? pending : Response.json({ message: "Refused again" }, { status: 500 });
     });
     try {
       await tab.getByRole("button", { name: "New status", exact: true }).click();
@@ -301,6 +303,18 @@ for (const view of [wide, phone])
       expect(await tab.getByText("Status refused", { exact: true }).count()).toBe(1);
       expect(await dialog.getByRole("textbox", { name: "Name", exact: true }).inputValue()).toBe("Ready to ship");
       expect(await tab.getByRole("button", { name: "Try again", exact: true }).count()).toBe(1);
+      // what the person types after the failure is what Retry sends: nothing newer is overwritten
+      await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Shipped");
+      await tab.getByRole("button", { name: "Try again", exact: true }).click();
+      await tab.getByText("Refused again", { exact: true }).waitFor();
+      expect(sent.map((body) => body.name)).toEqual(["Ready to ship", "Shipped"]);
+      expect(await dialog.getByRole("textbox", { name: "Name", exact: true }).inputValue()).toBe("Shipped");
+      // once the dialog is cancelled, its save is over: Retry sends nothing and says so
+      await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+      await dialog.waitFor({ state: "detached" });
+      await tab.getByRole("button", { name: "Try again", exact: true }).click();
+      await tab.getByText("This cannot be tried again here now.", { exact: true }).waitFor();
+      expect(sent).toHaveLength(2);
     } finally {
       finish(Response.json({}));
       await context.close();
@@ -312,9 +326,11 @@ test("a wormhole save keeps its dialog through Escape, then reports a failure be
   const pending = new Promise<Response>((resolve) => {
     finish = resolve;
   });
+  const sent: { color: string }[] = [];
   const { context, tab } = await open(wide, "wormholes", "/app/spaces/Space1/settings?tab=integrations", (url, route) => {
-    if (url.pathname.endsWith("/wormholes") && route.request().method() === "POST") return pending;
-    return undefined;
+    if (!url.pathname.endsWith("/wormholes") || route.request().method() !== "POST") return undefined;
+    sent.push(route.request().postDataJSON());
+    return sent.length === 1 ? pending : Response.json({ message: "Refused again" }, { status: 500 });
   });
   try {
     await tab.getByRole("button", { name: "New wormhole", exact: true }).click();
@@ -329,6 +345,11 @@ test("a wormhole save keeps its dialog through Escape, then reports a failure be
     await tab.getByText("Wormhole refused", { exact: true }).waitFor();
     expect(await dialog.count()).toBe(1);
     expect(await dialog.getByRole("button", { name: "Cancel", exact: true }).isEnabled()).toBe(true);
+    // a colour picked after the failure is what Retry sends
+    await dialog.getByRole("option", { name: /#ef4444/i }).click();
+    await tab.getByRole("button", { name: "Try again", exact: true }).click();
+    await tab.getByText("Refused again", { exact: true }).waitFor();
+    expect(sent.map((body) => body.color.toLowerCase())).toEqual(["#6366f1", "#ef4444"]);
   } finally {
     finish(Response.json({}));
     await context.close();

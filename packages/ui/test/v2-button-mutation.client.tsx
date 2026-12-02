@@ -17,6 +17,7 @@ declare global {
       names: () => string[];
       select: (name: string) => void;
       disable: (disabled: boolean) => void;
+      occupy: (busy: boolean) => void;
     };
   }
 }
@@ -29,6 +30,7 @@ const main = async () => {
   const [shown, setShown] = createSignal(true);
   const [selected, setSelected] = createSignal("A");
   const [disabled, setDisabled] = createSignal(false);
+  const [busy, setBusy] = createSignal(false);
   let before: (() => void) | undefined;
   let resolve: ((value: string) => void) | undefined;
   let reject: ((error: Error) => void) | undefined;
@@ -72,6 +74,7 @@ const main = async () => {
     names: () => [...names],
     select: setSelected,
     disable: setDisabled,
+    occupy: setBusy,
   };
 
   // A fresh island can bind a mutation that already failed without reporting that old failure on mount.
@@ -86,6 +89,7 @@ const main = async () => {
         action={mode === "form" ? undefined : action}
         failed={copy()}
         disabled={disabled()}
+        busy={busy()}
         type={mode === "form" ? "submit" : "button"}
         onClick={() => {
           clicks++;

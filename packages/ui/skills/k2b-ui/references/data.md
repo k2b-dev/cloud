@@ -83,8 +83,12 @@ hand-made busy signal beside a raw `fetch`/`$post`, and a query without
     `Notice`).
   - Do not toast again in `onError`.
   - Retry repeats the failed call with its variables. Bind the intent as
-    variables (`mutate({ id })`); never read the current selection inside
-    the mutation. Put what follows a success in `onSuccess`: code behind
+    variables (`mutate({ id })`), a snapshot nothing changes later; never
+    read the current selection inside the mutation.
+  - A form's save is the exception: its mutation belongs to the form, takes
+    no variables, reads and checks the fields when it runs. Retry then sends
+    the newer edits instead of overwriting them.
+  - Put what follows a success in `onSuccess`: code behind
     `await mutate()` does not run after a retry.
 - Read the outcome of `mutate()`: only `"success"` closes an editor or
   clears a draft. `dropped`, `aborted` and `superseded` keep the input.

@@ -579,6 +579,28 @@ describe("mutation status", () => {
     dispose();
   });
 
+  it("a retry hands over the same variables and context: neither is copied", async () => {
+    const seen: unknown[] = [];
+    const context = { asked: 1 };
+    const vars = { name: "A" };
+    const { result: m, dispose } = testRoot(() =>
+      mutation.create({
+        onBefore: (_vars: { name: string }) => context,
+        mutation: async (value: { name: string }, { asked }) => {
+          seen.push(value, asked);
+          throw new Error("refused");
+        },
+      }),
+    );
+    await m.mutate(vars);
+    await m.failure()!.retry();
+    expect(seen[0]).toBe(vars);
+    expect(seen[2]).toBe(vars);
+    // the context is spread into each run's own, so its values are those of the first onBefore
+    expect([seen[1], seen[3]]).toEqual([1, 1]);
+    dispose();
+  });
+
   it("holds a call that failed in onBefore, whose retry asks again", async () => {
     let refused = true;
     const asked: string[] = [];

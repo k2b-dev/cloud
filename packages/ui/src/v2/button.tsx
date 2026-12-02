@@ -17,7 +17,12 @@ import { Icon } from "./marks";
 import { ActionMenu } from "./menu";
 import type { Action, OnNavigate } from "./types";
 
-export type ButtonMutation = Pick<MutationResult<unknown, never>, "status" | "settledAt" | "failure" | "error">;
+/**
+ * What a Button reads of a mutation. `failure` is optional for an adapter over another mutation: without it the toast of
+ * a failure offers no Retry.
+ */
+export type ButtonMutation = Pick<MutationResult<unknown, never>, "status" | "settledAt" | "error"> &
+  Partial<Pick<MutationResult<unknown, never>, "failure">>;
 
 type ButtonBase = {
   /**
@@ -165,7 +170,17 @@ export const Button = (props: ButtonProps) => {
     onMount(() => {
       const seen = props.mutation?.settledAt() ?? null;
       void import("./button-failure").then(({ watchButtonFailures }) => {
-        if (active) press = runWithOwner(owner, () => watchButtonFailures(props, seen, () => active, setElsewhere, early));
+        if (active)
+          press = runWithOwner(owner, () =>
+            watchButtonFailures(
+              props,
+              seen,
+              () => active,
+              () => !off(),
+              setElsewhere,
+              early,
+            ),
+          );
       });
     });
   }

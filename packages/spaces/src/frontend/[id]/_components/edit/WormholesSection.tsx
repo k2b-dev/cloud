@@ -14,10 +14,9 @@ type FormValue = { targetColumnId: string; color: string };
 function WormholeForm(props: {
   destinations: SpaceWormholeDestination[];
   initial?: SpaceWormhole;
-  loading: boolean;
-  mutation: import("@k2b/ui/v2").ButtonMutation;
   onCancel: () => void;
-  onSave: (value: FormValue) => void;
+  /** Saves and closes the form. The mutation belongs to this form: Retry sends its fields as they are then. */
+  onSave: (value: FormValue, signal: AbortSignal) => Promise<void>;
 }) {
   const m = useSpaceMessages();
   const initialTarget = props.initial?.target;
@@ -34,30 +33,24 @@ function WormholeForm(props: {
     setTargetColumnId(destination?.columns[0]?.id ?? "");
   };
 
+  const saving = mutations.create({
+    mutation: (_: void, { abortSignal }) => props.onSave({ targetColumnId: selectedColumnId(), color: color() }, abortSignal),
+  });
   const submit = () => {
-    if (props.loading) return;
-    const columnId = selectedColumnId();
-    if (!columnId) return;
-    props.onSave({ targetColumnId: columnId, color: color() });
+    if (!saving.loading() && selectedColumnId()) void saving.mutate();
   };
 
   return (
     <Dialog
       title={props.initial ? m.editWormhole : m.newWormhole}
       open
-      onOpenChange={(open) => !open && !props.loading && props.onCancel()}
+      onOpenChange={(open) => !open && !saving.loading() && props.onCancel()}
       foot={
         <>
-          <Button onClick={props.onCancel} disabled={props.loading}>
+          <Button onClick={props.onCancel} disabled={saving.loading()}>
             {m.cancel}
           </Button>
-          <Button
-            variant="primary"
-            mutation={props.mutation}
-            failed={(error) => error.message}
-            disabled={!selectedColumnId()}
-            action={submit}
-          >
+          <Button variant="primary" mutation={saving} failed={(error) => error.message} disabled={!selectedColumnId()} action={submit}>
             {props.initial ? m.save : m.createWormhole}
           </Button>
         </>
@@ -134,38 +127,16 @@ export function WormholesSection(props: {
     false,
   );
 
-  const createMutation = mutations.create<SpaceWormhole, FormValue>({
-    mutation: async (value, { abortSignal }) => {
-      const response = await apiClient[":id"].wormholes.$post(
-        { param: { id: props.spaceId }, json: value },
-        { init: { signal: abortSignal } },
-      );
-      if (!response.ok) throw new Error(await readErrorMessage(response, m.createWormholeFailed));
-      return response.json();
-    },
-    onSuccess: () => {
-      setEditingId(null);
-      refreshWormholes();
-    },
-  });
-
-  const updateMutation = mutations.create<SpaceWormhole, FormValue & { id: string }>({
-    mutation: async ({ id, ...value }, { abortSignal }) => {
-      const response = await apiClient[":id"].wormholes[":wormholeId"].$patch(
-        {
-          param: { id: props.spaceId, wormholeId: id },
-          json: value,
-        },
-        { init: { signal: abortSignal } },
-      );
-      if (!response.ok) throw new Error(await readErrorMessage(response, m.updateWormholeFailed));
-      return response.json();
-    },
-    onSuccess: () => {
-      setEditingId(null);
-      refreshWormholes();
-    },
-  });
+  const saveWormhole = async (id: string, json: FormValue, signal: AbortSignal) => {
+    const route = apiClient[":id"].wormholes;
+    const response =
+      id === "new"
+        ? await route.$post({ param: { id: props.spaceId }, json }, { init: { signal } })
+        : await route[":wormholeId"].$patch({ param: { id: props.spaceId, wormholeId: id }, json }, { init: { signal } });
+    if (!response.ok) throw new Error(await readErrorMessage(response, id === "new" ? m.createWormholeFailed : m.updateWormholeFailed));
+    setEditingId(null);
+    refreshWormholes();
+  };
 
   const createDeletion = (wormhole: SpaceWormhole) => {
     const remove = mutations.create({
@@ -246,7 +217,6 @@ export function WormholesSection(props: {
     setDestinationsRetry((value) => value + 1);
     void destinationsQuery.refresh();
   };
-  const formLoading = () => createMutation.loading() || updateMutation.loading();
 
   const editingWormhole = () => {
     const id = editingId();
@@ -343,14 +313,8 @@ export function WormholesSection(props: {
           <WormholeForm
             destinations={destinations()}
             initial={editingWormhole()}
-            loading={formLoading()}
-            mutation={id() === "new" ? createMutation : updateMutation}
             onCancel={() => setEditingId(null)}
-            onSave={(value) => {
-              const wormhole = editingWormhole();
-              if (id() === "new") createMutation.mutate(value);
-              else if (wormhole) updateMutation.mutate({ id: wormhole.id, ...value });
-            }}
+            onSave={(value, signal) => saveWormhole(id(), value, signal)}
           />
         )}
       </Show>

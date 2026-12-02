@@ -87,7 +87,8 @@ type MutationResult<T, V, C = unknown> = {
   error: Accessor<Error | null>;
   /**
    * Signal with the call that failed, while that failure is how the last call ended; null otherwise. Keep it to
-   * repeat exactly that call later, also after other calls have run.
+   * repeat exactly that call later, also after other calls have run. Variables and the context of `onBefore` are kept
+   * by reference, so hand over a snapshot nothing changes later.
    */
   failure: Accessor<MutationRun | null>;
   /** Signal indicating whether the mutation function is running */

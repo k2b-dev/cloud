@@ -128,7 +128,17 @@ Pass what a deed is about as variables. The toast of a bound v2 `Button` repeats
 the failed call with its variables; it never runs `action` again, so a
 selection that changed meanwhile cannot change the target. Read the current
 selection in `action` only to build the variables, never inside the mutation
-function. What must happen after a success, also after a retry, belongs in
+function. Variables and the context of `onBefore` are kept by reference, not
+copied: hand over a snapshot that nothing changes later.
+
+A form's save is about the form itself. Its mutation takes no variables and
+reads the fields when it runs, and it belongs to the form (or its dialog). A
+Retry then sends what the person typed since and never overwrites it with the
+older values, and it is refused once the form is gone. Check the fields inside
+the mutation too, because a Retry does not run `action`.
+
+A deed that asked first does not ask again on Retry: it repeats exactly the
+confirmed target. What must happen after a success, also after a retry, belongs in
 the mutation function or `onSuccess`, not behind `await mutate()`.
 
 A second call while one is `pending` or `loading` is dropped: it runs nothing,
