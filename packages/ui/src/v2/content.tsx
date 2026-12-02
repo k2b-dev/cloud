@@ -32,7 +32,7 @@ import { Failed } from "./failed";
 import { linkOr } from "./link";
 import { Avatar, custom, Dot, Icon, Mark, type MarkProps } from "./marks";
 import { carry } from "./row-drag";
-import { Empty, type EmptyProps, Loading, LoadingStatus, PlaceholderValue } from "./states";
+import { Empty, type EmptyProps, Loading, LoadingStatus, PlaceholderRows, PlaceholderValue } from "./states";
 import type { TypeRole } from "./tokens";
 import { useTreeMessages } from "./tree-messages";
 import { type Action, type ColumnWidth, columnPx, draggable, type OnNavigate, type Person, type Status } from "./types";
@@ -879,7 +879,8 @@ type TableBase<T> = {
   };
   /**
    * While the rows load: the head stays and square placeholders hold the place of the rows, so nothing moves when they
-   * come; `rows` (3 when not set) and `lines` (1 or 2) say how many and how high.
+   * come; `rows` (3 when not set) and `lines` (1 or 2) say how many and how high. With existing grouped rows,
+   * the visible group heads and their row counts stay during later loads.
    */
   loading?: boolean | { rows?: number; lines?: 1 | 2 };
   /** No rows and nothing loading: the empty state stands in place of the table, such as "Keine Aufträge mit diesem Filter." */
@@ -1170,6 +1171,7 @@ export const Table = <T,>(props: TableProps<T>) => {
     const shape = props.loading;
     return shape === true ? { rows: 3, lines: 1 as const } : shape ? { rows: shape.rows ?? 3, lines: shape.lines ?? 1 } : undefined;
   };
+  const retainingGroups = () => !!(loading() && props.group && !props.tree && props.rows.length > 0);
   const empty = () => (loading() || flat().length > 0 || continuation()?.hasMore() ? undefined : props.empty);
   const lines = createMemo(() =>
     virtual()?.lines === 2 || loading()?.lines === 2 || values().some((row) => row.some(isPair)) ? "2" : "1",
@@ -1660,6 +1662,37 @@ export const Table = <T,>(props: TableProps<T>) => {
     return isPair(value) ? [first(value.lines[0]), line(value.lines[1], true)] : first(value);
   };
 
+  // Both the first load and later grouped loads use the same cell skeletons.
+  const loadingRow = (index?: number) => (
+    <tr data-loading="" data-virtual-index={virtualized() ? index : undefined} aria-hidden="true">
+      <Show when={selection()}>
+        {/* the placeholder of the box stands where the box will stand */}
+        <td data-select="" data-sticky={props.sticky ? "" : undefined}>
+          <span class="k2-skel" data-box="" />
+        </td>
+      </Show>
+      <For each={props.columns}>
+        {(column, columnIndex) => (
+          <td
+            data-align={column.align}
+            data-drop={column.drop ? "" : undefined}
+            data-sticky={firstSticky(columnIndex())}
+            style={firstSticky(columnIndex()) ? custom({ "--k2-sticky-left": stickyLeft() }) : undefined}
+          >
+            <span class="k2-cell-line">
+              <span class="k2-skel" />
+            </span>
+            <Show when={lines() === "2"}>
+              <span class="k2-cell-line" data-second="">
+                <span class="k2-skel" />
+              </span>
+            </Show>
+          </td>
+        )}
+      </For>
+    </tr>
+  );
+
   const table = () => (
     <>
       <div
@@ -1817,42 +1850,10 @@ export const Table = <T,>(props: TableProps<T>) => {
             }}
             onKeyDown={virtualKey}
           >
-            <Show when={loading()}>
-              {(shape) => (
-                <For each={Array.from({ length: shape().rows }, (_, index) => index)}>
-                  {() => (
-                    <tr data-loading="" aria-hidden="true">
-                      <Show when={selection()}>
-                        {/* the placeholder of the box stands where the box will stand */}
-                        <td data-select="" data-sticky={props.sticky ? "" : undefined}>
-                          <span class="k2-skel" data-box="" />
-                        </td>
-                      </Show>
-                      <For each={props.columns}>
-                        {(column, columnIndex) => (
-                          <td
-                            data-align={column.align}
-                            data-drop={column.drop ? "" : undefined}
-                            data-sticky={firstSticky(columnIndex())}
-                            style={firstSticky(columnIndex()) ? custom({ "--k2-sticky-left": stickyLeft() }) : undefined}
-                          >
-                            <span class="k2-cell-line">
-                              <span class="k2-skel" />
-                            </span>
-                            <Show when={shape().lines === 2}>
-                              <span class="k2-cell-line" data-second="">
-                                <span class="k2-skel" />
-                              </span>
-                            </Show>
-                          </td>
-                        )}
-                      </For>
-                    </tr>
-                  )}
-                </For>
-              )}
+            <Show when={!retainingGroups() && loading()}>
+              {(shape) => <For each={Array.from({ length: shape().rows }, (_, index) => index)}>{() => loadingRow()}</For>}
             </Show>
-            <For each={loading() ? [] : visibleItems()}>
+            <For each={loading() && !retainingGroups() ? [] : visibleItems()}>
               {(item) => (
                 <>
                   <Show when={windowed.gap(itemPositions().get(item) ?? 0) > 0}>
@@ -1920,77 +1921,79 @@ export const Table = <T,>(props: TableProps<T>) => {
                         const inTree = item.tree !== undefined;
                         const at = () => places().get(rowKey) ?? item.tree;
                         return (
-                          <tr
-                            data-virtual-index={virtualized() ? itemPositions().get(item) : undefined}
-                            aria-rowindex={virtualized() ? (itemPositions().get(item) ?? 0) + 2 : undefined}
-                            data-open={target() ? "" : undefined}
-                            data-selected={selection() && selected(item.row, item.index) ? "" : undefined}
-                            aria-current={props.current !== undefined && props.current === rowKey ? "true" : undefined}
-                            onClick={openRow}
-                            data-tree-row={inTree ? "" : undefined}
-                            ref={inTree ? rowRef(rowKey) : undefined}
-                            tabindex={inTree ? (isTabStop(rowKey) ? 0 : -1) : undefined}
-                            aria-level={at()?.level}
-                            aria-posinset={at()?.position}
-                            aria-setsize={at()?.size}
-                            aria-expanded={at()?.branch ? (at()?.expanded ? "true" : "false") : undefined}
-                            aria-selected={inTree && selection() ? (selected(item.row, item.index) ? "true" : "false") : undefined}
-                            aria-busy={inTree && busy().includes(rowKey) ? "true" : undefined}
-                            onKeyDown={inTree ? (event) => treeKey(event, rowKey) : undefined}
-                            onFocusIn={inTree ? () => setFocused(rowKey) : undefined}
-                            style={inTree ? custom({ "--k2-tree-level": String(at()?.level ?? 1) }) : undefined}
-                          >
-                            <Show when={selection()}>
-                              {(select) => (
-                                <td data-select="" data-sticky={props.sticky ? "" : undefined}>
-                                  <MarkCheck
-                                    label={select().row(item.row)}
-                                    checked={selected(item.row, item.index)}
-                                    onChange={(on) => toggle(rowKey, on)}
-                                    // in a tree the row takes the focus and Space selects it
-                                    focusable={inTree ? false : undefined}
-                                  />
-                                </td>
-                              )}
-                            </Show>
-                            <For each={props.columns}>
-                              {(column, columnIndex) => (
-                                <td
-                                  data-align={column.align}
-                                  data-drop={column.drop ? "" : undefined}
-                                  data-sticky={firstSticky(columnIndex())}
-                                  data-tree-cell={inTree && columnIndex() === 0 ? "" : undefined}
-                                  style={firstSticky(columnIndex()) ? custom({ "--k2-sticky-left": stickyLeft() }) : undefined}
-                                >
-                                  <Show when={inTree && columnIndex() === 0 ? at() : undefined}>
-                                    {(at) => (
-                                      // the arrow folds the row open and shut; Right and Left on the row do the same
-                                      <span
-                                        class="k2-tree-chev"
-                                        aria-hidden="true"
-                                        data-branch={at().branch ? "" : undefined}
-                                        data-expanded={at().expanded ? "" : undefined}
-                                        data-loading={busy().includes(rowKey) ? "" : undefined}
-                                        data-failed={failed().includes(rowKey) && !busy().includes(rowKey) ? "" : undefined}
-                                        onClick={(event) => {
-                                          if (!at().branch) return;
-                                          event.stopPropagation();
-                                          toggleOpen(rowKey, rowLabel(event.currentTarget.closest("tr")));
-                                        }}
-                                      >
-                                        <Show when={at().branch}>
-                                          <Icon name="chevron-right" />
-                                          <Icon name="loader-2" />
-                                          <Icon name="alert-circle" />
-                                        </Show>
-                                      </span>
-                                    )}
-                                  </Show>
-                                  {cell(column, rowCells()[columnIndex()]!, columnIndex() === 0 ? target() : undefined, item.row, inTree)}
-                                </td>
-                              )}
-                            </For>
-                          </tr>
+                          <Show when={!retainingGroups()} fallback={loadingRow(itemPositions().get(item))}>
+                            <tr
+                              data-virtual-index={virtualized() ? itemPositions().get(item) : undefined}
+                              aria-rowindex={virtualized() ? (itemPositions().get(item) ?? 0) + 2 : undefined}
+                              data-open={target() ? "" : undefined}
+                              data-selected={selection() && selected(item.row, item.index) ? "" : undefined}
+                              aria-current={props.current !== undefined && props.current === rowKey ? "true" : undefined}
+                              onClick={openRow}
+                              data-tree-row={inTree ? "" : undefined}
+                              ref={inTree ? rowRef(rowKey) : undefined}
+                              tabindex={inTree ? (isTabStop(rowKey) ? 0 : -1) : undefined}
+                              aria-level={at()?.level}
+                              aria-posinset={at()?.position}
+                              aria-setsize={at()?.size}
+                              aria-expanded={at()?.branch ? (at()?.expanded ? "true" : "false") : undefined}
+                              aria-selected={inTree && selection() ? (selected(item.row, item.index) ? "true" : "false") : undefined}
+                              aria-busy={inTree && busy().includes(rowKey) ? "true" : undefined}
+                              onKeyDown={inTree ? (event) => treeKey(event, rowKey) : undefined}
+                              onFocusIn={inTree ? () => setFocused(rowKey) : undefined}
+                              style={inTree ? custom({ "--k2-tree-level": String(at()?.level ?? 1) }) : undefined}
+                            >
+                              <Show when={selection()}>
+                                {(select) => (
+                                  <td data-select="" data-sticky={props.sticky ? "" : undefined}>
+                                    <MarkCheck
+                                      label={select().row(item.row)}
+                                      checked={selected(item.row, item.index)}
+                                      onChange={(on) => toggle(rowKey, on)}
+                                      // in a tree the row takes the focus and Space selects it
+                                      focusable={inTree ? false : undefined}
+                                    />
+                                  </td>
+                                )}
+                              </Show>
+                              <For each={props.columns}>
+                                {(column, columnIndex) => (
+                                  <td
+                                    data-align={column.align}
+                                    data-drop={column.drop ? "" : undefined}
+                                    data-sticky={firstSticky(columnIndex())}
+                                    data-tree-cell={inTree && columnIndex() === 0 ? "" : undefined}
+                                    style={firstSticky(columnIndex()) ? custom({ "--k2-sticky-left": stickyLeft() }) : undefined}
+                                  >
+                                    <Show when={inTree && columnIndex() === 0 ? at() : undefined}>
+                                      {(at) => (
+                                        // the arrow folds the row open and shut; Right and Left on the row do the same
+                                        <span
+                                          class="k2-tree-chev"
+                                          aria-hidden="true"
+                                          data-branch={at().branch ? "" : undefined}
+                                          data-expanded={at().expanded ? "" : undefined}
+                                          data-loading={busy().includes(rowKey) ? "" : undefined}
+                                          data-failed={failed().includes(rowKey) && !busy().includes(rowKey) ? "" : undefined}
+                                          onClick={(event) => {
+                                            if (!at().branch) return;
+                                            event.stopPropagation();
+                                            toggleOpen(rowKey, rowLabel(event.currentTarget.closest("tr")));
+                                          }}
+                                        >
+                                          <Show when={at().branch}>
+                                            <Icon name="chevron-right" />
+                                            <Icon name="loader-2" />
+                                            <Icon name="alert-circle" />
+                                          </Show>
+                                        </span>
+                                      )}
+                                    </Show>
+                                    {cell(column, rowCells()[columnIndex()]!, columnIndex() === 0 ? target() : undefined, item.row, inTree)}
+                                  </td>
+                                )}
+                              </For>
+                            </tr>
+                          </Show>
                         );
                       })()
                     ),
@@ -2019,7 +2022,7 @@ export const Table = <T,>(props: TableProps<T>) => {
         {(phone) => (
           // biome-ignore lint/a11y/noStaticElementInteractions: delegates linear navigation from the nested list row controls.
           <div
-            class="k2-table-phone"
+            class={retainingGroups() ? "k2-table-phone k2-loading" : "k2-table-phone"}
             onKeyDown={(event) => virtualKey(event, true)}
             data-virtual={virtualized() ? "" : undefined}
             ref={(element) => {
@@ -2035,8 +2038,11 @@ export const Table = <T,>(props: TableProps<T>) => {
             }}
           >
             <Show when={phoneShown()}>
+              <Show when={retainingGroups()}>
+                <LoadingStatus />
+              </Show>
               {/* while the rows load, the phone shows rows of placeholders of two lines, not an empty list */}
-              <Show when={!loading()} fallback={<Loading rows={loading()?.rows} lines={2} />}>
+              <Show when={!loading() || retainingGroups()} fallback={<Loading rows={loading()?.rows} lines={2} />}>
                 <List label={props.label} color={props.color}>
                   {/* a tree shows its top level on the phone; its rows open as pages */}
                   <For each={phoneWindow.indices().map((index) => phoneItems()[index]!)}>
@@ -2082,29 +2088,42 @@ export const Table = <T,>(props: TableProps<T>) => {
                               const form = createMemo(() => phone()(item.row));
                               const target = createMemo(() => props.open?.(item.row));
                               const row = () => (
-                                <Row
-                                  lines={form().lines}
-                                  // with a selection the box takes the face's place, as before: the phone's boxes always show
-                                  avatar={selection() ? undefined : form().avatar}
-                                  mark={selection() ? undefined : form().mark}
-                                  time={form().time}
-                                  marks={form().marks}
-                                  strong
-                                  href={target()?.href}
-                                  onNavigate={target()?.onNavigate}
-                                  onOpen={target()?.onOpen}
-                                  current={props.current !== undefined && props.current === key(item.row, item.index)}
-                                  select={
-                                    selection()
-                                      ? {
-                                          selected: selected(item.row, item.index),
-                                          onChange: (on) => toggle(key(item.row, item.index), on),
-                                          // the phone's rows show their box always, as the table's boxes do
-                                          active: true,
-                                        }
-                                      : undefined
+                                <Show
+                                  when={!retainingGroups()}
+                                  fallback={
+                                    <PlaceholderRows
+                                      rows={1}
+                                      lines={2}
+                                      lead={selection() ? undefined : form().avatar ? "avatar" : form().mark ? "mark" : undefined}
+                                      time={!!form().time}
+                                      marks={!!form().marks}
+                                    />
                                   }
-                                />
+                                >
+                                  <Row
+                                    lines={form().lines}
+                                    // with a selection the box takes the face's place, as before: the phone's boxes always show
+                                    avatar={selection() ? undefined : form().avatar}
+                                    mark={selection() ? undefined : form().mark}
+                                    time={form().time}
+                                    marks={form().marks}
+                                    strong
+                                    href={target()?.href}
+                                    onNavigate={target()?.onNavigate}
+                                    onOpen={target()?.onOpen}
+                                    current={props.current !== undefined && props.current === key(item.row, item.index)}
+                                    select={
+                                      selection()
+                                        ? {
+                                            selected: selected(item.row, item.index),
+                                            onChange: (on) => toggle(key(item.row, item.index), on),
+                                            // the phone's rows show their box always, as the table's boxes do
+                                            active: true,
+                                          }
+                                        : undefined
+                                    }
+                                  />
+                                </Show>
                               );
                               return (
                                 <Show when={virtualized()} fallback={row()}>

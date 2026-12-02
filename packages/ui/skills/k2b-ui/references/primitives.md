@@ -1495,9 +1495,22 @@ status row above it never move.
   waits and cannot be retried there, such as an error page; data to load
   again is `Failed`).
 - `Loading`: `rows` (3 when not set; give as many as usually come),
-  `lines` (1, 2 or 3, as the rows that will come), `lead` (`mark` or
-  `avatar`, matching their lead so its size and the text edge stay in place). It stands where the
-  `List` will stand; a `Table` takes `loading` itself.
+  `lines` (1, 2 or 3 text slots, as `Row.lines`), `lead` (`icon`, `mark` or
+  `avatar`), `action` (`icon` for a button with a symbol), `time`, `marks` (reserve the result's corresponding
+  slots, including the action's own line on the phone), `end` (`text` for
+  words after the action, `button` for one icon button, such as "…"; words
+  share the title's baseline, so leaving them out moves that line). For wrapping, give
+  each text slot's visual line count: `lines={{ wide: [1, 1], narrow: [1, 2] }}`
+  reserves a two-slot row whose second slot wraps to two lines below 768 px.
+  Both tuples have the same length. Measure representative result text at
+  the same available width; unknown content cannot be predicted. Three-slot
+  rows truncate, so normally use one visual line per slot. `groups={[2, 3]}`
+  replaces `rows` with two `ListGroup` heads and five rows;
+  `groups={[{ rows: 2, head: "section" }]}` reserves a `Section` head,
+  its two rows and its bottom spacing and line. It stands where the
+  result will stand; a `Table` takes `loading` itself and retains existing
+  group heads and their row counts during later loads. Reserved controls
+  take no focus, and loading is announced once.
 - `Failed`: `text` (what could not be loaded and what stays as it is),
   `onRetry`; the button says "Erneut versuchen". Only for data that never
   loaded, in its place; beside content that stays, a `Notice` strip with a

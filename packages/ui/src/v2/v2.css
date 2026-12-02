@@ -3340,14 +3340,14 @@
   height: var(--k2-virtual-row);
   min-height: var(--k2-virtual-row);
 }
-.k2-ui .k2-list > .k2-list-group:first-child {
+.k2-ui .k2-list > .k2-list-group:nth-child(1 of :not(.k2-hidden-text)) {
   padding-top: 12px;
   border-top: 0;
 }
 /* The head stands one pixel up, over the quiet line of the row before it, on its own surface, so only its clear line
    shows: a selector from the head back to that row (`:has(+ …)`) would cost every page that redraws many nodes its
    time in WebKit (island-css cost). Positioned, so it also paints over a row that opens something (itself positioned). */
-.k2-ui .k2-list > .k2-list-group:not(:first-child) {
+.k2-ui .k2-list > .k2-list-group:not(:nth-child(1 of :not(.k2-hidden-text))) {
   position: relative;
   margin-top: -1px;
   background: var(--k2-surface);
@@ -10219,6 +10219,42 @@
   height: 1lh;
   background: linear-gradient(var(--k2-n100) 0 0) left center / 100% 12px no-repeat;
 }
+/* A skeleton keeps Row's title box and real text baseline. Its empty title must fill its grid track, including
+   when the list is itself a grid or flex item; an auto-sized empty column otherwise has no intrinsic width. */
+.k2-ui .k2-loading .k2-row-l1 {
+  grid-template-columns: minmax(0, 1fr);
+}
+.k2-ui .k2-loading .k2-sh > h3 {
+  flex: 1;
+}
+.k2-ui .k2-loading .k2-row > :is(.k2-row-l2, .k2-row-l3) > .k2-skel,
+.k2-ui .k2-loading .k2-row-title > .k2-skel {
+  --k2-loading-wide: 1;
+  --k2-loading-narrow: 1;
+  height: calc(var(--k2-loading-wide) * 1lh);
+  background-repeat: repeat-y;
+  background-position-y: calc((1lh - 12px) / 2);
+  background-size: 100% 1lh;
+  background-image: linear-gradient(to bottom, var(--k2-n100) 12px, transparent 12px);
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-loading .k2-row > :is(.k2-row-l2, .k2-row-l3) > .k2-skel,
+  .k2-ui .k2-loading .k2-row-title > .k2-skel {
+    height: calc(var(--k2-loading-narrow) * 1lh);
+  }
+}
+.k2-ui .k2-loading :is(.k2-row-time, .k2-row-marks, .k2-row-end > .k2-text, .k2-btn) > .k2-skel {
+  width: 48px;
+}
+.k2-ui .k2-loading .k2-btn[data-icon-only] > .k2-skel {
+  width: 16px;
+}
+.k2-ui .k2-loading .k2-btn > .k2-icon {
+  visibility: hidden;
+}
+.k2-ui .k2-loading .k2-row-lead > .k2-icon > .k2-skel {
+  width: 16px;
+}
 /* A loading lead uses the same mark/avatar boxes and row rules as the data that replaces it. */
 .k2-ui .k2-row-lead > :is(.k2-mk, .k2-av) > .k2-skel {
   width: 100%;
@@ -10226,11 +10262,11 @@
   border-radius: inherit;
   background: var(--k2-n100);
 }
-.k2-ui .k2-loading > .k2-row:nth-of-type(3n + 2) > .k2-row-l1 > .k2-skel,
+.k2-ui .k2-loading > .k2-row:nth-of-type(3n + 2) > .k2-row-l1 > .k2-row-title > .k2-skel,
 .k2-ui .k2-table tr[data-loading]:nth-child(3n + 2) .k2-skel {
   width: 45%;
 }
-.k2-ui .k2-loading > .k2-row:nth-of-type(3n) > .k2-row-l1 > .k2-skel,
+.k2-ui .k2-loading > .k2-row:nth-of-type(3n) > .k2-row-l1 > .k2-row-title > .k2-skel,
 .k2-ui .k2-table tr[data-loading]:nth-child(3n) .k2-skel {
   width: 75%;
 }
