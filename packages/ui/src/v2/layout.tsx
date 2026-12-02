@@ -7,6 +7,7 @@ import {
   createSignal,
   createUniqueId,
   For,
+  Index,
   type JSX,
   Match,
   on,
@@ -488,7 +489,8 @@ export const Workspace = (props: WorkspaceProps) => {
               {/* the sidebar's deeds, while the sidebar is a drawer or collapsed (v2.css); the phone floats the primary */}
               <Show when={headDeeds().length > 0}>
                 <span class="k2-ws-deeds">
-                  <For each={headDeeds()}>{(action) => <ActionButton action={action} variant="ghost" iconOnly />}</For>
+                  {/* by place, so a deed that changes (its label, disabled) keeps its button and the focus on it */}
+                  <Index each={headDeeds()}>{(action) => <ActionButton action={action()} variant="ghost" iconOnly />}</Index>
                 </span>
               </Show>
             </Show>

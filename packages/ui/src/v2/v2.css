@@ -558,7 +558,7 @@
   display: var(--k2-ws-toggle, none);
   position: absolute;
   top: calc((var(--k2-h-head) - var(--k2-h-control)) / 2);
-  left: calc(var(--k2-edge) - 10px);
+  inset-inline-start: calc(var(--k2-edge) - 10px);
   z-index: 1;
 }
 /* The sidebar's deeds (`Nav primary`, such as "Neue Rechnung", then `Nav actions`, such as the search) stand at the start
@@ -571,7 +571,7 @@
   gap: 4px;
   position: absolute;
   top: calc((var(--k2-h-head) - var(--k2-h-control)) / 2);
-  left: calc(var(--k2-edge) - 10px + var(--k2-ws-drawer, 0) * (var(--k2-h-control) + 4px));
+  inset-inline-start: calc(var(--k2-edge) - 10px + var(--k2-ws-drawer, 0) * (var(--k2-h-control) + 4px));
   z-index: 1;
 }
 .k2-ui .k2-ws-main {
@@ -594,17 +594,21 @@
   }
 }
 .k2-ui .k2-ws-main > [data-slot="head"] > .k2-bar {
-  padding-left: calc(var(--k2-edge) + var(--k2-ws-lead, 0) * (var(--k2-h-control) + 4px) - min(var(--k2-ws-lead, 0), 1) * 6px);
+  padding-inline-start: calc(var(--k2-edge) + var(--k2-ws-lead, 0) * (var(--k2-h-control) + 4px) - min(var(--k2-ws-lead, 0), 1) * 6px);
 }
-/* a workspace without a head: the button stands in a head of its own, unless the first line below can hold it */
+/* a workspace without a head: the buttons stand in one row of their own, unless the first line below can hold them; the
+   slot draws a box here, or each button would be a row of the main column */
+.k2-ui .k2-ws-main > [data-slot="head"][data-toggle-only] {
+  display: flex;
+}
 .k2-ui .k2-ws-main > [data-slot="head"][data-toggle-only] > :is(.k2-ws-toggle, .k2-ws-deeds) {
   position: static;
-  margin: calc((var(--k2-h-head) - var(--k2-h-control)) / 2) 0 calc((var(--k2-h-head) - var(--k2-h-control)) / 2)
-    calc(var(--k2-edge) - 10px);
+  margin-block: calc((var(--k2-h-head) - var(--k2-h-control)) / 2);
+  margin-inline: calc(var(--k2-edge) - 10px) 0;
 }
 /* beside the drawer's button, 4 px after it */
 .k2-ui .k2-ws-main > [data-slot="head"][data-toggle-only] > .k2-ws-deeds {
-  margin-left: calc(var(--k2-ws-drawer, 0) * 4px + (1 - var(--k2-ws-drawer, 0)) * (var(--k2-edge) - 10px));
+  margin-inline-start: calc(var(--k2-ws-drawer, 0) * 4px + (1 - var(--k2-ws-drawer, 0)) * (var(--k2-edge) - 10px));
 }
 /* A workspace without a head whose first column starts with a line of its own (its head or its status row): no row
    exists only for the workspace's buttons (the head rule, 29.11.). They stand at the start of that line, in its
@@ -623,7 +627,7 @@
 }
 .k2-ui .k2-ws-main:has(> .k2-slot:where([data-slot="head"])[data-toggle-only]):not(:has(> .k2-slot:where([data-slot="top"]))) > .k2-pane > .k2-slot:first-child > :is(.k2-bar, .k2-fbar),
 .k2-ui .k2-ws-main:has(> .k2-slot:where([data-slot="head"])[data-toggle-only]):not(:has(> .k2-slot:where([data-slot="top"]))) > .k2-split > .k2-pane:first-child > .k2-slot:first-child > :is(.k2-bar, .k2-fbar) {
-  padding-left: calc(var(--k2-edge) + var(--k2-ws-lead, 0) * (var(--k2-h-control) + 4px) - min(var(--k2-ws-lead, 0), 1) * 6px);
+  padding-inline-start: calc(var(--k2-edge) + var(--k2-ws-lead, 0) * (var(--k2-h-control) + 4px) - min(var(--k2-ws-lead, 0), 1) * 6px);
 }
 /* A workspace without a head but with a `top`: the buttons stand at the start of the top, on its first line, and the
    top moves its content past them while they show (the sidebar a drawer): no row only for them. */
@@ -633,7 +637,7 @@
   top: calc((var(--k2-h-head) - var(--k2-h-control)) / 2);
 }
 .k2-ui .k2-ws-main > [data-slot="head"][data-toggle-only] ~ [data-slot="top"] {
-  padding-left: calc(var(--k2-ws-lead, 0) * (var(--k2-h-control) + 4px) + min(var(--k2-ws-lead, 0), 1) * 4px);
+  padding-inline-start: calc(var(--k2-ws-lead, 0) * (var(--k2-h-control) + 4px) + min(var(--k2-ws-lead, 0), 1) * 4px);
 }
 /* The collapse of the sidebar (`collapsible`, on by default): no button; its seam, dragged below half the sidebar's
    minimum or Enter on it, shuts the column, and dragged out again opens it. Shut, the column is gone and its seam stays

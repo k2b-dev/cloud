@@ -19,7 +19,10 @@ const testCss =
 let browser: Browser;
 let bundle: string;
 let markup: string;
+let headless: { bundle: string; markup: string };
 beforeAll(async () => {
+  const [headlessBundle, headlessMarkup] = await Promise.all([demoBundle("../v2-nav-headless"), serverMarkup("../v2-nav-headless")]);
+  headless = { bundle: headlessBundle, markup: headlessMarkup };
   [bundle, markup, browser] = await Promise.all([demoBundle("../v2-nav-compact"), serverMarkup("../v2-nav-compact"), launchBrowser()]);
 }, launchHookMs);
 afterAll(async () => {
@@ -35,8 +38,12 @@ const boxes = (page: Page) =>
     }),
   );
 
-const withPage = async (run: (page: Page, before: string[]) => Promise<void>, options: { width?: number; touch?: boolean } = {}) => {
-  const { width = 1440, touch = false } = options;
+const withPage = async (
+  run: (page: Page, before: string[]) => Promise<void>,
+  options: { width?: number; touch?: boolean; head?: false; dir?: "rtl" } = {},
+) => {
+  const { width = 1440, touch = false, dir = "ltr" } = options;
+  const demo = options.head === false ? headless : { bundle, markup };
   const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: touch, isMobile: touch });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
@@ -46,7 +53,7 @@ const withPage = async (run: (page: Page, before: string[]) => Promise<void>, op
       if (path === "/")
         return route.fulfill({
           contentType: "text/html",
-          body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`,
+          body: `<!doctype html><html lang="de" dir="${dir}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${demo.markup}</div></body></html>`,
         });
       return route.fulfill({ path: resolve(import.meta.dir, "../../dist", `.${path}`) });
     });
@@ -56,7 +63,7 @@ const withPage = async (run: (page: Page, before: string[]) => Promise<void>, op
     });
     await settled(page);
     const before = await boxes(page);
-    await page.addScriptTag({ content: bundle });
+    await page.addScriptTag({ content: demo.bundle });
     await page.waitForFunction(() => window.__mounted === true);
     await settled(page);
     await run(page, before);
@@ -282,4 +289,137 @@ test("the sidebar's main action and search stand at the start of the head only w
     },
     { width: 390, touch: true },
   );
+});
+
+/** Shuts the sidebar by its seam. */
+const shut = async (page: Page) => {
+  await page.locator(".k2-ws-side + .k2-seam > .k2-grip").focus();
+  await page.keyboard.press("Enter");
+  await page.locator(".k2-ws-side").waitFor({ state: "hidden" });
+  await settled(page);
+};
+/** A narrow app area beside a panel: the sidebar is a drawer, though the window is a wide one. */
+const drawer = async (page: Page) => {
+  await page.addStyleTag({ content: "#root { inset-inline-end: 400px; }" });
+  await page.locator(".k2-ws-toggle").waitFor({ state: "visible" });
+  await settled(page);
+};
+
+test("the head's create and search call through, collapsed and as a drawer", async () => {
+  await withPage(async (page) => {
+    await shut(page);
+    await page.locator(".k2-ws-deeds").getByRole("button", { name: "Neue Rechnung" }).click();
+    await page.locator(".k2-ws-deeds").getByRole("button", { name: "Im Auftrag suchen" }).click();
+    expect(await page.evaluate(() => window.__navDeeds)).toEqual(["create", "search"]);
+  });
+  await withPage(
+    async (page) => {
+      await drawer(page);
+      await page.locator(".k2-ws-deeds").getByRole("button", { name: "Im Auftrag suchen" }).click();
+      await page.locator(".k2-ws-deeds").getByRole("button", { name: "Neue Rechnung" }).click();
+      expect(await page.evaluate(() => window.__navDeeds)).toEqual(["search", "create"]);
+    },
+    { width: 1024 },
+  );
+});
+
+/** The row of buttons a workspace without a head draws above its first column. */
+const ownRow = (page: Page) =>
+  page.evaluate(() => {
+    const main = document.querySelector(".k2-ws-main")!.getBoundingClientRect();
+    const at = (selector: string) => {
+      const element = document.querySelector(selector)!;
+      if (element.getClientRects().length === 0) return null;
+      const box = element.getBoundingClientRect();
+      return { top: Math.round(box.top - main.top), left: Math.round(box.left - main.left), height: Math.round(box.height) };
+    };
+    return { toggle: at(".k2-ws-toggle"), deeds: at(".k2-ws-deeds"), column: at(".k2-ws-main > .k2-pane") };
+  });
+
+test("without a head the buttons share one row of a head's height, and no row stands while the sidebar does", async () => {
+  await withPage(
+    async (page) => {
+      expect(await ownRow(page)).toMatchObject({ toggle: null, deeds: null, column: { top: 0 } });
+      await shut(page);
+      expect(await ownRow(page)).toMatchObject({ toggle: null, deeds: { top: 10, left: 10, height: 36 }, column: { top: 56 } });
+    },
+    { head: false },
+  );
+  await withPage(
+    async (page) => {
+      await drawer(page);
+      expect(await ownRow(page)).toMatchObject({
+        toggle: { top: 10, left: 10, height: 36 },
+        deeds: { top: 10, left: 50, height: 36 },
+        column: { top: 56 },
+      });
+    },
+    { head: false, width: 1024 },
+  );
+  await withPage(
+    async (page) => {
+      await page.locator(".k2-fab").waitFor({ state: "visible" });
+      expect(await ownRow(page)).toMatchObject({ toggle: null, deeds: null, column: { top: 0 } });
+    },
+    { head: false, width: 390, touch: true },
+  );
+});
+
+/** The head's start measured from the workspace's start edge, which is its right one in a right-to-left page. */
+const fromRight = (page: Page) =>
+  page.evaluate(() => {
+    const main = document.querySelector(".k2-ws-main")!.getBoundingClientRect();
+    const start = (selector: string) => {
+      const element = document.querySelector(selector)!;
+      return element.getClientRects().length === 0 ? null : Math.round(main.right - element.getBoundingClientRect().right);
+    };
+    return { toggle: start(".k2-ws-toggle"), deeds: start(".k2-ws-deeds"), words: start(".k2-ws-main > [data-slot='head'] .k2-bar-start") };
+  });
+
+test("right to left the buttons stand at the head's right, and the words move past them there", async () => {
+  await withPage(
+    async (page) => {
+      await shut(page);
+      expect(await fromRight(page)).toEqual({ toggle: null, deeds: 10, words: 94 });
+    },
+    { dir: "rtl" },
+  );
+  await withPage(
+    async (page) => {
+      await drawer(page);
+      expect(await fromRight(page)).toEqual({ toggle: 10, deeds: 50, words: 134 });
+    },
+    { dir: "rtl", width: 1024 },
+  );
+  // without a head, in a row of their own
+  await withPage(
+    async (page) => {
+      await drawer(page);
+      const row = await page.evaluate(() => {
+        const main = document.querySelector(".k2-ws-main")!.getBoundingClientRect();
+        const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+        return [".k2-ws-toggle", ".k2-ws-deeds"].map((each) => Math.round(main.right - box(each).right));
+      });
+      expect(row).toEqual([10, 50]);
+    },
+    { dir: "rtl", head: false, width: 1024 },
+  );
+});
+
+test("a deed of the head that has the focus hands it to the same deed in the sidebar that opens", async () => {
+  await withPage(async (page) => {
+    const focused = () =>
+      page.evaluate(() => [
+        document.activeElement?.getAttribute("aria-label"),
+        document.activeElement?.closest(".k2-ws-side") ? "sidebar" : document.activeElement?.closest(".k2-ws-deeds") ? "head" : "elsewhere",
+      ]);
+    for (const name of ["Neue Rechnung", "Im Auftrag suchen"]) {
+      await shut(page);
+      await page.locator(".k2-ws-deeds").getByRole("button", { name }).focus();
+      expect(await focused()).toEqual([name, "head"]);
+      await page.keyboard.press("Control+Alt+KeyS");
+      await page.locator(".k2-ws-side").waitFor({ state: "visible" });
+      expect(await focused()).toEqual([name, "sidebar"]);
+    }
+  });
 });

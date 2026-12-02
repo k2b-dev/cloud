@@ -390,7 +390,7 @@ describe("a base home on v2", () => {
           request.accepted = true;
         });
       });
-      const top = tab.locator(".gp-navtop");
+      const top = tab.locator("[data-k2-part=Nav] .k2-nav-primary");
       const search = top.getByRole("button", { name: "In Grids suchen" });
       const create = top.getByRole("button", { name: "Neu in Werkstatt" });
       // both in the row of the app's name, side by side, before the places
@@ -427,13 +427,55 @@ describe("a base home on v2", () => {
       // outside edit mode nothing is created from here: only the search stands there
       const { context: reading, tab: plain } = await open(wide, "/app/grids/Bas001?groups=1");
       try {
-        expect(await plain.locator(".gp-navtop").getByRole("button").count()).toBe(1);
+        expect(await plain.locator("[data-k2-part=Nav] .k2-nav-primary").getByRole("button").count()).toBe(1);
       } finally {
         await reading.close();
       }
       expect(errors).toEqual([]);
     } finally {
       await context.close();
+    }
+  }, 60_000);
+
+  test("while the sidebar is collapsed or a drawer, New and the search stand in one row above the page and work", async () => {
+    for (const state of ["collapsed", "drawer"] as const) {
+      const { context, tab, errors } = await open(narrow, "/app/grids/Bas001?groups=1&edit=true");
+      try {
+        await tab.evaluate(() => {
+          window.addEventListener("cloud.search.open", (event) => {
+            const request = (event as CustomEvent<{ options: { scope?: { appId?: string } }; accepted: boolean }>).detail;
+            document.documentElement.dataset.searched = request.options.scope?.appId ?? "";
+            request.accepted = true;
+          });
+        });
+        if (state === "collapsed") {
+          await tab.locator(".k2-ws-side + .k2-seam > .k2-grip").focus();
+          await tab.keyboard.press("Enter");
+          await tab.locator(".k2-ws-side").waitFor({ state: "hidden" });
+        } else {
+          // an app's area this narrow stands beside an open panel
+          await tab.addStyleTag({ content: "#root { max-width: 600px; }" });
+          await tab.locator(".k2-ws-toggle").waitFor({ state: "visible" });
+        }
+        await settled(tab);
+        const deeds = tab.locator(".k2-ws-deeds");
+        const boxes = await Promise.all(
+          ["Neu in Werkstatt", "In Grids suchen"].map((name) => deeds.getByRole("button", { name }).boundingBox()),
+        );
+        expect(boxes[0]!.y).toBe(boxes[1]!.y);
+        expect(boxes[1]!.x).toBeGreaterThan(boxes[0]!.x);
+        if (state === "drawer") {
+          const toggle = await tab.locator(".k2-ws-toggle").boundingBox();
+          expect(toggle!.y).toBe(boxes[0]!.y);
+        }
+        await deeds.getByRole("button", { name: "In Grids suchen" }).click();
+        await tab.waitForFunction(() => document.documentElement.dataset.searched === "grids");
+        await deeds.getByRole("button", { name: "Neu in Werkstatt" }).click();
+        await tab.getByRole("menuitem", { name: "Tabelle" }).waitFor();
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
     }
   }, 60_000);
 
@@ -559,7 +601,7 @@ describe("a base home on v2", () => {
           expect(await tab.locator("[data-slot=head]").evaluate((element) => element.getBoundingClientRect().height)).toBe(0);
           continue;
         }
-        const top = tab.locator(".gp-navtop");
+        const top = tab.locator("[data-k2-part=Nav] .k2-nav-primary");
         expect(await top.getByRole("button", { name: "In Grids suchen" }).count()).toBe(1);
         // an action with an address is a link, named by its label, reached by Tab after the search
         const create = top.getByRole("link", { name: "Neue Abfrage" });
@@ -766,7 +808,7 @@ describe("the base switcher at the top of the sidebar (mockup p-home, “Werksta
       const button = switcher(tab);
       const isFocused = () => button.evaluate((element) => element === document.activeElement);
       const read = basesRead(tab);
-      await tab.locator(".gp-navtop").getByRole("button", { name: "In Grids suchen" }).focus();
+      await tab.locator("[data-k2-part=Nav] .k2-nav-primary").getByRole("button", { name: "In Grids suchen" }).focus();
       await tab.keyboard.press("Tab");
       expect(await isFocused()).toBe(true);
       // the focus reaching it reads the bases

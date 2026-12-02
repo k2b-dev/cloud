@@ -349,10 +349,17 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
   if (element.hasAttribute("data-collapsible") && aside && seam) {
     const set = (collapsed: boolean) => {
       if (element.hasAttribute("data-collapsed") === collapsed) return;
-      // the focus in the sidebar that goes away moves to the seam that brings it back, so it is never lost
-      const inside = collapsed && aside.contains(document.activeElement);
+      // The focus on what goes away moves, so it is never lost: from the sidebar that shuts to the seam that brings it
+      // back, and from a deed in the head, which leaves as the sidebar opens, to the same deed in the sidebar (found by
+      // its name, the order differs) or else the seam.
+      const focused = document.activeElement;
+      const inside = collapsed && aside.contains(focused);
+      const nameOf = (deed: Element) => deed.getAttribute("aria-label") ?? deed.textContent?.trim();
+      const deed = collapsed ? undefined : (focused?.closest(".k2-ws-deeds .k2-btn") ?? undefined);
       element.toggleAttribute("data-collapsed", collapsed);
       if (inside) seam.focus();
+      if (deed && head?.contains(deed))
+        ([...aside.querySelectorAll<HTMLElement>(".k2-nav-primary .k2-btn")].find((each) => nameOf(each) === nameOf(deed)) ?? seam).focus();
       wakeSeam?.();
       // the page's mark follows, so a Workspace an island renders later starts the same way (`WorkspaceLayout`)
       document.querySelector("[data-k2-workspace-layout]")?.toggleAttribute("data-sidebar-collapsed", collapsed);
