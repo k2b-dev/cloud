@@ -1,6 +1,6 @@
 import { Link } from "@k2b/ssr/nav";
 import type { OnNavigate } from "@k2b/ui/v2";
-import { children, createMemo, createSignal, For, Index, type JSX, Show } from "solid-js";
+import { type Accessor, children, createMemo, createSignal, For, Index, type JSX, Show } from "solid-js";
 import { methodColors } from "../tools-colors";
 import type { WebhookMessages } from "./webhook-messages";
 import type { Endpoint, WebhookLog } from "./webhook-queries";
@@ -159,8 +159,8 @@ export type WebhookEndpointCell = {
   copy: () => void;
 };
 
-const EndpointCell = (props: { cell: WebhookEndpointCell; menu: JSX.Element; t: WebhookMessages }) => (
-  <li class="wht-ep" data-current={props.cell.current ? "" : undefined}>
+const EndpointCell = (props: { id: string; cell: WebhookEndpointCell; menu: JSX.Element; t: WebhookMessages }) => (
+  <li class="wht-ep" data-endpoint={props.id} data-current={props.cell.current ? "" : undefined}>
     <div class="wht-top">
       <Mark sign={props.cell.sign} size="24" />
       <Link
@@ -187,7 +187,7 @@ const EndpointCell = (props: { cell: WebhookEndpointCell; menu: JSX.Element; t: 
 const EndpointStrip = (props: {
   endpoints: readonly Endpoint[];
   cell: (endpoint: Endpoint) => WebhookEndpointCell;
-  menu: (endpoint: Endpoint) => JSX.Element;
+  menu: (endpoint: Accessor<Endpoint>) => JSX.Element;
   waiting: boolean;
   t: WebhookMessages;
 }) => (
@@ -206,10 +206,13 @@ const EndpointStrip = (props: {
         </Index>
       }
     >
-      <For each={props.endpoints}>
-        {(endpoint) => {
-          const cell = createMemo(() => props.cell(endpoint));
-          return <EndpointCell cell={cell()} menu={props.menu(endpoint)} t={props.t} />;
+      {/* keyed by id: a read that brings the same endpoints keeps their cells, and the focus in them */}
+      <For each={props.endpoints.map((endpoint) => endpoint.id)}>
+        {(id) => {
+          const first = props.endpoints.find((endpoint) => endpoint.id === id)!;
+          const endpoint = createMemo<Endpoint>((last) => props.endpoints.find((each) => each.id === id) ?? last, first);
+          const cell = createMemo(() => props.cell(endpoint()));
+          return <EndpointCell id={id} cell={cell()} menu={props.menu(endpoint)} t={props.t} />;
         }}
       </For>
     </Show>
@@ -383,7 +386,7 @@ export const WebhookList = (
     endpoints?: readonly Endpoint[];
     cell?: (endpoint: Endpoint) => WebhookEndpointCell;
     /** An endpoint's "…". */
-    menu?: (endpoint: Endpoint) => JSX.Element;
+    menu?: (endpoint: Accessor<Endpoint>) => JSX.Element;
     endpointsWaiting?: boolean;
     /** In place of the strip: no endpoints yet, or they could not be read. */
     endpointsState?: JSX.Element;
@@ -416,7 +419,9 @@ export const WebhookList = (
             </Show>
           }
         >
-          <div class="wht-box">{endpointsState()}</div>
+          <div class="wht-box" data-slot="endpoints">
+            {endpointsState()}
+          </div>
         </Show>
         <div class="wht-scroll" data-scroll-preserve={props.scrollKey}>
           <Show when={props.waiting > 0}>

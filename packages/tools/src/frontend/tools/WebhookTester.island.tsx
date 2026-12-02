@@ -22,7 +22,7 @@ import {
   useToast,
 } from "@k2b/ui/v2";
 import type { ListQueryStateOf } from "@k2b/ui/v2/list-query";
-import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createComputed, createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { WEBHOOK_LOG_LIMIT } from "@/api/webhook-limit";
 import ToolsScreen from "../ToolsScreen";
@@ -30,7 +30,7 @@ import { endpointMarkOf, methodColors } from "../tools-colors";
 import { type WebhookMessages, webhookMessages } from "./webhook-messages";
 import type { WebhookTesterData } from "./webhook-page-data";
 import { assertOk, createWebhookQueries, type Endpoint, type WebhookLog, type WebhookQuerySource } from "./webhook-queries";
-import { METHODS, type Method, receivedQuery, sentQuery } from "./webhook-query";
+import { endpointChoices, METHODS, type Method, receivedQuery, sentQuery } from "./webhook-query";
 import { hostOf, summaryOf, type WebhookTimes, webhookTimes } from "./webhook-request";
 import { FilterTrigger, WebhookDetail, type WebhookEndpointCell, WebhookList, type WebhookStatement } from "./webhook-tester.port";
 
@@ -160,10 +160,17 @@ function NeedsPerson() {
 
 function Received(props: { data: WebhookTesterData }) {
   const { t, locale, times, request, setRequest, show, copy, toast } = useTester(props.data);
-  const declared = (endpoints: readonly Endpoint[]) => receivedQuery(t(), endpoints);
-  const [state, setState] = createSignal<ListQueryStateOf<ReturnType<typeof receivedQuery>>>(
-    declared(props.data.endpoints).parse(props.data.address).state,
-  );
+  // a failed read knows no endpoints; once a read works the list stays the last one that came
+  const [known, setKnown] = createSignal(props.data.failed ? undefined : props.data.endpoints);
+  const parse = (search: string) =>
+    receivedQuery(t(), endpointChoices(known(), new URLSearchParams(search).get("endpoint"))).parse(search).state;
+  const [held, setState] = createSignal<ListQueryStateOf<ReturnType<typeof receivedQuery>>>(parse(props.data.address));
+  const query = createMemo(() => receivedQuery(t(), endpointChoices(known(), held().filters.endpoint)));
+  /** The address's state; an endpoint that is not among the known ones falls out of it. */
+  const state = createMemo(() => {
+    const named = held().filters.endpoint;
+    return named && !query().fields.endpoint.options.some((option) => option.value === named) ? query().clear(held(), "endpoint") : held();
+  });
   const source = (): WebhookQuerySource => ({
     mode: "receive",
     endpointId: state().filters.endpoint ?? null,
@@ -176,8 +183,17 @@ function Received(props: { data: WebhookTesterData }) {
     source,
     props.data.failed ? undefined : { source: source(), endpoints: props.data.endpoints, logs: props.data.logs },
   );
-  const endpoints = () => queries.endpoints.data() ?? [];
-  const query = createMemo(() => declared(endpoints()));
+  createComputed(() => {
+    const read = queries.endpoints.data();
+    if (read) setKnown(read);
+  });
+  const endpoints = () => known() ?? [];
+  // the address follows when its endpoint turned out to be gone
+  createEffect(() => {
+    if (held() === state()) return;
+    history.replaceState(history.state, "", addressOf("receive", query().serialize(state()), request()));
+    setState(state());
+  });
   const logs = () => queries.logs.data() ?? [];
   const failed = queries.logs.state.neverLoaded;
   // endpoints that could not be read are not "none yet": their place says it failed and offers to read again
@@ -203,7 +219,7 @@ function Received(props: { data: WebhookTesterData }) {
     setRequest(null);
     setState(next);
   };
-  onMount(() => onCleanup(listenPopState(({ url }) => setState(query().parse(url.search).state))));
+  onMount(() => onCleanup(listenPopState(({ url }) => setState(parse(url.search)))));
   /** A filter chosen in the head: the list follows in place, an open request stays. */
   const filter = (next: ReturnType<typeof state> | undefined) => {
     if (!next) return;
@@ -221,10 +237,19 @@ function Received(props: { data: WebhookTesterData }) {
     };
   };
   const statements = (): WebhookStatement[] => {
-    const only = endpoints().find((endpoint) => endpoint.id === state().filters.endpoint);
+    const named = state().filters.endpoint;
     const method = state().filters.method;
     return [
-      ...(only ? [{ field: t().filterEndpoint, value: only.name, ...dropped("endpoint") }] : []),
+      ...(named
+        ? [
+            {
+              field: t().filterEndpoint,
+              // an endpoint that was never read has no name yet
+              value: endpoints().find((endpoint) => endpoint.id === named)?.name ?? "–",
+              ...dropped("endpoint"),
+            },
+          ]
+        : []),
       ...(method ? [{ field: t().filterMethod, value: method, ...dropped("method") }] : []),
     ];
   };
@@ -312,14 +337,21 @@ function Received(props: { data: WebhookTesterData }) {
     await removal.mutate();
   };
   const removed = async (endpoint: Endpoint) => {
+    const at = endpoints().findIndex((each) => each.id === endpoint.id);
+    const next = endpoints()[at + 1] ?? endpoints()[at - 1];
     // a filter on the deleted endpoint ends with it
     if (state().filters.endpoint === endpoint.id) {
-      const next = query().clear(state(), "endpoint");
-      history.replaceState(history.state, "", addressOf("receive", query().serialize(next), request()));
-      setState(next);
+      const cleared = query().clear(state(), "endpoint");
+      history.replaceState(history.state, "", addressOf("receive", query().serialize(cleared), request()));
+      setState(cleared);
     }
     toast(t().endpointDeleted, { status: "ok" });
-    await Promise.all([queries.endpoints.invalidate(), queries.logs.invalidate()]).catch(() => undefined);
+    const reads = [queries.endpoints.invalidate(), queries.logs.invalidate()];
+    await reads[0]?.catch(() => undefined);
+    // its menu went with it: the focus goes on to the endpoint after it, or to the way to create one
+    if (!document.activeElement || document.activeElement === document.body)
+      document.querySelector<HTMLElement>(next ? `[data-endpoint="${next.id}"] a` : '[data-slot="endpoints"] button')?.focus();
+    await Promise.all(reads).catch(() => undefined);
   };
   const deeds = (endpoint: Endpoint): MenuEntry[] => {
     const filtered = filterTo(endpoint);
@@ -420,7 +452,7 @@ function Received(props: { data: WebhookTesterData }) {
               // with a request open the list is only the requests: the request beside it says where it came from
               endpoints={open() ? undefined : endpoints()}
               cell={cell}
-              menu={(endpoint) => <Menu label={t().endpointActions({ name: endpoint.name })} items={deeds(endpoint)} />}
+              menu={(endpoint) => <Menu label={t().endpointActions({ name: endpoint().name })} items={deeds(endpoint())} />}
               endpointsWaiting={queries.endpoints.state.waiting()}
               endpointsState={
                 open() ? undefined : endpointsFailed() ? (

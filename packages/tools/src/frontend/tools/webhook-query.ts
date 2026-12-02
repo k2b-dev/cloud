@@ -35,6 +35,17 @@ export const receivedQuery = (t: WebhookMessages, endpoints: readonly Pick<Endpo
     pageParams,
   });
 
+const UUID = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i;
+
+/**
+ * The endpoints the address is read with. Until they are known (their read failed) the endpoint the address names
+ * stands in for them, so a try again keeps the filter; once they are, one that is not among them falls out.
+ */
+export const endpointChoices = (
+  known: readonly Pick<Endpoint, "id" | "name">[] | undefined,
+  named: string | null | undefined,
+): readonly Pick<Endpoint, "id" | "name">[] => known ?? (named && UUID.test(named) ? [{ id: named, name: named }] : []);
+
 /** The address of the sent requests: method and the search `q`. */
 export const sentQuery = (t: WebhookMessages) =>
   defineListQuery({

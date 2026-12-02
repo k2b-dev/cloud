@@ -1061,6 +1061,66 @@ test("after a failed server read a change the person made is read back, and an o
   }
 }, 60_000);
 
+test("an endpoint in the address stays through a failed server read, and one that is gone falls out once the endpoints are known", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const shows = (text: string) =>
+    page.waitForFunction((words) => document.querySelector('[data-slot="statement"]')?.textContent?.includes(words), text);
+  const retry = async () => {
+    await page.evaluate(() => {
+      window.webhookNetwork.failReads = false;
+    });
+    await page.getByRole("button", { name: "Erneut versuchen" }).click();
+  };
+  try {
+    await webhooks(page, "/tools/webhooks?fixture=error&endpoint=00000000-0000-4000-8000-000000000002");
+    await retry();
+    await shows("7 Anfragen");
+    expect(await page.locator(".wht-stmt").allTextContents()).toEqual(["EndpunktistShopify Bestellungen"]);
+    expect(new URL(page.url()).searchParams.get("endpoint")).toBe("00000000-0000-4000-8000-000000000002");
+
+    await webhooks(page, "/tools/webhooks?fixture=error&endpoint=99999999-9999-4999-8999-999999999999");
+    await retry();
+    await shows("24 Anfragen");
+    expect(await page.locator(".wht-stmt").count()).toBe(0);
+    expect(new URL(page.url()).searchParams.has("endpoint")).toBe(false);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("deleting endpoints by keyboard moves the focus to the next one, at the end to the way to create one", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const focused = () => page.evaluate(() => document.activeElement?.textContent?.trim());
+  try {
+    await webhooks(page, "/tools/webhooks?fixture=normal");
+    for (const [name, next] of [
+      ["Shopify Bestellungen", "GitHub Deploy"],
+      ["GitHub Deploy", "Paperless Eingang"],
+      // the last one hands the focus to the one before it
+      ["Paperless Eingang", "Stripe Zahlungen"],
+      ["Stripe Zahlungen", "Neuer Endpunkt"],
+    ] as const) {
+      const actions = page.getByRole("button", { name: `Aktionen für ${name}` });
+      await actions.focus();
+      await page.keyboard.press("Enter");
+      const entry = page.getByRole("menuitem", { name: `Endpunkt ${name} löschen` });
+      await entry.waitFor();
+      await entry.focus();
+      await page.keyboard.press("Enter");
+      const question = page.getByRole("alertdialog", { name: `${name} löschen?` });
+      await question.getByRole("button", { name: "Löschen" }).focus();
+      await page.keyboard.press("Enter");
+      await actions.waitFor({ state: "detached" });
+      await page
+        .waitForFunction((text) => document.activeElement?.textContent?.trim() === text, next, { timeout: 3_000 })
+        .catch(() => undefined);
+      expect({ name, focused: await focused() }).toEqual({ name, focused: next });
+    }
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
 test("the time of a request of an earlier year stands whole in its column", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   try {
