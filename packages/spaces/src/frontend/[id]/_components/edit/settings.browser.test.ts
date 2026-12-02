@@ -46,6 +46,35 @@ const open = (view: View, state = "", address = "/app/spaces/Space1/settings", a
     api: async (url, route) => (await api?.(url, route)) ?? (url.pathname.endsWith("/wormholes") ? [] : undefined),
   });
 
+for (const view of [wide, phone])
+  test(`${view.name}: the Wormholes notice stands as a card on the inset of its column`, async () => {
+    const { context, tab } = await open(view, "", "/app/spaces/Space1/settings?tab=integrations", (url) =>
+      url.pathname.endsWith("/wormhole-destinations") ? [] : undefined,
+    );
+    try {
+      const notice = tab.locator('#wormholes .k2-notice[data-tone="note"]');
+      await notice.waitFor();
+      await tab.locator("#wormholes [data-k2-part=Empty]").waitFor();
+      const found = await notice.evaluate((element) => {
+        const empty = element.ownerDocument.querySelector("#wormholes [data-k2-part=Empty]")!;
+        const sign = empty.querySelector(".k2-sign")!.getBoundingClientRect();
+        const box = element.getBoundingClientRect();
+        return {
+          inset: element.hasAttribute("data-inset"),
+          // the empty state below starts on the column's own inset, and so does the card
+          edge: Math.abs(box.left - sign.left),
+          sign: element.querySelector(":scope > .k2-icon")!.getBoundingClientRect().left - box.left,
+        };
+      });
+      expect(found.inset).toBe(true);
+      expect(found.edge).toBeLessThanOrEqual(1);
+      expect(found.sign).toBeGreaterThanOrEqual(8);
+      expect(await layoutProblems(tab)).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
 describe("a Space's settings on v2", () => {
   for (const view of [wide, phone])
     for (const state of ["", "worst"])

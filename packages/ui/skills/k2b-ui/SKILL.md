@@ -53,7 +53,7 @@ app before porting: it names what the installed version lacks.
    default in `@k2b/ui/v2`; the ports move onto it with screenshots before
    and after that are equal or explained.
 
-The main actions, one rule: **creating** is the `Nav primary`, an icon button beside the app's name; on the phone it floats while the list shows.
+The main actions, one rule: **creating** is the `Nav primary`, an icon button beside the app's name; in a drawer/collapsed layout it stays in the head row; on the phone it floats while the list shows ([current frame gaps](references/look.md#11-the-phone-is-dense-too)).
 For several kinds, give it a contextual `label` ("Neue Anfrage" in that view), no `items` chooser; change the kind inside the draft.
 The **open object's** main deed is the one filled
 button in its head (on the phone it floats instead while the detail is
@@ -196,7 +196,7 @@ place: [primitives](references/primitives.md).
 7. **Rows share one baseline and at most two type styles** (font, size,
    weight). An accent is colour OR weight, never both; codes use the row
    font, numbers tabular, units the same size, only quiet; icons centre on
-   the text. Names: free width first, then `drop` a secondary column, then wrap at word boundaries to at most two lines; never cut mid-word.
+   the text. Names: free width first, then `drop` a secondary column, then wrap between words: two lines are the aim, a longer name wraps and is never cut.
    `drop` is phone-only; the screen chooses columns for data-dependent hiding. Wide tables get `phone(row)` ([row type and wrap gap](references/look.md#4-rows-keep-one-height)).
 8. **Round is what you press; square is what structures.** Buttons, chips,
    inputs and tiles are round; panes, bands, sections, groups are square.
@@ -205,8 +205,8 @@ place: [primitives](references/primitives.md).
    (`--k2-line-subtle`) parts rows; nothing inside one thing (under a section
    head, inside a group). Measure text bottom to next text top: before a group head ≥ 1.5 × the row-to-row gap,
    after it ≤ 0.75 × (8 px-padded `Row`s and centred 44 px table rows alike; [examples](references/look.md#6-two-line-weights)).
-   Group heads stay 43 px high (the normal one-line `ListGroup` box); only quiet text-link actions, no button or hint inside.
-   Detail sub-heads: 16 px above, 4 below. Hero: 16/12 padding; section sizes follow the [primitive differences](references/look.md#9-dense-not-busy). A list's head and its status row are one block with one line under it.
+   List group heads stay 43 px high (the normal one-line `ListGroup` box), table group heads keep their own measure; only quiet text-link actions, no button or hint inside.
+   Detail sub-heads: 16 px above, 4 below. Hero padding is the primitive's (`Band` 12/12, `Figures` 16/16), as are the [section sizes](references/look.md#9-dense-not-busy). A list's head and its status row are one block with one line under it.
 
 One primary action per page: the filled `Button variant="primary"` in the
 head, mirrored as `Workspace primary` so the phone shows it. Settings that change stored values save with

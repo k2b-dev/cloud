@@ -11,7 +11,7 @@ export type { SharedDocument } from "./SharedDocumentView";
  * three facts in words, its first page and the one task, downloading. A link that expired or was
  * revoked says so in one sentence, without a download.
  */
-export function PublicDocumentShare(props: { document?: SharedDocument }): JSX.Element {
+export function PublicDocumentShare(props: { document?: SharedDocument; sharedBy?: string }): JSX.Element {
   const locale = useLocale();
   const t = () => resolvePublicMessages(locale()).t;
   return (
@@ -19,6 +19,7 @@ export function PublicDocumentShare(props: { document?: SharedDocument }): JSX.E
       {(file) => (
         <SharedDocumentView
           file={file()}
+          description={props.sharedBy ? t().sharedBy({ name: props.sharedBy }) : undefined}
           labels={{ size: t().sizeLabel, issued: t().issuedLabel, validUntil: t().validUntilLabel }}
           download={() => (
             <Button variant="primary" icon="download" href={file().downloadHref} download>

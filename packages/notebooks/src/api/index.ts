@@ -654,6 +654,15 @@ const EditableNoteRouteStateSchema = z.object({
     parentId: ResourceShortIdSchema.nullable(),
   }),
   detail: z.object({
+    initialActivity: z
+      .object({
+        data: z.array(
+          NotebookActivitySchema.pick({ id: true, actor: true, action: true, metadata: true, occurrenceCount: true, lastOccurredAt: true }),
+        ),
+        nextCursor: z.string().nullable(),
+      })
+      .nullable()
+      .optional(),
     noteId: ResourceShortIdSchema,
     noteTitle: z.string(),
     contentMd: z.string().nullable(),
@@ -1837,6 +1846,7 @@ const app = new Hono<AuthContext>()
       if (error) return error;
 
       const data = await loadEditableNoteRouteData({
+        requestId: c.req.header("x-request-id")?.slice(0, 200) ?? crypto.randomUUID(),
         notebookId: notebook!.id,
         notebookShortId: notebook!.shortId,
         href: c.req.valid("query").href,

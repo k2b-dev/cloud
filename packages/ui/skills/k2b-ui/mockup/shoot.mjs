@@ -9,7 +9,8 @@
 // It stops when a font did not load and warns
 // when lines have no rhythm, row type drifts, nav names repeat, table rows have amount chips, phone heads stack,
 // threads open away from their newest entry, a floating primary covers an open surface, links nest in linked rows,
-// overview chevrons point at content on the same page, or later-load geometry differs. Writes
+// overview chevrons point at content on the same page, later-load geometry differs, row titles split a word that
+// fits, record names clip, row columns stack, or marked drawer/standalone frames lose create or navigation. Writes
 // <name>-<state>-<theme>-<width>.png (or <label>-<theme>-<width>.png), the naming a review gallery groups by theme and
 // width.
 import { mkdirSync } from "node:fs";
@@ -128,6 +129,93 @@ try {
         }
         // Let font-dependent mockup fitting and its resulting layout finish before reading geometry.
         await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        // Explicit mockup roles; absence is not evidence that a screen has these contracts.
+        const rowAndHead = await page.evaluate(() => {
+          const findings = [];
+          const marked = (part, root = document) => [...root.querySelectorAll(`[data-v2="${part}"], [data-v2^="${part} "]`)];
+          const visible = (element) =>
+            element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !element.closest('[aria-hidden="true"]');
+          const segmenter = new Intl.Segmenter(document.documentElement.lang || undefined, { granularity: "word" });
+          const textRanges = (element, wordsOnly = false) => {
+            const ranges = [];
+            const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+            while (walker.nextNode()) {
+              const node = walker.currentNode;
+              if (!visible(node.parentElement)) continue;
+              const segments = wordsOnly
+                ? [...segmenter.segment(node.textContent)].filter((segment) => segment.isWordLike)
+                : [{ index: 0, segment: node.textContent }];
+              for (const segment of segments) {
+                const range = document.createRange();
+                range.setStart(node, segment.index);
+                range.setEnd(node, segment.index + segment.segment.length);
+                ranges.push(range);
+              }
+            }
+            return ranges;
+          };
+          for (const title of marked("Row.Title").filter(visible)) {
+            // Titles have no line limit: they wrap between words. Only a word wider than the whole line may wrap inside.
+            let line = title;
+            while (!line.clientWidth && line.parentElement) line = line.parentElement;
+            const lineStyle = getComputedStyle(line);
+            const room = line.clientWidth - Number.parseFloat(lineStyle.paddingLeft) - Number.parseFloat(lineStyle.paddingRight);
+            const words = textRanges(title, true).map((range) => [...range.getClientRects()].filter((rect) => rect.width && rect.height));
+            const split = words.some(
+              (rects) =>
+                rects.some((rect) => Math.abs(rect.top - rects[0].top) > 1) && rects.reduce((sum, rect) => sum + rect.width, 0) <= room,
+            );
+            if (split) findings.push("row title: breaks inside a word; keep word boundaries");
+          }
+          for (const name of marked("RecordHead.Name").filter(visible)) {
+            const box = name.getBoundingClientRect();
+            const rects = textRanges(name).flatMap((range) => [...range.getClientRects()]);
+            if (
+              name.scrollWidth > name.clientWidth + 1 ||
+              name.scrollHeight > name.clientHeight + 1 ||
+              rects.some((rect) => rect.right > box.right + 1 || rect.bottom > box.bottom + 1)
+            )
+              findings.push("record name: clipped; wrap the complete name on desktop and phone");
+          }
+          for (const row of marked("Row").filter(visible)) {
+            const amount = marked("Row.Amount", row).find(visible);
+            const action = marked("Row.Action", row).find(visible);
+            if (!amount || !action) continue;
+            const a = amount.getBoundingClientRect();
+            const b = action.getBoundingClientRect();
+            if (Math.min(a.bottom, b.bottom) <= Math.max(a.top, b.top) || Math.min(a.right, b.right) > Math.max(a.left, b.left) + 1)
+              findings.push("row columns: amount and action must stay beside each other in separate columns");
+          }
+          for (const workspace of marked("Workspace").filter(visible)) {
+            const heads = marked("Bar", workspace).filter((head) => head.dataset.v2.split(" ").includes("head") && visible(head));
+            const inHead = (part) =>
+              heads.some((head) =>
+                marked(part, head).some((element) => {
+                  if (!visible(element)) return false;
+                  const a = element.getBoundingClientRect();
+                  const b = head.getBoundingClientRect();
+                  return (
+                    a.width && a.height && a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1
+                  );
+                }),
+              );
+            if (
+              innerWidth >= 768 &&
+              innerWidth < 1280 &&
+              marked("Nav", workspace).some((nav) => nav.dataset.v2.split(" ").includes("drawer")) &&
+              !inHead("Nav.Primary")
+            )
+              findings.push("drawer create: no visible create action in the head row");
+            if (
+              innerWidth < 768 &&
+              workspace.dataset.v2.split(" ").includes("standalone") &&
+              (!inHead("Nav.Toggle") || !marked("Sheet", workspace).some((sheet) => sheet.dataset.v2.split(" ").includes("navigation")))
+            )
+              findings.push("standalone navigation: missing visible head menu or navigation sheet");
+          }
+          return findings;
+        });
+        for (const finding of rowAndHead) console.warn(`${label} ${width}: ${finding}`);
         // Mockup roles, not library APIs; see references/mockups.md. Inspect initial positions after fonts have
         // loaded, before the measurement probes can change the DOM. All findings stay non-fatal.
         const threadAndOverlays = await page.evaluate(() => {
@@ -324,7 +412,7 @@ try {
                 };
               });
             const heads = read('[data-v2^="ListGroup"]');
-            const rows = read('[data-v2^="Row"]');
+            const rows = read(':is([data-v2="Row"], [data-v2^="Row "])');
             if (!heads.length || !rows.length) continue;
             const name = list.id || list.className || list.tagName.toLowerCase();
             const headWeight = Math.min(...heads.map((h) => h.weight).filter((w) => w !== null));
@@ -376,7 +464,9 @@ try {
         // that wrap get one probe per physical line; separate lines are compared within their overlapping bands.
         const rowType = await page.evaluate(() => {
           const findings = [];
-          for (const row of document.querySelectorAll('[data-v2^="Row"], table tr')) {
+          // A row's dotted parts (Row.Title, Row.Amount) belong to it: they are no rows of their own.
+          const rowMark = '[data-v2="Row"], [data-v2^="Row "]';
+          for (const row of document.querySelectorAll(`${rowMark}, table tr`)) {
             if (!row.checkVisibility({ visibilityProperty: true }) || row.closest("thead, tfoot")) continue;
             const runs = [];
             const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
@@ -392,7 +482,7 @@ try {
                 continue;
               // A control's label is the control's (centred on the row, its own type), not the row's text.
               // Nested rows belong to themselves, never to an outer row as well.
-              if (parent.closest('[data-v2^="Row"], tr') !== row) continue;
+              if (parent.closest(`${rowMark}, tr`) !== row) continue;
               const range = document.createRange();
               range.selectNodeContents(node);
               const rects = [...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0);
@@ -489,7 +579,7 @@ try {
           }
           for (const chip of document.querySelectorAll('[data-v2^="Chip"]')) {
             if (!/(?:^|\s)amount(?:[=\s]|$)/.test(chip.dataset.v2) && chip.dataset.kind !== "amount") continue;
-            const row = chip.closest('tr, [data-v2^="Row"]');
+            const row = chip.closest('tr, [data-v2="Row"], [data-v2^="Row "]');
             const table = row?.closest('table, [data-v2^="Table"]');
             const directionLanguage = [chip, table].some((element) => /(?:^|\s)direction-language(?:\s|$)/.test(element?.dataset.v2 ?? ""));
             if (table && !directionLanguage)
@@ -630,14 +720,17 @@ try {
               const visible = (element) =>
                 element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !element.closest(retained);
               const heads = [...pane.querySelectorAll('[data-v2^="ListGroup"]')].filter(visible);
-              const buttons = [...pane.querySelectorAll('button, [role="button"], a.btn, [data-v2^="Button"]')].filter(visible);
+              const buttons = [...pane.querySelectorAll('button, [role="button"], a.btn, [data-v2^="Button"]')].filter(
+                (button) => visible(button) && !button.matches('[data-v2="Nav.Toggle"], [data-v2="Nav.Primary"]'),
+              );
               const walker = document.createTreeWalker(pane, NodeFilter.SHOW_TEXT);
               let text = "";
               while (walker.nextNode()) {
                 const node = walker.currentNode;
                 const parent = node.parentElement;
-                if (!node.textContent.trim() || !visible(parent) || parent.closest('svg, .ti, .sr, [data-v2="Nav"], [data-v2^="Nav "]'))
-                  continue;
+                // app and nav chrome, with the head's marked menu and create controls, stays outside the placeholders
+                const chrome = 'svg, .ti, .sr, [data-v2="Nav"], [data-v2^="Nav "], [data-v2="Nav.Toggle"], [data-v2="Nav.Primary"]';
+                if (!node.textContent.trim() || !visible(parent) || parent.closest(chrome)) continue;
                 const colour = getComputedStyle(parent).color;
                 if (colour === "transparent" || (colour.startsWith("rgba(") && /,\s*0\)$/.test(colour)) || /\/\s*0\)$/.test(colour))
                   continue;
