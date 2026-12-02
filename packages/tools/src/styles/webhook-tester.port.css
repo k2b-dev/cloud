@@ -197,6 +197,8 @@
   font-variant-numeric: tabular-nums;
 }
 .wht-from {
+  /* it gives way before the statement */
+  flex-shrink: 1000;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -348,8 +350,10 @@
   min-height: 0;
   overflow: auto;
 }
+/* fixed columns: placeholders and rows stand in the same ones */
 .wht-t {
   width: 100%;
+  table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
 }
@@ -392,8 +396,20 @@
     padding-right: var(--wht-edge);
   }
 }
-.wht-t :is(th:first-child, th:nth-child(2), th[data-num]) {
-  width: 1%;
+.wht-t th:first-child {
+  width: 88px;
+}
+.wht-t[data-years] th:first-child {
+  width: 112px;
+}
+.wht-t :is(th:nth-child(2), th[data-num]) {
+  width: 81px;
+}
+.wht-t[data-mode="receive"] th:nth-child(3) {
+  width: 33%;
+}
+.wht-t[data-mode="send"] th:nth-child(4) {
+  width: 30%;
 }
 .wht-t [data-num],
 .wht-num {
@@ -413,28 +429,20 @@
   font-variant-numeric: tabular-nums;
 }
 .wht-t .wht-body {
-  max-width: 0;
-  width: 60%;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.wht-t .wht-what {
-  max-width: 0;
-  width: 34%;
-}
 @container wht (min-width: 600.02px) {
-  .wht-t[data-compact] .wht-what {
-    width: 96%;
+  .wht-t[data-compact] th:nth-child(3) {
+    width: auto;
   }
   .wht-t[data-compact] :is(.wht-body, .wht-num, th:nth-child(n + 4), tr[data-loading] td:nth-child(n + 4)) {
     display: none;
   }
 }
-.wht-t[data-mode="send"] .wht-what {
-  width: 62%;
-}
-.wht-t[data-mode="send"] .wht-answer {
-  width: 30%;
+.wht-t .wht-answer {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .wht-cust,
 .wht-target {
@@ -722,10 +730,6 @@
     display: block;
     min-width: 0;
     background: none;
-  }
-  .wht-t :is(.wht-what, .wht-body, .wht-answer) {
-    width: auto;
-    max-width: none;
   }
   .wht-t[data-mode] .wht-what,
   .wht-cust,

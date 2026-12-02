@@ -300,11 +300,17 @@ const RequestRow = (props: { log: WebhookLog; table: TableProps }) => {
 
 /** The requests of a view, newest first: a table, and on a narrow pane two lines per request. */
 const RequestTable = (props: TableProps) => {
+  // a request of an earlier year names it ("22.10.2025"); the rows on their way keep the columns that stood there
+  const years = createMemo<boolean>(
+    (last) => (props.waiting > 0 ? last : props.rows.some((log) => /\d{4}/.test(props.row(log).time))),
+    false,
+  );
   return (
     <table
       role="table"
       class="wht-t"
       data-mode={props.mode}
+      data-years={years() ? "" : undefined}
       data-compact={props.mode === "receive" && props.compact ? "" : undefined}
       aria-label={props.label}
       aria-busy={props.waiting > 0 ? "true" : undefined}

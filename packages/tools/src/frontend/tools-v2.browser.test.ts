@@ -945,6 +945,8 @@ for (const width of [1440, 390])
         await list.waitFor();
         await settled(page);
         const before = await list.boundingBox();
+        const columns = () => page.locator(".wht-t th").evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().left));
+        const stood = await columns();
         await page.evaluate(() => window.webhookNetwork.hold());
         await page.getByRole("button", { name: "Aktualisieren" }).click();
         await page.getByRole("status").filter({ hasText: "Wird geladen" }).first().waitFor({ state: "attached" });
@@ -954,6 +956,7 @@ for (const width of [1440, 390])
         // the placeholders hold the rows' place: nothing below them moves
         expect({ mode, y: during?.y }).toEqual({ mode, y: before?.y });
         expect({ mode, height: during?.height }).toEqual({ mode, height: before?.height });
+        if (width > 768) expect({ mode, columns: await columns() }).toEqual({ mode, columns: stood });
         await page.evaluate(() => window.webhookNetwork.release());
         await page.locator(".wht-t tr[data-loading]").first().waitFor({ state: "detached" });
 
