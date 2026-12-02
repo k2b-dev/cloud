@@ -91,6 +91,7 @@ const catalogs = {
   V2Tree: (await import("../v2/tree-messages")).checkTreeMessages,
   V2Controls: (await import("../v2/control-messages")).checkControlMessages,
   V2Now: (await import("../v2/now-line")).checkNowMessages,
+  V2Failure: (await import("../v2/button-failure")).checkFailureMessages,
   V2Unsaved: (await import("../v2/unsaved-messages")).checkUnsavedMessages,
 };
 

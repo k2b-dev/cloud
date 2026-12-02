@@ -274,7 +274,6 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
   // Create signals for data, error, and loading state.
   const [data, setData] = createSignal<T | null>(options.initialData ?? null);
   const [error, setError] = createSignal<Error | null>(null);
-  const [failure, setFailure] = createSignal<MutationRun | null>(null);
   const [loading, setLoading] = createSignal<boolean>(false);
   // Calls whose onBefore is still running, and how the last call ended.
   const [pending, setPending] = createSignal(0);
@@ -287,6 +286,7 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
   // `pendingCalls` counts calls whose onBefore is running and that were not aborted.
   let pendingCalls = 0;
   let lastSettledAt: number | null = null;
+  let failedRun: MutationRun | null = null;
   // Ends each pending call at once when abort() is called.
   const pendingAborts = new Set<() => void>();
 
@@ -331,7 +331,6 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
     const at = lastSettledAt === null ? now() : Math.max(now(), lastSettledAt + 1);
     lastSettledAt = at;
     batch(() => {
-      setFailure(null);
       update();
       setEnded(outcome);
       setSettledAt(at);
@@ -427,7 +426,6 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
         setPending(pendingCalls);
         setLoading(true);
         setError(null);
-        setFailure(null);
       });
       if (abortController.signal.aborted) {
         if (hookFailed) throw hookFailed.error;
@@ -464,7 +462,7 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
         abortRun = null;
         finish("error", () => {
           setError(error);
-          setFailure(run);
+          failedRun = run;
         });
         options.onError?.(error, combinedCtx, run);
         return "error";
@@ -601,7 +599,7 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
         try {
           settleBeforeRun("error", () => {
             setError(error);
-            setFailure(run);
+            failedRun = run;
           });
           // Context is undefined because onBefore failed before producing a context.
           options.onError?.(error, undefined, run);
@@ -637,6 +635,9 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
     if (!lastInvocation || dropped()) return "dropped";
     return runMutation(lastInvocation.vars, lastInvocation.baseCtx);
   };
+
+  // settledAt() moves with each failure, also when one failure follows another
+  const failure = () => (settledAt() !== null && ended() === "error" ? failedRun : null);
 
   return { data, error, failure, loading, status, settledAt, mutate, abort, retry };
 };

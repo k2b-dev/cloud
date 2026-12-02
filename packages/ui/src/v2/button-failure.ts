@@ -1,8 +1,21 @@
+import { i18n } from "@k2b/stdlib";
 import { createEffect, getOwner, on, onCleanup, runWithOwner } from "solid-js";
+import { useLocale } from "../intl/locale";
 import type { ButtonMutation } from "./button";
 import { useOverlayMessages } from "./overlay-messages";
 import type { ShowToast } from "./toast";
 import { pageToaster } from "./toast-host";
+
+/** Stands here and not with the overlay words, so only a page that reports a failure loads it. */
+const failureMessages = i18n.define({
+  baseLocale: "en",
+  messages: {
+    en: { retryOver: "This can no longer be tried again here." },
+    de: { retryOver: "Das lässt sich hier nicht mehr wiederholen." },
+  },
+});
+
+export const checkFailureMessages = () => failureMessages.check();
 
 /**
  * Which Button started a mutation's current call: the Button and the mutation's `settledAt()` at the press, so a press
@@ -40,6 +53,7 @@ export const watchButtonFailures = (
   const me = Symbol();
   const owner = getOwner();
   const words = useOverlayMessages();
+  const locale = useLocale();
   const detached: { show?: ShowToast } = {};
   let last = seen;
 
@@ -98,7 +112,7 @@ export const watchButtonFailures = (
         const message = typeof failed === "function" ? failed(mutation.error() ?? new Error(words().failed)) : (failed ?? words().failed);
         const run = mutation.failure();
         const retry = () => {
-          if (![...(bound.get(mutation) ?? [])].some((enabled) => enabled())) return say(words().retryOver);
+          if (![...(bound.get(mutation) ?? [])].some((enabled) => enabled())) return say(failureMessages.resolve([locale()]).t.retryOver);
           if (active()) press(mutation, true);
           return run?.retry();
         };
