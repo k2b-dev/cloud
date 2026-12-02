@@ -8,6 +8,7 @@ import { errorMessage } from "../utils/api-helpers";
 import { FormComputedSummary } from "./FormComputedSummary";
 import { createFormSections, focusFormField } from "./FormSections";
 import { buildFormSubmitPayload, buildInitialValues, type FrontendField, type InlineCreateState, userInputEntriesOf } from "./form-fields";
+import { formFieldError } from "./form-input-validation";
 import { formValidationFailures } from "./form-validation-failures";
 import { createKeptAttempt, type KeptAttempt } from "./kept-attempt";
 import { gridsFormMessages } from "./messages";
@@ -70,6 +71,10 @@ export default function PublicForm(props: PublicFormProps) {
   const [refusal, setRefusal] = createSignal<{ title: string; text?: string } | null>(null);
   /** This exact attempt is kept for a retry, so its answers cannot change. */
   const [locked, setLocked] = createSignal(false);
+  /** A kept attempt whose answers show only once the visitor says so. */
+  const [offer, setOffer] = createSignal<KeptAttempt | null>(null);
+  /** Counts how often other values were put into the fields, so their controls start over with them. */
+  const [filled, setFilled] = createSignal(1);
   const [done, setDone] = createSignal(false);
   const [receipt, setReceipt] = createSignal<PublicReceiptAnswer[]>([]);
   const [sentTime, setSentTime] = createSignal("");
@@ -117,52 +122,122 @@ export default function PublicForm(props: PublicFormProps) {
     setInlineCreates((current) => ({ ...current, [fieldId]: drafts }));
     setDirty(true);
   };
+  /** The fields as the form shows them now: an attempt of another shape is not this form's any more. */
+  const fieldShapes = () =>
+    Object.fromEntries(
+      entries.flatMap((entry) => {
+        const field = fieldsById.get(entry.fieldId);
+        return field && !field.deletedAt
+          ? [
+              [
+                entry.fieldId,
+                {
+                  label: entry.label || field.name,
+                  shape: JSON.stringify([field.type, field.config, Boolean(entry.required || field.required), entry.inlineCreate ?? null]),
+                },
+              ],
+            ]
+          : [];
+      }),
+    );
+  const shapesOf = (fields: KeptAttempt["fields"]) =>
+    JSON.stringify(
+      Object.keys(fields)
+        .sort()
+        .map((id) => [id, fields[id]?.shape]),
+    );
+  /** The attempt as it stands, for the tab to keep: its answers, its key and the titles of the records it links to. */
+  const snapshot = (payload: Record<string, unknown> | null): KeptAttempt | undefined => {
+    const key = payload?.idempotencyKey;
+    if (!payload || typeof key !== "string") return;
+    const linked = new Set(Array.from(JSON.stringify([values(), inlineCreates()]).matchAll(/"([A-Za-z0-9]{6})"/g), (id) => id[1]));
+    return {
+      payload: { ...payload, idempotencyKey: key },
+      values: values(),
+      inlineCreates: inlineCreates(),
+      relationLabels: Object.fromEntries(Object.entries(relationLabels()).filter(([id]) => linked.has(id))),
+      fields: fieldShapes(),
+      ask: false,
+    };
+  };
+  /** Puts other values into the fields: each control starts over with them, with what it keeps for itself. */
+  const fill = (next: Record<string, unknown>, drafts: InlineCreateState) => {
+    setValues(next);
+    setInlineCreates(drafts);
+    setFilled((count) => count + 1);
+  };
+  /** The form has other fields than the attempt: what still fits stays and is sent anew, what does not is named. */
+  const adopt = (attempt: KeptAttempt) => {
+    const now = fieldShapes();
+    const context = { locale: locale(), dateConfig: props.dateConfig };
+    const fits = (id: string, value: unknown) => {
+      const field = fieldsById.get(id);
+      const before = attempt.fields[id];
+      if (!field || !before || !now[id]) return false;
+      if (now[id].shape === before.shape) return true;
+      return (
+        JSON.parse(before.shape)[0] === field.type &&
+        field.type !== "relation" &&
+        formFieldError({ ...field, required: false }, {}, value, context) === undefined
+      );
+    };
+    const given = Object.entries(attempt.values).filter(([, value]) => value !== null && value !== undefined && value !== "");
+    const kept = Object.fromEntries(given.filter(([id, value]) => fits(id, value)));
+    const lost = given.filter(([id]) => !(id in kept)).map(([id]) => attempt.fields[id]?.label ?? id);
+    fill({ ...initialValues(), ...kept }, Object.fromEntries(Object.entries(attempt.inlineCreates).filter(([id]) => id in kept)));
+    attempts.drop();
+    setRefusal({ title: p().formChanged, text: p().sendAnew({ lost: lost.join(", ") }) });
+  };
   // a send nobody confirmed comes back after a reload as it stood: locked, with its retry
-  const bringBack = (attempt: KeptAttempt): boolean => {
-    if (pending()) return false;
-    setValues(attempt.values);
-    setInlineCreates(attempt.inlineCreates);
+  const bringBack = (attempt: KeptAttempt) => {
+    setOffer(null);
     setRelationLabels((current) => ({ ...current, ...attempt.relationLabels }));
+    setDirty(true);
+    if (shapesOf(attempt.fields) !== shapesOf(fieldShapes())) return adopt(attempt);
+    fill(attempt.values, attempt.inlineCreates);
     setPending(attempt.payload);
     setLocked(true);
     setRefusal({ title: p().notConfirmed });
-    setDirty(true);
-    return true;
+    attempts.store({ ...attempt, ask: false });
   };
-  const kept = createKeptAttempt(`${props.publicToken}:${props.visitor ?? ""}`, bringBack);
+  const attempts = createKeptAttempt({
+    token: props.publicToken,
+    visitor: props.visitor,
+    restore: (attempt) => {
+      if (pending()) return;
+      if (attempt.ask) setOffer(attempt);
+      else bringBack(attempt);
+    },
+  });
   const toast = useToast();
-  const again = () => {
+  const startOver = () => {
     messageFrame(false);
-    kept.drop();
     setDirty(false);
-    setValues(initialValues());
-    setInlineCreates({});
+    fill(initialValues(), {});
     setAttempted(false);
     setPending(null);
     setLocked(false);
     setRefusal(null);
+    setOffer(null);
     setDone(false);
     setReceipt([]);
     setRelationLabels(props.relationLabels ?? {});
   };
+  const again = () => {
+    attempts.drop();
+    startOver();
+  };
   /** Starts the form over. The answers may not have arrived, so the deed can be taken back. */
   const discard = () => {
-    const payload = pending();
-    const key = payload?.idempotencyKey;
-    const attempt =
-      payload && typeof key === "string"
-        ? {
-            payload: { ...payload, idempotencyKey: key },
-            values: values(),
-            inlineCreates: inlineCreates(),
-            relationLabels: relationLabels(),
-          }
-        : undefined;
+    const attempt = offer() ?? snapshot(pending());
     again();
     if (attempt)
       toast(p().discarded, {
         undo: () => {
-          if (bringBack(attempt)) kept.keep(attempt);
+          if (pending()) return;
+          attempts.keep(attempt);
+          if (attempt.ask) setOffer(attempt);
+          else bringBack(attempt);
         },
       });
     const first = entries[0];
@@ -177,8 +252,20 @@ export default function PublicForm(props: PublicFormProps) {
         event.returnValue = "";
       }
     };
+    // a page the browser kept whole is a way back like any other: nobody knows who takes it
+    const back = (event: PageTransitionEvent) => {
+      const attempt = event.persisted && !props.visitor && !submitting() ? snapshot(pending()) : undefined;
+      if (!attempt) return;
+      startOver();
+      attempts.store({ ...attempt, ask: true });
+      setOffer({ ...attempt, ask: true });
+    };
     window.addEventListener("beforeunload", warn);
-    onCleanup(() => window.removeEventListener("beforeunload", warn));
+    window.addEventListener("pageshow", back);
+    onCleanup(() => {
+      window.removeEventListener("beforeunload", warn);
+      window.removeEventListener("pageshow", back);
+    });
   });
 
   /** What the browser filled in (autofill) that no input event reported, as the form keeps it. */
@@ -214,19 +301,16 @@ export default function PublicForm(props: PublicFormProps) {
       const idempotencyKey = crypto.randomUUID();
       const payload = pending() ?? buildFormSubmitPayload(fields, values(), inlineCreates(), { omitEmpty: true, idempotencyKey });
       setPending(payload);
-      if (!retrying)
-        kept.keep({
-          payload: { ...payload, idempotencyKey },
-          values: values(),
-          inlineCreates: inlineCreates(),
-          relationLabels: relationLabels(),
-        });
+      setOffer(null);
+      const attempt = retrying ? undefined : snapshot(payload);
+      if (attempt) attempts.keep(attempt);
       const response = await apiClient.forms.public[":token"].submit.$post({ param: { token: props.publicToken }, json: payload });
       if (!response.ok) {
-        // a refusal is final: the person may change the form; anything else keeps this exact attempt for a retry
-        if (!retrying && [400, 401, 403, 404, 422].includes(response.status)) {
+        // answers the form does not take are for the person to change, also after a retry; a form that lets nobody in is
+        // final for a first send; anything else keeps this exact attempt for a retry
+        if ([400, 409, 422].includes(response.status) || (!retrying && [401, 403, 404].includes(response.status))) {
           setPending(null);
-          kept.drop();
+          attempts.drop();
         }
         setLocked(pending() !== null);
         // a failed server may have kept the answers before it failed, and a refused retry says nothing about the first send;
@@ -238,7 +322,7 @@ export default function PublicForm(props: PublicFormProps) {
         });
         return;
       }
-      kept.drop();
+      attempts.drop();
       setDirty(false);
       const redirect = props.form.config.redirectUrl;
       if (redirect) {
@@ -300,6 +384,20 @@ export default function PublicForm(props: PublicFormProps) {
   };
 
   const refusalNotice = () => {
+    const waiting = offer();
+    if (waiting)
+      return (
+        <Notice
+          tone="warn"
+          inset
+          actions={[
+            { label: p().discard, onClick: discard },
+            { label: p().resume, onClick: () => bringBack(waiting) },
+          ]}
+        >
+          {p().offer}
+        </Notice>
+      );
     const found = refusal();
     return found ? (
       <Notice
@@ -349,48 +447,50 @@ export default function PublicForm(props: PublicFormProps) {
           <Notice tone="note">{t().linkedRecordsWarning}</Notice>
         </Show>
         <PublicFieldset sending={submitting()} locked={locked()}>
-          <For each={sections.groups}>
-            {(group) => {
-              const grid = () => (
-                <PublicFieldRows
-                  entries={group.entries}
-                  pairable={(entry) => {
-                    const field = fieldsById.get(entry.fieldId);
-                    return Boolean(
-                      field &&
-                        !["relation", "boolean", "object_list", "resource", "principal"].includes(field.type) &&
-                        !field.config.markdown,
-                    );
-                  }}
-                >
-                  {(entry) => fieldOf(entry.fieldId)}
-                </PublicFieldRows>
-              );
-              return (
-                <Show when={group.config} fallback={grid()}>
-                  {(part) => (
-                    <PublicFormPart
-                      title={part().title}
-                      description={part().description}
-                      foldable={part().collapsible}
-                      open={sections.open()[group.firstFieldId] ?? false}
-                      onToggle={() =>
-                        sections.setOpen((current) => ({ ...current, [group.firstFieldId]: !(current[group.firstFieldId] ?? false) }))
-                      }
-                    >
-                      {grid()}
-                    </PublicFormPart>
-                  )}
-                </Show>
-              );
-            }}
-          </For>
+          <Show when={filled()} keyed>
+            <For each={sections.groups}>
+              {(group) => {
+                const grid = () => (
+                  <PublicFieldRows
+                    entries={group.entries}
+                    pairable={(entry) => {
+                      const field = fieldsById.get(entry.fieldId);
+                      return Boolean(
+                        field &&
+                          !["relation", "boolean", "object_list", "resource", "principal"].includes(field.type) &&
+                          !field.config.markdown,
+                      );
+                    }}
+                  >
+                    {(entry) => fieldOf(entry.fieldId)}
+                  </PublicFieldRows>
+                );
+                return (
+                  <Show when={group.config} fallback={grid()}>
+                    {(part) => (
+                      <PublicFormPart
+                        title={part().title}
+                        description={part().description}
+                        foldable={part().collapsible}
+                        open={sections.open()[group.firstFieldId] ?? false}
+                        onToggle={() =>
+                          sections.setOpen((current) => ({ ...current, [group.firstFieldId]: !(current[group.firstFieldId] ?? false) }))
+                        }
+                      >
+                        {grid()}
+                      </PublicFormPart>
+                    )}
+                  </Show>
+                );
+              }}
+            </For>
+          </Show>
         </PublicFieldset>
         <FormComputedSummary config={props.form.config} fields={props.fields} values={values()} dateConfig={props.dateConfig} />
         <PublicFormFoot
           error={failureCount() ? p().missingAnswers({ count: failureCount() }) : undefined}
           refusal={refusalNotice()}
-          refusalLine={!refusal()?.text}
+          refusalLine={Boolean(offer()) || !refusal()?.text}
           onlyTo={p().onlyTo({ name: props.recipient })}
           action={
             <Button variant="primary" type="submit" icon={locked() ? "refresh" : "send"} busy={submitting()}>

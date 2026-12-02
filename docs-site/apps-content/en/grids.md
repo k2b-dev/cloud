@@ -713,9 +713,13 @@ the fields stay open. When the server fails or the connection is lost, the form
 says that sending is not confirmed, locks the fields, and **Try again** sends the
 same answers once more. They are recorded only once. The unconfirmed answers stay
 in this browser tab, so a reload shows the locked form again. They are removed
-when sending is confirmed or refused, with **Discard**, and when the form is
-opened anew or the tab is closed. **Discard** starts the form over; **Undo** brings
-the same unconfirmed answers back.
+when sending is confirmed, when the server refuses them, with **Discard**, on
+sign-out, when the form or another form is opened, and when the tab is closed.
+**Discard** starts the form over; **Undo** brings the same unconfirmed answers back.
+If the form's fields changed in the meantime, the answers that still fit stay in
+the open form and the others are named. Two people who are not signed in cannot be
+told apart in one tab: after the browser's Back button the form asks before it
+shows the answers, but a reload of the same page shows them at once.
 
 After a successful send, the confirmation shows **Your answers**, including the
 choice labels, formatted dates and amounts, and linked record titles. Empty

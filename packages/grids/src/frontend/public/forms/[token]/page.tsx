@@ -12,6 +12,7 @@ import { materializeFormRenderDefaults } from "../../../../service/form-render-d
 import { resolveGridsMessages } from "../../../messages";
 import { resolvePublicMessages } from "../../messages";
 import { publicOrg } from "../../public-org";
+import EndKeptAttempts from "./EndKeptAttempts.island";
 import { PublicFormScreen, PublicFormUnavailable } from "./PublicFormScreen";
 
 /**
@@ -44,6 +45,7 @@ export default ssr<AuthContext>(async (c) => {
     return () => (
       <MinimalLayout c={c} ui="v2" reception={{ width: "share", align: "middle" }}>
         <PublicFormUnavailable org={org} title={gone.formGoneTitle} text={gone.formGoneText} />
+        <EndKeptAttempts />
       </MinimalLayout>
     );
   }

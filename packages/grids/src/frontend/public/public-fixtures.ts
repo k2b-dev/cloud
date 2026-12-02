@@ -14,6 +14,10 @@ export function publicFormFixture(
     thanks?: boolean;
     shortChoice?: boolean;
     linked?: boolean;
+    /** Number fields with and without a default. */
+    numbers?: boolean;
+    /** The form after its author changed it: a question gone, one of another type, one renamed, one new. */
+    changed?: boolean;
   } = {},
 ): PublicFormProps {
   const fields: FrontendField[] = [];
@@ -174,7 +178,22 @@ export function publicFormFixture(
       add("F9", "Abholzeit", "date", undefined, { required: false }, { includeTime: true });
       add("F10", "Beschreibung", "longtext", undefined, { required: false }, { markdown: true });
     }
+    if (options.numbers) {
+      add("F14", "Fahrleistung", "number", "12.5", {}, { decimalPlaces: 1, unit: "km" });
+      add("F15", "Anzahlung", "percent", 20, { required: false });
+    }
     if (options.linked) add("F11", "Leihrad", "relation", ["REC001", "REC002"], {}, { targetTableId: "TABLE2" });
+  }
+  if (options.changed) {
+    const at = (id: string) => fields.findIndex((field) => field.id === id);
+    fields.splice(at("F5"), 1);
+    entries.splice(
+      entries.findIndex((entry) => entry.fieldId === "F5"),
+      1,
+    );
+    fields[at("F6")] = { ...fields[at("F6")]!, type: "boolean", config: {} };
+    fields[at("F1")] = { ...fields[at("F1")]!, name: "Vor- und Nachname", config: { maxLength: 80 } };
+    add("F16", "Rahmennummer", "text");
   }
   return {
     visitor: null,
@@ -183,7 +202,7 @@ export function publicFormFixture(
     fields,
     dateConfig: { locale: "de", timeZone: "Europe/Berlin" },
     // the second linked record is one this visitor may not see
-    ...(options.linked ? { relationLabels: { REC001: "Gazelle Orange C7" } } : {}),
+    ...(options.linked ? { relationLabels: { REC001: "Gazelle Orange C7", REC009: "Cargobike, nicht gewählt" } } : {}),
     form: {
       id: "FORM01",
       name: "Auftrag annehmen",

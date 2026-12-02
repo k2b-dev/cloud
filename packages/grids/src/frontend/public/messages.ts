@@ -34,6 +34,11 @@ export const publicMessages = i18n.define({
       retry: "Try again",
       discard: "Discard",
       discarded: "Answers discarded",
+      offer: "A send from this tab is not confirmed.",
+      resume: "Continue",
+      formChanged: "The form has changed since then.",
+      sendAnew: ({ lost }: { lost: string }) =>
+        `It is not confirmed that your answers arrived. Check them and send them again.${lost ? ` Not kept: ${lost}.` : ""}`,
       thanks: "Thank you, your answers have arrived.",
       sendAnother: "Send another answer",
       timeLabel: "Time",
@@ -71,6 +76,11 @@ export const publicMessages = i18n.define({
       retry: "Erneut versuchen",
       discard: "Verwerfen",
       discarded: "Angaben verworfen",
+      offer: "Ein Versuch aus diesem Tab ist nicht bestätigt.",
+      resume: "Fortsetzen",
+      formChanged: "Das Formular hat sich seitdem geändert.",
+      sendAnew: ({ lost }) =>
+        `Ob deine Angaben angekommen sind, ist nicht bestätigt. Prüfe sie und sende sie neu.${lost ? ` Nicht übernommen: ${lost}.` : ""}`,
       thanks: "Danke, deine Angaben sind angekommen.",
       sendAnother: "Noch eine Antwort senden",
       timeLabel: "Uhrzeit",
