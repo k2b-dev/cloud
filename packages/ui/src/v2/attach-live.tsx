@@ -6,6 +6,7 @@ import { type GripOptions, useGrip } from "./behavior/resize";
 import { custom } from "./marks";
 import { ConfirmDialog, type ConfirmOptions } from "./overlays";
 import { type ToastOptions, Toasts } from "./toast";
+import { writeWidthCookie } from "./width-cookie";
 
 // The parts of an attached Workspace that need @ui-sdk/core: the sidebar's drawer, the alert dialog of
 // `Dialog.confirm` and the toaster. `attachWorkspace` loads this module on their first use, so a page whose person
@@ -115,7 +116,12 @@ const Parts = (props: {
  * measures beside the others. The same as the grips of an island (`Seam` in layout.tsx, the column grip in
  * content.tsx), read from the page instead of from props.
  */
-type GripPlace = Pick<GripOptions, "measure" | "observe"> & { value: () => number; write: (px: number) => void; direction: 1 | -1 };
+type GripPlace = Pick<GripOptions, "measure" | "observe"> & {
+  value: () => number;
+  write: (px: number) => void;
+  direction: 1 | -1;
+  retained?: HTMLElement;
+};
 
 const pixels = (value: string | null | undefined) => Number.parseFloat(value ?? "") || 0;
 /** How much `element` can give: its rendered width above its own minimum. */
@@ -138,6 +144,7 @@ const placeOf = (grip: HTMLElement): GripPlace | undefined => {
     if (!(col instanceof HTMLElement) || !head || !scroller) return undefined;
     return {
       value: () => pixels(col.style.width),
+      retained: col,
       write: (px) => {
         col.style.width = `${px}px`;
       },
@@ -172,6 +179,7 @@ const placeOf = (grip: HTMLElement): GripPlace | undefined => {
   if (!(moving instanceof HTMLElement)) return undefined;
   return {
     ...property(moving, "--k2-pane-w"),
+    retained: moving,
     direction: moving === after ? -1 : 1,
     measure: () => {
       const rendered = moving.getBoundingClientRect().width;
@@ -197,13 +205,24 @@ const bindGrip = (grip: HTMLElement): GripHandle | undefined => {
       label: () => grip.getAttribute("aria-label") ?? "",
       value,
       onChange: (px) => {
-        setValue(px);
-        place.write(px);
+        const retained = place.retained;
+        const key = retained?.dataset.k2WidthKey;
+        const max = Number(retained?.dataset.k2WidthMax);
+        const next = key && Number.isFinite(max) ? Math.max(pixels(grip.getAttribute("aria-valuemin")), Math.min(max, px)) : px;
+        setValue(next);
+        place.write(next);
+        if (key) writeWidthCookie(key, Number(retained?.dataset.k2WidthIndex), next);
       },
       min: () => pixels(grip.getAttribute("aria-valuemin")),
       reset: () => pixels(grip.dataset.reset),
       direction: () => place.direction,
-      measure: place.measure,
+      measure: (element) => {
+        const measured = place.measure(element);
+        const max = Number(place.retained?.dataset.k2WidthMax);
+        return measured && place.retained?.dataset.k2WidthKey && Number.isFinite(max)
+          ? { ...measured, max: Math.min(measured.max, max) }
+          : measured;
+      },
       observe: place.observe,
     });
     handle.ref(grip);

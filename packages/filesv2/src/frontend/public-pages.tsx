@@ -38,7 +38,7 @@ const publicPage = (kind: "download" | "inbox") =>
     const meta = share && share !== "locked" ? publicShareMeta(share, { dateConfig: await getDateConfig(c) }) : "";
     c.get("page").title = publicShareTitle(share, locale);
     return () => (
-      <MinimalLayout c={c} ui="v2" reception={{ width: publicShareWidth(share) }}>
+      <MinimalLayout c={c} ui="v2" reception={{ width: publicShareWidth(share), align: share && share !== "locked" ? "start" : "center" }}>
         <PublicShareView kind={kind} token={token} share={share} meta={meta} locale={locale} />
       </MinimalLayout>
     );

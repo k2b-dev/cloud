@@ -437,13 +437,14 @@ rows belong to, for the tint of the open row, the page's app
 by default). Rows part with the quiet line (`--k2-hairline-subtle`); the
 clear line (`--k2-hairline`) only separates two things: a head and its
 content, a list and its detail, one section and the next. `ListGroup`
-(`label`, `count`) stands between rows of one long list in parts of one
+(`label`, `count`, optional `action`) stands between rows of one long list in parts of one
 kind ("Heute 20", "Personen 14"): a head in the row's type with its count
 quiet beside it, the clear line and no line under it. The current CSS has
 16/6 padding around its 20 px line plus a 1 px border (43 px); the first
 head is 38 px, with 12 px top padding and no border. It has no fixed-height
-or action prop. Mockups keep heads at 43 px with quiet text-link actions
-only and measure text-edge ratios (look rule 6); name these port gaps.
+prop. `action` is one quiet text action after the name and count, on their
+baseline, sized by the place like a text action in `Tools`. Mockups keep
+heads at 43 px and measure text-edge ratios (look rule 6); name the height gap.
 Parts read on their own are `Section`s. A linked `Row href` owns its one
 destination: no links or navigation buttons inside its lines, meta, marks
 or end. Keep those values plain; a menu or an in-place deed may remain.
@@ -557,7 +558,8 @@ the number as `meta`, the state chip in `end`, the deed as `action`.
 `columns: Column<T>[]`, `rows: T[]`, `label`, `color` (as on `List`: the
 open row in the tint of the app it belongs to, a chosen row blue; rows part
 with the quiet line, the column head with the clear one). A column: `title`, `cell(row)`
-returning one value or `{ lines: [line, quietLine] }`, `align: "end"` for
+returning one value or `{ lines: [line, quietLine] }` (52 px data rows, also
+with `select`; text top-aligned, the checkbox centred), `align: "end"` for
 numbers and amounts, `width={{ min, default }}` (exactly that wide, cut text
 never widens it, a grip in the head that a drag or the keys move; it shows while the head is under the pointer or holds the focus, and while dragged; on touch screens it stays, and after a touch on the head it takes a 44 px target; `{ fixed }`: one width, no grip), `wrap` (one text column may take 3
 lines; no two-line maximum prop), `drop` (leaves on the phone), `sort` (its head is pressed to sort:
@@ -581,7 +583,8 @@ A large table (Grids, a work list) adds, all optional: `rowKey(row)` (needed
 for the next three), `select: { selected, onChange, all, row }` (a box
 column; pair it with `StatusRow selection`), `current` (the open row's key,
 tinted), `sticky` (first column stays while scrolling sideways), `group(row)
-=> { key, head: () => JSX, meta?, count? }` (tinted group rows), `sort: { column,
+=> { key, head: () => JSX, meta?, count?, action? }` (tinted group rows;
+`action` is one quiet text action after the head and figures, also on the phone), `sort: { column,
 direction }` (the column sorted now: an arrow and darker words in its head,
 `aria-sort` on it), `phone(row) => { lines, avatar?, time?, marks?
 }` (on the phone each row becomes a two-line row instead: `time` top right,
@@ -858,6 +861,12 @@ screens. Compact buttons keep 28 px.
   whose words give way to its symbol in a narrow place). Without children
   it needs `label`. With children, `label` is its name only where the
   words alone do not say enough, and it begins with the words.
+  Bind `mutation.create()` from `@k2b/stdlib/solid`: `<Button mutation={save} action={() => save.mutate(vars)}>Speichern</Button>`.
+  Pending/loading is busy; each new failure reports once in the page toaster (a detached region without Workspace).
+  `failed="Nicht gespeichert"` sets the sentence, `failed={(error) => error.message}` shows the server's words; `failed={false}` leaves a fixable error at its place.
+  Rows may share one mutation: only the pressed button is busy and reports, and Retry repeats that row.
+  A submit button binds the same mutation as the form onSubmit; retry uses action, else mutation.retry().
+  Do not toast again in onError when a Button reports. A dialog's Cancel calls mutation.abort().
 - `Setting`: `label`, `name`, `hint`, `error`, `was` ("12 Std.": an unsaved
   change says "geändert · vorher 12 Std." under its control), `action`
   (one quiet deed at the end of the name's line, such as "Auf Standard
@@ -1460,3 +1469,7 @@ status row above it never move.
   Playwright tests; see `seeing.md`.
 - Tokens for tests: `typeRoles`, `fontWeights`, `heights`, `textEdge`,
   `radii`, `hairline`, `gripTolerance`.
+
+### Retain pane and table widths
+
+Give `Pane.Split` and `Table` a `persist={{ key, widths, max }}`. Read `widths` on the server with `readWidthCookie(requestCookie, key)` from `@k2b/ui/v2` and hand the same decoded array to the island. The server renders it already; never read the browser cookie during hydration. Server-only workspaces write it through `attachWorkspaces()`. Keys are stable, app-prefixed, 1–64 letters, digits, underscores or hyphens; use a fixed set. Every persisted pane needs a unique, stable `persistIndex` from 0 to 63, even when siblings open, close or remount; a pane without one stays transient. Table columns use their array index, so keep their order stable. One `k2_widths_<key>` cookie keeps up to 64 widths as URI-encoded JSON, at most 2048 value bytes, for one year. Values clamp to the column minimum and required `max` in px; missing or malformed values use the defaults. Fixed and rest columns keep their own widths.

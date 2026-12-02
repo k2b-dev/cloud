@@ -1113,6 +1113,13 @@
 .k2-ui .k2-bar[data-status-row] {
   height: var(--k2-h-status);
 }
+/* A table head closes its toolbar block. The scroll owns the relation so a status row may be an island;
+   the closing bar is chosen outside :has(), where the shipped sheet skips empty islands. Only that bar
+   joins the table: a preceding FilterBar keeps its own line and wrapping height. */
+.k2-ui .k2-scroll:has(> .k2-table-scroll) > .k2-bar:where([data-status-row]),
+.k2-ui .k2-slot:has(+ .k2-scroll > .k2-table-scroll) > .k2-bar:last-child {
+  border-bottom: 0;
+}
 /* A pane's head and its toolbar are one block (look rule 30, Valentin 27.11.: "diese Border weg und die Gap bissle
    weniger groß"). The pane hands its toolbar (StatusRow, FilterBar) to its head's bar, which stands it between its
    start and its end: the bar stays one box with one line under it, and the order of the Tab key is the order on the
@@ -3121,6 +3128,11 @@
   font: var(--k2-t-row);
   font-weight: 600;
 }
+/* A quiet action keeps the head's 20 px line box; the shared text button owns its small control size. */
+.k2-ui .k2-list-group > .k2-btn[data-variant="text"],
+.k2-ui .k2-group-row > .k2-btn[data-variant="text"] {
+  margin-block: calc((20px - var(--k2-h-control-small)) / 2);
+}
 .k2-ui .k2-list-group-count {
   font: var(--k2-t-meta);
   font-variant-numeric: tabular-nums;
@@ -3385,6 +3397,17 @@
   white-space: nowrap;
   background: var(--k2-surface);
 }
+/* A selectable grid keeps the two-line row contract, including top-aligned text and a centred selection box. */
+.k2-ui .k2-table[data-grid][data-lines="2"] tr:not([data-group]) > td {
+  height: var(--k2-h-row2);
+  padding-block: 8px 7px;
+  vertical-align: top;
+  white-space: normal;
+}
+.k2-ui .k2-table[data-grid][data-lines="2"] tr:not([data-group]) > td[data-select] {
+  padding-block: 0;
+  vertical-align: middle;
+}
 .k2-ui .k2-table[data-grid] tr:last-child td {
   border-bottom: var(--k2-table-end, var(--k2-hairline));
 }
@@ -3490,12 +3513,14 @@
   background: var(--k2-n50);
   padding: 0;
 }
+.k2-ui .k2-group-row {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+}
 .k2-ui .k2-table[data-grid] tr[data-group] > td > .k2-group-row {
   position: sticky;
   left: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
   padding: 0 var(--k2-edge);
   font-weight: 600;
 }
@@ -9586,6 +9611,12 @@
   container: k2-pane k2-host / inline-size;
 }
 @container k2-pane (max-width: 479px) {
+  /* The phone list has no column head, so the toolbar keeps the block's one closing line. */
+  .k2-ui .k2-scroll:has(> .k2-table-scroll:where([data-phone])) > .k2-bar:where([data-status-row]),
+  .k2-ui .k2-slot:has(+ .k2-scroll > .k2-table-scroll:where([data-phone])) > .k2-bar:last-child {
+    border-bottom: var(--k2-hairline);
+  }
+
   /* an entry of a digest puts its date, title, state and text one under the other: beside each other the text would
      break after every word (akte.html at 1024 px, where the record's main column is 400 px). The query is the pane's,
      so a digest finds its narrow form inside a `Pane`. */
