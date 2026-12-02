@@ -315,14 +315,14 @@
     </nav>
 
     <section class="list" aria-label="Offene Anfragen" data-v2="Pane">
-      <div class="sum">
+      <div class="sum" data-v2="Band">
         <!-- Its rows stand below: this overview number stays plain, without a same-page chevron. -->
         <span class="hero" id="hero"></span>
         <div><b id="hero-what"></b><small id="hero-meta"></small></div>
         <span class="spark" role="img" aria-label="Neue Anfragen je Tag, 14 Tage"><span id="spark"></span><small>neu · 14 Tage</small></span>
       </div>
-      <div class="exc" id="exceptions"></div>
-      <div class="tools"><button class="ibtn drawer" aria-label="Seitenleiste öffnen"><i class="ti ti-layout-sidebar"></i></button><span id="count"></span><span class="end">+ Filter</span></div>
+      <div class="exc" id="exceptions" data-v2="Band"></div>
+      <div class="tools" data-v2="Band"><button class="ibtn drawer" aria-label="Seitenleiste öffnen"><i class="ti ti-layout-sidebar"></i></button><span id="count"></span><span class="end">+ Filter</span></div>
       <ul class="rows" id="rows" data-v2-anchor="rows"></ul>
       <a class="btn primary fab list-only" href="#" data-v2="Button">
         <i class="ti ti-plus"></i>Neue Anfrage</a>
@@ -345,8 +345,8 @@
       </header>
       <div class="dcols" data-v2-anchor="detail-body">
         <div class="dmain">
-          <section class="sec"><h2>Daten</h2><dl class="kv" data-v2="Facts"><dt>Standort</dt><dd><a data-v2="Text href" href="/locations/north">Lager 3, Halle Nord</a></dd><dt>Gerät</dt><dd class="mono"><a data-v2="Text href" href="/devices/hz-3-nord-02">HZ-3-NORD-02</a></dd></dl><h3>Rückfragen</h3><dl class="kv" data-v2="Facts"><dt>Kontakt</dt><dd class="addr" id="open-contact"></dd></dl></section>
-          <section class="sec"><h2>Weg der Anfrage</h2>
+          <section class="sec" data-v2="Section"><h2>Daten</h2><dl class="kv" data-v2="Facts"><dt>Standort</dt><dd><a data-v2="Text href" href="/locations/north">Lager 3, Halle Nord</a></dd><dt>Gerät</dt><dd class="mono"><a data-v2="Text href" href="/devices/hz-3-nord-02">HZ-3-NORD-02</a></dd></dl><h3>Rückfragen</h3><dl class="kv" data-v2="Facts"><dt>Kontakt</dt><dd class="addr" id="open-contact"></dd></dl></section>
+          <section class="sec" data-v2="Section"><h2>Weg der Anfrage</h2>
             <ol class="steps" data-v2="Steps" aria-label="Weg der Anfrage">
               <li class="step" data-step="done"><span class="step-mark"><i class="ti ti-check"></i></span><span class="step-label">Eingegangen</span><span class="step-meta">Mi. 07:10</span></li>
               <li class="step" data-step="done"><span class="step-mark"><i class="ti ti-check"></i></span><span class="step-label">Zugewiesen</span><span class="step-meta">Mi. 09:30</span></li>
@@ -354,9 +354,9 @@
               <li class="step" data-step="next"><span class="step-mark"></span><span class="step-label">Beantwortet</span><span class="step-meta">noch offen</span></li>
             </ol>
           </section>
-          <section class="sec"><h2>Material</h2>
+          <section class="sec" data-v2="Section"><h2>Material</h2>
             <table class="positions" data-v2="Table" aria-label="Material">
-              <thead><tr><th>Teil</th><th>Menge</th><th class="code-column">Lagerplatz</th><th aria-label="Aktionen"></th></tr></thead>
+              <thead><tr><th data-v2="Table.Column">Teil</th><th data-v2="Table.Column">Menge</th><th class="code-column" data-v2="Table.Column">Lagerplatz</th><th aria-label="Aktionen" data-v2="Table.Column"></th></tr></thead>
               <tbody>
                 <tr data-v2="Row"><td><i class="ti ti-tool" aria-hidden="true"></i> <a class="part" data-v2="Text href" href="/materials/seal">Dichtung</a></td><td><span class="num">12</span> <span class="unit">Stück</span></td><td class="code code-column"><a data-v2="Text href" href="/storage/b-05-1">B-05-1</a></td><td><button class="ibtn" aria-label="Aktionen für Dichtung"><i class="ti ti-dots" aria-hidden="true"></i></button></td></tr>
                 <tr data-v2="Row"><td><i class="ti ti-tool" aria-hidden="true"></i> <a class="part" data-v2="Text href" href="/materials/filter">Filter</a></td><td><span class="num">2</span> <span class="unit">Stück</span> <span class="st bad">1 fehlt</span></td><td class="code code-column"><a data-v2="Text href" href="/storage/ep-2023">EP-2023</a></td><td><button class="ibtn" aria-label="Aktionen für Filter"><i class="ti ti-dots" aria-hidden="true"></i></button></td></tr>
@@ -365,11 +365,11 @@
           </section>
         </div>
         <aside class="ctx" aria-label="Verlauf">
-          <section class="sec"><h2>Verlauf <em>3</em></h2>
+          <section class="sec" data-v2="Section"><h2>Verlauf <em>3</em></h2>
             <ol class="log">
-              <li><span class="av" style="--c:#be185d">HB</span><p><b><a data-v2="Text href" href="/people/henrik">Henrik Brandt</a></b> meldet den Ausfall per Mail<br /><span class="q">„Seit Mittwoch schaltet die Anlage zwischen 02:00 und 04:30 ab, Fehlercode E-0417.“</span></p><time>Mi. 07:10</time></li>
-              <li><span class="av" style="--c:#0f766e">MS</span><p><b>Mira Solberg</b> übernimmt und bittet um das Wartungsprotokoll</p><time>Mi. 09:30</time></li>
-              <li><span class="av" style="--c:#2563eb">TK</span><p><b><a data-v2="Text href" href="/people/tom">Tom Keller</a></b> plant einen Termin vor Ort ein: <b><a data-v2="Text href" href="/appointments/monday">Mo. 08:00</a></b></p><time>Fr. 14:05</time></li>
+              <li><span class="av" style="--c:#be185d" data-v2="Avatar">HB</span><p><b><a data-v2="Text href" href="/people/henrik">Henrik Brandt</a></b> meldet den Ausfall per Mail<br /><span class="q">„Seit Mittwoch schaltet die Anlage zwischen 02:00 und 04:30 ab, Fehlercode E-0417.“</span></p><time>Mi. 07:10</time></li>
+              <li><span class="av" style="--c:#0f766e" data-v2="Avatar">MS</span><p><b>Mira Solberg</b> übernimmt und bittet um das Wartungsprotokoll</p><time>Mi. 09:30</time></li>
+              <li><span class="av" style="--c:#2563eb" data-v2="Avatar">TK</span><p><b><a data-v2="Text href" href="/people/tom">Tom Keller</a></b> plant einen Termin vor Ort ein: <b><a data-v2="Text href" href="/appointments/monday">Mo. 08:00</a></b></p><time>Fr. 14:05</time></li>
             </ol>
           </section>
         </aside>
@@ -430,7 +430,7 @@
       return node;
     };
     const mark = (team, big) => {
-      const m = el("span", { className: big ? "mk big" : "mk" }, el("i", { className: `ti ti-${teams[team].icon}` }));
+      const m = el("span", { className: big ? "mk big" : "mk", dataset: { v2: "Mark" } }, el("i", { className: `ti ti-${teams[team].icon}` }));
       m.style.setProperty("--c", teams[team].color);
       return m;
     };
@@ -441,6 +441,8 @@
 
     const states = (location.hash.slice(1) || "default").split("-");
     document.body.dataset.state = states.join(" ");
+    // Loading scenes are later requests after a complete server-rendered first view.
+    if (states.includes("loading")) document.body.dataset.v2Load = "later";
     // Data state and open pane are independent: #worst-detail keeps worst's data and detail's phone layout.
     // Pick the first data fixture; unknown words keep the default. Failed's null means no data, not a fallback.
     const fixture = states.find((word) => Object.hasOwn(fixtures, word)) ?? "default";
