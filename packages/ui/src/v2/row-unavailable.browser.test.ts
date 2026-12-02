@@ -125,6 +125,24 @@ for (const width of [1440, 390])
       expect(await all.isDisabled()).toBe(false);
       await all.click();
       await page.getByText("Table keys: none", { exact: true }).waitFor();
+      // With an empty state the head is gone; the state itself then offers to clear, and nothing above moves.
+      await page.getByRole("button", { name: "Only last invoice", exact: true }).click();
+      await all.click();
+      await page.getByText("Table keys: c", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "Empty state", exact: true }).click();
+      await page.getByRole("button", { name: "No invoice", exact: true }).click();
+      const state = page.locator('[data-k2-part="Empty"]');
+      const clear = state.getByRole("button");
+      await clear.waitFor();
+      await settled(page);
+      const place = () => state.locator(".k2-sign, .k2-state-text").evaluateAll((parts) => parts.map((part) => part.getBoundingClientRect().top));
+      const stands = await place();
+      await clear.focus();
+      await page.keyboard.press("Enter");
+      await page.getByText("Table keys: none", { exact: true }).waitFor();
+      expect(await clear.count()).toBe(0);
+      await settled(page);
+      expect(await place()).toEqual(stands);
       await page.getByRole("button", { name: "Only last invoice", exact: true }).click();
       const tip = page.locator(".k2-tip:visible");
       const lockedRow = page.getByRole("button", { name: "List Stadtwerke Auental", exact: true });

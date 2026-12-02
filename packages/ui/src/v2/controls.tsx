@@ -1877,7 +1877,7 @@ const mixed = (input: HTMLInputElement, when: () => boolean) => {
 let markReason: Promise<typeof import("./mark-reason")> | undefined;
 const loadMarkReason = () =>
   (markReason ??= import("./mark-reason").catch((error: unknown) => {
-    // the next box asks again; until then the browser's own hint shows the reason
+    // the next focus or press asks again; until then the browser's own hint shows the reason to a pointer
     markReason = undefined;
     throw error;
   }));
@@ -1903,16 +1903,27 @@ export const MarkCheck = (
   const reason = () => props.reasonId ?? own;
   const [box, setBox] = createSignal<HTMLInputElement>();
   const [Reason, setReason] = createSignal<typeof import("./mark-reason").MarkReason>();
+  // a press on the box before its tip is there; leaving it takes the question back
+  let asked = false;
   createEffect(() => {
-    if (props.unavailable === undefined || Reason()) return;
+    const input = box();
+    if (props.unavailable === undefined || Reason() || !input) return;
     let here = true;
+    const load = () =>
+      void loadMarkReason().then(
+        ({ MarkReason }) => here && setReason(() => MarkReason),
+        () => undefined,
+      );
+    load();
+    // a load that failed is tried again by the next focus or press in the row
+    const row = input.closest("tr, .k2-row") ?? input;
+    row.addEventListener("focusin", load);
+    row.addEventListener("pointerdown", load);
     onCleanup(() => {
       here = false;
+      row.removeEventListener("focusin", load);
+      row.removeEventListener("pointerdown", load);
     });
-    void loadMarkReason().then(
-      ({ MarkReason }) => here && setReason(() => MarkReason),
-      () => undefined,
-    );
   });
   return (
     <span
@@ -1936,7 +1947,12 @@ export const MarkCheck = (
           setBox(input);
         }}
         onClick={(event) => {
-          if (event.currentTarget.getAttribute("aria-disabled") === "true") event.preventDefault();
+          if (event.currentTarget.getAttribute("aria-disabled") !== "true") return;
+          event.preventDefault();
+          asked = true;
+        }}
+        onBlur={() => {
+          asked = false;
         }}
         onChange={(event) => props.onChange?.(event.currentTarget.checked)}
       />
@@ -1951,7 +1967,7 @@ export const MarkCheck = (
         </span>
       </Show>
       <Show when={props.unavailable !== undefined && box() ? Reason() : undefined}>
-        {(Reason) => <Dynamic component={Reason()} box={box()!} reason={props.unavailable ?? ""} />}
+        {(Reason) => <Dynamic component={Reason()} box={box()!} reason={props.unavailable ?? ""} asked={asked} />}
       </Show>
     </span>
   );

@@ -13,6 +13,7 @@ export const Demo = (props: { tree?: boolean }) => {
   const [locked, setLocked] = createSignal(true);
   const [lockAll, setLockAll] = createSignal(false);
   const [filtered, setFiltered] = createSignal<"all" | "last" | "none">("all");
+  const [emptyState, setEmptyState] = createSignal(false);
   const [selected, setSelected] = createSignal<readonly string[]>([]);
   const [listSelected, setListSelected] = createSignal<readonly string[]>([]);
   const [opened, setOpened] = createSignal("none");
@@ -56,6 +57,7 @@ export const Demo = (props: { tree?: boolean }) => {
         >
           <Table
             label="Grid invoices"
+            empty={emptyState() ? { icon: "file-invoice", text: "No invoice with this filter." } : undefined}
             tree={props.tree ? { branch: () => false, children: () => undefined } : undefined}
             rows={filtered() === "none" ? [] : filtered() === "last" ? invoices.slice(2) : invoices}
             rowKey={(row) => row.id}
@@ -70,7 +72,7 @@ export const Demo = (props: { tree?: boolean }) => {
             }}
           />
         </Section>
-        <Section title="Responsive invoices">
+        <Section title="Responsive invoices" actions={[{ label: "Empty state", icon: "mood-empty", onClick: () => setEmptyState(true) }]}>
           <Table
             label="Responsive invoices"
             rows={invoices}

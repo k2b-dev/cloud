@@ -1,14 +1,20 @@
-import { createEffect, createSignal, onCleanup, onMount } from "solid-js";
+import { createEffect, createSignal, onCleanup, onMount, untrack } from "solid-js";
 import { useTip } from "./behavior/tip";
 import { PageLayer } from "./page-layer";
 
 /**
  * Why a box cannot be chosen, as the tip of the box: on hover, on the keyboard focus of the box or of its row (the
- * opener of a `Row`, a row of a tree) and their Space, and on a press, so a touch reads it too. The box itself is described by the same
- * words (`MarkCheck`), so the tip only shows them. Loaded by the first box that has a reason.
+ * opener of a `Row`, a row of a tree) and their Space, and on a press, so a touch reads it too. The box itself is
+ * described by the same words (`MarkCheck`), so the tip only shows them. Loaded by the first box that has a reason.
  */
-export const MarkReason = (props: { box: HTMLInputElement; reason: string }) => {
-  const [open, setOpen] = createSignal(false);
+export const MarkReason = (props: {
+  box: HTMLInputElement;
+  reason: string;
+  /** The box was pressed while this part was on its way: it opens at once. */
+  asked: boolean;
+}) => {
+  // what asked before this part was there gets its answer now: a press, or the keyboard on the box (its row: below)
+  const [open, setOpen] = createSignal(untrack(() => props.asked || props.box.matches(":focus-visible")));
   const tip = useTip(() => ({ open: open(), onOpenChange: setOpen, closeOnPress: false }), "visual");
   const show = () => setOpen(true);
   const hide = () => setOpen(false);
