@@ -143,6 +143,12 @@ test("Alt+T focuses the stack, Tab reaches each round close button by name, and 
     await arrived(page);
     await page.keyboard.press("Alt+t");
     await page.waitForFunction(() => document.activeElement?.matches("[data-k2b-toast-container]"));
+    // Focus pauses timers immediately; the frame that expands the stack also makes older slots tabbable.
+    await page.waitForFunction(() => {
+      const rail = document.querySelector<HTMLElement>("[data-k2b-toast-container]");
+      const slots = [...(rail?.querySelectorAll<HTMLElement>(".k2b-toast-slot:not([data-state='closing'])") ?? [])];
+      return rail?.dataset.expanded === "true" && slots.length === 2 && slots.every((slot) => !slot.inert);
+    });
     // fixed wait: longer than the success toast's 300 ms, which waits while the stack holds focus.
     await page.waitForTimeout(500);
     expect(await page.locator(".k2b-toast:not([data-closing])").count()).toBe(2);
