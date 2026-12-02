@@ -882,7 +882,8 @@ type TableBase<T> = {
   /**
    * While the rows load: the head stays and square placeholders hold the place of the rows, so nothing moves when they
    * come; `rows` (3 when not set) and `lines` (1 or 2) say how many and how high. With existing grouped rows,
-   * the visible group heads and their row counts stay during later loads.
+   * the visible group heads and their row counts stay during later loads. Existing phone rows supply their lead,
+   * time and marks; extra loading rows repeat the last shape. Selection tables omit the loading lead.
    */
   loading?: boolean | { rows?: number; lines?: 1 | 2 };
   /** No rows and nothing loading: the empty state stands in place of the table, such as "Keine Aufträge mit diesem Filter." */
@@ -1172,6 +1173,20 @@ export const Table = <T,>(props: TableProps<T>) => {
     return shape === true ? { rows: 3, lines: 1 as const } : shape ? { rows: shape.rows ?? 3, lines: shape.lines ?? 1 } : undefined;
   };
   const retainingGroups = () => !!(loading() && props.group && !props.tree && props.rows.length > 0);
+  // Both phone loading paths reserve the same slots as the row in that place. Selection replaces its lead.
+  const PhonePlaceholder = (shape: { form?: ReturnType<NonNullable<TableProps<T>["phone"]>> }) => {
+    const time = resolveChildren(() => shape.form?.time);
+    const marks = resolveChildren(() => shape.form?.marks);
+    return (
+      <PlaceholderRows
+        rows={1}
+        lines={2}
+        lead={selection() ? undefined : shape.form?.avatar ? "avatar" : shape.form?.mark ? "mark" : undefined}
+        time={time() !== undefined}
+        marks={marks() === undefined ? false : marks}
+      />
+    );
+  };
   const empty = () => (loading() || flat().length > 0 || continuation()?.hasMore() ? undefined : props.empty);
   // The row object of each key now, so an item made once reads the newest one.
   const rowsByKey = createMemo(() => {
@@ -2114,8 +2129,25 @@ export const Table = <T,>(props: TableProps<T>) => {
               <Show when={retainingGroups()}>
                 <LoadingStatus />
               </Show>
-              {/* while the rows load, the phone shows rows of placeholders of two lines, not an empty list */}
-              <Show when={!loading() || retainingGroups()} fallback={<Loading rows={loading()?.rows} lines={2} />}>
+              <Show
+                when={!loading() || retainingGroups()}
+                fallback={
+                  <Show when={props.rows.length > 0} fallback={<Loading rows={loading()?.rows} lines={2} />}>
+                    <div class="k2-list k2-loading" data-k2-part="Loading">
+                      <LoadingStatus />
+                      <For each={Array.from({ length: Math.max(0, loading()?.rows ?? 0) })}>
+                        {(_, index) => {
+                          const form = createMemo(() => {
+                            const rows = props.rows;
+                            return rows.length ? phone()(rows[Math.min(index(), rows.length - 1)]!) : undefined;
+                          });
+                          return <PhonePlaceholder form={form()} />;
+                        }}
+                      </For>
+                    </div>
+                  </Show>
+                }
+              >
                 <List label={props.label} color={props.color}>
                   {/* a tree shows its top level on the phone; its rows open as pages */}
                   <For each={phoneWindow.indices().map((index) => phoneItems()[index]!)}>
@@ -2162,18 +2194,7 @@ export const Table = <T,>(props: TableProps<T>) => {
                               const form = createMemo(() => phone()(current()));
                               const target = createMemo(() => props.open?.(current()));
                               const row = () => (
-                                <Show
-                                  when={!retainingGroups()}
-                                  fallback={
-                                    <PlaceholderRows
-                                      rows={1}
-                                      lines={2}
-                                      lead={selection() ? undefined : form().avatar ? "avatar" : form().mark ? "mark" : undefined}
-                                      time={!!form().time}
-                                      marks={!!form().marks}
-                                    />
-                                  }
-                                >
+                                <Show when={!retainingGroups()} fallback={<PhonePlaceholder form={form()} />}>
                                   <Row
                                     lines={form().lines}
                                     // with a selection the box takes the face's place, as before: the phone's boxes always show
