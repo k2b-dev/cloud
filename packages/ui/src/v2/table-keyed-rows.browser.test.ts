@@ -127,6 +127,41 @@ for (const width of [1440, 390])
       });
     });
 
+    test(`keyed Table at ${width}, virtual=${virtual}: unchanged rows keep callback results and mark nodes`, async () => {
+      await withPage(width, virtual, true, async (page) => {
+        await page.evaluate(() => window.__keyedTable.decorate(true));
+        await settled(page);
+        const mark = width === 1440 ? await page.getByRole("img", { name: "Mark r1", exact: true }).elementHandle() : undefined;
+        const calls = await page.evaluate(() => [...window.__keyedTable.callbacks]);
+        await page.evaluate(() => window.__keyedTable.replace([...window.__keyedTable.rows()]));
+        await settled(page);
+        expect(await page.evaluate(() => [...window.__keyedTable.callbacks])).toEqual(calls);
+        if (width === 1440) expect(await mark?.evaluate((node) => node.isConnected)).toBe(true);
+      });
+    });
+
+    test(`keyed Table at ${width}, virtual=${virtual}: group heads and actions survive refreshes`, async () => {
+      await withPage(width, virtual, true, async (page) => {
+        await page.evaluate(() => window.__keyedTable.group("Initial group"));
+        await settled(page);
+        const action = page.getByRole("button", { name: "Group action", exact: true }).filter({ visible: true });
+        const original = await action.elementHandle();
+        await action.focus();
+        await page.evaluate(() => window.__keyedTable.replace(window.__keyedTable.rows().map((row) => ({ ...row }))));
+        await settled(page);
+        expect(await original?.evaluate((node) => node.isConnected && node === document.activeElement)).toBe(true);
+        await page.evaluate(() => {
+          window.__keyedTable.group("Updated group");
+          window.__keyedTable.replace(window.__keyedTable.rows().slice(0, -1));
+        });
+        await settled(page);
+        expect(await original?.evaluate((node) => node.isConnected && node === document.activeElement)).toBe(true);
+        const head = page.locator(width === 390 ? ".k2-table-phone .k2-group-row" : "tbody tr[data-group]");
+        expect(await head.textContent()).toContain("Updated group");
+        expect(await head.textContent()).toContain("99");
+      });
+    });
+
     test(`keyed Table at ${width}, virtual=${virtual}: add, remove and reorder retain the surviving rows`, async () => {
       await withPage(width, virtual, true, async (page) => {
         const rows = page.locator(`${root} ${rowSelector}:has(a.k2-row-open)`);
@@ -215,23 +250,53 @@ for (const width of [1440, 390])
     });
   });
 
-test("duplicate row keys warn once per table in development", async () => {
-  await withPage(1440, false, true, async (page) => {
-    const warnings: string[] = [];
-    page.on("console", (message) => {
-      if (message.type() === "warning") warnings.push(message.text());
-    });
-    for (let attempt = 0; attempt < 2; attempt++) {
-      await page.evaluate(() => {
-        const first = window.__keyedTable.rows()[0]!;
-        window.__keyedTable.replace([first, { ...first }]);
+for (const width of [1440, 390])
+  for (const virtual of [false, true])
+    test(`duplicate row keys at ${width}, virtual=${virtual}: first row wins and development warns once`, async () => {
+      await withPage(width, virtual, true, async (page) => {
+        const warnings: string[] = [];
+        page.on("console", (message) => {
+          if (message.type() === "warning") warnings.push(message.text());
+        });
+        for (let attempt = 0; attempt < 2; attempt++) {
+          await page.evaluate(() => {
+            const first = window.__keyedTable.rows()[0]!;
+            window.__keyedTable.replace([first, { ...first, name: "Duplicate entry" }]);
+          });
+          await settled(page);
+        }
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0]).toContain("r0");
+        const entries = page.locator(width === 390 ? ".k2-table-phone .k2-row" : "tbody tr").filter({ has: page.locator('a[href="#r0"]') });
+        expect(await entries.count()).toBe(1);
+        expect(await entries.textContent()).toContain("Entry 0");
+        expect(await entries.textContent()).not.toContain("Duplicate entry");
+        await (width === 390 ? entries.getByRole("checkbox") : page.getByRole("checkbox", { name: "All entries", exact: true })).check();
+        expect(await page.evaluate(() => window.__keyedTable.selected())).toEqual(["r0"]);
       });
+    });
+
+for (const virtual of [false, true])
+  test(`keyed Table virtual=${virtual}: tree semantics change with the row shape`, async () => {
+    await withPage(1440, virtual, true, async (page) => {
+      const row = page.locator("tbody tr").filter({ has: page.locator('a[href="#r1"]') });
+      const plain = await row.elementHandle();
+      await page.evaluate(() => window.__keyedTable.tree(true));
       await settled(page);
-    }
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain("r0");
+      expect(await row.getAttribute("data-tree-row")).toBe("");
+      expect(await row.getAttribute("aria-level")).toBe("1");
+      expect(await plain?.evaluate((node) => node.isConnected)).toBe(false);
+      const tree = await row.elementHandle();
+      await row.focus();
+      await page.evaluate(() => window.__keyedTable.replace(window.__keyedTable.rows().map((row) => ({ ...row }))));
+      await settled(page);
+      expect(await tree?.evaluate((node) => node.isConnected && node === document.activeElement)).toBe(true);
+      await page.evaluate(() => window.__keyedTable.tree(false));
+      await settled(page);
+      expect(await row.getAttribute("data-tree-row")).toBeNull();
+      expect(await row.getAttribute("aria-level")).toBeNull();
+    });
   });
-});
 
 test("Table without rowKey remounts rows on replacement", async () => {
   await withPage(1440, false, false, async (page) => {

@@ -538,6 +538,13 @@ describe("Pulse on v2", () => {
       expect(await tab.evaluate(() => Reflect.get(window, "__sqlRowScans"))).toBe(0);
       expect(await tab.locator('[data-k2-part="Canvas"][aria-label="Diagramm"]').count()).toBe(1);
       await shoot(tab, "sql-result-1440");
+      // Replacing a populated result with an empty one clears the old rows while the key map changes.
+      await tab.route("**/sql", (route) =>
+        route.request().method() === "POST" ? route.fulfill({ json: { ...sqlTestResult, rows: [], rowCount: 0 } }) : route.fallback(),
+      );
+      await tab.getByRole("button", { name: "Ausführen" }).click();
+      await tab.getByText("0 Zeilen", { exact: false }).first().waitFor();
+      expect(await tab.locator('[data-k2-part="Table"] tbody tr').count()).toBe(0);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

@@ -44,6 +44,8 @@ Give a table `rowKey={(row) => row.id}` for quiet refreshes. Matching keys keep 
 
 Cell and `phone` callbacks receive the app's current row object, preserving object identity for `===`, `Set` and `indexOf`. Replacing a row object rerenders that row's callback contents; retaining the same object skips that refresh work. The row-opening control keeps focus, but focus and open menus inside app-owned callback contents can be lost when those contents rebuild. Keep a context menu outside the callbacks when it must survive a refresh.
 
+Use unique row keys. If a response repeats a key, the first row wins; development builds warn once per table. Group headings also keep their mounted action and its focus across refreshes with matching group keys, while their content updates.
+
 - People compare values down a column: amounts, dates, states.
 - They sort by a column, select many rows or group them.
 - On the phone it becomes two-line rows (`phone`).

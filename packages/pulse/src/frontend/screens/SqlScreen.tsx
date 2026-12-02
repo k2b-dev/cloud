@@ -437,7 +437,7 @@ export default function SqlScreen(props: SqlScreenProps) {
             <Table
               label={t().sqlResultTable}
               rows={running() ? [] : (result()?.rows.slice(0, visibleRows()) ?? [])}
-              rowKey={(row) => rowKeys().get(row)!}
+              rowKey={(row) => rowKeys().get(row) ?? ""}
               sticky
               loading={running() ? { rows: Math.min(8, Math.max(3, result()?.rows.length ?? 5)) } : undefined}
               empty={{ icon: "table", text: t().sqlNoRows }}

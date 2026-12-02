@@ -531,6 +531,8 @@ Use `rowKey={(row) => row.id}` for quiet refreshes. New row objects with matchin
 
 Cell and `phone` callbacks receive the app's current object, preserving identity for `===`, `Set` and `indexOf`. Only a changed row object rerenders that row's callback contents during a refresh. The row-opening control keeps focus, but a rebuilt app-owned cell control can lose focus, and a menu created in the callback can close. Keep a context menu outside the callbacks when it must survive refreshes.
 
+Row keys must be unique. For a repeated key, the first row wins and development builds warn once per table. Matching group keys keep the mounted group action and its focus while the heading content updates.
+
 Unbounded rows use `VirtualList` for a list, or `Table virtual={{ restoreKey, lines? }}` for a table. Both use the same
 ui-sdk virtualizer. `VirtualList` replaces `List`/`For`: `items` is the app's flattened rows, including the server page, `rowKey` is stable,
 `label` names it, `restoreKey` is stable within the URL, `lines` matches the child `Row` (and `marked` reserves its

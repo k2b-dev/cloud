@@ -15,6 +15,10 @@ declare global {
       phoneRendered: Map<string, number>;
       cellRows: Map<string, Entry>;
       phoneRows: Map<string, Entry>;
+      callbacks: Map<string, number>;
+      decorate: (on: boolean) => void;
+      tree: (on: boolean) => void;
+      group: (label: string) => void;
     };
   }
 }
@@ -31,7 +35,28 @@ render(() => {
   const phoneRendered = new Map<string, number>();
   const cellRows = new Map<string, Entry>();
   const phoneRows = new Map<string, Entry>();
-  window.__keyedTable = { replace, rows, selected, mode: setMode, rendered, phoneRendered, cellRows, phoneRows };
+  const callbacks = new Map<string, number>();
+  const [decorated, decorate] = createSignal(false);
+  const [tree, setTree] = createSignal(false);
+  const [group, setGroup] = createSignal("");
+  const called = (kind: string, row: Entry) => {
+    const key = `${kind}:${row.id}`;
+    callbacks.set(key, (callbacks.get(key) ?? 0) + 1);
+  };
+  window.__keyedTable = {
+    replace,
+    rows,
+    selected,
+    mode: setMode,
+    rendered,
+    phoneRendered,
+    cellRows,
+    phoneRows,
+    callbacks,
+    decorate,
+    tree: setTree,
+    group: setGroup,
+  };
   const menu = (row: Entry) => <Menu label={`Actions ${row.id}`} items={[{ label: `Inspect ${row.name}`, href: `#inspect-${row.id}` }]} />;
   return (
     <Workspace>
@@ -43,8 +68,30 @@ render(() => {
                 label="Entries"
                 rows={rows()}
                 rowKey={(row) => row.id}
-                select={{ selected: selected(), onChange: setSelected, all: "All entries", row: (row) => `Select ${row.id}` }}
-                open={(row) => ({ href: `#${row.id}` })}
+                select={{
+                  selected: selected(),
+                  onChange: setSelected,
+                  all: "All entries",
+                  row: (row) => {
+                    called("select", row);
+                    return `Select ${row.id}`;
+                  },
+                }}
+                open={(row) => {
+                  called("open", row);
+                  return { href: `#${row.id}` };
+                }}
+                tree={tree() ? { children: () => undefined, branch: () => false } : undefined}
+                group={
+                  group()
+                    ? () => ({
+                        key: "r0",
+                        head: () => group(),
+                        meta: String(rows().length),
+                        action: { label: "Group action", onClick: () => {} },
+                      })
+                    : undefined
+                }
                 virtual={mode() === "virtual" ? { restoreKey: "keyed-rows" } : undefined}
                 paging={
                   mode() === "paging"
@@ -60,8 +107,23 @@ render(() => {
                       return row.name;
                     },
                     width: { min: 120, default: 240 },
+                    mark: decorated()
+                      ? (row) => {
+                          called("mark", row);
+                          return { icon: "file", label: `Mark ${row.id}` };
+                        }
+                      : undefined,
                   },
-                  { title: "Value", cell: (row) => String(row.value) },
+                  {
+                    title: "Value",
+                    cell: (row) => String(row.value),
+                    avatar: decorated()
+                      ? (row) => {
+                          called("avatar", row);
+                          return { name: row.name };
+                        }
+                      : undefined,
+                  },
                   {
                     title: "Edit",
                     cell: (row) => (
