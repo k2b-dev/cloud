@@ -99,7 +99,7 @@ const shellFrame = (content: string) =>
   ).join("")}</nav></aside>` +
   `<div class="layout-shell-content flex min-h-0 min-w-0 flex-1 flex-col" data-cloud-app-area>` +
   `<header class="layout-header paper min-h-[2.875rem] shrink-0 items-center max-md:px-2 max-md:py-1.5 md:px-3 md:py-2 max-md:flex md:hidden" style="box-shadow:var(--ui-shadow-surface)"><span class="layout-header-title truncate font-semibold">Zugänge</span></header>` +
-  `<main class="layout-content-main min-h-0 min-w-0 flex-1 flex flex-col k2-ui">${content}</main></div></div>`;
+  `<main class="layout-content-main min-h-0 min-w-0 flex-1 flex flex-col k2-ui" data-k2-host-navigation>${content}</main></div></div>`;
 
 type Seen = { pages: string[]; denied: { id: string; body: unknown }[] };
 

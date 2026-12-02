@@ -522,6 +522,7 @@ export default function Layout(props: LayoutProps) {
                         data-scroll-page={swap ? "" : undefined}
                         // the phone bar's search opens the search of a v2 page's head, which then leaves that head
                         data-k2-host-search={props.ui === "v2" && showRail ? "" : undefined}
+                        data-k2-host-navigation={props.ui === "v2" && showRail ? "" : undefined}
                         // the phone bar repeats the page's menu "…" beside its search; the head's twin (`Menu hosted`) leaves
                         data-k2-host-menu={content.pageMenu && showRail ? "" : undefined}
                       >
