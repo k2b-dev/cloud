@@ -271,8 +271,8 @@ describe("transport failure classification", () => {
     );
     try {
       await started.promise;
-      expect(jest.getTimerCount()).toBe(0);
-      jest.advanceTimersByTime(300_000);
+      expect(jest.getTimerCount()).toBe(appId === "core" ? 1 : 0);
+      jest.advanceTimersByTime(appId === "core" ? 239_999 : 300_000);
       expect(signal?.aborted).toBe(false);
       const upload = await controller.promise;
       upload.enqueue(new TextEncoder().encode("upload"));
@@ -296,59 +296,119 @@ describe("transport failure classification", () => {
     }
   });
 
-  test.each([
-    { code: "ECONNRESET", status: 503, kind: "upstream_connection_closed", unavailable: false },
-    { code: "ETIMEDOUT", elapsed: 127_000, status: 503, kind: "upstream_unavailable", unavailable: true },
-    { code: "ETIMEDOUT", elapsed: 240_000, status: 503, kind: "upstream_unavailable", unavailable: true },
-    { code: "EADDRNOTAVAIL", status: 503, kind: "gateway_resource_exhausted", unavailable: false },
-    { code: "EMFILE", status: 503, kind: "gateway_resource_exhausted", unavailable: false },
-    { code: "ENFILE", status: 503, kind: "gateway_resource_exhausted", unavailable: false },
-    { code: "ECONNREFUSED", status: 503, kind: "upstream_unavailable", unavailable: true },
-    { code: "ENOTFOUND", status: 503, kind: "upstream_unavailable", unavailable: true },
-  ])("$code after $elapsed ms produces $kind without inventing app health", async ({ code, elapsed = 0, status, kind, unavailable }) => {
-    let clock = 0;
-    const now = spyOn(performance, "now").mockImplementation(() => clock);
+  test.each(["client disconnect", "ECONNRESET", "stalled upload"])("%s clears all gateway phase timers", async (failure) => {
+    jest.useFakeTimers();
+    const now = spyOn(Date, "now").mockReturnValue(0);
     const telemetry = spyOn(services, "publishRequestTelemetry").mockImplementation(() => {});
+    const started = Promise.withResolvers<void>();
+    const response = Promise.withResolvers<Response>();
+    const client = new AbortController();
+    const uploadController = Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>();
+    const body =
+      failure === "stalled upload" ? new ReadableStream<Uint8Array>({ start: (value) => uploadController.resolve(value) }) : undefined;
+    let signal: AbortSignal | undefined;
     const upstream = spyOn(globalThis, "fetch").mockImplementation(
       Object.assign(
-        async () => {
-          clock = elapsed;
-          throw Object.assign(new TypeError("redacted"), { code });
+        (_url: RequestInfo | URL, init?: BunFetchRequestInit) => {
+          signal = init?.signal ?? undefined;
+          signal?.addEventListener("abort", () => response.reject(signal?.reason), { once: true });
+          started.resolve();
+          return response.promise;
         },
         { preconnect: fetch.preconnect },
       ),
     );
-    const availability: ProxyAvailability = {
-      vanishedOwner: () => null,
-      isLive: () => true,
-      requestFailed: (_req, _appId, status) => new Response(null, { status }),
-      answer: () => new Response("unavailable", { status: 503 }),
-      upstreamFailed: () => {},
-      upstreamAnswered: () => {},
-    };
-    const failed = spyOn(availability, "upstreamFailed");
-    const answered = spyOn(availability, "upstreamAnswered");
+    const pending = proxyRequest(
+      new Request("http://cloud.test/code/report", { method: body ? "POST" : "GET", body, signal: client.signal }),
+      buildRouteTable([{ prefix: "/code", appId: "core", baseUrl: "http://upstream" }]),
+      createProxyStats(),
+      () => {},
+      null,
+      () => {},
+    );
     try {
-      const response = await proxyRequest(
-        new Request("http://cloud.test/"),
-        buildRouteTable([{ prefix: "/", appId: `transport-${code}`, baseUrl: "http://upstream" }]),
-        createProxyStats(),
-        () => {},
-        null,
-        () => {},
-        undefined,
-        availability,
-      );
-      expect(response.status).toBe(status);
-      expect(failed).toHaveBeenCalledTimes(unavailable ? 1 : 0);
-      expect(answered).not.toHaveBeenCalled();
-      expect(telemetry).toHaveBeenCalledWith(expect.objectContaining({ status, errorKind: kind }));
+      await started.promise;
+      if (failure === "stalled upload") {
+        jest.advanceTimersByTime(239_999);
+        expect(signal?.aborted).toBe(false);
+        jest.advanceTimersByTime(1);
+        expect(signal?.aborted).toBe(true);
+      } else {
+        expect(jest.getTimerCount()).toBe(1);
+        if (failure === "client disconnect") client.abort();
+        else response.reject(Object.assign(new TypeError("closed"), { code: "ECONNRESET" }));
+      }
+      expect((await pending).status).toBe(failure === "client disconnect" ? 499 : failure === "ECONNRESET" ? 503 : 504);
+      expect(jest.getTimerCount()).toBe(0);
     } finally {
+      response.resolve(new Response("cleanup"));
+      await pending;
+      if (body) (await uploadController.promise).close();
       now.mockRestore();
+      jest.useRealTimers();
       upstream.mockRestore();
       telemetry.mockRestore();
     }
   });
+
+  test.each([
+    { origin: "peer", code: "ECONNRESET", status: 503, kind: "upstream_connection_closed", unavailable: false },
+    { origin: "Bun socket timer", code: "TimeoutError", elapsed: 300_000, status: 504, kind: "upstream_timeout", unavailable: false },
+    { origin: "kernel", code: "ETIMEDOUT", elapsed: 127_000, status: 503, kind: "upstream_unavailable", unavailable: true },
+    { origin: "kernel", code: "ETIMEDOUT", elapsed: 240_000, status: 503, kind: "upstream_unavailable", unavailable: true },
+    { origin: "local", code: "EADDRNOTAVAIL", status: 503, kind: "gateway_resource_exhausted", unavailable: false },
+    { origin: "local", code: "EMFILE", status: 503, kind: "gateway_resource_exhausted", unavailable: false },
+    { origin: "local", code: "ENFILE", status: 503, kind: "gateway_resource_exhausted", unavailable: false },
+    { origin: "kernel", code: "ECONNREFUSED", status: 503, kind: "upstream_unavailable", unavailable: true },
+    { origin: "DNS", code: "ENOTFOUND", status: 503, kind: "upstream_unavailable", unavailable: true },
+  ])(
+    "$origin $code after $elapsed ms produces $kind without inventing app health",
+    async ({ code, elapsed = 0, status, kind, unavailable }) => {
+      let clock = 0;
+      const now = spyOn(performance, "now").mockImplementation(() => clock);
+      const telemetry = spyOn(services, "publishRequestTelemetry").mockImplementation(() => {});
+      const upstream = spyOn(globalThis, "fetch").mockImplementation(
+        Object.assign(
+          async () => {
+            clock = elapsed;
+            if (code === "TimeoutError") throw new DOMException("Socket idle timeout", "TimeoutError");
+            throw Object.assign(new TypeError("redacted"), { code });
+          },
+          { preconnect: fetch.preconnect },
+        ),
+      );
+      const availability: ProxyAvailability = {
+        vanishedOwner: () => null,
+        isLive: () => true,
+        requestFailed: (_req, _appId, status) => new Response(null, { status }),
+        answer: () => new Response("unavailable", { status: 503 }),
+        upstreamFailed: () => {},
+        upstreamAnswered: () => {},
+      };
+      const failed = spyOn(availability, "upstreamFailed");
+      const answered = spyOn(availability, "upstreamAnswered");
+      try {
+        const response = await proxyRequest(
+          new Request("http://cloud.test/"),
+          buildRouteTable([{ prefix: "/", appId: `transport-${code}`, baseUrl: "http://upstream" }]),
+          createProxyStats(),
+          () => {},
+          null,
+          () => {},
+          undefined,
+          availability,
+        );
+        expect(response.status).toBe(status);
+        expect(failed).toHaveBeenCalledTimes(unavailable ? 1 : 0);
+        expect(answered).not.toHaveBeenCalled();
+        expect(telemetry).toHaveBeenCalledWith(expect.objectContaining({ status, errorKind: kind }));
+      } finally {
+        now.mockRestore();
+        upstream.mockRestore();
+        telemetry.mockRestore();
+      }
+    },
+  );
 });
 
 test.each([

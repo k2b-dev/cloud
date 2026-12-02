@@ -174,6 +174,7 @@ JavaScript timer ends that header wait with `504 upstream_timeout`; it starts
 immediately for a bodyless request and after the upload otherwise. The gateway
 keeps its client connection at Bun's 255-second maximum while waiting, leaving
 time to deliver that answer. Upload time is not part of the header budget.
+Code routes separately require the upload to finish within 240 seconds.
 
 A GET that computes silently for longer than the app's 10-second idle timeout
 loses its upstream connection unless the handler raises the timeout **before**

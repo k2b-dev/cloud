@@ -271,7 +271,7 @@ distinct derived templates per app.
 
 The gateway logs `Upstream unavailable` for unreachable apps,
 `Upstream connection closed` for peer closes, `Upstream timed out` for its
-header deadline, and `Gateway resources exhausted` for local port or file
+request deadline or Bun's socket timer, and `Gateway resources exhausted` for local port or file
 descriptor exhaustion. These logs carry the same redacted template without
 the 200-template limit, the error type, and a transport error code where
 available, such as `ECONNREFUSED` or `ENOTFOUND`. They never include the error

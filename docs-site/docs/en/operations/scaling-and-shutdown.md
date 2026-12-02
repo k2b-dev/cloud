@@ -81,7 +81,8 @@ handler calls `setRequestTimeout(c, seconds)` before the work, then restores
 `REQUEST_IDLE_TIMEOUT_SECONDS` in `finally`. The timer is coarse; elapsed time
 can exceed the configured interval. The gateway's separate 240-second response-header
 deadline starts after the upload (immediately for bodyless requests) and
-does not raise the app's timeout. See [Answer slow requests](/en/docs/server/http#answer-slow-requests)
+does not raise the app's timeout. Code routes also bound the upload phase to
+240 seconds before that header budget begins. See [Answer slow requests](/en/docs/server/http#answer-slow-requests)
 for the public helper and a GET example. Stream with regular traffic or use a
 background job when the work exceeds the 240-second synchronous budget.
 
@@ -133,7 +134,7 @@ Before response headers, failures have these outcomes:
 | --- | --- | --- | --- |
 | Upstream closes the connection, including an app idle timeout | 503 | `upstream_connection_closed` | Unchanged |
 | Gateway's upstream wait expires | 504 | `upstream_timeout` | Unchanged |
-| App cannot be reached, such as a refused connection, DNS failure or native connect timeout | 503 | `upstream_unavailable` | Temporarily unavailable |
+| App cannot be reached, such as a refused connection, DNS failure or kernel connect timeout | 503 | `upstream_unavailable` | Temporarily unavailable |
 | Gateway runs out of local ports or file descriptors (`EADDRNOTAVAIL`, `EMFILE`, `ENFILE`) | 503 | `gateway_resource_exhausted` | Unchanged |
 | Client disconnects | 499 in telemetry | `null` | Unchanged |
 

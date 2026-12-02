@@ -231,8 +231,10 @@ export const proxyRequest = async (
     let waitingForHeaders = true;
     const headersAbort = new AbortController();
     let headersTimer: ReturnType<typeof setTimeout> | undefined;
+    let uploadTimer: ReturnType<typeof setTimeout> | undefined;
     const raiseTimeout = () => {
       if (!waitingForHeaders || headersTimer !== undefined) return;
+      clearTimeout(uploadTimer);
       timeout(req, CLIENT_WAIT_SECONDS);
       // runtime-timer: an absolute header deadline after upload, independent of Bun's coarse native idle timer.
       headersTimer = setTimeout(
@@ -272,9 +274,17 @@ export const proxyRequest = async (
         duplex: req.body ? "half" : undefined,
         redirect: "manual",
       };
+      if (codeRoute && body) {
+        // runtime-timer: Code disables Bun's native idle timer; bound its upload phase separately from the header wait.
+        uploadTimer = setTimeout(
+          () => headersAbort.abort(new DOMException("Code request upload timed out", "TimeoutError")),
+          REQUEST_IDLE_TIMEOUT_MAX_SECONDS * 1000,
+        );
+      }
       if (!req.body) raiseTimeout();
       proxyRes = await fetch(targetUrl.href, init);
     } finally {
+      clearTimeout(uploadTimer);
       clearTimeout(headersTimer);
       waitingForHeaders = false;
       timeout(req, REQUEST_IDLE_TIMEOUT_SECONDS);
@@ -393,8 +403,8 @@ export const proxyRequest = async (
     // Bun exposes an idle close as ECONNRESET, just like other peer closes.
     // It proves neither an idle timeout nor that the app is unreachable.
     const closed = transport.code === "ECONNRESET";
-    // The JavaScript header timer aborts with TimeoutError. Native ETIMEDOUT
-    // is a transport failure, regardless of elapsed time.
+    // Gateway phase timers and Bun's own socket timer reject with TimeoutError.
+    // A kernel ETIMEDOUT errno is a transport failure, regardless of elapsed time.
     const timedOut = transport.error === "TimeoutError";
     const exhausted = transport.code === "EADDRNOTAVAIL" || transport.code === "EMFILE" || transport.code === "ENFILE";
     const departed = availability && !availability.isLive(match.appId);
