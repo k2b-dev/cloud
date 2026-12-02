@@ -40,13 +40,17 @@ databaseSuite()("upgrade person-only conversation ownership", () => {
     await migrateAiConversationOwners(sql);
     await migrateAiConversationOwners(sql);
     expect(await sql`SELECT id,created_by_user_id FROM ai.conversations ORDER BY id`).toEqual(
-      [{ id: chat, created_by_user_id: user }, { id: orphan, created_by_user_id: null }].sort((a, b) => a.id.localeCompare(b.id)),
+      [
+        { id: chat, created_by_user_id: user },
+        { id: orphan, created_by_user_id: null },
+      ].sort((a, b) => a.id.localeCompare(b.id)),
     );
     const replay = await sql`INSERT INTO ai.conversation_creations(owner_user_id,request_id,input_hash)
       VALUES (${user}::uuid,${request}::uuid,'changed') ON CONFLICT(owner_user_id,request_id) DO NOTHING RETURNING request_id`;
     expect(replay).toHaveLength(0);
-    expect(await sql`SELECT input_hash,conversation_id FROM ai.conversation_creations WHERE request_id=${deleted}::uuid`)
-      .toEqual([{ input_hash: "deleted", conversation_id: null }]);
+    expect(await sql`SELECT input_hash,conversation_id FROM ai.conversation_creations WHERE request_id=${deleted}::uuid`).toEqual([
+      { input_hash: "deleted", conversation_id: null },
+    ]);
     await sql`INSERT INTO auth.service_accounts(id) VALUES (${user}::uuid)`;
     await sql`INSERT INTO ai.conversation_creations(owner_service_account_id,request_id,input_hash)
       VALUES (${user}::uuid,${request}::uuid,'agent') ON CONFLICT(owner_service_account_id,request_id) DO NOTHING`;

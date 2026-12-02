@@ -44,9 +44,14 @@ databaseSuite()("typed conversation ownership", () => {
     try {
       await sql`INSERT INTO ai.conversation_creations(owner_user_id,request_id,input_hash)
         VALUES (${id}::uuid,${requestId}::uuid,'user') ON CONFLICT(owner_user_id,request_id) DO NOTHING`;
-      await Promise.all(Array.from({ length: 4 }, () => sql`
+      await Promise.all(
+        Array.from(
+          { length: 4 },
+          () => sql`
         INSERT INTO ai.conversation_creations(owner_service_account_id,request_id,input_hash)
-        VALUES (${id}::uuid,${requestId}::uuid,'agent') ON CONFLICT(owner_service_account_id,request_id) DO NOTHING`));
+        VALUES (${id}::uuid,${requestId}::uuid,'agent') ON CONFLICT(owner_service_account_id,request_id) DO NOTHING`,
+        ),
+      );
       const rows = await sql<{ input_hash: string }[]>`SELECT input_hash FROM ai.conversation_creations
         WHERE request_id=${requestId}::uuid ORDER BY input_hash`;
       expect(rows.map((row) => row.input_hash)).toEqual(["agent", "user"]);
@@ -80,12 +85,28 @@ databaseSuite()("typed conversation ownership", () => {
       expect((await aiConversations.listConversations({ owner })).map((row) => row.id)).toEqual([chat.id]);
       expect((await aiConversations.listSidebarConversations({ owner })).map((row) => row.id)).toEqual([chat.id]);
       expect((await aiConversations.listConversationsPage({ owner, page: 1, perPage: 20 })).items.map((row) => row.id)).toEqual([chat.id]);
-      expect(await aiConversations.saveDraft({ owner: otherOwner, conversationId: chat.id, expectedRevision: 0, content: [] })).toEqual({ ok: false, reason: "not_found" });
-      expect(await aiConversations.saveDraft({ owner, conversationId: chat.id, expectedRevision: 0, content: [{ type: "text", text: "Own draft" }] })).toMatchObject({ ok: true });
+      expect(await aiConversations.saveDraft({ owner: otherOwner, conversationId: chat.id, expectedRevision: 0, content: [] })).toEqual({
+        ok: false,
+        reason: "not_found",
+      });
+      expect(
+        await aiConversations.saveDraft({
+          owner,
+          conversationId: chat.id,
+          expectedRevision: 0,
+          content: [{ type: "text", text: "Own draft" }],
+        }),
+      ).toMatchObject({ ok: true });
       expect(await aiConversations.updateConversationMetadata({ owner: otherOwner, conversationId: chat.id, title: "Foreign" })).toBeNull();
-      expect(await aiConversations.setConversationProject({ owner: otherOwner, conversationId: chat.id, projectId: null })).toEqual({ ok: false, reason: "not_found" });
+      expect(await aiConversations.setConversationProject({ owner: otherOwner, conversationId: chat.id, projectId: null })).toEqual({
+        ok: false,
+        reason: "not_found",
+      });
       expect(await aiConversations.setConversationPinned({ owner: otherOwner, conversationId: chat.id, pinned: true })).toBeNull();
-      expect(await aiConversations.setConversationDone({ owner: otherOwner, conversationId: chat.id, done: true })).toEqual({ ok: false, reason: "not_found" });
+      expect(await aiConversations.setConversationDone({ owner: otherOwner, conversationId: chat.id, done: true })).toEqual({
+        ok: false,
+        reason: "not_found",
+      });
       expect(await aiConversations.markConversationViewed({ owner: otherOwner, conversationId: chat.id })).toBe(false);
       expect(await aiConversations.archiveConversation({ owner: otherOwner, conversationId: chat.id })).toBe(false);
       expect(await aiConversations.markConversationViewed({ owner, conversationId: chat.id })).toBe(true);

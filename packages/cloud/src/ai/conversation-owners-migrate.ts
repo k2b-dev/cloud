@@ -28,21 +28,25 @@ export const migrateAiConversationOwners = async (db: SQL): Promise<void> => {
       EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='ai.conversation_creations'::regclass
       AND conname='ai_conversation_creations_typed_owner') AS creation_ready`;
   if (!state?.conversation_ready) {
-    await withTableLock(db, "ai.conversations", (tx) => tx`DO $$ BEGIN
+    await withTableLock(db, "ai.conversations", (tx) =>
+      tx`DO $$ BEGIN
       IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='ai.conversations'::regclass AND conname='ai_conversations_typed_owner') THEN
         ALTER TABLE ai.conversations ADD CONSTRAINT ai_conversations_typed_owner
           CHECK (num_nonnulls(created_by_user_id, created_by_service_account_id) <= 1);
       END IF;
-    END $$`.simple());
+    END $$`.simple(),
+    );
   }
   if (!state?.creation_ready) {
-    await withTableLock(db, "ai.conversation_creations", (tx) => tx`DO $$ BEGIN
+    await withTableLock(db, "ai.conversation_creations", (tx) =>
+      tx`DO $$ BEGIN
       IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='ai.conversation_creations'::regclass AND conname='ai_conversation_creations_typed_owner') THEN
         ALTER TABLE ai.conversation_creations DROP CONSTRAINT conversation_creations_pkey;
         ALTER TABLE ai.conversation_creations ALTER COLUMN owner_user_id DROP NOT NULL;
         ALTER TABLE ai.conversation_creations ADD CONSTRAINT ai_conversation_creations_typed_owner
           CHECK (num_nonnulls(owner_user_id, owner_service_account_id) = 1);
       END IF;
-    END $$`.simple());
+    END $$`.simple(),
+    );
   }
 };

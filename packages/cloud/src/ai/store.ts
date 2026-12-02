@@ -826,11 +826,13 @@ const boundedMs = (value: number, fallback: number, min: number, max: number): n
   return Math.min(Math.max(Math.floor(value), min), max);
 };
 
-const loadConversationSummary = async (input: Partial<AiConversationOwnerInput> & {
-  conversationId?: string;
-  shortId?: string;
-  archived?: boolean;
-}): Promise<AiConversation | null> => {
+const loadConversationSummary = async (
+  input: Partial<AiConversationOwnerInput> & {
+    conversationId?: string;
+    shortId?: string;
+    archived?: boolean;
+  },
+): Promise<AiConversation | null> => {
   const rows = await sql<ConversationRow[]>`
     SELECT
       conversation.*,
