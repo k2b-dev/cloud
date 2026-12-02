@@ -11,13 +11,16 @@
     `shoot.mjs` loads each state fresh and takes every width. Each state is one fixture in the script at the end,
     and every number on the screen is derived from it. #worst holds huge counts, a missing field, an address
     without a place to break, a very long title and a long page.
+    #menu opens the standalone navigation sheet, also combined as #worst-menu.
   - Numbers follow references/look.md. Values without a v2 token stay numbers and are listed here: detail facts
     label 116 px, context column 400 px from 1680 px, object sign 40 px with radius 6 px.
     ListGroup's normal one-line box is 43 px (16 + 20 + 6 + 1); fixed here with the text moved down for
     text-edge rhythm. The primitive has no fixed-height prop (its `action` is a quiet text action) and its first head is 38 px: port gap.
-    Hero 16/12 and detail sub-head 16/4 are mockup rules; Band is 12/12, Figures 16/16 in the primitives.
-    Section heads follow the primitives: main 14/600, 52 px minimum; context 13/600, 28 px minimum,
-    rather than the requested uniform 13/600, 52 px. NavItem hint needs the release after #5059.
+    The hero is a Band (12/12); the detail sub-head 16/4 is a mockup rule.
+    Section heads follow the primitives: main 14/600, 52 px minimum; context 13/600, 28 px minimum.
+    NavItem hint needs the release after #5059.
+    Navigation sheet: the v2 overlay's 48 px top clearance and 44 px touch entries; native dialog keeps it flat
+    and owns focus/escape in this mockup. Standalone Workspace phone navigation is a port gap (#5059 item 39).
   - A newer token is read with its value as fallback, so the file also works with an older published package.
   - Blocks that become a @k2b/ui primitive in the port carry data-v2="<Part>"; the rest is ported as markup.
 -->
@@ -73,9 +76,10 @@
     .nav a b { margin-left: auto; font-weight: 400; color: var(--k2-subtle); font-variant-numeric: tabular-nums; }
     .nav a[aria-current] { background: var(--k2-app-tint); color: var(--k2-app-text); font-weight: 500; }
     .nav a[aria-current] b { color: var(--k2-app-text); }
-    .nav a:has(.nav-hint) { height: 48px; }
+    .nav a:has(.nav-hint) { height: auto; min-height: 48px; padding-block: 4px; }
+    .nav a:has(.nav-hint) b { flex: none; }
     .nav-copy { min-width: 0; }
-    .nav-hint { display: block; font: var(--k2-t-meta); color: var(--k2-subtle); white-space: nowrap; }
+    .nav-hint { display: block; font: var(--k2-t-meta); color: var(--k2-subtle); }
 
     /* a thing's sign: colour of its kind at 13 %, its symbol in 88 % ink */
     .mk { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 6px;
@@ -84,7 +88,7 @@
 
     /* ── list pane: the statement that answers the screen's question, then rows ── */
     .list { border-right: 1px solid var(--k2-line); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-    .sum { display: flex; align-items: center; gap: 14px; padding: 16px var(--k2-edge) 12px; }
+    .sum { display: flex; align-items: center; gap: 14px; padding: 12px var(--k2-edge); }
     .hero { font: var(--figure); color: var(--k2-app-text); font-variant-numeric: tabular-nums; letter-spacing: -0.015em; }
     .sum b { display: block; font: var(--k2-t-body); font-weight: 600; }
     .spark { margin-left: auto; display: grid; justify-items: end; gap: 2px; }
@@ -107,7 +111,7 @@
     .addr { overflow-wrap: anywhere; }
     .sum small { font: var(--k2-t-meta); color: var(--k2-subtle); }
     /* the list's head is one block (statement, exceptions, toolbar): no line inside it, one clear line under it */
-    .tools { display: flex; align-items: center; gap: 8px; height: var(--k2-h-bar, 40px); padding: 0 var(--k2-edge); border-bottom: 1px solid var(--k2-line); font: var(--k2-t-meta); color: var(--k2-subtle); }
+    .tools { flex: none; display: flex; align-items: center; gap: 8px; height: var(--k2-h-bar, 40px); padding: 0 var(--k2-edge); border-bottom: 1px solid var(--k2-line); font: var(--k2-t-meta); color: var(--k2-subtle); }
     .tools .end { margin-left: auto; color: var(--k2-text-2); }
     .rows { overflow: auto; }
     /* a row: its sign, then two lines that each keep their own end, so line 2 never squeezes the name */
@@ -127,7 +131,8 @@
     .ghead + .row { border-top: 0; }
     .row .mk { grid-row: span 2; align-self: start; margin-top: 1px; }
     /* Two type roles, one per line; quiet OR problem colour is its one accent. Tabular figures add no style. */
-    .row .t, .row .m { white-space: nowrap; overflow: hidden; }
+    .row .t { white-space: normal; overflow-wrap: normal; word-break: normal; }
+    .row .m { white-space: nowrap; overflow: hidden; }
     .row .m, .row .when { color: var(--k2-subtle); }
     .row .when { flex: none; font: var(--k2-t-meta); font-variant-numeric: tabular-nums; }
     .row .st { flex: none; font: inherit; }
@@ -219,9 +224,14 @@
       .step-label { margin-top: 0; }
     }
 
-    /* One phone head: menu, short location, views and search share --k2-h-tabs (44 px), never a second bar.
-       Port: Bar start={Inline(location, Tabs)}, end={search}; the host owns the phone menu.
-       k2b-ui gap: Workspace head Bar is 56 px, not 44; its drawer trigger is tablet-only. */
+    /* Standalone phone menu + sheet, and the tablet head create action, are Workspace port gaps (#5059 38–39).
+       One phone head: menu, short location, views and search share --k2-h-tabs (44 px), never a second bar. */
+    .head-create { display: none; flex: none; }
+    .nav-sheet { position: fixed; inset: auto 0 0; width: 100%; max-width: none; max-height: calc(100dvh - 48px); margin: 0; padding: 12px 8px calc(12px + env(safe-area-inset-bottom)); border: 0; border-top: 1px solid var(--k2-line); border-radius: var(--k2-r-overlay) var(--k2-r-overlay) 0 0; background: var(--k2-surface); color: var(--k2-text); }
+    .nav-sheet .nav a { min-height: 44px; height: auto; padding-block: 6px; }
+    .nav-sheet::backdrop { background: rgb(0 0 0 / 0.3); }
+    .nav-sheet > .ibtn { float: right; }
+    body:has(.nav-sheet[open]) .fab { display: none !important; }
     .phonebar { display: none; align-items: center; gap: 4px; height: var(--k2-h-tabs, 44px); padding: 0 8px; border-bottom: 1px solid var(--k2-line); font: var(--k2-t-body); font-weight: 600; min-width: 0; }
     .phonebar > .ibtn, .phonebar .location { flex: none; }
     .phonebar .location { font: var(--k2-t-row); }
@@ -256,16 +266,18 @@
     .next li:first-child { border-top: 0; }
     .next time { font-variant-numeric: tabular-nums; color: var(--k2-text-2); }
     .next b { min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; }
-    [data-one-word] { white-space: normal !important; overflow-wrap: anywhere; }
+    /* the fitting's answer to a word wider than its line wins over the row's and the table's own wrapping */
+    [data-one-word], [data-one-word] a { white-space: normal !important; overflow-wrap: anywhere !important; }
     .next li > span:last-child { font: var(--k2-t-meta); color: var(--k2-subtle); }
     /* Empty/failed data changes the frame's contents; loading keeps default geometry under blank placeholders. */
     body:is([data-state~="empty"], [data-state~="failed"]) .exc { display: none; }
     body[data-state~="failed"] .spark { visibility: hidden; }
     body[data-state~="loading"] .nav b { visibility: hidden; }
+    body[data-state~="loading"] .tools :is(#count, .end) { visibility: hidden; }
 
     /* ── widths: 1024 drops the sidebar to a drawer, 390 shows one pane at a time ── */
     /* the sidebar becomes a drawer: its trigger stands at the start of the list's first row */
-    @media (max-width: 1279px) { .app { grid-template-columns: 360px minmax(0, 1fr); } .side { display: none; } .drawer { display: inline-grid; } }
+    @media (max-width: 1279px) { .app { grid-template-columns: 360px minmax(0, 1fr); } .side { display: none; } .drawer, .head-create { display: inline-grid; } }
     @media (max-width: 767px) {
       .row { min-height: 56px; }
       .sum { flex-wrap: wrap; }
@@ -273,6 +285,7 @@
       .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
       .phonebar { display: flex; }
       .drawer { display: none; }
+      .head-create { display: none; }
       .detail { display: none; }
       body[data-state~="detail"] .list { display: none; }
       body[data-state~="detail"] .detail { display: flex; }
@@ -306,10 +319,11 @@
   </style>
 </head>
 <body class="k2-ui">
-  <div class="app" data-v2="Workspace">
-    <div class="phonebar" data-v2="Bar head"><button class="ibtn list-only" aria-label="Menü"><i class="ti ti-menu-2"></i></button><button class="ibtn detail-only" aria-label="Zurück zu Offen"><i class="ti ti-arrow-left"></i></button><span class="location list-only">Anfragen</span><nav class="views list-only" aria-label="Ansichten" data-v2="Tabs"><a href="#" aria-current="page">Offen</a><a href="#empty">Erledigt</a></nav><span class="detail-only">Offen</span><span class="end"><button class="ibtn list-only" aria-label="Suchen"><i class="ti ti-search"></i></button><button class="ibtn detail-only" aria-label="Weitere Aktionen"><i class="ti ti-dots"></i></button></span></div>
+  <div class="app" data-v2="Workspace standalone">
+    <div class="phonebar" data-v2="Bar head"><button class="ibtn" aria-label="Menü" aria-controls="nav-sheet" aria-haspopup="dialog" data-v2="Nav.Toggle"><i class="ti ti-menu-2"></i></button><button class="ibtn detail-only" aria-label="Zurück zu Offen"><i class="ti ti-arrow-left"></i></button><span class="location list-only">Anfragen</span><nav class="views list-only" aria-label="Ansichten" data-v2="Tabs"><a href="#" aria-current="page">Offen</a><a href="#empty">Erledigt</a></nav><span class="detail-only">Offen</span><span class="end"><button class="ibtn list-only" aria-label="Suchen"><i class="ti ti-search"></i></button><button class="ibtn detail-only" aria-label="Weitere Aktionen"><i class="ti ti-dots"></i></button></span></div>
+    <dialog class="nav-sheet" id="nav-sheet" aria-label="Navigation" data-v2="Sheet navigation"><button class="ibtn" aria-label="Navigation schließen" autofocus><i class="ti ti-x"></i></button><nav aria-label="Anfragen" data-v2="Nav"></nav></dialog>
     <!-- Nav: the app's name with its two primaries beside it (search, create); places with their counts -->
-    <nav class="side" aria-label="Anfragen" data-v2="Nav">
+    <nav class="side" aria-label="Anfragen" data-v2="Nav drawer">
       <div class="brand"><span class="mk"><i class="ti ti-inbox"></i></span>Anfragen<span class="acts"><button class="ibtn" aria-label="Anfragen durchsuchen" data-v2="Button"><i class="ti ti-search"></i></button><button class="ibtn" aria-label="Neue Anfrage" data-v2="Button primary"><i class="ti ti-plus"></i></button></span></div>
       <div class="nav" id="places"></div>
       <div class="nav-label">Teams</div>
@@ -324,7 +338,7 @@
         <span class="spark" role="img" aria-label="Neue Anfragen je Tag, 14 Tage"><span id="spark"></span><small>neu · 14 Tage</small></span>
       </div>
       <div class="exc" id="exceptions" data-v2="Band"></div>
-      <div class="tools" data-v2="Band"><button class="ibtn drawer" aria-label="Seitenleiste öffnen"><i class="ti ti-layout-sidebar"></i></button><span id="count"></span><span class="end">+ Filter</span></div>
+      <div class="tools" data-v2="Bar head"><button class="ibtn drawer" aria-label="Seitenleiste öffnen" aria-controls="nav-sheet" aria-haspopup="dialog" data-v2="Nav.Toggle"><i class="ti ti-layout-sidebar"></i></button><span id="count"></span><span class="end">+ Filter</span><button class="ibtn head-create" aria-label="Neue Anfrage" data-v2="Nav.Primary"><i class="ti ti-plus"></i></button></div>
       <ul class="rows" id="rows" data-v2-anchor="rows"></ul>
       <a class="btn primary fab list-only" href="#" data-v2="Button">
         <i class="ti ti-plus"></i>Neue Anfrage</a>
@@ -336,7 +350,7 @@
       <header class="ohead" data-v2="RecordHead">
         <div class="ohead-top">
           <span class="mk big" id="open-mark"><i class="ti"></i></span>
-          <div class="ohead-name"><h1 id="open-title"></h1><p class="meta" id="open-meta"></p></div>
+          <div class="ohead-name"><h1 id="open-title" data-v2="RecordHead.Name"></h1><p class="meta" id="open-meta"></p></div>
           <span class="acts"><a class="btn primary" href="#" data-v2="Button primary floats">Antworten</a><button class="ibtn" aria-label="Weitere Aktionen" data-v2="Menu"><i class="ti ti-dots"></i></button><a class="ibtn close" href="#" data-v2="Button closes"><i class="ti ti-x" aria-hidden="true"></i><span class="sr">Anfrage schließen</span></a></span>
         </div>
         <dl class="facts">
@@ -460,6 +474,15 @@
       navItem(el("i", { className: "ti ti-check" }), "Erledigt"),
     );
     for (const t of Object.keys(teams)) $("teams").append(navItem(mark(t), t, ready ? data.teams[t] : undefined));
+    // Same navigation in the standalone sheet; native dialog owns focus, Escape and focus return.
+    const sheet = $("nav-sheet");
+    for (const child of document.querySelector(".side").children) {
+      const copy = child.cloneNode(true);
+      copy.removeAttribute("id");
+      sheet.querySelector("nav").append(copy);
+    }
+    for (const toggle of document.querySelectorAll('[data-v2="Nav.Toggle"]')) toggle.addEventListener("click", () => sheet.showModal());
+    sheet.querySelector("button").addEventListener("click", () => sheet.close());
 
     // the statement: the one number that answers the screen's question, and the exceptions under it
     $("hero").textContent = !ready ? "–" : n(data.today);
@@ -492,7 +515,7 @@
         $("rows").append(
           el("li", { className: "row", dataset: { v2: "Row" }, ...(x === data.rows[0] ? { ariaCurrent: "true" } : {}) },
             mark(x.team),
-            el("span", { className: "l" }, el("a", { className: "t", href: `/requests/${data.rows.indexOf(x) + 1}`, dataset: { v2: "Row.Link" } }, x.title), el("span", { className: "when" }, x.when)),
+            el("span", { className: "l" }, el("span", { dataset: { v2: "Row.Title" } }, el("a", { className: "t", href: `/requests/${data.rows.indexOf(x) + 1}`, dataset: { v2: "Row.Link" } }, x.title)), el("span", { className: "when" }, x.when)),
             el("span", { className: "l" }, el("span", { className: "m" }, `${x.customer ?? "ohne Kunde"} · ${x.team}`), el("span", { className: `st ${s.tone}` }, s.word))),
         );
         });
@@ -518,36 +541,26 @@
     const fitColumns = () => document.querySelectorAll(".positions").forEach((table) => {
       if (!table.checkVisibility()) return;
       const names = [...table.querySelectorAll(".part")];
-      for (const name of names) {
-        name.dataset.full ??= name.textContent;
-        name.textContent = name.dataset.full;
-        name.title = name.dataset.full;
-      }
-      table.removeAttribute("data-drop-code");
-      const needsRoom = names.some((name) => {
+      const overflows = (name) => {
         const range = document.createRange();
         range.selectNodeContents(name);
         const cell = name.closest("td");
         return range.getBoundingClientRect().right > cell.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(cell).paddingRight);
-      });
-      table.toggleAttribute("data-drop-code", needsRoom);
-      // Only after free width and the lesser column: at most two lines, ending at a word boundary.
-      // A longer full name remains in the title and belongs in the detail; never clamp through a word.
-      for (const name of names) {
-        const words = name.dataset.full.split(/\s+/);
-        const range = document.createRange();
-        const tooTall = () => {
-          range.selectNodeContents(name);
-          return range.getBoundingClientRect().height > 2 * Number.parseFloat(getComputedStyle(name).lineHeight);
-        };
-        while (words.length > 1 && tooTall()) {
-          words.pop();
-          name.textContent = words.join(" ") + "…";
-        }
-      }
+      };
+      for (const name of names) delete name.dataset.oneWord;
+      table.removeAttribute("data-drop-code");
+      table.toggleAttribute("data-drop-code", names.some(overflows));
+      // After free width and the lesser column the names wrap between words and are never cut (two lines are the
+      // aim); only a word wider than the whole line wraps inside.
+      for (const name of names) if (overflows(name)) name.dataset.oneWord = "";
     });
-    // Keep whole words at a narrow edge, with the full name available. A word too long for the edge wraps whole.
-    const fitNames = () => document.querySelectorAll(".row .t, .row .m, .next b").forEach((node) => {
+    // Row titles wrap between words and are never cut; only a word wider than the title's line wraps inside.
+    const fitTitles = () => document.querySelectorAll('.row [data-v2="Row.Title"]').forEach((node) => {
+      delete node.dataset.oneWord;
+      if (node.scrollWidth > node.clientWidth) node.dataset.oneWord = "";
+    });
+    // Keep secondary names at a word boundary, with their full value available.
+    const fitNames = () => document.querySelectorAll(".row .m, .next b").forEach((node) => {
       if (!node.checkVisibility()) return;
       node.dataset.full ??= node.textContent;
       const full = node.dataset.full;
@@ -573,7 +586,8 @@
       if (!states.includes("loading")) return;
       for (const pane of document.querySelectorAll('[data-v2^="Pane"]')) {
         pane.querySelector(".loading-shape")?.remove();
-        const held = [...pane.children];
+        // Navigation and creating stay reachable while data refetches; only its count/filter words give way.
+        const held = [...pane.children].filter((child) => !child.matches(".tools"));
         for (const child of held) child.removeAttribute("data-loading-held");
         const box = pane.getBoundingClientRect();
         const skeleton = el("div", { className: "loading-shape", dataset: { v2: "Loading" }, ariaHidden: "true" });
@@ -609,9 +623,9 @@
     };
     const fit = () => {
       for (const held of document.querySelectorAll("[data-loading-held]")) held.removeAttribute("data-loading-held");
-      fitColumns(); fitNames(); loadingShape();
+      fitColumns(); fitTitles(); fitNames(); loadingShape();
     };
-    document.fonts.ready.then(fit);
+    document.fonts.ready.then(() => { fit(); if (states.includes("menu")) sheet.showModal(); });
     addEventListener("resize", fit);
     addEventListener("hashchange", () => location.reload());
   </script>

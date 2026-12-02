@@ -16,9 +16,9 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { Cells, Pane, Tiles, Workspace } = await import("./layout");
 const { Check, Choice, Field, Input, Select } = await import("./controls");
 const { List, Row, Table, Text } = await import("./content");
-const { CodeFigure, Nav, Steps, Tabs } = await import("./components");
+const { CodeFigure, Nav, Notice, Steps, Tabs } = await import("./components");
 const { readWidthCookie, retainedWidth } = await import("./width-cookie");
-const { Button } = await import("./button");
+const { ActionButton, Button } = await import("./button");
 const { Empty } = await import("./states");
 const { Heat } = await import("./heat");
 const { Section } = await import("./structure");
@@ -28,6 +28,22 @@ const { StatusRow } = await import("./components");
 const { Reactions } = await import("./reactions");
 const { checkReactionMessages } = await import("./reaction-messages");
 const { Demo: FieldOverflowDemo, MarkedLabel, longLabel } = await import("../../test/v2-field-overflow.demo");
+
+test("busy actions send their state, original name and spinner without native disabling", () => {
+  const action = { label: "Try again", icon: "refresh", busy: true, onClick: () => undefined };
+  const markup = renderToString(() => [
+    createComponent(Notice, { tone: "bad", children: "Delivery updates could not load.", primary: action }),
+    createComponent(Notice, { tone: "bad", children: "Delivery updates could not load.", actions: [{ ...action, icon: undefined }] }),
+    createComponent(Row, { lines: ["Delivery 1042"], action }),
+    createComponent(Empty, { icon: "inbox", text: "No delivery updates loaded.", action }),
+    createComponent(ActionButton, { action, iconOnly: true }),
+  ]);
+  expect(markup.match(/aria-busy="true"/g)).toHaveLength(5);
+  expect(markup.match(/aria-disabled="true"/g)).toHaveLength(5);
+  expect(markup.match(/class="k2-btn-busy"/g)).toHaveLength(5);
+  expect(markup.match(/class="k2-btn-label">Try again/g)).toHaveLength(4);
+  expect(markup).not.toMatch(/ disabled(?:[ =>])/);
+});
 
 test("number targets arrive once with readable names before JavaScript", () => {
   const markup = renderToString(() => [
