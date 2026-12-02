@@ -55,6 +55,11 @@ test("Core self identity returns only the authenticated person's identity", asyn
   expect(await response.json()).toEqual({ kind: "user", id: user.id, name: user.displayName || user.uid });
 });
 
+test("Core self identity requires a Cloud read scope for OAuth credentials", async () => {
+  spies.push(spyOn(oauthTokens, "verifyAccessToken").mockResolvedValue({ kind: "user", user, scopes: ["openid"], payload: {} }));
+  expect((await request()).status).toBe(403);
+});
+
 test("Core self identity keeps agent, standalone and delegated accounts distinct", async () => {
   const verify = spyOn(oauthTokens, "verifyAccessToken");
   spies.push(verify);

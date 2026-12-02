@@ -33,13 +33,12 @@ const routes = new Hono<AuthContext>()
 See [Request middleware](/en/docs/server/middleware) for the complete router
 order.
 
-## Accepted credentials
-
-### Read your current identity
+## Read your current identity
 
 `GET /api/identity` returns the identity authenticated for that request. It
 requires a valid Cloud credential, without an administrator role or a directory
-grant. The response is private and is never cached:
+grant. OAuth tokens need `read`, `write`, or `admin`. The response is private
+and is never cached:
 
 ```json
 {"kind":"service_account","id":"22222222-2222-4222-8222-222222222222","name":"Build agent","serviceAccountKind":"agent"}
@@ -48,14 +47,20 @@ grant. The response is private and is never cached:
 A person receives `kind: "user"`, `id`, and `name`, without
 `serviceAccountKind`. A personal API key reports `kind: "service_account"`
 and `serviceAccountKind: "user_delegated"`; it still acts with its person's
-grants. An agent has kind `agent` or the older `standalone`. The response
+grants. Use `isAgentServiceAccountKind` from `@k2b/cloud/contracts` to recognize
+`agent` and the older `standalone`. Resource-bound credentials report
+`resource_bound`. The response
 contains no token, credential metadata, roles, or group memberships, and
 grants no access. Models-only keys cannot use this endpoint.
 
 Clients can validate the response with `RequestIdentitySchema` from
 `@k2b/cloud/contracts`. A local profile name or a decoded, unverified token
-does not establish the account kind. Older servers return `404` and cannot
-provide this identity contract.
+does not establish the account kind. Ignore extra fields and treat unknown
+account kinds as non-agent. Older servers can return `404`, or `403` with
+`code: "app_access_denied"` for credentials without Core access. Neither
+response establishes an agent identity.
+
+## Accepted credentials
 
 ### Credential selection
 

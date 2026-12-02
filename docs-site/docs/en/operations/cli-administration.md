@@ -24,9 +24,10 @@ but their unclassified reconnect failures keep retrying until Stop.
 
 ## Read diagnostics
 
-Core now provides `GET /api/identity` for clients that need the current
+Core provides `GET /api/identity` for clients that need the current
 credential's account kind. This additive contract requires an updated Core;
-older servers return `404`. It does not change existing login or permission
+older servers can return `404`, or `403 app_access_denied` for credentials
+without Core access. It does not change existing login or permission
 rules. See [Request identity](/en/docs/identity/authentication#read-your-current-identity).
 
 ```bash

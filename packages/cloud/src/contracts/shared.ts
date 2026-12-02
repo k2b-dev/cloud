@@ -274,15 +274,13 @@ export { isAgentServiceAccountKind } from "./service-account-kinds";
 
 /** Minimal server-verified identity of the credential presented to Core. */
 export const RequestIdentitySchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("user"), id: z.uuid(), name: z.string() }).strict(),
-  z
-    .object({
-      kind: z.literal("service_account"),
-      id: z.uuid(),
-      name: z.string(),
-      serviceAccountKind: ServiceAccountKindSchema,
-    })
-    .strict(),
+  z.object({ kind: z.literal("user"), id: z.uuid(), name: z.string() }),
+  z.object({
+    kind: z.literal("service_account"),
+    id: z.uuid(),
+    name: z.string(),
+    serviceAccountKind: ServiceAccountKindSchema,
+  }),
 ]);
 export type RequestIdentity = z.infer<typeof RequestIdentitySchema>;
 

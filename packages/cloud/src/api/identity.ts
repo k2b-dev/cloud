@@ -7,6 +7,7 @@ import { type AuthContext, auth, jsonResponse, requiresAuth } from "../server";
 export const identityRoutes = new Hono<AuthContext>().get(
   "/",
   auth.requireRole("authenticated"),
+  auth.requireOAuthScope("read", "write", "admin"),
   describeRoute({
     tags: ["Identity"],
     summary: "Read the authenticated request identity",
@@ -15,6 +16,7 @@ export const identityRoutes = new Hono<AuthContext>().get(
     responses: {
       200: jsonResponse(RequestIdentitySchema, "Current request identity"),
       401: jsonResponse(ErrorResponseSchema, "Authentication required"),
+      403: jsonResponse(ErrorResponseSchema, "Cloud OAuth scope required"),
     },
   }),
   (c) => {
