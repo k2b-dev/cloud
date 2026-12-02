@@ -2,7 +2,17 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, set
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness, type DomTestHarness } from "../../../../../../ui/test/dom";
-import { DETAIL_PANEL_STATE_EVENT, DETAIL_PANEL_TOGGLE_EVENT, RECONNECT_EVENT, SYNC_STATE_EVENT, TOC_UPDATE_EVENT } from "./events";
+import {
+  ACTIVE_HEADING_EVENT,
+  DETAIL_PANEL_STATE_EVENT,
+  DETAIL_PANEL_TOGGLE_EVENT,
+  PRESENCE_EVENT,
+  PRESENCE_LOCATIONS_EVENT,
+  PRESENCE_STATUS_EVENT,
+  RECONNECT_EVENT,
+  SYNC_STATE_EVENT,
+  TOC_UPDATE_EVENT,
+} from "./events";
 
 const now = "2026-10-16T19:30:00.000Z";
 /** Waits for a condition; the test's own timeout bounds it. */
@@ -668,6 +678,99 @@ describe("the note details on v2: recovery and pagination", () => {
       await until(() => versionReads.length === 1);
       await Bun.sleep(20);
       expect(section("Inhalt")?.querySelector(".nb-chg[title]")).toBeNull();
+    } finally {
+      dispose();
+    }
+  });
+
+  test("a comparison that fails says so, and Retry compares again; the message stays until the answer", async () => {
+    const { extractOutline } = await import("./toc");
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    answerVersion = () => Response.json({ message: "Unavailable" }, { status: 503 });
+    const dispose = await renderPanel(true, { tocItems: extractOutline("# Plan\n## Ziele\nNeu\n## Termine\nMontag") });
+    const failed = () => dom.root.querySelector(".nb-tleg-failed")?.textContent;
+    try {
+      await until(() => failed() !== undefined);
+      expect(failed()).toBe("Der Vergleich lädt nicht.");
+      expect(section("Inhalt")?.querySelector(".nb-tn .nb-chg")).toBeNull();
+      answerVersion = async () => {
+        await gate;
+        return Response.json({
+          version: { createdAt: "2026-10-15T08:00:00.000Z", contentMd: "# Plan\n## Ziele\nAlt\n## Termine\nMontag" },
+        });
+      };
+      button("Erneut versuchen")!.click();
+      await until(() => versionReads.length === 2);
+      expect(failed()).toBe("Der Vergleich lädt nicht.");
+      release();
+      await until(() => failed() === undefined);
+      expect(
+        [...dom.root.querySelectorAll(".nb-tn")]
+          .filter((row) => row.querySelector(".nb-chg"))
+          .map((row) => row.querySelector(".nb-nm")?.textContent),
+      ).toEqual(["Ziele"]);
+      expect(section("Inhalt")?.querySelector(".nb-tleg a")?.textContent?.trim()).toBe("Änderungen ansehen");
+    } finally {
+      release();
+      dispose();
+    }
+  });
+
+  test("a heading below the drawn levels counts for the nearest one above it: reading, writing, tasks and changes", async () => {
+    const { extractOutline } = await import("./toc");
+    const text = (deep: string) =>
+      `# Plan\n## Halle\n### Rampe\n#### Tor\n- [x] Licht\n##### Schloss\n- [ ] Riegel\n${deep}\n###### Schlüssel\n## Hof\nFrei`;
+    answerVersion = () => Response.json({ version: { createdAt: "2026-10-15T08:00:00.000Z", contentMd: text("Alt") } });
+    const outline = extractOutline(text("Neu"));
+    const schloss = outline.find((item) => item.text === "Schloss")!.id;
+    const schluessel = outline.find((item) => item.text === "Schlüssel")!.id;
+    const dispose = await renderPanel(true, { tocItems: outline });
+    const row = (name: string) =>
+      [...dom.root.querySelectorAll<HTMLElement>(".nb-tn")].find((item) => item.querySelector(".nb-nm")?.textContent === name)!;
+    const send = (type: string, detail: unknown) => window.dispatchEvent(new CustomEvent(type, { detail }));
+    try {
+      expect([...dom.root.querySelectorAll(".nb-tn .nb-nm")].map((item) => item.textContent)).toEqual(["Halle", "Rampe", "Tor", "Hof"]);
+      expect(row("Tor").querySelector(".nb-tk")?.textContent).toBe("1/2");
+      await until(() => row("Tor").querySelector(".nb-chg") !== null);
+      expect(dom.root.querySelectorAll(".nb-tn .nb-chg")).toHaveLength(1);
+      // reading under the H5 and the H6
+      for (const id of [schloss, schluessel]) {
+        send(ACTIVE_HEADING_EVENT, { id });
+        expect([...dom.root.querySelectorAll(".nb-tn[aria-current]")]).toEqual([row("Tor")]);
+      }
+      // someone writes under the H6
+      send(PRESENCE_STATUS_EVENT, { status: "live" });
+      send(PRESENCE_EVENT, [{ userId: "mara", displayName: "Mara Lind", avatarHash: null, color: "#15803d", peerCount: 1 }]);
+      send(PRESENCE_LOCATIONS_EVENT, { mara: { writing: true, headingId: schluessel, headingText: "Schlüssel" } });
+      expect(row("Tor").querySelector(".nb-faces")).not.toBeNull();
+      expect(dom.root.querySelectorAll(".nb-tn .nb-faces")).toHaveLength(1);
+    } finally {
+      dispose();
+    }
+  });
+
+  test("two notebooks of the same name are two groups of backlinks", async () => {
+    const link = (index: number, notebookId: string) => ({
+      noteId: `n${index}`,
+      title: `Notiz ${index}`,
+      notebookId,
+      notebookName: "Handbuch",
+      notebookTotal: notebookId === "Book02" ? 2 : 1,
+      updatedAt: now,
+    });
+    const dispose = await renderPanel(true, {
+      backlinks: [link(1, "Book02"), link(2, "Book02"), link(3, "Book03")],
+      backlinksTotal: 3,
+    });
+    try {
+      dom.root.querySelector<HTMLButtonElement>('.nb-ix button[data-view="linkedBy"]')!.click();
+      await until(() => dom.root.querySelector(".nb-grp") !== null);
+      expect(
+        [...dom.root.querySelectorAll(".nb-lrows > li")].map((item) => item.querySelector(".nb-nm")?.textContent ?? item.textContent),
+      ).toEqual(["Handbuch2", "Notiz 1", "Notiz 2", "Handbuch1", "Notiz 3"]);
     } finally {
       dispose();
     }

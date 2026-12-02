@@ -443,6 +443,9 @@
 .nb-details .nb-tleg-key[data-shown] {
   visibility: visible;
 }
+.nb-details .nb-tleg-failed {
+  color: var(--k2-bad);
+}
 .nb-details .nb-tleg .nb-lnk {
   margin-left: auto;
 }

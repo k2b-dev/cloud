@@ -522,6 +522,7 @@ export const notebookWorkspaceMessages = i18n.define({
       serviceAccount: "Service",
       tagsHint: "Add one with #name in the text.",
       addTag: "+ Tag",
+      compareFailed: "The comparison does not load.",
       extent: "Length",
       size: "Size",
       words: ({ count }: { count: number }) =>
@@ -1128,6 +1129,7 @@ export const notebookWorkspaceMessages = i18n.define({
       serviceAccount: "Dienst",
       tagsHint: "Mit #name im Text vergeben.",
       addTag: "+ Tag",
+      compareFailed: "Der Vergleich lädt nicht.",
       extent: "Umfang",
       size: "Größe",
       words: ({ count }) => i18n.plural(count, "de", { one: `${count} Wort`, other: `${count.toLocaleString("de")} Wörter` }),

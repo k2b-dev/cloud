@@ -144,6 +144,8 @@ export const OutlineMap = (props: {
   more?: { label: string; expanded: boolean; onToggle: () => void };
   /** Whether a dot stands anywhere: the legend's dot and words show only then, its line always. */
   anyChanged: boolean;
+  /** The comparison with yesterday failed: said in the legend's place, with its retry where the changes are linked. */
+  failed?: { label: string; retry: string; onRetry: () => void };
   changes: { label: string; href: string };
 }) => (
   <section class="nb-dsec" aria-labelledby="nb-details-contents">
@@ -169,13 +171,31 @@ export const OutlineMap = (props: {
     </Show>
     {/* The legend's line stands from the first picture on, so the dots arriving after the panel opened move nothing. */}
     <div class="nb-tleg">
-      <span class="nb-tleg-key" data-shown={props.anyChanged ? "" : undefined} aria-hidden={props.anyChanged ? undefined : "true"}>
-        <span class="nb-chg" />
-        {props.words.changed}
-      </span>
-      <a class="nb-lnk" href={props.changes.href}>
-        {props.changes.label}
-      </a>
+      <Show
+        when={props.failed}
+        fallback={
+          <>
+            <span class="nb-tleg-key" data-shown={props.anyChanged ? "" : undefined} aria-hidden={props.anyChanged ? undefined : "true"}>
+              <span class="nb-chg" />
+              {props.words.changed}
+            </span>
+            <a class="nb-lnk" href={props.changes.href}>
+              {props.changes.label}
+            </a>
+          </>
+        }
+      >
+        {(failed) => (
+          <>
+            <span class="nb-tleg-failed" role="alert">
+              {failed().label}
+            </span>
+            <button type="button" class="nb-lnk" onClick={failed().onRetry}>
+              {failed().retry}
+            </button>
+          </>
+        )}
+      </Show>
     </div>
   </section>
 );
@@ -312,7 +332,16 @@ export const IndexSection = (props: {
 );
 
 /** A note in a list of links: its notebook for the group header, and what the row shows. */
-export type LinkRow = { key: string; title: string; href: string; meta: string; group: string; groupCount?: string; color?: string };
+export type LinkRow = {
+  key: string;
+  title: string;
+  href: string;
+  meta: string;
+  group: string;
+  groupId: string;
+  groupCount?: string;
+  color?: string;
+};
 
 /**
  * An opened list of links in the panel: the search field (`search`), the notes grouped by notebook with each group's
@@ -327,7 +356,7 @@ export const LinkList = (props: { label: string; search?: JSX.Element; rows: Lin
       <For each={props.rows}>
         {(row, index) => (
           <>
-            <Show when={props.grouped && (index() === 0 || props.rows[index() - 1]?.group !== row.group)}>
+            <Show when={props.grouped && (index() === 0 || props.rows[index() - 1]?.groupId !== row.groupId)}>
               <li class="nb-grp">
                 {row.group}
                 <Show when={row.groupCount}>

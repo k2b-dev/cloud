@@ -99,6 +99,7 @@ import {
   SYNC_STATE_EVENT,
   SYNC_STATE_REQUEST_EVENT,
   type SyncStateEventDetail,
+  TAGS_UPDATE_EVENT,
   TASKS_UPDATE_EVENT,
   TOC_SCROLL_EVENT,
   TOC_UPDATE_EVENT,
@@ -337,6 +338,8 @@ export default function NoteDetails(props: NoteDetailsProps) {
   };
   onCleanup(() => clearTimeout(searchTimer));
   const [relations, setRelations] = createSignal<NoteDetailRelations>(props.relations);
+  /** The tags of the note's text: the server's first, then the editor's after each pause, also after an undo. */
+  const [tags, setTags] = createSignal(props.relations.tags);
   const [createdAt, setCreatedAt] = createSignal(props.createdAt);
   const [updatedAt, setUpdatedAt] = createSignal(props.updatedAt);
   const [lockedAt, setLockedAt] = createSignal(props.lockedAt);
@@ -695,6 +698,10 @@ export default function NoteDetails(props: NoteDetailsProps) {
       const detail = (event as CustomEvent<NamedBlockSummary[]>).detail;
       if (Array.isArray(detail)) setNamedBlocks(detail);
     };
+    const onTagsUpdate = (event: Event) => {
+      const detail = (event as CustomEvent<string[]>).detail;
+      if (Array.isArray(detail)) setTags(detail);
+    };
     const onSoftNavigated = (event: Event) => {
       const detail = (event as CustomEvent<SoftNavigatedDetail>).detail;
       if (!detail?.noteId) return;
@@ -726,6 +733,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
       setView("main");
       setOutlineExpanded(false);
       setRelations(detail.relations);
+      setTags(detail.relations.tags);
       setActivityExpanded(false);
       const ids = detail.attachments.map((attachment) => attachment.id);
       setAttachmentSnapshot({ source: buildAttachmentSource(detail.noteId, ids), attachments: detail.attachments });
@@ -752,6 +760,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
     window.addEventListener(TOC_UPDATE_EVENT, onTocUpdate);
     window.addEventListener(ACTIVE_HEADING_EVENT, onActiveHeading);
     window.addEventListener(TASKS_UPDATE_EVENT, onTasksUpdate);
+    window.addEventListener(TAGS_UPDATE_EVENT, onTagsUpdate);
     window.addEventListener(ATTACHMENTS_UPDATE_EVENT, onAttachmentsUpdate);
     window.addEventListener(NAMED_BLOCKS_UPDATE_EVENT, onNamedBlocksUpdate);
     window.addEventListener(PRESENCE_EVENT, onPresenceUpdate);
@@ -770,6 +779,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
       window.removeEventListener(TOC_UPDATE_EVENT, onTocUpdate);
       window.removeEventListener(ACTIVE_HEADING_EVENT, onActiveHeading);
       window.removeEventListener(TASKS_UPDATE_EVENT, onTasksUpdate);
+      window.removeEventListener(TAGS_UPDATE_EVENT, onTagsUpdate);
       window.removeEventListener(ATTACHMENTS_UPDATE_EVENT, onAttachmentsUpdate);
       window.removeEventListener(NAMED_BLOCKS_UPDATE_EVENT, onNamedBlocksUpdate);
       window.removeEventListener(PRESENCE_EVENT, onPresenceUpdate);
@@ -1127,17 +1137,42 @@ export default function NoteDetails(props: NoteDetailsProps) {
 
   // ── The note's map (mockup B) ─────────────────────────────────────────
 
-  /** The outline down to its third level (B3: "bis Ebene 3"), deeper headings belong to the one above them. */
-  const mapItems = createMemo(() => {
+  /** Which drawn heading stands for each one of the outline: itself, or the nearest one above it with a lower level. */
+  const standIns = (drawn: ReadonlySet<string>) => {
+    const standIn = new Map<string, string | undefined>();
+    const above: { level: number; id: string | undefined }[] = [];
+    for (const item of outline()) {
+      while (above.length > 0 && above.at(-1)!.level >= item.level) above.pop();
+      const id = drawn.has(item.id) ? item.id : above.at(-1)?.id;
+      standIn.set(item.id, id);
+      above.push({ level: item.level, id });
+    }
+    return standIn;
+  };
+  const idsOf = (items: OutlineEntry[]) => new Set(items.map((item) => item.id));
+  /** The outline down to its third level (B3: "bis Ebene 3"); what is deeper counts for the heading that stands for it. */
+  const drawnItems = createMemo(() => {
     const base = outlineBase();
     return outline().filter((item) => item.level - base <= OUTLINE_DEPTH);
   });
+  const mapStandIns = createMemo(() => standIns(idsOf(drawnItems())));
+  const mapItems = createMemo(() => {
+    const tasks = new Map<string, TaskProgress>();
+    for (const item of outline()) {
+      const id = mapStandIns().get(item.id);
+      if (!id || !item.tasks) continue;
+      const sum = tasks.get(id) ?? { done: 0, total: 0 };
+      tasks.set(id, { done: sum.done + item.tasks.done, total: sum.total + item.tasks.total });
+    }
+    return drawnItems().map((item) => ({ ...item, tasks: tasks.get(item.id) }));
+  });
+  const currentHeading = createMemo(() => mapStandIns().get(activeHeading() ?? "") ?? null);
   /** The open part of the map: its first headings, and the current one with the headings above it, never folded away. */
   const shownItems = createMemo(() => {
     const items = mapItems();
     if (outlineExpanded() || items.length <= OUTLINE_OPEN) return items;
     const keep = new Set(items.slice(0, OUTLINE_OPEN));
-    const current = items.findIndex((item) => item.id === activeHeading());
+    const current = items.findIndex((item) => item.id === currentHeading());
     if (current >= OUTLINE_OPEN) {
       let level = items[current]!.level;
       keep.add(items[current]!);
@@ -1154,7 +1189,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
   /**
    * "Changed since yesterday": the digests of the note's sections in its newest version older than a day, read once
    * when the panel opens for a note (one statement, `version-before`); the comparison runs here whenever the editor
-   * sends a new outline after a pause. A note without such a version, or a failed read, shows no dots.
+   * sends a new outline after a pause. A note without such a version shows no dots; a failed read says so with Retry.
    */
   const baseline = query.create<string, { noteId: string; digests: Map<string, string> | null }>({
     source: noteId,
@@ -1169,24 +1204,38 @@ export default function NoteDetails(props: NoteDetailsProps) {
       return { noteId: id, digests: version ? new Map(extractOutline(version.contentMd).map((item) => [item.id, item.digest])) : null };
     },
   });
+  /** The note whose comparison failed; it stays through the retry, so the message and the button stand until the answer. */
+  const baselineFailedFor = createMemo<string | undefined>((failed) => {
+    if (baseline.error()) return noteId();
+    return (baseline.loading() || baseline.refreshing()) && failed === noteId() ? failed : undefined;
+  });
   const changedHeadings = createMemo(() => {
     const changed = new Set<string>();
     const base = baseline.data();
     if (!base?.digests || base.noteId !== noteId()) return changed;
-    for (const item of mapItems()) if (item.digest !== undefined && base.digests.get(item.id) !== item.digest) changed.add(item.id);
+    for (const item of outline()) {
+      const id = item.digest !== undefined && base.digests.get(item.id) !== item.digest && mapStandIns().get(item.id);
+      if (id) changed.add(id);
+    }
     return changed;
   });
   /** The open part of the map as a tree: each heading under the nearest one above it with a lower level. */
   const mapRows = createMemo<MapRow[]>(() => {
     const roots: MapRow[] = [];
     const stack: { level: number; row: MapRow }[] = [];
+    const shown = standIns(idsOf(shownItems()));
+    const writers = new Map<string, DetailPresencePerson[]>();
+    for (const [headingId, people] of writersByHeading()) {
+      const id = shown.get(headingId);
+      if (id) writers.set(id, [...(writers.get(id) ?? []), ...people]);
+    }
     for (const item of shownItems()) {
       const row: MapRow = {
         id: item.id,
         text: item.text || t().untitled,
         tasks: item.tasks,
         changed: changedHeadings().has(item.id),
-        writers: (writersByHeading().get(item.id) ?? []).map(face),
+        writers: (writers.get(item.id) ?? []).map(face),
         children: [],
       };
       while (stack.length > 0 && stack.at(-1)!.level >= item.level) stack.pop();
@@ -1292,6 +1341,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
     href: `/app/notebooks/${link.notebookId}/notes/${link.noteId}`,
     meta: grouped || link.notebookId === props.currentNotebookId ? relative(link.updatedAt) : link.notebookName,
     group: link.notebookName,
+    groupId: link.notebookId,
     groupCount: link.notebookTotal !== undefined ? formatCount(link.notebookTotal) : undefined,
   });
   /** The open list's head: its name, its count and the note it belongs to. */
@@ -1466,7 +1516,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
                       tasks={tasks()}
                       tasksLabel={t().noteTasks({ done: tasks().done, total: tasks().total })}
                       rows={mapRows()}
-                      current={activeHeading()}
+                      current={currentHeading()}
                       words={{
                         tasks: (done, total) => t().tasksDone({ done, total }),
                         changed: t().changedSinceYesterday,
@@ -1483,6 +1533,11 @@ export default function NoteDetails(props: NoteDetailsProps) {
                           : undefined
                       }
                       anyChanged={changedHeadings().size > 0}
+                      failed={
+                        baselineFailedFor()
+                          ? { label: t().compareFailed, retry: t().retry, onRetry: () => void baseline.refresh() }
+                          : undefined
+                      }
                       changes={{ label: t().viewChanges, href: buildVersionsUrl(props.notebookId, noteId()) }}
                     />
                   </Show>
@@ -1547,11 +1602,11 @@ export default function NoteDetails(props: NoteDetailsProps) {
                   tagsLabel={t().tags}
                   tags={
                     <Show
-                      when={relations().tags.length > 0 || canEditText()}
+                      when={tags().length > 0 || canEditText()}
                       fallback={<span class="nb-quiet">{props.canWrite ? t().tagsHint : t().noneYet}</span>}
                     >
                       <span class="nb-chips">
-                        <For each={relations().tags}>
+                        <For each={tags()}>
                           {(tag) => (
                             <a class="nb-chip" href={buildTagPageUrl(props.notebookId, tag, props.presentationMode)}>
                               {tag}

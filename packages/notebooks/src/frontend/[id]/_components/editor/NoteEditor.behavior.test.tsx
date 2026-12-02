@@ -184,6 +184,71 @@ describe("Notebook attachment and recovery surface integration", () => {
     expect(completionStatus(app.view.state)).not.toBeNull();
   });
 
+  test("the details' tags follow the note's text: a tag typed after \"+ Tag\", and its undo", async () => {
+    await using app = await mount("Intro\n\n#ware");
+    const network = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(async () => Response.json({ version: null }), { preconnect: fetch.preconnect }),
+    );
+    const { default: NoteDetails } = await import("../detail/NoteDetails");
+    const { LocaleProvider } = loaded!;
+    const panel = document.body.appendChild(document.createElement("div"));
+    const dispose = render(
+      () => (
+        <LocaleProvider locale="de">
+          <NoteDetails
+            mode="edit"
+            initialActivity={null}
+            initiallyOpen
+            fullWidth={false}
+            tocItems={[]}
+            taskProgress={{ done: 0, total: 0 }}
+            attachments={[]}
+            backlinks={[]}
+            backlinksTotal={0}
+            relations={{ outgoing: [], tags: ["ware"] }}
+            accessVisible={false}
+            canManageAccess={false}
+            namedBlocks={[]}
+            currentNotebookId="Book01"
+            notebookId="Book01"
+            noteId="Note01"
+            noteTitle="Note"
+            contentMd={"Intro\n\n#ware"}
+            createdAt="2026-01-01T00:00:00Z"
+            updatedAt="2026-01-01T00:00:00Z"
+            lockedAt={null}
+            historyIncomplete={false}
+            isLocked={false}
+            canWrite
+            currentUserId="User01"
+            initialCommentsPage={{ items: [], page: 1, perPage: 30, total: 0, hasNext: false }}
+            dateConfig={{ locale: "de", timeZone: "UTC" }}
+            now="2026-01-01T00:00:00Z"
+          />
+        </LocaleProvider>
+      ),
+      panel,
+    );
+    const chips = () => [...panel.querySelectorAll(".nb-chip")].map((chip) => chip.textContent?.trim());
+    const until = async (expected: string[]) => {
+      while (chips().join() !== expected.join()) await Bun.sleep(10);
+    };
+    try {
+      expect(chips()).toEqual(["ware", "+ Tag"]);
+      [...panel.querySelectorAll<HTMLButtonElement>(".nb-chip")].at(-1)!.click();
+      const end = app.view.state.selection.main.head;
+      app.view.dispatch({ changes: { from: end, insert: "rampe" }, userEvent: "input.type" });
+      expect(app.view.state.doc.toString()).toBe("Intro\n\n#ware #rampe");
+      await until(["ware", "rampe", "+ Tag"]);
+      app.provider().undoManager!.undo();
+      await until(["ware", "+ Tag"]);
+    } finally {
+      dispose();
+      panel.remove();
+      network.mockRestore();
+    }
+  });
+
   test("the attachment picker remains available while a table cell has focus", async () => {
     await using app = await mount("| Item | Cost |\n| --- | ---: |\n| Paper | 4 |");
     const cell = app.view.contentDOM.querySelector<HTMLElement>(".k2b-ste-cell");
