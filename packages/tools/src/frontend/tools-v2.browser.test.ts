@@ -334,6 +334,108 @@ test("Markdown becomes a PDF in the preview, and a change marks it stale", async
   }
 }, 30_000);
 
+for (const width of [1440, 390])
+  test(`${width}: PDF rendering exposes busy and cancel, preserves the submitted input and downloads its result`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 900 }, acceptDownloads: true });
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let sent = () => {};
+    const requested = new Promise<void>((resolve) => {
+      sent = resolve;
+    });
+    const payloads: unknown[] = [];
+    await page.route("**/tools/api/markdown/pdf", async (route) => {
+      payloads.push(route.request().postDataJSON());
+      sent();
+      await gate;
+      if (!page.isClosed()) await route.fulfill({ contentType: "application/pdf", body: Buffer.from("%PDF-1.4\n%fixture\n") });
+    });
+    try {
+      await page.goto(`${server.url.href}?screen=markdown-pdf`);
+      await page.getByRole("textbox", { name: "Markdown" }).fill("# Angebot 1047");
+      await page.getByRole("textbox", { name: "Dateiname" }).fill("Angebot.pdf");
+      await page.getByRole("button", { name: "PDF erstellen" }).first().click();
+      await requested;
+      await page.getByText("PDF wird erstellt…").waitFor();
+      await page.getByRole("button", { name: "Abbrechen", exact: true }).waitFor();
+      expect(await page.getByRole("button", { name: "PDF erstellen" }).first().isDisabled()).toBe(true);
+      if (shots) await page.screenshot({ path: resolve(shots, `markdown-pdf-busy-light-${width}.png`) });
+      await page.getByRole("textbox", { name: "Markdown" }).fill("# Angebot 1048");
+      release();
+      await page.getByText("Erstelle das PDF erneut, damit es deine letzten Änderungen enthält.").waitFor();
+      expect(payloads).toEqual([{ markdown: "# Angebot 1047", templateId: "document", filename: "Angebot.pdf" }]);
+      const downloaded = page.waitForEvent("download");
+      await page.getByRole("button", { name: "Laden", exact: true }).click();
+      expect((await downloaded).suggestedFilename()).toBe("Angebot.pdf");
+      // A refused next render keeps the draft and the previous downloadable PDF in place.
+      await page.unroute("**/tools/api/markdown/pdf");
+      await page.route("**/tools/api/markdown/pdf", (route) =>
+        route.fulfill({ status: 422, json: { message: "Die Vorlage ist nicht verfügbar." } }),
+      );
+      await page.getByRole("button", { name: "PDF erstellen" }).first().click();
+      await page.getByText("Die Vorlage ist nicht verfügbar.").waitFor();
+      expect(await page.getByRole("textbox", { name: "Markdown" }).inputValue()).toBe("# Angebot 1048");
+      expect(await page.locator("iframe").count()).toBe(1);
+      if (shots) await page.screenshot({ path: resolve(shots, `markdown-pdf-failure-light-${width}.png`) });
+    } finally {
+      release();
+      await page.close();
+    }
+  }, 60_000);
+
+test("a cancelled document conversion unlocks the picker and its late answer never replaces the next result", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let attempts = 0;
+  await page.route("**/tools/api/documents/markdown", async (route) => {
+    const first = ++attempts === 1;
+    if (first) await gate;
+    if (!page.isClosed())
+      await route
+        .fulfill({
+          json: {
+            filename: first ? "first.pdf" : "second.pdf",
+            format: "pdf",
+            markdown: first ? "Old" : "# Current",
+            inputBytes: 10,
+            outputBytes: 9,
+            truncated: false,
+          },
+        })
+        .catch(() => undefined);
+  });
+  const drop = (name: string) =>
+    page.evaluate((filename) => {
+      const files = new DataTransfer();
+      files.items.add(new File(["pdf"], filename, { type: "application/pdf" }));
+      document.body.dispatchEvent(new DragEvent("drop", { dataTransfer: files, bubbles: true, cancelable: true }));
+    }, name);
+  try {
+    await page.goto(`${server.url.href}?screen=document-markdown`);
+    await page.getByRole("button", { name: "Dokument wählen" }).first().waitFor();
+    await drop("first.pdf");
+    await page.getByText("first.pdf wird konvertiert…").waitFor();
+    expect(await page.getByRole("button", { name: "Dokument wählen" }).first().isDisabled()).toBe(true);
+    if (shots) await page.screenshot({ path: resolve(shots, "document-markdown-busy-light-1440.png") });
+    await page.getByRole("button", { name: "Abbrechen", exact: true }).click();
+    await drop("second.pdf");
+    await page.getByRole("heading", { name: "second.pdf" }).waitFor();
+    release();
+    const downloaded = page.waitForEvent("download");
+    await page.getByRole("button", { name: ".md laden", exact: true }).click();
+    expect((await downloaded).suggestedFilename()).toBe("second.md");
+    expect(await page.getByRole("heading", { name: "first.pdf" }).count()).toBe(0);
+  } finally {
+    release();
+    await page.close();
+  }
+}, 60_000);
+
 // The ported document screen (u2-tools-mockup v1) is drawn in a Canvas, which the layout rules do not measure; axe
 // checks what a person with assistive technology meets there: the file's head, both columns and the reading text.
 const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", resolve(import.meta.dir, "../../../ui")), "utf8");

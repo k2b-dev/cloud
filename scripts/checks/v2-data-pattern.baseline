@@ -87,8 +87,6 @@ packages/spaces/src/frontend/[id]/_components/edit/StatusesSection.tsx | 1
 packages/spaces/src/frontend/[id]/_components/edit/TemplateDialog.tsx | 1
 packages/spaces/src/frontend/[id]/_components/edit/WormholesSection.tsx | 1
 packages/spaces/src/frontend/[id]/_components/shared/ItemForm.tsx | 1
-packages/tools/src/frontend/tools/DocumentMarkdown.island.tsx | 1
-packages/tools/src/frontend/tools/MarkdownPdf.island.tsx | 1
 packages/venue/src/frontend/_components/venue-workspace/public-page-editor.tsx | 3
 packages/venue/src/frontend/public/[slug]/feedback/GuestFeedback.port.island.tsx | 1
 packages/venue/src/frontend/screens/LinkDialogs.tsx | 1
