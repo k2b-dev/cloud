@@ -133,8 +133,9 @@ test("unavailable row selections have distinct descriptions before JavaScript", 
   const ids = [...markup.matchAll(/aria-describedby="([^"]+)"/g)].map((match) => match[1]);
   expect(ids).toHaveLength(2);
   expect(new Set(ids).size).toBe(2);
-  // Both row boxes and select-all (no eligible row) are disabled.
-  expect(markup.match(/ disabled/g)).toHaveLength(3);
+  // Both row boxes keep the focus for their reason; select-all has nothing to choose or clear.
+  expect(markup.match(/ aria-disabled="true"/g)).toHaveLength(2);
+  expect(markup.match(/ disabled/g)).toHaveLength(1);
   for (const id of ids) expect(markup).toContain(`id="${id}">${reason}</span>`);
   expect(markup.match(/title="Already part of payment run 1042"/g)).toHaveLength(2);
 });

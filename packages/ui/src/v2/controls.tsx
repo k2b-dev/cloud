@@ -1873,33 +1873,71 @@ const mixed = (input: HTMLInputElement, when: () => boolean) => {
   });
 };
 
+/** The tip with the reason of a box that cannot be chosen, loaded once by the first box that has one. */
+let markReason: Promise<typeof import("./mark-reason")> | undefined;
+const loadMarkReason = () =>
+  (markReason ??= import("./mark-reason").catch((error: unknown) => {
+    // the next box asks again; until then the browser's own hint shows the reason
+    markReason = undefined;
+    throw error;
+  }));
+
 /**
  * A box without visible words, named for assistive technology by a `label` or by the element `labelledBy` (internal:
- * "select all", "select this row", a row's box named by its title).
+ * "select all", "select this row", a row's box named by its title). With `unavailable` it cannot be chosen but still
+ * takes the focus, so the keyboard, a touch and assistive technology reach the reason.
  */
 export const MarkCheck = (
   props: ({ label: string; labelledBy?: undefined } | { label?: undefined; labelledBy: string }) & {
     checked?: boolean | "mixed";
     unavailable?: string;
+    /** The id of the words of the reason, for a row that says it with its own focus. */
+    reasonId?: string;
     disabled?: boolean;
     onChange?: (checked: boolean) => void;
     /** `false`: out of the tab order, where the thing around it takes the focus and Space (a tile of a grid). */
     focusable?: false;
   },
 ) => {
-  const reason = createUniqueId();
+  const own = createUniqueId();
+  const reason = () => props.reasonId ?? own;
+  const [box, setBox] = createSignal<HTMLInputElement>();
+  const [Reason, setReason] = createSignal<typeof import("./mark-reason").MarkReason>();
+  createEffect(() => {
+    if (props.unavailable === undefined || Reason()) return;
+    let here = true;
+    onCleanup(() => {
+      here = false;
+    });
+    void loadMarkReason().then(
+      ({ MarkReason }) => here && setReason(() => MarkReason),
+      () => undefined,
+    );
+  });
   return (
-    <span class="k2-mark" title={props.unavailable} data-disabled={props.disabled || props.unavailable !== undefined ? "" : undefined}>
+    <span
+      class="k2-mark"
+      title={Reason() ? undefined : props.unavailable}
+      data-disabled={props.disabled || props.unavailable !== undefined ? "" : undefined}
+    >
       <input
         class="k2-mark-input"
         type="checkbox"
-        disabled={props.disabled || props.unavailable !== undefined}
-        aria-describedby={props.unavailable !== undefined ? reason : undefined}
+        disabled={props.disabled}
+        // not `disabled`: the box keeps the focus, so its reason can be read
+        aria-disabled={props.unavailable !== undefined ? "true" : undefined}
+        aria-describedby={props.unavailable !== undefined ? reason() : undefined}
         aria-label={props.label}
         aria-labelledby={props.labelledBy}
         tabindex={props.focusable === false ? -1 : undefined}
         checked={props.checked === true}
-        ref={(input) => mixed(input, () => props.checked === "mixed")}
+        ref={(input) => {
+          mixed(input, () => props.checked === "mixed");
+          setBox(input);
+        }}
+        onClick={(event) => {
+          if (event.currentTarget.getAttribute("aria-disabled") === "true") event.preventDefault();
+        }}
         onChange={(event) => props.onChange?.(event.currentTarget.checked)}
       />
       <span class="k2-check" data-checked={props.checked ? "" : undefined} data-k2-mark="">
@@ -1908,9 +1946,12 @@ export const MarkCheck = (
         </Show>
       </span>
       <Show when={props.unavailable !== undefined}>
-        <span class="k2-hidden-text" id={reason}>
+        <span class="k2-hidden-text" id={reason()}>
           {props.unavailable}
         </span>
+      </Show>
+      <Show when={props.unavailable !== undefined && box() ? Reason() : undefined}>
+        {(Reason) => <Dynamic component={Reason()} box={box()!} reason={props.unavailable ?? ""} />}
       </Show>
     </span>
   );

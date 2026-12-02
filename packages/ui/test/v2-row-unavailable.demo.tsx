@@ -12,7 +12,7 @@ export const reason = "Already part of payment run 1042";
 export const Demo = (props: { tree?: boolean }) => {
   const [locked, setLocked] = createSignal(true);
   const [lockAll, setLockAll] = createSignal(false);
-  const [filtered, setFiltered] = createSignal(false);
+  const [filtered, setFiltered] = createSignal<"all" | "last" | "none">("all");
   const [selected, setSelected] = createSignal<readonly string[]>([]);
   const [listSelected, setListSelected] = createSignal<readonly string[]>([]);
   const [opened, setOpened] = createSignal("none");
@@ -47,11 +47,14 @@ export const Demo = (props: { tree?: boolean }) => {
           <Text>List keys: {listSelected().join(",") || "none"}</Text>
           <Text>Opened: {opened()}</Text>
         </Section>
-        <Section title="Grid invoices" actions={[{ label: "Only last invoice", icon: "filter", onClick: () => setFiltered(true) }]}>
+        <Section title="Grid invoices" actions={[
+            { label: "Only last invoice", icon: "filter", onClick: () => setFiltered("last") },
+            { label: "No invoice", icon: "filter-off", onClick: () => setFiltered("none") },
+          ]}>
           <Table
             label="Grid invoices"
             tree={props.tree ? { branch: () => false, children: () => undefined } : undefined}
-            rows={filtered() ? invoices.slice(2) : invoices}
+            rows={filtered() === "none" ? [] : filtered() === "last" ? invoices.slice(2) : invoices}
             rowKey={(row) => row.id}
             columns={[{ title: "Invoice", cell: (row) => ({ lines: [row.name, "Invoice 2026-1042"] }) }]}
             open={(row) => ({ onOpen: () => setOpened(row.id) })}

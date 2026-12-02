@@ -23,7 +23,16 @@ let triggers = 0;
  * `visual`: the tip only shows what its triggers already say in their own names (a day of a `Heat`), so it neither
  * names nor describes them; without it the tip names or describes its trigger, as a `Popover` tip does.
  */
-export function useTip(options: () => { onPayloadChange?: (payload: unknown) => void } = () => ({}), mode?: "visual"): TipParts {
+export function useTip(
+  options: () => {
+    onPayloadChange?: (payload: unknown) => void;
+    open?: boolean;
+    onOpenChange?: (open: boolean) => void;
+    /** A press on the trigger shows and hides the tip, so a touch can read it. */
+    toggleable?: boolean;
+  } = () => ({}),
+  mode?: "visual",
+): TipParts {
   const handle = usePrimitive(tooltipPrimitive, options);
   const omit = mode === "visual" ? ["aria-describedby", "aria-labelledby"] : [];
   return {

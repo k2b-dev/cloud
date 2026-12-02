@@ -21,12 +21,14 @@ afterAll(async () => {
   await browser?.close();
 });
 
-test("unavailable selection boxes arrive disabled with unique, readable descriptions", () => {
+test("unavailable selection boxes arrive with unique, readable descriptions and keep the focus", () => {
   const ids = [...markup.matchAll(/aria-describedby="([^"]+)"/g)].map((match) => match[1]);
-  expect(ids).toHaveLength(4);
+  // four boxes, and the openers of the two rows that are no table rows
+  expect(ids).toHaveLength(6);
   expect(new Set(ids).size).toBe(4);
   for (const id of ids) expect(markup).toContain(`id="${id}">${reason}</span>`);
-  expect(markup.match(/ disabled/g)).toHaveLength(4);
+  expect(markup.match(/ aria-disabled="true"/g)).toHaveLength(4);
+  expect(markup).not.toMatch(/ disabled/);
 });
 
 for (const width of [1440, 390])
@@ -63,7 +65,8 @@ for (const width of [1440, 390])
           "List Stadtwerke Auental",
         ]) {
           const box = page.getByRole("checkbox", { name, exact: true });
-          expect(await box.isDisabled()).toBe(true);
+          expect(await box.getAttribute("aria-disabled")).toBe("true");
+          if (mounted) await page.waitForFunction(() => !document.querySelector(".k2-mark[title]"));
           const description = await box.getAttribute("aria-describedby");
           expect(description).toBeTruthy();
           expect(await page.locator(`[id="${description}"]`).textContent()).toBe(reason);
@@ -80,7 +83,8 @@ for (const width of [1440, 390])
               faceHeight: input.nextElementSibling!.getBoundingClientRect().height,
             };
           });
-          expect(geometry.title).toBe(reason);
+          // the browser's own hint until the tip is there
+          expect(geometry.title).toBe(mounted ? null : reason);
           expect(geometry.opacity).toBe("0.5");
           expect(geometry.height).toBe(geometry.normalHeight);
           expect(geometry.faceWidth).toBe(16);
@@ -113,10 +117,38 @@ for (const width of [1440, 390])
       expect(await all.isChecked()).toBe(true);
       await all.click();
       await page.getByText("Table keys: none", { exact: true }).waitFor();
+      // A filter without any row keeps the selection, and the head box clears it.
+      await all.click();
+      await page.getByText("Table keys: c", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "No invoice", exact: true }).click();
+      expect(await all.isDisabled()).toBe(false);
+      await all.click();
+      await page.getByText("Table keys: none", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "Only last invoice", exact: true }).click();
+      const tip = page.locator(".k2-tip:visible");
       const lockedRow = page.getByRole("button", { name: "List Stadtwerke Auental", exact: true });
       await lockedRow.focus();
       await page.keyboard.press("Space");
       expect(await page.getByText("List keys: none", { exact: true }).textContent()).toBe("List keys: none");
+      // The keyboard reaches the reason on the row and on its box, which stays what it was; Escape hides it.
+      const boxes = () =>
+        page.locator(".k2-row, tbody tr").evaluateAll((rows) => rows.map((row) => Math.round(row.getBoundingClientRect().top)));
+      const before = await boxes();
+      await tip.getByText(reason, { exact: true }).waitFor();
+      expect(await lockedRow.getAttribute("aria-describedby")).toBe(
+        await page.getByRole("checkbox", { name: "List Stadtwerke Auental", exact: true }).getAttribute("aria-describedby"),
+      );
+      await page.keyboard.press("Escape");
+      await tip.waitFor({ state: "detached" }).catch(() => tip.waitFor({ state: "hidden" }));
+      await page.keyboard.press("Tab");
+      const lockedBox = page.getByRole("checkbox", { name: "List Stadtwerke Auental", exact: true });
+      expect(await lockedBox.evaluate((input) => input === document.activeElement)).toBe(true);
+      await tip.getByText(reason, { exact: true }).waitFor();
+      expect(await boxes()).toEqual(before);
+      await page.keyboard.press("Space");
+      expect(await lockedBox.isChecked()).toBe(false);
+      expect(await page.getByText("List keys: none", { exact: true }).textContent()).toBe("List keys: none");
+      await lockedRow.focus();
       await page.keyboard.press("Enter");
       await page.getByText("Opened: b", { exact: true }).waitFor();
       await page.getByRole("button", { name: "List Holzwerk Brandt", exact: true }).focus();
@@ -128,17 +160,21 @@ for (const width of [1440, 390])
       expect(await page.getByRole("checkbox", { name: "List Stadtwerke Auental", exact: true }).isChecked()).toBe(false);
       await page.getByRole("button", { name: "Unlock invoice", exact: true }).click();
       const unlocked = page.getByRole("checkbox", { name: "Responsive Stadtwerke Auental", exact: true, includeHidden: true });
-      expect(await unlocked.isDisabled()).toBe(false);
+      expect(await unlocked.getAttribute("aria-disabled")).toBeNull();
       expect(await unlocked.getAttribute("aria-describedby")).toBeNull();
       await all.check();
       await page.getByText("Table keys: c", { exact: true }).waitFor();
       await page.getByRole("button", { name: "Lock all invoices", exact: true }).click();
-      expect(await all.isDisabled()).toBe(true);
       // Availability does not rewrite controlled selection: the app must remove keys that become unavailable.
       expect(await page.getByText("Table keys: c", { exact: true }).textContent()).toBe("Table keys: c");
       const selectedUnavailable = page.getByRole("checkbox", { name: "Grid Jule Amsel", exact: true });
       expect(await selectedUnavailable.isChecked()).toBe(true);
-      expect(await selectedUnavailable.isDisabled()).toBe(true);
+      expect(await selectedUnavailable.getAttribute("aria-disabled")).toBe("true");
+      // Only unavailable rows show: the head box still clears what is selected, and then it has nothing to do.
+      expect(await all.isDisabled()).toBe(false);
+      await all.click();
+      await page.getByText("Table keys: none", { exact: true }).waitFor();
+      expect(await all.isDisabled()).toBe(true);
       expect(errors).toEqual([]);
     } finally {
       await page.close();
@@ -158,7 +194,13 @@ test("tree-grid Space skips unavailable rows while Enter still opens them", asyn
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__mounted === true);
     await settled(page);
-    await page.locator(`tr[data-tree-row]:has(input[aria-label="Grid Stadtwerke Auental"])`).focus();
+    await page.locator(`tr[data-tree-row]:has(input[aria-label="Grid Holzwerk Brandt"])`).focus();
+    await page.keyboard.press("ArrowDown");
+    const row = page.locator(`tr[data-tree-row]:has(input[aria-label="Grid Stadtwerke Auental"])`);
+    expect(await row.evaluate((element) => element === document.activeElement)).toBe(true);
+    // the row has the focus, so it says the reason
+    await page.locator(".k2-tip:visible").getByText(reason, { exact: true }).waitFor();
+    expect(await page.locator(`[id="${await row.getAttribute("aria-describedby")}"]`).textContent()).toBe(reason);
     await page.keyboard.press("Space");
     expect(await page.getByText("Table keys: none", { exact: true }).textContent()).toBe("Table keys: none");
     await page.keyboard.press("Enter");
@@ -171,3 +213,62 @@ test("tree-grid Space skips unavailable rows while Enter still opens them", asyn
     await page.close();
   }
 });
+
+test("390: a tap on the box of an unavailable row shows its reason and chooses nothing", async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 1000 }, hasTouch: true });
+  const page = await context.newPage();
+  try {
+    await page.setContent(
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+    );
+    await page.addScriptTag({ content: client });
+    await page.waitForFunction(() => window.__mounted === true && !document.querySelector(".k2-mark[title]"));
+    await settled(page);
+    const box = page.getByRole("checkbox", { name: "Phone Stadtwerke Auental", exact: true });
+    await box.scrollIntoViewIfNeeded();
+    const place = await box.boundingBox();
+    await page.touchscreen.tap(place!.x + place!.width / 2, place!.y + place!.height / 2);
+    await page.locator(".k2-tip:visible").getByText(reason, { exact: true }).waitFor();
+    expect(await box.isChecked()).toBe(false);
+    expect(await page.getByText("Table keys: none", { exact: true }).textContent()).toBe("Table keys: none");
+  } finally {
+    await context.close();
+  }
+});
+
+for (const form of ["list", "table"] as const)
+  test(`virtual ${form}: Shift+arrow reaches the next row that can be chosen, also across a window`, async () => {
+    const script = await demoBundle("../v2-row-unavailable-virtual");
+    const page = await browser.newPage({ viewport: { width: 390, height: 700 } });
+    page.setDefaultTimeout(3000);
+    const errors = pageErrors(page);
+    try {
+      await page.setContent(
+        `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+      );
+      await page.evaluate((form) => {
+        window.__unavailableForm = form;
+      }, form);
+      await page.addScriptTag({ content: script });
+      await page.waitForFunction(() => window.__mounted === true);
+      await settled(page);
+      const opener = (name: string) => page.getByRole("button", { name, exact: true });
+      await opener("Row 0").focus();
+      await page.keyboard.press("Shift+ArrowDown");
+      await page.getByText("Keys: r0,r2", { exact: true }).waitFor();
+      expect(await opener("Row 2").evaluate((button) => button === document.activeElement)).toBe(true);
+      for (let index = 3; index < 10; index++) await page.keyboard.press("Shift+ArrowDown");
+      await page.getByText(/^Keys: .*r9$/).waitFor();
+      // the next 30 rows cannot be chosen: more than the window holds
+      await page.keyboard.press("Shift+ArrowDown");
+      await page.getByText(/^Keys: .*r9,r40$/).waitFor();
+      await settled(page);
+      expect(await opener("Row 40").evaluate((button) => button === document.activeElement)).toBe(true);
+      await page.keyboard.press("Shift+ArrowUp");
+      await settled(page);
+      expect(await opener("Row 9").evaluate((button) => button === document.activeElement)).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });

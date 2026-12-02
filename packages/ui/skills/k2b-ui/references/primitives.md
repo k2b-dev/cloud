@@ -557,8 +557,8 @@ link; this content rule deliberately uses only the row's link. A `Row`:
   blue, also while it is
   `current`; `yours` and `selected` share that blue tint on purpose.
   `unavailable` is the reason a row cannot be selected. Its disabled box
-  appears like other boxes, with a tooltip and accessible description; the row still
-  opens. Space does nothing and Shift+arrow skips it. When applying a
+  appears like other boxes, with a tip (hover, keyboard focus of the box or its row, tap)
+  and an accessible description; the row still opens. Space does nothing and Shift+arrow skips it. When applying a
   range in the app, skip unavailable rows too. If a selected row becomes
   unavailable, the app must remove its key from the controlled selection.
 - `drag: { data, label }`: the row can be dragged with the mouse onto a
@@ -670,7 +670,7 @@ direction }` (the column sorted now: an arrow and darker words in its head,
 `marks` at the end of the second line, such as the entry's state chip).
 
 `select.unavailable(row)` returns a reason or `undefined`. Its disabled
-box has that reason as a tooltip and accessible description. Select-all
+box has that reason as a tip and accessible description. Select-all
 replaces the selection with eligible visible keys; clearing it clears the
 selection. The app removes selected keys that become unavailable.
 
