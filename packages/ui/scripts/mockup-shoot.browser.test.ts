@@ -1,27 +1,73 @@
-import { expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { browserName, launchBrowser, settled } from "../test/browser";
 
 const kit = resolve(import.meta.dir, "../skills/k2b-ui/mockup");
+const assets = Bun.serve({
+  hostname: "127.0.0.1",
+  port: 0,
+  fetch(request) {
+    return new Response(Bun.file(resolve(import.meta.dir, "../dist", new URL(request.url).pathname.slice(1))), {
+      headers: { "Access-Control-Allow-Origin": "*" },
+    });
+  },
+});
+afterAll(() => assets.stop(true));
 const starter = readFileSync(join(kit, "starter.html"), "utf8").replaceAll(
   "https://cdn.jsdelivr.net/npm/@k2b/ui@0.66.0/dist/",
-  `${pathToFileURL(resolve(import.meta.dir, "../dist")).href}/`,
+  assets.url.href,
 );
 const root = mkdtempSync(join(tmpdir(), "k2-shoot-"));
 
 const shoot = async (name: string, addition = "", states = "default") => {
   const file = join(root, `${name}.html`);
   writeFileSync(file, starter.replace("</body>", `${addition}</body>`));
-  const child = Bun.spawn(["node", join(kit, "shoot.mjs"), file, join(root, name), "--widths", "390,1440", "--dark", "--states", states], {
-    stdout: "pipe",
-    stderr: "pipe",
-  });
+  const child = Bun.spawn(
+    [
+      "node",
+      join(kit, "shoot.mjs"),
+      file,
+      join(root, name),
+      "--widths",
+      "390,1440",
+      "--dark",
+      "--states",
+      states,
+      "--browser",
+      browserName,
+      ...(process.env.TEST_BROWSER_ENDPOINT ? ["--endpoint", process.env.TEST_BROWSER_ENDPOINT] : []),
+    ],
+    {
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
   const [code, output] = await Promise.all([child.exited, new Response(child.stderr).text()]);
   expect([name, code, output]).toEqual([name, 0, output]);
   return output;
 };
+
+test("shoot rejects an unsupported browser with its usage", async () => {
+  const child = Bun.spawn(["node", join(kit, "shoot.mjs"), join(kit, "starter.html"), root, "--browser", "firefox"], {
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [code, output] = await Promise.all([child.exited, new Response(child.stderr).text()]);
+  expect(code).toBe(2);
+  expect(output).toContain("usage: node shoot.mjs");
+  expect(output).toContain("--browser chromium|webkit");
+});
+
+test("shoot measures aligned and shifted text baselines in flex rows", async () => {
+  const row = `<div data-v2="Row" style="position:fixed;top:100px;display:flex;align-items:baseline;gap:12px;font:var(--k2-t-row)">
+    <span>Vorgang</span><span style="font:var(--k2-t-meta)">09:42</span>
+    <span style="position:relative;display:inline-flex;align-items:center;padding-inline-start:14px"><i style="position:absolute;left:0;top:50%;transform:translateY(-50%);width:7px;height:7px"></i>Status</span></div>`;
+  expect(await shoot("baseline-aligned", row)).not.toContain("text baselines differ");
+  const shifted = row.replace('style="font:var(--k2-t-meta)"', 'style="font:var(--k2-t-meta);position:relative;top:1px"');
+  expect(await shoot("baseline-shifted", shifted)).toContain("text baselines differ");
+}, 120_000);
 
 test("shoot warns on a thread at its oldest entry", async () => {
   // Red fixtures extend the starter only here: the shipped starter has no thread or sheet.
@@ -69,6 +115,32 @@ test("the starter stays silent at both widths, in every state and theme", async 
   ).toBe("");
 }, 120_000);
 
+test("the starter keeps next-item links after fitting names", async () => {
+  const browser = await launchBrowser();
+  try {
+    for (const width of [390, 1440]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      // Route the fixture and its assets so a remote browser sees the same files.
+      await page.route("http://mockup.test/**", (route) => {
+        const path = new URL(route.request().url()).pathname;
+        return path.startsWith("/dist/")
+          ? route.fulfill({ path: resolve(import.meta.dir, "../dist", path.slice(6)) })
+          : route.fulfill({
+              contentType: "text/html",
+              body: starter.replaceAll(assets.url.href, "/dist/"),
+            });
+      });
+      await page.goto("http://mockup.test/#empty");
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await settled(page);
+      expect(await page.locator(".next b a[href]").count()).toBe(3);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+}, 120_000);
+
 test("shoot warns on a FAB covering the composer", async () => {
   const output = await shoot(
     "fab-composer",
@@ -76,4 +148,50 @@ test("shoot warns on a FAB covering the composer", async () => {
   );
   expect(output).toContain("floating action: overlaps");
   expect(output).toContain("composer");
+}, 120_000);
+
+test("shoot warns on links inside a linked row", async () => {
+  const output = await shoot(
+    "nested-links",
+    `<div style="position:fixed;inset:100px 20px auto;background:var(--k2-surface)">
+      <a href="/record"><span data-v2="Row"><span role="link" tabindex="0">Kontakt</span></span></a>
+      <div data-v2="Row href=/record"><a href="/record" class="k2-row-open">Vorgang</a><a href="/person">Person</a></div>
+      <div data-v2="Row"><a data-v2="Row.Link" href="/record">Vorgang</a><button data-v2="Button href=/person">Person</button></div>
+      <div data-v2="Row"><a class="whole" href="/record">Vorgang</a><a href="/contract">Vertrag</a></div>
+      <div data-v2="Row" data-href="/record"><a href="/person">Person</a></div>
+      <style>.whole::after{content:"";position:absolute;inset:0}</style>
+    </div>`,
+  );
+  expect(output.match(/links: link inside a linked row/g)).toHaveLength(20);
+  const clear = await shoot(
+    "single-row-link",
+    `<div data-v2="Row"><a class="k2-row-open" href="/record">Vorgang</a><button>Bearbeiten</button></div>
+     <div data-v2="Row"><a href="/person">Person</a><a href="/contract">Vertrag</a></div>
+     <div data-v2="Row" hidden><a class="k2-row-open" href="/record">Vorgang</a><a href="/person">Person</a></div>`,
+  );
+  expect(clear).not.toContain("links:");
+}, 120_000);
+
+test("shoot warns on overview chevrons to an existing same-page target", async () => {
+  const output = await shoot(
+    "same-page-figures",
+    `<div data-v2="Figures"><a href="#rows">6 <span aria-hidden="true">›</span></a></div>
+     <a data-v2="Figure.Link" href="#open-title">Offen ›</a>
+     <a href="#missing">Andere Seite ›</a><a href="/records#rows">Archiv ›</a>`,
+  );
+  expect(output.match(/links: overview chevron points to a same-page target/g)).toHaveLength(8);
+  expect(await shoot("same-page-reference", '<a href="#rows">Anfragen</a><a href="/records">6 ›</a>')).not.toContain("links:");
+}, 120_000);
+
+test("shoot allows amount chips in table rows only with an approved direction language", async () => {
+  const plain = await shoot("table-amount", '<table><tr><td><span data-v2="Chip amount=out">−42,00 €</span></td></tr></table>');
+  expect(plain.match(/amount chip in a table row/g)).toHaveLength(4);
+  const approved = await shoot(
+    "table-amount-approved",
+    `<table><tr><td><span data-v2="Chip amount=out direction-language">−42,00 €</span></td></tr></table>
+     <table data-v2="Table direction-language"><tr><td><span data-v2="Chip amount=in">42,00 €</span></td></tr></table>
+     <div data-v2="Table direction-language"><div data-v2="Row"><span data-v2="Chip amount=out">−42,00 €</span></div></div>`,
+  );
+  expect(approved).not.toContain("amount chip in a table row");
+  expect(plain).toContain("direction-language");
 }, 120_000);
