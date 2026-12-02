@@ -20,7 +20,7 @@ import {
   Text,
   useToast,
 } from "@k2b/ui/v2";
-import { createSignal, For, onCleanup, Show } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { ShiftAssignment, UpcomingSlot, VenueDashboard } from "../../contracts";
 import { formatDateKey, formatVenueSpan } from "../../time-format";
@@ -115,6 +115,8 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
     setReadKind("more");
     return pages.loadMore();
   };
+  // a read that failed beside rows on screen: the strip stays until a read works, also while its retry runs
+  const readFailed = createMemo<boolean>((failed) => Boolean(pages.error()) || (pages.refreshing() && failed), false);
   const loaded = () => pages.pages().flatMap((page) => page.slots);
   const placeholderRows = () =>
     visibleSignupSlots(pages.pages().length ? loaded() : props.dashboard.slots.filter(isSlotActive), props.userId, onlyFree()).length;
@@ -306,15 +308,27 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
                   </Section>
                 )}
               </For>
+              {/* the rows stay: a read that failed beside them is the compact strip, which also stays while its retry runs */}
               <Show
-                when={pages.loadingMore() || (readKind() === "retry" && pages.refreshing())}
+                when={pages.loadingMore()}
                 fallback={
-                  <Show when={pages.error()}>
-                    <Failed text={t().loadShiftsFailed} onRetry={() => void (readKind() === "more" ? loadMore() : refreshSlots("retry"))} />
+                  <Show when={readFailed()}>
+                    <Notice
+                      tone="bad"
+                      actions={[
+                        {
+                          label: t().retry,
+                          icon: "refresh",
+                          onClick: () => void (readKind() === "more" ? loadMore() : refreshSlots("retry")),
+                        },
+                      ]}
+                    >
+                      {t().loadShiftsFailed}
+                    </Notice>
                   </Show>
                 }
               >
-                <Loading rows={pages.loadingMore() ? morePlaceholderRows() : Math.max(1, placeholderRows())} lines={2} lead="mark" />
+                <Loading rows={morePlaceholderRows()} lines={2} lead="mark" />
               </Show>
               <Bar
                 start={

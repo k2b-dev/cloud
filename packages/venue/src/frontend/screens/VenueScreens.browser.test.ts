@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { measureV2Layout } from "@k2b/ui/v2/testing";
+import { measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
 import {
   emptyDashboard,
@@ -315,7 +315,7 @@ describe("Venue on v2", () => {
         await loading.waitFor();
         await settled(tab);
         expect(await rows.count()).toBe(count);
-        expect(await loading.locator(".k2-row").count()).toBe(1);
+        expect(await visibleCount(loading.locator(".k2-row"))).toBe(1);
         expect(await first!.evaluate((element) => element.isConnected)).toBe(true);
         expect(await loading.evaluate((element) => element.previousElementSibling?.getAttribute("data-k2-part"))).toBe("Section");
         const placeholderHeight = await loading
@@ -330,8 +330,9 @@ describe("Venue on v2", () => {
         }
         await shoot(tab, `data-pattern-more-${view.width}`);
         release!();
-        const failed = dialog.locator('[data-k2-part="Failed"]');
+        const failed = dialog.locator('[data-k2-part="Notice"]').filter({ has: tab.getByRole("button", { name: "Erneut versuchen" }) });
         await failed.waitFor();
+        expect(await dialog.locator('[data-k2-part="Failed"]').count()).toBe(0);
         expect(await first!.evaluate((element) => element.isConnected)).toBe(true);
         if (shots) {
           await failed.scrollIntoViewIfNeeded();
@@ -348,7 +349,7 @@ describe("Venue on v2", () => {
         });
         await failed.getByRole("button", { name: "Erneut versuchen" }).click();
         await loading.waitFor();
-        expect(await loading.locator(".k2-row").count()).toBe(1);
+        expect(await visibleCount(loading.locator(".k2-row"))).toBe(1);
         release!();
         await loading.waitFor({ state: "detached" });
         await failed.waitFor({ state: "detached" });
@@ -383,8 +384,11 @@ describe("Venue on v2", () => {
       expect(await tab.locator('[data-k2-part="Loading"]').count()).toBe(0);
       await shoot(tab, "data-pattern-busy-1440");
       release!();
-      const failed = tab.locator('[data-k2-part="Failed"]');
+      const failed = tab
+        .locator('[data-k2-part="Notice"]')
+        .filter({ hasText: "Die Standorteinstellungen konnten nicht aktualisiert werden" });
       await failed.waitFor();
+      expect(await tab.locator('[data-k2-part="Failed"]').count()).toBe(0);
       expect(await input.inputValue()).toBe("Campus-Café Süd");
       expect(writes(calls)).toHaveLength(1);
       await tab.unroute("**/api/venue/venues/Cafe01/settings-context");
@@ -395,13 +399,16 @@ describe("Venue on v2", () => {
         await retryHeld;
         await route.fulfill({ json: fixtureSettings() });
       });
+      await settled(tab);
+      const height = (await failed.boundingBox())?.height;
       await failed.getByRole("button", { name: "Erneut versuchen" }).click();
-      const loading = tab.locator('[data-k2-part="Loading"]');
-      await loading.waitFor();
+      // the strip keeps its height through the retry and no loading row is added: the fields do not move
+      expect(await tab.locator('[data-k2-part="Loading"]').count()).toBe(0);
+      await settled(tab);
+      expect((await failed.boundingBox())?.height).toBe(height);
       expect(await original!.evaluate((element) => element.isConnected)).toBe(true);
       expect(await input.inputValue()).toBe("Campus-Café Süd");
       release!();
-      await loading.waitFor({ state: "detached" });
       await failed.waitFor({ state: "detached" });
       expect(writes(calls)).toHaveLength(1);
       expect(await input.inputValue()).toBe("Campus-Café Süd");
@@ -447,7 +454,7 @@ describe("Venue on v2", () => {
         await failed.getByRole("button", { name: "Erneut versuchen" }).click();
         const loading = tab.locator('[data-k2-part="Loading"]');
         await loading.waitFor();
-        expect(await loading.locator(".k2-row").count()).toBeGreaterThan(0);
+        expect(await visibleCount(loading.locator(".k2-row"))).toBeGreaterThan(0);
         expect(await failed.count()).toBe(0);
         release!();
         await loading.waitFor({ state: "detached" });
@@ -460,7 +467,7 @@ describe("Venue on v2", () => {
     }
   }, 60_000);
 
-  test("a failed confirming signup read shows placeholders during retry and keeps its rows", async () => {
+  test("a failed confirming signup read is a compact strip that stays through its retry and keeps the rows", async () => {
     const { context, tab, errors } = await open(desktop, schedule, { permission: "write" });
     let release: (() => void) | undefined;
     try {
@@ -475,8 +482,9 @@ describe("Venue on v2", () => {
       );
       await dialog.getByRole("button", { name: "Austreten" }).first().click();
       await tab.getByRole("alertdialog").getByRole("button", { name: "Austreten" }).click();
-      const failed = dialog.locator('[data-k2-part="Failed"]');
+      const failed = dialog.locator('[data-k2-part="Notice"]').filter({ has: tab.getByRole("button", { name: "Erneut versuchen" }) });
       await failed.waitFor();
+      expect(await dialog.locator('[data-k2-part="Failed"]').count()).toBe(0);
       await tab.unroute("**/api/venue/venues/Cafe01/dashboard?*");
       const held = new Promise<void>((resolve) => {
         release = resolve;
@@ -486,12 +494,13 @@ describe("Venue on v2", () => {
         await route.fulfill({ json: fixtureDashboard() });
       });
       await failed.getByRole("button", { name: "Erneut versuchen" }).click();
-      const loading = dialog.locator('[data-k2-part="Loading"]');
-      await loading.waitFor();
-      expect(await loading.locator(".k2-row").count()).toBe(count);
+      // the retry runs with the strip still there, so nothing moves and no loading rows stand under the kept rows
+      await tab.waitForFunction(() => document.querySelector('[data-k2-part="Dialog"]') !== null);
+      expect(await failed.count()).toBe(1);
+      expect(await dialog.locator('[data-k2-part="Loading"]').count()).toBe(0);
       expect(await first!.evaluate((element) => element.isConnected)).toBe(true);
       release!();
-      await loading.waitFor({ state: "detached" });
+      await failed.waitFor({ state: "detached" });
       expect(await rows.count()).toBe(count);
       expect(errors).toEqual([]);
     } finally {
