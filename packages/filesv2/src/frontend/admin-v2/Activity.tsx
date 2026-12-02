@@ -419,6 +419,7 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                   data-rows=""
                   data-loading={placeholders() ? "" : undefined}
                   aria-busy={placeholders() ? "true" : undefined}
+                  style={{ "min-width": placeholders() && layout.shape().width ? `${layout.shape().width}px` : undefined }}
                 >
                   <Show when={placeholders() && layout.shape().columns.length > 0}>
                     <colgroup>

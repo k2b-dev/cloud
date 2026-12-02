@@ -118,6 +118,7 @@ export default function Versions(props: {
               aria-label={t().versions}
               data-loading={foreground() ? "" : undefined}
               aria-busy={foreground() ? "true" : undefined}
+              style={{ "min-width": foreground() && layout.shape().width ? `${layout.shape().width}px` : undefined }}
             >
               <Show when={foreground() && layout.shape().columns.length > 0}>
                 <colgroup>
