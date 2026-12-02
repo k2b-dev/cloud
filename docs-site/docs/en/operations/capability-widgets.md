@@ -21,6 +21,7 @@ boards and older handlers continue to work. Application authors can adopt
 applications; the next breaking release will remove older widget handlers.
 
 Built-in widgets move to Queries one app at a time. A moved tile keeps its
-key, size and place on every board. Update Core with the app: a Core from
+key, size and place on every board, also on one saved before sizes existed. A
+dashboard that was already open asks for a reload in a moved tile. Update Core with the app: a Core from
 before capability widgets does not find the moved tile. Notebooks' recent notes
 have moved; the endpoint `/api/notebooks/widget/recent` is gone.

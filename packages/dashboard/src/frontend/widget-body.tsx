@@ -196,14 +196,7 @@ export function WidgetBody(props: {
       ),
     );
   const answer = () => (props.state.status === "ok" ? props.state.widget : undefined);
-  const view = () => {
-    const widget = answer();
-    return widget && "view" in widget ? widget.view : undefined;
-  };
-  const legacyBlocks = () => {
-    const widget = answer();
-    return widget && "blocks" in widget ? widget.blocks : [];
-  };
+  const view = () => answer()?.view;
   return (
     <Switch>
       <Match when={answer()}>
@@ -215,7 +208,7 @@ export function WidgetBody(props: {
             <Show
               when={view()}
               fallback={
-                <For each={legacyBlocks()}>
+                <For each={widget().blocks}>
                   {(block): JSX.Element => (
                     <Block block={block} accent={props.widget.appAccent} title={widget().title} drawings={props.drawings} />
                   )}

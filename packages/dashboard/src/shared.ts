@@ -352,6 +352,18 @@ export const normalizeLegacyDashboardLayout = (hiddenWidgets: unknown, layout: u
 export const isEmptyLegacyDashboardLayout = (legacy: LegacyDashboardLayout): boolean =>
   legacy.hiddenWidgets.length === 0 && legacy.widgets.length === 0 && legacy.order.length === 0;
 
+/**
+ * The zone and width each built-in widget recommended before widgets had sizes, to convert a board saved then. A widget
+ * that became a capability Query declares none any more, so they stand here, once for all of them; this list only ever
+ * shrinks, when those boards are converted everywhere.
+ */
+export const LEGACY_WIDGET_PRESENTATION: Readonly<Record<string, DashboardWidgetPresentation>> = {
+  "gateway-ops/errors": { defaultZone: "context" },
+  "gateway-ops/health": { defaultZone: "context" },
+  "notebooks/recent": { defaultSpan: "wide" },
+  "spaces/today": { defaultZone: "focus", defaultSpan: "wide" },
+  "weather/current": { defaultZone: "context" },
+};
 const ZONE_RANK = { focus: 0, overview: 1, context: 2 } as const;
 /** The old board put at most this many widgets in the focus zone because their app recommended it. */
 const LEGACY_MAX_RECOMMENDED_FOCUS = 2;
@@ -373,7 +385,7 @@ export const migrateLegacyDashboardLayout = (
   visible: ReadonlySet<string>,
 ): DashboardBoardEntry[] | null => {
   if (isEmptyLegacyDashboardLayout(legacy)) return null;
-  const recommended = new Map(declared.map((widget) => [widget.key, widget.presentation]));
+  const recommended = new Map(declared.map((widget) => [widget.key, widget.presentation ?? LEGACY_WIDGET_PRESENTATION[widget.key]]));
   const overrides = new Map(legacy.widgets.map((entry) => [entry.key, entry]));
   const hidden = new Set(legacy.hiddenWidgets);
   const keys = [...new Set([...legacy.order, ...recommended.keys(), ...overrides.keys()])].filter(
