@@ -174,7 +174,10 @@ function Received(props: { data: WebhookTesterData }) {
   const urlOf = (endpoint: Endpoint) => `${props.data.origin}${endpoint.urlPath}`;
   /** The address as a person reads it in a list: the end that tells endpoints apart. */
   const shortUrlOf = (endpoint: Endpoint) => `…/receive/${endpoint.token}`;
-  const endpointName = (log: WebhookLog) => endpoints().find((endpoint) => endpoint.id === log.endpointId)?.name ?? t().deletedEndpoint;
+  const endpointName = (log: WebhookLog) =>
+    endpoints().find((endpoint) => endpoint.id === log.endpointId)?.name ??
+    // endpoints that were never read say nothing about the request's own
+    (queries.endpoints.data() ? t().deletedEndpoint : "–");
   const endpointMark = (log: WebhookLog | undefined) =>
     endpointMarkOf(endpoints().find((endpoint) => endpoint.id === log?.endpointId)?.name);
   const search = (text: string) => {
@@ -336,8 +339,9 @@ function Received(props: { data: WebhookTesterData }) {
             when={queries.logs.state.refreshFailed() || queries.endpoints.state.refreshFailed()}
             onRetry={retryFailed}
           />
-          {/* with a request open the list is only the requests: the request beside it says where it came from */}
-          <Show when={!request()}>
+          {/* with a request open the list is only the requests: the request beside it says where it came from; endpoints
+              that could not be read keep their statement and its retry */}
+          <Show when={!request() || endpointsFailed()}>
             <Show
               when={!endpointsFailed() && endpoints().length >= 2 && endpoints().length <= 4}
               fallback={
@@ -458,6 +462,7 @@ function Received(props: { data: WebhookTesterData }) {
           <RequestPane
             log={openLog()}
             waiting={queries.logs.state.waiting()}
+            failed={failed() ? { text: endpointsFailed() ? t().bothLoadFailed : t().loadFailed, onRetry: retryFailed } : undefined}
             t={t()}
             locale={locale()}
             mark={endpointMark(openLog())}
@@ -751,6 +756,7 @@ function Sent(props: { data: WebhookTesterData }) {
           <RequestPane
             log={openLog()}
             waiting={queries.logs.state.waiting()}
+            failed={failed() ? { text: t().loadFailed, onRetry: () => void queries.logs.state.retry() } : undefined}
             t={t()}
             locale={locale()}
             when={when()}

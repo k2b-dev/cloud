@@ -6,6 +6,7 @@ import {
   Chip,
   Empty,
   Facts,
+  Failed,
   Inline,
   Loading,
   Mark,
@@ -312,11 +313,20 @@ const Part = (props: { title: string; count?: string; value: unknown; t: Webhook
   );
 };
 
+/** No request to show: the list could not be read (with the next try), or the request is no longer kept. */
+const RequestMissing = (props: { t: WebhookMessages; failed?: { text: string; onRetry: () => void } }) => (
+  <Show when={props.failed} fallback={<Empty icon="file-off" text={props.t.requestGone} />}>
+    {(failed) => <Failed text={failed().text} onRetry={failed().onRetry} />}
+  </Show>
+);
+
 /** The open request beside the list: what came or went, its answer, both bodies and both header sets. */
 export const RequestPane = (props: {
   log: WebhookLog | undefined;
   /** The list is on its way, so the request may still come. */
   waiting: boolean;
+  /** The list could not be read: the way to read it again. */
+  failed?: { text: string; onRetry: () => void };
   t: WebhookMessages;
   when: (value: string) => string;
   listLabel: string;
@@ -375,7 +385,7 @@ export const RequestPane = (props: {
       <Show
         when={props.log}
         fallback={
-          <Show when={props.waiting} fallback={<Empty icon="file-off" text={props.t.requestGone} />}>
+          <Show when={props.waiting} fallback={<RequestMissing t={props.t} failed={props.failed} />}>
             <Loading rows={6} />
           </Show>
         }

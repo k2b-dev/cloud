@@ -162,8 +162,22 @@ export const createWebhookQueries = (
     return loaded && sameWebhookSource(loaded.source, source()) ? loaded.items : undefined;
   };
   const ask = () => setAsked(true);
+  /** After a change the person made: what is shown must be read again, also after a failed server read. */
+  const invalidating = (invalidate: () => Promise<void>) => () => {
+    ask();
+    return invalidate();
+  };
   return {
-    endpoints: { ...endpoints, state: readState(endpoints, endpoints.data, asked, ask) },
-    logs: { ...logs, data: currentLogs, state: readState(logs, currentLogs, asked, ask) },
+    endpoints: {
+      ...endpoints,
+      invalidate: invalidating(() => endpoints.invalidate()),
+      state: readState(endpoints, endpoints.data, asked, ask),
+    },
+    logs: {
+      ...logs,
+      data: currentLogs,
+      invalidate: invalidating(() => logs.invalidate()),
+      state: readState(logs, currentLogs, asked, ask),
+    },
   };
 };
