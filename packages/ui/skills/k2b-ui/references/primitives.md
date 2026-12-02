@@ -1415,7 +1415,7 @@ status row above it never move.
   again is `Failed`).
 - `Loading`: `rows` (3 when not set; give as many as usually come),
   `lines` (1, 2 or 3 text slots, as `Row.lines`), `lead` (`icon`, `mark` or
-  `avatar`), `action`, `time`, `marks` (reserve the result's corresponding
+  `avatar`), `action` (`icon` for a button with a symbol), `time`, `marks` (reserve the result's corresponding
   slots, including the action's own line on the phone), `end` (`text` for
   words after the action, `button` for one icon button, such as "…"; words
   share the title's baseline, so leaving them out moves that line). For wrapping, give

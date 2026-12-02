@@ -64,8 +64,11 @@ export type LoadingProps = {
     | { wide: readonly [number, number, number]; narrow: readonly [number, number, number] };
   /** Reserve the same lead icon, mark or avatar as the rows that will arrive. Its place sets its size. */
   lead?: "icon" | "mark" | "avatar";
-  /** Reserve `Row.action`, including its own line on the phone. */
-  action?: boolean;
+  /**
+   * Reserve `Row.action`, including its own line on the phone: `"icon"` for a button with a symbol, `true` for words
+   * alone. The symbol takes part in the line its button shares with the title.
+   */
+  action?: boolean | "icon";
   /**
    * Reserve what `Row.end` holds after the action: `"text"` for words, such as "Joined", or `"button"` for one icon
    * button, such as a "…" menu. Words share the title's baseline, so a row with them has its title lower than one
@@ -92,7 +95,15 @@ export type LoadingProps = {
  */
 export const Loading = (props: LoadingProps) => {
   const rows = (count: number) => (
-    <PlaceholderRows rows={count} lines={props.lines ?? 1} lead={props.lead} action={props.action} end={props.end} time={props.time} marks={props.marks} />
+    <PlaceholderRows
+      rows={count}
+      lines={props.lines ?? 1}
+      lead={props.lead}
+      action={props.action}
+      end={props.end}
+      time={props.time}
+      marks={props.marks}
+    />
   );
   return (
     <div class="k2-list k2-loading" data-k2-part="Loading">
@@ -223,6 +234,10 @@ export const PlaceholderRows = (
             <span class="k2-row-end">
               <Show when={props.action}>
                 <span class="k2-btn" data-variant="secondary">
+                  {/* the real symbol's box and font baseline, unseen */}
+                  <Show when={props.action === "icon"}>
+                    <Icon name="point" />
+                  </Show>
                   <span class="k2-skel">{"\u00a0"}</span>
                 </span>
               </Show>
