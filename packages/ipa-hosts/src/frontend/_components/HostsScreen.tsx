@@ -147,7 +147,7 @@ export default function HostsScreen(props: HostsScreenProps) {
     else location.reload();
     return new Promise<never>(() => {});
   };
-  const run = (deed: (signal: AbortSignal) => Promise<{ ok: boolean }>, next?: string) => {
+  const createDeed = (deed: (signal: AbortSignal) => Promise<{ ok: boolean }>, next?: string) => {
     // Menu deeds have no mounted Button; their mutation owns the existing retry toast.
     const action = mutation.create({
       mutation: async (_: void, { abortSignal }) => {
@@ -157,6 +157,15 @@ export default function HostsScreen(props: HostsScreenProps) {
       },
       onError: (_error, _context, call) => toast(t().notDone, { status: "bad", retry: () => void call.retry() }),
     });
+    return action;
+  };
+  const deeds = new Map<string, ReturnType<typeof createDeed>>();
+  const run = (id: string, deed: (signal: AbortSignal) => Promise<{ ok: boolean }>, next?: string) => {
+    let action = deeds.get(id);
+    if (!action) {
+      action = createDeed(deed, next);
+      deeds.set(id, action);
+    }
     return action.mutate();
   };
 
@@ -237,7 +246,11 @@ export default function HostsScreen(props: HostsScreenProps) {
   );
   const deleteGroup = async (cn: string) => {
     if (!(await confirm({ title: t().deleteGroup, description: t().deleteGroupConfirm({ name: cn }), confirm: t().delete }))) return;
-    await run((signal) => apiClient.hostgroups[":cn"].$delete({ param: { cn } }, { init: { signal } }), href({ group: null }));
+    await run(
+      `group:${cn}`,
+      (signal) => apiClient.hostgroups[":cn"].$delete({ param: { cn } }, { init: { signal } }),
+      href({ group: null }),
+    );
   };
 
   // a host: description, place, MAC addresses
@@ -286,6 +299,7 @@ export default function HostsScreen(props: HostsScreenProps) {
         : t().deleteHostNoGroups({ host: host.fqdn });
     if (!(await confirm({ title: t().deleteHost, description, confirm: t().deleteHost }))) return;
     await run(
+      `host:${host.fqdn}`,
       (signal) => apiClient[":fqdn"].$delete({ param: { fqdn: host.fqdn } }, { init: { signal } }),
       href({ host: null, group: openGroup() }),
     );
