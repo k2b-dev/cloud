@@ -529,6 +529,18 @@ export const capabilityDataAtPath = (data: unknown, path: readonly string[]): un
   }
 };
 
+/** What a dashboard tile says besides the view: its own title and sign instead of the Query's and app's, and a short line. */
+const CapabilityWidgetAnswerSchema = z.object({
+  title: z.string().trim().min(1).max(80).optional(),
+  note: z.string().trim().min(1).max(120).optional(),
+  icon: z
+    .string()
+    .max(120)
+    .regex(/^ti ti-[a-z0-9]+(?:-[a-z0-9]+)*$/)
+    .optional(),
+});
+export type CapabilityWidgetAnswer = z.infer<typeof CapabilityWidgetAnswerSchema>;
+
 export type CapabilityResult<T> = {
   data: T;
   stream?: CapabilityStream;
@@ -539,6 +551,8 @@ export type CapabilityResult<T> = {
   page?: CapabilityPage;
   links?: CapabilitySemanticLink[];
   view?: BlockView;
+  /** Only for a dashboard tile; every other caller's result leaves it out. */
+  widget?: CapabilityWidgetAnswer;
 };
 
 // Published JSON schemas (Core's result check, each MCP tool's outputSchema) describe a receipt as an opaque object,
@@ -577,6 +591,11 @@ const resultSchema = <T extends z.ZodType>(
             ? CapabilityActionReceiptSchema.optional().catch(undefined)
             : CapabilityActionReceiptSchema.optional(),
         view: options.opaqueReceipt ? z.record(z.string(), z.unknown()).optional() : ViewSchema.optional(),
+        widget: options.opaqueReceipt
+          ? z.record(z.string(), z.unknown()).optional()
+          : options.consumer
+            ? CapabilityWidgetAnswerSchema.optional()
+            : CapabilityWidgetAnswerSchema.strict().optional(),
       })
       .strict()
       .superRefine((result, context) => {

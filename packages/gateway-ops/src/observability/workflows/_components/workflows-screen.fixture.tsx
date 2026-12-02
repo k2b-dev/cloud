@@ -169,7 +169,7 @@ export const WorkflowsScreenFixture = (props: { search?: string; worst?: boolean
     missing: null,
     previousHref: null,
     nextHref: null,
-    detail: props.run ? detail : null,
+    detail: props.run ? { ...detail, actions: { ...detail.actions, cancelable: params.has("cancelable") } } : null,
   };
   return (
     <LocaleProvider locale={locale}>

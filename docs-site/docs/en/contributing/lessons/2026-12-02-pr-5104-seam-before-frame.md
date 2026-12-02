@@ -1,0 +1,6 @@
+### A key pressed before the frame loaded changed the page but not what it keeps
+
+- **What happened:** Enter on the sidebar's seam worked before the chunk with the frame's behavior arrived. The sidebar narrowed, but the workspace cookie kept the old state, so a reload undid it. In WebKit, the same parts mounted inside a `ResizeObserver` callback, which the browser reports as a resize loop. A test that skips itself outside the browser runner was read as green.
+- **Root cause:** The seam changed the attribute itself while the function that tells the page was still missing. The rail's hints were part of the live parts every page loads, so where they could not mount, the page lost its toasts and dialogs too.
+- **Error class:** An interaction that works before its late part loads loses the effect the late part owns; a part of one feature sits in a chunk every page depends on.
+- **Guard:** `attach.browser.test.ts` and `workspace-frame.browser.test.ts` hold the frame's chunk back, press Enter on the seam, and expect the cookie and the reloaded page to say so. `nav-rail.browser.test.ts` runs in WebKit and fails on every page error. `files-admin.behavior.test.tsx` fails where a shared live part does not mount.

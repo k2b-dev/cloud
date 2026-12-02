@@ -88,7 +88,7 @@ beforeAll(async () => {
     fetch: (request) => {
       const url = new URL(request.url);
       if (url.pathname === "/harness.js") return new Response(harness, { headers: { "content-type": "text/javascript" } });
-      // @k2b/ui's IBM Plex and Tabler presets, as Core serves its fonts and icons
+      // @k2b/ui's Onest and Tabler presets, as Core serves its fonts and icons
       if (url.pathname.startsWith("/ui/") && /^[\w./-]+\.(css|woff2)$/.test(url.pathname.slice(4)) && !url.pathname.includes(".."))
         return new Response(Bun.file(resolve(ui, "dist", url.pathname.slice(4))));
       if (url.pathname.startsWith("/api/capabilities/v1/actions/")) {
@@ -134,7 +134,7 @@ beforeAll(async () => {
       if (url.pathname !== "/") return new Response(null, { status: 404 });
       return new Response(
         `<!doctype html><html lang="${url.searchParams.get("lang") ?? "de"}" class="light"><head><meta name="viewport" content="width=device-width, initial-scale=1">` +
-          `<link rel="stylesheet" href="/ui/plex.css"><link rel="stylesheet" href="/ui/tabler.css">` +
+          `<link rel="stylesheet" href="/ui/onest.css"><link rel="stylesheet" href="/ui/tabler.css">` +
           `<style>${css}</style></head><body class="k2b-ui"><script src="/harness.js"></script></body></html>`,
         { headers: { "content-type": "text/html; charset=utf-8" } },
       );

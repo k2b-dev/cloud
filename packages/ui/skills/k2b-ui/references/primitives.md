@@ -113,15 +113,28 @@ The working surface of an app: one per screen.
   field from its bar (a head with a path opens it over the first row).
 - In the browser: the frame is server markup, and one frame entry per page
   brings what it needs. `attachWorkspaces()` binds the drawer of the sidebar,
-  its collapse (`collapsible`: the button at the end of the first `Nav`'s
-  title row hides the sidebar, the head's button at its start brings it
-  back, Mod+Alt+S does both), the grips of its seams and tables
+  the rail of its sidebar (`collapsible={navRail}`, off by default; no button: the
+  sidebar's seam, dragged below half the sidebar's minimum, snaps to a rail of
+  symbols, 56 px wide, dragged out again it opens; on the seam Enter does
+  both, the arrow past the minimum narrows, the other arrow opens; Mod+Alt+S
+  does both from anywhere; where the columns leave no room the rail stands in
+  place of the drawer; `onSidebarCollapsedChange` of `attachWorkspaces` also
+  hears the Workspaces islands render, which start from the mark
+  `WorkspaceLayout` writes; with its `sidebarCookie` (the name of a
+  JSON cookie) a change of `sidebarCollapsed` is kept at once, also before the
+  frame has loaded; on the phone the menu's sheet shows the whole sidebar, and a
+  focus the rail held goes to the menu button, or where the host has the phone's
+  bar to its `navigation` (a selector of its buttons); it has no effect while the `Nav` holds something
+  without a symbol: a fold or a deed without `icon`, a `tree`, a `list`, a
+  `switcher`, a `search`; a
+  fold's menu in the rail needs an island; switch it on only where the symbols
+  tell the places apart), the grips of its seams and tables
   and the folds of the `Nav`, and answers `Dialog.confirm` and `useToast`; the
   drawer, the alert dialog and the toaster load on their first use, a grip
   when the pointer or the focus reaches it. A `Table` with column widths
   stands inside the Workspace, or its column grips do nothing. A command of
-  the page, such as "Hide navigation" in a search, calls
-  `toggleWorkspaceSidebar()`: it does what the button and Mod+Alt+S do. What
+  the page, such as "Narrow navigation" in a search, calls
+  `toggleWorkspaceSidebar()`: it does what the seam and Mod+Alt+S do. What
   takes a function (a `primary` or `Nav` entry with `onClick`, a group menu)
   works only inside an island; give it an `href` to keep it server markup. A
   Cloud page with `ui: "v2"` has the entry; a standalone app renders one
@@ -594,7 +607,10 @@ from its mockup (its own markup in a `Canvas`, the root marked
 `data-port`), a `Row` placed directly in the port's own column starts at
 that column's edge, text and line, as the mockups draw rows in a column; in
 a v2 `List`, `Section`, `Band` or `Group` inside the port it keeps that
-primitive's edge.
+primitive's edge. `Facts`, `Empty`, `Failed`, `Notice inset` and a whole
+`Section` (its head and what it holds) start at the port's edge the same
+way. Do not pull them out with a negative margin; a port whose rows reach
+the pane's edges gives them a padded column. A dialog keeps its own edge.
 
 A row with an amount, a state and a deed in a narrow column (an invoice in
 a 400 px panel): two lines `[customer, "1.280,00 € · fällig 12. Nov."]`,
@@ -739,7 +755,7 @@ one.
 
 In a row, keep one shared baseline per line and at most two type styles
 (font, size, weight); an accent is colour OR weight, never both. Codes such as `B-05-1` use the row
-font with tabular figures; units keep its size, only quiet. Quiet is an
+font, in a table with tabular figures; units keep its size, only quiet. Quiet is an
 `mono` belongs in a
 `Facts` value for sign-by-sign reading/copying. Names and codes are never
 cut mid-word: give their column room, wrap or drop a lesser column.
@@ -1148,16 +1164,25 @@ screens. Compact buttons keep 28 px.
   the code a sign-in by app shows on both devices: large, monospaced, in
   groups. Assistive technology reads it sign by sign after `label`. Not for
   secrets; a code that arrives later stands in a `role="status"` region.
-- `Nav`: `title`, `icon`, `search?`, `primary?`, `groups: { label?, action?, items }[]`, `list?`, `phone?`, `foot`.
+- `Nav`: `title`, `icon`, `search?`, `switcher?`, `primary?`, `groups: { label?, action?, items }[]`, `list?`, `phone?`, `foot`.
+  Compact on every app (an approved mockup, 01.12.): entries 32 px high and
+  2 px apart, 8 px from the column's edges, a 16 px symbol in the muted ink
+  10 px in and 10 px before the words, each level 16 px further in, counts
+  in the entry's size; a group's label has 14 px above its words and 6 px
+  below, the first 4 px under the head; the app's mark is 24 px. A coarse
+  pointer keeps 4 px between entries; the phone shows the platform's menu.
+  `switcher` holds the container the page works in (a base) with its way to
+  switch, a `Menu` with its words in a `Canvas`: under the name, 12 px under
+  the app's mark and 8 px over the first entry, as wide as the entries.
   `search` (`{ label, value, onInput, onKeyDown? }`) stands under the name,
   across the column; `primary` (an `Action`, such as "Neuer Chat") is an
   icon button at the end of the name's row, its label its name and tooltip;
   for several create kinds, use a contextual `label`, omit `items`, and
   change the kind inside the draft rather than before it.
   Pass the same action as `Workspace` `primary`, which floats on the
-  phone. In a `collapsible` Workspace the first `Nav` of the sidebar ends
-  that row with the button that hides the sidebar, after `primary`; it is
-  not there in the drawer. `list` holds the app's own rows after the groups (a `List` of
+  phone. The sidebar narrows to symbols only with `Workspace
+  collapsible={navRail}`
+  (a fold then needs an `icon`). `list` holds the app's own rows after the groups (a `List` of
   `Row`s, such as conversations): made once, like the other parts of a
   frame, they reach the column's edges and scroll on their own above the
   foot; virtualize a long list. Its rows part with a line from their text
@@ -1377,8 +1402,10 @@ screens. Compact buttons keep 28 px.
 - `ListOrder`: `query`, `state`, `onChange`; the sort and the grouping in
   words, for `StatusRow filters`.
 - `Lookup`: `label`, `value`, `onChange`, `load`, `resolve?`, `known?`,
-  `limit?`, `minChars?`; values that load while the person types, in a
-  filter (the bar opens it) or in a form. An item may carry its `face`
+  `limit?`, `minChars?`, `placeholder?` (words in the empty search field;
+  its name stays `label`); values that load while the person types, in a
+  filter (the bar opens it) or in a form. Directly in a `Dialog` it stands
+  on the dialog's text edge, as the title and the buttons do. An item may carry its `face`
   (`{ avatar }` or `{ mark }`), then it is a row of two lines; with
   `unavailable` it stays in the list, dimmed, with the reason as its line.
 - `RecordHead` as a pane's `head` is the record's own head (the default for a
@@ -1485,6 +1512,8 @@ For a button whose only deed is its menu, use `Menu` with words or an
   (one quiet sentence under the words, such as what a level of access allows or
   why a disabled entry cannot be chosen; the entry grows to two lines), `checked`
   (an entry that toggles; `onClick` flips it, the tick stands at the end),
+  `page` (the entry leads to the page that is open: a link with
+  `aria-current`, in the app's tint),
   `items` (a submenu to the side), or `panel` (`menuPanel((close) => …)`,
   which brings the panel's code along, so a menu without a panel loads none
   of it; a panel such as a `DatePicker` as the next step: a dialog of its own that takes

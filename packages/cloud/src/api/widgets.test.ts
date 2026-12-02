@@ -558,6 +558,31 @@ describe("capability widgets", () => {
     expect(JSON.stringify(lines)).not.toContain("must not leave Core");
     expect(JSON.stringify(lines)).not.toContain('"data"');
   });
+  test("a tile takes its own title, sign and note and opens the answer's link; a bad title fails the tile", async () => {
+    const answer = async (extra: Record<string, unknown>) => {
+      const routes = createWidgetRoutes({
+        authenticate,
+        listWidgets: async () => [queryWidget],
+        dispatch: async () => Response.json({ ...payload, ...extra }),
+      });
+      return (await readLines(await routes.request("/widgets/v1")))[1] as { status: string; widget: Record<string, unknown> };
+    };
+    const links = [
+      { rel: "edit", href: "/app/weather/edit" },
+      { rel: "open", href: "/app/weather/hamburg" },
+    ];
+    expect((await answer({ widget: { title: "Hamburg", note: "1 of 3", icon: "ti ti-cloud-rain" }, links })).widget).toMatchObject({
+      title: "Hamburg",
+      icon: "ti ti-cloud-rain",
+      meta: "1 of 3",
+      href: "/app/weather/hamburg",
+    });
+    const { widget } = await answer({});
+    expect(widget.title).toBe("Weather");
+    expect(widget).not.toHaveProperty("meta");
+    expect(widget).not.toHaveProperty("href");
+    expect((await answer({ widget: { title: "x".repeat(81) } })).status).toBe("error");
+  });
   test("uses the existing empty, forbidden, timeout and error states", async () => {
     for (const [response, status] of [
       [Response.json({ data: {} }), "empty"],

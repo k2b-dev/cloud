@@ -37,7 +37,6 @@
   font-weight: 600;
   line-height: 34px;
   color: var(--k2-app-text);
-  font-variant-numeric: tabular-nums;
 }
 .mail-rp.mhero .what {
   display: flex;

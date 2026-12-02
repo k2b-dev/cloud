@@ -137,7 +137,7 @@ for (const mode of ["list", "table"] as const)
               const asset = new URL(route.request().url()).pathname.slice("/assets/".length);
               return route.fulfill({ path: resolve(import.meta.dir, "../../dist", asset) });
             });
-            await page.addStyleTag({ url: "https://virtual.test/assets/plex.css" });
+            await page.addStyleTag({ url: "https://virtual.test/assets/onest.css" });
             await page.evaluate(() => document.fonts.ready);
             await page.addStyleTag({ content: ".k2-ui .k2-virtual { width: 300px; max-width: 100%; }" });
             const full = "A long entry title with complete words that must remain available when its visible line ends ".repeat(4).trim();
@@ -268,7 +268,7 @@ for (const mode of ["list", "table", "tree"] as const)
             const asset = new URL(route.request().url()).pathname.slice("/assets/".length);
             return route.fulfill({ path: resolve(import.meta.dir, "../../dist", asset) });
           });
-          await page.addStyleTag({ url: "https://virtual.test/assets/plex.css" });
+          await page.addStyleTag({ url: "https://virtual.test/assets/onest.css" });
           await page.addStyleTag({ url: "https://virtual.test/assets/tabler.css" });
           await page.evaluate(() => document.fonts.ready);
           await scroll(page, 1800, mode !== "list" && width === 1440);
@@ -500,7 +500,7 @@ for (const width of [1440, 390])
             const asset = new URL(route.request().url()).pathname.slice("/assets/".length);
             return route.fulfill({ path: resolve(import.meta.dir, "../../dist", asset) });
           });
-          await page.addStyleTag({ url: "https://virtual.test/assets/plex.css" });
+          await page.addStyleTag({ url: "https://virtual.test/assets/onest.css" });
           await page.addStyleTag({ url: "https://virtual.test/assets/tabler.css" });
           await page.evaluate(() => document.fonts.ready);
           const desktop = width === 1440;

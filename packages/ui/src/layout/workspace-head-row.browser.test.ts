@@ -193,7 +193,7 @@ test("the Plex head keeps Details close to its actions", async () => {
     await page.route("http://workspace.test/ui/**", (route) =>
       route.fulfill({ path: resolve(workspaceDist, new URL(route.request().url()).pathname.slice(4)) }),
     );
-    await page.addStyleTag({ url: "http://workspace.test/ui/plex.css" });
+    await page.addStyleTag({ url: "http://workspace.test/ui/onest.css" });
     await page.addStyleTag({ url: "http://workspace.test/ui/tabler.css" });
     await page.evaluate(() => document.fonts.ready);
     await settled(page);
@@ -215,7 +215,7 @@ test("the Plex Details glyph aligns with its label and keeps keyboard focus", as
     await page.route("http://workspace.test/ui/**", (route) =>
       route.fulfill({ path: resolve(workspaceDist, new URL(route.request().url()).pathname.slice(4)) }),
     );
-    await page.addStyleTag({ url: "http://workspace.test/ui/plex.css" });
+    await page.addStyleTag({ url: "http://workspace.test/ui/onest.css" });
     await page.addStyleTag({ url: "http://workspace.test/ui/tabler.css" });
     await settled(page);
     const toggle = page.locator("[data-app-workspace-detail-toggle]");
