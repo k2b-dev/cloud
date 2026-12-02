@@ -1,14 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, statSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
-import { join } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { z } from "zod";
+import { filesIntegrationCommand } from "../packages/filesv2/scripts/test-integration";
 import { testShardCounts } from "./affected-workspaces";
 import { hasIntegrationTarget } from "./fixtures/test-infra-env";
 import {
   behaviorIgnore,
   behaviorTest,
   discoverTestSuites,
+  listIntegrationFiles,
+  listOwnedIntegrationFiles,
   listTestFiles,
   parseArgs,
   planShards,
@@ -28,6 +31,46 @@ const workspaceRoot = join(import.meta.dir, "..");
 const preload = join(workspaceRoot, "scripts", "fixtures", "test-infra.ts");
 // Repository-wide capacity discovery belongs outside an individual test's deadline.
 const fullCounts = await testShardCounts();
+
+test("Filesv2 integration shards cover each gated file once and leave ordinary src tests in their normal suite", async () => {
+  const cwd = join(workspaceRoot, "packages/filesv2");
+  const expected = await listIntegrationFiles(cwd);
+  const listed = listOwnedIntegrationFiles(cwd);
+  expect(listed).toEqual(expected);
+  expect(new Set(listed).size).toBe(listed.length);
+  expect(listed.every((file) => !file.includes(".browser.") && !behaviorTest.test(file))).toBe(true);
+  expect(listed).toContain("test/filegate-stable-refs.integration.test.ts");
+  const suites = await discoverTestSuites(workspaceRoot, { integration: true, filters: ["packages/filesv2"] });
+  expect(suites.map((suite) => suite.name)).toEqual(listed.map((file) => `@k2b/cloud-app-filesv2 ${file}`));
+  for (const [index, suite] of suites.entries()) {
+    expect(suite.command).toEqual(["bun", "run", "test:integration", listed[index]!]);
+  }
+  const command = await filesIntegrationCommand();
+  expect(command.slice(0, 8)).toEqual([
+    process.execPath,
+    "--no-env-file",
+    "test",
+    "--isolate",
+    "--preload",
+    preload,
+    "--preload",
+    join(cwd, "test/integration-preload.ts"),
+  ]);
+  expect(command.slice(8).map((file) => relative(cwd, file))).toEqual(expected);
+  const file = listed[0]!;
+  expect((await filesIntegrationCommand([file, file])).slice(8)).toEqual([resolve(cwd, file)]);
+  await expect(filesIntegrationCommand(["src/frontend/Search.browser.test.ts"])).rejects.toThrow("not a Filesv2 integration file");
+  await expect(filesIntegrationCommand(["../cloud/src/index.ts.test.ts"])).rejects.toThrow("not a Filesv2 integration file");
+  await expect(filesIntegrationCommand(["src"])).rejects.toThrow("not a Filesv2 integration file");
+  // The removed integration-job copies of ordinary tests remain in the package's unchanged unit command.
+  const manifest = z.object({ scripts: z.object({ test: z.string() }) }).parse(await Bun.file(join(cwd, "package.json")).json());
+  expect(manifest.scripts.test).toBe(
+    "bun test --isolate ./src && bun test --isolate --preload ./test/solid-ssr-preload.ts ./test/files-ui.render.test.tsx",
+  );
+  const ordinary = (await listTestFiles(cwd)).filter((file) => file.startsWith("src/") && !listed.includes(file));
+  expect(ordinary.length).toBeGreaterThan(0);
+  expect(ordinary).toContain("src/frontend/Search.browser.test.ts");
+});
 
 describe("root test orchestration", () => {
   test("preserves package-owned test commands and preloads the infrastructure gate elsewhere", async () => {
