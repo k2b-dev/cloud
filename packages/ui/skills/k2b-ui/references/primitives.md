@@ -263,6 +263,10 @@ them, `status`), `figures`
 24 px each side of a line; `wide` leaves in a pane under 1180 px; in a
 pane under 600 px the rest share equal columns under the main figure). Only where the figure answers
 the page's question, once per screen, at the top; never decoration.
+`href` and `onNavigate` on `Figures` or a side figure make the number a quiet
+“›” target. A side figure with `status` stays plain. A number's `href` takes
+precedence over its older separate `link`, so a target appears only once.
+Omit `href` when the target already stands on this page.
 `Figures.List` (`figures`, `label`) is the figures alone, for a statement
 a ported screen draws in its `Canvas`: put it at the end of that row.
 
@@ -305,6 +309,9 @@ nothing is cut at 1440 or on the phone: leave out what does not fit; the
 phone shows a table's first two columns, so an amount comes second). The whole card opens its `href`. `create` adds the last
 card that makes a new thing: dashed, `title`, `meta`, `href` or `onClick`,
 and `choices` as round chips (templates). Cards hold no box and no line.
+A `TileStat` accepts `href` and `onNavigate` for a number with a quiet “›”.
+A linked or opening tile owns navigation: its stats stay plain. A stat with
+`status` or `yours` also stays plain, since state never becomes a link.
 Among media, `create` is the last tile too: a dashed picture with a plus,
 then its `title` and `meta` ("Neuer Ordner", "oder Dateien hierher
 ziehen").
@@ -1109,14 +1116,18 @@ screens. Compact buttons keep 28 px.
   Current gap: `Tabs` accepts only a flat `items: Tab[]`, with no groups or
   divider entry. Do not invent `groups`, `divider` or a `"separator"` tab,
   or add wrapper CSS in a port; name the gap for a mockup needing a divider.
-- `StatusRow`: `lead` (the one statement, "7 ungelesen"; cut with "…"
+- `StatusRow`: `href` and `onNavigate` make the lead a quiet “›” target;
+  a lead with `status` stays plain. A fact's `href` links its value, named by
+  the complete fact. Facts that wrap out of sight leave the tab order after
+  mount. Omit links for state words or targets already shown on this page.
+  `lead` (the one statement, "7 ungelesen"; cut with "…"
   first where it does not fit, its whole words as a hint on hover),
   `status` (`ok`, `warn`, `bad`: the sign of the state before the lead in
   its colour, a check, a circle with "!", a triangle; the lead says it in
   words), `loading` (results
   refresh in place: `true` turns a quiet mark after the lead; pass `false`
   while idle so its 16 px stay reserved and nothing moves; leave it out where
-  the row never refreshes), `facts: { before?, value?, after? }[]` (they
+  the row never refreshes), `facts: { before?, value?, after?, href?, onNavigate? }[]` (they
   share the room before the filters with the lead, each up to its own width:
   beside a short lead they take the rest, beside a long lead they keep their
   width and the lead is cut; where both are long the lead keeps 40 % (60 %

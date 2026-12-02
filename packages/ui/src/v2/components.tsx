@@ -872,6 +872,9 @@ export const Path = (props: PathProps) => {
 
 /** A key figure: words before and after, the value itself in 600 (leave it out for words alone, such as "12 offen"). */
 export type StatusFact = {
+  /** The number's target; omit for state words or a target already on this page. */
+  href?: string;
+  onNavigate?: OnNavigate;
   /** Words before the value, such as "Summe". */
   before?: string;
   /** The value itself, in 600. */
@@ -881,6 +884,9 @@ export type StatusFact = {
 };
 
 export type StatusRowProps = {
+  /** The lead's target. A lead with a status stays a state and ignores this link. */
+  href?: string;
+  onNavigate?: OnNavigate;
   /**
    * The one main statement, such as "7 unread". Where it does not fit before the filters it is cut with "…", so it
    * never runs under them; with two filters that fold to their symbols, about a word stays down to a row of 320 px.
@@ -997,7 +1003,17 @@ export const StatusRow = (props: StatusRowProps) => {
               </Show>
               {/* where the lead is cut with "…", its whole statement stays as a hint on hover */}
               <span class="k2-status-lead" title={props.lead}>
-                {props.lead}
+                <Dynamic
+                  component={linkOr(props.status ? undefined : props.href, "span")}
+                  class="k2-number-link"
+                  href={props.status ? undefined : props.href}
+                  onNavigate={props.onNavigate}
+                >
+                  {props.lead}
+                  <Show when={props.href && !props.status}>
+                    <span aria-hidden="true">›</span>
+                  </Show>
+                </Dynamic>
               </span>
               {/* the place of the loading mark is there while the row can refresh, so the mark moves nothing */}
               <Show when={props.loading !== undefined}>
@@ -1015,11 +1031,52 @@ export const StatusRow = (props: StatusRowProps) => {
                 <span class="k2-status-facts">
                   <For each={props.facts}>
                     {(fact) => (
-                      <span class="k2-fact">
+                      <span
+                        class="k2-fact"
+                        ref={(element) => {
+                          onMount(() => {
+                            if (!fact.href) return;
+                            const parent = element.parentElement!;
+                            let frame = 0;
+                            const measure = () => {
+                              frame = 0;
+                              const box = element.getBoundingClientRect();
+                              const limit = parent.getBoundingClientRect();
+                              element.inert = box.top >= limit.bottom - 1;
+                            };
+                            const later = () => {
+                              frame ||= requestAnimationFrame(measure);
+                            };
+                            const sizes = new ResizeObserver(later);
+                            sizes.observe(parent);
+                            sizes.observe(element);
+                            measure();
+                            onCleanup(() => {
+                              cancelAnimationFrame(frame);
+                              sizes.disconnect();
+                            });
+                          });
+                        }}
+                      >
                         {fact.before ?? ""}
                         {fact.before && fact.value !== undefined ? " " : ""}
                         <Show when={fact.value !== undefined}>
-                          <b>{fact.value}</b>
+                          <b>
+                            <Dynamic
+                              component={linkOr(fact.href, "span")}
+                              class="k2-number-link"
+                              href={fact.href}
+                              onNavigate={fact.onNavigate}
+                              aria-label={
+                                fact.href ? [fact.before, fact.value, fact.after].filter((word) => word !== undefined).join(" ") : undefined
+                              }
+                            >
+                              {fact.value}
+                              <Show when={fact.href}>
+                                <span aria-hidden="true">›</span>
+                              </Show>
+                            </Dynamic>
+                          </b>
                         </Show>
                         {fact.after ? ` ${fact.after}` : ""}
                       </span>

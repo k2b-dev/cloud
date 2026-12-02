@@ -102,6 +102,8 @@ Until they ship, use the nearest part and write `// k2b-ui gap: …` at that pla
 - Put a second card or a box inside a card.
 - Colour a mark for decoration; its colour comes from the data.
 
+A card's `TileStat` accepts `href` and `onNavigate` for a number with a quiet “›”. Stats inside a tile with `href` or `onOpen` stay plain: the tile owns its target. A stat with `status` or `yours` also stays plain. Omit links to targets already visible on the page.
+
 ## Next
 
 [Lists and tables](/en/ui/v2/lists-and-tables)

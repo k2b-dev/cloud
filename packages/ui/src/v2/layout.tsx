@@ -1215,6 +1215,9 @@ Cells.Cell = (props: CellProps) => {
 const statIcon: Record<Status, string> = { ok: "circle-check", warn: "alert-circle", bad: "alert-triangle" };
 
 export type TileStat = {
+  /** A number's target, only on an unlinked tile and without a state. */
+  href?: string;
+  onNavigate?: OnNavigate;
   /** A Tabler icon before the words. */
   icon?: string;
   /** The figure in words, such as "6 Tabellen". */
@@ -1429,7 +1432,20 @@ const TileCard = (props: { tile: Tile }) => (
           {(stat) => (
             <span class="k2-tile-stat" data-status={stat.status} data-yours={stat.yours ? "" : undefined}>
               <Show when={stat.icon ?? (stat.status ? statIcon[stat.status] : undefined)}>{(name) => <Icon name={name()} />}</Show>
-              {stat.label}
+              <Dynamic
+                component={linkOr(
+                  props.tile.href === undefined && !props.tile.onOpen && !stat.status && !stat.yours ? stat.href : undefined,
+                  "span",
+                )}
+                class="k2-number-link"
+                href={props.tile.href === undefined && !props.tile.onOpen && !stat.status && !stat.yours ? stat.href : undefined}
+                onNavigate={stat.onNavigate}
+              >
+                {stat.label}
+                <Show when={stat.href && props.tile.href === undefined && !props.tile.onOpen && !stat.status && !stat.yours}>
+                  <span aria-hidden="true">›</span>
+                </Show>
+              </Dynamic>
             </span>
           )}
         </For>

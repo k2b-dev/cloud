@@ -1504,6 +1504,28 @@
    The main figure large with its label beside it and a quiet line, its history as bars, and up to three figures at
    the end with a line between them; where the row has no room the figures take the next row. On the phone they stand
    three across under the main figure, without their quiet units. */
+/* A number keeps its ink; only its quiet chevron names the target. */
+.k2-ui .k2-number-link {
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
+}
+.k2-ui .k2-number-link[href] {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+.k2-ui .k2-number-link > span {
+  color: var(--k2-subtle);
+  font: var(--k2-t-body);
+}
+.k2-ui .k2-number-link[href]:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+.k2-ui .k2-number-link[href]:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
 .k2-ui .k2-figures {
   display: flex;
   flex-wrap: wrap;
