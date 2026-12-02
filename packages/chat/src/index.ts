@@ -2,7 +2,6 @@ import { websocket } from "hono/bun";
 import apiRoutes from "./api";
 import { chatCapabilities } from "./capabilities";
 import { app } from "./config";
-import { chatHelp } from "./help";
 import { migrate } from "./migrate";
 import { router } from "./router";
 import { chatService } from "./service";
@@ -12,7 +11,6 @@ import { notificationLifecycle } from "./service/notification-delivery";
 const result = await app.start({
   capabilities: chatCapabilities,
   fetch: router.fetch,
-  help: chatHelp,
   openapi: apiRoutes,
   lifecycle: {
     start: async () => {

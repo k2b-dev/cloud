@@ -1,0 +1,6 @@
+### A Markdown table in v2 reading text stood 8 px before the text edge on a Cloud page
+
+- **What happened:** In Tools' "Dokument zu Markdown" (#4704) a table in `Prose` started 8 px to the left of the sentences around it and ended 8 px to the right of them. The Prose table tests were green, because their pages loaded only v2's stylesheet.
+- **Root cause:** `renderSafeMarkdown`, which v1 and v2 share, wraps every table in `div.k2b-content-markdown__table`. v1's stylesheet gives that wrapper `margin-inline: -0.5rem` so that the padded cells of a v1 table bleed past the text. A Cloud page carries v1's and v2's stylesheets together, so the rule reached the v2 wrapper too, whose cells stand flush with the text edge.
+- **Error class:** A rule of one stylesheet reaching markup that another stylesheet owns, through shared markup (here a shared renderer). Tests that load only one stylesheet cannot see it.
+- **Guard:** In v2.css, the wrapper of a table in `Prose` keeps no margin and no wider width (`.k2-ui .k2-prose > div:has(> table)`), more specific than v1's rule whatever the load order. `prose-table-edge.browser.test.ts` loads v1's stylesheet beside v2's, as a Cloud page does, and measures the table's start and end against the sentences, directly in a pane and drawn in a Canvas, at 1440, 1024 and 390 px. It was red with −8/+8 px before the fix.

@@ -14,7 +14,9 @@ import {
   untrack,
   useContext,
 } from "solid-js";
+import { submenus } from "./bar-fold";
 import { type MenuLevelParts, useMenuLevels } from "./behavior/menu";
+import { safeColor } from "./colors";
 import { custom, Icon } from "./marks";
 import { useOverlayMessages } from "./overlay-messages";
 import { usePhone } from "./overlays";
@@ -31,10 +33,15 @@ export type MenuItem = {
   label: string;
   /** A Tabler icon name without the `ti-` prefix. */
   icon?: string;
+  /** A quiet decorative Tabler icon after the words and metadata. */
+  endIcon?: string;
+  /** Extra words for assistive technology when `endIcon` carries meaning; appended to the entry's name. */
+  iconLabel?: string;
   /**
-   * The data colour of the thing the entry stands for, such as an area: a dot before its words, in place of an icon.
-   * It goes through the colour guard (a value that is no colour leaves a neutral dot) and is decoration: the entry's
-   * name stays its words.
+   * The data colour of the thing the entry stands for, such as an area or a calendar: a dot before its words where
+   * the entry has no icon, else its icon in that colour (a hex colour kept at 3:1 on the menu, light and dark). It goes
+   * through the colour guard (a value that is no colour leaves a neutral dot and a neutral icon) and is decoration: the
+   * entry's name stays its words.
    */
   color?: string;
   /** The deed; a returned Promise keeps the menu open and the entry busy until it settles. */
@@ -49,6 +56,11 @@ export type MenuItem = {
   disabled?: boolean;
   /** A quiet hint at the end, such as the key that does the same ("⌘ D"). */
   meta?: string;
+  /**
+   * One quiet sentence under the words that says what the entry means, such as what a level of access allows
+   * ("Sieht den Inhalt."), or why a disabled entry cannot be chosen now. The entry grows to two lines.
+   */
+  description?: string;
   /**
    * The value set now through this entry's submenu or panel, such as the time a reminder is due: it stands at the end
    * in the app's colour, as a filter shows a bound that is set, and is part of the entry's name. It takes the place
@@ -127,6 +139,12 @@ export type TriggerProps = {
 export type MenuProps = TriggerProps & {
   /** The entries: items, sections under a heading, and `"separator"` between groups. */
   items: readonly MenuEntry[];
+  /**
+   * The page's own menu "…" in its head, which a host repeats in a bar of its own on the phone (Cloud's phone bar, as
+   * `V2WorkspaceNavigation` `menu`): where the host says so (`data-k2-host-menu` on the v2 scope), the
+   * head lets it go there, so the head's start keeps the room. Elsewhere it stays.
+   */
+  hosted?: boolean;
 };
 
 /**
@@ -136,7 +154,11 @@ export type MenuProps = TriggerProps & {
  * Shift+F10 binding named in the thing's `aria-keyshortcuts`, and the hint of the thing (`aria-description`). That is
  * why no app gets it: `PointerMenu` is used where those three stand.
  */
-type MenuRootProps = MenuProps & { pointerOnly?: boolean };
+type MenuRootProps = MenuProps & {
+  pointerOnly?: boolean;
+  /** Made from an `Action` with `items`: it folds into a bar's "…" as a submenu with these entries (see `ActionMenu`). */
+  folds?: boolean;
+};
 
 /**
  * Lines between groups: before the first dangerous entry after others, and around a section; no line at the start,
@@ -310,29 +332,55 @@ const kindOf = (entry: MenuItem): EntryKind =>
 const itemOf = (entry: MenuEntry): MenuItem => (entry === "separator" || isSection(entry) ? { label: "" } : entry);
 
 /** The words of an entry, its symbol and what it set (internal: also `menu-panel.tsx`). */
-export const EntryFace = (props: { item: MenuItem; lead: boolean; end?: JSX.Element }) => (
-  <>
-    <Show when={props.lead}>
-      <span class="k2-mi-lead">
-        <Show
-          when={props.item.color === undefined}
-          fallback={<span class="k2-mi-dot" aria-hidden="true" style={custom({ "--k2-c": props.item.color })} />}
-        >
-          <Show when={props.item.icon}>{(name) => <Icon name={name()} />}</Show>
-        </Show>
-      </span>
-    </Show>
-    <span class="k2-mi-label">{props.item.label}</span>
-    <Show when={props.item.current ?? props.item.meta}>
-      {(meta) => (
-        <span class="k2-mi-meta" data-set={props.item.current ? "" : undefined}>
-          {meta()}
+export const EntryFace = (props: { item: MenuItem; lead: boolean; end?: JSX.Element }) => {
+  // an icon takes the entry's colour where it is one (a value that is no colour leaves it neutral); without an icon a
+  // dot stands in its place
+  const tinted = () => (props.item.icon !== undefined && safeColor(props.item.color) !== undefined ? props.item.color : undefined);
+  return (
+    <>
+      <Show when={props.lead}>
+        <span class="k2-mi-lead" data-color={tinted() ? "" : undefined} style={custom({ "--k2-c": tinted() })}>
+          <Show
+            when={props.item.icon}
+            fallback={
+              <Show when={props.item.color !== undefined}>
+                <span class="k2-mi-dot" aria-hidden="true" style={custom({ "--k2-c": props.item.color })} />
+              </Show>
+            }
+          >
+            {(name) => <Icon name={name()} />}
+          </Show>
         </span>
-      )}
-    </Show>
-    {props.end}
-  </>
-);
+      </Show>
+      <Show when={props.item.description} fallback={<span class="k2-mi-label">{props.item.label}</span>}>
+        {(description) => (
+          <span class="k2-mi-text">
+            <span class="k2-mi-label">{props.item.label}</span>
+            <span class="k2-mi-desc">{description()}</span>
+          </span>
+        )}
+      </Show>
+      <Show when={props.item.current ?? props.item.meta}>
+        {(meta) => (
+          <span class="k2-mi-meta" data-set={props.item.current ? "" : undefined}>
+            {meta()}
+          </span>
+        )}
+      </Show>
+      <Show when={props.item.endIcon}>
+        {(name) => (
+          <>
+            <Show when={props.item.iconLabel}>{(label) => <span class="k2-hidden-text">{`, ${label()}`}</span>}</Show>
+            <span data-end="">
+              <Icon name={name()} />
+            </span>
+          </>
+        )}
+      </Show>
+      {props.end}
+    </>
+  );
+};
 
 /** One entry of one kind (submenu, tick, link, deed); its words and states follow the data. */
 const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; value: string; lead: boolean }) => {
@@ -440,8 +488,9 @@ const MenuRoot = (props: MenuRootProps) => {
   // second "…" stands beside it. Every "…" offers itself: no words and no symbol of its own, whatever its name says
   // ("Weitere Aktionen", "Mehr zum Angebot"). A `Menu icon="filter" label="Filter"` is another thing and takes none.
   const fold = useContext(BarFold);
+  // a hosted "…" leaves the head on the phone, so it holds none of the bar's buttons: they would leave with it
   onMount(() => {
-    if (fold && trigger && iconOnly() && props.icon === undefined) onCleanup(fold.offer(trigger));
+    if (fold && trigger && iconOnly() && props.icon === undefined && !props.hosted) onCleanup(fold.offer(trigger));
   });
   const items = (): readonly MenuEntry[] => {
     const folded = fold && trigger && fold.host() === trigger ? fold.entries() : [];
@@ -460,14 +509,23 @@ const MenuRoot = (props: MenuRootProps) => {
       <level.Trigger
         ref={(element: HTMLElement) => {
           trigger = element;
+          // An action's entries are registered here, as the button is made, not in `onMount`: a bar around it (a
+          // `StatusRow`) starts its fold in its own `onMount`, which Solid runs before its children's, so its first
+          // measure would find no entries and fold this menu as a plain deed. The map lets go of them with the button.
+          if (props.folds) submenus.set(element, () => props.items);
         }}
         disabled={props.disabled}
+        onPointerDown={(event: PointerEvent) => {
+          // A sheet can cover its trigger before release; open on click so that release cannot dismiss it.
+          if (phone() && event.button === 0 && event.pointerType !== "touch") event.preventDefault();
+        }}
         class="k2-btn"
         data-k2-part="Button"
         data-variant={(props.variant ?? (iconOnly() ? "ghost" : "secondary")) === "secondary" ? undefined : (props.variant ?? "ghost")}
         data-icon-only={iconOnly() ? "" : undefined}
         data-menu={iconOnly() ? undefined : ""}
         data-floats={props.floats ? "" : undefined}
+        data-hosted={props.hosted ? "" : undefined}
         aria-label={iconOnly() ? name() : undefined}
         title={iconOnly() ? name() : undefined}
         tabindex={props.pointerOnly ? -1 : undefined}
@@ -518,6 +576,9 @@ export const MenuTab = (props: {
       <level.Trigger
         ref={(element: HTMLElement) => {
           trigger = element;
+        }}
+        onPointerDown={(event: PointerEvent) => {
+          if (phone() && event.button === 0 && event.pointerType !== "touch") event.preventDefault();
         }}
         class="k2-tab"
         data-menu=""
@@ -573,6 +634,9 @@ const MenuContext = (props: MenuContextProps) => {
 /** A menu behind a button, or with `Menu.Context` on a thing itself. */
 const PublicMenu: (props: MenuProps) => JSX.Element = (props) => <MenuRoot {...props} />;
 export const Menu = Object.assign(PublicMenu, { Context: MenuContext });
+
+/** The menu of an `Action` with `items` (internal to `ActionButton`): a bar's "…" takes it in as a submenu. */
+export const ActionMenu = (props: MenuProps) => <MenuRoot {...props} folds />;
 
 /** The "…" of a tree place or a media tile (internal, see `MenuRootProps`). */
 export const PointerMenu = (props: MenuProps) => <MenuRoot {...props} pointerOnly />;

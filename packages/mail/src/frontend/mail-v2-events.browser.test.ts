@@ -49,14 +49,15 @@ const status = (page: Page) => page.locator('[data-k2-part="StatusRow"]');
 const rows = (page: Page) => page.locator('[data-k2-part="List"] > [data-k2-part="Row"]');
 
 describe("Mail v2 Events", () => {
-  test("the feed stands in the list's place by day; the head keeps the views and offers no search", async () => {
+  test("the feed stands in the list's place by day; the head is the mailbox's head, views and search as in every folder", async () => {
     const { page, errors } = await open("?view=events");
     try {
       expect(await status(page).textContent()).toContain("Ereignisse");
       expect(await status(page).locator('input[type="checkbox"]').count()).toBe(0);
       const head = page.locator('.k2-ws-main > [data-slot="head"]');
       expect(await head.locator('[data-k2-part="Tabs"]').count()).toBe(1);
-      expect(await head.locator('input[type="search"]').count()).toBe(0);
+      // the same head in every folder (m-mail-v2, mockup 05): the search leads on to conversations
+      expect(await head.locator('input[type="search"]').count()).toBe(1);
       expect(await page.locator('[data-k2-part="Section"]').count()).toBeGreaterThanOrEqual(2);
       expect(await rows(page).filter({ hasText: "Antwort gesendet in Example request 1" }).count()).toBe(1);
       // nothing is filtered: no way back is offered

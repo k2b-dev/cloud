@@ -30,6 +30,39 @@ export const VenueSchema = z.object({
 });
 export type Venue = z.infer<typeof VenueSchema>;
 
+/** How a venue stands now by its regular hours and date exceptions, as instants; the screen words it. */
+export type VenueOpenState =
+  | { kind: "open"; until: string }
+  | { kind: "opens"; at: string }
+  | { kind: "closed" }
+  /** Opens only while its shifts are staffed: its hours say nothing. */
+  | { kind: "staffed" };
+
+/** The sign of a venue beside a shift or in a list: its public id, name, symbol, colour and time zone. */
+export type VenueSign = { id: string; name: string; icon: string; accentColor: string; timezone: string };
+
+/** One of a person's next shifts, across their venues, with the people who work at the same time. */
+export type UpcomingShift = {
+  /** The sign-up's public id. */
+  id: string;
+  venue: VenueSign;
+  startsAt: string;
+  endsAt: string;
+  title: string | null;
+  /** Up to four of the others in it; `count` counts all of them. */
+  coworkers: { names: string[]; count: number };
+};
+
+/**
+ * A person's next shifts: the first ones, how many there are in the window at how many venues, and the venue of the
+ * first one past them (where the way to the rest leads), if any.
+ */
+export type UpcomingShifts = {
+  entries: UpcomingShift[];
+  total: number;
+  venues: number;
+  next: { venueId: string; venueName: string } | null;
+};
 /** Venues per page of the venue list, as many as the Venue list capability returns. */
 export const VENUE_PAGE_MAX = 100;
 export const VenuePageQuerySchema = z.object({
@@ -293,6 +326,35 @@ export const MAX_PUBLIC_MENU_ITEMS = 60;
 /** The stable error codes (422) of a save that would take a public page past one of its limits. */
 export const PUBLIC_SECTION_LIMIT = "PUBLIC_SECTION_LIMIT";
 export const MENU_ITEM_LIMIT = "MENU_ITEM_LIMIT";
+/**
+ * A menu image that is not a WebP, PNG, JPEG, or GIF image, one past {@link MAX_MENU_IMAGE_BYTES}, or a web address
+ * other than this Venue's own menu images on an item the save adds or changes.
+ */
+export const MENU_IMAGE_INVALID = "MENU_IMAGE_INVALID";
+
+/**
+ * The most bytes of one new menu image a save takes. The editor sends a 512 × 512 px WebP at quality 0.8, about
+ * 15–60 kB for a photo; 256 KiB leaves room for a detailed one and keeps an image far below the object store limit.
+ */
+export const MAX_MENU_IMAGE_BYTES = 256 * 1024;
+
+/**
+ * Whether a menu item's image is a web address other than the Venue's own menu images, which the save stores at
+ * `/public/storage/[~bucket/]<package>/menu/<venue ID>/<random>.<type>`. Only the editor's hint reads the path
+ * alone: the server decides from the object store's own address and saves an own image only in its canonical
+ * form, whatever host the address named.
+ */
+export const isExternalMenuImage = (image: unknown, venueId: string): boolean => {
+  if (typeof image !== "string" || !/^https?:\/\//.test(image)) return false;
+  let path: string;
+  try {
+    path = decodeURIComponent(new URL(image).pathname);
+  } catch {
+    return true;
+  }
+  const own = /^\/public\/storage\/(?:~[^/]+\/)?[^/]+\/menu\/([^/]+)\/[0-9a-f]{32}\.(?:webp|png|jpg|gif)$/.exec(path);
+  return own?.[1] !== venueId;
+};
 
 /** How many items a menu section holds; other kinds hold none. */
 export const publicMenuItemCount = (section: { kind: string; content: Record<string, unknown> }): number =>
@@ -418,9 +480,14 @@ const FeedbackSummarySchema = z.object({
   count: z.number().int().min(0),
   averageRating: z.number().nullable(),
   commentCount: z.number().int().min(0),
+  /** Ratings of FEEDBACK_LOW_RATING stars or fewer in the window: the ones worth a look. */
+  lowCount: z.number().int().min(0),
   buckets: z.array(z.object({ date: DateKeySchema, count: z.number().int(), averageRating: z.number().nullable() })),
 });
 export type FeedbackSummary = z.infer<typeof FeedbackSummarySchema>;
+
+/** A rating of this many stars or fewer is a bad one: it carries colour and stands as an exception. */
+export const FEEDBACK_LOW_RATING = 2;
 
 /** Feedback entries per page in the workspace table and the dashboard API. */
 export const FEEDBACK_PAGE_SIZE = 50;
@@ -449,6 +516,33 @@ export const PublicExceptionSchema = z.object({
 });
 export type PublicException = z.infer<typeof PublicExceptionSchema>;
 
+/** A stretch the venue is open, between two instants. */
+const PublicWindowSchema = z.object({ startsAt: z.string(), endsAt: z.string() });
+export type PublicWindow = z.infer<typeof PublicWindowSchema>;
+
+/**
+ * What the public page says about now, as facts its words are made of: open until a time, opening later today, or
+ * closed for the rest of the day; what comes next; and today's exception. Windows that touch or overlap read as one.
+ */
+export const PublicNowSchema = z.object({
+  /** Today in the Venue's time zone. */
+  date: DateKeySchema,
+  state: z.enum(["open", "later", "closed"]),
+  /** While open: when the venue closes. */
+  until: z.string().nullable(),
+  /** Today's windows that have not ended yet, whatever opens them: regular hours, a special opening, or staffed shifts. */
+  today: z.array(PublicWindowSchema),
+  /** Tomorrow's windows. */
+  tomorrow: z.array(PublicWindowSchema),
+  /** The first window on a later day than today, within the days the status looks ahead. */
+  next: PublicWindowSchema.nullable(),
+  /** Today's closed day or special opening. */
+  exception: PublicExceptionSchema.nullable(),
+  /** Today's regular hours as the week has them, also on a day an exception replaces them. */
+  regular: z.array(PublicWindowSchema),
+});
+export type PublicNow = z.infer<typeof PublicNowSchema>;
+
 export const PublicStatusSchema = z.object({
   venue: VenueSchema,
   open: z.boolean(),
@@ -460,6 +554,7 @@ export const PublicStatusSchema = z.object({
   upcomingOpenings: z.array(PublicOpeningSchema),
   /** Closed days and special openings of the next {@link PUBLIC_EXCEPTION_DAYS} days, today included, by date. */
   upcomingExceptions: z.array(PublicExceptionSchema),
+  now: PublicNowSchema,
   openingRules: z.array(OpeningRuleSchema),
   sections: z.array(PublicSectionSchema),
 });

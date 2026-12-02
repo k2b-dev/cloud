@@ -3,7 +3,7 @@
 All primitives are imported from a single entry point:
 
 ```ts
-import { mutation, query, timed, hotkeys, dnd, detailPanel, localStore, clipboard, clickOutside, dropzone, a11y } from "@k2b/stdlib/solid";
+import { mutation, optimistic, query, timed, hotkeys, dnd, detailPanel, localStore, clipboard, clickOutside, dropzone, a11y } from "@k2b/stdlib/solid";
 ```
 
 ## Key Patterns
@@ -18,6 +18,13 @@ import { mutation, query, timed, hotkeys, dnd, detailPanel, localStore, clipboar
 
 Async mutation controller with reactive loading/error/data signals, abort, and retry. Follows a pattern similar to React Query's `useMutation`.
 Unlike lifecycle-bound Solid primitives, `mutation.create()` does not require a reactive owner.
+
+When a browser restores the page from its back/forward cache (`pageshow` with
+`persisted: true`), calls still pending or loading end through `abort()`.
+Their promises resolve `"aborted"`, `settledAt()` updates, and `onAbort` and
+`onFinally` run without `onError`. This also releases a mutation waiting forever
+after starting a document navigation. Completed calls and form input stay intact;
+ordinary page loads are unaffected. No browser listener is installed during SSR.
 
 ### API
 
@@ -45,6 +52,7 @@ mutation.create<T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
 |---|---|---|
 | `data` | `Accessor<T \| null>` | Reactive signal with mutation result. |
 | `error` | `Accessor<Error \| null>` | Reactive signal with error. Read `status()` first: after an abort or `cancel()` it may hold an earlier call's error. |
+| `failure` | `Accessor<MutationRun \| null>` | The call that failed, while that is how the last call ended; `null` otherwise. Keep it: its `retry()` repeats exactly that call, also after other calls have run. Variables and base context are kept by reference: hand over a snapshot nothing changes later. Since 0.38.0. |
 | `loading` | `Accessor<boolean>` | Reactive signal: the mutation function is running. |
 | `status` | `Accessor<MutationStatus>` | `"idle" \| "pending" \| "loading" \| "success" \| "error" \| "aborted"`. `pending` while `onBefore` runs. |
 | `settledAt` | `Accessor<number \| null>` | Time of the last end (success, error, abort); strictly increasing; `null` before the first end. Wall clock: cap hold times computed from it. |
@@ -110,6 +118,63 @@ return (
 
 ---
 
+## optimistic
+
+Optimistic changes on server data: a change shows at once on top of the server's snapshot, reconciles with the server's answer, and rolls back visibly when it fails. It does not need a reactive owner; inside one, its timers end with it.
+
+### API
+
+```ts
+optimistic.create<T extends object>(options: OptimisticOptions<T>): Optimistic<T>
+```
+
+**OptimisticOptions<T>:**
+
+| Field | Type | Description |
+|---|---|---|
+| `key` | `(item: T) => string` | Identity of an item. |
+| `onError` | `(error: Error, failure: { key, patch, retry }) => void` | Required: shows the failure, for example a toast with the reason and `failure.retry()`. A change never fails silently. |
+| `revision?` | `(item: Partial<T>) => number \| undefined` | The item's revision, when the server counts changes. A saved change also ends when a snapshot has the answered revision or a newer one. |
+| `ttlMs?` | `number` | Longest a saved change stays visible without a confirming snapshot. Default 30 000. |
+| `now?` | `() => number` | Clock in ms. Default `Date.now`. |
+| `equals?` | `(snapshot, change) => boolean` | Field equality. Default: structural for plain objects, arrays and dates. |
+
+**Optimistic<T>:**
+
+| Field | Type | Description |
+|---|---|---|
+| `change` | `(key, patch, action: (signal) => Promise<Partial<T> \| void>) => { done, cancel }` | Shows `patch` at once and runs `action`. The action may resolve with the server's values of the changed fields (and the revision); they replace the patch. |
+| `apply` | `(items: readonly T[]) => T[]` | The snapshot with every pending change. Reactive. Unchanged items keep their identity. |
+| `item` | `(item: T) => T` | One item with its pending changes. Reactive. |
+| `pending` | `(key: string) => boolean` | The item has a change the server has not answered yet. Reactive. |
+
+`done` resolves with `"saved"`, `"failed"`, or `"cancelled"`, and never rejects. `cancel()` takes a change back before the server answered: the action's signal aborts and no error is shown. After the answer it does nothing.
+
+Rules:
+
+- Every field shows the newest change that set it. An older change that fails or is cancelled never takes back a newer choice; a newer one that fails or is cancelled shows the earlier accepted value again, not a stale snapshot.
+- Changes to one item reach the server one after another, in the order they were made. The first one starts at once.
+- A saved change stays until a snapshot shows its values (or the answered revision), at most `ttlMs`. A refetch that started before the save cannot flash the old value back.
+- A failed change goes back at once, then `onError` runs.
+
+### Example
+
+```tsx
+const tasks = optimistic.create<Task>({
+  key: (task) => task.id,
+  onError: (error, failure) => toast.error(error.message, { action: { label: "Retry", onClick: () => failure.retry() } }),
+});
+const shown = () => tasks.apply(serverTasks());
+
+const complete = (task: Task) =>
+  tasks.change(task.id, { done: true }, async (signal) => {
+    const saved = await api.complete(task.id, { signal });
+    return { done: saved.done };
+  });
+```
+
+---
+
 ## query
 
 Owner-local canonical reads with source changes, optional initial snapshots, last-good data,
@@ -168,6 +233,13 @@ load fails, the source changes, the query is aborted, or the owner is disposed.
 through `error()`. Only `invalidate()` rejects because it represents successful snapshot coverage
 for adapter acknowledgement.
 
+On a back/forward cache restore (`pageshow.persisted`), mounted, enabled queries abort a
+running canonical load and restart with the same cause and pending invalidations. Last-good
+data and loading flags stay continuous; `refresh()` and `invalidate()` follow the restarted
+load. An active `loadMore()` is cancelled and resolves without appending pages; callers can
+request it again. Idle, paused, and disposed queries do not load on restore, and server
+rendering registers no restore listener.
+
 Errors thrown by computations that read the query's signals are not stored in `error()`;
 they reach the nearest Solid error boundary or surface as unhandled errors. A committed
 snapshot stays committed, so `invalidate()` still resolves.
@@ -190,6 +262,12 @@ loaded page count from page one, following newly returned cursors. The complete 
 committed atomically; an early terminal cursor may produce fewer pages. A source change loads only
 the new first page and keeps the old page chain renderable until that page commits. Setting
 `enabled` to false aborts an active load-more and preserves the last-good page chain.
+Initial data with zero pages counts as no initial data: the query loads the first page.
+
+A page whose next cursor is the cursor it was loaded with (compared with `Object.is`) fails
+with `error()` instead of loading itself again; the last-good pages stay. Longer cycles such as
+A → B → A are not detected. Empty pages are fine as long as their cursor advances. Use strings
+or numbers as cursors.
 
 stdlib never flattens or deduplicates page items. Pagination cursors remain separate from opaque
 invalidation metadata such as event cursors. Viewport observation, transport lifecycle,

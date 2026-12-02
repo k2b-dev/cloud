@@ -1,3 +1,4 @@
+import { resultForViewLevel } from "../blocks/view-level";
 import { capabilityToolInputSchema, normalizeCapabilityCall } from "../capabilities/calls";
 import type { AppEventDefinition, AppEventSubscriptionDefinition } from "../contracts/app-events";
 import { appStatusIssues } from "../contracts/app-status";
@@ -90,6 +91,7 @@ import {
   parseCapabilitySentence,
   resolveCapabilityActionSentences,
 } from "./capability-sentences";
+import { compileCapabilityWidgetTranslation, normalizeCapabilityWidget } from "./capability-widgets";
 import { eventPlaceReader } from "./event-place-reader";
 import { activeResourcePrincipals } from "./resource-principals";
 
@@ -177,6 +179,7 @@ const QUERY_FIELDS = {
   openWorld: true,
   stream: true,
   universalSearch: true,
+  widget: true,
   codeResourceTitle: true,
   code: true,
   inputRefs: true,
@@ -209,7 +212,7 @@ const COMMAND_FIELDS = {
   input: true,
   path: true,
 } satisfies DefinedFields<CapabilityCommandDefinition>;
-const UNIVERSAL_SEARCH_FIELDS = { tags: true, scopeTypes: true } satisfies DefinedFields<CapabilityUniversalSearchDefinition>;
+const UNIVERSAL_SEARCH_FIELDS = { tags: true, scopeTypes: true, lookup: true } satisfies DefinedFields<CapabilityUniversalSearchDefinition>;
 const SEARCH_TAG_FIELDS = {
   tag: true,
   title: true,
@@ -304,7 +307,7 @@ const providerPayload = (code: string, message: string, details?: Record<string,
 /** Serializes one framework-owned provider response exactly once and enforces the public byte bound. */
 export const serializeCapabilityProviderResult = (
   result: CapabilityProviderResult,
-  options: { nonIdempotentAction?: boolean; review?: boolean } = {},
+  options: { nonIdempotentAction?: boolean; review?: boolean; viewLevel?: number; locale?: string } = {},
 ): { body: string; status: number } => {
   if (options.nonIdempotentAction && !result.ok && result.error.code === CAPABILITY_FRAMEWORK_ERROR_CODES.invalidAppResponse) {
     const unknown = providerPayload(
@@ -314,7 +317,11 @@ export const serializeCapabilityProviderResult = (
     );
     return { body: JSON.stringify(unknown), status: 502 };
   }
-  const payload = result.ok ? result.data : providerPayload(result.error.code, result.error.message, result.error.details);
+  const payload = !result.ok
+    ? providerPayload(result.error.code, result.error.message, result.error.details)
+    : !options.review && "data" in result.data
+      ? resultForViewLevel(result.data, options.viewLevel ?? 1, options.locale)
+      : result.data;
   try {
     const body = JSON.stringify(payload);
     if (
@@ -488,7 +495,14 @@ const compileOperationPresentation = (
   const allowed = new Set(
     "path" in operation
       ? ["title", "description", "input", "keywords"]
-      : ["title", "description", "input", "data", "searchTags", ...(isAction(operation) ? ["sentences", "result"] : ["doneTitle"])],
+      : [
+          "title",
+          "description",
+          "input",
+          "data",
+          "searchTags",
+          ...(isAction(operation) ? ["sentences", "result"] : ["doneTitle", "widget"]),
+        ],
   );
   const extra = Object.keys(translation).find((key) => !allowed.has(key));
   if (strict && extra) throw new Error(`${label} contains unsupported field "${extra}"`);
@@ -540,6 +554,12 @@ const compileOperationPresentation = (
     );
   }
   const input = compileSchemaPresentation(translation.input, operation.inputSchema, `${label}.input`);
+  const widget = compileCapabilityWidgetTranslation(
+    translation.widget,
+    "widget" in operation ? operation.widget : undefined,
+    `${label}.widget`,
+    strict,
+  );
   const data = "dataSchema" in operation ? compileSchemaPresentation(translation.data, operation.dataSchema, `${label}.data`) : undefined;
   const sentences =
     translation.sentences !== undefined && isAction(operation)
@@ -552,6 +572,7 @@ const compileOperationPresentation = (
     ...(input ? { input } : {}),
     ...(data ? { data } : {}),
     ...(searchTags ? { searchTags } : {}),
+    ...(widget ? { widget } : {}),
     ...(doneTitle && !("path" in operation) && !isAction(operation) ? { doneTitle } : {}),
     ...(sentences ? { sentences } : {}),
     ...(translation.result !== undefined && isAction(operation) ? { result: readResultForm(translation.result, `${label}.result`) } : {}),
@@ -856,7 +877,11 @@ const normalizeSearchTags = (definition: QueryDefinition, label: string) => {
       ...(aliases.length > 0 ? { aliases } : {}),
     };
   });
-  return { tags, ...(definition.universalSearch.scopeTypes ? { scopeTypes: [...new Set(definition.universalSearch.scopeTypes)] } : {}) };
+  return {
+    tags,
+    ...(definition.universalSearch.scopeTypes ? { scopeTypes: [...new Set(definition.universalSearch.scopeTypes)] } : {}),
+    ...(definition.universalSearch.lookup ? { lookup: true as const } : {}),
+  };
 };
 
 const compileOperationSchemas = (definition: QueryDefinition | CapabilityActionDefinition, label: string) => {
@@ -895,6 +920,12 @@ const compileOperationSchemas = (definition: QueryDefinition | CapabilityActionD
       ...(definition.stream ? { stream: { direction: definition.stream.direction, maxBytes: definition.stream.maxBytes } } : {}),
     }),
   };
+};
+
+/** An app describes its known resources through one search Query, so a lookup of them is one request per app. */
+const assertOneSearchLookup = (queries: Iterable<{ localId: string; universalSearch?: { lookup?: boolean } }>) => {
+  const lookups = [...queries].filter((query) => query.universalSearch?.lookup).map((query) => query.localId);
+  if (lookups.length > 1) throw new Error(`Only one Universal Search Query may declare lookup; found ${lookups.join(", ")}`);
 };
 
 export const compileCapabilities = (
@@ -970,6 +1001,7 @@ export const compileCapabilities = (
     });
   const typeIds = new Set(types.map((type) => qualifiedId(appId, type.localId)));
 
+  assertOneSearchLookup(Object.entries(definitions.queries ?? {}).map(([localId, query]) => ({ localId, ...query })));
   for (const [localId, definition] of Object.entries(definitions.queries ?? {}))
     if (Object.hasOwn(definition, "appOnly")) throw new Error(`Query ${localId}: appOnly is reserved for platform-generated reader checks`);
   const generated: Record<string, AppQueryDefinition> = {};
@@ -1058,6 +1090,7 @@ export const compileCapabilities = (
     if (definition.stream?.direction === "write" && "idempotency" in definition && definition.idempotency !== "required")
       throw new Error(`${label}: write streams require idempotency`);
     const schemas = compileOperationSchemas(definition, label);
+    const widget = normalizeCapabilityWidget(definition, schemas.inputSchema, appId, label);
     if (definition.target !== undefined && !typeIds.has(qualifiedId(appId, definition.target)))
       throw new Error(`${label} target must name a declared type of the same app: ${definition.target}`);
     for (const [field, type] of Object.entries(definition.refs ?? {})) {
@@ -1067,12 +1100,19 @@ export const compileCapabilities = (
     if (definition.inputRefs !== undefined && definition.target !== undefined)
       throw new Error(`${label} declares a target; inputRefs are for app-wide Queries only`);
     for (const [field, type] of Object.entries(definition.inputRefs ?? {})) {
-      // Required and without a default: a missing field would let the Query read a resource Cloud never checked.
+      // Ordinary Queries require explicit resources. Widget settings may be absent or defaulted;
+      // the widget compiler checks their shapes, and the owning Query still authorizes every resource.
       const property = (schemas.inputSchema.properties as Record<string, { type?: unknown; default?: unknown }> | undefined)?.[field];
       const required = Array.isArray(schemas.inputSchema.required) && schemas.inputSchema.required.includes(field);
-      if (!typeIds.has(qualifiedId(appId, type)) || property?.type !== "string" || !required || property.default !== undefined)
+      if (
+        !typeIds.has(qualifiedId(appId, type)) ||
+        (widget
+          ? !widget.settings.some((setting) => setting.name === field && setting.kind === "resource")
+          : property?.type !== "string") ||
+        (!widget && (!required || property?.default !== undefined))
+      )
         throw new Error(
-          `${label} inputRefs ${field} must be a required string input field without a default naming a declared type of the same app: ${type}`,
+          `${label} inputRefs ${field} must be ${widget ? "a string input field" : "a required string input field without a default"} naming a declared type of the same app: ${type}`,
         );
     }
 
@@ -1104,6 +1144,7 @@ export const compileCapabilities = (
       ...(definition.stream ? { stream: { direction: definition.stream.direction, maxBytes: definition.stream.maxBytes } } : {}),
       openWorld: definition.openWorld,
       universalSearch: normalizeSearchTags(definition, label),
+      ...(widget ? { widget } : {}),
       ...(definition.appOnly !== undefined ? { appOnly: definition.appOnly } : {}),
     } satisfies CapabilityQueryManifest;
     for (const type of manifest.universalSearch?.scopeTypes ?? []) {
@@ -1545,6 +1586,29 @@ export const resolveCapabilityManifestPresentation = (
           description: copy.description ?? operation.description,
           inputSchema: applySchemaPresentation(operation.inputSchema, copy.input),
           dataSchema: applySchemaPresentation(operation.dataSchema, copy.data),
+          ...(operation.widget
+            ? {
+                widget: {
+                  ...operation.widget,
+                  settings: operation.widget.settings.map((field) => {
+                    const setting = copy.widget?.settings?.[field.name];
+                    return {
+                      ...field,
+                      label: setting?.label ?? field.label,
+                      ...(field.kind === "text" && setting?.placeholder !== undefined ? { placeholder: setting.placeholder } : {}),
+                      ...(field.kind === "choice"
+                        ? {
+                            options: field.options.map((option) => ({
+                              ...option,
+                              label: setting?.options?.[option.value] ?? option.label,
+                            })),
+                          }
+                        : {}),
+                    };
+                  }),
+                },
+              }
+            : {}),
           ...(operation.universalSearch
             ? {
                 universalSearch: {
@@ -1658,13 +1722,15 @@ const assertUsableOperation = (operation: CapabilityQueryManifest | CapabilityAc
   });
   if (operation.schemaHash !== expectedSchemaHash) throw new Error(`Operation ${operation.localId} schemaHash does not match its schemas`);
   if ("universalSearch" in operation && operation.universalSearch) {
-    const expectedInput = projectSchema(UniversalSearchInputSchema, "Universal Search input", "input");
     if (
-      capabilityHash(operation.inputSchema) !== capabilityHash(expectedInput) ||
+      !universalSearchInputHashes().includes(capabilityHash(operation.inputSchema)) ||
       !universalSearchDataHashes().includes(capabilityHash(operation.dataSchema))
     ) {
       throw new Error(`Operation ${operation.localId} advertises Universal Search with non-canonical schemas`);
     }
+    // a lookup needs the input that carries `refs`
+    if (operation.universalSearch.lookup && capabilityHash(operation.inputSchema) !== universalSearchInputHashes()[0])
+      throw new Error(`Operation ${operation.localId} declares search lookups without the current Universal Search input`);
   }
 };
 
@@ -1673,10 +1739,21 @@ const assertUsableOperation = (operation: CapabilityQueryManifest | CapabilityAc
  * `context`/`status`. Project each historical shape without newer fields, preserving the app's original hashes.
  * Results still parse, because the newer fields are optional.
  */
+let searchInputHashes: string[] | undefined;
+/** Accept the current search input and the one before `refs` came, from an app built before lookups. */
+const universalSearchInputHashes = () => {
+  searchInputHashes ??= [UniversalSearchInputSchema, UniversalSearchInputSchema.omit({ refs: true })].map((schema) =>
+    capabilityHash(projectSchema(schema, "Universal Search input", "input")),
+  );
+  return searchInputHashes;
+};
+
 let searchDataHashes: string[] | undefined;
 const universalSearchDataHashes = () => {
   if (searchDataHashes) return searchDataHashes;
-  const withoutGroup = CloudResourceViewSchema.omit({ group: true });
+  // the shapes before result Actions (`actions`) and places (`location`) came
+  const withoutActions = CloudResourceViewSchema.omit({ actions: true, location: true });
+  const withoutGroup = withoutActions.omit({ group: true });
   const untypedMetadata = withoutGroup.extend({
     metadata: z
       .array(z.object({ label: z.string().min(1).max(120), value: z.string().max(1000) }).strict())
@@ -1686,6 +1763,7 @@ const universalSearchDataHashes = () => {
   });
   searchDataHashes = [
     UniversalSearchDataSchema,
+    z.array(withoutActions).max(100),
     z.array(withoutGroup).max(100),
     z.array(untypedMetadata).max(100),
     z.array(untypedMetadata.omit({ context: true, status: true })).max(100),
@@ -1719,6 +1797,7 @@ export const parseCapabilityManifest = (value: unknown, expectedAppId: string): 
     if (localIds.has(localId)) throw new Error(`localId ${localId} is declared more than once across Types, Queries, and Actions`);
     localIds.add(localId);
   }
+  assertOneSearchLookup(sent.queries);
   // The schema accepted `value`, so it is an object; hash all of it, not only what this release read.
   const { manifestHash: _sentHash, ...sentBase } = value as Record<string, unknown>;
   if (sent.manifestHash !== capabilityHash(sentBase)) throw new Error("manifestHash does not match the manifest");
@@ -2265,6 +2344,12 @@ export const invokeCompiledCapability = async (params: {
   }
   if ("universalSearch" in operation.manifest && operation.manifest.universalSearch) {
     const search = UniversalSearchInputSchema.parse(input.data);
+    // Only a Query that declares lookups receives known references, and only references of its own app.
+    if (
+      search.refs &&
+      (!operation.manifest.universalSearch.lookup || search.refs.some((ref) => !ref.type.startsWith(`${params.compiled.manifest.appId}.`)))
+    )
+      return { ok: false, error: { code: "VALIDATION_FAILED", message: "Unsupported search lookup", status: 400 } };
     if (
       search.scope &&
       !(operation.manifest.universalSearch.scopeTypes ?? []).some(

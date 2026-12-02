@@ -799,6 +799,7 @@ test("publishes Core AI capabilities and provider-backed geo queries", () => {
     "code.read",
     "code.resource.read",
     "code.run.count",
+    "code.run.days",
     "code.run.entries",
     "code.run.list",
     "code.run.read",
@@ -853,6 +854,7 @@ test("publishes Core AI capabilities and provider-backed geo queries", () => {
     "code.version.approve",
     "code.version.reject",
     "code.version.request_changes",
+    "code.version.revoke",
     "code.version.submit",
   ];
   expect(manifest.types.map((type) => `core.${type.localId}`).sort()).toEqual([
@@ -905,6 +907,7 @@ test("publishes Core AI capabilities and provider-backed geo queries", () => {
     "code.version.approve": { destructive: false, idempotency: "required" },
     "code.version.reject": { destructive: false, idempotency: "required" },
     "code.version.request_changes": { destructive: false, idempotency: "required" },
+    "code.version.revoke": { destructive: true, idempotency: "required" },
     "code.version.submit": { destructive: false, idempotency: "required" },
     "ai.chat.create": { destructive: false, idempotency: "required" },
     "ai.chat.send": { destructive: false, idempotency: "required" },

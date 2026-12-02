@@ -462,4 +462,18 @@ suite("Template administration security audit", () => {
       await sql`DELETE FROM auth.service_accounts WHERE id=${missingId}::uuid`;
     }
   });
+
+  test("the administration's list says who may use each template: groups first, at most three names and the count", async () => {
+    await seedTemplate();
+    await seedTemplate(otherTemplateId);
+    await sql`INSERT INTO auth.access(id,user_id,permission,created_at) VALUES(${accessId}::uuid,${readerId}::uuid,'read',${stamp}::timestamptz)`;
+    await sql`INSERT INTO auth.access(id,group_id,permission,created_at) VALUES(${missingId}::uuid,${groupId}::uuid,'read',${stamp}::timestamptz)`;
+    await sql`INSERT INTO filesv2.template_access(template_id,access_id) VALUES(${templateId}::uuid,${accessId}::uuid),(${templateId}::uuid,${missingId}::uuid)`;
+    const items = (await service.list(call, { q: "Seed" }, true)).items;
+    expect(items.find((item) => item.id === templateId)?.access).toEqual({ names: ["Template readers", "Reader"], count: 2 });
+    // a template without any rule is for the administration only: no names, count 0
+    expect(items.find((item) => item.id === otherTemplateId)?.access).toEqual({ names: [], count: 0 });
+    // people who use templates never see who else may
+    expect((await service.list(readerCall, { q: "Seed" })).items.every((item) => item.access === undefined)).toBe(true);
+  });
 });

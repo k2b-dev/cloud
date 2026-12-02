@@ -1,4 +1,4 @@
-import { CloudResourceViewSchema } from "@k2b/cloud/contracts";
+import { AccessMemberSchema, CloudResourceViewSchema } from "@k2b/cloud/contracts";
 import { dates as calendar, type DateContext } from "@k2b/stdlib";
 import { z } from "zod";
 import {
@@ -18,6 +18,7 @@ import {
   SpaceVirtualColumnKindSchema,
   SpaceWormholeSchema,
 } from "@/contracts";
+import { EventInvitationContextSchema } from "@/integration";
 import { SpaceUserSettingsSchema } from "@/settings-context";
 import { TaskWorkSchema } from "../../../../work-contracts";
 import { type CalendarFilter, CalendarFilterSchema, writeCalendarFilter } from "../calendar/filter";
@@ -38,7 +39,6 @@ const WorkspaceTitleSchema = z.array(z.object({ title: z.string(), href: z.strin
 const CalendarViewSchema = z.enum(["day", "week", "month", "year"]);
 /** The days a calendar snapshot loaded items for, from midnight to midnight; the day and week views extend it while the reader scrolls. */
 const CalendarRangeSchema = z.object({ from: z.string().datetime(), to: z.string().datetime() });
-const DayWeatherSchema = z.object({ tempMin: z.number(), tempMax: z.number(), icon: z.string() });
 /** One part of the tray below the day view: its first tasks and how many it holds in all. */
 const CalendarTrayListSchema = z.object({
   items: z.array(SpaceItemSchema).max(TASK_TRAY_SIZE),
@@ -47,6 +47,12 @@ const CalendarTrayListSchema = z.object({
 /** Tasks a day has no place for; null outside the day view and while the calendar shows only events. */
 const CalendarTraySchema = z.object({ overdue: CalendarTrayListSchema, undated: CalendarTrayListSchema }).nullable();
 export type CalendarTray = NonNullable<z.infer<typeof CalendarTraySchema>>;
+/**
+ * The month's and the week's overdue line: how many open tasks of the calendar's filter are past their day, and the
+ * one due longest ago. Null in the other views and while the calendar shows only events.
+ */
+const CalendarOverdueSchema = z.object({ total: z.number().int().nonnegative(), firstTitle: z.string().nullable() }).nullable();
+export type CalendarOverdue = NonNullable<z.infer<typeof CalendarOverdueSchema>>;
 
 const KanbanBucketInitialSchema = z.object({
   key: z.string(),
@@ -81,6 +87,7 @@ export const SpaceItemRecurringContextSchema = z.object({
 
 export const SpaceItemDetailSchema = z.object({
   work: TaskWorkSchema.optional(),
+  invitationContext: EventInvitationContextSchema.nullable().optional(),
   item: SpaceItemSchema,
   comments: SpaceCommentPageSchema,
   commentTarget: z.object({
@@ -107,8 +114,8 @@ export const SpacesViewSnapshotSchema = z.discriminatedUnion("kind", [
     filter: CalendarFilterSchema,
     range: CalendarRangeSchema,
     items: z.array(CalendarItemSchema),
-    weather: z.record(z.string(), DayWeatherSchema),
     tray: CalendarTraySchema,
+    overdue: CalendarOverdueSchema.optional(),
   }),
 ]);
 export type SpacesViewSnapshot = z.infer<typeof SpacesViewSnapshotSchema>;
@@ -133,6 +140,11 @@ const SpacesWorkspaceStateSchema = z.discriminatedUnion("kind", [
     eventCursor: z.string().nullable(),
     /** The day, in the person's time zone, that deadline views in this snapshot were computed for. */
     snapshotDay: z.string(),
+    /**
+     * When the snapshot was taken, on the server: the open item reads its due time against it, so the server and the
+     * first browser picture agree. Older snapshots and test fixtures may leave it out.
+     */
+    snapshotAt: z.string().datetime().optional(),
     itemsResult: ItemListResultSchema,
     kanbanBuckets: z.array(KanbanBucketInitialSchema),
     calendarView: CalendarViewSchema,
@@ -140,9 +152,12 @@ const SpacesWorkspaceStateSchema = z.discriminatedUnion("kind", [
     calendarFilter: CalendarFilterSchema,
     calendarRange: CalendarRangeSchema,
     calendarItems: z.array(CalendarItemSchema),
-    calendarWeather: z.record(z.string(), DayWeatherSchema),
     calendarTray: CalendarTraySchema,
+    /** Left out by fixtures and older snapshots, as null. */
+    calendarOverdue: CalendarOverdueSchema.optional(),
     selectedItemDetail: SpaceItemDetailSchema.nullable(),
+    /** Who has access, read with the open item so its first picture shows the list; null without an open item or access. */
+    accessMembers: z.array(AccessMemberSchema).nullable().optional(),
     wormholes: z.array(SpaceWormholeSchema),
   }),
 ]);

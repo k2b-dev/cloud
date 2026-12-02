@@ -537,7 +537,8 @@ describe(`MessageRow in ${browserName}`, () => {
           const focused = document.activeElement!.getBoundingClientRect();
           const box = text.getBoundingClientRect();
           return {
-            focused: document.activeElement!.textContent,
+            // a link's name: its words and the host it leads to
+            focused: document.activeElement!.getAttribute("aria-label") ?? document.activeElement!.textContent,
             collapsed: text.hasAttribute("data-collapsed"),
             scrollTop: text.scrollTop,
             visible: focused.top >= box.top && focused.bottom <= box.bottom,
@@ -546,13 +547,13 @@ describe(`MessageRow in ${browserName}`, () => {
 
       await rowOf(page, "c1").focus();
       await page.keyboard.press("Tab");
-      expect(await state("c1")).toEqual({ focused: "early", collapsed: true, scrollTop: 0, visible: true });
+      expect(await state("c1")).toEqual({ focused: "early (example.com)", collapsed: true, scrollTop: 0, visible: true });
       await page.keyboard.press("Tab");
-      expect(await state("c1")).toEqual({ focused: "late", collapsed: false, scrollTop: 0, visible: true });
+      expect(await state("c1")).toEqual({ focused: "late (example.com)", collapsed: false, scrollTop: 0, visible: true });
 
       await rowOf(page, "c2").focus();
       await page.keyboard.press("Tab");
-      expect(await state("c2")).toEqual({ focused: "faded", collapsed: false, scrollTop: 0, visible: true });
+      expect(await state("c2")).toEqual({ focused: "faded (example.com)", collapsed: false, scrollTop: 0, visible: true });
     } finally {
       await page.close();
     }

@@ -55,9 +55,14 @@ export type EditorPdfEventDetail = {
  */
 export const EDITOR_INSERT_ATTACHMENT_EVENT = "notebooks.editor.insertAttachment";
 
+/** Panel → editor: start a tag at the note's end and open the list of tags there. */
+export const EDITOR_ADD_TAG_EVENT = "notebooks.editor.addTag";
+
 /** Editor → panel: list of `attach://<shortId>` ids referenced in current
  *  doc, debounced like TOC/Tasks. Detail = `string[]`. */
 export const ATTACHMENTS_UPDATE_EVENT = "notebooks.attachments.updated";
+/** Editor → panel: the tags in the note's current text, lowercased. Detail = `string[]`. */
+export const TAGS_UPDATE_EVENT = "notebooks.tags.updated";
 /** Editor → panel: current `@name` block handles in the note. */
 export const NAMED_BLOCKS_UPDATE_EVENT = "notebooks.namedBlocks.updated";
 /** Panel → editor/readonly view: scroll to a named `@ref` block handle. */

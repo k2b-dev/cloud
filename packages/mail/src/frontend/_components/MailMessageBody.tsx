@@ -62,10 +62,10 @@ export default function MailMessageBody(props: {
   attachments: Array<{ id: string; contentId: string | null; contentType: string; sizeBytes: number }>;
   remoteContent: MessageRemoteContent;
   linksDisabled?: boolean;
-  /** The host's defaults for the frame's text, after the frame's own; a message's own styles still win (v2 pilot). */
+  /** The host's defaults for the frame's text, after the frame's own; a message's own styles still win (v2). */
   frameStyle?: string;
   /**
-   * The frame loads Cloud's shared typeface from this origin, so `frameStyle` can set it (v2 pilot). It comes from the
+   * The frame loads Cloud's shared typeface from this origin, so `frameStyle` can set it (v2). It comes from the
    * server, so the server's frame and the browser's are the same document.
    */
   sharedFontsOrigin?: string;
@@ -468,6 +468,7 @@ export default function MailMessageBody(props: {
                         <span class="invisible [grid-area:1/1] group-open/quote:visible">{messages().hideQuotedText}</span>
                       </span>
                     </summary>
+                    {/* accent-stripes: allow the quoted text's 2 px neutral rule, a quote */}
                     <pre class="mt-2 whitespace-pre-wrap break-words border-l-2 border-default pl-3 font-sans text-sm">
                       <PlainText value={segment.text} linksDisabled={props.linksDisabled} />
                     </pre>

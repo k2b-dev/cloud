@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import type axeCore from "axe-core";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { demoBundle, serverMarkup } from "../../test/v2-behavior/harness";
@@ -10,6 +11,13 @@ import type {} from "../../test/v2-nav.demo";
 // says whether it is open and which entries it controls, opened by the pointer and by Enter or Space, its entries one
 // level further in. It starts open while it holds the open entry, also in the server's markup, and remembers nothing.
 
+declare global {
+  interface Window {
+    axe?: typeof axeCore;
+  }
+}
+
+const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", import.meta.dir), "utf8");
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss =
   "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; padding: 8px; } .ti { display: inline-block; width: 1em; height: 1em; }";
@@ -24,14 +32,24 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (run: (page: Page) => Promise<void>) => {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const withPage = async (run: (page: Page) => Promise<void>, width = 1440) => {
+  const page = await browser.newPage({ viewport: { width, height: 900 } });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   try {
-    await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`,
-    );
+    await page.route("http://k2-nav.test/**", async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/")
+        return route.fulfill({
+          contentType: "text/html",
+          body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`,
+        });
+      return route.fulfill({ path: resolve(import.meta.dir, "../../dist", `.${path}`) });
+    });
+    await page.goto("http://k2-nav.test/");
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+    });
     await page.addScriptTag({ content: bundle });
     await page.waitForFunction(() => window.__mounted === true);
     await settled(page);
@@ -44,14 +62,129 @@ const withPage = async (run: (page: Page) => Promise<void>) => {
 
 const fold = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const names = (page: Page) =>
-  page.evaluate(() => [...document.querySelectorAll(".k2-nav [data-k2-part='Nav.Item']")].map((item) => item.textContent?.trim()));
+  page.evaluate(() =>
+    [...document.querySelectorAll(".k2-nav [data-k2-part='Nav.Item']")]
+      .filter((item) => item.getClientRects().length > 0)
+      .map((item) => `${item.querySelector(".k2-ni-name")?.textContent ?? ""}${item.querySelector(".k2-ni-count")?.textContent ?? ""}`),
+  );
 
-test("server markup: a closed fold sends no entries; the fold that holds the open entry is open", () => {
+// The entries of a closed fold come hidden, so a Nav the server renders without an island folds open in place.
+test("server markup: a closed fold sends its entries hidden; the fold that holds the open entry is open", () => {
   expect(markup).toMatch(/aria-expanded="false"[^>]*>(?:(?!<\/button>).)*Mehr/);
-  expect(markup).not.toContain("Papierkorb");
+  expect(markup).toMatch(/class="k2-nav-fold"[^>]*hidden[^>]*>(?:(?!<\/div>).)*Papierkorb/);
   expect(markup).toMatch(/aria-expanded="true"[^>]*>(?:(?!<\/button>).)*Rechnungen/);
   expect(markup).toContain("Bezahlt");
 });
+
+const hintsFit = (page: Page) =>
+  page.evaluate(() => {
+    const nav = document.querySelector(".k2-nav")!;
+    return [...nav.querySelectorAll<HTMLElement>(".k2-ni-hint")].map((hint) => {
+      const item = hint.closest(".k2-ni")!;
+      const label = item.querySelector(".k2-ni-name")!;
+      const box = hint.getBoundingClientRect();
+      const navBox = nav.getBoundingClientRect();
+      const style = getComputedStyle(hint);
+      return {
+        description: document.getElementById(item.getAttribute("aria-describedby") ?? "")?.textContent,
+        text: hint.textContent,
+        wraps: box.height > Number.parseFloat(style.lineHeight),
+        fits: hint.scrollWidth <= hint.clientWidth + 1 && hint.scrollHeight <= hint.clientHeight + 1 && box.right <= navBox.right,
+        aligned: box.left === label.getBoundingClientRect().left,
+        overflow: style.textOverflow,
+        visible: hint.getClientRects().length > 0,
+      };
+    });
+  });
+
+test("hints describe an entry and a closed fold, wrap without clipping, and leave plain entries at their usual height", async () => {
+  await withPage(async (page) => {
+    expect(await fold(page, "Mehr").getAttribute("aria-expanded")).toBe("false");
+    expect(await page.getByRole("button", { name: /^Posteingang\s*3$/ }).count()).toBe(1);
+    const hints = await hintsFit(page);
+    expect(hints).toHaveLength(2);
+    for (const hint of hints) {
+      expect(hint.description).toBe(hint.text);
+      expect(hint.wraps && hint.fits && hint.aligned && hint.visible).toBe(true);
+      expect(hint.overflow).not.toBe("ellipsis");
+    }
+    const plain = page.getByRole("button", { name: "Gesendet", exact: true });
+    expect(await plain.evaluate((item) => item.getBoundingClientRect().height)).toBe(32);
+    expect(await plain.getAttribute("aria-describedby")).toBeNull();
+    await fold(page, "Mehr").click();
+    await page.getByRole("button", { name: "Papierkorb" }).waitFor();
+    await fold(page, "Mehr").click();
+    await page.getByRole("button", { name: "Papierkorb" }).waitFor({ state: "hidden" });
+    expect((await hintsFit(page)).every((hint) => hint.visible)).toBe(true);
+  });
+});
+
+test("collapsing the sidebar hides hints with its labels, and restoring it shows them", async () => {
+  await withPage(async (page) => {
+    await page.getByRole("button", { name: "Seitenleiste ausblenden" }).click();
+    await page.locator(".k2-ni-hint").first().waitFor({ state: "hidden" });
+    await page.locator(".k2-ni-name").first().waitFor({ state: "hidden" });
+    await page.getByRole("button", { name: "Seitenleiste zeigen" }).click();
+    await page.locator(".k2-ni-hint").first().waitFor();
+  });
+});
+
+test("hinted entries keep symbols, counts, status and fold chevrons centred on the label line", async () => {
+  await withPage(async (page) => {
+    const offsets = await page.locator(".k2-ni[data-hint]").evaluateAll((items) =>
+      items.flatMap((item) => {
+        const label = item.querySelector(".k2-ni-name")!.getBoundingClientRect();
+        return [...item.querySelectorAll(":scope > .k2-icon, :scope > .k2-ni-count, :scope > .k2-dot")].map((accessory) => {
+          const box = accessory.getBoundingClientRect();
+          return Math.abs(box.y + box.height / 2 - label.y - label.height / 2);
+        });
+      }),
+    );
+    expect(offsets).toHaveLength(4);
+    for (const offset of offsets) expect(offset).toBeLessThanOrEqual(1);
+  });
+});
+
+test("hints use the full row width beneath a count, a status dot, both, or neither", async () => {
+  await withPage(async (page) => {
+    for (const accessory of ["count", "status", "both", "none"] as const) {
+      await page.evaluate((value) => window.__navHintAccessory?.(value), accessory);
+      await settled(page);
+      const widths = await page.locator(".k2-ni[data-hint]").evaluateAll((items) =>
+        items.map((item) => {
+          const row = item as HTMLElement;
+          const style = getComputedStyle(row);
+          const box = row.getBoundingClientRect();
+          const label = row.querySelector(".k2-ni-name")!.getBoundingClientRect();
+          const hint = row.querySelector(".k2-ni-hint")!.getBoundingClientRect();
+          const start = box.left + Number.parseFloat(style.borderLeftWidth) + Number.parseFloat(style.paddingLeft);
+          const contentWidth = row.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
+          return { actual: hint.width, expected: contentWidth - (label.left - start) };
+        }),
+      );
+      expect(widths).toHaveLength(2);
+      for (const width of widths) expect(Math.abs(width.actual - width.expected)).toBeLessThanOrEqual(1);
+      expect(Math.abs(widths[0]!.actual - widths[1]!.actual)).toBeLessThanOrEqual(1);
+    }
+  });
+});
+
+for (const width of [800, 390])
+  test(`${width} px: hints wrap inside the narrow drawer, also while a fold is closed`, async () => {
+    await withPage(async (page) => {
+      // A narrow app area on a tablet needs the drawer even though its viewport is wider than the phone breakpoint.
+      if (width === 800) await page.addStyleTag({ content: "#root { right: 300px; }" });
+      // The phone's shell owns the menu trigger. Keep the fixture's trigger visible to exercise its drawer at 390.
+      if (width === 390) await page.addStyleTag({ content: ".k2-ui .k2-btn.k2-ws-toggle { display: inline-flex; }" });
+      await page.getByRole("button", { name: "Seitenleiste zeigen" }).click();
+      await page.locator('[data-k2-part="Drawer"] .k2-ni-hint').first().waitFor();
+      await settled(page);
+      expect(await fold(page, "Mehr").getAttribute("aria-expanded")).toBe("false");
+      const hints = await hintsFit(page);
+      expect(hints).toHaveLength(2);
+      for (const hint of hints) expect(hint.visible && hint.wraps && hint.fits && hint.aligned).toBe(true);
+    }, width);
+  });
 
 test("a fold opens and closes by the pointer and by Enter and Space; its entries stand one level further in", async () => {
   await withPage(async (page) => {
@@ -65,7 +198,7 @@ test("a fold opens and closes by the pointer and by Enter and Space; its entries
     expect(await group.getAttribute("id")).toBe(await more.getAttribute("aria-controls"));
     expect(await names(page)).toEqual([
       "Kontakt7",
-      "Posteingang",
+      "Posteingang3",
       "Gesendet",
       "Mehr",
       "Archiv",
@@ -75,6 +208,7 @@ test("a fold opens and closes by the pointer and by Enter and Space; its entries
       "Rechnungen",
       "Offen",
       "Bezahlt",
+      "12 weitere",
     ]);
     await settled(page);
     const left = (name: string) =>
@@ -89,11 +223,11 @@ test("a fold opens and closes by the pointer and by Enter and Space; its entries
     // the keyboard: Enter closes, Space opens, the focus stays on the fold
     await more.focus();
     await page.keyboard.press("Enter");
-    await page.getByRole("button", { name: "Papierkorb" }).waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Papierkorb" }).waitFor({ state: "hidden" });
     expect(await more.getAttribute("aria-expanded")).toBe("false");
     await page.keyboard.press("Space");
     await page.getByRole("button", { name: "Papierkorb" }).waitFor();
-    expect(await page.evaluate(() => document.activeElement?.textContent?.trim())).toBe("Mehr");
+    expect(await page.evaluate(() => document.activeElement?.querySelector(".k2-ni-name")?.textContent)).toBe("Mehr");
   });
 });
 
@@ -221,9 +355,10 @@ test("a closed fold that holds the open entry carries the open entry's tint", as
     const tint = () => bills.evaluate((element) => getComputedStyle(element).backgroundColor);
     const open = await tint();
     await bills.click();
-    await page.getByRole("button", { name: "Bezahlt" }).waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Bezahlt" }).waitFor({ state: "hidden" });
     await settled(page);
-    expect(await bills.getAttribute("aria-controls")).toBeNull();
+    // it still names the group it shows, which stays there hidden
+    expect(await bills.getAttribute("aria-controls")).toBeTruthy();
     const current = await page.evaluate(() => {
       const probe = document.createElement("a");
       probe.className = "k2-ni";
@@ -257,5 +392,38 @@ test("an entry that runs turns a spinner in the place of its dot and says so", a
     });
     expect(mark.width).toBe(mark.dot);
     expect(mark.turns).toBe("k2-spin");
+    // something new is a signal and stays green, unlike an OK state on its own
+    const colours = await page
+      .locator('.k2-ni .k2-dot[data-status="new"]')
+      .first()
+      .evaluate((dot) => {
+        const probe = document.createElement("span");
+        probe.style.background = "var(--k2-ok-dot)";
+        dot.parentElement!.append(probe);
+        const green = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return [getComputedStyle(dot).backgroundColor, green];
+      });
+    expect(colours[0]).toBe(colours[1]);
+  });
+});
+
+test("an entry whose words alone do not say what it shows is named by its spoken label, which starts with its words (axe)", async () => {
+  expect(markup).toMatch(/aria-label="12 weitere Postfächer"/);
+  await withPage(async (page) => {
+    const more = page.getByRole("button", { name: "12 weitere Postfächer", exact: true });
+    expect(await more.textContent()).toBe("12 weitere");
+    await more.click();
+    expect(await deeds(page)).toEqual(["more-mailboxes"]);
+    await page.addScriptTag({ content: axeSource });
+    const found = await page.evaluate(async () => {
+      const result = await window.axe!.run(".k2-nav", {
+        runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa", "best-practice"] },
+        // the visible words are part of the spoken name (WCAG 2.5.3)
+        rules: { "label-content-name-mismatch": { enabled: true } },
+      });
+      return result.violations.map((one) => one.id);
+    });
+    expect(found).toEqual([]);
   });
 });

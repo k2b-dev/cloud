@@ -2,6 +2,20 @@ import { type Accessor, batch, createSignal } from "solid-js";
 
 const normalizeError = (err: unknown): Error => (err instanceof Error ? err : new Error(String(err)));
 
+// Restoring a document keeps its pending promises and signals. End calls that
+// belonged to the departing page, including navigation promises that never settle.
+const restoreAborts = new Set<() => void>();
+let listeningForRestore = false;
+const listenForRestore = () => {
+  if (typeof window === "undefined" || listeningForRestore) return;
+  window.addEventListener("pageshow", (event) => {
+    if (!event.persisted) return;
+    // Hooks may start a new mutation; that call belongs to the restored page.
+    for (const abort of [...restoreAborts]) abort();
+  });
+  listeningForRestore = true;
+};
+
 /** Thrown by `cancel()` in `onBefore` to end the hook immediately. */
 class MutationCancelled extends Error {
   override name = "MutationCancelled";
@@ -45,7 +59,7 @@ type MutationConcurrency = "drop" | "replace";
  */
 type MutationOutcome = "success" | "error" | "aborted" | "dropped" | "superseded";
 
-/** The call that failed, passed to `onError`. */
+/** The call that failed, passed to `onError` and held by `failure()`. */
 type MutationRun = {
   /**
    * Repeats exactly this call with its variables, also after other calls have run.
@@ -71,6 +85,12 @@ type MutationResult<T, V, C = unknown> = {
    * `cancel()` it may still hold the error of an earlier call.
    */
   error: Accessor<Error | null>;
+  /**
+   * Signal with the call that failed, while that failure is how the last call ended; null otherwise. Keep it to
+   * repeat exactly that call later, also after other calls have run. Variables and the context of `onBefore` are kept
+   * by reference, so hand over a snapshot nothing changes later.
+   */
+  failure: Accessor<MutationRun | null>;
   /** Signal indicating whether the mutation function is running */
   loading: Accessor<boolean>;
   /**
@@ -248,12 +268,14 @@ const ABORTED: unique symbol = Symbol("aborted");
  * ```
  */
 const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationResult<T, V, C> => {
+  listenForRestore();
   const concurrency = options.concurrency ?? "drop";
   const now = options.now ?? Date.now;
 
   // Create signals for data, error, and loading state.
   const [data, setData] = createSignal<T | null>(options.initialData ?? null);
   const [error, setError] = createSignal<Error | null>(null);
+  const [failure, setFailure] = createSignal<MutationRun | null>(null);
   const [loading, setLoading] = createSignal<boolean>(false);
   // Calls whose onBefore is still running, and how the last call ended.
   const [pending, setPending] = createSignal(0);
@@ -280,6 +302,11 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
 
   // Anything still running, including a run that was aborted but has not returned yet.
   const inFlight = () => pendingCalls > 0 || currentAbortController !== null;
+  const trackForRestore = () => {
+    if (typeof window === "undefined") return;
+    if (inFlight()) restoreAborts.add(abort);
+    else restoreAborts.delete(abort);
+  };
   // What a new call waits for under "drop": an aborted run no longer blocks.
   const busy = () => pendingCalls > 0 || (currentAbortController !== null && !currentAbortController.signal.aborted);
   const dropped = () => concurrency === "drop" && busy();
@@ -305,6 +332,7 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
     const at = lastSettledAt === null ? now() : Math.max(now(), lastSettledAt + 1);
     lastSettledAt = at;
     batch(() => {
+      setFailure(null);
       update();
       setEnded(outcome);
       setSettledAt(at);
@@ -337,6 +365,7 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
     // Keep local reference so concurrent runs don't interfere.
     const abortController = new AbortController();
     currentAbortController = abortController;
+    trackForRestore();
     const isCurrent = () => currentAbortController === abortController;
     // abort() ends this run at once; whatever the function returns later is discarded.
     let wakeAborted!: () => void;
@@ -353,6 +382,7 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
     // Ends this run before any hook runs, so hooks may start the next call.
     const finish = (outcome: "success" | "error" | "aborted", update?: () => void) => {
       currentAbortController = null;
+      trackForRestore();
       settle(outcome, () => {
         update?.();
         setLoading(false);
@@ -398,6 +428,7 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
         setPending(pendingCalls);
         setLoading(true);
         setError(null);
+        setFailure(null);
       });
       if (abortController.signal.aborted) {
         if (hookFailed) throw hookFailed.error;
@@ -430,11 +461,13 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
           return "aborted";
         }
         const error = normalizeError(err);
+        const run: MutationRun = { retry: () => (dropped() ? Promise.resolve("dropped") : runMutation(vars, baseCtx)) };
         abortRun = null;
-        finish("error", () => setError(error));
-        options.onError?.(error, combinedCtx, {
-          retry: () => (dropped() ? Promise.resolve("dropped") : runMutation(vars, baseCtx)),
+        finish("error", () => {
+          setError(error);
+          setFailure(run);
         });
+        options.onError?.(error, combinedCtx, run);
         return "error";
       }
 
@@ -462,6 +495,7 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
       if (isCurrent()) {
         abortRun = null;
         currentAbortController = null;
+        trackForRestore();
         batch(() => {
           setPending(pendingCalls);
           setLoading(false);
@@ -500,6 +534,7 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
       counted = false;
       pendingCalls--;
       pendingAborts.delete(abortPending);
+      trackForRestore();
       return true;
     };
     let wakeAborted!: () => void;
@@ -530,6 +565,7 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
     };
     pendingCalls++;
     pendingAborts.add(abortPending);
+    trackForRestore();
 
     try {
       setPending(pendingCalls);
@@ -562,10 +598,14 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
       }
       if (!before.ok) {
         const error = before.error;
+        const run: MutationRun = { retry: () => mutate(vars) };
         try {
-          settleBeforeRun("error", () => setError(error));
+          settleBeforeRun("error", () => {
+            setError(error);
+            setFailure(run);
+          });
           // Context is undefined because onBefore failed before producing a context.
-          options.onError?.(error, undefined, { retry: () => mutate(vars) });
+          options.onError?.(error, undefined, run);
           return "error";
         } finally {
           options.onFinally?.(undefined);
@@ -599,7 +639,7 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
     return runMutation(lastInvocation.vars, lastInvocation.baseCtx);
   };
 
-  return { data, error, loading, status, settledAt, mutate, abort, retry };
+  return { data, error, failure, loading, status, settledAt, mutate, abort, retry };
 };
 
 export const mutation = {

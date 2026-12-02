@@ -14,6 +14,18 @@ import { layoutCalendarIntervals } from "./calendar-event-layout";
 export type CalendarDayHours = readonly [start: number, end: number];
 
 export const DAY_MINUTES = 1440;
+/** Maximum overlapping bands the first day/week timeline picture draws side by side; the rest collapse into +N. */
+export const CALENDAR_TIME_MAX_LANES = 2;
+/** The smallest hour heights used to keep overflow chips apart, including on phones. */
+export const WEEK_PHONE_HOUR_PX = 44;
+export const DAY_PHONE_HOUR_PX = 48;
+/** ISO week number of a day key. */
+export const isoWeek = (key: string) => {
+  const date = new Date(`${key}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + 4 - (date.getUTCDay() || 7));
+  const yearStart = Date.UTC(date.getUTCFullYear(), 0, 1);
+  return Math.ceil(((date.getTime() - yearStart) / 86_400_000 + 1) / 7);
+};
 /** Free time from this length on is labelled, such as "1 hr free"; shorter gaps show only while dragging into them. */
 export const GAP_LABEL_MINUTES = 60;
 /** Free time from this length on stands out. */
@@ -357,6 +369,21 @@ export const capBands = <T>(
   return { shown, more };
 };
 
+/** The first picture's band plan, shared by the timelines and the server-safe snapshot planner. */
+export const planDayBands = <T>(model: DayModel<T>, hours: CalendarDayHours, expanded: boolean, phoneHourPx: number) => {
+  const wake = wakeMinutes(hours);
+  const limit = expanded ? DAY_MINUTES : wake;
+  const visible = model.bands.filter((band) => Math.min(limit, band.end) > Math.max(0, band.start));
+  const minutes = (pixels: number) => Math.ceil((pixels / phoneHourPx) * 60);
+  return capBands(visible, {
+    minimum: 20,
+    max: CALENDAR_TIME_MAX_LANES,
+    chip: minutes(24),
+    title: minutes(22),
+    drawn: (minute) => drawnMinute(minute, wake, expanded),
+  });
+};
+
 /** About the minutes a deadline's pill covers in the waking hours; the open night is half as tall, so twice as many. */
 export const MARKER_MINUTES = 30;
 
@@ -466,7 +493,7 @@ export const subtractTerms = (left: DayTerms, right: DayTerms): DayTerms => [
   left[3] - right[3],
 ];
 
-const TERM_SIZES = ["--k2b-calendar-hour", "--k2b-calendar-night-hour", "--k2b-calendar-night-bar", "--k2b-calendar-fold"] as const;
+export const TERM_SIZES = ["--k2b-calendar-hour", "--k2b-calendar-night-hour", "--k2b-calendar-night-bar", "--k2b-calendar-fold"] as const;
 
 /** Terms as a CSS length over the sizes of the stylesheet. */
 export const termsCss = (terms: DayTerms): string => {
@@ -474,27 +501,4 @@ export const termsCss = (terms: DayTerms): string => {
     Math.abs(count) < 1e-6 ? [] : [`${Math.round(count * 10_000) / 10_000} * var(${TERM_SIZES[index]})`],
   );
   return parts.length === 0 ? "0px" : `calc(${parts.join(" + ")})`;
-};
-
-/** The pixel sizes of the terms where an element draws its timeline, for pointer positions. */
-export const readDayGeometry = (element: Element, wake: number, expanded: boolean): DayGeometry => {
-  const style = getComputedStyle(element);
-  const rootSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-  // Custom properties keep the units they were written in, such as "3.5rem".
-  const size = (name: string, fallback: number) => {
-    const value = style.getPropertyValue(name).trim();
-    const number = Number.parseFloat(value);
-    if (!Number.isFinite(number)) return fallback;
-    if (value.endsWith("rem")) return number * rootSize;
-    if (value.endsWith("em")) return number * (Number.parseFloat(style.fontSize) || rootSize);
-    return number;
-  };
-  return {
-    hour: size(TERM_SIZES[0], 56),
-    nightHour: size(TERM_SIZES[1], 28),
-    nightBar: size(TERM_SIZES[2], 32),
-    fold: size(TERM_SIZES[3], 40),
-    wake,
-    expanded,
-  };
 };

@@ -1,0 +1,156 @@
+import { openGlobalSearch } from "@k2b/cloud/browser/search";
+import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
+import { type Action, Button, Canvas, Icon, Menu, type MenuEntry, Nav, type NavGroup, Notice, useLocale, Workspace } from "@k2b/ui/v2";
+import { createSignal, type JSX, Show } from "solid-js";
+import type { BaseLink } from "../bases/api";
+import CreateBaseDialog from "../bases/CreateBaseDialog";
+import { baseColor } from "../bases/identity";
+import { basesMessages } from "../bases/messages";
+import { v2Messages } from "../messages";
+import type { Base } from "../model";
+import { v2Paths } from "../paths";
+import { type BaseLive, followBase } from "./base-live";
+
+/** The `current` of the base's home: its sidebar entry "Übersicht". */
+export const OVERVIEW = "__overview";
+
+export type GridsV2FrameProps = {
+  base: Base;
+  /** The bases the person may open, for the switcher; without them it offers the open base alone. */
+  bases?: readonly BaseLink[];
+  /** The table or page open now, by id, or `OVERVIEW` on the base's home; its sidebar entry is the current one. */
+  current?: string;
+  /** The page's main action; on the phone it floats. */
+  primary?: Action;
+  /** The head across the main column, for a page whose head is a `Bar` of its own. */
+  head?: JSX.Element;
+  live?: BaseLive;
+  children: JSX.Element;
+};
+
+/**
+ * The frame of every Grids v2 page of a base, ported from cloud-dev/grids-v2-neu v19 (part 1, the sidebar of
+ * `w4-grids-rest` v3): the app's name with the search and "Neu" as two symbols, the base switcher under it, the
+ * base's tables in its groups with their counts, and the base's Code pages under "Seiten". On the phone the same
+ * places are the platform's menu and the page's main action floats.
+ */
+export default function GridsV2Frame(props: GridsV2FrameProps) {
+  const locale = useLocale();
+  const t = () => v2Messages.resolve([locale()]).t;
+  const updates = followBase(
+    () => props.base.id,
+    () => props.live,
+  );
+  const groups = (): NavGroup[] => [
+    // the base's own heading keeps the room the switcher stands over (k2b-ui gap, see the sidebar below); under it the
+    // base's home, "Übersicht" (mockup w4-grids-home v3)
+    {
+      label: props.base.name,
+      items: [
+        {
+          label: basesMessages.resolve([locale()]).t.overview,
+          icon: "layout-dashboard",
+          href: v2Paths.base(props.base.id),
+          current: props.current === OVERVIEW,
+        },
+      ],
+    },
+    ...props.base.groups.map((group) => ({
+      label: group.label,
+      items: group.places.map((place) => ({
+        label: place.name,
+        icon: place.icon,
+        color: place.color,
+        count: place.count,
+        href: v2Paths.table(props.base.id, place.id),
+        current: props.current === place.id,
+      })),
+    })),
+    // a base without Code shows no group "Seiten" (mockup v20, part 8)
+    ...(props.base.pages.length === 0
+      ? []
+      : [
+          {
+            label: t().pages,
+            items: props.base.pages.map((page) => ({
+              label: page.name,
+              icon: page.icon,
+              color: page.color,
+              href: v2Paths.page(props.base.id, page.id),
+              current: props.current === page.id,
+            })),
+          },
+        ]),
+  ];
+  // what can be made in the base: a table, a Code page (slices 4 and 10 wire them)
+  const create = (): MenuEntry[] => [
+    { label: t().table, icon: "table", href: `${v2Paths.base(props.base.id)}?new=table` },
+    { label: t().pages, icon: "code", href: `${v2Paths.base(props.base.id)}?new=page` },
+  ];
+  const [creating, setCreating] = createSignal(false);
+  const others = (): readonly BaseLink[] => props.bases ?? [{ id: props.base.id, name: props.base.name }];
+  const search = () => openGlobalSearch({ query: "", scope: { appId: "grids", label: t().app, icon: "ti ti-table" } });
+  return (
+    <>
+      {/* on the phone the base's heading names the group of its home */}
+      <V2WorkspaceNavigation label={props.base.name} groups={groups()} />
+      <Workspace
+        sidebar={
+          <>
+            {/* the base switcher stands under the app's name, over the first group (k2b-ui gap: Nav has no place between
+                its title and its groups); a drawing of no height of its own, first in the markup (styles/grids-v2-frame.port.css) */}
+            <Canvas label={t().switchBase({ name: props.base.name })}>
+              <div class="gv-switch">
+                <Menu
+                  items={[
+                    {
+                      title: t().bases,
+                      choice: props.base.id,
+                      onChoose: (id: string) => location.assign(v2Paths.base(id)),
+                      items: others().map((base) => ({
+                        label: base.name,
+                        value: base.id,
+                        icon: base.icon ?? props.base.icon,
+                        color: base.color ? baseColor(base.color) : props.base.color,
+                      })),
+                    },
+                    "separator",
+                    { label: basesMessages.resolve([locale()]).t.newBase, icon: "plus", onClick: () => setCreating(true) },
+                  ]}
+                >
+                  <span class="gv-sw">
+                    <span class="gv-mark gv-m24" style={{ "--c": props.base.color }}>
+                      <Icon name={props.base.icon} />
+                    </span>
+                    <span class="gv-sr">{t().switchBase({ name: props.base.name })}</span>
+                    <span class="gv-sw-nm" aria-hidden="true">
+                      {props.base.name}
+                    </span>
+                  </span>
+                </Menu>
+              </div>
+            </Canvas>
+            <Nav
+              title={t().app}
+              icon="table"
+              actions={[{ label: t().searchGrids, icon: "search", onClick: search }]}
+              primary={{ label: t().newIn({ name: props.base.name }), icon: "plus", items: create() }}
+              groups={groups()}
+            />
+          </>
+        }
+        sidebarLabel={t().sidebarWidth}
+        head={props.head}
+        primary={props.primary}
+      >
+        <Show when={updates.failed()}>
+          <Notice tone="bad" title={t().liveFailed}>
+            <Button onClick={updates.retry}>{t().retryLive}</Button>
+          </Notice>
+        </Show>
+        {props.children}
+      </Workspace>
+      <CreateBaseDialog open={creating()} onOpenChange={setCreating} />
+    </>
+  );
+}

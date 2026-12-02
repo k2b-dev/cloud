@@ -3,7 +3,8 @@ import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { readBoundedJson } from "../_internal/bounded-json";
 import { getApp, getCapability } from "../_internal/registry";
-import { type BoundBlockView, bindView, validateBlocks } from "../blocks";
+import { aiResourceKey, nameAiResources } from "../ai/resource-readers";
+import { type BoundBlockView, bindView, blockReferenceKey, nameBlockReferences, untitledBlockReferences, validateBlocks } from "../blocks";
 import { ErrorResponseSchema } from "../contracts";
 import {
   CAPABILITY_MAX_RESULT_BYTES,
@@ -13,6 +14,7 @@ import {
   PresentedViewSchema,
   resolveCapabilityResourceReader,
 } from "../contracts/capabilities";
+import { CAPABILITY_VIEW_LEVEL } from "../contracts/capability-view-level";
 import {
   type AuthContext,
   auth,
@@ -33,6 +35,7 @@ export type SearchPreviewDependencies = {
   getCapability?: typeof getCapability;
   getApp?: typeof getApp;
   dispatch?: typeof dispatchCapability;
+  nameResources?: typeof nameAiResources;
 };
 
 /** Optional presentation only: the Type's reader authorizes the person's own request. */
@@ -53,6 +56,7 @@ async function readSearchPreview(
     authority: params.authority,
     locale: params.locale,
     origin: "http",
+    viewLevel: CAPABILITY_VIEW_LEVEL,
     kind: "queries",
     appId,
     capabilityId: reader.localId,
@@ -67,8 +71,25 @@ async function readSearchPreview(
   if (!app || app.id !== appId) return null;
   request.signal.throwIfAborted();
   const view = bindView(result.data.view, result.data.data);
-  validateBlocks(view.blocks, "preview", { appId, appPrefixes: app.routes, envelope: result.data });
-  return view;
+  const blocks = validateBlocks(view.blocks, "preview", { appId, appPrefixes: app.routes, envelope: result.data });
+  // Other apps' objects in the preview carry the names their own readers give this person, or none.
+  const refs = untitledBlockReferences(blocks);
+  if (!refs.length) return { version: 1, blocks };
+  request.signal.throwIfAborted();
+  const names = await (dependencies.nameResources ?? nameAiResources)({
+    refs,
+    authority: params.authority,
+    locale: params.locale ?? "en",
+    signal: request.signal,
+    path: "/api/search/preview",
+  });
+  const titles = new Map(
+    refs.flatMap((ref) => {
+      const name = names.get(aiResourceKey(ref));
+      return name ? [[blockReferenceKey(ref), name.title] as const] : [];
+    }),
+  );
+  return { version: 1, blocks: nameBlockReferences(blocks, titles) };
 }
 
 export function createSearchPreviewRoutes(

@@ -12,6 +12,8 @@ import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
 import { createRunnerCodeHost } from "../../../assistant/src/chat-code/runner-code-host";
 import { testIdentity } from "../../../assistant/src/chat-code/test-identity";
+import { migrate as migrateAuth } from "../migrate/core/auth";
+import { migrate as migrateCode } from "../migrate/core/code";
 import { migrate } from "../migrate/core/code-jobs";
 import { callChatJob, createChatRunnerRoutes } from "./chat-runner";
 import { claimCodeJob, completeCodeJob, fenceCodeJob, heartbeatCodeJob, reconcileCodeJobs } from "./runner-jobs";
@@ -26,7 +28,8 @@ suiteFor("database", "nats")("chat runner mailbox fencing", () => {
   const turn = "33333333-3333-4333-8333-333333333333";
   beforeAll(async () => {
     database = await useFreshDatabase("chat_runner_mailbox");
-    await sql`CREATE SCHEMA code`;
+    await migrateAuth();
+    await migrateCode();
     await migrate();
     runtime = await startProcessSync({ application: "core" });
     // Reconciliation updates this registry only when heartbeating; no runner process is started.

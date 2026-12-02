@@ -3,9 +3,24 @@
 Every part marks its root with `data-k2-part="<Name>"`; that name is what
 `describeV2` prints. No part takes `class`, `style`, `size`, `gap`,
 `padding` or `density`. Shared types: `Action = { label, icon?, href?,
-onNavigate?, onClick?, meta?, forward?, disabled? }`, `Width = { min, default }` (px), `Status =
+onNavigate?, onClick?, meta?, forward?, disabled?, busy?, items? }` (`items`: further choices, such as
+"Später" with its times: the action is then a menu button, and a submenu where a bar folds it into
+its "…"), `Width = { min, default }` (px), `Status =
 "ok" | "warn" | "bad"`, `Person = { name, initials?, color?, image? }` (`image` is the address of a picture). Icons are
 Tabler names without `ti-` (`plus`, `package`).
+
+`Action busy` uses the shared Button's busy state for Notice actions and
+primary, Row actions, Empty actions, StatusRow deeds and other actions
+rendered as buttons. Keep the label and icon unchanged while it runs: the
+button keeps its dimensions, name and focus, says `aria-busy="true"`, and
+takes no second press without becoming natively disabled. Reduced motion
+leaves the progress sign still. An action folded into a bar's menu is
+unavailable while its button is busy; the folded entry shows no spinner.
+`busy` is not supported on an action with `items`, `Workspace.primary`,
+`Section.actions`, `Group.actions`, `Group.menu` or `Section.more`. Menu entries
+use their existing returned-Promise progress, rather than `Action.busy`.
+`Failed.onRetry` is a compact fallback outside Action: replace it with
+Loading for the retry, or use a kept Notice beside existing content.
 
 **Links that open in place.** Every `href` stays a real `<a href>`: it works
 before the page is live and opens in a new tab with a modifier key. Beside
@@ -24,14 +39,33 @@ The working surface of an app: one per screen.
 
 - `sidebar` (usually `Nav`), `sidebarWidth` (default 200–248), `sidebarLabel`
   (name of its grip).
-- `head`: a `Bar` across the main column (56 px).
-- `primary`: the main `Action`. It floats bottom right on the phone only;
-  also put the same action as `Button variant="primary" floats` in the head
-  end, so the head lets it go on the phone (one primary per page).
+- `head`: a `Bar` across the main column (56 px; a standalone phone
+  navigation row with a sidebar is 44 px).
+- `top`: the page as a whole across every column, under the head and
+  above a list and its open detail alike (a mirror's figure, its last sync
+  and its exceptions; a `Band` or a port's `Canvas`). It keeps its place
+  when a detail opens or closes; a line parts it from the columns. On the
+  phone it scrolls away with the list and gives way while a detail is the
+  page.
+- `primary`: the `Action` that floats bottom right on the phone only (one
+  per page). Which action it is follows one rule: on a list, creating
+  something new, which also stands as `Nav primary` (an icon button beside
+  the app's name); while its sidebar is a drawer/collapsed, the mockup keeps
+  create in the head row (temporary `Bar end` mirror: #5059 item 38 gap,
+  because the floating primary appears only below 768 px). While an object is open,
+  its main deed, which also stands as the one filled `Button
+  variant="primary" floats` in the object's head, so the head lets it go on
+  the phone.
 - children: a `Pane` or a `Pane.Split`, written as JSX inside the Workspace
   (a pane made before it, kept in a variable, is not counted).
-- `accent`: the page's own colour from data (`#rrggbb` or `#rgb`), such as
-  the colour a place chose for its visitor page. It replaces the app's
+- `plain`: no card around the content (no surface, edge or corners, no line
+  under the head); for a page of tiles that are cards of their own, such as a
+  start page's `Board`, on the page background (`Layout surface={false}` in
+  Cloud).
+- `accent={pageAccent(color)}`: the page's own colour from data (`#rrggbb`
+  or `#rgb`), such as the colour a place chose for its visitor page;
+  `pageAccent` is a part of its own, so a page without an accent loads none
+  of its contrast work. It replaces the app's
   colour inside: the primary action, the open row's tint, `Text` and `Band`
   `tone="app"`, and `RangeBar`s without `stops` (quiet tone, the open row's
   bar in the ink). The tones are computed where the colour arrives, on the
@@ -52,8 +86,24 @@ The working surface of an app: one per screen.
   whole, such as a `Heat` with a line that sums it up.
 - Tablet: where the sidebar at its default does not fit beside every column
   at its minimum, it becomes a drawer with a button at the start of the head.
-- Phone (< 768 px): the sidebar leaves, every head action stays; only the
-  `floats` twin of `primary` leaves the head.
+- Phone (< 768 px): a standalone workspace with a sidebar shows its menu
+  button beside the location and views in one 44 px head. It opens the
+  sidebar in the existing navigation sheet; Escape, a swipe or picking an
+  entry closes it. Search, folds and scroll keep their state. A host that
+  supplies a phone bar marks the v2 scope with `data-k2-host-search`,
+  `data-k2-host-menu` or `data-k2-host-navigation`, so workspaces inside it,
+  including nested `k2-ui` scopes, add no second menu button. Use
+  `data-k2-host-navigation` when the host offers neither search nor a page menu. The server already sends the
+  sidebar room and trigger; the phone head has its final height before
+  the browser attaches its behaviour.
+  Put the location and `Tabs` in `Bar start` inside an `Inline`: the active
+  view's mark meets the head's line. The location-to-view gap is 16 px on
+  the phone, 12 px on the desktop, as in the starter's phone head.
+  The sidebar column leaves, every head action stays; only the
+  `floats` twin of `primary` leaves the head. In a head narrower than
+  600 px, an action with a symbol and words keeps only its symbol (its
+  words stay its name), a worded `Menu` with a symbol too, without its
+  chevron.
   A search in the head (`Input type="search"`) stays as its symbol; a tap
   goes into the field, which opens over the head while it has the focus
   and folds back, its words kept, on blur or Escape. A host that offers the
@@ -61,6 +111,22 @@ The working surface of an app: one per screen.
   v2 scope with `data-k2-host-search`: the folded search then leaves the head
   to its tabs and the Tab key's order on the phone, and the host focuses the
   field from its bar (a head with a path opens it over the first row).
+- In the browser: the frame is server markup, and one frame entry per page
+  brings what it needs. `attachWorkspaces()` binds the drawer of the sidebar,
+  its collapse (`collapsible`: the button at the end of the first `Nav`'s
+  title row hides the sidebar, the head's button at its start brings it
+  back, Mod+Alt+S does both), the grips of its seams and tables
+  and the folds of the `Nav`, and answers `Dialog.confirm` and `useToast`; the
+  drawer, the alert dialog and the toaster load on their first use, a grip
+  when the pointer or the focus reaches it. A `Table` with column widths
+  stands inside the Workspace, or its column grips do nothing. A command of
+  the page, such as "Hide navigation" in a search, calls
+  `toggleWorkspaceSidebar()`: it does what the button and Mod+Alt+S do. What
+  takes a function (a `primary` or `Nav` entry with `onClick`, a group menu)
+  works only inside an island; give it an `href` to keep it server markup. A
+  Cloud page with `ui: "v2"` has the entry; a standalone app renders one
+  `.client.tsx` on the page:
+  `export default () => { onMount(() => onCleanup(attachWorkspaces())); return null; }`.
 
 ### Pane
 
@@ -71,7 +137,7 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   with the state of an open entry above a reader), `label`.
 - `width={{ min, default }}`: only inside `Pane.Split`; puts a grip on its
   line. A drag or the keys (arrows 8 px, Shift 64 px, Home and End to the
-  limits, Enter back to the default) move the width; a reload starts at the
+  limits, Enter or a double click back to the default) move the width; a reload starts at the
   default again. The sidebar's grip works the same. A grip shows only under the
   pointer, on keyboard focus and while dragged (on touch screens it stays).
   `width={{ fixed }}` keeps one width without a grip, for a page to read
@@ -86,6 +152,17 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   `back` it gives way on the phone, so the detail has one way back. A long name (a search) is cut with "…" on
   one line; the whole name stays its accessible name and its hint. A detail
   that closes in place returns the focus to the row that opened it.
+- `phone="sheet"` (with `detail` and `back`): on the phone the detail opens
+  as a sheet over what it belongs to (a note's details) instead of a page of
+  its own; that stays in sight, dimmed, with its head. The sheet starts 14 px
+  below the top with a grip and scrolls inside; a swipe down, a tap on the
+  dimmed content, Escape and the head's × (`closes`, which stays) take `back`,
+  and the focus stays inside while it is open. On a wide screen it is the
+  detail beside as before. Recipe: `detail-sheet.tsx`.
+- `ownHead`: the content brings the pane's identity head itself (a
+  ported head with the item's name and facts), so the way back carries
+  itself alone ("‹ Planning") and the name stands once, in that head.
+  Without it a pane with no `head` names itself after the way back.
 - `wideBack`: the way back shows on a wide screen too, for a page that
   stands in the place of another one, not beside a list (a discussion in
   the place of its room's stream: "‹ Frühlingsausstellung").
@@ -118,8 +195,13 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   scrolls, and on the phone it always starts at the top. Only for a page
   with little on it and nothing beside it, such as the first start of an
   app without data: one `Text type="lead"` line and `Tiles perRow={4}` with
-  the ways to start, without a sidebar. The line stands centred over the
-  cards, on the phone at the start. No line or box of its own; CSS
+  the ways to start, without a sidebar. An app with one way to start puts
+  its primary `Button` in an `Inline` under the line instead of cards. The
+  line and the buttons stand centred, on the phone at the start. A
+  `Section` under them (a few entries, such as what is still being
+  deleted) keeps the start block's measure: its content 920 px across,
+  centred. No line or
+  box of its own; CSS
   alone, so the server's first render already stands there.
 - children: bands, sections, groups, lists, tables, notices, `Text`.
 
@@ -133,10 +215,25 @@ under that pane's `Tabs` head, after content that spans both columns (see
 A short task above the page is a `Dialog` (see "Overlays"), not one more
 pane; `Workspace primary` never confirms a dialog.
 
+### Seam
+
+The seam between two columns that a layout of its own places, such as the
+grid of a `SearchDialog`: `label`, `value` (the px width of the column
+before it), `onChange`, `min`, `reset` (the default) and `max(row)` (the
+most now, such as 55 % of the row). The grip of `Workspace` and
+`Pane.Split`: a drag, the arrows (8 px, Shift 64), Home and End, and Enter or
+a double click back to `reset`. Inside `Workspace` use `Pane width` instead.
+
 ### Bar
 
 A bar of fixed height with one line below: `start`, `end`. Height comes
-from the place: 56 as a head, 52 as a status row, 40 inside a pane. Put
+from the place: 56 as a head, 52 as a status row, 40 inside a pane. Its
+controls take their size from it too: 28 px inside a pane (also a bar in
+markup ported from a mockup, such as a head's edge row with "‹ ›"), with
+a hit area of 44 px on a touch screen. Below 768 px, text-entry fields
+are 44 px high with 16 px text. A bar in the content flow makes room for them;
+heads, status rows and footers keep their frame heights. A folded search keeps
+its 36 px icon width. Button-only bars keep their height. There is no size prop. Put
 `Text`, `Tabs`, `RecordHead`, `Inline`, `Button`s, `Avatar` in it. Text in
 a bar is cut to one line. Inside a pane a bar stands at the top (a line of
 state under the head, as in `mail.tsx`) or directly after the fields it
@@ -158,8 +255,10 @@ the primary), they are its first section; no second "…" stands beside it.
 An end made outside the `Bar` (a helper's JSX, an island of its own)
 cannot offer its "…": the bar then shows its own, "Mehr in dieser Leiste". The primary action, a
 closing ×, a `Menu`, a search and a button that opens a menu never fold.
-Only when nothing more can fold does the `start` shorten with "…", down
-to its least, never to nothing. The browser measures the fold once the
+People shown in the end (an `Avatar` that is no button) give way with the
+buttons, unlisted. Only when nothing more can fold does the `start` shorten
+with "…", down to its least, never to nothing; in a workspace's head its tabs
+go first, whole tab by whole tab into "Mehr", and its title last. The browser measures the fold once the
 page is alive; before that the bar stands as it does when nothing folds
 (the end whole, the start given way down to its least), so the server's
 page is the live one wherever nothing folds. Only an end that has to fold
@@ -170,23 +269,70 @@ cuts, from its start, until the fold takes over.
 A block of free height with one line below. `tone`: `note`, `ai`, `yours`,
 `bad`, `warn`, `app` (the app's tint, for the one statement that belongs to
 it, such as a hero without a picture above it) (meaning only). Holds `Text`, `Row`, `Prose`, `Tiles`,
-fields. A message in a thread is one `Band`.
+fields. An email message in a reader is one `Band`; chat bubbles follow `conversations.tsx`. `print`: the band alone prints,
+without the page around it and without a script, such as a legal text.
 
 ### Cells and Cells.Cell
 
-2–4 equal cells with a line between; stacked on the phone. A cell:
-`icon`, `color` (data colour of its area), `label`, `value`, `meta`,
+2–4 equal cells with a line between; stacked on the phone. Keep only the
+four key statements here; put any further figures in a named `Section`
+with `Facts`, rather than squeezing more cells into the strip. A cell:
+`icon`, `color` (data colour of its area), `label`, `count` (a short number
+beside the label, with its own room before the chevron), `current` (app
+tint and `aria-current`, with or without a link), `value`, `meta`,
 `href` (adds a chevron), `trend` (a `Spark` at the end of the value, such
 as orders per day this week), `loading` (a bar lies on value and `meta`;
 what is there keeps its room unseen under it, a value not there yet is one
 line; symbol and label stay, a `trend` keeps its place unseen). Use for the
 key statements of a record or the home of a place.
+For overview numbers with a target elsewhere, use `href`: it stretches
+the label link over the cell and draws the quiet chevron at its end, not
+after the number. That placement is a gap for a mockup needing “›” right
+after its value. Keep the cell plain if its target is already shown here;
+never add a `Text href` inside a linked cell. Link each target once per
+screen ([content links](look.md#content-links)).
+State values keep their `Chip` or dot and word in their tone; they are
+never links. Put the destination on `Cells.Cell href`, not on its state.
+
+### Figures
+
+The head of a page whose question is a number ("311 Serverfehler",
+"192 Konten"): `value`, `label` and `meta` (under it), `tone="app"`,
+`trend` (56 px bars beside it, `label` between `from` and `to` under
+them, `status`), `figures`
+(up to three `{ label, value, unit?, status?, link?, wide? }` at the end,
+24 px each side of a line; `wide` leaves in a pane under 1180 px; in a
+pane under 600 px the rest share equal columns under the main figure). Only where the figure answers
+the page's question, once per screen, at the top; never decoration.
+`href` and `onNavigate` on `Figures` or a side figure make the number a quiet
+“›” target. A side figure with `status` stays plain. A number's `href` takes
+precedence over its older separate `link`, so a target appears only once.
+Omit `href` when the target already stands on this page.
+Linked words shorten with an ellipsis before the chevron; the full value stays in the accessible name. Number targets have at least 24 × 24 px of touch area without growing their row. Values without a target retain their plain markup; an empty `href` still names a target.
+
+`Figures.List` (`figures`, `label`) is the figures alone, for a statement
+a ported screen draws in its `Canvas`: put it at the end of that row.
+A secondary `Figure.link` is `{ label, href, onNavigate? }`: quiet meta
+words followed by “›” beside the value; the number's own `href` comes
+before it. Omit a link when its target is visible here or linked elsewhere
+on the screen ([content links](look.md#content-links)).
 
 ### Tiles
 
 Like things to press, such as attachments: `items: { icon, title, meta?,
-href?, onNavigate?, color? }[]`, `more` (an action after them), `label`.
-Never nested. With `color` the symbol becomes the thing's `Mark`.
+href?, onNavigate?, color?, copy?, menu? }[]`, `more` (an action after them), `label`.
+Never nested. With `color` the symbol becomes the thing's `Mark`. A plain
+tile carries its own deeds at its end: `copy: { label, value }` (a copy
+button, such as for an endpoint's address) and `menu` (its further deeds
+behind a "…" named for the tile); the name gives way before them.
+
+`variant="media"`: photos, pages and videos in a grid of at least 160 px.
+A tile adds `image` (its picture, 4:3), `kind` (`PDF`, a video's length),
+`people` (the first is the owner, 16 px), `sign` (`{ icon, label }` at the
+end of its quiet line, such as the sharing state) and `key`. `select: {
+selected, onChange(key, on) }` puts a box on each picture; it shows under
+the pointer, with the focus, on touch, and on all tiles while one is
+selected; a selected tile is blue with a line inside its edge.
 `perRow={n}`: at most n tiles share a row and grow with its width; a tile
 never gets narrower than 240 px for it. Where n do not fit, a row holds
 half of them (four as 2 × 2, never 3 + 1), and below that one under the
@@ -210,6 +356,30 @@ nothing is cut at 1440 or on the phone: leave out what does not fit; the
 phone shows a table's first two columns, so an amount comes second). The whole card opens its `href`. `create` adds the last
 card that makes a new thing: dashed, `title`, `meta`, `href` or `onClick`,
 and `choices` as round chips (templates). Cards hold no box and no line.
+A `TileStat` accepts `href` and `onNavigate` for a number with a quiet “›”.
+A linked or opening tile owns navigation: its stats stay plain. A stat with
+`status` or `yours` also stays plain, since state never becomes a link.
+Among media, `create` is the last tile too: a dashed picture with a plus,
+then its `title` and `meta` ("Neuer Ordner", "oder Dateien hierher
+ziehen").
+
+### Board
+
+Tiles of an overview that the person arranges, such as the widgets of a
+start page: `tiles: { id, size, title, source?, icon, color?, href?,
+sizes?, onSettings? }[]`, `label`, and the content of a tile as the
+children function `(tile) => …` (a `List`, `Facts`, `Text` or a state).
+`small` is one column, `medium` two, `large` two by two; a row is 172 px
+(a tile's list rows are 38 px, three to a row height);
+four columns from about 960 px, two below; on the phone medium and large
+take the whole width, two small stand side by side, each as high as its
+content. `arrange={{ onOrder, onSize, onRemove, disabled? }}` arranges it:
+grip, sizes S M L, "Einstellen" (`onSettings`), ← → ×; drag at the grip
+or Space, arrows, Space on a tile; Delete removes. The board keeps no order
+of its own: save what `arrange` reports. `onArrange`: a long press asks
+to arrange. `empty: { icon, title, text, action? }` stands in its room when
+it has no tiles; `foot` (an `Inline`) under the tiles. Stands directly in a
+`Pane`. `BoardSizes` is the S M L choice alone, for a gallery row.
 
 ### Canvas
 
@@ -234,21 +404,50 @@ what is taller (its history) scrolls inside it, the composer stays in sight.
 No absolute positioning is needed. A fill `Canvas` holds one child, the
 drawing: a second child stands in a row of its own under it and is cut away.
 
+### Cover
+
+A picture across its place, such as a place's banner: `src`, `alt` (what
+it shows; `""` when it is decoration above the place's name), `slim`
+(above a task such as a form: 72 to 88 px instead of 120 to 180 px).
+Directly in a `Pane`, at the top of a page or a detail, from edge to edge,
+`object-fit: cover`. The height follows the place's width by CSS alone (a
+third, 120 to 180 px; slim a sixth), so the server's page holds the room
+and nothing moves when the picture comes; a quiet tint fills it while it
+loads and when it fails. No `src`: no cover, never an empty band.
+
 ## Structure
 
 ### Section
 
+For a fuller list elsewhere, give `more` its `href`. Link that
+list here or from its overview number, once per screen; omit `more` when
+the complete target already stands on this page. Its default “›” is not
+a way to content already visible ([content links](look.md#content-links)).
+
 A titled part: `icon`, `color` (icon on a tinted tile), `title`, `count`,
-`actions` (≤ 2 text buttons in the head), `summary` (one sentence),
+`meta` (a quiet note after the count, such as the day of a day list:
+"Today 5 Mon 30 Nov"; cut with "…" before the deeds where the line has no
+room), `actions` (≤ 2 text buttons in the head), `summary` (one sentence),
 `measure` (its head, sentence and rows keep the reading measure of `Prose`,
 720 px of text, so a short list in a wide pane stays together; its line
 still reaches the column's edges), `more` (one link under the rows, its
 words on their text edge, never at the right: "All deliveries ›"; its
+`icon` replaces the chevron, `chevron-up` for "Show fewer"; its
 `meta` shows only in a
-`Pane side`, where the link becomes a row), children. No line under
-the head or between entries, one line at the end. A long title (a
+`Pane side`, where the link becomes a row), `id` (an anchor for a link
+such as `/me#screen`), `level` (its heading: `h2` on a page, under the
+page's one `h1`, and `h3` in a `Dialog`, whose title is the `h2`; pass `3`
+where a pane's own head names its thing with an `h2`, such as a details
+panel), children. No line under
+the head or between entries, one line at the end that separates it from
+what follows; the last section of a pane has nothing below it and draws
+none. The section owns that line, so a
+`Bar`, a `Notice`, `Cells` or a `Table` in it draw none of their own, and a
+`Notice` that ends it meets its line. A long title (a
 question, a name) wraps onto more lines and the head grows with it; no word
 is cut. Put `Row`s directly in a section, or a `Digest`, `Facts`, `Group`s.
+A detail form may put `Field` and `Field.Row` directly in a `Section`;
+use `Band` for a form without a section title.
 A section of a list that people fold (Chat's sections) takes `open` and
 `onOpenChange`: a chevron at the end of its head folds it, the app keeps the
 state, and the section keeps its head, rhythm and line, without a frame (a
@@ -274,49 +473,123 @@ inside it.
 rows belong to, for the tint of the open row, the page's app
 by default). Rows part with the quiet line (`--k2-hairline-subtle`); the
 clear line (`--k2-hairline`) only separates two things: a head and its
-content, a list and its detail, one section and the next. A `Row`:
+content, a list and its detail, one section and the next. `ListGroup`
+(`label`, `count`, optional `action`) stands between rows of one long list in parts of one
+kind ("Heute 20", "Personen 14"): a head in the row's type with its count
+quiet beside it, the clear line and no line under it. The current CSS has
+16/6 padding around its 20 px line plus a 1 px border (43 px); the first
+head is 38 px, with 12 px top padding and no border. It has no fixed-height
+prop. `action` is one quiet text action after the name and count, on their
+baseline, sized by the place like a text action in `Tools`. Mockups keep
+heads at 43 px and measure text-edge ratios (look rule 6); name the height gap.
+Parts read on their own are `Section`s. A linked `Row href` owns its one
+destination: no links or navigation buttons inside its lines, meta, marks
+or end. Keep those values plain; a menu or an in-place deed may remain.
+The implementation permits separate controls beside its stretched title
+link; this content rule deliberately uses only the row's link. A `Row`:
 
 - `lines`: 1–3 texts. 1 line 40 px, 2 lines 52 px (second quiet), 3 lines
   72 px (mail: sender, subject, preview).
 - lead: `mark` (the thing's `Mark`: a base, a file with its thumbnail, a
-  table; 24 px on one line, 32 px on two or three), or `avatar`, or a
-  quiet `icon` for a plain place or deed, or a dot when `unread`.
+  table; 24 px, 32 in a list that shows pictures of its things (a mark
+  with `image` or `kind`, and the folders beside them); a row with a mark
+  is 44 px, on the phone 56 with a mark of 40), or `avatar`, or
+  `state: { status, label }` (a run or a job: the dot of its state, `app`
+  for running, named by `label` for assistive technology), or a
+  quiet `icon` for a plain place or deed (`iconColor` gives it the data
+  colour of what it belongs to, such as a date in its place's green: the
+  symbol alone, no tile, 3:1 to the surface in light and dark), or a dot
+  when `unread`.
   `badge: { icon, label }` sets a small symbol on the lead's bottom right,
   such as a pin on a pinned chat's face, in place of a mark by the name.
 - `meta` (quiet note after the title, a count), `time` (top right). Title
   and `meta` share the first line in equal parts, and each takes only what
   it needs: a count or a number stays whole, a long note is cut with "…",
   and the title breaks only when it is longer than its part.
+  A row of one or two `lines` never cuts its title (two lines are the aim;
+  only a word wider than the line breaks inside); a row of three `lines`
+  and a virtual row cut it to one line; see look rule 4.
 - `marks` (chips, icons, avatars bottom right): use them with 3 lines; on a
   2-line row they add a third line. The third line shares its width with
   the marks, so keep it a preview text that may be cut, never an amount.
-- `action` (one framed button at the end; under the text on the phone; its
+- `states` (chips that must be read whole, such as the checks of a domain:
+  colour, symbol, word): under the lines on the title's text edge; they
+  wrap to more lines instead of being cut, on the phone too, and the row
+  grows only when they are there.
+- `action` (one framed button; in two-line rows with a time or amount and
+  three-line rows it keeps its own column on the phone too, with marks
+  before it. Other phone rows put it under the text; its
   name is its words and then the row's title, "Ansehen Angebot Küche", so
   rows with the same deed are told apart: name nothing yourself; on the
   phone a finger hits 44 px of it, its look unchanged),
   `end` (a few icon buttons, or the state chip of a one- or two-line row).
   `endOnHover`: the end shows only under the pointer or with the focus in
-  the row, its place kept; a touch screen does not draw it, so give the
+  the row, its place kept; a touch screen does not draw it (the second
+  line then takes its column), so give the
   row the same deeds through `Menu.Context` (a long press). Use it for a
   long list whose every row has a "…".
 - states: `unread`, `strong`, `current` (the open one, app tint),
   `yours` (you are next).
-- `select: { selected, onChange }`: the row stands in a selection (pair it
-  with `StatusRow select` and `selection`). A box in the lead, named by the
-  title, takes the place of the symbol, person or dot; a selected row is
-  blue, also while it is `current`; `yours` and `selected` share that blue
-  tint on purpose. Give it to every row of the list while selecting, and to
-  none otherwise: turning selection on swaps the lead for the box, so the
-  text of a row with a symbol or person moves (intended).
+- `tick: { done, onChange(done) }`: a task. A round tick of 18 px is the
+  row's lead (its symbol, mark or person give way), a checkbox named by the
+  title: a click or Space ticks it off without opening the row. A `done`
+  row shows the tick filled in the colour of done and its title struck
+  through and quiet; nothing moves. The row shows what the app holds: a
+  tick the app does not take (yet) springs back. On a touch screen the
+  tick takes 44 px. It is never the square box of a selection: a row with
+  a tick takes no `select`. Dates beside tasks keep their symbol; every
+  lead of such a list is as wide as the tick, so the titles start in one
+  line. `disabled` (a reader, a blocked task: the state shows, dimmed, no
+  change) and `saving` (the change is on its way: a ring turns around the
+  face, still for less motion; a second press waits); nothing moves between
+  the states.
+- `NowLine time="10:40"` (with `datetime` for machines) between two rows
+  of a list in time order: a line of 1.5 px in the app's colour with the
+  time at its start. It takes no height, so no row moves when it comes,
+  goes or moves on; it covers the rows' quiet line. Put it where your sort
+  key says: `nowIndex(keys, now)` is the index of the first row after now
+  (the list's length when all are earlier). Assistive technology hears it as
+  an entry "Jetzt, 10:40".
+- `select: { selected, mode: "tint" }`: the row currently chosen for pairing, with the selection tint and `aria-current`, without a checkbox, selection keys or `onChange`.
+- `select: { selected, onChange(selected, { range }), active? }`: the row
+  can be chosen (pair it with `StatusRow select` and `selection`). Give it
+  to every row that can be chosen, always. A box named by the title stands
+  over the symbol, person or dot, in its place, so nothing moves when it
+  shows: under the pointer and with the keyboard's focus, on a chosen row
+  and beside one in the same list, and on every row while `active` (pass it
+  while anything is chosen); on a touch screen only then. The boxes of a
+  list stand on one line. Space on the row chooses it, Shift+Down or
+  Shift+Up chooses the next row too; `range` is true for a click on the box
+  with Shift and for Shift+arrow: set every row from the anchor (the last
+  one changed without Shift) up to this one to `selected`. Shift+arrow
+  reaches the next choosable row among the row's siblings, so keep the
+  rows of a list side by side (as `List` renders them). A selected row is
+  blue, also while it is
+  `current`; `yours` and `selected` share that blue tint on purpose.
+- `drag: { data, label }`: the row can be dragged with the mouse onto a
+  `Nav` place with `drop: navDrop(…)` (a mail onto a folder); it stays quiet in the list
+  meanwhile. For a chosen row pass the whole selection as `data`. Not on a
+  touch screen (a long press opens the row's menu); offer the same move in
+  the row's menu ("Verschieben") for the keyboard.
 - `href` (+ `onNavigate` to open in place) makes the whole row open its
   entry; `onOpen` only for what has no address.
 - `level` (1–6): the depth of the entry in a flat list, such as the
   headings of a note's outline. Each level stands 20 px further in (the
   step of `Table tree`), the sixth five steps; in a `List` it is heard as
   `aria-level`. Nothing folds: places that open and close are a `Nav`
-  group's `tree` or a `Table tree`.
+  group's `tree` or a `Table tree`. `List treeLines` draws such rows as a
+  tree (a note's "Inhalt"): a 1 px line per ancestor level beside its
+  subtree and a short elbow into each row; the last row of a subtree ends
+  its line, so none runs past the list. Such an outline's rows part with
+  no line and stand at 32 px (44 px on a touch screen). Drawing only: keys
+  and `aria-level` stay.
 
-Rows may also stand directly in a `Section` or `Band`.
+Rows may also stand directly in a `Section` or `Band`. In a screen ported
+from its mockup (its own markup in a `Canvas`, the root marked
+`data-port`), a `Row` placed directly in the port's own column starts at
+that column's edge, text and line, as the mockups draw rows in a column; in
+a v2 `List`, `Section`, `Band` or `Group` inside the port it keeps that
+primitive's edge.
 
 A row with an amount, a state and a deed in a narrow column (an invoice in
 a 400 px panel): two lines `[customer, "1.280,00 € · fällig 12. Nov."]`,
@@ -324,25 +597,78 @@ the number as `meta`, the state chip in `end`, the deed as `action`.
 
 ### Table
 
+Use `rowKey={(row) => row.id}` for quiet refreshes. New row objects with matching keys keep their mounted rows, selection and the table's row-opening control. A reorder moves existing rows; new keys mount and removed keys unmount. The desktop, phone form and mounted virtual rows share this behavior. Rows outside the virtual window still recycle unless focused. Without `rowKey`, replacing row objects remounts the rows.
+
+Cell and `phone` callbacks receive the app's current object, preserving identity for `===`, `Set` and `indexOf`. Only a changed row object rerenders that row's callback contents during a refresh. The row-opening control keeps focus, but a rebuilt app-owned cell control can lose focus, and a menu created in the callback can close. Keep a context menu outside the callbacks when it must survive refreshes.
+
+Row keys must be unique. For a repeated key, the first row wins and development builds warn once per table. Matching group keys keep the mounted group action and its focus while the heading content updates.
+
+Unbounded rows use `VirtualList` for a list, or `Table virtual={{ restoreKey, lines? }}` for a table. Both use the same
+ui-sdk virtualizer. `VirtualList` replaces `List`/`For`: `items` is the app's flattened rows, including the server page, `rowKey` is stable,
+`label` names it, `restoreKey` is stable within the URL, `lines` matches the child `Row` (and `marked` reserves its
+one-line mark/avatar), `children(row, index)` makes only mounted rows. `group(row) => { key, label, count? }` groups
+consecutive rows with sticky heads. Ordinary `List` loads none of the virtualization code.
+
+Table selection covers loaded rows only; selecting all loaded rows leaves a mixed header while another page exists.
+
+Both take `paging`, the structural slice `Pick<InfiniteQueryResult<unknown>, "hasMore" | "loadingMore" | "error" | "loadMore">`
+from `@k2b/stdlib/solid`. Use its query pattern; the UI owns no cursor or page store:
+
+```tsx
+const q = query.createInfinite({
+  source: () => props.filter,
+  initial: { source: props.filter, pages: [props.firstPage] },
+  loadPage: (filter, { cursor, abortSignal }) => readRows({ filter, cursor, signal: abortSignal }),
+  getNextCursor: (page) => page.nextCursor,
+});
+const rows = createMemo(() => q.pages().flatMap((page) => page.items));
+<Table rows={rows()} columns={columns} rowKey={(row) => row.id} virtual={{ restoreKey: "entries" }} paging={q} />
+```
+
+For `VirtualList`, pass the same rows as `items={rows()}` and the same `paging={q}`. The app owns deduplication and
+updates to any loaded row. The query owns SSR pages, cancellation, source changes, request coalescing, cursor progress
+and atomic invalidation. The UI calls `loadMore()` 600 px ahead, rechecks after empty pages, reserves three placeholders
+of the real row shape, and shows `Failed` with retry while `error()` is set. No automatic retry or load-more button. Empty pages yield one frame; ten consecutive empty pages stop automatic loading with retry. A new query or replaced row range resets that stop. Retry calls the query’s `loadMore()`; it may do nothing during a canonical refresh, and `error()` can also describe a failed refresh. The app owns refresh recovery. Page announcements count appended rows in the inherited locale and stay silent during restoration.
+
+SSR sends the first page; hydration keeps its visible elements. Four overscan rows each side, one focused row and
+one sticky head bound the mounted range. Fixed row shapes only: no wrapping or expanding content. Virtual `Row`
+titles stay on one line with “…”; their full text still names the row. Row indices and
+list positions describe the loaded sequence; unknown totals are -1. Arrow keys/Home/End reach recycled rows.
+Reload/back save only offset and loaded count under URL/restoreKey and re-request pages up to that count.
+A failed page ends restoration at the loaded range with retry in view. Restore tree expansion through the route or `tree.expanded`. Browser find-in-page sees only mounted rows: offer server
+search/filtering. Export/print from the dataset, not the DOM. Measured budgets and the full contract live in
+[Lists and tables](/en/ui/v2/lists-and-tables#virtuallist).
+
 `columns: Column<T>[]`, `rows: T[]`, `label`, `color` (as on `List`: the
 open row in the tint of the app it belongs to, a chosen row blue; rows part
 with the quiet line, the column head with the clear one). A column: `title`, `cell(row)`
-returning one value or `{ lines: [line, quietLine] }`, `align: "end"` for
+returning one value or `{ lines: [line, quietLine] }` (52 px data rows, also
+with `select`; text top-aligned, the checkbox centred), `align: "end"` for
 numbers and amounts, `width={{ min, default }}` (exactly that wide, cut text
 never widens it, a grip in the head that a drag or the keys move; it shows while the head is under the pointer or holds the focus, and while dragged; on touch screens it stays, and after a touch on the head it takes a 44 px target; `{ fixed }`: one width, no grip), `wrap` (one text column may take 3
-lines), `drop` (leaves on the phone), `sort` (its head is pressed to sort:
+lines; no two-line maximum prop), `drop` (leaves on the phone), `sort` (its head is pressed to sort:
 `{ href }` to the page sorted so, with `onNavigate` to open it in place, or
 `{ onSort }` for a deed). The phone rows have no heads: a sort given by
 `href` stays in the address there; offer another order on the phone in the
-page itself if it needs one. The last column takes the rest. Chips,
+page itself if it needs one. The last column takes the rest, unless one
+column has `rest` (the name, so a quiet "Geändert" after it keeps its
+width at the end); then every other column keeps its width, the rest
+column's own `width` is its least, and a place narrower than all widths
+together scrolls sideways instead of squeezing a column. Chips,
 `Progress`, text buttons are fine in cells. `open(row) => { href } | {
-onOpen }` makes each row open its entry.
+onOpen }` makes each row open its entry. A column's `mark(row)` leads its
+cell with the thing's `Mark` (a base's symbol 24 px; a file's thumbnail
+or type 32, and every mark of that table with it; the table's rows are
+then 44 px, as the mockup's lists), its
+`avatar(row)` with a person (the name in the cell names it); `phone(row)`
+takes a `mark` as well.
 
 A large table (Grids, a work list) adds, all optional: `rowKey(row)` (needed
 for the next three), `select: { selected, onChange, all, row }` (a box
 column; pair it with `StatusRow selection`), `current` (the open row's key,
 tinted), `sticky` (first column stays while scrolling sideways), `group(row)
-=> { key, head: () => JSX, meta?, count? }` (tinted group rows), `sort: { column,
+=> { key, head: () => JSX, meta?, count?, action? }` (tinted group rows;
+`action` is one quiet text action after the head and figures, also on the phone), `sort: { column,
 direction }` (the column sorted now: an arrow and darker words in its head,
 `aria-sort` on it), `phone(row) => { lines, avatar?, time?, marks?
 }` (on the phone each row becomes a two-line row instead: `time` top right,
@@ -351,7 +677,11 @@ direction }` (the column sorted now: an arrow and darker words in its head,
 Give every table whose column widths add up to more than a phone (about
 350 px after the dropped ones) a `phone(row)`; otherwise its last columns
 are cut off at 390 px (the outline reports it). A phone row opens what
-`open(row)` names; a row's other deeds live on the page it opens.
+`open(row)` names; a row's other deeds live on the page it opens. The
+server sends both forms, so the first picture is right at any width; in
+the browser the phone rows are built only once the phone form shows (a
+phone, or a column narrower than 480 px), so a test on a wide window finds
+the phone form's frame without rows.
 
 Rows in levels (Files, a page tree): `tree: { children(row), branch(row),
 expanded?, onExpandedChange?, load?, more?, loadMore? }` with `rowKey`, not
@@ -359,28 +689,31 @@ with `group`. `rows` are the top level; an open row's `children` stand under
 it, 20 px further in per level (at most eight steps). `children(row)` is
 `undefined` while not loaded; `load(row, { signal })` fetches them the first
 time the row opens (the arrow turns, a rejection leaves a red mark, opening
-again retries). `more(row | null)` says that more children (or top rows)
-exist (`true` or a count), and a last row "Weitere laden" calls
-`loadMore(row | null)`; the focus goes on to the first new row. The table
+again retries). `more(row)` says that more children exist (`true` or a count); its placeholder tail automatically calls
+`loadMore(row, { signal })` as it approaches. Root pages use `paging={q}` and app-owned `rows`. Add `virtual` to recycle tree rows; paging alone keeps loaded rows mounted. A branch page must add rows or end its level, since it has no cursor to prove progress. Forward the signal; unmount aborts requests. The table
 is then a treegrid: one Tab stop, Up/Down/Home/End move, Right opens and
 enters, Left closes (also a row that is still loading: its late answer
 opens nothing) and goes to the parent, Enter opens the row, Space selects
 with `select` (the boxes are no Tab stops). A level that pages says its
 whole size (`aria-setsize`, -1 while `more` is `true`); a page that
-fails says so on its "Weitere laden" row, and Enter tries again; the focus
+fails shows `Failed` with retry at its tail, and Enter on the tail tries again; the focus
 follows the new rows only while it waited on that row. `expanded` left out: the table keeps it, starting
 with the way to `current`. On the phone only the top level shows.
 
 `loading` (`true` or `{ rows?, lines? }`): the head stays and placeholder
-rows hold the place of the rows. `empty` (`{ icon, text, action? }`): with
+rows hold the place of the rows. Existing phone rows supply their avatar or mark, time and marks to the loading shape, with or without groups. Selection tables omit the loading lead. Extra loading rows repeat the last row's shape; without data, two text lines remain.
+`empty` (`{ icon, text, action? }`): with
 no rows and nothing loading, the empty state stands in place of the table.
 
 ### Facts
 
-`items: { label, value, hint?, copy?, mono? }[]`: label 12 quiet, value 13, 32 px
+`items: { label, value, hint?, copy?, mono?, quote? }[]`: label 12 quiet, value 13, 32 px
 per row; the label column is as wide as the longest label of that list
 (80–160 px), so two `Facts` lists may start their values at different
-edges.
+edges. A record whose sections each hold `Facts` gives them `fixedLabels`:
+one label column of 116 px (104 on the phone, a longer label wraps), so
+every value of the record stands on one edge. `quote` shows a person's own
+words (a customer's wish) with a quiet line at their start.
 `copy` adds a copy button with that text; `mono` shows a value read sign by
 sign (a token, a key, an ID) in monospace, broken at any sign and selected
 whole by one click. `inline` puts all on one
@@ -393,11 +726,29 @@ one.
 
 ### Text
 
+In a row, keep one shared baseline per line and at most two type styles
+(font, size, weight); an accent is colour OR weight, never both. Codes such as `B-05-1` use the row
+font with tabular figures; units keep its size, only quiet. Quiet is an
+`mono` belongs in a
+`Facts` value for sign-by-sign reading/copying. Names and codes are never
+cut mid-word: give their column room, wrap or drop a lesser column.
+
 `type`: `meta` 12/16, `row` 13/20 (default), `body` 14/20, `lead` 18/24.
 `weight` (`"strong"` 600, `"medium"` 500 for a state or amount that stands
 out a little), `muted`, `tone` (`ok`, `warn`, `bad`, `ai`, `draft`, and
 `app`: the app's ink at 4.5:1, such as the hero's state), `href`
-(underlined words that lead somewhere; blue is only for the main action).
+(underlined words that lead somewhere; blue is only for the main action),
+`newTab` (with `href`: opens in a new tab, so a form beside the words keeps
+what was filled in, such as terms to accept).
+Every value that refers to a person, place, document or other destination
+uses `Text href`: it renders an `a`, keeps the surrounding ink and draws
+an underline with a 3 px offset. Do not add a blue tone. A leading `Mark`
+suppresses the underline until hover/focus: keep a value link to words
+when it must stay underlined. No `Text href` inside a linked `Row` or
+`Cells.Cell`; each thing is linked once per screen. Overview numbers use
+a quiet “›” only for a target elsewhere ([content links](look.md#content-links)).
+A state word, `Chip` or count with a state tone is not a reference: keep
+its dot and word in their tone, without `Text href`; the tile/head links.
 Without `type`, text takes the role of its place.
 `title` gives text its full words as a tooltip where its place may cut it:
 the title of an open entry in its detail's head takes two lines, then "…".
@@ -413,7 +764,12 @@ safe links only) or children. A Markdown table reads like a small table
 (cells 12 px apart, the head as a Table head); align a column of numbers
 right (`--:`) and its figures line up. `compact` for short text a person
 wrote (a comment): tables become lines of text, headings stay at the
-text's size.
+text's size. As a part of a column it carries the column's edge; inside an
+entry (a row's line, a comment drawn in a `Canvas`) it takes none of its
+own and starts on the entry's text edge. Opening a pane under its head (a
+page of Markdown), it keeps the edge's air above its first words; in a
+dialog or a sheet it stands on the title's edge. Put it there directly, no
+wrapper and no `Section`.
 
 ### Inline
 
@@ -423,7 +779,21 @@ lines instead of cutting a thing. In a table cell its `Text` gives way to
 the marks beside it (a symbol, an `Avatar`, a `Chip` keep their size): the
 name wraps in a small table and ends with "…" in one with column widths.
 
+### Tools
+
+The small place of deeds where no bar stands: the corner of a card, the
+head of a board's column, ported markup. Its `Button icon`s and `Menu`s
+stand at the bar's small size, 28 px, with 44 px to touch on a touch
+screen; `Tools` has no height, padding or line of its own, so it takes
+none of the card's room. `Button` has no size prop: the place sets it.
+
 ### Icon, Avatar, Chip, Progress, Ticks, RangeBar, Heat
+
+`Ticks` states: `ok`, `warn` (slow or waiting, amber), `bad` (failed, red,
+taller), `none` (no data, a low stub) and `open` (a place not filled, such as
+a shift short of a person: an amber outline). `DayBar` draws a day over its
+hours (`from`, `to`, `now` from the server, `spans` with `start`, `end`,
+`label`, `color`) with one `label`.
 
 - `Icon`: `name`, `label` (without one it is decoration), `tone`.
 - `Avatar`: a `Person`; the place sets the size. With `image` the picture
@@ -433,11 +803,19 @@ name wraps in a small table and ends with "…" in one with column widths.
 - `Chip`: exactly one kind: `status` (dot + word), `yours` (+ `dot` for
   "in Arbeit"), `tag` (+ `color`), `amount` (`out` or `in`), `ai`, or
   plain; `icon`; `onClick` or `href` makes it a control, `pressed` marks an
-  active filter. Never a colour without a word. There is no neutral status:
-  "Pausiert" is `warn` or a plain chip.
-  With `status`, `quiet` drops the tinted round: the dot in the colour of
-  the state and the word in the ink of the text ("● Aktiv"), on the chip's
-  height. Use it for a column of states in a dense table or list, where a
+  active filter. Never a colour without a word. `status` is `ok`, `warn`
+  or `bad`: `ok` is normal; its dot is green inside the chip's own green ground and grey in a `quiet`
+  chip, where it stands on its own; a problem uses amber or red.
+  Three other states ask
+  for nothing: `neutral` (a grey dot: it is so, "Online", "Entwurf"),
+  `open` (a hollow ring: not yet or closed now, "Öffnet Sa. um 10:00"),
+  `running` (a blue ring that turns, still for less motion: "Läuft").
+  Colour stays for state only; "Pausiert" is `warn` or `open`.
+  `amount="in"` uses text on the surface; `"out"` uses secondary text on n100, both with a control border and direction arrow; supply the sign in the text. The host may set `--k2-amount-in` / `--k2-amount-out` as readable inks per theme (4.5:1 on their tint and surface); the badge derives a 10% tint from the one ink. `variant="mark"` keeps the arrow in a circle and the number without a badge ground. Table amounts default to plain tabular numbers; in an app with an approved money-direction language both may stand in rows, where they inherit the row's type and weight; the arrow names its direction in the inherited locale.
+  With `status`, `quiet` drops the tinted round: a grey dot for `ok`,
+  a coloured dot for `warn` or `bad`, and its word on the chip's height. A state that asks for
+  nothing keeps its word in the ink of the text ("● Aktiv"); `warn` and
+  `bad` colour their word too, keeping the row's weight ("● Dringend"). Colour and mark carry the state. Use it for a column of states in a dense table or list, where a
   chip on every line is too loud.
 - `Progress`: `value`, `of`, `label` ("Arbeitstag 5 von 22"), `status`
   (`warn` almost full, `bad` full: the bar says it in colour too, beside the
@@ -447,23 +825,31 @@ name wraps in a small table and ends with "…" in one with column widths.
   symbol; while it loads and when it fails the symbol shows), `kind` (the
   type on its corner: `PDF`), `label` (without one it is decoration beside
   its name). The place sets the size: 20 in the sidebar and in a sentence,
-  24 leading a row of one line, 32 leading a row of two or three, 36 on a
-  card. In a sentence write `<Mark {...table} /><Text weight="strong">Aufträge</Text>`.
-- `Avatar.Stack`: `people`, `max` (3, at most 5), `label`. People over each
-  other with a ring and "+n"; one picture with every name. In a narrow
-  place (a 90 px column) it shows the faces it holds whole and counts the
-  rest; the count is always right and never cut, from the first render.
+  24 leading a row or a cell, 32 there in a list or table that shows
+  pictures of its things (`image` or `kind`), 36 on a card. In a sentence write `<Mark {...table} /><Text weight="strong">Aufträge</Text>`.
+- `Avatar.Stack`: `people`, `max` (3, at most 5), `total`, `label`. People
+  over each other with a ring and "+n"; one picture with every name. With
+  `total` "+n" counts the rest of everyone when `people` holds only the
+  first (give a `label` with the total). In a narrow place (a 90 px column)
+  it shows the faces it holds whole and counts the rest; the count is as
+  wide as its digits ("+1" to "+999"), always right and never cut, from the
+  first render.
 - `Spark`: `values` (oldest first), `label`: what the bars say as one
   sentence ("Werkstatt: in 7 Tagen von 12 auf 41 Änderungen gestiegen"),
   never only the title of the data. A few bars of a short history, the
   last strongest; beside a number, never instead of it. Sparks side by
   side that compare should share `max`: the same value then has the same
-  height, and a value above it stands at the top.
-- Data colours (`color` of `Mark`, `Avatar`, `Chip tag`, `Nav`, `Tiles`,
-  `Section`, `Cells.Cell`, `Digest`) are validated: a hex colour, an
+  height, and a value above it stands at the top. `color` gives it the
+  data colour of the thing it belongs to where that differs from the colour
+  around it (an app's figures inside the Administration shell).
+- Data colours (`color` of `Mark`, `Avatar`, `Chip tag`, `Nav`, `Tiles`, `Spark`,
+  `Section`, `Cells.Cell`, `Digest`, `Preview`) are validated: a hex colour, an
   `oklch()` or `var(--…)`; anything else renders neutral. For a hex colour
   the primitives derive readable foregrounds themselves (symbols and bars
   3:1, type 4.5:1, light and dark), so a pale yellow works too.
+- `Preview`: `label`, `icon`, `color`, `image`, `kind`. The large picture of
+  the open thing at the top of its detail, 4:3 from text edge to text edge;
+  the symbol stands while it loads, fails or is missing.
 - `Ticks`: `slots` (`"ok" | "bad" | "none"` per time slot, oldest first, in
   the writing direction; at most 60 in a table cell, more are cut at its
   end), `label` (always "what, period: what happened", such as
@@ -491,11 +877,62 @@ name wraps in a small table and ends with "…" in one with column widths.
   one shared tip shows day and count on hover and focus. As a
   `detailEmpty` `hero`, made once in the component.
 
+### Reactions
+
+`Reactions label reactions={[{ key, emoji, count, own?, label? }]} onToggle? add?`:
+reactions to a comment or message, a framed round chip per emoji with its
+count, pressed (app tint) where the reader reacted; `label` on a reaction
+says who reacted (its hint). A press calls `onToggle(key)`; the app adds or
+takes back the reader's own and passes the new list; the chip keeps its
+place and the focus. `add: { onPick }` opens the searchable emoji picker,
+a popover on a wide screen and a sheet on the phone. Its `label` is optional
+and defaults to "Add reaction" in the inherited locale. `add: { label,
+choices, onPick }` offers a short list instead; `add: { label, onOpen }`
+opens the app's own picker at the button. A pick closes the built-in panel
+and calls `onPick(emoji)`. The app owns counts, distinct-emoji limits and
+save errors; at a limit, allow existing emoji and reject new ones in that
+callback. Without `onToggle` the chips are no controls. In a column the
+group stands on the text edge. Emoji and count stand 4 px apart. On a
+coarse pointer, chips and the add button stay visibly 36 px high, with
+8 px gaps; their hit areas reach 44 px high and meet without overlapping.
+
+### EmojiPicker
+
+`Reactions` loads the picker module and its data only after the first open of
+“+”. Loading and retry states keep the panel in place while they arrive.
+
+`EmojiPicker onPick` is a labelled search and an emoji grid for a v2
+`Popover` or `Dialog`. Mount it only while open: it loads the shared emoji
+data then, with visible loading, no matches, and failure with retry. Search
+matches English and German names, keywords and shortcodes. Enter in search
+picks the first match. Arrow Down from
+search enters the grid, arrows move by cell or row, Enter picks, and typing
+returns to search. The containing overlay owns Escape and focus return;
+close it in `onPick(emoji)` when the pick completes the task.
+
+### PaneName
+
+`PaneName name="…"` in the head `Bar`'s `start` of a `Pane detail`, with
+what the place shows meanwhile as children ("4 von 12", or nothing): once
+the first part of the pane's content (the object's own head) scrolled away,
+the name of the object stands in that place, cut with "…", so a long
+detail keeps saying what is open. Both share one place: the head keeps its
+height and line. Only the shown words are there for assistive technology.
+
 ## Controls
 
+Text-entry fields are 44 px high with 16 px input text below 768 px,
+from the server page onward, in every focus, error, disabled or filled state.
+This includes selects, dates, times, colour codes, one-time codes and searches,
+also in compact bars and filter editors. Textareas keep their rows and growth;
+tags can wrap. From 768 px, fields keep 36 px and 13 px text, also on touch
+screens. Compact buttons keep 28 px.
+
 - `Button`: `variant` `primary` (one per page), default (framed), `ghost`,
-  `text` (quiet, in heads and at row ends); `icon`, `avatar` (a `Person`,
-  such as the one a thread is assigned to), `href` (+ `onNavigate`, or
+  `text` (quiet, in heads and at row ends); `icon`, `avatar` (an
+  `<Avatar {...person} decorative />`, such as the one a thread is assigned
+  to; the face comes with `Avatar`, so a page without one loads none of
+  it), `href` (+ `onNavigate`, or
   `download`: `true` or a file name, the browser saves the file),
   `onClick`, `menu` (chevron), `forward`, `about` (the id of what the deed
   is about, such as a row's title: its name is its own words, then those;
@@ -510,15 +947,64 @@ name wraps in a small table and ends with "…" in one with column widths.
   whose words give way to its symbol in a narrow place). Without children
   it needs `label`. With children, `label` is its name only where the
   words alone do not say enough, and it begins with the words.
+  Bind `mutation.create()` from `@k2b/stdlib/solid`: `<Button mutation={save} action={() => save.mutate(vars)}>Speichern</Button>`.
+  Pending/loading is busy; each new failure reports once in the page toaster (a detached region without Workspace).
+  `failed="Nicht gespeichert"` sets the sentence, `failed={(error) => error.message}` shows the server's words; `failed={false}` leaves a fixable error at its place.
+  A row deed that runs on its own (delete, revoke) gets one mutation per row id (kept in a map by id); rows share one only when one call at a time is right (only the pressed button is busy and reports, a press on another row is dropped).
+  Retry in the toast repeats the failed call with its variables and never runs `action` again; with every bound button
+  gone, hidden, disabled or busy it does nothing and says so. Pass the target as variables; a form's save takes none and reads
+  its fields when it runs. What follows a success stands in `onSuccess`. An adapter without `failure()` offers no Retry. A submit button binds the same mutation as the form onSubmit.
+  Do not toast again in onError when a Button reports. A dialog's Cancel calls mutation.abort().
+- `Setting`: `label`, `name`, `hint`, `error`, `was` ("12 Std.": an unsaved
+  change says "geändert · vorher 12 Std." under its control), `action`
+  (one quiet deed at the end of the name's line, such as "Auf Standard
+  zurücksetzen" while the value differs from its default, as `Field
+  action`), one control as child. One setting of a settings page: the name
+  (13, 500) and its hint on the left, the control in a column of 300 px
+  beside them, no line between settings; one column when its pane is
+  narrower than 600 px (by the pane, not the window). Never stack `Field`s
+  as a settings page. Every control of a group of settings starts on one
+  edge, and every word in it (a value, a placeholder, a chip of
+  `TagsInput`, a chosen entry, a date) stands in the row type, 13 px on a wide screen and 16 px below 768 px; a placeholder differs only by its quiet colour. Do not set type
+  on a control's parts: the rule `v2-field-type` reports it.
 - `Field`: `label`, `name`, `hint`, `error` (replaces the hint, marks the
   control), `optional` (one quiet word at the end of the label line: a unit
   such as "Sekunden", or "optional"), `action` (one quiet deed at the end
   of the label line instead, such as "Auf Standard zurücksetzen"; the field
-  keeps its height), one control as child. `Field.Row`
-  puts fields side by side (one column on the phone). `required` keeps the
+  keeps its height), one control as child. Place fields directly in a
+  `Band`, or in a titled `Section` for a detail form. `Field.Row`
+  aligns label bottoms and control tops across fields, with hints and errors below their controls (independent stacked fields on the phone). Labels of `Field`
+  and `Setting` wrap to at most two lines, breaking a long token only when
+  necessary, then end in an ellipsis. The complete label stays the control’s
+  name through its native label or `aria-labelledby`. String labels supply
+  their title hint; for inline JSX, pass plain text as `labelText` so the hint
+  is present on the server too. Short labels keep one 20 px line. `required` keeps the
   form from being sent without a value; the label line shows nothing for
   it, the fields that may stay empty say "optional". After a failed save a
   required field shows `error="Pflichtfeld."`.
+  Omit `label` (or pass `null`) when the control names itself, such as a consent `Check`: no empty label line or group is added, and its hint or error follows the control.
+- `createDraft(stored)` and `UnsavedBar`: settings that change stored values.
+  The draft holds the form's values against what is stored: `value()`,
+  `set(key, value)` from each control, `changes()` (fields that differ; a
+  field changed back is no change), `discard()` and `saved(stored, sent)`
+  (a field changed while the save ran keeps its change). `UnsavedBar draft
+  onSave`, last in the form's `Pane`, shows "• **1 Änderung** nicht gespeichert ·
+  Verwerfen · Speichern" on a light card floating at the bottom of the pane (across it on the phone)
+  only while something changed. While it shows, the pane keeps a room of its
+  own at its bottom and the column ends above it, so it covers no field,
+  scrolled or not, also over a form a `Canvas` draws; it moves nothing.
+  `onSave(value)` stores and resolves with what is stored now, or nothing;
+  a save that throws keeps the bar with the reason and "Erneut versuchen".
+  `saveLabel` names a save that takes a step first ("Vorschau" for a change
+  checked in a dialog); `onSave` resolves `false` when the person steps
+  back, and the draft stays as it is.
+  Escape discards (it asks first when more than one change would go), and
+  leaving the page with changes asks first. No footer save `Bar` beside it.
+  Changes that are not fields of one form (a list of grants saved as a
+  whole) pass `changes={{ count, discard, save }}` instead of `draft` and
+  `onSave`; a `save` that throws keeps the bar with the reason. In a
+  `Dialog`'s `foot` the bar is docked as the foot's own line, without its
+  card; the dialog shows its other foot buttons while nothing changed.
 - `Input`: `value`, `placeholder`, `type`, `icon`, `multiline` (shows
   `rows` lines at least, 3 by default, or the lines of its value from the
   server's page on, and grows with its words up to ten lines, then scrolls), `min`, `max`, `onInput`; `label` when it stands without a `Field` (a search).
@@ -527,6 +1013,7 @@ name wraps in a small table and ends with "…" in one with column widths.
   search), `ref` (the text field, to focus it), `end` (a symbol or a ghost
   icon button, such as the filter of a search), `disabled` (a grey well
   that takes no input; the browser leaves it out of a sent form).
+  `align="end"` puts an amount at the end with tabular figures; `end="€"` adds a quiet unit without changing ordinary inputs.
   A search the server answers takes `name` and `send={{ action, params,
   onSearch }}`: the field is its own GET form, so Enter loads `action`
   with the text and `params` (the rest of the address) also without
@@ -544,11 +1031,14 @@ name wraps in a small table and ends with "…" in one with column widths.
   them through `ref` after hydration.
 - `Select`: `options` (strings or `{ value, label, disabled }`), `value`,
   `onChange`, `placeholder`, `disabled` (a grey well, the value still
-  shown, while it cannot be changed).
+  shown, while it cannot be changed). The page carries its trigger and
+  form input; the list's code loads when someone first reaches for it,
+  and their first press or key is carried out then.
 - `TagsInput`: several short values as chips in one field (domains,
   server addresses): `value`, `onChange`, `suggestions` (values to pick
   while typing; any other text is taken on Enter), `placeholder`,
   `disabled`. Backspace in the empty field takes the last chip back.
+  Long values wrap inside their chip, leaving its remove button visible.
 - `ImageInput`: one image: `value` (its address), `onChange` (the new
   address, or `null` when removed), `transform` (file to address; by
   default a square picture as a data URL; upload and return a URL for
@@ -561,6 +1051,16 @@ name wraps in a small table and ends with "…" in one with column widths.
 - `ColorInput`: a colour as `#rrggbb`: `value`, `onChange`, `onCommit`,
   `swatches` (presets), `disabled`. Swatch and code (any CSS colour typed
   in), a surface of saturation and brightness, a hue slider, the presets.
+  `custom={false}`: the colour is one of `swatches` (a space's colour):
+  only the row of square swatches (22 px, 6 px apart), after `preview` (what the colour marks,
+  tinted by the caller: `<Mark icon color={value} />`), named by its field, one Tab stop, the arrows
+  move and Enter or Space picks, the chosen one carries its ring.
+- `DangerZone`: `label`, `items: { title, text, action }[]`; the deeds of a
+  settings page that cannot be taken back, framed at its end with a thin
+  edge in the colour of wrong, a row per deed, its button in that colour at
+  the end (the words wrap beside it on the phone); its frame ends its
+  section, which draws no line under it. Ask with
+  `Dialog.confirm` before the deed acts.
 - `CodeInput`: a one-time or pairing code, a box per character: `value`,
   `onInput`, `onComplete` (the last box filled), `length` (6),
   `characters` (`digits` or `alphanumeric`), `autocomplete`
@@ -573,6 +1073,19 @@ name wraps in a small table and ends with "…" in one with column widths.
   date key under `name`; text that is no date (also "2026-02-30") marks the
   field and makes the form invalid. `timeZone` says which day "heute" is
   ("UTC" by default); give the same zone on the server and in the island.
+- `TimeInput`: a time of day with the metrics of `Input`: `value` ("HH:MM"
+  on the 24-hour clock, "" for none), `onInput` ("HH:MM", "" when
+  emptied), `placeholder`, `name`, `label`, `disabled`. Typed as people
+  write it ("9", "930", "9:30", "14 Uhr", "2:30 pm"), it applies on Enter or
+  leaving the field and shows as the locale writes it; Up and Down move it
+  by `step` minutes (15) on their grid. `dayEnd` lets an end of a span take
+  "24" as the midnight that ends the day ("24:00"). Text that is no time
+  marks the field and makes the form invalid; the value stays as it was.
+- `DateTimeInput`: a moment as a day and a time side by side under one
+  label (`DateInput` and `TimeInput`, also on the phone): `value` and
+  `onInput` as "YYYY-MM-DDTHH:MM" ("" while a part is missing; the other
+  part stays), `timeZone` (which day is "heute"), `name`, `label`. The
+  field's label names the pair; "Tag" and "Uhrzeit" name its parts.
 - `DatePicker`: one month of days to pick from (a calendar grid: arrows,
   PageUp/PageDown, Home/End, Enter; the locale's month names and first day of
   the week; six weeks, so its height never changes). `value`, `onPick`,
@@ -587,13 +1100,29 @@ name wraps in a small table and ends with "…" in one with column widths.
   month's short name, keys move the weeks, the arrows by six. Use it inside a
   popover or sheet; a form field is `DateInput`.
 - `Check`: `label`, `checked` (`true`, `false`, `"mixed"`), `switch`,
+  `labelHidden` (words for assistive technology only, no gap, as wide as the mark),
   `onChange`, `disabled` (dimmed), `description` (a quiet line under the
   words, such as what turning it on does; it describes the box and is no
   part of its name).
+  A Field's `error` describes the Check and marks its input invalid, with a red box border until the error clears.
 - `Choice`: a few visible options, one chosen: `name`, `options`, `value`,
   `label`, `onChange`, `disabled` (every option dimmed). With a `label` and no `Field` around it, it shows
   that label as a field of its own; inside a `Field` the field's label is
-  its question.
+  its question. `multiple` chooses several (boxes); `multiple inline` shows
+  a few short options as one row of 36 px chips to press, such as the days
+  of a week, a chosen one in the accent (tint and edge): each option can give a `short` form
+  ("Mo") while its `label` ("Montag") names it. The row wraps on a narrow
+  column; the chips stay checkboxes for keys, forms and assistive
+  technology.
+  A Field's `error` also describes each Choice input and marks its checkbox or radio invalid, with a red border until the error clears.
+- `SegmentedControl`: two to five short values side by side in one frame,
+  one chosen (a format, a unit): `options: { value, label, icon? }[]`,
+  `value`, `onChange`, `name`, `label`, `disabled`. A value, never a way
+  between views (`Tabs`). One Tab stop, arrows move and choose; the chosen
+  one fills, nothing moves. As wide as its values; a `Field` names it.
+  With `href` on every option each value is a link to its own address,
+  the chosen one current (no script; reload keeps it); `wide` shares the
+  whole width in equal parts, such as the kind of account above a sign-in.
 - `Rating`: stars from 1 to 5 as one radio group: `value`, `onChange`,
   `name`, `label` (as for `Choice`), `disabled`. One Tab stop, arrows move
   and choose, Space and Enter choose; each star is named "3 von 5
@@ -603,12 +1132,21 @@ name wraps in a small table and ends with "…" in one with column widths.
 
 ## Components
 
+- `CodeFigure`: `value`, `label`, `group?` (signs per group, 3 by default).
+  A code a person compares with another screen or types elsewhere, such as
+  the code a sign-in by app shows on both devices: large, monospaced, in
+  groups. Assistive technology reads it sign by sign after `label`. Not for
+  secrets; a code that arrives later stands in a `role="status"` region.
 - `Nav`: `title`, `icon`, `search?`, `primary?`, `groups: { label?, action?, items }[]`, `list?`, `phone?`, `foot`.
   `search` (`{ label, value, onInput, onKeyDown? }`) stands under the name,
   across the column; `primary` (an `Action`, such as "Neuer Chat") is an
   icon button at the end of the name's row, its label its name and tooltip;
-  pass the same action as `Workspace` `primary`, which floats on the
-  phone. `list` holds the app's own rows after the groups (a `List` of
+  for several create kinds, use a contextual `label`, omit `items`, and
+  change the kind inside the draft rather than before it.
+  Pass the same action as `Workspace` `primary`, which floats on the
+  phone. In a `collapsible` Workspace the first `Nav` of the sidebar ends
+  that row with the button that hides the sidebar, after `primary`; it is
+  not there in the drawer. `list` holds the app's own rows after the groups (a `List` of
   `Row`s, such as conversations): made once, like the other parts of a
   frame, they reach the column's edges and scroll on their own above the
   foot; virtualize a long list. Its rows part with a line from their text
@@ -617,19 +1155,41 @@ name wraps in a small table and ends with "…" in one with column widths.
   search is the phone's page while no pane is open beside it; the title,
   the groups and the foot are then in the platform's menu, and any pane
   that opens (a detail or a page of its own) is the page in its place.
-  A group's `action` is one quiet icon button, or `{ label, items }`: a "…"
+  A group has no description line or worded action. Its `action` is one
+  quiet icon button with its label as tooltip, or `{ label, items }`: a "…"
   with the group's deeds ("Neues Postfach", "Gelöschte Postfächer").
   An item: `label`, `icon`, `href` or `onClick`, `count`, `current`,
+  `hint` (a quiet meta line under the label, wrapping in full beneath counts
+  and status marks; also on a folding entry, visible while closed; hides
+  with the sidebar and shows in the drawer. Its SSR-safe `aria-describedby` names the description; leave
+  it out of `spokenLabel`, which supplies only the entry's name),
+  `spokenLabel` (its whole name for a screen reader where its words alone
+  do not say what it shows: "988 weitere Tabellen" for "988 weitere" at the
+  end of a long group; it starts with the entry's words),
   `menu` (its deeds, such as pin and hide: a "…" over its count that shows
   under the pointer and with the focus; Tab always reaches it),
-  `nested`, `dot` (`"ok"` for something new, `"warn"`/`"bad"` for a
+  `nested`, `dot` (`"ok"` for something new, drawn green, `"warn"`/`"bad"` for a
   problem there, `"running"` for work that runs now: a small turning mark
   in the dot's place that says "Läuft"), `color` (the place's data colour:
-  its symbol becomes its `Mark`, the same as in its rows and on its card).
-  An item with `items` instead of `icon` and a link folds
+  its symbol becomes its `Mark`, the same as in its rows and on its card),
+  `drop: navDrop({ accepts?, onDrop })` (the place takes a `Row drag`: while
+  a row it accepts is over it, it shows the blue of a selection with its
+  edge, and `onDrop` gets the row's `data`; a mail onto a folder; a place
+  that refuses stays as it is. `navDrop` brings its code along, as
+  `navTree` does, so a `Nav` that takes nothing loads none of it),
+  `face: navFace(person)` (a person's place, such as their mailbox, leads
+  with their face, 20 px, instead of its symbol; its own module too).
+  `quota={<NavQuota label value of text />}` shows what the open place uses
+  above the foot ("Werkstatt · 38,2 von 100 GB" over a bar; amber from
+  75 %, red from 90 %); a part of its own, so a sidebar without one loads
+  none of it. An item with `items` instead of `icon` and a link folds
   them away ("Mehr" with archive, bin and spam): a chevron in the symbol's
-  place, its entries one level further in, open while one of them is the
-  open one. It remembers nothing; keep what is folded the same on each page.
+  place, its entries one level further in. It starts open for a current
+  descendant at any depth, in server markup too. A manual close lasts
+  through model refreshes until navigation makes another descendant
+  current; unrelated folds keep their visit state, with no persisted state
+  between visits. Show the active descendant in the mockup (look "Long
+  navigation"); keep what is folded the same on each page.
   A group with `tree` in place of `items` holds places in levels (the
   folders of Files, the pages of a notebook): `tree: navTree({ label, items,
   current?, expanded?, onExpandedChange?, load?, more?, loadMore? })`
@@ -646,28 +1206,54 @@ name wraps in a small table and ends with "…" in one with column widths.
 - Counts of `Nav` and `Tabs`: a number is written in the page's language and
   in full (12.345 in German, 12,345 in English), never cut to "9.999+"; words
   you give (`"99+"`, `"+8"`) stay as they are.
-- `Tabs`: `label`, `items: { label, icon?, count?, href?, onClick?,
+- `Tabs`: `label`, `items: { label, icon?, count?, endIcon?, iconLabel?, href?, onClick?,
   current?, menu? }[]`. In a head `Bar start` they share the bar with actions; as a `Pane`
   head they are their own 44 px bar. `menu` takes the entries of a `Menu`:
   the tab ("Weitere +8") opens the views that have no tab of their own; it
   stands at the end and its `count` counts its own entries. A tab is never
   cut: one without room hides whole and joins that menu (and its count),
   opening from there as it does as a tab; without a menu tab a tab "Mehr"
-  holds them. A tab that holds the focus and hides hands it to the menu tab,
+  holds them. The first tab hides too where it has no room. The open tab
+  stays: where it would hide, it stands right after the tabs that leave it
+  room; only without room even for it does the menu tab stand for it, marked
+  as open. The 2 px line uses the app's readable ink in each theme, with the
+  original blue as fallback without an app colour. A tab that holds the
+  focus and hides hands it to the menu tab,
   and a "Mehr" that goes hands it to the last tab. Known: while tabs hide, a
-  gap of less than one tab may stand before the menu tab.
-- `StatusRow`: `lead` (the one statement, "7 ungelesen"; cut with "…"
+  gap of less than one tab may stand before the menu tab. For a tab that leads
+  to another page, the design default is `endIcon: "arrow-up-right"` with
+  `iconLabel: "opens another page"`; choose another `endIcon` (such as
+  `"external-link"`) when the arrow already has a domain meaning:
+  a symbol in the label's colour after the label and count, also in its menu entry; without
+  `iconLabel` it is decorative. The app supplies the words in its language;
+  `icon` keeps its leading place and `href` alone adds nothing. The arrow
+  is a skill default to pass explicitly, not an automatic API default.
+  For mixed section and link tabs, group the section views first and links
+  second, with one quiet vertical divider between the groups in the mockup:
+  `Overview · History | Related record ↗ · Source ↗`. Keep one horizontal
+  head and use `href` for links, `onClick` only for an in-place switch.
+  Current gap: `Tabs` accepts only a flat `items: Tab[]`, with no groups or
+  divider entry. Do not invent `groups`, `divider` or a `"separator"` tab,
+  or add wrapper CSS in a port; name the gap for a mockup needing a divider.
+- `StatusRow`: `href` and `onNavigate` make the lead a quiet “›” target
+  (gap: a linked lead is cut although it has room, #5198); a lead with
+  `status` stays plain. A fact's `href` links its value, named by the
+  complete fact. Facts that wrap out of sight leave the tab order after
+  mount. Omit links for state words or targets already shown on this page.
+  `lead` (the one statement, "7 ungelesen"; cut with "…"
   first where it does not fit, its whole words as a hint on hover),
-  `loading` (results
+  `status` (`ok`, `warn`, `bad`: the sign of the state before the lead in
+  its colour, a check, a circle with "!", a triangle; the lead says it in
+  words), `loading` (results
   refresh in place: `true` turns a quiet mark after the lead; pass `false`
   while idle so its 16 px stay reserved and nothing moves; leave it out where
-  the row never refreshes), `facts: { before?, value?, after? }[]` (they
+  the row never refreshes), `facts: { before?, value?, after?, href?, onNavigate? }[]` (they
   share the room before the filters with the lead, each up to its own width:
   beside a short lead they take the rest, beside a long lead they keep their
   width and the lead is cut; where both are long the lead keeps 40 % (60 %
   below 600 px, where the controls fold) and the later figures give way
-  whole, so the filters keep their words; they go on the phone; put what must
-  stay in `lead`),
+  whole, so the filters keep their words; on the phone too, in the row's one
+  line where they fit; put what must stay in `lead`),
   `marks` (tinted chips of the statement, an exception such as
   `<Chip status="bad">1 ohne Zugriff</Chip>`: after the lead, they keep their
   width while the lead is cut, stay on the phone, and give way whole only
@@ -678,11 +1264,13 @@ name wraps in a small table and ends with "…" in one with column widths.
   `ListOrder` with the sort and the grouping of a list query, or a quiet
   `Button variant="ghost" menu`, each with an `icon`; below 600 px of row
   they keep only their symbols, the words stay their names; on the phone
-  they stay in the row, and what has no room folds into one "+n" menu),
+  they stay in the row, and what has no room folds into one "+n" menu; a
+  `Spark` there gives way before a word of the lead is cut for it),
   `selection: { count, actions, clear }` (while rows are selected the row
-  becomes the bar of what can be done with them; the count is never cut, and
-  actions without room go whole into a "…" menu from the end, right after the
-  last one in sight; the way out stays at the end of the bar).
+  becomes the bar of what can be done with them; the count stands in 14 px
+  600 and is never cut, and actions without room go whole into a "…" menu
+  from the end, right after the last one in sight; the way out stays at the
+  end of the bar).
 - `Path`: `label`, `items: { label, href? }[]`; where a page stands, in the
   head `Bar start` instead of `Tabs`. The last item is the page itself;
   without room the places before it shorten to their own width or 12
@@ -690,56 +1278,185 @@ name wraps in a small table and ends with "…" in one with column widths.
   into a "…" menu ("Weitere Orte"): the middle ones first, then all. On
   the phone the path gives way and the shell's phone bar names the page; the
   head itself is hidden unless it holds a search, which stays as its symbol.
-- `Steps`: `label`, `items: { label, meta?, state: "done" | "now" | "next"
+  In an `Inline` with a chip (a folder's sharing) the path behaves the same,
+  and on the phone it gives way there too while the chip stays.
+- `Steps`: `label`, `items: { label, meta?, state: "done" | "now" | "next" | "late"
   }[]`; a way of a few steps, such as a delivery's way inside its `Group`.
+  A `late` step requires `reason`: visible words such as “14 days overdue”,
+  also read by assistive technology. Its mark is an amber warning, never a
+  completion tick; only `now` has `aria-current="step"`.
+  Measures and picture: [Steps in the look](look.md#steps-a-things-way).
 - `Notice`: `tone` `note`, `ai`, `bad`, `warn`; `title`, `meta`, `icon`,
   `actions` (≤ 2 text buttons; `disabled` on one that cannot be taken
   now, and the sentence says why), `primary` (the one thing to do, such as
   "Neu laden": a framed button after one quiet text button at most; it is
   no primary of the page), children (the sentence and its
-  consequence). Use it for errors with a way out instead of "try again"
-  buttons of your own.
+  consequence), `inset` (a card in a reading column: on the text edges,
+  framed in its tone, rounded; such as "Kurz gesagt" or an internal note
+  above a conversation; `icon={false}` drops the sign, its words then start
+  at the inner edge, as the internal note). Use it for errors with a way out instead of
+  "try again" buttons of your own. Without a title its sign and adjacent
+  deeds centre on the first text line, even when the message wraps. A
+  phone deed under the text leaves the sign at that first line; a short
+  band stays vertically centred. With a title, adjacent deeds align with
+  its first line; phone deeds below the text keep their place.
 - `Digest`: the newest few without lines: `items: { icon, color?, date,
   title, state: { icon, label, tone? }, text, href? }[]`, or `activity`:
   who did what, `{ person, text, time, place?, href?, onNavigate? }[]`
   (`onNavigate` opens the thing in place, as on rows). The sentence
   names the person in `<Text weight="strong">` and the thing with its
-  `Mark` and name; place and time stand quiet under it. A form or a
-  workflow that did something is a person with its name ("Webformular").
+  `Mark` and name; time and place stand quiet under it ("vor 8 Min. ·
+  Planung"). `timeline` (with `activity`) makes it a course of events,
+  such as the activity in a side column: 28 px faces joined by a line from
+  one to the next. A form or a workflow that did something is a person
+  with its name ("Webformular").
 - `FilterBar`: the filters of a list as statements, in `Pane status` above
   its `StatusRow`: `query` (from `defineListQuery`), `state`, `onChange`;
-  optional `base` (the view's state, where "Zurücksetzen" returns),
+  optional `base` (the view's state, whose filters "Zurücksetzen" returns to; the
+  order and the grouping are no filters and stay),
   `icons`, `counts`, `names` (per field: lookup names the server resolved),
   `timeZone` (of points in time, "UTC" by default), `views` (`{ stores,
   current?: { key, label, query, scope? }, onSaved?, onRemoved? }`), `results` ("9 Artikel"
   for the phone sheet). It writes the address itself. See
-  [list queries](list-queries.md).
+  [list queries](list-queries.md). `end` (the `ListOrder` and a choice of
+  display such as list or grid) makes the bar the one status row of its
+  list (52 px) with `results` in quiet words before it: the page head then
+  has two rows, path and deeds, then this bar. Where the statements would
+  get less than 240 px beside it, the end takes a line of its own; its
+  width follows `results`, so right at that width a longer count can move
+  it there. `display` (`MenuSection`s,
+  such as "Darstellung" with list and grid, or a colour choice) puts each
+  section as a menu of its own in the end on the desktop; on the phone,
+  where the end has no room, sort, grouping and these sections fold into
+  one menu "Ansicht" at the end of the bar. Give every choice that changes
+  how the list shows to `display`, never to `end` alone, so the phone keeps
+  it. While entries are selected a
+  `StatusRow selection` takes its place at the same height. While no
+  filter is set the bar has no row of its own: in a pane's head it stands
+  in the head's row in one line that never wraps, one quiet block at the
+  row's end: "+ Filter" (a text button), `results`, `quick`, then `end`
+  and `display` as their own controls (a `ListOrder` in quiet words). It gives way
+  first and has only what the head's start and end leave: "+ Filter"
+  becomes its symbol, then the end's parts leave from the last one on (once
+  the order, the grouping or `display` has left, one menu "Ansicht" holds
+  all three), then the head's buttons and people go into "…", the other
+  tabs into "Mehr", and then `results`; only where the open tab or the
+  primary would give way otherwise do "Filter" and "Ansicht" become the
+  first entries of the head's "…". The open tab and the primary never give
+  way. On the phone a head with a start has no room beside it: a bar that
+  carries more than "Filter" (`results`, `quick`, an order, a grouping or
+  `display`) takes the line under the start and the end, "Filter · 41 offen
+  · Fällig ↑ · Nach Tag", its order and grouping leaving into "Ansicht"
+  where they have no room; a bar that is only "Filter" keeps its symbol in
+  the head's row and adds no line. The first filter brings the bar
+  under the head, which pushes the list down once and moves nothing in the
+  head. `quick` is a quick way into a filter that matters now, a pressable
+  `Chip` such as "● 2 fehlgeschlagen", at the start of the end. `note` holds quiet words about the list that are no filter ("Aus
+  Aufträge · nächste Nr. A-1043"): after the filters, in the head's row
+  while nothing is set, cut with "…" where the row is short, gone under ten
+  signs of room, not on the phone; words only, a link that belongs to them
+  ("Vorlage bearbeiten") stands whole in `end`. A field with
+  `required` and `quiet: true` is the list's scope at
+  that value (a space's active cards): no statement, and `results` names
+  it ("41 offen"); another value is a filter with ×, which returns to it.
+  A state the app takes in late (after it has loaded) is fine: a new
+  statement and its open editor stay until `state` holds the value. Tests
+  find the statements at `[data-slot="statements"]` and the end at
+  `[data-slot="end"]` inside `[data-k2-part="FilterBar"]`.
 - `ListOrder`: `query`, `state`, `onChange`; the sort and the grouping in
   words, for `StatusRow filters`.
 - `Lookup`: `label`, `value`, `onChange`, `load`, `resolve?`, `known?`,
   `limit?`, `minChars?`; values that load while the person types, in a
-  filter (the bar opens it) or in a form.
-- `RecordHead`: `name`, `avatar`, `kinds`, `ids: { label?, value, icon?,
-  copy? }[]`. Put it in the head `Bar start`. When the head has no room, the
-  ids give way first (always on the phone), then the name is cut with "…";
-  the head's actions keep their place.
+  filter (the bar opens it) or in a form. An item may carry its `face`
+  (`{ avatar }` or `{ mark }`), then it is a row of two lines; with
+  `unavailable` it stays in the list, dimmed, with the reason as its line.
+- `RecordHead` as a pane's `head` is the record's own head (the default for a
+  record's page): on the app's tint, the sign of 40 px, `name` in 18/600 and
+  `meta` (one quiet line), `actions` at the end, `facts: { label, value,
+  hint?, status? }[]` (at most four, label over value, 36 px apart, no box;
+  two by two on the phone), `problem` (one line in the waiting tone) and
+  `tabs` (a `Tabs`, or a `Bar` of tabs and an end) as the head's last line
+  on its bottom edge. Put no strip of figures under it.
+  In a list with its detail, tabs that switch only the detail's views
+  belong here, as `RecordHead tabs`, never in the head above the list:
+  the list keeps its own head and does not change when the detail's view
+  does.
+  **Name gap (#5059 item 37):** the block name is still cut to one line,
+  and `wrap` does not reach it; mockups wrap the complete name on desktop
+  and phone. Report this difference; a head `Bar start` with `wrap` shows
+  the whole name.
+- `RecordHead` in a head `Bar start` (a record in a list's detail, a run):
+  `name`, `avatar` or `mark`, `kinds`, `ids: { label?, value,
+  icon?, copy? }[]`, `wrap`, `meta`, the identity in the bar's line. A person leads
+  with `avatar` (round); a place or thing with `mark` (a `Mark` without
+  `label`: its symbol on its colour, or its picture such as a logo, square
+  with rounded corners), never both. When the head has no room, the ids give
+  way first (always on the phone), then the name is cut with "…"; the
+  head's actions keep their place. On the phone the head is one row of
+  57 px, and kinds without room beside the name leave it. With `wrap`, the full name stays visible on desktop and phone,
+  breaking between words and inside a token only when it cannot fit. The
+  head grows with the name before hydration; mounting keeps the same
+  height. Renaming to a longer name can move the content below.
+
+### SplitButton
+
+`SplitButton action={{ label, icon, onClick | href }} items={[…]} label="Weitere Arten anlegen"`:
+a main way with a menu of the other ways beside it ("Neue Aufgabe ▾" with
+"Neuer Termin" and templates). Two buttons joined into one shape, each a
+Tab stop; the chevron opens the menu (Enter, Space, arrow down). `label`
+names the chevron. `variant="primary"` for the page's main action; with
+`floats` (and the same action as `Workspace primary`) the phone shows the
+main way as the floating button and the other ways behind a "…" in the head.
+For a button whose only deed is its menu, use `Menu` with words or an
+`Action` with `items`.
 
 ## Overlays: Dialog, Menu, Popover, Toast
 
 - `Dialog`: `title`, `open` and `onOpenChange` (the screen keeps the open
   state), `foot` (the buttons, the main one last: the dialog's own one
   primary), children (fields, a notice, text; they scroll). 480 px in the
-  middle; below 768 px a sheet from the bottom that a swipe down closes.
+  middle; `wide` makes it 720 px for a list, a table or settings in
+  sections (all chats of a project). Below 768 px a sheet from the bottom
+  that a swipe down closes, `wide` or not.
   The first field takes the focus (on the sheet the first control that is
   no text field), else the first action of the foot; focus stays inside,
   Escape and the close button close it, focus returns to what opened it.
   `dismissible={false}`: a press outside, a swipe and the back gesture do
   not close it; Escape, the close button and the foot still do.
+  A dialog about one thing (a base to export, a field to change) carries
+  its sign with `mark` (`icon`, `color`: a 32 px `Mark` before the title)
+  and one quiet line of facts under the title with `meta`
+  ("werkstatt.sqlite · 24 MB"); the head grows with them.
+  **Alternatives:** one primary path, chosen by default. When an alternative
+  changes which fields are needed (assign, rebook, close with a reason), put
+  a `Choice` at the top of the children, before those fields: `name`,
+  `label`, `options={[{ value: "assign", label: "Zuweisen" }, …]}`,
+  `value` and `onChange`. Render the fields for that value and name the
+  footer's one primary after the chosen action; preserve entered values
+  when switching back. A role or another value within the same form is
+  still an ordinary field, as in `dialogs.tsx`.
+  When an alternative uses the same fields (save, save and close), keep
+  the primary visible and put the alternatives in a quiet `Menu` in
+  `foot`, before the primary: `label="Weitere Aktionen"`, `variant="ghost"`,
+  `items={[{ label: "Speichern und schließen", onClick: … }]}`.
+  Never tabs inside a dialog: these are ways to finish one task, not views.
+- `SearchDialog`: the frame of a search over everything, such as an
+  application's global search: `label` (its name; it has no head),
+  `open`, `onOpenChange`, children (the search lays itself out and fills
+  the frame). 1160 × 740 px at most, 40 px below the top of the window;
+  below 768 px the whole screen. The first text field takes the focus;
+  Escape and a press outside close it. Content that takes Escape for a
+  step back (`event.preventDefault()` on its own element) keeps it open.
 - `Dialog.confirm({ title, confirm, description?, cancel? })`: resolves
   `true` when the person agrees. An alert dialog without a close button,
   never a sheet; focus starts on the other button, Escape answers no, a
   press outside does nothing. Call it from a menu entry with `void`, so the
-  menu closes while it asks.
+  menu closes while it asks. Opened while a modal `<dialog>` is open (a v1
+  settings dialog), it stands inside that dialog, where it takes input.
+  From a native popover, it preserves the draft and returns focus there; Escape closes only the question.
+- `overlayParent()`: where an overlay that brings its own host mounts, such as
+  a dialog opened from code: the focused control's nearest open auto or hint popover within the current native modal, otherwise that modal, else `<body>`; temporary manual popovers such as menus are skipped.
+  Nesting keeps a native auto popover's draft open; staying inside the native modal keeps the overlay interactive.
 
 - `Menu`: `items`, the button's look like `Button` (`label`, `icon`,
   `variant`, `disabled`; children are the words). Without words it is the
@@ -748,7 +1465,12 @@ name wraps in a small table and ends with "…" in one with column widths.
   colour as a dot before the words, such as an area; it goes through the
   colour guard and adds nothing to the name), `onClick` (a
   Promise keeps the menu open and the entry busy), `href`, `danger`,
-  `disabled`, `meta` (a quiet hint at the end, such as a key), `checked`
+  `disabled`, `color` (the data colour of what it stands for, such as an
+  area of a notebook: a dot in the symbol's place, or the symbol in that
+  colour; a hex colour is kept at 3:1, `oklch()` and `var()` stand as
+  given, anything else leaves the entry neutral), `meta` (a quiet hint at the end, such as a key), `description`
+  (one quiet sentence under the words, such as what a level of access allows or
+  why a disabled entry cannot be chosen; the entry grows to two lines), `checked`
   (an entry that toggles; `onClick` flips it, the tick stands at the end),
   `items` (a submenu to the side), or `panel` (`menuPanel((close) => …)`,
   which brings the panel's code along, so a menu without a panel loads none
@@ -779,12 +1501,29 @@ name wraps in a small table and ends with "…" in one with column widths.
   `title`, `content` (primitives such as `Check`, `Facts`, `Text`). Escape
   and a press outside close it. Like the menu's "…", a button without words
   stays in a head on the phone; there the panel is a sheet from the bottom,
-  which a swipe down also closes. With `tip` instead, a short hint on its one
+  which a swipe down also closes. `open` and `onOpenChange` let the caller
+  close it itself, such as after a pick. With `tip` instead, a short hint on its one
   child (a `Button`) after a moment on hover or focus.
+- `ActionBar`: `label` (for assistive technology, "Aktionen für …") and
+  `actions`: `{ label, icon?, primary?, keys?, short?, folds?, href? |
+  onClick?, disabled?, busy? }`. The actions on one thing as a floating
+  pill at the bottom of a scrolling column, in the middle, on the surface
+  of `UnsavedBar`: the one `primary` filled, the others without a frame,
+  `keys` ("⌘↵") beside the words. Put it last in a column that scrolls in
+  its own flex column (a preview): it sticks 16 px above the bottom and
+  keeps the room of its own height at the end, so it never covers the last
+  line. On the phone it spans the column above the safe area without keys;
+  `short` words replace the label there, and actions with `folds` move into
+  its "…". Not for a page's own actions (head) or a form's save
+  (`UnsavedBar`).
 - `useToast()`: call it in the component, then
   `toast("In „Lieferanten“ verschoben", { undo: moveBack, status: "ok" })`.
+  The returned id goes to `toast.dismiss(id)` to close only that toast without running its action, even before the Workspace loads; gone or unknown ids do nothing.
   One sentence at the bottom in the middle, five seconds, "Rückgängig" with
-  `undo`, or "Erneut versuchen" with `retry` for a deed that failed; `status` `ok` or `bad` adds a sign
+  `undo`, or "Erneut versuchen" with `retry` for a deed that failed; `action`
+  offers a deed of its own words (`{ label, onClick }`) or a link to what the
+  deed made (`{ label, href }`, such as "Zum Ziel" after a move); one button
+  per toast. `status` `ok` or `bad` adds a sign
   (`bad` is announced at once).
   A toast reports a deed; it never replaces `Failed` or a `Notice` at the
   place of a problem.
@@ -802,17 +1541,41 @@ name wraps in a small table and ends with "…" in one with column widths.
 Each stands where the data will stand, without a box, so the head and the
 status row above it never move.
 
+- `ErrorScreen`: `code`, `title`, `text`, `actions` (the primary `Button`, then
+  one secondary), `foot` (a quiet invitation such as the waiting game). A page
+  that could not open: the code large as an outline, alone, centred, no head;
+  stand it alone in a `Pane`. `compact` for a narrow column of words (the
+  Empfang frame): at its start, smaller, the ways out at full width.
 - `Empty`: `icon`, `text` (one sentence that says what is the matter: "Noch
   keine Einlieferung." is not "Keine Treffer mit diesem Filter."), `action`
-  (the one way out), `tone` (`bad` or `warn` for a place empty because
-  something went wrong or waits and cannot be retried there, such as an error
-  page; data to load again is `Failed`).
+  (the way out), `secondary` (a second, quieter way out after it, as a
+  text button, such as "Filter zurücksetzen" and "Ganzes Notizbuch
+  zeigen"; the first stays the one a focus that comes to the state reaches),
+  `tone` (`bad` or `warn` for a place empty because something went wrong or
+  waits and cannot be retried there, such as an error page; data to load
+  again is `Failed`).
 - `Loading`: `rows` (3 when not set; give as many as usually come),
-  `lines` (1, 2 or 3, as the rows that will come). It stands where the
-  `List` will stand; a `Table` takes `loading` itself.
+  `lines` (1, 2 or 3 text slots, as `Row.lines`), `lead` (`icon`, `mark` or
+  `avatar`), `action` (`icon` for a button with a symbol), `time`, `marks` (reserve the result's corresponding
+  slots, including the action's own line on the phone), `end` (`text` for
+  words after the action, `button` for one icon button, such as "…"; words
+  share the title's baseline, so leaving them out moves that line). Use
+  `marks="chip"` for a status chip's baseline; boolean `marks` reserves text marks. For wrapping, give
+  each text slot's visual line count: `lines={{ wide: [1, 1], narrow: [1, 2] }}`
+  reserves a two-slot row whose second slot wraps to two lines below 768 px.
+  Both tuples have the same length. Measure representative result text at
+  the same available width; unknown content cannot be predicted. Three-slot
+  rows truncate, so normally use one visual line per slot. `groups={[2, 3]}`
+  replaces `rows` with two `ListGroup` heads and five rows;
+  `groups={[{ rows: 2, head: "section" }]}` reserves a `Section` head,
+  its two rows and its bottom spacing and line. It stands where the
+  result will stand; a `Table` takes `loading` itself and retains existing
+  group heads and their row counts during later loads. Reserved controls
+  take no focus, and loading is announced once.
 - `Failed`: `text` (what could not be loaded and what stays as it is),
-  `onRetry`; the button says "Erneut versuchen". Only for data that failed
-  to load once, in its place. Never in a status row: a connection that
+  `onRetry`; the button says "Erneut versuchen". Only for data that never
+  loaded, in its place; beside content that stays, a `Notice` strip with a
+  retry ([failed loads](data.md#failed-loads)). Never in a status row: a connection that
   retries on its own says so in the `StatusRow` without a button, and
   something a person must fix is a `Notice` that names the deed.
 
@@ -821,6 +1584,11 @@ status row above it never move.
 - `describeV2(element, { layout? })`: the text outline of a screen; see
   `seeing.md`.
 - `@k2b/ui/v2/testing`: `measureV2Layout(page)`, `describeV2Page(page)`,
-  `settled(page)` for Playwright tests; see `seeing.md`.
+  `settled(page)`, `visibleCount(locator)`, `visibleTexts(locator)` for
+  Playwright tests; see `seeing.md`.
 - Tokens for tests: `typeRoles`, `fontWeights`, `heights`, `textEdge`,
   `radii`, `hairline`, `gripTolerance`.
+
+### Retain pane and table widths
+
+Give `Pane.Split` and `Table` a `persist={{ key, widths, max }}`. Read `widths` on the server with `readWidthCookie(requestCookie, key)` from `@k2b/ui/v2` and hand the same decoded array to the island. The server renders it already; never read the browser cookie during hydration. Server-only workspaces write it through `attachWorkspaces()`. Keys are stable, app-prefixed, 1–64 letters, digits, underscores or hyphens; use a fixed set. Every persisted pane needs a unique, stable `persistIndex` from 0 to 63, even when siblings open, close or remount; a pane without one stays transient. Table columns use their array index, so keep their order stable. One `k2_widths_<key>` cookie keeps up to 64 widths as URI-encoded JSON, at most 2048 value bytes, for one year. Values clamp to the column minimum and required `max` in px; missing or malformed values use the defaults. Fixed and rest columns keep their own widths.

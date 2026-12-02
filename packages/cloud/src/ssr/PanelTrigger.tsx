@@ -1,4 +1,4 @@
-import { useLocale } from "@k2b/ui";
+import { IconButton, useLocale } from "@k2b/ui";
 import { createSignal, onCleanup, onMount } from "solid-js";
 import { isServer } from "solid-js/web";
 import type { PanelRequest } from "../browser/panel";
@@ -6,12 +6,8 @@ import { platformMessages } from "./platform-messages";
 import { RailItemHint } from "./RailItemHint";
 import { useShellData } from "./shell-data";
 
-/**
- * The rail's button that opens and closes the panel. Its arrow and its name say what a click does; it takes the blue
- * of search and help, and an open panel keeps its fill. Phones have no such button: help opens the panel there, and
- * its tabs lead to the other panels.
- */
-export default function PanelTrigger(props: { open?: boolean }) {
+/** Opens or closes the Assistant panel. */
+export default function PanelTrigger(props: { open?: boolean; variant?: "rail" | "header" }) {
   const locale = useLocale();
   const data = useShellData();
   const t = () => platformMessages.resolve([locale()]).t;
@@ -30,6 +26,19 @@ export default function PanelTrigger(props: { open?: boolean }) {
   const label = () => (open() ? t().closePanel : t().openPanel);
   const icon = () => (open() ? "ti ti-layout-sidebar-right-collapse" : "ti ti-layout-sidebar-right-expand");
   const toggle = () => window.dispatchEvent(new CustomEvent<PanelRequest>("cloud.panel.request", { detail: { action: "toggle" } }));
+  if (props.variant === "header")
+    return (
+      <IconButton
+        label={label()}
+        title={title()}
+        aria-controls="cloud-panel"
+        aria-expanded={open()}
+        data-cloud-panel-toggle=""
+        onClick={toggle}
+      >
+        <i class={`${icon()} text-base`} aria-hidden="true" />
+      </IconButton>
+    );
   let target: HTMLButtonElement | undefined;
   return (
     <>

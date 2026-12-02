@@ -1,5 +1,6 @@
 import { sql } from "@k2b/cloud";
-import { createIndexIfMissing } from "@k2b/cloud/services/concurrent-index";
+import { createIndexes } from "@k2b/cloud/services/migration-ddl";
+import { migrateCodeRsqlNamespaces } from "@k2b/cloud/services/rsql-migration";
 import type { SQL } from "bun";
 import { migrateCodeActivity } from "./code-activity";
 import { migrateUnusedCodeDatabases } from "./code-unused-databases";
@@ -34,7 +35,7 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     await tx`CREATE INDEX IF NOT EXISTS codes_person_owner ON code.codes(owner_user_id,id) WHERE owner_kind = 'person'`.simple();
     // Administration › Code lists all Code by title, one page at a time.
     // One row per automation, so the first deploy builds it once; later starts find it in the catalog and take no lock.
-    await createIndexIfMissing(tx, { name: "codes_title_order", table: "code.codes", definition: "(lower(title), id)" });
+    await createIndexes(tx, "code.codes", [{ name: "codes_title_order", definition: "(lower(title), id)" }]);
     await tx`CREATE TABLE IF NOT EXISTS code.databases (
       code_id TEXT PRIMARY KEY REFERENCES code.codes(id) ON DELETE CASCADE,
       namespace TEXT NOT NULL UNIQUE CHECK(namespace = 'code_' || code_id),
@@ -239,6 +240,7 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     await tx`CREATE OR REPLACE TRIGGER record_pause_time BEFORE UPDATE ON code.codes
       FOR EACH ROW EXECUTE FUNCTION code.record_pause_time()`.simple();
     await migrateUnusedCodeDatabases(tx);
+    await migrateCodeRsqlNamespaces(tx);
     await migrateCodeActivity(tx);
   });
 };

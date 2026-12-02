@@ -685,7 +685,7 @@ for (const view of [
         filesReady.forEach((ready) => ready());
         await page.waitForSelector('[data-view-path] [data-chart-kind="bar"]');
         await page.waitForSelector('[data-view-path] [data-chart-kind="stat"]');
-        expect(await page.locator('[data-view-path] [data-interactive="true"]').count()).toBe(7);
+        await page.waitForFunction(() => document.querySelectorAll('[data-view-path] [data-interactive="true"]').length === 7);
         await page.waitForFunction(() => document.querySelectorAll("[data-view-path] table").length === 2);
         await page.waitForFunction((state) => document.querySelectorAll(state).length === 1, VIEW_STATE);
         // Every series name stays inside its chart's column, also on a phone.
@@ -736,7 +736,8 @@ for (const view of [
         // The hidden copy that sizes the record keeps its eight rows beside the eight loaded ones.
         await page.waitForFunction(() => document.querySelectorAll("[data-view-path] dt").length === 16);
         await page.waitForFunction(() => document.querySelectorAll("[data-view-path] table").length === 1);
-        expect(await page.locator(VIEW_STATE).count()).toBe(0);
+        // The content can arrive a frame before the last loading state leaves; measure only once it is gone.
+        await page.locator(VIEW_STATE).first().waitFor({ state: "detached" });
         expect(await boxes(page)).toEqual(loading);
         // Five tiles leave no empty slot in any column count: the last one reaches the grid's end.
         const gap = await page.evaluate(() => {
@@ -830,7 +831,7 @@ for (const view of [
       expect(await boxes(page)).toEqual(loading);
       if (phone) await sign.click();
       await search.fill("deliv");
-      expect(await page.locator("[data-view-path] tbody tr.k2b-data-table__row").count()).toBe(2);
+      await page.waitForFunction(() => document.querySelectorAll("[data-view-path] tbody tr.k2b-data-table__row").length === 2);
       await search.fill("");
       await page.getByRole("combobox", { name: "Group rows" }).click();
       await page.getByRole("option", { name: "By Status" }).click();
@@ -1849,6 +1850,8 @@ for (const width of [1280, 390]) {
       const first = await boxes(page);
       code();
       await page.getByText("The chart could not be loaded.", { exact: true }).first().waitFor();
+      // Each of the four charts fails on its own; wait for the fourth before counting.
+      await page.getByRole("button", { name: "Reload", exact: true }).nth(3).waitFor();
       expect(await page.getByRole("button", { name: "Reload", exact: true }).count()).toBe(4);
       await settled(page);
       expect(await boxes(page)).toEqual(first);

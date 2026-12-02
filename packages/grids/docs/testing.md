@@ -42,7 +42,7 @@ bun run --cwd packages/grids test:all
 
 Use the Bun version in the root `packageManager` field. The command needs local
 PostgreSQL with permission to create databases, NATS with JetStream, Valkey,
-Gotenberg and Poppler's `pdftotext` executable. It reads the root `.env` and uses:
+Gotenberg, rsql and Poppler's `pdftotext` executable. It reads the root `.env` and uses:
 
 - `DATABASE_URL` for PostgreSQL;
 - `REDIS_URL` for Valkey;
@@ -51,6 +51,8 @@ Gotenberg and Poppler's `pdftotext` executable. It reads the root `.env` and use
   broker (the absolute path of `.local/nats/test.creds` in the checkout that
   runs the development stack);
 - `CLOUD_TEST_GOTENBERG_URL` for Gotenberg (for example `http://localhost:3001`);
+- `CLOUD_TEST_RSQL_URL` and `RSQL_API_TOKEN` for rsql 1.2.1 or later, which the
+  engine's integration suites use (`src/engine/engine.integration.test.ts`);
 - `PDFTOTEXT` for an optional executable path (default: `pdftotext` on `PATH`).
 
 The runner rejects remote PostgreSQL, NATS and Gotenberg URLs. It checks database,

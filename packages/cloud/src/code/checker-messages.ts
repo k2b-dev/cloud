@@ -5,7 +5,6 @@ export const codeCheckerMessages = i18n.define({
   baseLocale: "en",
   messages: {
     en: {
-      field_parts: "Field blocks",
       linux: "The Code checker requires Linux.",
       cancelled: "Check canceled.",
       request_limit: "The check request exceeds the configured limit.",
@@ -22,14 +21,10 @@ export const codeCheckerMessages = i18n.define({
       http_allow_literal: 'Declare origins as a literal list with http.allow(["https://api.example.com"]).',
       http_origin_invalid: "Use exact HTTPS origins without wildcards, credentials or paths.",
       http_origin_invalid2: "http.fetch requires an exact HTTPS origin without wildcards or credentials.",
-      page_child: ({ parent, allowed, child }: { parent: string; allowed: string; child: string }) =>
-        `Only ${allowed} belong in <${parent}>, not <${child}>.`,
-      page_child2: ({ child, parent }: { child: string; parent: string }) => `<${child}> belongs in <${parent}>.`,
-      page_child3: ({ tag }: { tag: string }) => `<${tag}> accepts its building blocks, not text.`,
       removed_api: "This member is not part of the Code SDK.",
       reserved_sdk: "__codeSdk is reserved for the runner.",
       import_forbidden: "Only @sdk and source files in this Code project may be imported.",
-      db_temporary: "db belongs to persistent Code. code_run has no Code-owned database.",
+      db_temporary: "db and kv belong to persistent Code. code_run has no Code-owned database.",
       reserved_sdk2: "Do not re-export the SDK.",
       reserved_sdk3: "Import named SDK exports.",
       detached_sdk_method: "Do not detach SDK methods by destructuring.",
@@ -69,7 +64,6 @@ export const codeCheckerMessages = i18n.define({
       exists_under: ({ path }: { path: string }) => `exists under \`${path}\``,
     },
     de: {
-      field_parts: "Field-Bausteine",
       linux: "Der Code-Prüfer benötigt Linux.",
       cancelled: "Prüfung abgebrochen.",
       request_limit: "Der Prüfauftrag überschreitet die eingestellte Grenze.",
@@ -86,9 +80,6 @@ export const codeCheckerMessages = i18n.define({
       http_allow_literal: 'Deklariere Ursprünge mit http.allow(["https://api.example.com"]) als wörtliche Liste.',
       http_origin_invalid: "Erlaubt sind genaue HTTPS-Ursprünge ohne Platzhalter, Zugangsdaten oder Pfad.",
       http_origin_invalid2: "http.fetch benötigt einen genauen HTTPS-Ursprung ohne Platzhalter oder Zugangsdaten.",
-      page_child: ({ parent, allowed, child }) => `In <${parent}> stehen nur ${allowed}, nicht <${child}>.`,
-      page_child2: ({ child, parent }) => `<${child}> gehört in <${parent}>.`,
-      page_child3: ({ tag }) => `In <${tag}> steht kein Text, nur seine Bausteine.`,
       removed_api: "Dieses Mitglied gehört nicht zum Code SDK.",
       reserved_sdk: "__codeSdk ist für den Runner reserviert.",
       import_forbidden: "Erlaubt sind nur @sdk und eigene Quelldateien im Code-Projekt.",

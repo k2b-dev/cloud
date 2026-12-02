@@ -1,8 +1,7 @@
-import SettingsSaveStatus from "@k2b/cloud/ssr/SettingsSaveStatus.island";
 import { Button, LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
 import { previewViews } from "../../../../../../../scripts/fixtures/unreadable-admin/views";
-import GeneralForm from "../../../../../../gateway-ops/src/observability/settings/GeneralForm";
+import SettingsFormScreen from "../../../../../../gateway-ops/src/observability/settings/_components/SettingsFormScreen";
 import { openMailContactDirectoryDialog } from "../../../../../../mail/src/frontend/_components/MailContactDirectoryDialog";
 import { adminNavFixture } from "../../admin-v2.fixture";
 import RetentionDialog from "../../outgoing-mail/RetentionDialog";
@@ -21,7 +20,7 @@ render(
     <LocaleProvider locale={locale}>
       {surface === "linux" && (
         // Linux identities are a v2 screen: the v2 scope around it, as AdminLayout ui="v2" puts it on the main area.
-        <main class="k2-ui">
+        <main class="k2-ui" data-k2-host-navigation="">
           <LinuxScreen
             nav={adminNavFixture("/admin/signin")}
             linux={{ initial: views.linux, state: linuxQuery(locale).parse("").state, after: null }}
@@ -36,16 +35,14 @@ render(
           </div>
         )}
         {surface === "logs" && (
-          <>
-            <SettingsSaveStatus />
-            {/* The log retention stands in the v2 form of operations settings, beside the health check. */}
-            <div class="k2-ui">
-              <GeneralForm
-                values={{ schedule: "*/5 * * * *", targets: [], logs: views.logs.retentionDays, events: 14, rollups: 90 }}
-                unreadable={{ logs: views.logs.unreadable }}
-              />
-            </div>
-          </>
+          // The log retention stands in the v2 screen of operations settings, beside the health check; its head saves.
+          <div class="k2-ui" data-k2-host-navigation="">
+            <SettingsFormScreen
+              nav={adminNavFixture("/admin/observability/settings/general")}
+              values={{ schedule: "*/5 * * * *", targets: [], logs: views.logs.retentionDays, events: 14, rollups: 90 }}
+              unreadable={{ logs: views.logs.unreadable }}
+            />
+          </div>
         )}
         {surface === "directory" && (
           <Button onClick={() => void openMailContactDirectoryDialog(views.directory, locale)}>Contact directory</Button>

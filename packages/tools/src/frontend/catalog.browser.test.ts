@@ -26,13 +26,13 @@ test("catalog keeps one ordered grouping and search through reload and Back with
         }
         return route.fulfill({
           contentType: "text/html",
-          body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body class="k2b-ui"><div id="root" class="k2-ui" style="height:100vh;display:flex"></div><script src="/harness.js"></script></body></html>`,
+          body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body class="k2b-ui"><div id="root" class="k2-ui" data-k2-host-navigation style="height:100vh;display:flex"></div><script src="/harness.js"></script></body></html>`,
         });
       });
       await tab.goto("http://tools-catalog.test/tools");
       const search = tab.getByRole("searchbox", { name: "Werkzeuge suchen" });
       await search.waitFor();
-      expect(await tab.locator('[data-k2-part="Pane"] [data-k2-part="Section"] h3').allTextContents()).toEqual([
+      expect(await tab.locator('[data-k2-part="Pane"] [data-k2-part="Section"] h2').allTextContents()).toEqual([
         "Oft gebraucht",
         "Bilder",
         "Dokumente",
@@ -91,7 +91,7 @@ test("webhooks shares catalog navigation and retains endpoint counts and recover
           body:
             new URL(route.request().url()).pathname === "/harness.js"
               ? harness
-              : `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body class="k2b-ui"><div id="root" class="k2-ui" style="height:100vh;display:flex"></div><script src="/harness.js"></script></body></html>`,
+              : `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body class="k2b-ui"><div id="root" class="k2-ui" data-k2-host-navigation style="height:100vh;display:flex"></div><script src="/harness.js"></script></body></html>`,
         }),
       );
       await tab.goto("http://tools-catalog.test/tools?view=webhooks");

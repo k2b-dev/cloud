@@ -1422,6 +1422,69 @@ suiteFor(
     await drainQueuedMessages(async () => {}, chat.id, validateQueuedChatStart);
     expect(await aiConversations.getLatestTurn({ conversationId: chat.id })).not.toBeNull();
   });
+  test.each([
+    ["manual", "path"],
+    ["manual", "schedule"],
+    ["policy_changed", "path"],
+  ] as const)("%s pause: %s chat send, queue and turn admission use the persisted trigger", async (reason, trigger) => {
+    await setup();
+    await sql`UPDATE code.runs SET trigger=${trigger} WHERE id=${runId}::uuid`;
+    const hashes = { source: codeSourceHash({}, "code.ts"), bundle: codeBundleHash("fixture"), sdk: "c".repeat(64) };
+    const manifest = {
+      version: 1,
+      entry: "code.ts",
+      entrypoints: [],
+      ai: true,
+      policyRows: ["ai_chat_you"],
+      permissions: [{ operation: "core.ai.chat.send", target: { type: "core.ai.chat", id: null }, file: "code.ts", line: 1 }],
+      hashes,
+    };
+    const pageVersion = crypto.randomUUID();
+    await sql`INSERT INTO code.versions(id,code_id,number,source_files,bundle,source_hash,bundle_hash,manifest,source_bytes,bundle_bytes)
+      SELECT ${pageVersion}::uuid,code_id,${ordinal},source_files,bundle,${hashes.source},${hashes.bundle},${JSON.stringify(manifest)}::text::jsonb,source_bytes,bundle_bytes
+      FROM code.versions WHERE id=${versionId}::uuid`;
+    await sql`INSERT INTO code.version_submissions(version_id,code_id,binding) VALUES(${pageVersion}::uuid,${codeId},'{}')`;
+    await sql`UPDATE code.codes SET active_version_id=${pageVersion}::uuid WHERE id=${codeId}`;
+    await sql`UPDATE code.runs SET version_id=${pageVersion}::uuid WHERE id=${runId}::uuid`;
+    const context = ctx();
+    if (context.actor.kind !== "user" || !context.actor.delegation) throw new Error("Expected Code context");
+    context.actor.delegation.workloadId = pageVersion;
+    if (trigger === "path" && reason === "manual")
+      await sql`UPDATE code.codes SET state='paused',pause_reason=${reason} WHERE id=${codeId}`;
+    const sent = await invoke(chat.shortId, context);
+    expect(sent.ok).toBeTrue();
+    if (!sent.ok) throw new Error(sent.error.message);
+    const id = dataSchema.parse(sent.data.data).id;
+    await sql`UPDATE code.codes SET state='paused',pause_reason=${reason} WHERE id=${codeId}`;
+    await drainQueuedMessages(async () => {}, chat.id, validateQueuedChatStart);
+    const turn = await aiConversations.getLatestTurn({ conversationId: chat.id });
+    if (trigger === "schedule" || reason !== "manual") {
+      expect(turn).toBeNull();
+      expect(await read(id)).toMatchObject({ ok: true, data: { data: { message: { status: "failed", reason: "code_inactive" } } } });
+      expect((await invoke(chat.shortId, { ...context, idempotencyKey: "paused-run" })).ok).toBeFalse();
+      return;
+    }
+    expect(turn).not.toBeNull();
+    if (!turn) throw new Error("Missing page chat turn");
+    const config = await aiConversations.getTurnRunConfig({ conversationId: chat.id, turnId: turn.id });
+    if (!config || config.kind !== "chat") throw new Error("Missing page chat config");
+    await sql`UPDATE ai.turns SET status='running',lease_owner='page-worker',lease_expires_at=clock_timestamp()+interval '1 minute'
+      WHERE id=${turn.id}::uuid`;
+    const admission = {
+      conversationId: chat.id,
+      turnId: turn.id,
+      leaseOwner: "page-worker",
+      runConfig: config,
+      profile: aiModelFixture({ id: "fixture", contextWindow: 128_000, pricing: { inputPerMillion: 1, outputPerMillion: 1 } }),
+      signal: new AbortController().signal,
+    };
+    await admitCodeChatTurn(admission);
+    await sql`UPDATE code.codes SET pause_reason='policy_changed' WHERE id=${codeId}`;
+    await expect(admitCodeChatTurn(admission)).rejects.toMatchObject({ code: "not_allowed" });
+    await sql`UPDATE code.codes SET pause_reason='manual' WHERE id=${codeId}`;
+    await sql`UPDATE code.runs SET trigger='schedule' WHERE id=${runId}::uuid`;
+    await expect(admitCodeChatTurn(admission)).rejects.toMatchObject({ code: "not_allowed" });
+  });
   /** Another enabled Code of the same person, with a running run, as a caller context. */
   const otherCode = async (n: number) => {
     const id = `c_owner${n}`;

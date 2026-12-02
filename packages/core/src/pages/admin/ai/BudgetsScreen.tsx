@@ -3,13 +3,13 @@ import { coreClient } from "@k2b/cloud/clients/core";
 import type { Principal } from "@k2b/cloud/contracts";
 import { AiQuotaConfigSchema, type AiQuotaRule, AiQuotaRuleSchema } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { mutation } from "@k2b/stdlib/solid";
 import {
   Bar,
   Button,
   Cells,
   Check,
   Field,
-  Icon,
   Input,
   Menu,
   type NavProps,
@@ -25,6 +25,7 @@ import {
   useToast,
 } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
+import { StateDot } from "../_area/StateWord";
 import AiBackgroundBudget from "../settings/_components/AiBackgroundBudget";
 import { aiAreaHref } from "./area";
 import type { AiBudgetConfig, AiBudgetsData } from "./catalog-data";
@@ -79,17 +80,19 @@ export default function BudgetsScreen(props: { nav: NavProps; data: AiBudgetsDat
   const background = () => config().background;
   const atLimit = () => config().rules.reduce((sum, rule) => sum + (rule.peopleAtLimit ?? 0), 0);
   const open = () => props.rule;
-  const [toggling, setToggling] = createSignal(false);
-  const toggle = async (enabled: boolean) => {
-    setToggling(true);
-    try {
-      await assertAiAdmin(await api.$put({ json: plain({ ...config(), enabled }) }), t().budgetsToggleFailed);
-      reloadAiArea();
-    } catch (failure) {
-      toast(failure instanceof Error ? failure.message : t().budgetsToggleFailed, { status: "bad" });
-      setToggling(false);
-    }
-  };
+  const toggling = () => toggleMutation.loading();
+  const toggleMutation = mutation.create({
+    onBefore: () => ({ intent: { config: config() } }),
+    mutation: async ([enabled]: [enabled: boolean], { abortSignal, intent }) => {
+      await assertAiAdmin(
+        await api.$put({ json: plain({ ...intent.config, enabled }) }, { init: { signal: abortSignal } }),
+        t().budgetsToggleFailed,
+      );
+      return reloadAiArea();
+    },
+    onError: (error, _context, run) => toast(error.message, { status: "bad", retry: () => void run.retry() }),
+  });
+  const toggle = async (enabled: boolean) => toggleMutation.mutate([enabled]);
   const spend = () => props.data.spend;
   /** Active chat models without prices: budgets never limit them, as the rules editor always said. */
   const unpriced = () => props.data.models.filter((model) => !model.priced).map((model) => model.label);
@@ -212,7 +215,7 @@ export default function BudgetsScreen(props: { nav: NavProps; data: AiBudgetsDat
                   cell: (rule) =>
                     (rule.peopleAtLimit ?? 0) > 0 ? (
                       <Text tone="warn" weight="medium">
-                        <Icon name="point-filled" /> {t().atLimitShort({ p: (rule.peopleAtLimit ?? 0).toLocaleString(locale()) })}
+                        <StateDot /> {t().atLimitShort({ p: (rule.peopleAtLimit ?? 0).toLocaleString(locale()) })}
                       </Text>
                     ) : (
                       ""
@@ -273,7 +276,7 @@ function BudgetDetail(props: { config: AiBudgetConfig; rule: string; models: Mod
   const initialRule = structuredClone(original() ?? fresh());
   const [rule, setRule] = createSignal<Rule>(initialRule);
   const [config, setConfig] = createSignal(structuredClone(props.config));
-  const [saving, setSaving] = createSignal(false);
+  const saving = () => saveMutation.loading() || removeMutation.loading();
   const [error, setError] = createSignal("");
   const [conflict, setConflict] = createSignal<AiAdminConflict<AiBudgetConfig> | null>(null);
   const unit = () => base().unit ?? "EUR";
@@ -293,34 +296,45 @@ function BudgetDetail(props: { config: AiBudgetConfig; rule: string; models: Mod
             : [...current.rules, rule()],
         };
 
-  const save = async (current = base()) => {
-    setSaving(true);
-    setError("");
-    try {
-      await assertAiAdmin(await api.$put({ json: plain(nextConfig(current)) }), t().saveFailed);
-      toast(t().saved, { status: "ok" });
-      reloadAiArea(isNew() ? aiAreaHref({ sec: "budgets" }, { rule: rule().scope }) : undefined);
-    } catch (failure) {
-      const found = asAiConflict(failure, AiQuotaAdminConfigSchema);
-      if (found) setConflict(found);
-      else setError(failure instanceof Error ? failure.message : t().saveFailed);
-      setSaving(false);
-    }
-  };
+  const saveMutation = mutation.create({
+    onBefore: ([current]: [current: AiBudgetConfig]) => ({ intent: { isNew: isNew(), rule: rule(), config: nextConfig(current) } }),
+    mutation: async (_variables: [current: ReturnType<typeof base>], { abortSignal, intent }) => {
+      setError("");
+      try {
+        await assertAiAdmin(await api.$put({ json: plain(intent.config) }, { init: { signal: abortSignal } }), t().saveFailed);
+        toast(t().saved, { status: "ok" });
+        return reloadAiArea(intent.isNew ? aiAreaHref({ sec: "budgets" }, { rule: intent.rule.scope }) : undefined);
+      } catch (failure) {
+        if (abortSignal.aborted) throw failure;
+        const found = asAiConflict(failure, AiQuotaAdminConfigSchema);
+        if (found) setConflict(found);
+        else setError(failure instanceof Error ? failure.message : t().saveFailed);
+        throw failure;
+      }
+    },
+  });
+  const save = async (current = base()) => saveMutation.mutate([current]);
 
-  const remove = async () => {
-    setSaving(true);
-    try {
-      await assertAiAdmin(
-        await api.$put({ json: plain({ ...base(), rules: base().rules.filter((entry) => entry.scope !== scope()) }) }),
-        t().saveFailed,
-      );
-      reloadAiArea(aiAreaHref({ sec: "budgets" }));
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : t().saveFailed);
-      setSaving(false);
-    }
-  };
+  const removeMutation = mutation.create({
+    onBefore: () => ({ intent: { base: base(), scope: scope() } }),
+    mutation: async (_: void, { abortSignal, intent }) => {
+      try {
+        await assertAiAdmin(
+          await api.$put(
+            { json: plain({ ...intent.base, rules: intent.base.rules.filter((entry) => entry.scope !== intent.scope) }) },
+            { init: { signal: abortSignal } },
+          ),
+          t().saveFailed,
+        );
+        return reloadAiArea(aiAreaHref({ sec: "budgets" }));
+      } catch (failure) {
+        if (abortSignal.aborted) throw failure;
+        setError(failure instanceof Error ? failure.message : t().saveFailed);
+        throw failure;
+      }
+    },
+  });
+  const remove = async () => removeMutation.mutate();
 
   const usedScopes = () =>
     base()
@@ -376,9 +390,11 @@ function BudgetDetail(props: { config: AiBudgetConfig; rule: string; models: Mod
                 variant="primary"
                 icon="check"
                 keep
-                busy={saving()}
                 disabled={!dirty() || Boolean(conflict()) || (!brake() && !scopeAvailable()) || missing()}
-                onClick={() => void save()}
+                mutation={saveMutation}
+                busy={removeMutation.loading()}
+                failed={false}
+                action={() => void save()}
               >
                 {t().save}
               </Button>
@@ -467,7 +483,7 @@ function BudgetDetail(props: { config: AiBudgetConfig; rule: string; models: Mod
             change={(next) => setConfig({ ...config(), ...next })}
             disabled={saving()}
             canRelease={!dirty()}
-            initial={props.brake}
+            initial={props.brake ?? null}
           />
         }
       >

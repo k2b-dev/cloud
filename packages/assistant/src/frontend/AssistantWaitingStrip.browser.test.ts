@@ -19,11 +19,12 @@ const entrySource = `
 import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
 import AssistantWorkspace from ${JSON.stringify(resolve(import.meta.dir, "AssistantWorkspace.island.tsx"))};
+import AssistantPanel from ${JSON.stringify(resolve(import.meta.dir, "AssistantPanel.island.tsx"))};
 
 render(
   () => (
     <LocaleProvider locale={window.harness.locale}>
-      <AssistantWorkspace {...window.harness.props} />
+      {window.harness.props.embedded ? <AssistantPanel {...window.harness.props} /> : <AssistantWorkspace {...window.harness.props} />}
     </LocaleProvider>
   ),
   document.getElementById("root"),
@@ -122,7 +123,7 @@ const message = (id: string, seq: number, role: "user" | "assistant", text: stri
 });
 
 /** The server state the routes answer from; a test changes it and tells the page through `window.live`. */
-type State = { locale: Locale; scenario: Scenario };
+type State = { locale: Locale; scenario: Scenario /** The chat has a web page left open beside it. */; tabs?: boolean };
 
 const tools = (locale: Locale) => {
   const fixtures = aiQuestionFixtures(locale);
@@ -255,6 +256,19 @@ const propsOf = (state: State, url: URL) => {
     initialWorkspaceHref: `${url.pathname}${url.search}`,
     initialDetail: detail,
     initialContext: null,
+    initialTabs: state.tabs
+      ? {
+          chatId: id,
+          snapshot: {
+            revision: 1,
+            state: {
+              tabs: [{ id: "web-1", key: JSON.stringify(["web", id, "https://lieferant.example.org/katalog"]), title: "Lieferant" }],
+              layout: null,
+              front: "web-1",
+            },
+          },
+        }
+      : null,
     projects: [],
     initialProject: null,
     initialProjectChats: null,
@@ -332,11 +346,11 @@ afterAll(async () => {
   assets?.stop(true);
 });
 
-type View = { name: string; width: number; height: number; touch: boolean; column?: string };
+type View = { name: string; width: number; height: number; touch: boolean; embedded?: true };
 const desktop: View = { name: "1440", width: 1440, height: 900, touch: false };
 const phone: View = { name: "390", width: 390, height: 844, touch: true };
-// The side panel the Assistant moves into: a 22 rem column at the right edge of a wide screen.
-const panel: View = { name: "panel", width: 1440, height: 900, touch: false, column: "22rem" };
+// The side panel the Assistant moves into: its own page of 22 rem beside a wide screen, so v2 measures the panel itself.
+const panel: View = { name: "panel", width: 352, height: 900, touch: false, embedded: true };
 
 // Longer than the stream's 500 ms reconnect delay, with room for a busy machine.
 const slowDocumentMs = 800;
@@ -373,13 +387,10 @@ const open = async (
       // A chat opened at a message that answers later than the stream's 500 ms reconnect delay, so the stream that
       // the navigation cancelled always opens again while the page waits, and WebKit refuses it.
       if (options.slowMessageDocument && url.searchParams.has("message")) await new Promise((done) => setTimeout(done, slowDocumentMs));
-      const harness = { locale: state.locale, props: propsOf(state, url) };
-      const column = view.column
-        ? `display:flex;justify-content:flex-end;height:100vh` // The panel column sits at the right edge.
-        : "display:flex;height:100vh";
-      const inner = view.column
-        ? `<div id="root" style="width:${view.column};display:flex;height:100vh"></div>`
-        : `<div id="root" style="display:flex;width:100%;height:100vh"></div>`;
+      // The page and the panel are both v2: their main area is the v2 scope, as Layout ui="v2" and PanelLayout ui="v2".
+      const harness = { locale: state.locale, props: { ...propsOf(state, url), ...(view.embedded ? { embedded: true } : {}) } };
+      const column = "display:flex;height:100vh";
+      const inner = `<div id="root" ${view.embedded ? "" : "data-k2-host-navigation "}class="k2-ui" style="display:flex;width:100%;height:100vh"></div>`;
       return route.fulfill({
         contentType: "text/html",
         body:
@@ -417,8 +428,10 @@ const open = async (
     if (url.pathname.endsWith("/viewed")) return route.fulfill({ status: 204 });
     if (url.pathname.endsWith("/queue")) return route.fulfill({ json: [] });
     if (url.pathname.endsWith("/dictations")) return route.fulfill({ json: { items: [], nextCursor: null } });
-    // No reading view here, and every chat starts without tabs.
+    // No reading view here, and every chat starts without tabs; a stored web page that asks for its text gets none.
     if (url.pathname === "/api/assistant/workspace/web-reader") return route.fulfill({ json: { available: false } });
+    if (/^\/api\/assistant\/workspace\/conversations\/\w+\/web-reader$/.test(url.pathname))
+      return route.fulfill({ status: 503, json: { message: "unavailable" } });
     if (/^\/api\/assistant\/workspace\/conversations\/\w+\/tabs$/.test(url.pathname))
       return route.fulfill({
         json:
@@ -534,6 +547,25 @@ const moreLabel = (page: Page) =>
     );
 
 describe("Waiting for you", () => {
+  // One pane at a time on the phone and in the panel, as in v1: a stored tab stays behind the chat, still mounted.
+  for (const view of [desktop, phone, panel])
+    test(`at ${view.name} a chat with a stored tab shows ${view === desktop ? "both side by side" : "only the chat"}`, async () => {
+      const { page, errors, unrouted, close } = await open(view, { locale: "de", scenario: "none", tabs: true });
+      try {
+        const chat = page.locator('[data-k2-part="Pane"][aria-label="Chat"]');
+        const tabs = page.locator('[data-k2-part="Pane"][aria-label="Offene Tabs des Chats"]');
+        await chat.waitFor();
+        await tabs.waitFor({ state: "attached" });
+        await tabs.waitFor({ state: view === desktop ? "visible" : "hidden" });
+        const composer = await page.locator(".assistant-chat-composer").boundingBox();
+        expect(composer !== null && composer.y + composer.height <= view.height).toBe(true);
+        expect(errors).toEqual([]);
+        expect(unrouted).toEqual([]);
+      } finally {
+        await close();
+      }
+    }, 60_000);
+
   for (const view of [desktop, phone, panel])
     for (const theme of ["light", "dark"] as const)
       test(`3, 2 and none pending at ${view.name} in ${theme}: one row above the field, no Approve all`, async () => {
@@ -616,19 +648,17 @@ describe("Waiting for you", () => {
           // The row lies over the timeline's free end: the timeline keeps its size whether the row is there or not.
           const timeline = () => rect(page, ".k2b-chat-timeline__viewport");
           const timelineBefore = await timeline();
-          // Both chats with an open question carry the dot in the list, the other chat none.
+          // Both chats with an open question carry the amber dot in the v2 sidebar, the other chat none.
           if (view === desktop)
             expect(
-              await page.locator(".assistant-chat-sidebar-item").evaluateAll((rows) =>
-                rows.map((row) => {
-                  const dot = row.querySelector(".assistant-chat-waiting");
-                  const box = dot?.getBoundingClientRect();
-                  return [row.querySelector("a")?.getAttribute("href"), box ? [Math.round(box.width), Math.round(box.height)] : null];
-                }),
-              ),
+              await page
+                .locator('[data-k2-part="Nav"] a.k2-ni[href*="conversation="]')
+                .evaluateAll((rows) =>
+                  rows.map((row) => [row.getAttribute("href"), row.querySelector(".k2-dot")?.getAttribute("data-status") ?? null]),
+                ),
             ).toEqual([
-              ["/app/assistant?conversation=Wart42", [8, 8]],
-              ["/app/assistant?conversation=Tops42", [8, 8]],
+              ["/app/assistant?conversation=Wart42", "warn"],
+              ["/app/assistant?conversation=Tops42", "warn"],
               ["/app/assistant?conversation=Urlb42", null],
             ]);
 
@@ -800,18 +830,33 @@ describe("Waiting for you", () => {
         // behind it never shows, between the chips neither. The band looks the same with the conversation hidden.
         const field = await rect(page, ".assistant-chat-composer__column");
         const band = { x: row.left, y: row.top, width: row.right - row.left, height: field.top - row.top };
+        // Where the scroll stops depends on the frame's height, so a gap between two messages can lie behind the band: then
+        // the next line of the conversation moves up behind it, a small scroll that keeps the pill.
         const behind = await page.evaluate((band) => {
           const content = document.querySelector(".k2b-chat-timeline__content")!;
-          const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
-          const range = document.createRange();
-          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-            if (!node.textContent?.trim()) continue;
-            range.selectNodeContents(node);
-            for (const box of range.getClientRects())
-              if (box.bottom > band.y && box.top < band.y + band.height && box.right > band.x && box.left < band.x + band.width)
-                return true;
-          }
-          return false;
+          const lines = () => {
+            const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+            const range = document.createRange();
+            const boxes: DOMRect[] = [];
+            for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+              if (!node.textContent?.trim()) continue;
+              range.selectNodeContents(node);
+              for (const box of range.getClientRects())
+                if (box.right > band.x && box.left < band.x + band.width && box.height > 0) boxes.push(box);
+            }
+            return boxes;
+          };
+          const covered = () => lines().some((box) => box.bottom > band.y && box.top < band.y + band.height);
+          if (covered()) return true;
+          const next = lines()
+            .filter((box) => box.top >= band.y + band.height)
+            .sort((a, b) => a.top - b.top)[0];
+          let scroller: HTMLElement | null = content.parentElement;
+          while (scroller && !(scroller.scrollHeight > scroller.clientHeight && /auto|scroll/.test(getComputedStyle(scroller).overflowY)))
+            scroller = scroller.parentElement;
+          if (!next || !scroller) return false;
+          scroller.scrollTop += Math.ceil(next.top - band.y) + 2;
+          return covered();
         }, band);
         // Text of the conversation lies behind the band, so the comparison below means something.
         expect(behind).toBe(true);

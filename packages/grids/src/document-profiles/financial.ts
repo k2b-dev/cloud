@@ -5,6 +5,7 @@ import { renderDatevBatch } from "./datev-csv";
 import { DatevBatchSchema } from "./datev-csv-contracts";
 import { renderSepaBatch } from "./sepa-xml";
 import { SepaBatchSchema } from "./sepa-xml-contracts";
+import { stdlibVersion } from "./stdlib-version";
 
 const datevInput = DatevBatchSchema.safeExtend({
   filename: z
@@ -29,8 +30,8 @@ export const financialQueryProfiles: readonly DocumentProfile[] = [
     version: 1,
     title: "DATEV booking batch",
     description: "DATEV 700/13 booking batch in EUR, UTF-8 with BOM.",
-    rendererVersion: "stdlib-0.36.1-datev-700-13",
-    validatorVersion: "stdlib-0.36.1-datev-700-13",
+    rendererVersion: `stdlib-${stdlibVersion}-datev-700-13`,
+    validatorVersion: `stdlib-${stdlibVersion}-datev-700-13`,
     primaryArtifact: { key: "csv", mediaType: "text/csv" },
     input: datevInput,
     formatNumber: ({ value }) => `DATEV-${value}`,
@@ -56,8 +57,8 @@ export const financialQueryProfiles: readonly DocumentProfile[] = [
     version: 1,
     title: "SEPA credit transfers",
     description: "SEPA SCT pain.001.001.09 using the pinned DK GBIC 5 schema.",
-    rendererVersion: "stdlib-0.36.1-sepa-pain-001-001-09",
-    validatorVersion: `stdlib-0.36.1-dk-gbic-5:${sepaSchemaSha256}`,
+    rendererVersion: `stdlib-${stdlibVersion}-sepa-pain-001-001-09`,
+    validatorVersion: `stdlib-${stdlibVersion}-dk-gbic-5:${sepaSchemaSha256}`,
     primaryArtifact: { key: "xml", mediaType: "application/xml" },
     input: sepaInput,
     formatNumber: ({ value }) => `SEPA-${value}`,

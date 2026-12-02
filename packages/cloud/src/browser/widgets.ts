@@ -4,6 +4,7 @@ import { NDJSON_CONTENT_TYPE, readNdjsonLines } from "./ndjson";
 
 export type {
   DashboardWidgetSize,
+  WidgetAnswerResponse,
   WidgetResponse,
   WidgetSettingField,
   WidgetSettings,
@@ -11,7 +12,14 @@ export type {
   WidgetSettingValue,
   WidgetStreamLine,
   WidgetStreamStatus,
+  WidgetViewResponse,
 } from "../contracts/widgets";
+
+/** One dashboard entry to ask for: the `requests` of `streamWidgets`, and of a server render's `loadWidgetsWithin`. */
+export type WidgetLoadRequest = { id: string; key: string; size?: DashboardWidgetSize; settings?: WidgetSettings };
+
+/** The answer of one widget, exactly the line Core's widget stream sends for it. */
+export type WidgetAnswer = Extract<WidgetStreamLine, { type: "widget" }>;
 
 /**
  * Asks Core for dashboard widgets and hands over each one as soon as it answers: `start` names the widgets, one
@@ -23,7 +31,7 @@ export type {
  * or the stream breaks off.
  */
 export const streamWidgets = async (options: {
-  requests?: readonly { id: string; key: string; size?: DashboardWidgetSize; settings?: WidgetSettings }[];
+  requests?: readonly WidgetLoadRequest[];
   keys?: readonly string[];
   sizes?: Readonly<Record<string, DashboardWidgetSize>>;
   signal: AbortSignal;

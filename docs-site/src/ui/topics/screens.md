@@ -10,6 +10,10 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 
 <Example recipe="list-detail" height="560" default="Open" />
 
+## Details as a sheet on the phone
+
+<Example recipe="detail-sheet" height="560" />
+
 ## An overview of things
 
 <Example recipe="overview" height="720" default="Bases" />
@@ -17,6 +21,14 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 ## The home of one place
 
 <Example recipe="home" height="720" default="Busy" />
+
+## A folder of files
+
+<Example recipe="files" height="720" default="List" />
+
+## A settings page
+
+<Example recipe="settings-page" height="720" default="Changed" />
 
 ## A first start without data
 
@@ -54,6 +66,10 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 
 <Example recipe="form-detail" height="640" default="Filled" />
 
+## Rows of several fields
+
+<Example recipe="row-box" height="480" default="Positions" />
+
 ## Settings with more than text
 
 <Example recipe="settings" height="760" />
@@ -79,7 +95,13 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 A page without the Cloud shell, rendered with `MinimalLayout ui="v2"`: the brand
 in the head, one task as the primary, today first, and every entry with its type
 colour and its state in colour, sign and word. The `kiosk` state is the same page
-on a wall screen.
+on a wall screen. With `measure="page"` the page stands as one centred card of at
+most 1200 px on a large screen, and with `measure="task"` a page of one task,
+such as a feedback form, at most 560 px; on the phone it keeps the full width.
+Every page before or outside the Cloud (sign-in, consent, a share, a place's
+guest page) stands in the Empfang frame instead: `reception` puts the plate of
+who runs the door on top and one calm column of 360, 480, 640 or 960 px in the
+middle of the window, under a faint wash of the house colour.
 
 <Example recipe="public-page" height="720" default="Programm" />
 

@@ -50,7 +50,7 @@ afterEach(async () => {
   telemetry.mockRestore();
 });
 
-const fixture = ({ development = false }: { development?: boolean } = {}) => {
+const fixture = ({ development = false, publicSite = false }: { development?: boolean; publicSite?: boolean } = {}) => {
   let clock = NOW;
   const requests: string[] = [];
   const seen: Array<{ search: string; cookie: string | null; bypass: string | null }> = [];
@@ -77,7 +77,9 @@ const fixture = ({ development = false }: { development?: boolean } = {}) => {
       ["site.test", { host: "site.test", appId: "site", redirectTo: null, createdAt: "2026-10-30T00:00:00Z" }],
       ["old.test", { host: "old.test", appId: "site", redirectTo: "site.test", createdAt: "2026-10-30T00:00:00Z" }],
     ]),
-    apps: new Map(),
+    apps: new Map<string, AppRegistryEntry>(
+      publicSite ? [["site", { ...entry("site", upstream.url.href, ["/app/site"]), public: true }]] : [],
+    ),
     development,
   };
   const table = buildRouteTable([
@@ -86,7 +88,11 @@ const fixture = ({ development = false }: { development?: boolean } = {}) => {
     { prefix: "/oauth", appId: "oauth", baseUrl: upstream.url.href },
     { prefix: "/app/files", appId: "files", baseUrl: unreachable },
   ]);
-  availability.updateApps([entry("core", upstream.url.href, ["/"]), entry("files", unreachable, ["/app/files"])]);
+  availability.updateApps([
+    entry("core", upstream.url.href, ["/"]),
+    entry("files", unreachable, ["/app/files"]),
+    ...snapshot.apps.values(),
+  ]);
   const handle = createGatewayHandler({
     snapshot: () => snapshot,
     table: () => table,
@@ -121,6 +127,89 @@ const fixture = ({ development = false }: { development?: boolean } = {}) => {
 };
 
 const page = { headers: { Accept: "text/html,application/xhtml+xml", "Accept-Language": "de-DE,de;q=0.9" } };
+
+test.each(
+  ["ECONNRESET", "TimeoutError", "EADDRNOTAVAIL", "EMFILE", "ENFILE"].flatMap((code) =>
+    [false, true].map((publicSite) => ({ code, publicSite })),
+  ),
+)("$code returns a request problem without a restart signal (public: $publicSite)", async ({ code, publicSite }) => {
+  const f = fixture({ publicSite });
+  const appId = publicSite ? "site" : "files";
+  const host = publicSite ? "site.test" : "cloud.test";
+  const upstream = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async () => {
+        if (code === "TimeoutError") throw new DOMException("Header deadline", "TimeoutError");
+        throw Object.assign(new TypeError("redacted"), { code });
+      },
+      { preconnect: fetch.preconnect },
+    ),
+  );
+  const kind =
+    code === "ECONNRESET" ? "upstream_connection_closed" : code === "TimeoutError" ? "upstream_timeout" : "gateway_resource_exhausted";
+  const status = code === "TimeoutError" ? 504 : 503;
+  try {
+    const response = await f.request(publicSite ? "/report" : "/app/files/report", {}, host);
+    expect(response.status).toBe(status);
+    expect(response.headers.get("Content-Type")).toBe("application/problem+json");
+    expect(response.headers.get("X-Cloud-Unavailable")).toBeNull();
+    expect(response.headers.get("Retry-After")).toBeNull();
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(await response.json()).toMatchObject({ type: "about:blank", status, code: kind, appId });
+    const head = await f.request(publicSite ? "/report" : "/app/files/report", { method: "HEAD" }, host);
+    expect(head.headers.get("Content-Type")).toBe("application/problem+json");
+    expect(head.headers.get("X-Cloud-Unavailable")).toBeNull();
+    expect(head.headers.get("Retry-After")).toBeNull();
+    expect(await head.text()).toBe("");
+    const html = await f.request(publicSite ? "/report" : "/app/files/report", page, host);
+    expect(html.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+    expect(html.headers.get("Content-Security-Policy")).toContain("default-src 'none'");
+    const text = await html.text();
+    expect(html.status).toBe(status);
+    expect(html.headers.get("X-Cloud-Unavailable")).toBeNull();
+    expect(html.headers.get("Retry-After")).toBeNull();
+    expect(html.headers.get("Referrer-Policy")).toBe("no-referrer");
+    expect(response.headers.get("X-Gateway-App")).toBeNull();
+    expect(text.includes("Zur Startseite")).toBe(!publicSite);
+    expect(text).toContain("Musterverein Cloud");
+    expect(text).toContain("Anfrage");
+    expect(text).not.toContain("<script");
+    expect(text).not.toContain("http-equiv");
+    expect(text).not.toContain("lädt von selbst neu");
+    expect(f.availability.status(appId)).toMatchObject({ app: { available: true } });
+  } finally {
+    upstream.mockRestore();
+  }
+});
+
+test.each(["ECONNRESET", "ETIMEDOUT"])("%s after registry departure retains the app updating page and signal", async (code) => {
+  const f = fixture();
+  let clock = 0;
+  const now = spyOn(performance, "now").mockImplementation(() => clock);
+  const upstream = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async () => {
+        clock = 240_000;
+        f.availability.noteRemoval("files", "delete");
+        f.availability.updateApps([entry("core", f.upstream.url.href, ["/"])]);
+        throw Object.assign(new TypeError("closed"), { code });
+      },
+      { preconnect: fetch.preconnect },
+    ),
+  );
+  try {
+    const response = await f.request("/app/files/report");
+    expect(response.status).toBe(503);
+    expect(response.headers.get("X-Cloud-Unavailable")).toBe("app_unavailable; app=files; reason=updating");
+    expect(await response.json()).toMatchObject({ code: "app_unavailable", reason: "updating" });
+    expect(telemetry).toHaveBeenLastCalledWith(expect.objectContaining({ status: 503 }));
+    const html = await f.request("/app/files/report", page);
+    expect(await html.text()).toContain("lädt von selbst neu");
+  } finally {
+    now.mockRestore();
+    upstream.mockRestore();
+  }
+});
 
 test("whole-Cloud maintenance answers browsers with the page and machines with problem JSON, on every host", async () => {
   const f = fixture();

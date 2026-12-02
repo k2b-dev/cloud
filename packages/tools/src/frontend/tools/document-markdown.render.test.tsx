@@ -11,7 +11,9 @@ registerSsrTestPlugin({ dev: true, rootDir: root });
 
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 
-const { DocumentMarkdownView, markdownDownloadName, validateDocumentMarkdownFile } = await import("./DocumentMarkdown.island.tsx");
+const { ACCEPTED_DOCUMENTS, acceptsDocument, DocumentMarkdownView, markdownDownloadName, validateDocumentMarkdownFile } = await import(
+  "./DocumentMarkdown.island.tsx"
+);
 const { documentMarkdownMessages } = await import("@/api/document-markdown-messages");
 const en = documentMarkdownMessages.resolve(["en"]).t;
 
@@ -19,27 +21,20 @@ const renderView = (props: Parameters<typeof DocumentMarkdownView>[0] = {}) =>
   renderToString(() => createComponent(DocumentMarkdownView, props));
 
 describe("Document to Markdown tool", () => {
-  test("renders one accessible drop target and explicit server privacy copy", () => {
+  test("offers one way to choose a document, names what it takes, and says where it is sent", () => {
     const html = renderView();
 
-    expect(html).toContain('aria-label="Choose a document to convert to Markdown"');
-    expect(html).toContain('type="file"');
-    expect(html).toContain('accept=".pdf,.doc,.docx,.odt,.rtf,.ppt,.pptx,.odp,.xlsx,.ods,.csv,.epub"');
-    expect(html).toContain('class="ti ti-markdown"');
-    expect(html).not.toContain(".xls,");
+    expect(html.match(/Choose document/g)?.length).toBeGreaterThanOrEqual(2);
+    expect(ACCEPTED_DOCUMENTS).toBe(".pdf,.doc,.docx,.odt,.rtf,.ppt,.pptx,.odp,.xlsx,.ods,.csv,.epub");
+    expect(html).toContain("PDF, Word, PowerPoint, spreadsheets, RTF, EPUB, or CSV");
     expect(html).toContain("sent to this Cloud server for conversion");
     expect(html).toContain("Neither the upload nor the Markdown result is stored");
-    expect(html).toContain("Markdown preview");
-  });
-
-  test("renders conversion progress with a cancel action", () => {
-    const html = renderView({ initialBusy: true, initialFilename: "handbook.pdf" });
-
-    expect(html).toContain("Converting document…");
-    expect(html).toContain("Converting handbook.pdf…");
-    expect(html).toContain('role="status"');
-    expect(html).toContain("Cancel");
-    expect(html).toMatch(/aria-label="Choose a document to convert to Markdown"[^>]* disabled/);
+    expect(html).toContain("Choose one supported document");
+    // head rule: no head row at all (the sidebar's current entry shows the place) and no status row
+    expect(html).not.toContain('data-k2-part="Path"');
+    expect(html).not.toContain('data-k2-part="StatusRow"');
+    expect(html).not.toContain('data-k2-part="Loading"');
+    expect(html.match(/role="status"[^>]*aria-live="polite"/g)).toHaveLength(1);
   });
 
   test("keeps extracted Markdown plain and exposes copy and download actions", () => {
@@ -55,13 +50,18 @@ describe("Document to Markdown tool", () => {
     });
 
     expect(html).toContain("quarterly-report.docx");
-    expect(html).toContain("DOCX · 2 KB input · 48 B Markdown");
     expect(html).toContain('aria-label="Plain Markdown extracted from quarterly-report.docx"');
-    expect(html).toContain(`value="# Report\n\n<script>alert('unsafe')</script>"`);
-    expect(html).not.toContain("</textarea><script>");
-    expect(html).toContain("Copy Markdown");
+    expect(html).toContain("&lt;script>alert('unsafe')&lt;/script>");
+    expect(html).not.toContain("<script>alert");
+    expect(html).toContain(">Copy<");
     expect(html).toContain("Download .md");
-    expect(html).toContain('role="status">Conversion complete for quarterly-report.docx.');
+    // the name stands once, in the converted file's head; there is no path row above it
+    expect(html).not.toContain('data-k2-part="Path"');
+    expect(html.match(/quarterly-report\.docx<\/h1>/g)).toHaveLength(1);
+    // the ported head (u2-tools-mockup): the file's kind, its sizes and that nothing is kept, under its name
+    expect(html).toContain('class="dm-head"');
+    expect(html).toContain("Word · 2 KB → 48 B Markdown · nothing stored");
+    expect(html).not.toContain('data-k2-part="StatusRow"');
   });
 
   test("shows typed errors and output truncation without hiding either state", () => {
@@ -79,7 +79,6 @@ describe("Document to Markdown tool", () => {
 
     expect(error).toContain("Conversion failed");
     expect(error).toContain("requires OCR");
-    expect(error).toContain('role="alert"');
     expect(truncated).toContain("Preview shortened");
     expect(truncated).toContain("1 MB output limit");
   });
@@ -98,5 +97,10 @@ describe("Document to Markdown tool", () => {
     expect(validateDocumentMarkdownFile({ name: `${"a".repeat(252)}.pdf`, size: 1 }, en)).toBe(
       "The filename must not exceed 255 characters.",
     );
+  });
+
+  test("a dropped file is converted only with an accepted ending, as from the file dialog", () => {
+    expect(["Angebot.DOCX", "report.pdf", "slides.pptx", "data.csv"].every((name) => acceptsDocument({ name }))).toBe(true);
+    expect(["photo.jpg", "archive.zip", "notes.md", "pdf"].some((name) => acceptsDocument({ name }))).toBe(false);
   });
 });

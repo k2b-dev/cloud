@@ -3,8 +3,8 @@ title: Write product text
 navTitle: Product language and tone
 section: Build an app
 order: 170
-description: Write clear English and German labels, feedback, errors, notifications, and Help without changing product meaning.
-tags: [writing, copy, tone, english, german, i18n, errors, help]
+description: Write clear English and German labels, feedback, errors, and notifications without changing product meaning.
+tags: [writing, copy, tone, english, german, i18n, errors]
 updated: 2026-10-14
 ---
 
@@ -164,36 +164,6 @@ For email, keep the subject specific and make the plain-text version complete.
 See [Notifications](/en/docs/platform/notifications) for rendering and delivery
 contracts.
 
-## Write Help and other long-form content
-
-One Help article serves one reader goal. Start with what the person can achieve,
-then give the shortest complete path. Put prerequisites and meaningful
-consequences before the step they affect. Use task headings, exact interface
-labels, and observable success or recovery guidance.
-
-- Prefer short paragraphs and steps with one action each.
-- Keep terminology stable across the interface, Help, errors, and search text.
-- Explain a concept only when the reader needs it to complete or understand the
-  task.
-- Keep commands, code, configuration keys, paths, package names, identifiers,
-  flags, literals, and exact external labels verbatim.
-- Translate or summarize surrounding prose without changing supported meaning.
-
-Avoid stock introductions, repeated summaries, and conclusions that only
-repeat the page. In English, remove frames such as “It is important to note
-that”. In German, avoid bureaucratic frames such as “Es ist zu beachten, dass”,
-long noun chains, and unnecessary Anglicisms.
-
-[Write app help](/en/docs/build/write-app-help) has the detailed Help rules,
-examples, and the repository check. The [Cloud glossary](/en/docs/reference/glossary)
-lists the one English and one German term for each product concept.
-
-Localized Help uses the same stable article IDs and logical structure as the
-base locale. A translation may be idiomatic and need not mirror sentence order,
-but it must not add a promise, permission, limitation, or workaround absent
-from the base article. See [In-product Help](/en/docs/platform/help) for the
-folder and fallback convention.
-
 ## Keep English and German equivalent
 
 Translate intent, facts, and consequences rather than word order. Both versions
@@ -269,7 +239,7 @@ Before shipping a new or translated surface, check:
 3. Are destructive scope, consequences, and recovery accurate?
 4. Can a person recover from each validation or runtime error?
 5. Is essential guidance visible without relying on in-field example text or a tooltip?
-6. Does one term represent each concept across UI, Help, and notifications?
+6. Does one term represent each concept across UI and notifications?
 7. Do English and German preserve the same facts, permissions, and uncertainty?
 8. Are codes, identifiers, paths, and exact external labels unchanged?
 9. Are values formatted through locale-aware helpers instead of embedded text?

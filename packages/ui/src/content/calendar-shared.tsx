@@ -4,16 +4,11 @@ import { createMemo, Show } from "solid-js";
 import { cssColor } from "../internal/color";
 import { AvatarFaces } from "../surfaces/AvatarStack";
 import type { CalendarEvent, CalendarProps } from "./Calendar";
+import type { NormalizedEvent } from "./calendar-events";
 import { useCalendarMessages } from "./calendar-messages";
 
-/** One piece of an event in one day, with the times of the whole event. */
-export type NormalizedEvent = CalendarEvent & {
-  startDate: Date;
-  endDate: Date;
-  dayKey: string;
-  sourceStartDate: Date;
-  sourceEndDate: Date;
-};
+export type { NormalizedEvent } from "./calendar-events";
+export { parseDate, validDate } from "./calendar-events";
 
 /** A keyboard stop of the week grid. */
 export type CalendarStop = { id: string; column: number; minute: number };
@@ -51,20 +46,6 @@ export const ownerDateConfig = (owner: CalendarOwner): DateContext => ({
   firstDayOfWeek: owner.firstDayOfWeek ?? owner.dateConfig?.firstDayOfWeek ?? owner.dateConfig?.weekStartsOn ?? 1,
 });
 
-const dateOnlyPattern = /^\d{4}-\d{2}-\d{2}$/;
-
-export const parseDate = (value: Date | string, context?: DateContext): Date => {
-  if (value instanceof Date) return new Date(value);
-  if (dateOnlyPattern.test(value)) return calendar.parseCalendarDate(value, context);
-  const normalized = value.includes("T") ? value : value.replace(" ", "T");
-  const parsed = new Date(normalized);
-  if (!Number.isNaN(parsed.getTime())) return parsed;
-  const [year, month = "1", day = "1"] = value.split("-");
-  return new Date(Number(year), Number(month) - 1, Number(day), 12);
-};
-
-export const validDate = (value: Date): boolean => !Number.isNaN(value.getTime());
-
 export const formatTime = (date: Date, context?: DateContext): string => calendar.formatTime(date, context);
 
 export const eventHref = (props: CalendarOwner, event: CalendarEvent): string | undefined => props.getEventHref?.(event) ?? event.href;
@@ -97,7 +78,7 @@ export const EventChip = (props: {
   compact?: boolean;
   fill?: boolean;
   moving?: boolean;
-  /** Replaces the title and time at the start of the accessible name, for example with the dates a long event spans. */
+  /** The complete title and date range for the accessible description, for example with the dates a long event spans. */
   label?: string;
   /** A bar of a long event that goes on before or after the week row it sits in. */
   continuesBefore?: boolean;
@@ -165,7 +146,7 @@ export const EventChip = (props: {
     );
   const timeLabel = () =>
     props.timeLabel ?? `${formatTime(props.event.startDate, dateConfig())} - ${formatTime(props.event.endDate, dateConfig())}`;
-  const ariaLabel = () => {
+  const accessibleDescription = () => {
     const label = props.label
       ? props.label
       : props.event.allDay
@@ -351,7 +332,9 @@ export const EventChip = (props: {
     "data-col": props.stop?.column,
     "data-minute": props.stop?.minute,
     style: style(),
-    "aria-label": ariaLabel(),
+    // Visible content names the entry, including custom content and its actual time format. The full range and
+    // nonvisual state supplement it as a description instead of replacing that name (WCAG 2.5.3).
+    "aria-description": accessibleDescription(),
   });
 
   return props.href ? (

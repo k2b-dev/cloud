@@ -128,8 +128,11 @@ which:
   shows the icon of its file family in the muted text colour.
 - A **web link** (an absolute URL, or a relative one that a browser resolves
   to another host, such as `//host` or `/\host`) is prose text with a thin
-  underline in the link accent and a small ↗. A **mail link** (`mailto:`,
-  `tel:`) is the same without the arrow.
+  underline in the link accent, then the host it leads to in a quieter
+  colour and a small ↗. The host is also part of the link's accessible name,
+  so words from a model or another person never pass as one of Cloud's own
+  actions. Link text that is the address itself shows no second host. A
+  **mail link** (`mailto:`, `tel:`) has neither host nor arrow.
 
 A link around an image is the image: a plain anchor without pill or arrow,
 named by the image's alternative text.
@@ -242,7 +245,7 @@ column: at the start by default, or with the column's GFM alignment (`:-:`,
 `--:`). Body cells use tabular figures, so numbers line up. Inline formatting
 is preserved.
 
-This hairline style belongs to documents: Notebooks pages, help, Fibel pages,
+This hairline style belongs to documents: Notebooks pages, Fibel pages,
 and mail bodies. In a Cloud chat or Assistant answer, a table is a data result,
 so a Markdown table there takes the look of the view table beside it: a framed
 island with the grey header band, a line under every row, lighter column lines,

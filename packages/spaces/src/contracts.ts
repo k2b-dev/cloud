@@ -500,6 +500,11 @@ export const CalendarItemSchema = z.object({
   recurrence: RecurrenceSchema.nullable().describe("Recurring event series data"),
   recurringEventId: ResourceShortIdSchema.nullable().describe("Parent recurring event ID for overrides"),
   recurrenceId: z.string().nullable().describe("Original occurrence timestamp (ISO) for overrides"),
+  completedAt: z
+    .string()
+    .nullable()
+    .optional()
+    .describe("When the item was completed (ISO); a Space's month and week also list what was completed in their range"),
   isRecurringInstance: z.boolean().optional().describe("Whether this calendar item is an expanded recurring instance"),
   tags: z.array(SpaceTagSchema).optional().describe("Attached tags"),
   columnId: ResourceShortIdSchema.describe("Current column ID; the column's color colors the item when it has no tag"),
@@ -971,7 +976,7 @@ export type ItemActivityFilter = z.infer<typeof ItemActivityFilterSchema>;
 export const DeadlineFilterSchema = z.enum(["all", "overdue", "today", "week", "none"]);
 export type DeadlineFilter = z.infer<typeof DeadlineFilterSchema>;
 
-export const ItemSortSchema = z.enum(["column", "priority", "deadline", "created", "updated", "title"]);
+export const ItemSortSchema = z.enum(["column", "priority", "deadline", "created", "updated", "title", "urgency"]);
 export type ItemSort = z.infer<typeof ItemSortSchema>;
 
 export const ItemGroupBySchema = z.enum(["column", "priority", "tag", "deadline", "none"]);
@@ -998,7 +1003,9 @@ export const ItemFilterSchema = z.object({
   search: z.string().optional().describe("Search in title and description"),
 
   // Sort options
-  sort: ItemSortSchema.default("deadline").describe("Sort field"),
+  sort: ItemSortSchema.default("deadline").describe(
+    "Sort field. urgency orders by priority (urgent first), then due date, then the manual order, as the board's Overdue column; sortDesc reverses it",
+  ),
   sortDesc: z.boolean().default(false).describe("Sort descending"),
 
   // Grouping

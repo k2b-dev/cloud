@@ -44,7 +44,13 @@ export function WorkflowAutomaticTriggerState(props: { state: PublicWorkflowTrig
                 {(next) => <> · {t().nextRun({ value: formatScheduledRun(next(), schedule().timezone, locale()) })}</>}
               </Show>
             </p>
-            <Show when={schedule().problem}>{(problem) => <p class="mt-1 text-xs text-red-600 dark:text-red-400">{problem()}</p>}</Show>
+            <Show when={schedule().problem}>
+              {(problem) => (
+                <p class="mt-1 text-xs text-red-600 dark:text-red-400">
+                  {problem() === "schedule.configuration_invalid" ? t().scheduleConfigurationInvalid : problem()}
+                </p>
+              )}
+            </Show>
           </div>
         )}
       </Show>

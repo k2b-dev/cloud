@@ -25,6 +25,7 @@
   "dependencies": {
     "@xmldom/xmldom": "0.9.12",
     "@bwip-js/generic": "4.11.4",
+    "@k2b/rsql": "catalog:",
     "@k2b/ssr": "workspace:*",
     "@k2b/stdlib": "workspace:*",
     "@k2b/sync": "catalog:",

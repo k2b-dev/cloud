@@ -18,6 +18,18 @@
   font: var(--k2-t-row);
   color: var(--k2-text);
 }
+/* to whom: the parts of the head (a symbol, the word "An") keep their width; only the last one before the end (the
+   recipient) gives way and is cut with "…" */
+.k2-ui .k2-composer-head > :not(.k2-composer-head-end) {
+  flex: none;
+}
+.k2-ui .k2-composer-head > :nth-last-child(1 of :not(.k2-composer-head-end)) {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .k2-ui .k2-composer-head-end {
   display: flex;
   align-items: center;

@@ -27,17 +27,6 @@ export const SELECTION_ALLOWLIST: readonly SelectionAllowance[] = [
     reason: "Action: opening Gustav becomes the main recovery action when the Code needs attention or has no launch action.",
   },
   {
-    file: "packages/pulse/src/frontend/workspace/base-settings-dialog.tsx",
-    subject: 'background: "var(--k2b-selected)",',
-    reason:
-      "Control: the three retention preset groups select scalar form values, not navigation or objects; each button exposes aria-pressed.",
-  },
-  {
-    file: "packages/core/src/pages/me/AppDevices.island.tsx",
-    subject: 'variant={touch() ? "primary" : "secondary"}',
-    reason: "Action: copying the pairing link is the link step's main action on touch devices.",
-  },
-  {
     file: "packages/grids/src/frontend/_components/custom-apps/CustomAppBlockPreview.tsx",
     subject: 'variant={action.kind === "workflow" ? "primary" : "secondary"}',
     reason: "Action preview: the disabled configured workflow action retains its primary emphasis.",
@@ -156,26 +145,6 @@ export const SELECTION_ALLOWLIST: readonly SelectionAllowance[] = [
     reason: "Status: notification is sending.",
   },
   {
-    file: "packages/core/src/pages/me/NotificationPreferences.island.tsx",
-    subject: 'class={`tag ${customized() ? "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300"',
-    reason: "Status: customized preferences tag.",
-  },
-  {
-    file: "packages/core/src/pages/me/AccountHub.tsx",
-    subject: '? "bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-300"',
-    reason: "Status: admin role tag in the roleClass admin branch.",
-  },
-  {
-    file: "packages/core/src/pages/me/access.page.tsx",
-    subject: 'class="tag bg-blue-100 text-blue-700 transition-colors hover:text-primary dark:bg-blue-900/50 dark:text-blue-300"',
-    reason: "Status: managed-group tag link.",
-  },
-  {
-    file: "packages/core/src/pages/me/access.page.tsx",
-    subject: '<span class="tag bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-300">',
-    reason: "Status: managed-group tag.",
-  },
-  {
     file: "packages/mail/src/styles/app.css",
     subject: ".mail-compose-action { --k2b-action-solid }",
     reason: "Primary action: the one filled action in the app color (workspace R5); the class sits on the whole split button.",
@@ -196,39 +165,9 @@ export const SELECTION_ALLOWLIST: readonly SelectionAllowance[] = [
     reason: "Control: drop target under a dragged message.",
   },
   {
-    file: "packages/grids/src/frontend/_components/fields/FormulaReferenceWindow.island.tsx",
-    subject: 'class: "bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-200",',
-    reason: "Data: field type color.",
-  },
-  {
-    file: "packages/gateway-ops/src/observability/notifications/page.tsx",
-    subject: '? "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-200"',
-    reason: "Data: notification channel color; the chip shows the channel icon and name.",
-  },
-  {
-    file: "packages/oauth/src/frontend/page.tsx",
-    subject: '? "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300"',
-    reason: "Data: client type color; the chip names the type (public or confidential).",
-  },
-  {
     file: "packages/tools/src/frontend/tools/WebhookTester.island.tsx",
     subject: 'if (method === "GET") return "bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300";',
     reason: "Data: HTTP method color; the chip names the method.",
-  },
-  {
-    file: "packages/spaces/src/frontend/[id]/_components/kanban/KanbanBoard.tsx",
-    subject: 'isColumnTargetActive(key) ? "bg-[var(--ui-selected)]" : "hover:bg-[var(--ui-hover)]"',
-    reason: "Control: drop target under a dragged card.",
-  },
-  {
-    file: "packages/spaces/src/frontend/[id]/_components/kanban/KanbanBoard.tsx",
-    subject: 'isColumnTargetActive(key) ? "bg-[var(--ui-selected)]" : "bg-transparent"',
-    reason: "Control: drop target under a dragged card.",
-  },
-  {
-    file: "packages/spaces/src/frontend/[id]/_components/kanban/KanbanBoard.tsx",
-    subject: 'active() ? "bg-[var(--ui-selected)]" : ""',
-    reason: "Control: drop target under a dragged card.",
   },
 ];
 

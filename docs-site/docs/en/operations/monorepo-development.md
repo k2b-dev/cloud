@@ -124,7 +124,7 @@ service workers only over HTTPS. To try the app on a device:
    Administration → Settings. Pairing and renewal accept only requests whose
    `Origin` is this address.
 3. Use the same address on the computer and on the device. Pair the device from
-   `/me/app` on the computer, or open `/pwa/` on the device to install the app
+   `/me/security` on the computer, or open `/pwa/` on the device to install the app
    first.
 
 ## Connect Pulse to development ClickHouse
@@ -461,7 +461,7 @@ see [What CI runs](/en/docs/contributing/testing#what-ci-runs).
 `bun run check` runs the repository rules under `scripts/checks/` (dependencies,
 import boundaries, package cycles, service API contracts, localization,
 capability presentation, CSS architecture, access editor mounting
-(`access-editor-mounts`), the application set, Help writing,
+(`access-editor-mounts`), the application set,
 formatting) and every package typecheck.
 A new rule is one module under `scripts/checks/`.
 

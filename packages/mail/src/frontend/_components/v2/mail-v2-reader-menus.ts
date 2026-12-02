@@ -11,13 +11,15 @@ import { createMailConversationState } from "../mail-conversation-state";
 import { mailConversationUiMessages } from "../mail-conversation-ui-messages";
 import { mailReaderMessages } from "../mail-reader-messages";
 import { createMailSummaryEdit } from "../mail-summary-edit";
+import { createMailSummaryGenerate } from "../mail-summary-generate";
+import { mailSummaryMessages } from "../mail-summary-messages";
 import { MailV2TimePicker } from "./MailV2TimePicker";
 import { mailV2LaterTimes, mailV2LaterValue, mailV2TimeZone } from "./mail-v2-later";
 import { mailV2MenuEntries } from "./mail-v2-menu";
 import { mailV2Messages } from "./mail-v2-messages";
 
 /**
- * The menus of the open conversation in Mail's v2 pilot: "Later" and "…" of the reader's head. They are v1's menus,
+ * The menus of the open conversation in Mail's v2: "Later" and "…" of the reader's head. They are v1's menus,
  * built by the same shared parts (`mailConversationMenuItems`, the conversation's state and links) with the same
  * controller actions, so both readers offer the same. Answers (reply, reply all, forward) belong to the reply and join
  * when it is rebuilt on v2; printing joins with a v2 print view.
@@ -32,6 +34,7 @@ export function createMailV2ReaderMenus(props: {
   const t = createMemo(() => mailConversationUiMessages.resolve([locale()]).t);
   const readerText = createMemo(() => mailReaderMessages.resolve([locale()]).t);
   const v2Text = createMemo(() => mailV2Messages.resolve([locale()]).t);
+  const summaryText = createMemo(() => mailSummaryMessages.resolve([locale()]).t);
   const c = () => props.controller();
   const data = () => c().data;
   const cloudId = useMailCloudId();
@@ -42,6 +45,14 @@ export function createMailV2ReaderMenus(props: {
 
   // The summary's "Bearbeiten" and the entry of "…" write it through v1's form, save and Retry.
   const summary = createMailSummaryEdit({
+    mailboxId: () => data().mailbox.id,
+    conversationId: () => data().selectedConversationId,
+    summary: () => data().conversationSummary,
+    onSaved: () => c().applySavedConversationSummary,
+  });
+
+  // "Mit KI zusammenfassen" and the summary's own requests ask through v1's request, with its Retry.
+  const summaryGenerate = createMailSummaryGenerate({
     mailboxId: () => data().mailbox.id,
     conversationId: () => data().selectedConversationId,
     summary: () => data().conversationSummary,
@@ -208,7 +219,8 @@ export function createMailV2ReaderMenus(props: {
   const latest = () => data().detailMessages.at(-1);
   const emlItem = (): DropdownAction[] => {
     const message = latest();
-    return message?.sourceAvailable
+    // the exact source carries the attachments: closed for a message whose links a policy turns off
+    return message?.sourceAvailable && !message.security?.linksDisabled
       ? [{ label: t().downloadEml, icon: "ti ti-download", href: `/api/mail/mailboxes/${data().mailbox.id}/messages/${message.id}/source` }]
       : [];
   };
@@ -295,6 +307,16 @@ export function createMailV2ReaderMenus(props: {
                     },
                   ]
                 : []),
+              ...(data().conversationSummary?.canGenerate && !data().conversationSummary?.summary
+                ? [
+                    {
+                      label: summaryText().summarizeWithAi,
+                      icon: "ti ti-sparkles",
+                      disabled: summaryGenerate.generating() || data().conversationSummary?.status === "writing",
+                      action: () => summaryGenerate.generate("replace"),
+                    },
+                  ]
+                : []),
               ...(!c().assignedOnly()
                 ? [
                     {
@@ -348,5 +370,9 @@ export function createMailV2ReaderMenus(props: {
     linked: () => links.items(),
     /** Writing the open conversation's summary, also from the summary's own "Bearbeiten". */
     summary,
+    /** Asking the AI for the open conversation's summary, anew or from where it stopped. */
+    summaryGenerate,
+    /** The open conversation's reminder, for the summary's next step. */
+    remind: (due: string) => conversationState.setReminder(due),
   };
 }

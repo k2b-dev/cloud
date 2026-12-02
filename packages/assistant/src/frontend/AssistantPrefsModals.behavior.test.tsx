@@ -17,11 +17,16 @@ test("saving one personalization switch does not record a choice for learning", 
     memoryLearningEnabled: true,
     suggestNextMessage: true,
     selection: null,
+    about: { name: "", role: "", answerStyle: null },
     updatedAt: new Date(0).toISOString(),
   };
   const getPrefs = spyOn(assistantApi, "getPrefs").mockResolvedValue(prefs);
   const listMemories = spyOn(assistantApi, "listMemories").mockResolvedValue([]);
-  const updatePrefs = spyOn(assistantApi, "updatePrefs").mockImplementation(async (input) => ({ ...prefs, ...input }));
+  const updatePrefs = spyOn(assistantApi, "updatePrefs").mockImplementation(async ({ about, ...input }) => ({
+    ...prefs,
+    ...input,
+    about: { ...prefs.about, ...about },
+  }));
   const saved = spyOn(toast, "success").mockReturnValue({ dismiss() {}, update() {} });
   const fetchMock = spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(async () => Response.json([]), { preconnect: globalThis.fetch.preconnect }),
@@ -68,6 +73,7 @@ test("searching personalization keeps the field, its focus and the previous resu
     memoryLearningEnabled: true,
     suggestNextMessage: true,
     selection: null,
+    about: { name: "", role: "", answerStyle: null },
     updatedAt: new Date(0).toISOString(),
   };
   const memory = (id: string, content: string): AiMemory => ({
@@ -140,6 +146,7 @@ test("API access appears only while the operator offers the OpenAI-compatible AP
     memoryLearningEnabled: true,
     suggestNextMessage: true,
     selection: null,
+    about: { name: "", role: "", answerStyle: null },
     updatedAt: new Date(0).toISOString(),
   };
   let enabled = true;
@@ -178,7 +185,7 @@ test("API access appears only while the operator offers the OpenAI-compatible AP
     expect(text).toContain(`${globalThis.location.origin}/api/ai/openai/v1`);
     expect(text).toContain("flash");
     expect(text).not.toContain("whisper");
-    expect(dom.document.querySelector('a[href="/me/developer"]')).not.toBeNull();
+    expect(dom.document.querySelector('a[href="/me/security"]')).not.toBeNull();
     dialogCore.close();
     await dialog;
 
@@ -208,6 +215,7 @@ test("a Skill link opens that Skill's editor directly", async () => {
     memoryLearningEnabled: true,
     suggestNextMessage: true,
     selection: null,
+    about: { name: "", role: "", answerStyle: null },
     updatedAt: new Date(0).toISOString(),
   };
   const skill: AiSkill = {
@@ -263,14 +271,15 @@ test("the Chat tab turns the suggested next message off at once and turns it bac
     memoryLearningEnabled: true,
     suggestNextMessage: true,
     selection: null,
+    about: { name: "", role: "", answerStyle: null },
     updatedAt: new Date(0).toISOString(),
   };
   const getPrefs = spyOn(assistantApi, "getPrefs").mockResolvedValue(prefs);
   const listMemories = spyOn(assistantApi, "listMemories").mockResolvedValue([]);
   let fail = false;
-  const updatePrefs = spyOn(assistantApi, "updatePrefs").mockImplementation(async (input) => {
+  const updatePrefs = spyOn(assistantApi, "updatePrefs").mockImplementation(async ({ about, ...input }) => {
     if (fail) throw new Error("Failed to save AI preferences");
-    return { ...prefs, ...input };
+    return { ...prefs, ...input, about: { ...prefs.about, ...about } };
   });
   const failed = spyOn(toast, "error").mockReturnValue({ dismiss() {}, update() {} });
   const fetchMock = spyOn(globalThis, "fetch").mockImplementation(

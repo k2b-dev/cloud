@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, jest, spyOn, test } from "bun:test";
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -239,14 +239,28 @@ test("instruction segments in the given path still ask after normalization", asy
 test.each(["local_move", "local_write"])("%s gives work a fresh deadline after a slow approval", async (name) => {
   await writeFile(join(workspace, "old.txt"), "old");
   deadlineMs = 50;
-  beforeAnswer = () => Bun.sleep(100);
-  const args =
-    name === "local_move" ? { moves: [{ from: "old.txt", to: "new.txt" }] } : { path: "old.txt", mode: "replace", content: "new" };
-  expect(await run(name, args)).toMatchObject({ status: "completed" });
-  expect(questions).toHaveLength(1);
-  expect(await readFile(join(workspace, name === "local_move" ? "new.txt" : "old.txt"), "utf8")).toBe(
-    name === "local_move" ? "old" : "new",
-  );
+  // Only the deadline clock is simulated; the filesystem work remains real.
+  jest.useFakeTimers();
+  const timers = spyOn(globalThis, "setTimeout");
+  try {
+    beforeAnswer = async () => {
+      expect(jest.getTimerCount()).toBe(0);
+      jest.advanceTimersByTime(100);
+    };
+    const args =
+      name === "local_move" ? { moves: [{ from: "old.txt", to: "new.txt" }] } : { path: "old.txt", mode: "replace", content: "new" };
+    expect(await run(name, args)).toMatchObject({ status: "completed" });
+    expect(questions).toHaveLength(1);
+    // Both the initial deadline and the fresh post-approval deadline get the full budget.
+    expect(timers.mock.calls.map((call) => call[1])).toEqual([deadlineMs, deadlineMs]);
+    expect(jest.getTimerCount()).toBe(0);
+    expect(await readFile(join(workspace, name === "local_move" ? "new.txt" : "old.txt"), "utf8")).toBe(
+      name === "local_move" ? "old" : "new",
+    );
+  } finally {
+    timers.mockRestore();
+    jest.useRealTimers();
+  }
 });
 
 test("upload deadline preserves completed files and reports the current and remaining files", async () => {
@@ -523,6 +537,93 @@ test("replacement notices a file changed while the question was open", async () 
   });
   expect(await readFile(path, "utf8")).toBe("changed by another writer");
   expect(await readdir(workspace)).toEqual(["notes.md"]);
+});
+
+test("two processes appending after the same review preserve both writes", async () => {
+  const path = join(workspace, "notes.md");
+  await writeFile(path, "original\n");
+  const childPath = join(root, "append-child.ts");
+  // Pause each process after its real descriptor stat, so both checks precede either write.
+  await writeFile(
+    childPath,
+    `
+    import { spyOn } from "bun:test";
+    import * as fs from "node:fs/promises";
+    import { join } from "node:path";
+    const [workspace, tag] = process.argv.slice(2);
+    const target = await fs.realpath(join(workspace, "notes.md"));
+    const originalOpen = fs.open;
+    spyOn(fs, "open").mockImplementation(async (...args) => {
+      const file = await originalOpen(...args);
+      if (args[0] === target) {
+        const originalStat = file.stat.bind(file);
+        file.stat = async () => {
+          const current = await originalStat();
+          await fs.writeFile(join(workspace, tag + ".ready"), "ready");
+          await new Response(Bun.stdin.stream()).text();
+          return current;
+        };
+      }
+      return file;
+    });
+    const { runLocalTool, createLocalSessionFolder } = await import(${JSON.stringify(new URL("./local-tools.ts", import.meta.url).href)});
+    const folder = createLocalSessionFolder();
+    try {
+      const result = await runLocalTool(
+        { name: "local_write", callId: tag, args: { path: "notes.md", mode: "append", content: tag.repeat(32 * 1024) } },
+        { workspace, ctx: { options: { output: "text" } }, conversationId: "chat", freeReadRoots: [], skills: [],
+          mode: "ask", sessionFolder: folder, printBash() {}, ask: async () => true },
+        new AbortController().signal,
+      );
+      process.stdout.write(JSON.stringify(result));
+    } finally { await folder.close(); }
+  `,
+  );
+  const children = ["A", "B"].map((tag) =>
+    Bun.spawn({
+      cmd: [process.execPath, childPath, workspace, tag],
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "pipe",
+    }),
+  );
+  const outputs = children.map(async (child) => ({
+    exit: await child.exited,
+    stdout: await new Response(child.stdout).text(),
+    stderr: await new Response(child.stderr).text(),
+  }));
+  try {
+    const deadline = AbortSignal.timeout(3_000);
+    while (!(await Bun.file(join(workspace, "A.ready")).exists()) || !(await Bun.file(join(workspace, "B.ready")).exists())) {
+      deadline.throwIfAborted();
+      await Bun.sleep(10);
+    }
+    for (const child of children) child.stdin.end();
+    for (const result of await Promise.all(outputs)) {
+      expect(result.exit, result.stderr).toBe(0);
+      expect(JSON.parse(result.stdout)).toMatchObject({ status: "completed" });
+    }
+    const text = await readFile(path, "utf8");
+    expect(text.length).toBe("original\n".length + 64 * 1024);
+    expect([
+      `original\n${"A".repeat(32 * 1024)}${"B".repeat(32 * 1024)}`,
+      `original\n${"B".repeat(32 * 1024)}${"A".repeat(32 * 1024)}`,
+    ]).toContain(text);
+  } finally {
+    for (const child of children) if (child.exitCode === null) child.kill();
+    await Promise.all(outputs);
+  }
+});
+
+test("append notices an edit made while permission was open", async () => {
+  const path = join(workspace, "notes.md");
+  await writeFile(path, "old");
+  beforeAnswer = () => writeFile(path, "edited meanwhile");
+  expect(await run("local_write", { path: "notes.md", mode: "append", content: "new" })).toMatchObject({
+    status: "failed",
+    error: "notes.md changed after review. Try again.",
+  });
+  expect(await readFile(path, "utf8")).toBe("edited meanwhile");
 });
 
 test("exclusive download never overwrites a target that appears after permission", async () => {

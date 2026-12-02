@@ -12,12 +12,12 @@ import {
   aiProviderMark,
 } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { mutation } from "@k2b/stdlib/solid";
 import {
   Bar,
   Button,
   Canvas,
   Facts,
-  Icon,
   Menu,
   type MenuEntry,
   type NavProps,
@@ -32,6 +32,7 @@ import {
   useLocale,
 } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
+import { StateDot } from "../_area/StateWord";
 import { aiAreaHref } from "./area";
 import type { AiClassesData } from "./catalog-data";
 import { type AiAdminConflict, aiAdminApi, asAiConflict, readAiAdmin, reloadAiArea } from "./client";
@@ -205,7 +206,7 @@ export default function ClassesScreen(props: { nav: NavProps; data: AiClassesDat
                   const problem = issue(slot);
                   return problem ? (
                     <Text tone="bad" weight="medium">
-                      <Icon name="point-filled" /> {`${found.provider.label} · ${problem}`}
+                      <StateDot /> {`${found.provider.label} · ${problem}`}
                     </Text>
                   ) : (
                     found.provider.label
@@ -230,7 +231,7 @@ function SlotDetail(props: { slot: AiModelSlot; data: AiClassesData; appNames: R
   const overview = () => props.data.overview;
   const [revision, setRevision] = createSignal(props.data.assignment?.revision ?? overview().assignments[props.slot]?.revision ?? 0);
   const [value, setValue] = createSignal(props.data.assignment?.variantId ?? overview().assignments[props.slot]?.variantId ?? null);
-  const [saving, setSaving] = createSignal(false);
+  const saving = () => saveMutation.loading();
   const [error, setError] = createSignal("");
   const [conflict, setConflict] = createSignal<AiAdminConflict<AiModelAssignment> | null>(null);
   const modelClass = (): AiModelClass | null => (isAiModelClass(props.slot) ? props.slot : null);
@@ -267,23 +268,29 @@ function SlotDetail(props: { slot: AiModelSlot; data: AiClassesData; appNames: R
     return next ? `${t().clsUnassigned} · ${t().clsThenUses({ p: aiSlotLabel(t(), next) })}` : `${t().clsUnassigned} · ${t().clsThenNone}`;
   };
 
-  const save = async (variantId: string | null, at = revision()) => {
-    setSaving(true);
-    setError("");
-    setConflict(null);
-    try {
-      await readAiAdmin(
-        await aiAdminApi.assignments[":slot"].$put({ param: { slot: props.slot }, json: { revision: at, variantId } }),
-        t().saveFailed,
-      );
-      reloadAiArea();
-    } catch (failure) {
-      const found = asAiConflict(failure, AiAssignmentSchema);
-      if (found) setConflict(found);
-      else setError(failure instanceof Error ? failure.message : t().saveFailed);
-      setSaving(false);
-    }
-  };
+  const saveMutation = mutation.create({
+    mutation: async ([variantId, at]: [variantId: string | null, at: number], { abortSignal }) => {
+      setError("");
+      setConflict(null);
+      try {
+        await readAiAdmin(
+          await aiAdminApi.assignments[":slot"].$put(
+            { param: { slot: props.slot }, json: { revision: at, variantId } },
+            { init: { signal: abortSignal } },
+          ),
+          t().saveFailed,
+        );
+        return reloadAiArea();
+      } catch (failure) {
+        if (abortSignal.aborted) throw failure;
+        const found = asAiConflict(failure, AiAssignmentSchema);
+        if (found) setConflict(found);
+        else setError(failure instanceof Error ? failure.message : t().saveFailed);
+        throw failure;
+      }
+    },
+  });
+  const save = async (variantId: string | null, at = revision()) => saveMutation.mutate([variantId, at]);
   const choose = (next: string) => {
     const variantId = next === NONE ? null : next;
     setValue(variantId);
@@ -369,7 +376,7 @@ function SlotDetail(props: { slot: AiModelSlot; data: AiClassesData; appNames: R
         <Notice
           tone="bad"
           title={t().loadFailTitle}
-          primary={{ label: t().retry, icon: "refresh", onClick: () => window.location.reload() }}
+          actions={[{ label: t().retry, icon: "refresh", onClick: () => window.location.reload() }]}
         >
           {t().loadFailSub}
         </Notice>

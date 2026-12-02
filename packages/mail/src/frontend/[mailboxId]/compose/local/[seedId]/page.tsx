@@ -12,9 +12,9 @@ import {
   senderIdentities,
 } from "../../../../../service";
 import { requestContactDirectory } from "../../../../../service/contact-directory";
-import MailDraftSeedComposerPage from "../../../../_components/MailDraftSeedComposerPage.island";
 import { mailDraftReturnHref } from "../../../../_components/mail-compose-route";
 import { readMailComposerPanesFromCookieHeader } from "../../../../_components/mail-composer-panes";
+import MailSeedComposePageV2 from "../../../../_components/v2/MailSeedComposePageV2.island";
 import { mailPageMessages } from "../../../../pages-messages";
 import { pageReadStatus, projectComposeData, resolveSsrMailboxId } from "../../../../ssr-public-boundary";
 
@@ -62,6 +62,24 @@ export default ssr<AuthContext>(async (c) => {
   const popout = c.req.query("window") === "1";
   const initialPanes = readMailComposerPanesFromCookieHeader(c.req.header("cookie"));
   const directory = await requestContactDirectory(c);
+  const page = {
+    mailboxId: mailboxShortId,
+    mailboxRecipientSuggestions: access.data.scope === "mailbox",
+    currentActor,
+    seedId,
+    identities: publicData.identities,
+    signatures: { templates: publicData.signatures, personalDefaults: publicData.personalSignatureDefaults },
+    initialPanes,
+    returnHref,
+    popout,
+    dateConfig: getDateConfig(c),
+    canShareAttachments: access.data.permission === "admin",
+    canManageMailbox: access.data.permission === "admin",
+    currentUserEmail,
+    calendarIntegrationAvailable,
+    liveDictation: liveDictation.available,
+    contactDirectory: directory,
+  };
   return () => (
     <Layout
       c={c}
@@ -69,26 +87,10 @@ export default ssr<AuthContext>(async (c) => {
       fullPage
       focusMode
       flushCanvas={popout}
+      ui="v2"
       title={[{ title: t.breadcrumbMail, href: returnHref }, { title: t.newMessage }]}
     >
-      <MailDraftSeedComposerPage
-        mailboxId={mailboxShortId}
-        mailboxRecipientSuggestions={access.data.scope === "mailbox"}
-        currentActor={currentActor}
-        seedId={seedId}
-        identities={publicData.identities}
-        signatures={{ templates: publicData.signatures, personalDefaults: publicData.personalSignatureDefaults }}
-        initialPanes={initialPanes}
-        returnHref={returnHref}
-        popout={popout}
-        dateConfig={getDateConfig(c)}
-        canShareAttachments={access.data.permission === "admin"}
-        canManageMailbox={access.data.permission === "admin"}
-        currentUserEmail={currentUserEmail}
-        calendarIntegrationAvailable={calendarIntegrationAvailable}
-        liveDictation={liveDictation.available}
-        contactDirectory={directory}
-      />
+      <MailSeedComposePageV2 {...page} />
     </Layout>
   );
 });

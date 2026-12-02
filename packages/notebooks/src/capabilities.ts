@@ -14,7 +14,7 @@ import {
   UniversalSearchInputSchema,
 } from "@k2b/cloud/contracts";
 import { hasPermission, type PermissionLevel } from "@k2b/cloud/server";
-import { type AuditActor, audit, serviceAccountUsesOwnGrants } from "@k2b/cloud/services";
+import { type AuditActor, audit, coreSettings, serviceAccountUsesOwnGrants } from "@k2b/cloud/services";
 import { dates, err, fail, ok, type Result } from "@k2b/stdlib";
 import type { z } from "zod";
 import { annotationActions, annotationQueries } from "./annotation-capabilities";
@@ -61,7 +61,9 @@ import {
 import { notebookCapabilityMessages } from "./capability-messages";
 import { notebooksCapabilityPresentation } from "./capability-presentation";
 import { NoteComposeInputSchema } from "./commands";
+import { noteSignClass } from "./lib/note-appearance";
 import { noteContentHash, summarizeNoteEditBlocks } from "./lib/note-edit";
+import { noteReaderView } from "./note-reader-view";
 import { NOTEBOOK_RESOURCE_TYPE, NOTEBOOKS_APP_ID, readableNotebookPrincipals } from "./service/access";
 import * as activity from "./service/activity";
 import { notebookActivityRow } from "./service/activity-timeline";
@@ -456,7 +458,7 @@ const runNoteSearch = async (input: UniversalSearchInput, context: CapabilityExe
     ref: { type: "notebooks.note", id: note.shortId },
     title: note.title,
     preview: cleanSearchSnippet(snippet) ?? compactSnippet(note.contentMd),
-    icon: "ti ti-file-text",
+    icon: noteSignClass(note.icon, "ti ti-file-text"),
     priority: 8,
     metadata: [
       { label: t.type, value: t.note },
@@ -615,6 +617,16 @@ const runNoteRead = async (input: z.infer<typeof NoteReadInputSchema>, context: 
       blocks: blocks.slice(0, 500),
       blocksTruncated: blocks.length > 500,
     },
+    // The preview a person sees, as the search shows it; `data` stays the bounded Markdown window for the model.
+    view: noteReaderView({
+      title: note.title,
+      notebook: resolved.data.notebook.name,
+      updatedAt: note.updatedAt,
+      tags,
+      markdown: content,
+      locale: context.locale,
+      timeZone: dates.normalizeTimeZone((await coreSettings.get<string>("app.timezone"))?.trim(), "Europe/Berlin"),
+    }),
     summary: t.readNote({ title: note.title }),
     refs: [
       {
