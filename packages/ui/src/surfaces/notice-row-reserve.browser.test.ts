@@ -9,8 +9,8 @@ import type { NoticeRowScene, NoticeRowState } from "../../test/notice-row-islan
 import { bundleV2Entry } from "../../test/v2-bundle";
 
 // A row with a reserve is as high as its own text and controls, and keeps that height through its states, also when its
-// actions stack: from what the server sent, through the island's first render, to the running answer, the load and the
-// receipt.
+// actions stack: from what the server sent, through the island's first render, to the running answer and the load. A
+// receipt (`reserve` false) takes its content's height at once, and the section below moves up by exactly that.
 const css = readFileSync(resolve(import.meta.dir, "../../dist/styles.css"), "utf8");
 const temp = mkdtempSync(resolve(tmpdir(), "k2b-ui-notice-row-"));
 let browser: Browser;
@@ -80,6 +80,25 @@ const spaces = (look: Awaited<ReturnType<typeof geometry>>) => {
   const last = look.buttons.at(-1)!;
   return [first[1]! - look.quiet[1]! - look.quiet[3]!, look.card[1]! + look.card[3]! - last[1]! - last[3]!].map(Math.round);
 };
+/** Busy and loading keep the open row's height; the receipt is compact, and open again is as high as before. */
+const keeps = async (page: Page, live: Awaited<ReturnType<typeof geometry>>) => {
+  for (const state of ["busy", "loading"] as const) {
+    await set(page, state);
+    const next = await geometry(page);
+    expect([state, next.card, next.below]).toEqual([state, live.card, live.below]);
+  }
+  await set(page, "receipt");
+  const receipt = await geometry(page);
+  const given = live.card[3]! - receipt.card[3]!;
+  expect(given).toBeGreaterThan(40);
+  expect(receipt.card.slice(0, 3)).toEqual(live.card.slice(0, 3));
+  expect(receipt.below[1]).toBeCloseTo(live.below[1]! - given, 1);
+  // Right below its text, nothing held.
+  expect(Math.round(receipt.card[1]! + receipt.card[3]! - receipt.quiet[1]! - receipt.quiet[3]!)).toBe(11);
+  await set(page, "open");
+  const again = await geometry(page);
+  expect([again.card, again.below]).toEqual([live.card, live.below]);
+};
 const set = (page: Page, state: NoticeRowState) => page.evaluate((value) => window.setNoticeRow!(value), state);
 
 for (const [label, text] of [
@@ -106,11 +125,7 @@ for (const [label, text] of [
               expect(x + w).toBeLessThanOrEqual(width - 16);
               expect(y + h).toBeLessThanOrEqual(live.card[1]! + live.card[3]! - 10);
             }
-            for (const state of ["busy", "loading", "receipt", "open"] as const) {
-              await set(page, state);
-              const next = await geometry(page);
-              expect([state, next.card, next.below]).toEqual([state, live.card, live.below]);
-            }
+            await keeps(page, live);
             expect(errors).toEqual([]);
           } finally {
             await page.close();
@@ -150,11 +165,7 @@ for (const width of [390, 320])
           expect(spaces(sent)).toEqual([12, 11]);
           const live = await geometry(page);
           expect(live).toEqual(sent);
-          for (const state of ["busy", "loading", "receipt", "open"] as const) {
-            await set(page, state);
-            const next = await geometry(page);
-            expect([state, next.card, next.below]).toEqual([state, live.card, live.below]);
-          }
+          await keeps(page, live);
           expect(errors).toEqual([]);
         } finally {
           await page.close();
@@ -173,11 +184,30 @@ test("a row that starts by loading keeps room for its unknown content and moves 
     try {
       expect(sent.card[3]).toBe(eyebrow ? UNKNOWN.eyebrow : UNKNOWN.plain);
       expect(await geometry(page)).toEqual(sent);
-      for (const state of ["open", "busy", "receipt"] as const) {
+      for (const state of ["open", "busy"] as const) {
         await set(page, state);
         const next = await geometry(page);
         expect([state, next.card, next.below]).toEqual([state, sent.card, sent.below]);
       }
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }
+}, 60_000);
+
+test("a row that changes by itself keeps room for two lines of each text, so no change moves anything", async () => {
+  for (const eyebrow of [false, true]) {
+    const { page, errors, sent } = await open(390, "light", { label: "Enable", eyebrow, sentence: "Version 1 is ready.", lines: true });
+    try {
+      expect(sent.card[3]).toBe(eyebrow ? UNKNOWN.eyebrow : UNKNOWN.plain);
+      for (const state of ["busy", "loading", "open"] as const) {
+        await set(page, state);
+        const next = await geometry(page);
+        expect([state, next.card, next.below]).toEqual([state, sent.card, sent.below]);
+      }
+      await set(page, "receipt");
+      expect((await geometry(page)).card[3]).toBeLessThan(sent.card[3]!);
       expect(errors).toEqual([]);
     } finally {
       await page.close();
@@ -194,7 +224,7 @@ test("a one-line action keeps its row's height, and a new width measures the row
     expect([decline[1], decline[2], decline[3], confirm[3]]).toEqual([confirm[1], confirm[2], 40, 40]);
     expect(confirm[0]! - decline[0]! - decline[2]!).toBeCloseTo(8, 0);
     expect(await geometry(page)).toEqual(sent);
-    await set(page, "receipt");
+    await set(page, "busy");
     expect((await geometry(page)).card).toEqual(sent.card);
     expect(errors).toEqual([]);
   } finally {
@@ -210,7 +240,7 @@ test("a one-line action keeps its row's height, and a new width measures the row
       narrow.card[3]!,
     );
     const wide = await geometry(wrapped.page);
-    await set(wrapped.page, "receipt");
+    await set(wrapped.page, "busy");
     expect((await geometry(wrapped.page)).card).toEqual(wide.card);
     expect(wrapped.errors).toEqual([]);
   } finally {

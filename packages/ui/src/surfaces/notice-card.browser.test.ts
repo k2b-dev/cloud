@@ -219,20 +219,30 @@ for (const width of [1440, 390])
         const measure = () =>
           page.evaluate(() => {
             const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().toJSON();
-            return { card: box("#summary .k2b-notice-card"), next: box("#following") };
+            return {
+              card: box("#summary .k2b-notice-card"),
+              next: box("#following"),
+              // How far down the row's text reaches: its sentence and its quiet line.
+              text: box("#summary .k2b-notice-card__description").bottom - box("#summary .k2b-notice-card").top,
+            };
           });
         const first = await measure();
         if (width === 1440) expect(first.card.height).toBe(64);
-        // On the phone a longer sentence grows the row; no state ever shrinks it, and what is below moves only by that.
+        // On the phone the row grows only with longer text, by exactly that text; it never shrinks, and what is below
+        // moves only by that.
         let reached = first;
+        let longest = first.text;
         for (const state of ["failed", "loading", "ready", "long", "single"]) {
           await page.evaluate((value) => window.noticeRow(value), state);
           await settled(page);
           const now = await measure();
-          if (width === 1440) expect(now).toEqual(first);
-          expect(now.card.height).toBeGreaterThanOrEqual(reached.card.height);
-          if (state !== "long") expect(now).toEqual(reached);
-          expect(now.next.y - reached.next.y).toBeCloseTo(now.card.height - reached.card.height, 1);
+          if (width === 1440) expect({ card: now.card, next: now.next }).toEqual({ card: first.card, next: first.next });
+          else {
+            const grown = Math.max(0, now.text - longest);
+            expect(now.card.height - reached.card.height).toBeCloseTo(grown, 1);
+            expect(now.next.y - reached.next.y).toBeCloseTo(grown, 1);
+            longest = Math.max(longest, now.text);
+          }
           reached = now;
           if (state === "loading") continue;
           const actions = card.locator(".k2b-notice-card__actions");
@@ -253,7 +263,8 @@ for (const width of [1440, 390])
         expect(await primary.evaluate((element) => element === document.activeElement)).toBe(true);
         await primary.press("Enter");
         await settled(page);
-        expect(await measure()).toEqual(reached);
+        const pressed = await measure();
+        expect({ card: pressed.card, next: pressed.next }).toEqual({ card: reached.card, next: reached.next });
         await page.evaluate(() => window.noticeRow("terminal"));
         await settled(page);
         if (width === 390) expect((await measure()).card.height).toBeLessThan(reached.card.height);

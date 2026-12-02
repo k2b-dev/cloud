@@ -44,6 +44,7 @@ export default function AssistantCodeVersionCard(props: {
   const [number, setNumber] = createSignal(props.number);
   const [actionError, setActionError] = createSignal<string | null>(null);
   const [actionBusy, setActionBusy] = createSignal(false);
+  const [withdrew, setWithdrew] = createSignal(false);
   let host: HTMLDivElement | undefined;
   let restorePrimary: (() => void) | undefined;
   let releaseFocus: (() => void) | undefined;
@@ -212,7 +213,7 @@ export default function AssistantCodeVersionCard(props: {
       } else if (!(await withdrawCodeVersion(props.codeId, versionId()))) {
         setActionError(t().withdrawFailed);
         return;
-      }
+      } else setWithdrew(true);
       await load();
     } finally {
       if (!disposed) setActionBusy(false);
@@ -255,7 +256,7 @@ export default function AssistantCodeVersionCard(props: {
       model={model()}
       anchorId={codeVersionCardAnchor(props.versionId)}
       onAction={onAction}
-      receipt={props.receipt}
+      receipt={props.receipt || withdrew()}
     />
   );
 }

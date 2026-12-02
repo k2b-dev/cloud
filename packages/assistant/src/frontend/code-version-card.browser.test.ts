@@ -155,8 +155,6 @@ describe("v10 approval card in Chromium", () => {
         const h = await open(width, theme);
         try {
           const first = await boxes(h.page);
-          // On the phone a longer text grows the card. No state shrinks it, and what is below moves only by that.
-          let reached = first;
           for (const state of [
             ...approvalStates,
             "on-single-page",
@@ -170,19 +168,8 @@ describe("v10 approval card in Chromium", () => {
           ]) {
             await setState(h.page, state);
             const measured = await boxes(h.page);
-            const noActions = width === 390 && state === "denied";
-            // A card without a reserve gives up what it held; the next state measures itself anew.
-            if (noActions) {
-              expect(measured.card.height).toBeLessThan(reached.card.height);
-              reached = measured;
-            }
-            else if (width === 1440)
-              expect({ state, card: measured.card, next: measured.next }).toEqual({ state, card: first.card, next: first.next });
-            else {
-              expect(measured.card.height).toBeGreaterThanOrEqual(reached.card.height);
-              expect(measured.next.y - reached.next.y).toBeCloseTo(measured.card.height - reached.card.height, 1);
-              reached = measured;
-            }
+            // A live change moves nothing, exactly: the card keeps room for two lines of each text while it can change.
+            expect({ state, card: measured.card, next: measured.next }).toEqual({ state, card: first.card, next: first.next });
             expect(measured.quiet.y - measured.main.y - measured.main.height).toBeLessThanOrEqual(4);
             expect(measured.quiet.y - measured.main.y - measured.main.height).toBeGreaterThanOrEqual(0);
             if (width === 1440) expect(measured.card.height).toBe(64);
@@ -249,6 +236,33 @@ describe("v10 approval card in Chromium", () => {
           await h.close();
         }
       }
+  }, 120_000);
+
+  // Known limit: a card narrower than 35 rem stacks two long actions, and the room for one row of actions does not cover
+  // that. At 320 px these states alone grow the card by the second row (28 px or 48 px); at 390 px none does.
+  test("at 320 px only the states whose actions stack grow the card; every other live change moves nothing", async () => {
+    const grown: string[] = [];
+    for (const state of [...approvalStates, "on-single-page", "failed", "unknown", "checking", "pages-unavailable", "refresh-failed"]) {
+      const h = await open(320, "light");
+      try {
+        const first = await boxes(h.page);
+        await setState(h.page, state);
+        const now = await boxes(h.page);
+        const stacked = await h.page.evaluate(
+          () =>
+            new Set(
+              [...document.querySelectorAll(".assistant-code-version-host .k2b-notice-card__actions > *")].map((action) =>
+                Math.round(action.getBoundingClientRect().top),
+              ),
+            ).size > 1,
+        );
+        if (stacked) grown.push(state);
+        else expect({ state, card: now.card, next: now.next }).toEqual({ state, card: first.card, next: first.next });
+      } finally {
+        await h.close();
+      }
+    }
+    expect(grown).toEqual(["changes", "activation-failed", "pages-unavailable", "refresh-failed"]);
   }, 120_000);
 
   test("phone loading and a real failed-read retry keep the card and following message in place", async () => {
@@ -495,7 +509,14 @@ describe("v10 approval card in Chromium", () => {
         const card = h.page.locator(".assistant-code-version-host .cloud-approval-frame");
         const before = await pause.boundingBox();
         const approval = (await card.boundingBox())!;
-        expect(before!.height).toBe(approval.height);
+        // The pause is as high as its text and control; the Code card keeps room for what a live change can say.
+        if (width === 1440) expect(before!.height).toBe(approval.height);
+        else {
+          expect(approval.height).toBe(156);
+          const quiet = (await pause.locator(".k2b-notice-card__description").boundingBox())!;
+          const control = (await pause.getByRole("button").boundingBox())!;
+          expect(control.y - quiet.y - quiet.height).toBeCloseTo(12, 0);
+        }
         expect(before!.x).toBe(approval.x);
         expect(before!.width).toBe(approval.width);
         const edges = await h.page.evaluate(() =>

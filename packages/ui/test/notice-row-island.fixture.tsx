@@ -4,7 +4,7 @@ import { NoticeRow } from "../src/surfaces/NoticeRow";
 
 /** A decision as `ApprovalFrame` draws it: open, its answer running, its review loading, and the short receipt after it. */
 export type NoticeRowState = "open" | "busy" | "loading" | "receipt";
-export type NoticeRowScene = { label: string; eyebrow: boolean; sentence?: string; start?: NoticeRowState };
+export type NoticeRowScene = { label: string; eyebrow: boolean; sentence?: string; start?: NoticeRowState; lines?: boolean };
 
 export function NoticeRowFixture(props: NoticeRowScene & { expose?: (set: (state: NoticeRowState) => void) => void }) {
   const [state, setState] = createSignal<NoticeRowState>(props.start ?? "open");
@@ -13,6 +13,7 @@ export function NoticeRowFixture(props: NoticeRowScene & { expose?: (set: (state
     <NoticeRow
       tone="ai"
       icon="ti ti-shield-check"
+      reserve={state() === "receipt" ? false : props.lines ? "lines" : true}
       aria-busy={state() === "loading" || state() === "busy" || undefined}
       eyebrow={props.eyebrow ? { label: "Approval · Mail", end: "Expires in 23 hours" } : undefined}
       detail={state() === "receipt" ? "Sent" : "Asks because Mail asks every time here."}

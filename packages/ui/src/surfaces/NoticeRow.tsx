@@ -1,4 +1,4 @@
-import { createSignal, type JSX, onCleanup, onMount, Show, splitProps } from "solid-js";
+import { createMemo, createSignal, type JSX, onCleanup, onMount, Show, splitProps } from "solid-js";
 import { cssColor } from "../internal/color";
 import { NoticeCard, type NoticeEyebrow, type NoticeTone } from "./NoticeCard";
 
@@ -25,9 +25,11 @@ export type NoticeRowProps = Omit<JSX.HTMLAttributes<HTMLElement>, "children" | 
   detailAction?: JSX.Element;
   /**
    * Keep the height the row's text and controls reached, through its next states. Only a row that starts by loading
-   * (`aria-busy`, no controls yet) keeps room for two title lines, two quiet lines and phone controls.
+   * (`aria-busy`, no controls yet) keeps room for two title lines, two quiet lines and phone controls. `"lines"` keeps
+   * that room in every state, for a row whose text changes without the person's click. `false` takes the content's
+   * height at once, as a receipt after the person's answer.
    */
-  reserve?: boolean;
+  reserve?: boolean | "lines";
   detailLines?: 1 | 2;
   /** One or two public controls. The renderer selects their variants and sizes for the container width. */
   actions?: JSX.Element | ((layout: { narrow: boolean }) => JSX.Element);
@@ -87,13 +89,15 @@ export function NoticeRow(props: NoticeRowProps): JSX.Element {
       </article>
     );
   let host: HTMLDivElement | undefined;
+  // Read once here: the observer below runs outside any owner, where a condition in the caller's JSX would leak.
+  const reserve = createMemo(() => local.reserve);
   const [narrow, setNarrow] = createSignal(false);
   // The height a reserving row reached at its present width. Its CSS holds it as a minimum, so a state with less in it
   // (a running answer, a receipt) moves nothing below. It never changes the size it was measured at.
   const [held, setHeld] = createSignal(0);
   const holdAnew = () => {
     setHeld(0);
-    if (host && local.reserve !== false) setHeld(host.getBoundingClientRect().height);
+    if (host && reserve() !== false) setHeld(host.getBoundingClientRect().height);
   };
   onMount(() => {
     if (!host) return;
@@ -115,7 +119,7 @@ export function NoticeRow(props: NoticeRowProps): JSX.Element {
           setNarrow(next);
           holdAnew();
         });
-      } else if (local.reserve === false) setHeld(0);
+      } else if (reserve() === false) setHeld(0);
       else if (box.height > held()) setHeld(box.height);
     });
     observer.observe(host);
@@ -145,7 +149,7 @@ export function NoticeRow(props: NoticeRowProps): JSX.Element {
         data-row-tile={local.tile ? "" : undefined}
         data-eyebrow={local.eyebrow ? "" : undefined}
         eyebrow={local.eyebrow}
-        data-reserve={local.reserve !== false ? "" : undefined}
+        data-reserve={reserve() === false ? undefined : reserve() === "lines" ? "lines" : ""}
         title={local.children}
         detail={
           <>
