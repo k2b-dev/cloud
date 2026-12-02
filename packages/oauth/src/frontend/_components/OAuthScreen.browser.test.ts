@@ -237,6 +237,72 @@ describe("OAuth on v2", () => {
     }
   }, 60_000);
 
+  test("a saved client survives a failed quiet list refresh and retries only the read", async () => {
+    const { context, tab, errors, calls } = await open(desktop, "/admin/oauth");
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let releaseQuiet!: () => void;
+    const quietHold = new Promise<void>((resolve) => {
+      releaseQuiet = resolve;
+    });
+    let reads = 0;
+    await context.route(`**${API}`, async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      reads += 1;
+      if (reads === 1) {
+        await quietHold;
+        return route.fulfill({ status: 503, json: {} });
+      }
+      await hold;
+      return route.fulfill({
+        json: {
+          clients: NORMAL,
+          pagination: { total: NORMAL.length },
+        },
+      });
+    });
+    try {
+      expect(calls).toEqual([]);
+      await tab.getByRole("button", { name: "Neuer Client" }).first().click();
+      const editor = tab.getByRole("dialog");
+      await editor.getByRole("textbox", { name: "Name" }).fill("Wiki");
+      const table = tab.locator("[data-k2-part=Table]").first();
+      const rowCount = await table.locator("tbody tr").count();
+      expect(rowCount).toBeGreaterThan(0);
+      const before = await table.boundingBox();
+      await table
+        .locator("tbody tr")
+        .first()
+        .evaluate((row) => row.setAttribute("data-retained", "true"));
+      await editor.getByRole("button", { name: "Erstellen" }).click();
+      const secret = tab.getByRole("dialog", { name: "Client erstellt" });
+      await secret.getByText(FAKE_SECRET).waitFor();
+      expect(await table.locator("[data-retained=true]").count()).toBe(1);
+      expect(await table.locator("tr[data-loading]").count()).toBe(0);
+      releaseQuiet();
+      await secret.getByText("Client erstellt. Die Liste konnte nicht aktualisiert werden.").waitFor();
+      expect(reads).toBe(1);
+      expect(await tab.locator("[data-k2-part=Failed]").count()).toBe(1);
+      await secret.getByRole("button", { name: "Erneut versuchen" }).click();
+      await secret.locator("[data-k2-part=Loading]").waitFor();
+      expect(await table.locator("tbody tr[data-loading]").count()).toBe(rowCount);
+      console.info("oauth retry table geometry", { before: before?.height, loading: (await table.boundingBox())?.height });
+      expect(await tab.locator("[data-k2-part=Failed]").count()).toBe(0);
+      release();
+      await secret.locator("[data-k2-part=Loading]").waitFor({ state: "detached" });
+      expect(reads).toBe(2);
+      expect(calls.filter((call) => call.startsWith("POST"))).toEqual([`POST ${API}`]);
+      expect(await secret.getByText(FAKE_SECRET).count()).toBe(1);
+      expect(errors).toEqual([]);
+    } finally {
+      releaseQuiet();
+      release();
+      await context.close();
+    }
+  }, 30_000);
+
   test("a public client may take device sign-in, and access for chosen users and groups needs a choice", async () => {
     const { context, tab, errors, bodies } = await open(desktop, "/admin/oauth");
     try {
