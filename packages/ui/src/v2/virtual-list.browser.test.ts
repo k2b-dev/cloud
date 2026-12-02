@@ -40,7 +40,12 @@ const cacheProbe = (chromium: boolean) => {
       let timer = 0;
       const channel = new MessageChannel();
       const record = (entries: PerformanceEntry[]) => {
-        state.tasks.push(...entries.filter((entry) => entry.startTime + entry.duration >= start).map((entry) => entry.duration));
+        // The script task can start before load one; count only its blocking time inside this measured pass.
+        state.tasks.push(
+          ...entries
+            .filter((entry) => entry.startTime + entry.duration >= start)
+            .map((entry) => entry.startTime + entry.duration - Math.max(start, entry.startTime)),
+        );
       };
       const tasks = chromium ? new PerformanceObserver((entries) => record(entries.getEntries())) : undefined;
       tasks?.observe({ type: "longtask" });
