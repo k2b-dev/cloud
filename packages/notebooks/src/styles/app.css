@@ -1808,8 +1808,13 @@
   font-size: 0.75rem;
   color: var(--k2b-text-muted);
 }
-.notebook-comment__row > .k2b-button:first-child + .notebook-comment__hint {
+/* After the buttons (Accept, Reject), the hint follows them; before them (⌘↵, minutes left) it pushes them to the end. */
+.notebook-comment__row > :first-child + .notebook-comment__hint {
   margin-inline-start: 0;
+}
+/* Accept's own wrapper, which only listens for the pointer and focus: no box of its own. */
+.notebook-comment__preview {
+  display: contents;
 }
 .notebook-comment__state {
   display: flex;
@@ -1909,11 +1914,18 @@
   }
 }
 
-/* Comments in a phone sheet: cards in the flow, the open card without its float. */
+/* Comments in a phone sheet: cards in the flow, the open card without its float, on the sheet's text edge (16 px on
+   a phone, 20 px in the dialog beside the dots). */
 .notebook-comments-sheet {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
+  padding-inline: 1.25rem;
+}
+@media not all and (min-width: 48rem) {
+  .notebook-comments-sheet {
+    padding-inline: 1rem;
+  }
 }
 .notebook-comments-sheet .notebook-comment {
   position: relative;
@@ -1928,16 +1940,10 @@
 .notebook-comments-sheet .notebook-comment:not([data-active]) > .notebook-comment__text {
   display: block;
 }
+/* The row's own 20 px edge puts its face where a card's face stands (12 px). */
 .notebook-comments__skeleton {
   position: absolute;
-  left: 0.75rem;
-  right: 0.75rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-.notebook-comments__skeleton .k2b-skeleton {
-  height: 0.625rem;
+  inset-inline: -0.5rem;
 }
 .notebook-comments-open {
   position: absolute;
@@ -1956,11 +1962,6 @@
   color: var(--k2b-text-secondary);
   background: var(--k2b-surface-elevated);
   box-shadow: 0 0 0 1px var(--k2b-border);
-}
-.notebook-comments-sheet__state {
-  margin: 0.5rem 0;
-  font-size: 0.875rem;
-  color: var(--k2b-text-muted);
 }
 .notebook-comments-sheet__toggle {
   align-self: flex-start;
