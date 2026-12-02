@@ -8,6 +8,7 @@ import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
+import { recordResizeObservers } from "../../../../ui/test/resize-observers";
 import "../../../../ui/test/solid-ssr-preload";
 import {
   AGENT_ID,
@@ -172,6 +173,7 @@ const open = async (view: View, address: string, answers: Api, state?: State) =>
     colorScheme: "light",
   });
   const tab = await context.newPage();
+  await recordResizeObservers(tab);
   tab.setDefaultTimeout(10_000);
   const errors = pageErrors(tab);
   await tab.route(`${origin}/**`, async (route) => {
