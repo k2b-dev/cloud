@@ -333,9 +333,8 @@ export const Workspace = (props: WorkspaceProps) => {
   // the main action first ("+"), then the symbols (the search), as Valentin's head rule orders them
   const headDeeds = (): readonly Action[] => {
     const deeds = navDeeds();
-    if (!deeds) return [];
-    const primary = deeds.primary();
-    return [...(primary ? [primary] : []), ...(deeds.actions() ?? [])];
+    const primary = deeds?.primary();
+    return [...(primary ? [primary] : []), ...(deeds?.actions() ?? [])];
   };
   const sidebar = resolveChildren(() => <SidebarDeedsContext.Provider value={claimDeeds}>{props.sidebar}</SidebarDeedsContext.Provider>);
   const head = resolveChildren(() => props.head);
@@ -494,7 +493,7 @@ export const Workspace = (props: WorkspaceProps) => {
               {/* The sidebar's deeds, only while the sidebar is collapsed or a drawer: while it stands, its own are the one
                   place of them, in the markup too. The server knows a collapsed sidebar; a drawer the browser finds, and
                   the head keeps the room of the deeds from the server on (--k2-ws-lead), so nothing moves. */}
-              <Show when={(shut() || drawn()) && headDeeds().length > 0}>
+              <Show when={(shut() || drawn()) && headDeeds().length}>
                 <span class="k2-ws-deeds">
                   {/* by place, so a deed that changes (its label, disabled) keeps its button and the focus on it */}
                   <Index each={headDeeds()}>{(action) => <ActionButton action={action()} variant="ghost" iconOnly />}</Index>
