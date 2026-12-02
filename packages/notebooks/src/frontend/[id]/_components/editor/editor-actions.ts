@@ -1,3 +1,4 @@
+import { startCompletion } from "@codemirror/autocomplete";
 import { isolateHistory } from "@codemirror/commands";
 import { ensureSyntaxTree } from "@codemirror/language";
 import { type ChangeSet, type ChangeSpec, EditorSelection, type EditorState, type SelectionRange } from "@codemirror/state";
@@ -372,6 +373,32 @@ export const insertAtCursor = (view: EditorView, text: string): void => {
     selection: { anchor: from + text.length },
   });
   view.focus();
+};
+
+/** A line of tags and nothing else. */
+const TAG_LINE = /^\s*#[a-zA-Z][\w/-]*(?:\s+#[a-zA-Z][\w/-]*)*\s*$/;
+
+/**
+ * Start a tag at the end of the note and open the list of tags: on its last line when that line holds only tags, else
+ * as a paragraph of its own. Where the note already ends with a bare `#`, the list opens there again.
+ */
+export const startTagAtEnd = (view: EditorView): void => {
+  const { state } = view;
+  if (state.readOnly) return;
+  let line = state.doc.lineAt(state.doc.length);
+  while (line.number > 1 && !line.text.trim()) line = state.doc.line(line.number - 1);
+  const text = line.text.trimEnd();
+  const from = line.from + text.length;
+  const started = /(?:^|\s)#$/.test(text);
+  const insert = started ? "" : !text ? "#" : TAG_LINE.test(text) ? " #" : "\n\n#";
+  view.dispatch({
+    changes: { from, to: line.to, insert },
+    selection: { anchor: from + insert.length },
+    scrollIntoView: true,
+  });
+  view.focus();
+  // After the insertion has settled, so the completion sees the `#`.
+  queueMicrotask(() => startCompletion(view));
 };
 
 // ==========================
