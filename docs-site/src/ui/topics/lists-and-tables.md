@@ -124,6 +124,7 @@ The list beside the open entry; `Pane detail` holds the entry and leaves on the 
 ### Empty · Loading · Failed
 
 The states, in the place of the rows; their rules are in [States and notices](/en/ui/v2/states-and-notices).
+With existing rows, a loading `Table` reserves each phone row's avatar or mark, time and marks. Selection tables omit the loading lead. Extra loading rows repeat the last row's shape. Without data, it uses two text lines.
 
 <Props of="Empty Loading Failed" />
 
