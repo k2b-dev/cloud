@@ -1280,6 +1280,8 @@ screens. Compact buttons keep 28 px.
   head itself is hidden unless it holds a search, which stays as its symbol.
   In an `Inline` with a chip (a folder's sharing) the path behaves the same,
   and on the phone it gives way there too while the chip stays.
+  A head whose start holds only a quiet `Text` (a list's count, "12
+  Gruppen") beside its search gives way on the phone in the same way.
 - `Steps`: `label`, `items: { label, meta?, state: "done" | "now" | "next" | "late"
   }[]`; a way of a few steps, such as a delivery's way inside its `Group`.
   A `late` step requires `reason`: visible words such as “14 days overdue”,

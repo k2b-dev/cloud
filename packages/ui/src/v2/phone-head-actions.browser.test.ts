@@ -26,7 +26,7 @@ afterAll(async () => {
 });
 
 const withPage = async (
-  kind: "chat" | "list" | "bare" | "detail" | "nofab" | "twin",
+  kind: "chat" | "list" | "bare" | "detail" | "nofab" | "twin" | "quiet",
   width: number,
   run: (page: Page) => Promise<void>,
 ) => {
@@ -87,6 +87,28 @@ test("390: a list's head gives way, its main action is the floating button alone
       }),
     ).toBe(false);
     expect(await describeV2Page(page)).not.toContain("primary buttons");
+  });
+}, 30_000);
+
+test("390: a head with only a quiet line and its search gives way, and the host still reaches the search", async () => {
+  await withPage("quiet", 390, async (page) => {
+    expect(await headHeight(page)).toBe(0);
+    expect(await page.evaluate(() => document.querySelector(".k2-pane")!.getBoundingClientRect().top)).toBe(0);
+    await page.evaluate(() =>
+      document
+        .querySelector<HTMLInputElement>('[data-k2-host-search] [data-slot="head"] [data-k2-part="Input"][data-search] > input')!
+        .focus(),
+    );
+    await page.keyboard.type("Büro");
+    await page.keyboard.press("Enter");
+    expect(await page.evaluate(() => window.__k2Searched)).toBe("Büro");
+  });
+}, 30_000);
+
+test("1440: a head with only a quiet line keeps its row", async () => {
+  await withPage("quiet", 1440, async (page) => {
+    expect(await headHeight(page)).toBeGreaterThan(40);
+    await page.getByText("12 Gruppen", { exact: true }).waitFor({ state: "visible" });
   });
 }, 30_000);
 
