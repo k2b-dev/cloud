@@ -1727,14 +1727,27 @@
 .k2-ui .k2-cell ~ .k2-cell {
   border-left: var(--k2-hairline);
 }
+.k2-ui .k2-cell[data-current] {
+  background: var(--k2-app-tint);
+}
 .k2-ui .k2-cell > .k2-icon:first-child {
   color: var(--k2-c, var(--k2-subtle));
 }
 .k2-ui .k2-cell-label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
   font: var(--k2-t-meta);
   line-height: 20px;
   color: var(--k2-subtle);
   min-width: 0;
+}
+.k2-ui .k2-cell-count {
+  margin-left: auto;
+  flex: none;
+  color: var(--k2-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .k2-ui .k2-cell-value {
   grid-column: 2 / -1;

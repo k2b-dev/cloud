@@ -55,6 +55,8 @@ The name of an open object in its pane's head: while the object's own head (the 
 
 Two to four key statements side by side, with the area's colour; one under the other on the phone.
 
+`Cells.Cell current` marks the current view with app tint and `aria-current`, with or without `href`. A short `count` shares the label row and reserves its room before the link chevron. Keep two to four key statements in `Cells`; put further figures in a named `Section` with `Facts` so the strip stays readable.
+
 <Props of="Cells Cells.Cell" />
 
 ### Figures
