@@ -801,6 +801,20 @@ for (const touch of [false, true])
         expect(await dialog.getAttribute("data-presentation")).not.toBe("sheet");
         expect(await page.evaluate(() => document.activeElement?.textContent?.trim())).toBe("Abbrechen");
         expect(await page.locator('.k2-dialog[data-alert] > [data-slot="head"] .k2-btn').count()).toBe(0);
+        // a question before a deed that destroys: its agreeing button in the colour of wrong, its words readable
+        const agree = await page
+          .getByRole("alertdialog")
+          .getByRole("button", { name: "Löschen", exact: true })
+          .evaluate((button) => {
+            const probe = document.createElement("i");
+            probe.style.color = "var(--k2-bad)";
+            button.append(probe);
+            const bad = getComputedStyle(probe).color;
+            probe.remove();
+            const style = getComputedStyle(button);
+            return { background: style.backgroundColor === bad, words: style.color !== style.backgroundColor };
+          });
+        expect(agree).toEqual({ background: true, words: true });
         expect(await problems(page, ".k2-dialog")).toEqual([]);
         // a press outside does not answer
         await page.mouse.click(4, 4);
