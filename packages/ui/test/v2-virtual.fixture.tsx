@@ -185,7 +185,13 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
             paging={paging()}
             group={
               props.mode === "group"
-                ? (row) => ({ key: String(Math.floor(row.index / 10)), label: `Group ${Math.floor(row.index / 10)}` })
+                ? (row) => ({
+                    key: String(Math.floor(row.index / 10)),
+                    label: `Group ${Math.floor(row.index / 10)}`,
+                    action: props.groupAction
+                      ? { label: `Show group ${Math.floor(row.index / 10)}`, href: `#group-${Math.floor(row.index / 10)}` }
+                      : undefined,
+                  })
                 : undefined
             }
           >

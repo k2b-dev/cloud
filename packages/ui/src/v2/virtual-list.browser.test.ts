@@ -275,6 +275,8 @@ for (const mode of ["list", "table", "tree"] as const)
           await page.waitForFunction(() => window.__virtual.calls === 1);
           await scroll(page, 100000, mode !== "list" && width === 1440);
           const root = page.locator(mode === "list" ? ".k2-virtual" : width === 390 ? ".k2-table-phone" : "tbody");
+          // the end of a list holds what is under way: an entry, so the list owns nothing but entries
+          if (mode === "list") expect(await root.locator(".k2-virtual-end").getAttribute("role")).toBe("listitem");
           const placeholders = root.locator(".k2-loading .k2-row");
           expect(await placeholders.count()).toBe(3);
           const loading = await placeholders.evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
@@ -424,6 +426,12 @@ test("group heads stay at the top while their rows recycle", async () => {
     ).toBe(0);
     // all-forms: the virtualization budget includes every mounted row, including focus pins.
     expect(await page.locator(".k2-virtual-item").count()).toBeLessThanOrEqual(31);
+  });
+});
+
+test("a group's head carries its one action", async () => {
+  await withPage({ mode: "group", groupAction: true, initial: 200, total: 200 }, async (page) => {
+    expect(await page.getByRole("link", { name: "Show group 0" }).getAttribute("href")).toBe("#group-0");
   });
 });
 
