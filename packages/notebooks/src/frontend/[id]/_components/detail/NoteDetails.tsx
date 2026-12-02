@@ -33,7 +33,7 @@ import {
   Section,
   useToast,
 } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, For, Index, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Index, Match, mapArray, onCleanup, onMount, Show, Switch } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { PublicNoteComment } from "@/api/public-resources";
 import { notebookCommandMessages } from "../../../../commands";
@@ -1339,11 +1339,22 @@ export default function NoteDetails(props: NoteDetailsProps) {
     key: `${link.notebookId}:${link.noteId}`,
     title: link.title || t().untitled,
     href: `/app/notebooks/${link.notebookId}/notes/${link.noteId}`,
-    meta: grouped || link.notebookId === props.currentNotebookId ? relative(link.updatedAt) : link.notebookName,
+    // the row stays while the clock goes on: its time is told whenever it is shown
+    get meta() {
+      return grouped || link.notebookId === props.currentNotebookId ? relative(link.updatedAt) : link.notebookName;
+    },
     group: link.notebookName,
     groupId: link.notebookId,
     groupCount: link.notebookTotal !== undefined ? formatCount(link.notebookTotal) : undefined,
   });
+  // One row per link, kept while the list grows: a further page adds its rows and leaves the others alone.
+  const backlinkRows = createMemo(mapArray(backlinks, (link) => linkRow(link, true)));
+  const outgoingRows = createMemo(
+    mapArray(
+      () => relations().outgoing,
+      (link) => linkRow(link, false),
+    ),
+  );
   /** The open list's head: its name, its count and the note it belongs to. */
   const viewTitle = () =>
     ({
@@ -1657,7 +1668,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
                       onInput={searchBacklinks}
                     />
                   }
-                  rows={backlinks().map((link) => linkRow(link, true))}
+                  rows={backlinkRows()}
                   end={
                     <>
                       {/* Another search: rows in the shape of the answer, as many as stood there; none found keeps saying so. */}
@@ -1705,7 +1716,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
           <Match when={view() === "linksTo"}>
             <Canvas label={t().linksTo}>
               <div class="nb-details">
-                <LinkList label={t().linksTo} grouped={false} rows={relations().outgoing.map((link) => linkRow(link, false))} />
+                <LinkList label={t().linksTo} grouped={false} rows={outgoingRows()} />
               </div>
             </Canvas>
           </Match>

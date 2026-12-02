@@ -289,6 +289,119 @@ describe("the bases overview on v2", () => {
     }
   }, 60_000);
 
+  test("base creation stays busy through its request and navigation, and keeps a refused draft", async () => {
+    for (const choice of ["blank", "crm"]) {
+      const { context, tab } = await open(wide, `/app/grids?new=${choice}`);
+      const attempts: unknown[] = [];
+      let answer = async () => {};
+      let requestReached = Promise.withResolvers<void>();
+      try {
+        const endpoint = choice === "blank" ? "/api/grids/bases" : "/api/grids/templates/crm";
+        await tab.route(`${origin}${endpoint}`, (route) => {
+          attempts.push(route.request().postDataJSON());
+          requestReached.resolve();
+          answer = () =>
+            route.fulfill(
+              attempts.length === 1 ? { status: 503, json: { message: "Base creation unavailable" } } : { json: { id: "created" } },
+            );
+        });
+        // Keep this document available to inspect after navigation starts.
+        await tab.evaluate(() => {
+          window.addEventListener("beforeunload", (event) => {
+            event.preventDefault();
+            event.returnValue = "";
+          });
+        });
+        const dialog = tab.getByRole("dialog");
+        const name = dialog.getByRole("textbox", { name: "Name" });
+        await name.fill("Werkzeuge");
+        const create = dialog.getByRole("button", { name: "Base erstellen" });
+        const cancel = dialog.getByRole("button", { name: "Abbrechen", exact: true });
+        await name.press("Enter");
+        await dialog.locator('button[aria-busy="true"]').waitFor();
+        expect(await cancel.isDisabled()).toBe(true);
+        await name.press("Enter");
+        await tab.keyboard.press("Escape");
+        await dialog.waitFor({ state: "visible" });
+        await shoot(tab, `grids-data-${choice}-busy-light-1440`);
+        await requestReached.promise;
+        await answer();
+        await dialog.getByText("Base creation unavailable").waitFor();
+        expect(attempts).toEqual([
+          choice === "blank" ? { name: "Werkzeuge", description: null } : { name: "Werkzeuge", withSampleData: true },
+        ]);
+        expect(await name.inputValue()).toBe("Werkzeuge");
+        expect(await cancel.isDisabled()).toBe(false);
+        expect(await tab.getByRole("button", { name: "Erneut versuchen", exact: true }).count()).toBe(0);
+        await shoot(tab, `grids-data-${choice}-failed-light-1440`);
+        requestReached = Promise.withResolvers<void>();
+        await create.click();
+        await dialog.locator('button[aria-busy="true"]').waitFor();
+        const navigation = tab.waitForEvent("dialog");
+        await requestReached.promise;
+        await answer();
+        const leaving = await navigation;
+        expect(leaving.type()).toBe("beforeunload");
+        await leaving.dismiss();
+        await settled(tab);
+        expect(attempts).toHaveLength(2);
+        expect(await create.getAttribute("aria-busy")).toBe("true");
+        expect(await cancel.isDisabled()).toBe(true);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("base creation validates each attempt and takes no edit while it runs", async () => {
+    for (const choice of ["blank", "crm"]) {
+      const { context, tab, errors } = await open(wide, `/app/grids?new=${choice}`);
+      const attempts: unknown[] = [];
+      const requestReached = Promise.withResolvers<void>();
+      let answer = async () => {};
+      try {
+        const endpoint = choice === "blank" ? "/api/grids/bases" : "/api/grids/templates/crm";
+        await tab.route(`${origin}${endpoint}`, async (route) => {
+          attempts.push(route.request().postDataJSON());
+          if (attempts.length === 1) {
+            await route.fulfill({ status: 503, json: { message: "Base creation unavailable" } });
+          } else if (attempts.length === 2) {
+            answer = () => route.fulfill({ json: { id: "created" } });
+            requestReached.resolve();
+          }
+        });
+        await tab.route(`${origin}/app/grids/created`, (route) => route.fulfill({ contentType: "text/html", body: "<p>Created base</p>" }));
+        const dialog = tab.getByRole("dialog");
+        const name = dialog.getByRole("textbox", { name: "Name" });
+        const create = dialog.getByRole("button", { name: "Base erstellen" });
+        await name.fill("First draft");
+        await name.press("Enter");
+        await dialog.getByText("Base creation unavailable").waitFor();
+        expect(await name.evaluate((input) => input === document.activeElement)).toBe(true);
+        await name.fill("");
+        await create.click();
+        await dialog.getByText("Gib einen Namen ein.", { exact: true }).waitFor();
+        expect(attempts).toHaveLength(1);
+        await name.fill("Sent draft");
+        const field = await name.elementHandle();
+        await name.press("Enter");
+        await requestReached.promise;
+        await tab.keyboard.type("Newer draft");
+        expect(await field!.isDisabled()).toBe(true);
+        expect(await field!.inputValue()).toBe("Sent draft");
+        await answer();
+        await tab.waitForURL(`${origin}/app/grids/created`);
+        expect(attempts[1]).toEqual(
+          choice === "blank" ? { name: "Sent draft", description: null } : { name: "Sent draft", withSampleData: true },
+        );
+        expect(attempts).toHaveLength(2);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
   test("a template tile opens the dialog with that template on the first picture", async () => {
     const { context, tab, errors } = await open(wide, "/app/grids?new=crm");
     try {
