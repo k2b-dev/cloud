@@ -269,27 +269,31 @@ export function WormholesSection(props: {
       }
     >
       <Show when={readFailed()}>
-        <Notice
-          tone="bad"
-          title={m.wormholesUnavailable}
-          actions={[{ label: m.retry, icon: "refresh", onClick: () => void wormholesQuery.refresh() }]}
-        >
-          {null}
-        </Notice>
+        <div style={{ "margin-inline": "calc(-1 * var(--k2-edge))" }}>
+          <Notice inset tone="bad" actions={[{ label: m.retry, icon: "refresh", onClick: () => void wormholesQuery.refresh() }]}>
+            {m.wormholesUnavailable}
+          </Notice>
+        </div>
       </Show>
       <Show when={destinationsQuery.loading()}>
         <Loading rows={1} lines={2} />
       </Show>
       <Show when={destinationsQuery.data() !== undefined && destinationsReadFailed()}>
-        <Notice tone="bad" title={m.destinationsUnavailable} actions={[{ label: m.retry, icon: "refresh", onClick: retryDestinations }]}>
-          {null}
-        </Notice>
+        <div style={{ "margin-inline": "calc(-1 * var(--k2-edge))" }}>
+          <Notice inset tone="bad" actions={[{ label: m.retry, icon: "refresh", onClick: retryDestinations }]}>
+            {m.destinationsUnavailable}
+          </Notice>
+        </div>
       </Show>
       <Show when={destinationsQuery.data() === undefined && !destinationsQuery.loading() && destinationsFailed()}>
         <Failed text={`${m.destinationsUnavailable}. ${m.destinationsUnavailableDescription}`} onRetry={retryDestinations} />
       </Show>
       <Show when={!destinationsQuery.loading() && destinationsQuery.data() !== undefined && destinations().length === 0}>
-        <Notice tone="note">{m.noWormholeDestination}</Notice>
+        <div style={{ "margin-inline": "calc(-1 * var(--k2-edge))" }}>
+          <Notice inset tone="note">
+            {m.noWormholeDestination}
+          </Notice>
+        </div>
       </Show>
       <Show when={wormholes().length > 0} fallback={<Empty icon="arrow-bounce" text={m.noWormholes} />}>
         <For each={wormholes()}>

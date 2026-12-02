@@ -487,8 +487,8 @@ export default function SpacesOverview(props: Props) {
                   }
                 >
                   <Show when={workReadFailed()}>
-                    <Notice tone="bad" title={t().workLoadFailed} actions={[{ label: t().retry, icon: "refresh", onClick: retryWork }]}>
-                      {null}
+                    <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: retryWork }]}>
+                      {t().workLoadFailed}
                     </Notice>
                   </Show>
                   <Show when={groups().length > 0} fallback={<Empty icon="circle-check" text={`${emptyText()}. ${t().allCaughtUp}`} />}>
@@ -634,12 +634,8 @@ export default function SpacesOverview(props: Props) {
                     </For>
                     {/* the work's end: how much of the count it shows, and the next page */}
                     <Show when={workPageFailed()}>
-                      <Notice
-                        tone="bad"
-                        title={t().workLoadFailed}
-                        actions={[{ label: t().retry, icon: "refresh", onClick: () => void loadMoreWork() }]}
-                      >
-                        {null}
+                      <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void loadMoreWork() }]}>
+                        {t().workLoadFailed}
                       </Notice>
                     </Show>
                     <Show when={work.loadingMore()}>
@@ -687,13 +683,11 @@ export default function SpacesOverview(props: Props) {
                   >
                     <Show when={activityReadError()}>
                       {(message) => (
-                        <Notice
-                          tone="bad"
-                          title={`${t().couldNotLoadActivity}: ${message()}`}
-                          actions={[{ label: t().retry, icon: "refresh", onClick: reloadActivity }]}
-                        >
-                          {null}
-                        </Notice>
+                        <div style={{ "margin-inline": "calc(-1 * var(--k2-edge))" }}>
+                          <Notice inset tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: reloadActivity }]}>
+                            {`${t().couldNotLoadActivity}: ${message()}`}
+                          </Notice>
+                        </div>
                       )}
                     </Show>
                     <ol class="xp-tl">
@@ -743,13 +737,11 @@ export default function SpacesOverview(props: Props) {
                       </For>
                     </ol>
                     <Show when={activityPageFailed()}>
-                      <Notice
-                        tone="bad"
-                        title={t().couldNotLoadActivity}
-                        actions={[{ label: t().retry, icon: "refresh", onClick: () => void loadMoreActivity() }]}
-                      >
-                        {null}
-                      </Notice>
+                      <div style={{ "margin-inline": "calc(-1 * var(--k2-edge))" }}>
+                        <Notice inset tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void loadMoreActivity() }]}>
+                          {t().couldNotLoadActivity}
+                        </Notice>
+                      </div>
                     </Show>
                     <Show when={activity.loadingMore()}>
                       <Loading rows={Math.max(1, activity.pages().at(-1)?.data.length ?? 1)} lines={2} lead="avatar" />

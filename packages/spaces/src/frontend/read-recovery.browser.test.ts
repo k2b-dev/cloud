@@ -90,10 +90,21 @@ for (const view of [wide, phone]) {
         if (view === wide) await activity.locator(selector).waitFor();
         await screenshot(tab, laterPage ? "02-overview-page" : "01-overview-refresh", view.width);
         const box = await strip.boundingBox();
+        expect(await strip.getAttribute("data-title")).toBeNull();
+        expect(await strip.getAttribute("data-inset")).toBeNull();
+        expect(await strip.getByText("Could not load work", { exact: true }).count()).toBe(1);
         await strip.evaluate((element) => {
           element.dataset.retained = "true";
         });
         const activityBox = view === wide ? await activity.locator(selector).boundingBox() : null;
+        if (view === wide) {
+          const activityStrip = activity.locator(selector);
+          const heading = await activity.locator("h3").boundingBox();
+          expect(await activityStrip.getAttribute("data-title")).toBeNull();
+          expect(await activityStrip.getAttribute("data-inset")).not.toBeNull();
+          expect(activityBox?.x).toBe(heading?.x);
+          expect(activityBox?.width).toBe(heading?.width);
+        }
         const rows = await work.locator(".xp-it[data-retained]").boundingBox();
         const activityRow = view === wide ? await activity.locator(".xp-tli[data-retained]").boundingBox() : null;
         phase = "hold";
@@ -182,6 +193,14 @@ for (const view of [wide, phone]) {
         await strip.waitFor();
         await screenshot(tab, `0${["history", "wormholes", "comments", "calendar"].indexOf(kind) + 3}-${kind}`, view.width);
         const box = await strip.boundingBox();
+        expect(await strip.getAttribute("data-title")).toBeNull();
+        if (kind === "calendar") expect(await strip.getAttribute("data-inset")).toBeNull();
+        else {
+          const column = await tab.locator(kind === "wormholes" ? ".sp-content" : ".it-sh").boundingBox();
+          expect(await strip.getAttribute("data-inset")).not.toBeNull();
+          expect(box?.x).toBe(column?.x);
+          expect(box?.width).toBe(column?.width);
+        }
         await strip.evaluate((element) => {
           element.dataset.retained = "true";
         });

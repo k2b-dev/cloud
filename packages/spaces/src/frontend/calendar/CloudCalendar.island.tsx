@@ -455,10 +455,9 @@ export default function CloudCalendar(props: CloudCalendarProps) {
             {(current) => (
               <Notice
                 tone={current().kind === "failed" ? "bad" : "warn"}
-                title={problem(current())}
                 actions={[{ label: t.retry, icon: "refresh", onClick: () => void retry() }]}
               >
-                {null}
+                {problem(current())}
               </Notice>
             )}
           </Show>

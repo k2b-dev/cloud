@@ -268,12 +268,8 @@ export default function SpacesCalendarRoute(props: Props) {
   return (
     <Pane label={t.calendar}>
       <Show when={readFailed()}>
-        <Notice
-          tone="bad"
-          title={t.workspaceRefreshFailed}
-          actions={[{ label: t.retry, icon: "refresh", onClick: () => void navigation.refresh() }]}
-        >
-          {null}
+        <Notice tone="bad" actions={[{ label: t.retry, icon: "refresh", onClick: () => void navigation.refresh() }]}>
+          {t.workspaceRefreshFailed}
         </Notice>
       </Show>
       {/* The calendar draws its days, drags and resizes entries, creates in place and keeps its tray below the day. */}
