@@ -120,9 +120,6 @@ const shot = async (page: Page, name: string, width: number) => {
 
 for (const kind of ["grant", "create"] as const) {
   for (const ending of ["Escape", "Cancel", "save"] as const) {
-    if (kind === "create") {
-      test.skip(`machine create focus after ${ending} at390: main hides the floats opener without a floating replacement`, () => {});
-    }
     test.each(kind === "create" ? [1440] : [1440, 390])(
       `machine ${kind} returns focus to its opener after ${ending} (%s)`,
       async (width) => {
