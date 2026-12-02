@@ -5,7 +5,7 @@ section: Operations
 order: 1165
 description: Inspect NATS infrastructure, investigate Sync failures, and configure independent outage monitoring.
 tags: [nats, sync, observability, operations]
-updated: 2026-10-30
+updated: 2026-12-02
 ---
 
 # NATS operations
@@ -304,6 +304,56 @@ remain available for inspection and deletion, but cannot be replayed through
 Sync. Failed or timed-out recovery retains the dead letter. Inspect the result
 and the application's durable state before trying again; deleting an entry
 removes recovery evidence without repairing the failed effect.
+
+## Upgrade to Sync 7.2.0
+
+Before deploying Cloud with Sync 7.2.0, check any subject-restricted application
+credentials supplied through `NATS_CREDS_FILE` or per-service overrides. In
+addition to existing scheduler permissions, grant these publish requests for
+each scheduler the application owns, with inbox replies allowed:
+
+| Request | Resource |
+| --- | --- |
+| `$JS.API.STREAM.MSG.DELETE.<scheduler-stream>` | Scheduler stream, named `S6_S_<hash>` |
+| `$JS.API.STREAM.MSG.GET.<scheduler-kv-stream>` | Scheduler KV stream, named `KV_S6_SK_<hash>` |
+
+Scheduler deletion also rejects existing `STREAM.PURGE` and `CONSUMER.DELETE`
+permission or cleanup failures that Sync 7.1.1 swallowed. Keep those existing grants
+and repair any denial before retrying cleanup.
+
+Keep existing `STREAM.MSG.GET` access on the scheduler stream too. Resolve exact
+resource names from the account's Sync inventory; keep grants within the
+application's resources. The repository's generated DEV and TEST users have no
+subject restrictions and need no permission change. Their storage quotas are
+separate from API permissions. Production Compose mounts operator-supplied
+credentials; it does not define or update their grants. The separate system
+diagnostics identity does not execute application schedulers and needs no new
+grant.
+
+During a rolling upgrade, older replicas can recreate a deleted consumer. Keep
+the exact retired schedule IDs and repeat their deletion after all older
+replicas stop, even if the definitions no longer appear in `list()`. Confirm the
+consumer and old scheduled work are gone. A successful delete during the mixed
+version period is insufficient. Coordinate deletion and same-ID recreation
+across replicas when old handlers or history must not overlap new work; see
+[scheduler lifecycle limits](/en/docs/automation/schedulers#delete-and-recreate-a-schedule).
+
+Core's retired chat timers and Mail's retired rule broker now clean up in the
+background on every replica. Failures are logged and retried without preventing
+current application workers from starting. Mail reads at most one history page per
+pass, preserves successful cancellation progress, and stops its cleanup interval
+after both schedule and backfill retirement succeed; database retirement fences still
+prevent old execution. Code and Grids reconciliation retain failed deletion IDs
+for the next pass. A retained deletion can race another replica's same-ID recreation
+and delete that new definition until reconciliation restores it. Coordinate these
+operations when an interruption is unacceptable. Those pending IDs live in the process: if it exits before
+cleanup succeeds, repeat deletion of the recorded exact IDs after fixing the
+broker or its permissions. Do not rely on `list()` to discover partial cleanup.
+
+Allow shutdown time for reserved broker work: worker drain may take its
+`timeoutMs` plus a one-second settling period even with no active handler. A
+process drain result of `timedOut: true` requires attention even when `aborted`
+is zero; Cloud logs this as a shutdown-budget error. Keep NATS and handler dependencies available until drain settles.
 
 ## Accept an updated installation
 

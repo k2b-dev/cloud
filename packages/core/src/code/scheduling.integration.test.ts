@@ -12,7 +12,7 @@ import { coreSettings } from "@k2b/cloud/services";
 import { approvalArgsDigest } from "@k2b/cloud/services/approvals";
 import * as rsqlConnection from "@k2b/cloud/services/rsql";
 import { rsqlHandleFixture } from "@k2b/cloud/services/rsql.test-fixture";
-import { createSync, type Queue, type Sync, type Worker } from "@k2b/sync";
+import { ConflictError, createSync, type Queue, type Sync, type Worker } from "@k2b/sync";
 import { createLocalJWKSet, exportJWK, generateKeyPair, type JWTVerifyGetKey } from "jose";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { connectTestNats, suiteFor, testSyncNamespace, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
@@ -1021,6 +1021,92 @@ export const count = () => produced;
     await reconcile();
     expect((await scheduler.list()).map((schedule) => schedule.id)).toEqual([scheduleId]);
     expect(await processCodeScheduleTick({ ...code, slot })).toMatchObject({ duplicate: false });
+  });
+  test("schedule reconciliation retries cleanup after its definition disappeared before resuming Code", async () => {
+    const code = await fixture();
+    const sync = createSync({
+      connection,
+      namespace: testSyncNamespace("c13-delete-retry"),
+      application: "core",
+      defaults: { replicas: 1 },
+    });
+    syncs.push(sync);
+    const scheduler = sync.scheduler({ id: "code" });
+    const reconcile = createCodeScheduleReconciler(scheduler);
+    const id = codeScheduleId(code.codeId, code.entrypoint);
+    await reconcile();
+    await setCodePaused(code.codeId, true, context());
+    const remove = scheduler.delete.bind(scheduler);
+    const calls: string[] = [];
+    const deletion = spyOn(scheduler, "delete").mockImplementation(async (input) => {
+      calls.push(input.id);
+      const existed = await remove(input);
+      if (calls.length === 1) throw new Error("cleanup failed after definition removal");
+      return existed;
+    });
+    try {
+      await reconcile(); // Reports the failure; the recurring reconciler remains usable.
+      expect(await scheduler.get({ id })).toBeNull();
+      await reconcile();
+      expect(calls).toEqual([id, id]);
+      await setCodePaused(code.codeId, false, context());
+      await reconcile();
+      expect(await scheduler.get({ id })).not.toBeNull();
+      expect(calls).toEqual([id, id]);
+    } finally {
+      deletion.mockRestore();
+    }
+  });
+  test("schedule reconciliation does not retry a conflicted deletion absent from inventory", async () => {
+    const code = await fixture();
+    const sync = createSync({
+      connection,
+      namespace: testSyncNamespace("c13-delete-conflict"),
+      application: "core",
+      defaults: { replicas: 1 },
+    });
+    syncs.push(sync);
+    const scheduler = sync.scheduler({ id: "code" });
+    const reconcile = createCodeScheduleReconciler(scheduler);
+    const id = codeScheduleId(code.codeId, code.entrypoint);
+    await reconcile();
+    await setCodePaused(code.codeId, true, context());
+    const remove = scheduler.delete.bind(scheduler);
+    const deletion = spyOn(scheduler, "delete").mockImplementation(async (input) => {
+      await remove(input);
+      throw new ConflictError("a newer definition overtook deletion");
+    });
+    try {
+      await reconcile();
+      expect(await scheduler.get({ id })).toBeNull();
+      await reconcile();
+      expect(deletion).toHaveBeenCalledTimes(1);
+    } finally {
+      deletion.mockRestore();
+    }
+  });
+  test("persistent cron cleanup failure does not block a due one-off of the same Code", async () => {
+    const code = await fixture(owner, false, false, "json", { at: slot.toISOString(), timeZone: "UTC" });
+    const sync = createSync({
+      connection,
+      namespace: testSyncNamespace("c13-delete-once"),
+      application: "core",
+      defaults: { replicas: 1 },
+    });
+    syncs.push(sync);
+    const scheduler = sync.scheduler({ id: "code" });
+    const id = codeScheduleId(code.codeId, "retired");
+    await scheduler.create({ id, cron: distantCron, timezone: "UTC", meta: { codeId: code.codeId }, process: async () => {} });
+    const deletion = spyOn(scheduler, "delete").mockRejectedValue(new Error("persistent cleanup failure"));
+    try {
+      await createCodeScheduleReconciler(scheduler)();
+      const runs = await sql<
+        { count: number }[]
+      >`SELECT count(*)::int AS count FROM code.runs WHERE code_id=${code.codeId} AND trigger='schedule'`;
+      expect(runs[0]?.count).toBe(1);
+    } finally {
+      deletion.mockRestore();
+    }
   });
   test("a cached paused route owner check never authorizes automation and stays within its SQL budget", async () => {
     const code = await fixture(owner, false, true);

@@ -44,7 +44,7 @@ import { deriveNoteTitle } from "../../../../lib/note-title";
 import { inheritPresentationMode, requestedPresentationMode } from "../../../../lib/presentation-url";
 import { notebookTableOptions } from "../../../../lib/table-options";
 import type { Backlink } from "../../../../service/links";
-import type { NoteDetailRelations } from "../../../../service/route-state";
+import type { NoteActivitySnapshot, NoteDetailRelations } from "../../../../service/route-state";
 import { editor } from "../../../lib/editor";
 import { extractAttachmentIds } from "../../../lib/editor/attachment-url";
 import { cloudLinkPasteExtension } from "../../../lib/editor/cloud-link-paste";
@@ -164,6 +164,7 @@ const CURSOR_IDLE_TIMEOUT_MS = 8_000;
 const liveDictationSource = createLiveDictationSource({ app: "notebooks" });
 
 type SoftNavigatedDetail = {
+  initialActivity?: NoteActivitySnapshot | null;
   noteAuthors: NoteAuthors;
   noteId: string;
   noteTitle: string;

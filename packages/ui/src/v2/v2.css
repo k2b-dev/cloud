@@ -1504,6 +1504,56 @@
    The main figure large with its label beside it and a quiet line, its history as bars, and up to three figures at
    the end with a line between them; where the row has no room the figures take the next row. On the phone they stand
    three across under the main figure, without their quiet units. */
+/* A number keeps its ink; only its quiet chevron names the target. */
+.k2-ui .k2-number-link {
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
+}
+.k2-ui .k2-number-link[href] {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 24px;
+  max-width: 100%;
+  padding: 4px;
+  margin: -4px;
+}
+/* A linked fact keeps a full 24 px target inside the viewport that clips later facts. */
+.k2-ui .k2-status-facts:has(.k2-number-link[href]) {
+  line-height: 24px;
+}
+.k2-ui .k2-status-facts .k2-number-link {
+  padding-block: 0;
+  margin-block: 0;
+}
+.k2-ui .k2-number-link-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The target grows into the surrounding air, leaving the approved line boxes unchanged. */
+.k2-ui .k2-figure > dd > b:has(> .k2-number-link) {
+  min-width: 0;
+  max-width: 100%;
+}
+.k2-ui .k2-number-link > [aria-hidden] {
+  color: var(--k2-subtle);
+  flex: none;
+  /* the sign stands in the middle of its number's line at every size, also beside a large figure */
+  align-self: center;
+  font-size: 14px;
+  line-height: 1;
+  font-weight: 400;
+}
+.k2-ui .k2-number-link[href]:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+.k2-ui .k2-number-link[href]:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
 .k2-ui .k2-figures {
   display: flex;
   flex-wrap: wrap;
@@ -2045,7 +2095,15 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
+  max-width: 100%;
   white-space: nowrap;
+}
+/* a stat longer than its tile is cut with "…" inside it, linked or not */
+.k2-ui .k2-tile-stat-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .k2-ui .k2-tile-stat > .k2-icon {
   font-size: 14px;
