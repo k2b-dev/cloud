@@ -33,30 +33,23 @@ test("resize provenance records the native loop and keeps the page error, also a
       const failure = browserName === "webkit" ? page.waitForEvent("pageerror") : undefined;
       const earlyReads = await page.evaluate((disconnect) => {
         const sample = document.querySelector<HTMLElement>("#sample")!;
-        let reported = false;
         let reads = 0;
+        const outsideNativeError = () => !(window.event instanceof ErrorEvent && window.event.message.startsWith("ResizeObserver loop"));
         const rect = Element.prototype.getBoundingClientRect;
         const rects = Element.prototype.getClientRects;
         const styles = window.getComputedStyle;
         Element.prototype.getBoundingClientRect = function (this: Element) {
-          if (!reported) reads += 1;
+          if (outsideNativeError()) reads += 1;
           return rect.call(this);
         };
         Element.prototype.getClientRects = function (this: Element) {
-          if (!reported) reads += 1;
+          if (outsideNativeError()) reads += 1;
           return rects.call(this);
         };
         window.getComputedStyle = (element, pseudo) => {
-          if (!reported) reads += 1;
+          if (outsideNativeError()) reads += 1;
           return styles.call(window, element, pseudo);
         };
-        window.addEventListener(
-          "error",
-          () => {
-            reported = true;
-          },
-          { capture: true, once: true },
-        );
         let changed = false;
         const observer = new ResizeObserver(() => {
           if (changed) return;
