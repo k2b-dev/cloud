@@ -28,8 +28,8 @@ export function useTip(
     onPayloadChange?: (payload: unknown) => void;
     open?: boolean;
     onOpenChange?: (open: boolean) => void;
-    /** A press on the trigger shows and hides the tip, so a touch can read it. */
-    toggleable?: boolean;
+    /** `false`: a press on the trigger leaves the tip as it is. */
+    closeOnPress?: boolean;
   } = () => ({}),
   mode?: "visual",
 ): TipParts {

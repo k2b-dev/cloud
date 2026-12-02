@@ -218,6 +218,7 @@ test("tree-grid Space skips unavailable rows while Enter still opens them", asyn
 test("390: a tap on the box of an unavailable row shows its reason and chooses nothing", async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 1000 }, hasTouch: true });
   const page = await context.newPage();
+  page.setDefaultTimeout(3000);
   try {
     await page.setContent(
       `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
@@ -235,7 +236,7 @@ test("390: a tap on the box of an unavailable row shows its reason and chooses n
   } finally {
     await context.close();
   }
-});
+}, 20_000);
 
 for (const form of ["list", "table"] as const)
   test(`virtual ${form}: Shift+arrow reaches the next row that can be chosen, also across a window`, async () => {
