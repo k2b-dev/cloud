@@ -4,6 +4,7 @@ import { NDJSON_CONTENT_TYPE, readNdjsonLines } from "./ndjson";
 
 export type {
   DashboardWidgetSize,
+  WidgetAnswerResponse,
   WidgetResponse,
   WidgetSettingField,
   WidgetSettings,
@@ -11,6 +12,7 @@ export type {
   WidgetSettingValue,
   WidgetStreamLine,
   WidgetStreamStatus,
+  WidgetViewResponse,
 } from "../contracts/widgets";
 
 /** One dashboard entry to ask for: the `requests` of `streamWidgets`, and of a server render's `loadWidgetsWithin`. */

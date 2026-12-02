@@ -12,7 +12,7 @@ import { type ProxyAvailability, type ProxyStats, proxyRequest } from "./proxy";
 import { checkPublicRate, publicResponseHeaders, rejectPublicOrigin, stripPublicHeaders } from "./public-protections";
 import { isDomainCheckPath, isInternalPath } from "./request-boundary";
 import { matchRoute, type RouteTable } from "./trie";
-import { appUnavailableAnswer, maintenanceAnswer, statusAnswer } from "./unavailable-answer";
+import { appUnavailableAnswer, maintenanceAnswer, requestFailedAnswer, statusAnswer } from "./unavailable-answer";
 import { tryUpgradeWebSocket } from "./ws-proxy";
 
 type GatewayServer = {
@@ -187,10 +187,16 @@ const decide =
       }
       const publicAvailability: ProxyAvailability | undefined = availability && {
         vanishedOwner: () => null,
+        isLive: availability.isLive,
         upstreamFailed: availability.upstreamFailed,
         upstreamAnswered: availability.upstreamAnswered,
         answer: (req, appId, reason) => {
           const response = appUnavailableAnswer(req, availability, appId, { reason, cloudHost: false });
+          publicResponseHeaders(response.headers);
+          return response;
+        },
+        requestFailed: (req, appId, status, code) => {
+          const response = requestFailedAnswer(req, appId, status, code, availability);
           publicResponseHeaders(response.headers);
           return response;
         },
@@ -230,9 +236,11 @@ const decide =
     }
     const cloudAvailability: ProxyAvailability | undefined = availability && {
       vanishedOwner: availability.vanishedOwner,
+      isLive: availability.isLive,
       upstreamFailed: availability.upstreamFailed,
       upstreamAnswered: availability.upstreamAnswered,
       answer: (req, appId, reason) => appUnavailableAnswer(req, availability, appId, { reason, cloudHost: true }),
+      requestFailed: (req, appId, status, code) => requestFailedAnswer(req, appId, status, code, availability, { cloudHost: true }),
     };
     if (/^https?:\/\/[^/]+\/public\/storage(?:\/|[?#]|$)/.test(req.url)) return dependencies.storage(req, client?.address ?? "unknown");
     if (websocket) {

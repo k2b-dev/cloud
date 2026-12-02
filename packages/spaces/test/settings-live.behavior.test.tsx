@@ -195,20 +195,17 @@ describe("Spaces settings while the Space changes elsewhere", () => {
     expect(dom.root.textContent).not.toContain("tokenbefore");
   });
 
-  // A bar as a section's last part would draw a second line at the section's edge. The deeds of a section's form stand
-  // under the value they act on, in the setting's value column (GitHub's token: Save, Remove); General's form saves in
-  // the floating UnsavedBar instead (#4654), so its sections hold no bar.
+  // A bar brings an edge and a line of its own into the port's column, so no section holds one. The deeds of a section's
+  // form stand under the value they act on, in the setting's value column (GitHub's token: Save, Remove); General's form
+  // saves in the floating UnsavedBar instead (#4654).
   for (const tab of ["general", "integrations"] as const)
-    test(`the ${tab} area ends no section with a bar`, async () => {
+    test(`the ${tab} area holds no bar in a section`, async () => {
       await mount(tab);
       const sections = [...dom.root.querySelectorAll('[data-k2-part="Pane"] section[aria-labelledby], [data-k2-part="Section"]')];
       expect(sections.length).toBeGreaterThan(0);
-      const bars = [...dom.root.querySelectorAll('[data-k2-part="Pane"] section [data-k2-part="Bar"]')];
-      expect(bars.filter((bar) => bar.parentElement?.closest("section")?.lastElementChild === bar).length).toBe(0);
-      // the ported sections: a bar only under a setting's value, never as a part of the section's content itself
-      const ported = [...dom.root.querySelectorAll('[data-port] section [data-k2-part="Bar"]')];
-      expect(ported.filter((bar) => bar.parentElement?.matches(".sp-content")).length).toBe(0);
-      expect(ported.length).toBe(tab === "general" ? 0 : 1);
+      expect(dom.root.querySelectorAll('[data-k2-part="Pane"] section [data-k2-part="Bar"]').length).toBe(0);
+      if (tab === "integrations")
+        expect(dom.root.querySelectorAll('#github .sp-ctl > .sp-deeds > [data-k2-part="Button"]').length).toBeGreaterThan(0);
     });
 
   test("four tabs stand in the page's one head row; each tab shows its areas as sections", async () => {

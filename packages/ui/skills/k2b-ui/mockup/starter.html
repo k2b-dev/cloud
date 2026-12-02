@@ -18,9 +18,8 @@
     text-edge rhythm. The primitive has no fixed-height prop (its `action` is a quiet text action) and its first head is 38 px: port gap.
     The hero is a Band (12/12); the detail sub-head 16/4 is a mockup rule.
     Section heads follow the primitives: main 14/600, 52 px minimum; context 13/600, 28 px minimum.
-    NavItem hint needs the release after #5059.
     Navigation sheet: the v2 overlay's 48 px top clearance and 44 px touch entries; native dialog keeps it flat
-    and owns focus/escape in this mockup. Standalone Workspace phone navigation is a port gap (#5059 item 39).
+    and owns focus/escape in this mockup. In the port the standalone Workspace supplies the menu and its sheet.
   - A newer token is read with its value as fallback, so the file also works with an older published package.
   - Blocks that become a @k2b/ui primitive in the port carry data-v2="<Part>"; the rest is ported as markup.
 -->
@@ -29,9 +28,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Mockup · Anfragen</title>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@k2b/ui@0.66.0/dist/plex.css" />
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@k2b/ui@0.66.0/dist/tabler.css" />
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@k2b/ui@0.66.0/dist/v2.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@k2b/ui@0.67.0/dist/plex.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@k2b/ui@0.67.0/dist/tabler.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@k2b/ui@0.67.0/dist/v2.css" />
   <style>
     /* Mockup host scope: Cloud's Layout supplies the app colour and each theme's readable ink on its v2 scope.
        In a port use appearance.accent + Layout ui="v2" (or Workspace accent for data colour), never set --k2- tokens
@@ -40,8 +39,6 @@
       --app: #0f766e;
       --k2-app: var(--app);
       --k2-app-ink: color-mix(in srgb, var(--app) 82%, var(--k2-ink-mix));
-      /* v2 --k2-app-tint-mix: current primitive's light/dark mixes, pinned for the 0.66.0 stylesheet */
-      --k2-app-tint-mix: color-mix(in srgb, var(--app) 7%, var(--k2-surface));
       /* the soft tone (32 %) for earlier bars and OK ticks; no token yet */
       --app-soft: color-mix(in srgb, var(--app) 32%, var(--k2-surface));
       --figure: var(--k2-t-figure, 600 30px/34px var(--k2-font));
@@ -54,7 +51,6 @@
     }
     body.k2-ui[data-theme="dark"] {
       --k2-app-ink: color-mix(in srgb, var(--app) 55%, #fff);
-      --k2-app-tint-mix: color-mix(in srgb, var(--app) 18%, var(--k2-surface));
     }
     * { box-sizing: border-box; }
     :where(h1, h2, h3, p, dl, dd, ul) { margin: 0; padding: 0; }

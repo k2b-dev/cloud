@@ -403,6 +403,15 @@ cld inventory items list --jsonl
 `readJson()` accepts native fetch responses and typed Hono client responses.
 It requires `json()`, `text()`, `ok`, `status`, and `statusText`.
 
+Hosts mark missing, expired or rejected credentials with an `Error` whose
+`code` is `"cloud_cli_auth_required"` (`CloudCliAuthRequiredError`). Modules
+can detect it with `isCloudCliAuthRequired()` from `@k2b/cloud/cli`, including
+across separate bundles. `fetch()` and `reloadCredentials()` can throw it.
+An HTTP 401 after the host's refresh also requires sign-in. Other thrown
+errors, including maintenance, refresh timeouts and profile-store failures,
+do not establish sign-out. Older hosts may throw unclassified errors;
+long-running stream clients keep retrying those connection attempts.
+
 `profiles` is optional. A command that provisions a machine credential, such
 as `cld admin agents create`, hands the secret to `saveClientCredentials()`
 and never prints it; the host stores it with the same protection as a refresh

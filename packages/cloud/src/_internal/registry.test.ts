@@ -190,6 +190,93 @@ describe("resolveLiveCapabilityRegistryEntry", () => {
 });
 
 describe("dashboardWidgetsOf", () => {
+  test("projects localized widget Queries beside legacy widgets and ignores apps outside the snapshot", () => {
+    const widgetCapabilities = compileCapabilities(
+      "demo",
+      defineCapabilities({
+        protocolVersion: 2,
+        queries: {
+          weather: {
+            title: "Weather",
+            description: "Current weather.",
+            input: z.object({ place: z.enum(["berlin", "hamburg"]).default("berlin").describe("Place to show.") }).strict(),
+            data: z.object({}),
+            openWorld: false,
+            widget: {
+              sizes: ["medium", "large"],
+              settings: { place: { label: "Place", options: { berlin: "Berlin", hamburg: "Hamburg" } } },
+            },
+            run: async () => ok({ data: {} }),
+          },
+        },
+      }),
+    );
+    const entry = resolveLiveCapabilityRegistryEntry(
+      "capabilities/demo",
+      {
+        appId: "demo",
+        manifest: widgetCapabilities.manifest,
+        presentation: {
+          baseLocale: "en",
+          translations: {
+            de: {
+              queries: {
+                weather: {
+                  title: "Wetter",
+                  description: "Aktuelles Wetter.",
+                  widget: { settings: { place: { label: "Ort", options: { berlin: "Berlin DE", hamburg: "Hamburg DE" } } } },
+                },
+              },
+            },
+          },
+        },
+      },
+      { ...liveApp, capabilities: { protocolVersion: 2, manifestHash: widgetCapabilities.manifest.manifestHash } },
+    );
+    expect(entry).not.toBeNull();
+    expect(dashboardWidgetsOf([liveApp], "de", [entry!])).toMatchObject([
+      {
+        appId: "demo",
+        widgetId: "weather",
+        capability: true,
+        title: "Wetter",
+        description: "Aktuelles Wetter.",
+        sizes: ["medium", "large"],
+        defaultSize: "large",
+        suggest: false,
+        settings: {
+          place: {
+            kind: "choice",
+            label: "Ort",
+            options: [
+              { value: "berlin", label: "Berlin DE" },
+              { value: "hamburg", label: "Hamburg DE" },
+            ],
+            default: "berlin",
+          },
+        },
+      },
+    ]);
+    expect(dashboardWidgetsOf([], "de", [entry!])).toEqual([]);
+    expect(
+      dashboardWidgetsOf(
+        [
+          {
+            ...liveApp,
+            widgets: [
+              { id: "weather", path: "/app/demo/widget" },
+              { id: "older", path: "/app/demo/older" },
+            ],
+          },
+        ],
+        "en",
+        [entry!],
+      ).map((widget) => [widget.widgetId, widget.capability]),
+    ).toEqual([
+      ["weather", true],
+      ["older", undefined],
+    ]);
+  });
   const app = {
     ...liveApp,
     presentation: {
