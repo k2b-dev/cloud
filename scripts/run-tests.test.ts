@@ -479,8 +479,8 @@ for (const mode of ["unit", "webkit", "integration"] as const) {
   });
 }
 
-test("CI unit shards run every UI test file exactly once, including the fixture and packed-consumer check", async () => {
-  const cwd = join(workspaceRoot, "packages/ui");
+test.each(["ui", "notebooks"])("CI unit shards run every %s test file exactly once, including behavior tests", async (workspace) => {
+  const cwd = join(workspaceRoot, "packages", workspace);
   const files = await listTestFiles(cwd);
   const { scripts } = z.object({ scripts: z.record(z.string(), z.string()) }).parse(await Bun.file(join(cwd, "package.json")).json());
   const filesForScript = (script: string): string[] => {
@@ -494,15 +494,21 @@ test("CI unit shards run every UI test file exactly once, including the fixture 
     const ignores: Bun.Glob[] = [];
     for (let index = 2; index < args.length; index += 1) {
       const arg = args[index]!;
+      if (arg === "--isolate") continue;
       if (arg === "--path-ignore-patterns") ignores.push(new Bun.Glob(args[++index]!));
       else {
         expect(arg.startsWith("-")).toBeFalse();
-        expect(arg.startsWith("./")).toBeTrue();
-        paths.push(arg.slice(2));
+        paths.push(arg);
       }
     }
+    // Bun resolves ./ paths from cwd; unprefixed arguments filter file names by substring.
     return files.filter(
-      (file) => paths.some((path) => file === path || file.startsWith(`${path}/`)) && !ignores.some((glob) => glob.match(file)),
+      (file) =>
+        (paths.length === 0 ||
+          paths.some((path) =>
+            path.startsWith("./") ? file === path.slice(2) || file.startsWith(`${path.slice(2)}/`) : file.includes(path),
+          )) &&
+        !ignores.some((glob) => glob.match(file)),
     );
   };
   // The filesystem is the coverage contract, including files outside src/ and test/.
@@ -519,7 +525,7 @@ test("CI unit shards run every UI test file exactly once, including the fixture 
   const job = workflow.jobs.unit;
   const command = job.steps.find((step) => step.run?.startsWith("bun run test "))?.run;
   if (!command) throw new Error("unit job needs its test runner command");
-  // Every UI change runs the full set (scripts/affected-workspaces.ts), so the full shard count covers it.
+  // Use the full shard count to cover shared UI and application-owned Notebooks suites.
   const total = fullCounts.unit;
   const options = parseArgs(
     command
@@ -538,17 +544,17 @@ test("CI unit shards run every UI test file exactly once, including the fixture 
   const selected: string[] = [];
   let packedChecks = 0;
   for (const suite of suites) {
-    if (suite.name === "@k2b/ui behavior") {
+    if (suite.name.endsWith(" behavior")) {
       selected.push(...suite.command.filter((arg) => behaviorTest.test(arg)).map((file) => file.slice(cwd.length + 1)));
       continue;
     }
     const script = scripts[suite.command[2]!];
-    if (!script) throw new Error(`missing UI test part: ${suite.name}`);
+    if (!script) throw new Error(`missing test part: ${suite.name}`);
     if (script.includes("bun run scripts/check-packed-consumer.ts")) packedChecks += 1;
     selected.push(...filesForScript(script));
   }
   expect([...filesForScript(scripts.test!), ...files.filter((file) => behaviorTest.test(file))].toSorted()).toEqual(expected.toSorted());
-  expect(packedChecks).toBe(1);
+  expect(packedChecks).toBe(workspace === "ui" ? 1 : 0);
   expect(selected.toSorted()).toEqual(expected.toSorted());
   expect(new Set(selected).size).toBe(expected.length);
 });
