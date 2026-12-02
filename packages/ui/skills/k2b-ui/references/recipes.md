@@ -433,11 +433,14 @@ there is nothing to show), its `Mark` in the app's colour, its name and
 ![states at 390 px](../images/states-390.png)
 
 A list with a `StatusRow` and its states in the place of the rows:
-`Empty` for nothing yet and another `Empty` for nothing behind a
-filter, `Loading` with the rows and lines that usually come, `Failed`
-with "Erneut versuchen". A `Notice tone="bad"` names the deed for a
+`Empty` for nothing yet and another `Empty` for nothing behind a filter,
+`Failed` with "Erneut versuchen". A `Notice tone="bad"` names the deed for a
 problem a person must fix; a connection that retries on its own says so in
 the `StatusRow` facts.
+
+SSR supplies the initial rows; this recipe has no loading scene. For marked
+later loads and their exact shapes, use `mockup/starter.html` and
+[the loading rules](look.md#loading-without-real-content).
 
 - The head and the status row never move between the states.
 
