@@ -27,7 +27,7 @@ export function CommentSheet(props: { ui: CommentsUi; open: boolean; onOpenChang
   };
   const list = () => (
     <Show when={!ui.store.error()} fallback={<CommentsFailed text={t().loadFailed} onRetry={() => void ui.store.refresh()} />}>
-      <Show when={ui.store.projection()} fallback={<CommentsLoading />}>
+      <Show when={ui.store.projection()} fallback={<CommentsLoading rows={3} />}>
         <Show when={ui.counts().resolved || ids().length}>
           <div class="notebook-comments-sheet" aria-live="polite">
             <Show when={ui.counts().resolved}>

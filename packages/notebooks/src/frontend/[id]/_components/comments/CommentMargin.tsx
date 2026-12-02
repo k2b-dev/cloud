@@ -286,9 +286,17 @@ export function CommentMargin(props: Props) {
           <aside class="notebook-comments" aria-label={t().comments} style={{ left: `${col().right + GAP}px` }} onKeyDown={onKeyDown}>
             {head()}
             <Show when={!ui.store.projection() && !ui.store.error()}>
-              <div class="notebook-comments__skeleton" style={{ top: `${MIN_TOP}px` }}>
-                <CommentsLoading />
-              </div>
+              <For each={[0, 1]}>
+                {(index) => (
+                  <div
+                    class="notebook-comments__skeleton"
+                    style={{ top: `${MIN_TOP + index * 96}px` }}
+                    aria-hidden={index ? "true" : undefined}
+                  >
+                    <CommentsLoading rows={1} />
+                  </div>
+                )}
+              </For>
             </Show>
             <Show when={ui.store.projection()}>
               <For each={visibleIds()}>

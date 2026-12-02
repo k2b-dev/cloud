@@ -1940,9 +1940,10 @@
 .notebook-comments-sheet .notebook-comment:not([data-active]) > .notebook-comment__text {
   display: block;
 }
+/* The row's own 20 px edge puts its face where a card's face stands (12 px). */
 .notebook-comments__skeleton {
   position: absolute;
-  inset-inline: 0;
+  inset-inline: -0.5rem;
 }
 .notebook-comments-open {
   position: absolute;

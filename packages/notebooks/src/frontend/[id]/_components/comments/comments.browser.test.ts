@@ -340,6 +340,102 @@ describe("inline comments", () => {
       await close(page);
     }
   }, 60_000);
+
+  test("on a phone, a comment is written in the sheet with the caret in its field, and cancelling closes the sheet", async () => {
+    const page = await open("s=base", 390, 844);
+    try {
+      await select(page, "regelmäßiges Training");
+      await page.locator(".k2b-selection-toolbar").getByRole("button", { name: "Kommentieren" }).click();
+      await settle(page);
+      await settle(page);
+      const sheet = page.locator('[data-k2-part="Dialog"]');
+      expect(await sheet.textContent()).toContain("Kommentar zu „regelmäßiges Training“");
+      expect(await sheet.locator("textarea").evaluate((element) => element === document.activeElement)).toBe(true);
+      await sheet.getByRole("button", { name: "Abbrechen" }).click();
+      await settle(page);
+      await settle(page);
+      expect(await sheet.count()).toBe(0);
+    } finally {
+      await close(page);
+    }
+  }, 60_000);
+
+  test("on a phone, a comment resolved in the list is brought back by the toast's undo over the sheet", async () => {
+    const page = await open("s=base", 390, 844);
+    try {
+      await openCommentsOnPhone(page);
+      await settle(page);
+      await settle(page);
+      const sheet = page.locator('[data-k2-part="Dialog"]');
+      const card = sheet.locator("[data-annotation-card]", { hasText: "Sommerferien" });
+      await card.focus();
+      await card.getByRole("button", { name: "Als erledigt markieren" }).click();
+      await settle(page);
+      await settle(page);
+      expect(await card.count()).toBe(0);
+      await page.getByRole("button", { name: "Rückgängig" }).click();
+      await settle(page);
+      await settle(page);
+      expect(await page.locator("[data-annotation-card]", { hasText: "Sommerferien" }).count()).toBe(1);
+    } finally {
+      await close(page);
+    }
+  }, 60_000);
+
+  test("with dots beside the lines, the list opens as a dialog and a comment chosen there opens at its passage", async () => {
+    const page = await open("s=base&panel", 1440);
+    try {
+      await page.getByRole("button", { name: "Kommentare, 5 offen" }).click();
+      await settle(page);
+      await settle(page);
+      const dialog = page.locator('[data-k2-part="Dialog"]');
+      expect(await dialog.locator("[data-annotation-card]").count()).toBe(5);
+      await dialog.locator(".notebook-comment__text", { hasText: "Sommerferien" }).click();
+      await settle(page);
+      await settle(page);
+      expect(await dialog.count()).toBe(0);
+      expect(await page.locator(".notebook-comments-popover [data-annotation-card][data-active]").textContent()).toContain("Sommerferien");
+      // The chosen comment closes by itself; the list does not come back.
+      await page.locator(".notebook-comments-popover [data-annotation-card]").focus();
+      await page.keyboard.press("Escape");
+      await settle(page);
+      expect(await page.locator(".notebook-comments-popover").count()).toBe(0);
+      expect(await dialog.count()).toBe(0);
+    } finally {
+      await close(page);
+    }
+  }, 60_000);
+
+  test("Enter sends a reply, Shift+Enter starts a line, and a card's menu keeps the card open", async () => {
+    const page = await open("s=base");
+    try {
+      await page.locator(".cm-editor .cm-annotation").first().click();
+      await settle(page);
+      const card = page.locator("[data-annotation-card][data-active]");
+      await card.getByRole("button", { name: "Weitere Aktionen" }).click();
+      await settle(page);
+      await page.getByRole("menuitem", { name: "Link kopieren" }).click();
+      await settle(page);
+      expect(await card.count()).toBe(1);
+      const reply = card.getByRole("textbox", { name: "Antworten" });
+      await reply.click();
+      await page.keyboard.type("Erste Zeile");
+      await page.keyboard.press("Shift+Enter");
+      await page.keyboard.type("zweite Zeile");
+      expect(await reply.inputValue()).toBe("Erste Zeile\nzweite Zeile");
+      expect(server.calls.filter((call) => call.path.endsWith("/replies"))).toHaveLength(0);
+      await page.keyboard.press("Enter");
+      await settle(page);
+      await settle(page);
+      const sent = server.calls.filter((call) => call.method === "POST" && call.path.endsWith("/replies"));
+      expect(sent).toHaveLength(1);
+      expect(sent[0]!.body).toMatchObject({ body: "Erste Zeile\nzweite Zeile" });
+      expect(await reply.inputValue()).toBe("");
+    } finally {
+      await close(page);
+    }
+  }, 60_000);
+
   test("a reply being typed survives a live reload of the comments", async () => {
     const page = await open("s=base");
     try {

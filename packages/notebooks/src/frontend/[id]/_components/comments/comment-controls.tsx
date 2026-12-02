@@ -57,8 +57,8 @@ export const CommentField = (props: {
   return props.shownLabel ? <Field label={props.label}>{input()}</Field> : input(props.label);
 };
 
-/** The margin while the comments load: two cards' shape, where the first cards will stand. */
-export const CommentsLoading = () => <Loading rows={2} lines={2} lead="avatar" />;
+/** Comments on their way: a card's shape per row. */
+export const CommentsLoading = (props: { rows: number }) => <Loading rows={props.rows} lines={2} lead="avatar" />;
 
 /** The list's states in the sheet: a load that failed with its retry, and no comments yet. */
 export const CommentsFailed = (props: { text: string; onRetry: () => void }) => <Failed text={props.text} onRetry={props.onRetry} />;
