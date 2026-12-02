@@ -381,6 +381,44 @@ test.each([1440, 390])(
   60_000,
 );
 
+test("versions opened on a narrower screen do not retain the previous container width", async () => {
+  const page = await open("ablagen-inhalt");
+  let release = () => {};
+  try {
+    let calls = 0;
+    await page.route("**/api/filesv2/admin/versions*", async (route) => {
+      if (calls++ > 0)
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      await route.fulfill({
+        json: [{ id: "v1", created: "2026-11-29T12:00:00Z", size: 42, comment: "Alte Fassung", author: "Mira", pinned: false }],
+      });
+    });
+    const versions = page.getByRole("button", { name: /^Versionen von/, includeHidden: true }).first();
+    await versions.evaluate((node: HTMLButtonElement) => node.click());
+    const dialog = page.getByRole("dialog", { name: "Versionen", exact: true });
+    await dialog.getByRole("cell", { name: /Alte Fassung/ }).waitFor();
+    await dialog.getByRole("button", { name: "Schließen", exact: true }).last().click();
+    await dialog.waitFor({ state: "hidden" });
+    await page.setViewportSize({ width: 390, height: 900 });
+    await versions.evaluate((node: HTMLButtonElement) => node.click());
+    const table = dialog.locator("table[data-loading]");
+    await table.waitFor();
+    await settled(page);
+    const widths = await table.evaluate((node) => ({
+      table: node.getBoundingClientRect().width,
+      parent: node.parentElement!.getBoundingClientRect().width,
+    }));
+    expect(widths.table).toBeLessThanOrEqual(widths.parent);
+    release();
+    await dialog.getByRole("cell", { name: /Alte Fassung/ }).waitFor();
+  } finally {
+    release();
+    await page.close();
+  }
+}, 60_000);
+
 test.each([1440, 390])(
   "activity footers retain their boxes and remove every prior word during a source read (%s)",
   async (width) => {

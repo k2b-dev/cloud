@@ -13,8 +13,10 @@ export function pendingLayout(source: Accessor<unknown>, pending: Accessor<boole
       const times = [...root!.querySelectorAll(".fa-prow .fa-time")].map((cell) => cell.getBoundingClientRect().width);
       const heights = [...table.querySelectorAll("tbody tr:not([data-day])")].map((row) => row.getBoundingClientRect().height);
       const width = table.getBoundingClientRect().width;
+      const available = table.parentElement?.clientWidth ?? 0;
       return {
-        width: width || previous.width,
+        // A fitting table follows its container after a resize; only intrinsic overflow needs a minimum.
+        width: width === 0 ? previous.width : width > available + 1 ? width : 0,
         columns: columns.some((width) => width > 0) ? columns : previous.columns,
         times: times.some((width) => width > 0) ? times : previous.times,
         heights: heights.some((height) => height > 0) ? heights : previous.heights,
