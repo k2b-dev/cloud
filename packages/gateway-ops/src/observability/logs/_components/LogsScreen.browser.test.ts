@@ -180,7 +180,18 @@ describe("the log list on v2", () => {
         expect(calls).toEqual([]);
         const row = view === desktop ? '[data-k2-part="Table"] tbody tr' : '.k2-table-phone [data-k2-part="Row"]';
         const count = await tab.locator(row).count();
-        const top = (await tab.locator(row).first().boundingBox())!.y;
+        const rowBox = (await tab.locator(row).first().boundingBox())!;
+        const top = rowBox.y;
+        const head = await tab.locator('[data-k2-part="Table"] thead th').evaluateAll((cells) =>
+          cells.map((cell) => {
+            const { x, width, height } = cell.getBoundingClientRect();
+            return { x, width, height };
+          }),
+        );
+        const lead = (await tab
+          .locator(view === desktop ? `${row} td` : `${row} .k2-row-l1`)
+          .first()
+          .boundingBox())!.x;
         const search = tab.getByRole("searchbox", { name: "Search messages" });
         await search.fill("Greylisting");
         const requested = tab.waitForRequest(listRequest);
@@ -192,6 +203,22 @@ describe("the log list on v2", () => {
         expect(await tab.locator(row).count()).toBe(view === desktop ? count : 0);
         // settled: the deliberately held later read is the subject; its replacement starts at the same place.
         expect((await tab.locator(placeholder).first().boundingBox())!.y).toBe(top);
+        // Phone wrapping is covered by the explicit shared Loading-height regression below.
+        if (view === desktop) expect((await tab.locator(placeholder).first().boundingBox())!.height).toBe(rowBox.height);
+        expect(
+          await tab.locator('[data-k2-part="Table"] thead th').evaluateAll((cells) =>
+            cells.map((cell) => {
+              const { x, width, height } = cell.getBoundingClientRect();
+              return { x, width, height };
+            }),
+          ),
+        ).toEqual(head);
+        expect(
+          (await tab
+            .locator(view === desktop ? `${placeholder} td` : `${placeholder} .k2-row-l1`)
+            .first()
+            .boundingBox())!.x,
+        ).toBe(lead);
         await shoot(tab, `later-load-light-${view.width}`);
         await search.fill("Upstream mail");
         await search.press("Enter");

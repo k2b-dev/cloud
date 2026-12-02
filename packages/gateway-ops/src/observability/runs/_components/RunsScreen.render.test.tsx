@@ -146,6 +146,10 @@ describe("the runs list on the server", () => {
     );
     expect(notice?.getAttribute("role")).toBe("alert");
     expect(notice?.textContent).toContain("Erneut versuchen");
+    expect(notice?.textContent).toContain("Die anderen Arten zeigen, was sie haben.");
+    const onlyKind = renderToString(() => createComponent(RunsScreenFixture, { search: "kind=delivery", data: "storefailed" }));
+    expect(onlyKind).toContain("Zustellungen waren nicht lesbar.");
+    expect(onlyKind).not.toContain("Die anderen Arten zeigen, was sie haben.");
     for (const element of body.querySelectorAll("*")) element.after(" ");
     const text = body.textContent?.replace(/\s+/g, " ") ?? "";
     expect(text).toContain("Jobs");

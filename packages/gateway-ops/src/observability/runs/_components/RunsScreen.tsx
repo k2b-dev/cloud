@@ -156,7 +156,7 @@ export default function RunsScreen(props: RunsScreenProps) {
         return { source, list: null, minutes: { minutes: body.minutes, error: null } };
       }
       const response = await client.index.$get({ query: params }, { init: { signal: abortSignal } });
-      if (!response.ok) throw new Error(t().unavailable({ kind: t().runs }));
+      if (!response.ok) throw new Error(t().runsUnavailable);
       return { source, list: await response.json(), minutes: null };
     },
   });
@@ -169,6 +169,7 @@ export default function RunsScreen(props: RunsScreenProps) {
   const failed = createMemo<boolean>((failed) => Boolean(snapshot.error()) || (snapshot.refreshing() && failed), false);
   // Keep the summary during the first read; a failed source's retry waits for fresh data before restoring it.
   const failedSource = () => failed() && !sameSource();
+  const replacing = () => loading() && !sameSource();
   const load = (next: RunsState) => {
     const nextSource = sourceFor(next, page());
     if (source() === nextSource) return snapshot.refresh();
@@ -548,13 +549,15 @@ export default function RunsScreen(props: RunsScreenProps) {
       <For each={!failedSource() ? parts().filter((part) => part.error) : []}>
         {(part) => (
           <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void load(state()) }]}>
-            {t().unavailable({ kind: kindLabel(part.kind) })}
+            {parts().some((other) => other.kind !== part.kind && other.rows.length > 0)
+              ? t().unavailable({ kind: kindLabel(part.kind) })
+              : t().kindUnavailable({ kind: kindLabel(part.kind) })}
           </Notice>
         )}
       </For>
       <Show when={sameSource() && failed() && snapshot.data()?.list}>
         <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void load(state()) }]}>
-          {t().unavailable({ kind: t().runs })}
+          {t().runsUnavailable}
         </Notice>
       </Show>
       <Show when={!failedSource() && unreadFigures()}>
@@ -663,27 +666,12 @@ export default function RunsScreen(props: RunsScreenProps) {
             <span>{!failedSource() ? lead() : null}</span>
             <ListOrder query={query()} state={state()} onChange={change} />
           </div>
-          {/* Another source uses the public table's row placeholders; same-source refreshes keep the custom rows. */}
+          {/* Another source uses blank cells in this same port; quiet refreshes keep the mounted rows. */}
           <Show
-            when={sameSource() && snapshot.data()?.list}
+            when={snapshot.data()?.list && (sameSource() || loading())}
             fallback={
-              <Show when={loading()} fallback={<Failed text={t().unavailable({ kind: t().runs })} onRetry={() => void load(state())} />}>
-                <Show when={rows().length > 0} fallback={<Loading />}>
-                  <Table
-                    label={t().runs}
-                    rows={rows()}
-                    rowKey={(row) => `${row.ref.kind}:${row.ref.id}`}
-                    loading={{ rows: rows().length + (parts().length > 1 ? groups().length : 0), lines: 1 }}
-                    phone={(row) => ({ lines: [row.name, row.detail] })}
-                    columns={[
-                      { title: t().run, cell: (row) => row.name },
-                      { title: t().status, cell: (row) => statusLabel(row.status) },
-                      { title: t().app, cell: (row) => appLabel(row.appId), drop: true },
-                      { title: t().started, cell: (row) => startedAt(row.at) },
-                      { title: t().duration, cell: (row) => (row.durationMs === null ? null : duration()(row.durationMs)), drop: true },
-                    ]}
-                  />
-                </Show>
+              <Show when={loading()} fallback={<Failed text={t().runsUnavailable} onRetry={() => void load(state())} />}>
+                <Loading />
               </Show>
             }
           >
@@ -701,7 +689,7 @@ export default function RunsScreen(props: RunsScreenProps) {
                 )
               }
             >
-              <table class="gw-rn-tbl gw-rn-hide-p" aria-label={t().runs}>
+              <table class="gw-rn-tbl gw-rn-hide-p" aria-label={t().runs} aria-busy={replacing() || undefined}>
                 <thead>
                   <tr>
                     <th>{t().run}</th>
@@ -720,10 +708,19 @@ export default function RunsScreen(props: RunsScreenProps) {
                     {(group) => (
                       <>
                         <Show when={parts().length > 1}>
-                          <tr class="gw-rn-grp">
+                          <tr class="gw-rn-grp" data-loading={replacing() ? "" : undefined} aria-hidden={replacing() || undefined}>
                             <td colSpan={props.run ? 3 : 5}>
-                              <b>{kindLabel(group.kind)}</b>
-                              {group.count}
+                              <Show
+                                when={!replacing()}
+                                fallback={
+                                  <b>
+                                    <span class="gw-rn-skel" />
+                                  </b>
+                                }
+                              >
+                                <b>{kindLabel(group.kind)}</b>
+                                {group.count}
+                              </Show>
                             </td>
                           </tr>
                         </Show>
@@ -732,25 +729,53 @@ export default function RunsScreen(props: RunsScreenProps) {
                             const app = appOf(row.appId);
                             const tone = toneOf(row.status);
                             return (
-                              <tr aria-current={current(row) ? "true" : undefined}>
+                              <tr
+                                data-loading={replacing() ? "" : undefined}
+                                aria-hidden={replacing() || undefined}
+                                aria-current={!replacing() && current(row) ? "true" : undefined}
+                              >
                                 <td>
-                                  <a class="gw-rn-cellnm" href={openOf(row).href}>
-                                    <span class="gw-mark" style={{ "--gw-c": app.color }} aria-hidden="true">
-                                      <Icon name={app.icon} />
+                                  <Show
+                                    when={!replacing()}
+                                    fallback={
+                                      <span class="gw-rn-cellnm">
+                                        <span class="gw-mark gw-rn-blank-mark" />
+                                        <span class="gw-rn-skel" />
+                                      </span>
+                                    }
+                                  >
+                                    <a class="gw-rn-cellnm" href={openOf(row).href}>
+                                      <span class="gw-mark" style={{ "--gw-c": app.color }} aria-hidden="true">
+                                        <Icon name={app.icon} />
+                                      </span>
+                                      <b>{row.name}</b>
+                                      <span class="gw-rn-meta gw-rn-wide">{[row.detail, mailLine(row)].filter(Boolean).join(" · ")}</span>
+                                    </a>
+                                  </Show>
+                                </td>
+                                <td>
+                                  <Show when={!replacing()} fallback={<span class="gw-rn-skel" />}>
+                                    <span class="gw-state" data-tone={tone}>
+                                      <span class="gw-dot" data-tone={tone} />
+                                      {statusLabel(row.status)}
                                     </span>
-                                    <b>{row.name}</b>
-                                    <span class="gw-rn-meta gw-rn-wide">{[row.detail, mailLine(row)].filter(Boolean).join(" · ")}</span>
-                                  </a>
+                                  </Show>
                                 </td>
-                                <td>
-                                  <span class="gw-state" data-tone={tone}>
-                                    <span class="gw-dot" data-tone={tone} />
-                                    {statusLabel(row.status)}
-                                  </span>
+                                <td class="gw-rn-wide gw-rn-hide-m">
+                                  <Show when={!replacing()} fallback={<span class="gw-rn-skel" />}>
+                                    {app.label}
+                                  </Show>
                                 </td>
-                                <td class="gw-rn-wide gw-rn-hide-m">{app.label}</td>
-                                <td class="gw-mono gw-rn-at">{startedAt(row.at)}</td>
-                                <td class="gw-rn-wide gw-rn-num">{row.durationMs === null ? "—" : (duration()(row.durationMs) ?? "—")}</td>
+                                <td class="gw-mono gw-rn-at">
+                                  <Show when={!replacing()} fallback={<span class="gw-rn-skel" />}>
+                                    {startedAt(row.at)}
+                                  </Show>
+                                </td>
+                                <td class="gw-rn-wide gw-rn-num">
+                                  <Show when={!replacing()} fallback={<span class="gw-rn-skel" />}>
+                                    {row.durationMs === null ? "—" : (duration()(row.durationMs) ?? "—")}
+                                  </Show>
+                                </td>
                               </tr>
                             );
                           }}
@@ -760,14 +785,23 @@ export default function RunsScreen(props: RunsScreenProps) {
                   </For>
                 </tbody>
               </table>
-              <ul class="gw-rn-rows" aria-label={t().runs}>
+              <ul class="gw-rn-rows" aria-label={t().runs} aria-busy={replacing() || undefined}>
                 <For each={groups()}>
                   {(group) => (
                     <>
                       <Show when={parts().length > 1}>
-                        <li class="gw-rn-rgrp">
-                          <b>{kindLabel(group.kind)}</b>
-                          {group.count}
+                        <li class="gw-rn-rgrp" data-loading={replacing() ? "" : undefined} aria-hidden={replacing() || undefined}>
+                          <Show
+                            when={!replacing()}
+                            fallback={
+                              <b>
+                                <span class="gw-rn-skel" />
+                              </b>
+                            }
+                          >
+                            <b>{kindLabel(group.kind)}</b>
+                            {group.count}
+                          </Show>
                         </li>
                       </Show>
                       <For each={group.rows}>
@@ -775,20 +809,42 @@ export default function RunsScreen(props: RunsScreenProps) {
                           const app = appOf(row.appId);
                           const tone = toneOf(row.status);
                           return (
-                            <li>
-                              <a class="gw-rn-r" href={openOf(row).href} aria-current={current(row) ? "true" : undefined}>
-                                <span class="gw-mark" data-size="28" style={{ "--gw-c": app.color }} aria-hidden="true">
-                                  <Icon name={app.icon} />
-                                </span>
-                                <span class="gw-rn-r-main">
-                                  <b>{row.name}</b>
-                                  <span class="gw-rn-r-meta">{[app.label, startedAt(row.at), row.detail].filter(Boolean).join(" · ")}</span>
-                                </span>
-                                <span class="gw-state" data-tone={tone}>
-                                  <span class="gw-dot" data-tone={tone} />
-                                  {statusLabel(row.status)}
-                                </span>
-                              </a>
+                            <li data-loading={replacing() ? "" : undefined} aria-hidden={replacing() || undefined}>
+                              <Show
+                                when={!replacing()}
+                                fallback={
+                                  <div class="gw-rn-r">
+                                    <span class="gw-mark gw-rn-blank-mark" data-size="28" />
+                                    <span class="gw-rn-r-main">
+                                      <b>
+                                        <span class="gw-rn-skel" />
+                                      </b>
+                                      <span class="gw-rn-r-meta">
+                                        <span class="gw-rn-skel" />
+                                      </span>
+                                    </span>
+                                    <span class="gw-state">
+                                      <span class="gw-rn-skel" />
+                                    </span>
+                                  </div>
+                                }
+                              >
+                                <a class="gw-rn-r" href={openOf(row).href} aria-current={current(row) ? "true" : undefined}>
+                                  <span class="gw-mark" data-size="28" style={{ "--gw-c": app.color }} aria-hidden="true">
+                                    <Icon name={app.icon} />
+                                  </span>
+                                  <span class="gw-rn-r-main">
+                                    <b>{row.name}</b>
+                                    <span class="gw-rn-r-meta">
+                                      {[app.label, startedAt(row.at), row.detail].filter(Boolean).join(" · ")}
+                                    </span>
+                                  </span>
+                                  <span class="gw-state" data-tone={tone}>
+                                    <span class="gw-dot" data-tone={tone} />
+                                    {statusLabel(row.status)}
+                                  </span>
+                                </a>
+                              </Show>
                             </li>
                           );
                         }}
