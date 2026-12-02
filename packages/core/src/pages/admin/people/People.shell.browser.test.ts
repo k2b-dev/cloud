@@ -310,7 +310,8 @@ describe("Personen in the Cloud shell", () => {
         .first()
         .evaluate((element) => element.scrollTo(0, element.scrollHeight));
       await list.getByText("Person 00230").waitFor();
-      expect(await list.getByRole("listitem").last().getAttribute("aria-setsize")).toBe("230");
+      // 230 accounts and the one head "Alle anderen": every entry counts
+      expect(await list.getByRole("listitem").last().getAttribute("aria-setsize")).toBe("231");
       // all-forms: also after the whole list is loaded
       expect(await list.getByRole("listitem").count()).toBeLessThan(40);
       expect(errors).toEqual([]);
