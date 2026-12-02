@@ -503,7 +503,7 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
   await runCheckpoint(true);
   const transactionStartedAt = Date.now();
   const adminsBeforeSync = await listUsableAdmins(sql);
-  const syncedUserIdByUid = await sql.begin(async (tx) => {
+  const { syncedUserIdByUid, groupSnapshotAt } = await sql.begin(async (tx) => {
     // 1. Upsert active IPA users by directory identity (entry ID, else username for an unbound account).
     //    Email never selects an account: a shared or reused address is reported as a conflict instead.
     const claimedRowIds = new Set<string>();
@@ -867,7 +867,8 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
     if (managerGroupRows.length > 0) {
       await tx`INSERT INTO auth.group_manager_groups_v2 ${sql(managerGroupRows, "group_id", "manager_group_id")} ON CONFLICT DO NOTHING`;
     }
-    return syncedUserIdByUid;
+    const [snapshot] = await tx<{ at: string }[]>`SELECT now()::text AS at`;
+    return { syncedUserIdByUid, groupSnapshotAt: snapshot!.at };
   });
   // A crash between transactions is repaired by the next full run. Sign-in sync never reports administrators.
   await sql.begin(async (tx) => {
@@ -910,6 +911,7 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
   const transactionDurationMs = Date.now() - transactionStartedAt;
 
   log.info("Sync complete", {
+    groupSnapshotAt,
     durationMs: Date.now() - startedAt,
     snapshotFetchDurationMs,
     transactionDurationMs,

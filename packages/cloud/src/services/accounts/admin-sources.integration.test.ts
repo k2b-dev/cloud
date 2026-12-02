@@ -61,6 +61,25 @@ suiteFor("database", "valkey")("administrator source ownership", () => {
     expect(await changeSourceAdminOwner(authority, "freeipa", true, preview)).toMatchObject({ ok: false, code: "ADMIN_PREVIEW_CHANGED" });
     expect((await sql`SELECT may_set_admin FROM auth.sources WHERE id='freeipa'`)[0]?.may_set_admin).toBe(false);
   });
+  test("reenabling after a long Core-owned interval applies remembered claims without reviving older reports", async () => {
+    const id = await person("long-off", "freeipa", false, false);
+    await sql.begin((tx) => applySourceAdmins(tx, "freeipa", [{ id, admin: true, observedAt: "2029-01-01T00:00:00Z" }]));
+    setSystemTime(new Date("2031-01-02T03:04:05Z"));
+    const signIn = await createTestBrowserSignIn(admin);
+    authority = {
+      ...authority,
+      credentialProof: { kind: "session", userId: admin, sid: signIn.sid, authEpoch: 0, expiresAt: "2031-01-02T04:04:05Z" },
+    };
+    const preview = await previewSourceAdminOwner(authority, "freeipa");
+    expect(preview).toEqual({ granted: [id], revoked: [] });
+    expect(await changeSourceAdminOwner(authority, "freeipa", true, preview)).toMatchObject({ ok: true });
+    await sql.begin((tx) => applySourceAdmins(tx, "freeipa", [{ id, admin: false, observedAt: "2031-01-02T03:04:05Z" }]));
+    await sql.begin((tx) => applySourceAdmins(tx, "freeipa", [{ id, admin: true, observedAt: "2030-01-02T03:04:05Z" }]));
+    expect((await sql`SELECT is_admin,admin_claim FROM auth.users WHERE id=${id}::uuid`)[0]).toMatchObject({
+      is_admin: false,
+      admin_claim: false,
+    });
+  });
   test("taking source ownership fails as a whole if the claims remove the last permanent administrator", async () => {
     const id = await person("last", "freeipa", true, false);
     await sql`INSERT INTO auth.webauthn_credentials(user_id,name,credential_id,public_key,rp_id) VALUES (${id}::uuid,'Key','last',${new Uint8Array([1])},'localhost')`;

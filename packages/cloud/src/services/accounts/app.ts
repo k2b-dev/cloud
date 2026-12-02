@@ -247,7 +247,9 @@ const recordCompletedMutation = <T>(params: {
   metadata?: Record<string, unknown> | null;
   result: Result<T>;
 }) =>
-  !params.result.ok && params.result.error.code === "LAST_ADMIN"
+  !params.result.ok &&
+  (params.result.error.code === "LAST_ADMIN" ||
+    (params.action.startsWith("accounts.group.") && ["ADMIN_REMOVE_FIRST", "ADMIN_SCOPE_UNCERTAIN"].includes(params.result.error.code)))
     ? Promise.resolve(params.result)
     : params.result.ok
       ? audit.recordResultAfterSideEffect(params)
@@ -1147,6 +1149,7 @@ export const accountsAppService = {
         if (accessError) return accessError;
         const result = fromMutationResult(
           await groups.removeMember({
+            actor: config.actor,
             id: config.id,
             provider: config.provider,
             user: config.userId,

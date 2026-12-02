@@ -58,6 +58,15 @@ change source ownership. `403 REAUTHENTICATE` asks for a fresh sign-in;
 `409 ADMIN_UPGRADE_PENDING` asks the person to wait until six minutes after the
 upgrade. Core itself has no source-ownership switch.
 
+While FreeIPA owns administrator authority, changing `freeipa.admin_groups`
+requires the same browser proof, recent sign-in and upgrade wait. Preview a
+proposed mapping with repeated `adminGroups` query values on
+`GET /account-sources/freeipa/preview`, then pass that exact `{granted,revoked}`
+list as `confirmedAdmins` with the ordinary settings bulk `PUT`. Bulk resets
+use the default mapping's preview. A plain settings `DELETE` cannot confirm a
+mapping reset while source ownership is on. Empty mapping lists return `400`
+regardless of ownership. Preview and list responses are never cached.
+
 `cld admin accounts sources list` reads the same state; JSON output includes
 the individual protected reports and warnings. It does not change ownership.
 For rollout timing and recovery, see

@@ -53,15 +53,30 @@ audit records when no usable administrator remains.
 Passkeys count as a sign-in method only for their registered RP hostname. Core
 marks existing passkeys with the current `app.url` hostname during the upgrade
 and revisits unmarked keys from older registration processes at each start.
-Changing that hostname requires another working sign-in method; keys for the
-previous hostname do not protect a later removal of the replacement method.
+At a hostname change, unmarked keys become unknown; keys subsequently written
+by older processes also remain unknown. They do not count as a usable
+administrator sign-in method. Register a passkey on the new hostname to use it
+there. Changing that hostname requires another working sign-in method; keys for
+the previous hostname do not protect a later removal of the replacement method.
 
 Before switching a Core account to FreeIPA, or deleting, returning or removing
-realm membership from a FreeIPA administrator, remove its administrator
-authority through its current owner. Cloud
-checks this before contacting the directory. A grant made while the directory
-operation runs cannot reverse that operation; the audit records a resulting
+realm or synchronization-scope membership from a FreeIPA administrator, remove
+its administrator authority through its current owner. Cloud checks this before
+contacting the directory. A grant made while the directory operation runs cannot
+reverse that operation; the audit records a resulting
 loss of the last usable administrator.
+
+Deleting a directory group checks its nested members too. If the local group
+mirror cannot establish the administrators' scope or be verified against the
+last complete sync, Cloud refuses the change with `ADMIN_SCOPE_UNCERTAIN`.
+Refresh the complete mirror, including groups needed to establish scope, then
+retry. Changes to the realm and synchronization-scope settings must also
+preserve the last usable administrator and the last usable administrator
+without an expiry date.
+
+While FreeIPA determines administrators, changing `freeipa.admin_groups`
+requires the same recent browser sign-in and confirmed preview as changing
+ownership. An empty administrator-group list is always refused.
 
 Expiry cleanup skips accounts renewed before its directory deletion starts.
 Once that deletion succeeds, Cloud commits the deletion or return even if a

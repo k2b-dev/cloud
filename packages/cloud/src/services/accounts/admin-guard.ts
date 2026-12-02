@@ -17,6 +17,7 @@ export const touchesAdminSignIn = (keys: string[]): boolean =>
       "app.url",
       "user.app_approval.enabled",
       "user.app_approval.origin",
+      "freeipa.admin_groups",
       "freeipa.enable",
       "freeipa.url",
       "freeipa.service_user",
@@ -39,6 +40,11 @@ export const lockAdmins = async (tx: SQL): Promise<void> => {
   const [isolation] = await tx`SELECT current_setting('transaction_isolation') AS level`;
   if (isolation?.level !== "read committed") throw new Error("Administrator changes require READ COMMITTED");
   await tx`SELECT pg_advisory_xact_lock(hashtextextended('core.auth.admins', 0))`;
+};
+
+/** Readers hold a shared lock across their multi-statement snapshot. */
+export const lockAdminsShared = async (tx: SQL): Promise<void> => {
+  await tx`SELECT pg_advisory_xact_lock_shared(hashtextextended('core.auth.admins',0))`;
 };
 
 /** Configuration, never network reachability, determines whether a credential is usable. */

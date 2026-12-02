@@ -1,4 +1,4 @@
-import { AdminGuardError, touchesAdminSignIn, withAdminTransaction } from "../services/accounts/admin-guard";
+import { AdminGuardError, listUsableAdmins, touchesAdminSignIn, withAdminTransaction } from "../services/accounts/admin-guard";
 /**
  * Admin API for platform-wide runtime settings.
  *
@@ -8,6 +8,7 @@ import { AdminGuardError, touchesAdminSignIn, withAdminTransaction } from "../se
  */
 
 import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { ObjectStoreConfigurationError, ObjectStoreConnectionError, testObjectStoreConnection } from "../_internal/object-store-config";
@@ -22,6 +23,8 @@ import { ConfigConflict } from "../services/config-conflict";
 import { validateFreeIpaCaCert } from "../services/freeipa-config";
 import { ImageMetadataError } from "../services/image-metadata";
 import { testFreeIpaConnection } from "../services/ipa/connection";
+import { guardIpaAdminScopeSettings } from "../services/ipa/admin-scope";
+import { ConfirmedBrowserSignInError } from "../services/session/recent";
 import { GotenbergRenderError, testGotenberg } from "../services/pdf";
 import * as settings from "../services/settings";
 import { SETTINGS_MAP, validateSettingValue } from "../services/settings/defaults";
@@ -29,7 +32,12 @@ import { lockLegalDocuments, touchesLegalDocuments } from "../services/settings/
 import { invalidateSettingsCacheForAdmin } from "../services/settings/store";
 import { assertSettingVersions } from "../services/settings/versions";
 import { adminSettingsEnvRoutes } from "./admin-settings-env";
-import { changeSourceAdminOwner, listAdminSources, previewSourceAdminOwner } from "../services/accounts/admin-sources";
+import {
+  changeSourceAdminOwner,
+  listAdminSources,
+  previewSourceAdminOwner,
+  requireAdminMappingConfirmation,
+} from "../services/accounts/admin-sources";
 
 const SourceAdminPreviewSchema = z.object({ granted: z.array(z.uuid()), revoked: z.array(z.uuid()) }).strict();
 const SourceOwnerSchema = z.object({ enabled: z.boolean(), confirmed: SourceAdminPreviewSchema.optional() }).strict();
@@ -40,6 +48,7 @@ const BulkUpdatesSchema = z
     resets: z.array(z.string()).optional().default([]),
     replaceUnreadable: z.array(z.string()).optional().default([]),
     expectedUpdatedAt: z.record(z.string(), z.string().nullable()).optional().default({}),
+    confirmedAdmins: SourceAdminPreviewSchema.optional(),
   })
   .strict();
 const BulkSaveSchema = z.union([
@@ -67,6 +76,8 @@ const GEO_KEY = "geo.api_key";
 const GEO_KEY_DEDICATED = "Set or remove the Geoapify key with /api/admin/core/geo/key, which verifies it first.";
 
 const INTEGER_FREEIPA_SETTINGS = new Set(["freeipa.sync_guard.max_user_changes", "freeipa.sync_guard.max_group_deletions"]);
+const changesIpaScope = (keys: string[]) =>
+  keys.some((key) => key === "freeipa.groups.base_sync" || key === "freeipa.groups.base_ipa_realm");
 
 const invalidateCommittedSettings = async (keys: readonly string[]): Promise<void> => {
   try {
@@ -121,12 +132,16 @@ const app = new Hono<AuthContext>()
       ...requiresAdmin,
       responses: {
         200: jsonResponse(SourceAdminPreviewSchema, "Accounts gaining or losing administrator authority"),
+        400: { description: "Invalid administrator group mapping" },
         404: { description: "Account source not found" },
       },
     }),
+    v("query", z.object({ adminGroups: z.union([z.string(), z.array(z.string())]).optional() })),
     async (c) => {
       c.header("Cache-Control", "no-store");
-      return c.json(await previewSourceAdminOwner(auth.getAuthority(c), c.req.param("source")));
+      const input = c.req.valid("query").adminGroups;
+      const groups = typeof input === "string" ? [input] : input;
+      return c.json(await previewSourceAdminOwner(auth.getAuthority(c), c.req.param("source")!, groups));
     },
   )
   .put(
@@ -347,15 +362,22 @@ const app = new Hono<AuthContext>()
       responses: {
         204: { description: "Settings saved" },
         400: jsonResponse(z.object({ message: z.string(), errors: z.record(z.string(), z.string()).optional() }), "Invalid settings"),
+        403: jsonResponse(
+          z.object({ message: z.string(), code: z.enum(["FORBIDDEN", "REAUTHENTICATE"]) }),
+          "A source-owned administrator mapping requires a recent direct browser sign-in",
+        ),
         409: jsonResponse(
-          z.object({ message: z.string(), errors: z.record(z.string(), z.string()), code: z.literal("setting_unreadable").optional() }),
-          "Stored setting unreadable or model access conflict",
+          z.union([
+            z.object({ message: z.string(), errors: z.record(z.string(), z.string()), code: z.literal("setting_unreadable").optional() }),
+            z.object({ message: z.string(), code: z.enum(["LAST_ADMIN", "ADMIN_PREVIEW_CHANGED", "ADMIN_UPGRADE_PENDING"]) }),
+          ]),
+          "Stored setting unreadable, access conflict, administrator protection, changed preview or upgrade wait",
         ),
       },
     }),
     v("json", BulkSaveSchema),
     async (c) => {
-      const { updates, resets, replaceUnreadable, expectedUpdatedAt } = c.req.valid("json");
+      const { updates, resets, replaceUnreadable, expectedUpdatedAt, confirmedAdmins } = c.req.valid("json");
       const replace = new Set(replaceUnreadable);
       const updateKeys = Object.keys(updates);
       const keys = [...updateKeys, ...resets];
@@ -436,6 +458,14 @@ const app = new Hono<AuthContext>()
           // versions it sends, as every change of a document and every acceptance do.
           if (touchesLegalDocuments([...Object.keys(validatedValues), ...resets])) await lockLegalDocuments(tx);
           await assertSettingVersions(expectedUpdatedAt, tx);
+          const beforeScope = changesIpaScope(keys) ? await listUsableAdmins(tx) : undefined;
+          if (keys.includes("freeipa.admin_groups"))
+            await requireAdminMappingConfirmation(
+              tx,
+              auth.getAuthority(c),
+              validatedValues["freeipa.admin_groups"] ?? SETTINGS_MAP.get("freeipa.admin_groups")!.default,
+              confirmedAdmins,
+            );
 
           for (const [key, value] of Object.entries(validatedValues)) {
             try {
@@ -458,6 +488,7 @@ const app = new Hono<AuthContext>()
               throw error;
             }
           }
+          if (beforeScope) await guardIpaAdminScopeSettings(tx, beforeScope);
           await audit.record(
             {
               action: "settings.update",
@@ -488,6 +519,7 @@ const app = new Hono<AuthContext>()
             );
         });
       } catch (error) {
+        if (error instanceof ConfirmedBrowserSignInError) return c.json({ message: error.message, code: error.code }, 403);
         if (error instanceof AdminGuardError) return c.json({ message: error.message, code: error.code }, 409);
         if (error instanceof settings.SettingUnreadableError) {
           return c.json(
@@ -505,6 +537,7 @@ const app = new Hono<AuthContext>()
             { code: error.code, current: error.current, key: error.key, changedBy: error.changedBy, changedAt: error.changedAt },
             409,
           );
+        if (error instanceof HTTPException) return error.getResponse();
         console.error("[settings] failed to commit settings update", error);
         return c.json(
           {
@@ -538,7 +571,10 @@ const app = new Hono<AuthContext>()
               write,
             )
         : (write: (tx: typeof sql) => Promise<void>) => sql.begin(write))(async (tx) => {
+        const beforeScope = changesIpaScope([key]) ? await listUsableAdmins(tx) : undefined;
+        if (key === "freeipa.admin_groups") await requireAdminMappingConfirmation(tx, auth.getAuthority(c), SETTINGS_MAP.get(key)!.default);
         await settings.remove(key, tx);
+        if (beforeScope) await guardIpaAdminScopeSettings(tx, beforeScope);
         await audit.record(
           { action: "settings.reset", outcome: "allowed", actor: { userId: c.get("user").id }, target: { type: "setting", id: key } },
           tx,
@@ -556,8 +592,10 @@ const app = new Hono<AuthContext>()
           );
       });
     } catch (error) {
+      if (error instanceof ConfirmedBrowserSignInError) return c.json({ message: error.message, code: error.code }, 403);
       if (error instanceof AdminGuardError) return c.json({ message: error.message, code: error.code }, 409);
       if (error instanceof settings.SettingUnreadableError) return error.getResponse();
+      if (error instanceof HTTPException) return error.getResponse();
       console.error(`[settings] failed to reset "${key}"`, error);
       return c.json({ message: "Reset failed" }, 500);
     }

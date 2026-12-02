@@ -752,6 +752,7 @@ export const CORE_SETTINGS = {
     description: "Reserved for older Cloud versions during the account administrator upgrade.",
   },
   "freeipa.admin_groups": {
+    validate: (value: unknown) => (Array.isArray(value) && value.length > 0 ? undefined : "Choose at least one administrator group."),
     kind: "string_list",
     label: "Admin Groups",
     default: ["admins"] as readonly string[],
