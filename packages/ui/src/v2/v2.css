@@ -10349,8 +10349,38 @@
     height: calc(var(--k2-loading-narrow) * 1lh);
   }
 }
-.k2-ui .k2-loading :is(.k2-row-time, .k2-row-marks, .k2-row-end > .k2-text, .k2-btn) > .k2-skel {
+.k2-ui .k2-loading :is(.k2-row-time, .k2-row-marks, .k2-row-end > .k2-text, .k2-btn) > .k2-skel,
+.k2-ui .k2-loading .k2-row-marks > .k2-chip > .k2-chip-text > .k2-skel {
   width: 48px;
+}
+/* the time stands at the end of its column, as its text does, so the bars end on one edge with the marks */
+.k2-ui .k2-loading .k2-row-time > .k2-skel {
+  margin-left: auto;
+}
+/* Keep the chip's first flex child's baseline, with the original square bar's width and appearance. */
+.k2-ui .k2-loading .k2-row-marks > .k2-chip {
+  background: none;
+  padding: 0;
+  gap: 0;
+}
+.k2-ui .k2-loading .k2-row-marks > .k2-chip > .k2-dot {
+  width: 0;
+  visibility: hidden;
+}
+.k2-ui .k2-loading .k2-row-marks:has(> .k2-held) {
+  position: relative;
+}
+.k2-ui .k2-loading .k2-row-marks > .k2-held > * {
+  margin-block: -4px;
+}
+.k2-ui .k2-loading .k2-row-marks > .k2-skel[data-over] {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: auto;
+  max-width: 100%;
+  height: 100%;
+  margin: 0;
 }
 .k2-ui .k2-loading .k2-btn[data-icon-only] > .k2-skel {
   width: 16px;

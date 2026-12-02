@@ -21,4 +21,4 @@ export {
   ViewFormSchema,
 } from "./schema";
 export { blocksSummary, blocksText } from "./text";
-export { type BlockContext, type BlockHost, validateBlocks } from "./validate";
+export { type BlockContext, type BlockHost, validateBlocks, WIDGET_BLOCK_LIMITS } from "./validate";

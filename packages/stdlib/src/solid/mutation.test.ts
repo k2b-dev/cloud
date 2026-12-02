@@ -555,6 +555,73 @@ describe("mutation status", () => {
     dispose();
   });
 
+  it("holds the failed call: its retry repeats that call after others ran, and a later end clears it", async () => {
+    const calls: string[] = [];
+    let failing = true;
+    const { result: m, dispose } = testRoot(() =>
+      mutation.create({
+        onBefore: (name: string) => ({ asked: name }),
+        mutation: async (name: string, { asked }) => {
+          calls.push(`${name} ${asked}`);
+          if (failing) throw new Error("refused");
+        },
+      }),
+    );
+    expect(m.failure()).toBeNull();
+    expect(await m.mutate("A")).toBe("error");
+    const failed = m.failure();
+    expect(failed).not.toBeNull();
+    failing = false;
+    expect(await m.mutate("B")).toBe("success");
+    expect(m.failure()).toBeNull();
+    expect(await failed!.retry()).toBe("success");
+    expect(calls).toEqual(["A A", "B B", "A A"]);
+    dispose();
+  });
+
+  it("a retry hands over the same variables and context: neither is copied", async () => {
+    const seen: unknown[] = [];
+    const context = { asked: 1 };
+    const vars = { name: "A" };
+    const { result: m, dispose } = testRoot(() =>
+      mutation.create({
+        onBefore: (_vars: { name: string }) => context,
+        mutation: async (value: { name: string }, { asked }) => {
+          seen.push(value, asked);
+          throw new Error("refused");
+        },
+      }),
+    );
+    await m.mutate(vars);
+    await m.failure()!.retry();
+    expect(seen[0]).toBe(vars);
+    expect(seen[2]).toBe(vars);
+    // the context is spread into each run's own, so its values are those of the first onBefore
+    expect([seen[1], seen[3]]).toEqual([1, 1]);
+    dispose();
+  });
+
+  it("holds a call that failed in onBefore, whose retry asks again", async () => {
+    let refused = true;
+    const asked: string[] = [];
+    const { result: m, dispose } = testRoot(() =>
+      mutation.create({
+        onBefore: (name: string) => {
+          asked.push(name);
+          if (refused) throw new Error("not ready");
+        },
+        mutation: async (_name: string) => {},
+      }),
+    );
+    expect(await m.mutate("A")).toBe("error");
+    const failed = m.failure();
+    refused = false;
+    expect(await failed!.retry()).toBe("success");
+    expect(asked).toEqual(["A", "A"]);
+    expect(m.failure()).toBeNull();
+    dispose();
+  });
+
   it("ends in error when the mutation function throws", async () => {
     const clock = frozenClock(2_000);
     const { result: m, dispose } = testRoot(() =>

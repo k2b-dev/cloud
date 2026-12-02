@@ -1,10 +1,10 @@
 import { listWidgets } from "@k2b/cloud";
 import {
+  CAPABILITY_MAX_REQUEST_BYTES,
   CAPABILITY_QUALIFIED_ID_MAX_LENGTH,
   CLOUD_RESOURCE_ID_MAX_LENGTH,
   DASHBOARD_WIDGET_SIZES,
-  WIDGET_SETTING_NAME_MAX_LENGTH,
-  WIDGET_SETTING_TEXT_MAX_LENGTH,
+  WIDGET_KEY_MAX_LENGTH,
   WIDGET_SETTINGS_MAX_FIELDS,
   widgetKey,
 } from "@k2b/cloud/contracts";
@@ -20,6 +20,7 @@ import {
   DASHBOARD_MAX_SHORTCUTS,
   DASHBOARD_MAX_TITLE_LENGTH,
   type DashboardBoardEntry,
+  dashboardBoardFitsWidgetRequest,
   hasWidgetSettings,
   isSafeDashboardShortcutHref,
   normalizeDashboardShortcutHref,
@@ -48,16 +49,15 @@ const ShortcutSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
-const settingName = new RegExp(`^[a-z][a-zA-Z0-9]{0,${WIDGET_SETTING_NAME_MAX_LENGTH - 1}}$`);
 const EntrySettingsSchema = z
   .record(
     z
       .string()
-      .max(WIDGET_SETTING_NAME_MAX_LENGTH)
-      .regex(settingName)
+      .min(1)
+      .max(CAPABILITY_MAX_REQUEST_BYTES)
       .refine((name) => !(name in Object.prototype)),
     z.union([
-      z.string().max(WIDGET_SETTING_TEXT_MAX_LENGTH),
+      z.string().max(CAPABILITY_MAX_REQUEST_BYTES),
       z.boolean(),
       z.strictObject({
         type: z.string().min(1).max(CAPABILITY_QUALIFIED_ID_MAX_LENGTH),
@@ -94,12 +94,13 @@ export const SettingsSchema = z.object({
       z.object({
         id: z.string().trim().min(1).max(DASHBOARD_MAX_ID_LENGTH),
         settings: EntrySettingsSchema.optional(),
-        key: z.string().trim().min(1).max(DASHBOARD_MAX_ID_LENGTH),
+        key: z.string().trim().min(1).max(WIDGET_KEY_MAX_LENGTH),
         size: z.enum(DASHBOARD_WIDGET_SIZES),
       }),
     )
     .max(DASHBOARD_MAX_ITEMS)
     .refine((board) => new Set(board.map((entry) => entry.id)).size === board.length, "Board entry ids must be unique.")
+    .refine(dashboardBoardFitsWidgetRequest, "Board exceeds the widget request byte budget.")
     .nullable(),
 });
 
