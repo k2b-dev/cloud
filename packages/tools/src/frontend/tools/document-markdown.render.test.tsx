@@ -34,6 +34,7 @@ describe("Document to Markdown tool", () => {
     expect(html).not.toContain('data-k2-part="Path"');
     expect(html).not.toContain('data-k2-part="StatusRow"');
     expect(html).not.toContain('data-k2-part="Loading"');
+    expect(html.match(/role="status"[^>]*aria-live="polite"/g)).toHaveLength(1);
   });
 
   test("keeps extracted Markdown plain and exposes copy and download actions", () => {

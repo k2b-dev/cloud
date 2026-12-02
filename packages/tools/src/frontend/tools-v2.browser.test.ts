@@ -420,6 +420,7 @@ test("a cancelled document conversion unlocks the picker and its late answer nev
     await page.getByRole("button", { name: "Dokument wählen" }).first().waitFor();
     await drop("first.pdf");
     await page.getByText("first.pdf wird konvertiert…").waitFor();
+    expect(await page.locator("[role=status][aria-live=polite]").count()).toBe(1);
     expect(await page.getByRole("button", { name: "Dokument wählen" }).first().isDisabled()).toBe(true);
     if (shots) await page.screenshot({ path: resolve(shots, "document-markdown-busy-light-1440.png") });
     await page.getByRole("button", { name: "Abbrechen", exact: true }).click();
