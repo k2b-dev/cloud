@@ -166,8 +166,8 @@ place: [primitives](references/primitives.md).
 | a free drawing (map, plan) | `Canvas` inside a primitive | `content.tsx`, `record.tsx` |
 | a chart in a v2 screen | `Chart` from `@k2b/ui` (data types in `@k2b/ui/charts`) with `style={{ height: "100%" }}` in a `Canvas` with `height`, directly in its `Section`; no data: `Empty` in place of the `Canvas` | – |
 | nothing to show (yet) | `Empty` holds the sentence and one way out; the hero only the number + one short word; a table takes `empty` | `states.tsx`, `table.tsx` |
-| data loading later | `Loading rows lines`, `Table loading`, `Facts loading`, `Cells.Cell loading`; keep exact result geometry, blank whole-pane content and reserve bands; limits and query state: [loading](references/look.md#loading-without-real-content) | `states.tsx` |
-| data that failed to load once | `Failed` holds the sentence + retry; the hero only the number or "–" + one short word | `states.tsx` |
+| server data: load, change, still loading | `query.create` / `query.createInfinite` from the server's `initial` (`enabled` for an interaction), `mutation.create` bound to `Button mutation` ([data](references/data.md)); later loads: `Loading rows lines`, `Table loading`, `Facts loading`, `Cells.Cell loading`; keep exact result geometry, blank whole-pane content and reserve bands; limits and query state: [loading](references/look.md#loading-without-real-content) | `states.tsx` |
+| data that never loaded; a failed refresh or "load more" beside content that stays | `Failed` holds the sentence + retry; the hero only the number or "–" + one short word. Beside kept content a `Notice tone="bad"` with a retry, mounted through the retry ([failed loads](references/data.md#failed-loads)) | `states.tsx` |
 | a search in a head | `HeadSearch` with `label`, `value`, `onInput` (its symbol, "/" and its words come with it); with `end` for a filter | – |
 | a search in a status row | `Input type="search"` with `icon`, `onKeyDown`, `ref`, `end` | – |
 | a link that opens in place | `href` plus `onNavigate` on rows, tabs, nav entries, actions, buttons, chips | – |
@@ -219,10 +219,10 @@ while the address names an entry, give its `back` an `href` to the list
 without that entry, and make rows open with `href` (plus `onNavigate` to
 open in place). Reload, back and forward then show the same page.
 
-"Erneut versuchen" belongs to one place only: `Failed`, standing where data
-that failed to load once would stand. A connection that retries on its own
-says so in the `StatusRow` without a button; something a person must fix is
-a `Notice` that names the deed.
+"Erneut versuchen" for a load: `Failed` in place of data that never loaded, a
+`Notice` strip beside content that stays. A connection that retries on its own
+says so in the `StatusRow` without a button; something a person must fix is a
+`Notice` that names the deed.
 
 Not there yet (write a `k2b-ui gap` comment, never a replacement):
 the mail and chat composer (comes from `@k2b/editor`), the menus of the
