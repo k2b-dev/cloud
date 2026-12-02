@@ -459,7 +459,7 @@ test("failed cursor recovery never restores invalid rows and retries only the fi
     await page.getByRole("button", { name: "Load more" }).click();
     await page.locator('[data-k2-part="Failed"]').waitFor();
     expect(await page.locator(".fp-entries").innerHTML()).not.toContain("Report.txt");
-    await page.locator('[data-k2-part="Failed"]').getByRole("button", { name: "Try again" }).click();
+    await page.locator('[data-k2-part="Failed"]').getByRole("button", { name: "Retry", exact: true }).click();
     await page.getByText("Fresh.txt", { exact: true }).waitFor();
     expect(reads).toHaveLength(3);
     expect(reads.slice(1).every((url) => !new URL(url).searchParams.has("after"))).toBe(true);

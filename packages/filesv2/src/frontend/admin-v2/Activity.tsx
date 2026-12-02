@@ -639,12 +639,15 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                   )}
                 </For>
                 <Show when={olderFailed()}>
-                  <Notice
-                    tone="bad"
-                    actions={[{ label: h().retry, icon: "refresh", onClick: () => void (pages.hasMore() ? pages.loadMore() : retry()) }]}
-                  >
-                    {h().olderFailed}
-                  </Notice>
+                  {/* Keep the band's intrinsic phone height in the port's flex column when rows append. */}
+                  <div>
+                    <Notice
+                      tone="bad"
+                      actions={[{ label: h().retry, icon: "refresh", onClick: () => void (pages.hasMore() ? pages.loadMore() : retry()) }]}
+                    >
+                      {h().olderFailed}
+                    </Notice>
+                  </div>
                 </Show>
                 <Show when={pages.hasMore() || pages.error()}>
                   <div class="fa-lfoot" aria-hidden={placeholders() ? "true" : undefined} inert={placeholders()}>
