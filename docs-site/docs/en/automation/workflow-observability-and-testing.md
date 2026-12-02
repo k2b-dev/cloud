@@ -5,7 +5,7 @@ section: Automation
 order: 730
 description: Inspect workflow runs and verify application actions without hiding runtime failures.
 tags: [workflows, testing, observability]
-updated: 2026-10-17
+updated: 2026-12-02
 ---
 
 # Workflow observability and testing
@@ -14,6 +14,11 @@ Use the shared workflow operations data. Do not build a second run history in
 the application.
 
 ## Inspect runtime state
+
+In Grids, a schedule rejected for its cron expression or time zone shows
+**Needs attention** and the reason in the workflow's automatic trigger status.
+Correct the schedule and save it to register it again. Other workflow updates
+continue while that schedule needs correction.
 
 Use the shared store instead of creating another run history:
 

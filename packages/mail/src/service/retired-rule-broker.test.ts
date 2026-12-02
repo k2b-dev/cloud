@@ -83,3 +83,27 @@ test("shutdown aborts retirement between IDs and preserves cancellation progress
   expect(await retirement()).toBeTrue();
   expect(calls).toEqual(["old:1", "old:2"]);
 });
+
+test("shutdown preserves failed schedule IDs through the retirement interval error report", async () => {
+  const abort = new AbortController();
+  const removed: string[] = [];
+  const retirement = createMailRuleBrokerRetirement({
+    retireSchedules: (_, signal) =>
+      retireMailRuleSchedules(
+        {
+          list: async () => [{ id: "mail:workflow-schedule:failed" }, { id: "mail:workflow-schedule:unstarted" }],
+          delete: async ({ id }) => {
+            removed.push(id);
+            abort.abort();
+            throw new Error("cleanup failed");
+          },
+        },
+        signal,
+      ),
+    read: async () => {
+      throw new Error("must not read after abort");
+    },
+  });
+  await expect(retirement(abort.signal)).rejects.toThrow("mail:workflow-schedule:failed: cleanup failed");
+  expect(removed).toEqual(["mail:workflow-schedule:failed"]);
+});

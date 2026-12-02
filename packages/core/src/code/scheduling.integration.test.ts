@@ -12,7 +12,7 @@ import { coreSettings } from "@k2b/cloud/services";
 import { approvalArgsDigest } from "@k2b/cloud/services/approvals";
 import * as rsqlConnection from "@k2b/cloud/services/rsql";
 import { rsqlHandleFixture } from "@k2b/cloud/services/rsql.test-fixture";
-import { createSync, type Queue, type Sync, type Worker } from "@k2b/sync";
+import { ConflictError, createSync, type Queue, type Sync, type Worker } from "@k2b/sync";
 import { createLocalJWKSet, exportJWK, generateKeyPair, type JWTVerifyGetKey } from "jose";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { connectTestNats, suiteFor, testSyncNamespace, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
@@ -1053,6 +1053,34 @@ export const count = () => produced;
       await reconcile();
       expect(await scheduler.get({ id })).not.toBeNull();
       expect(calls).toEqual([id, id]);
+    } finally {
+      deletion.mockRestore();
+    }
+  });
+  test("schedule reconciliation drops conflicted cleanup until fresh inventory calls for deletion", async () => {
+    const code = await fixture();
+    const sync = createSync({
+      connection,
+      namespace: testSyncNamespace("c13-delete-conflict"),
+      application: "core",
+      defaults: { replicas: 1 },
+    });
+    syncs.push(sync);
+    const scheduler = sync.scheduler({ id: "code" });
+    const reconcile = createCodeScheduleReconciler(scheduler);
+    const id = codeScheduleId(code.codeId, code.entrypoint);
+    await reconcile();
+    await setCodePaused(code.codeId, true, context());
+    const remove = scheduler.delete.bind(scheduler);
+    const deletion = spyOn(scheduler, "delete").mockImplementation(async (input) => {
+      await remove(input);
+      throw new ConflictError("a newer definition overtook deletion");
+    });
+    try {
+      await reconcile();
+      expect(await scheduler.get({ id })).toBeNull();
+      await reconcile();
+      expect(deletion).toHaveBeenCalledTimes(1);
     } finally {
       deletion.mockRestore();
     }

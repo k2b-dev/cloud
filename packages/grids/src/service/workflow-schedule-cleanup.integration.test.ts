@@ -1,16 +1,92 @@
 import { beforeAll, expect, spyOn, test } from "bun:test";
-import { lazySync } from "@k2b/cloud";
+import { lazySync, sql } from "@k2b/cloud";
 import { ConflictError } from "@k2b/sync";
 import { suiteFor, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { startGridsTestSync } from "../sync-test-utils";
 import * as workflowDefinitions from "./workflow-definitions";
-import { reconcileWorkflowRuntime } from "./workflow-runtime";
+import { applyWorkflowRuntimeEvent, getWorkflowTriggerRuntimeState, reconcileWorkflowRuntime } from "./workflow-runtime";
+import { deleteTestWorkflowScope } from "./workflow-test-fixture";
 
 const suite = suiteFor("database", "nats");
 
 suite("workflow schedule cleanup", () => {
   beforeAll(async () => {
     await useMigratedDatabase("grids_schedule_cleanup");
+  });
+  test("a broker-rejected cron reports its reason and advances past the workflow event", async () => {
+    const stop = await startGridsTestSync();
+    const sync = lazySync((instance) => instance)();
+    const createScheduler = sync.scheduler.bind(sync);
+    const scheduler = createScheduler({ id: "grids:workflows", delivery: { maxAttempts: 4, backoffMs: [5_000, 20_000, 60_000] } });
+    const declaration = spyOn(sync, "scheduler").mockImplementation((config) =>
+      config.id === "grids:workflows" ? scheduler : createScheduler(config),
+    );
+    const ownerId = "019a0000-0000-7000-8000-000000000001";
+    const baseId = "019a0000-0000-7000-8000-000000000002";
+    let workflowId: string | undefined;
+    const errors = spyOn(console, "error");
+    try {
+      await sql`INSERT INTO auth.users (id, uid, provider, profile, display_name)
+        VALUES (${ownerId}::uuid, 'cron-owner', 'local', 'user', 'Cron owner')`;
+      await sql`INSERT INTO grids.bases (id, short_id, name) VALUES (${baseId}::uuid, 'cron07', 'Cron configuration')`;
+      const source = (cron: string) =>
+        `triggers:\n  schedule:\n    cron: "${cron}"\n    timezone: UTC\nsteps:\n  - succeed:\n      message: Done`;
+      const create = (cron: string) =>
+        workflowDefinitions.createWorkflow(
+          baseId,
+          {
+            name: "Scheduled workflow",
+            source: source(cron),
+            enabled: true,
+          },
+          ownerId,
+        );
+      const invalid = await create("0 3 * * 7");
+      if (!invalid.ok) throw new Error(invalid.error.message);
+      workflowId = invalid.data.id;
+      expect(await applyWorkflowRuntimeEvent({ cursor: "invalid-event", data: { workflowId } })).toBe("invalid-event");
+      expect(errors).toHaveBeenCalledWith(
+        "[grids:workflows]",
+        "Workflow schedule configuration is invalid",
+        expect.objectContaining({ workflowId }),
+      );
+      expect((await getWorkflowTriggerRuntimeState(invalid.data)).schedule).toMatchObject({
+        state: "degraded",
+        problem: expect.stringContaining("pattern"),
+        nextRunAt: null,
+      });
+      const valid = await create("0 3 * * 0");
+      if (!valid.ok) throw new Error(valid.error.message);
+      expect(await applyWorkflowRuntimeEvent({ cursor: "next-event", data: { workflowId: valid.data.id } })).toBe("next-event");
+      expect((await getWorkflowTriggerRuntimeState(valid.data)).schedule?.state).toBe("reconciled");
+      const corrected = await workflowDefinitions.updateWorkflow(
+        workflowId,
+        { source: source("0 3 * * 0") },
+        ownerId,
+        invalid.data.revision,
+      );
+      if (!corrected.ok) throw new Error(corrected.error.message);
+      expect(await applyWorkflowRuntimeEvent({ cursor: "corrected-event", data: { workflowId } })).toBe("corrected-event");
+      expect((await getWorkflowTriggerRuntimeState(corrected.data)).schedule).toMatchObject({ state: "reconciled", problem: null });
+      const creation = spyOn(scheduler, "create").mockRejectedValue(new Error("broker unavailable"));
+      try {
+        await expect(applyWorkflowRuntimeEvent({ cursor: "retry-event", data: { workflowId } })).rejects.toThrow("broker unavailable");
+      } finally {
+        creation.mockRestore();
+      }
+    } finally {
+      declaration.mockRestore();
+      errors.mockRestore();
+      try {
+        if (workflowId) await scheduler.delete({ id: `grids:workflow:${workflowId}` });
+        await deleteTestWorkflowScope(baseId);
+        await reconcileWorkflowRuntime();
+        await sql`DELETE FROM grids.bases WHERE id=${baseId}::uuid`;
+        await sql`DELETE FROM auth.users WHERE id=${ownerId}::uuid`;
+      } finally {
+        await stop();
+      }
+    }
   });
   test("retries a failed deletion even when list no longer returns its definition", async () => {
     const stop = await startGridsTestSync();

@@ -76,3 +76,22 @@ test("retirement observes shutdown between schedule IDs", async () => {
   ).rejects.toThrow();
   expect(removed).toEqual(["first"]);
 });
+
+test("shutdown preserves collected cleanup failures for the interval error report", async () => {
+  const abort = new AbortController();
+  const removed: string[] = [];
+  await expect(
+    retireChatTaskSchedules(
+      {
+        list: async () => [{ id: "failed-id" }, { id: "unstarted-id" }],
+        delete: async ({ id }) => {
+          removed.push(id);
+          abort.abort();
+          throw new Error("cleanup failed");
+        },
+      },
+      abort.signal,
+    ),
+  ).rejects.toThrow("failed-id: cleanup failed");
+  expect(removed).toEqual(["failed-id"]);
+});

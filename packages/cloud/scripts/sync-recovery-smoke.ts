@@ -184,8 +184,8 @@ Run "prepare", restart the application fleet while NATS stays up, then run "reco
     await scheduler.delete({ id: SCHEDULE_ID });
     const drainResult = await sync.drain();
     drained = true;
-    check(!drainResult.timedOut, "Sync drain exceeded its shutdown budget");
     const deletedStreams = await removeTestStreams(connection, namespace, resources);
+    check(!drainResult.timedOut, "Sync drain exceeded its shutdown budget");
     console.log(
       JSON.stringify({
         phase,

@@ -35,7 +35,7 @@ export const retireMailRuleSchedules = async (scheduler: RetiredScheduler = sche
   }
   const failures: Error[] = [];
   for (const id of pending) {
-    signal?.throwIfAborted();
+    if (signal?.aborted) break;
     try {
       await scheduler.delete({ id });
       pending.delete(id);
@@ -48,6 +48,7 @@ export const retireMailRuleSchedules = async (scheduler: RetiredScheduler = sche
       failures,
       `Retired Mail schedule cleanup failed: ${failures.map((error) => error.message).join("; ")}; retrying`,
     );
+  signal?.throwIfAborted();
 };
 
 type Backfill = { id: string; automation_id: string; operation_id: string };
@@ -78,7 +79,7 @@ export const createMailRuleBrokerRetirement = ({
         await retireSchedules(undefined, signal);
         schedulesDone = true;
       } catch (error) {
-        failures.push(error);
+        if (!signal?.aborted || error !== signal.reason) failures.push(error);
       }
     }
     // Schedule cleanup must not prevent independent pump cancellation.
@@ -94,12 +95,12 @@ export const createMailRuleBrokerRetirement = ({
         }
         backfillsDone = rows.length < 100;
       } catch (error) {
-        failures.push(error);
+        if (!signal?.aborted || error !== signal.reason) failures.push(error);
       }
     }
-    signal?.throwIfAborted();
     if (failures.length)
       throw new AggregateError(failures, failures.map((error) => (error instanceof Error ? error.message : String(error))).join("; "));
+    signal?.throwIfAborted();
     return schedulesDone && backfillsDone;
   };
 };

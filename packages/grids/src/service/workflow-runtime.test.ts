@@ -19,6 +19,15 @@ const registered = (overrides: { failureCount?: number; lastError?: string } = {
 });
 
 describe("workflow schedule runtime state", () => {
+  test("reports rejected configuration even when Sync already persisted its definition", () => {
+    expect(scheduleRuntimeState({ revision: 3, enabled: true }, schedule, registered(), "invalid cron pattern")).toEqual({
+      ...schedule,
+      state: "degraded",
+      nextRunAt: null,
+      problem: "invalid cron pattern",
+    });
+    expect(scheduleRuntimeState({ revision: 3, enabled: false }, schedule, registered(), "invalid cron pattern").state).toBe("paused");
+  });
   test("stays reconciled after an earlier failure once a later run succeeded", () => {
     // failureCount never resets; only lastError tells whether the latest run failed.
     expect(scheduleRuntimeState({ revision: 3, enabled: true }, schedule, registered({ failureCount: 2 }))).toEqual({

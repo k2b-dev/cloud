@@ -10,7 +10,14 @@
 
 import { createSql, lazySync } from "@k2b/cloud";
 import { env } from "@k2b/cloud/config";
-import { createRuntimeLifecycle, createRuntimeTaskTracker, logger, stopRuntimeResources, trace } from "@k2b/cloud/services";
+import {
+  createRuntimeLifecycle,
+  createRuntimeTaskTracker,
+  isScheduleConfigurationError,
+  logger,
+  stopRuntimeResources,
+  trace,
+} from "@k2b/cloud/services";
 import { get as settingsGet } from "@k2b/cloud/services/settings";
 import { normalizeLocale } from "@k2b/cloud/shared";
 import {
@@ -89,6 +96,9 @@ let scheduleWorker: Worker | undefined;
 const RECONCILE_INTERVAL_MS = 60_000;
 const SCHEDULE_PREFIX = "grids:workflow:";
 const pendingScheduleDeletes = new Map<string, object>();
+// Every replica reconciles registrations. Retain the latest local rejection for
+// the existing trigger-status UI, scoped to the exact desired configuration.
+const scheduleConfigurationProblems = new Map<string, WorkflowScheduleConfig & { revision: number; problem: string }>();
 
 const deleteWorkflowSchedule = async (id: string): Promise<void> => {
   const attempt = {};
@@ -475,10 +485,12 @@ export const scheduleRuntimeState = (
   workflow: Pick<GridsWorkflow, "revision" | "enabled">,
   schedule: WorkflowScheduleConfig,
   registered: RegisteredWorkflowSchedule,
+  configurationProblem?: string,
 ): WorkflowScheduleRuntimeState => {
   if (!workflow.enabled) {
     return { ...schedule, state: "paused", nextRunAt: null, problem: null };
   }
+  if (configurationProblem) return { ...schedule, state: "degraded", nextRunAt: null, problem: configurationProblem };
   if (!registered || !scheduleRegistrationMatches(registered, schedule, workflow.revision)) {
     return {
       ...schedule,
@@ -522,6 +534,11 @@ export const getWorkflowTriggerRuntimeState = async (
 ): Promise<WorkflowTriggerRuntimeState> => {
   const schedule = workflowScheduleConfig(workflow);
   const registered = schedule ? await workflowScheduler().get({ id: workflowScheduleId(workflow) }) : null;
+  const rejected = scheduleConfigurationProblems.get(workflow.id);
+  const configurationProblem =
+    schedule && rejected?.revision === workflow.revision && rejected.cron === schedule.cron && rejected.timezone === schedule.timezone
+      ? rejected.problem
+      : undefined;
 
   const machine = await machineWorkflowOwnerPrincipal(workflow.id);
   const stored = await getWorkflow(workflow.id);
@@ -547,7 +564,7 @@ export const getWorkflowTriggerRuntimeState = async (
             problem:
               "Automatic execution authority is unavailable. Review its owner, whether automatic runs are paused or ended, and its base access.",
           }
-        : scheduleRuntimeState(workflow, schedule, registered)
+        : scheduleRuntimeState(workflow, schedule, registered, configurationProblem)
       : null,
     recordEvents: authorityBlocked
       ? recordEventRuntimeStates(workflow).map((trigger) => ({ ...trigger, state: "paused" as const }))
@@ -566,6 +583,7 @@ const registerSchedule = async (workflowId: string): Promise<void> => {
   const workflow = await getWorkflow(workflowId);
   const schedule = workflow ? workflowScheduleConfig(workflow) : null;
   if (!workflow?.enabled || !schedule) {
+    scheduleConfigurationProblems.delete(workflowId);
     await deleteWorkflowSchedules(workflowId).catch((error) =>
       log.error("Workflow schedule cleanup failed; reconciliation will retry", { workflowId, error: errorMessage(error) }),
     );
@@ -584,64 +602,73 @@ const registerSchedule = async (workflowId: string): Promise<void> => {
       return;
     }
   }
-  await workflowScheduler().create({
-    id: scheduleId,
-    cron: schedule.cron,
-    timezone: schedule.timezone,
-    meta: workflowScheduleMetadata(workflow),
-    process: async (ctx) => {
-      await trace.withSpan(
-        {
-          spanKey: trace.syncSpanKey("scheduler", "grids:workflows", ctx.runId),
-          name: `Grid workflow schedule: ${workflow.name}`,
-          source: scheduleId,
-          appId: "grids",
-          category: "schedule",
-          attributes: { "cloud.grids.workflow_id": workflow.id },
-        },
-        async () => {
-          const current = await getWorkflow(workflow.id);
-          if (!current?.enabled) return { runId: "", status: "disabled" };
-          const currentTrigger = current.plan.triggers.find((item) => item.kind === "schedule");
-          if (!currentTrigger) return { runId: "", status: "removed" };
-          if (!workflowScheduleMatches(current, schedule)) {
-            // Registration is intentionally left to the external reconcile loop. Mutating this schedule inside its callback races its own persistence.
-            return { runId: "", status: "stale" };
-          }
-          const principal: GridsWorkflowPrincipal = (await machineWorkflowOwnerPrincipal(current.id)) ?? {
-            userId: current.ownerUserId,
-            groupIds: await loadWorkflowUserGroupIds(current.ownerUserId),
-            serviceAccountId: null,
-          };
-          const slot = new Date(ctx.slot.getTime()).toISOString();
-          const locale = normalizeLocale(await settingsGet<string>("app.locale"));
-          const result = await invokeGridsWorkflow({
-            workflowId: current.id,
-            mode: "execute",
-            channel: "schedule",
-            inputs: evaluateWorkflowTriggerInputs({ occurredAt: slot, slot }, currentTrigger.with, slot),
-            idempotencyKey: `schedule:${current.id}:${ctx.slot.getTime()}`,
-            expectedRevision: current.revision,
-            principal,
-            occurredAt: slot,
-            context: { locale },
-          });
-          if (!result.ok) {
-            if (workflowScheduleShouldRetry(result.error.status)) throw new Error(result.error.message);
-            log.warn("Scheduled workflow invocation was rejected", {
+  try {
+    await workflowScheduler().create({
+      id: scheduleId,
+      cron: schedule.cron,
+      timezone: schedule.timezone,
+      meta: workflowScheduleMetadata(workflow),
+      process: async (ctx) => {
+        await trace.withSpan(
+          {
+            spanKey: trace.syncSpanKey("scheduler", "grids:workflows", ctx.runId),
+            name: `Grid workflow schedule: ${workflow.name}`,
+            source: scheduleId,
+            appId: "grids",
+            category: "schedule",
+            attributes: { "cloud.grids.workflow_id": workflow.id },
+          },
+          async () => {
+            const current = await getWorkflow(workflow.id);
+            if (!current?.enabled) return { runId: "", status: "disabled" };
+            const currentTrigger = current.plan.triggers.find((item) => item.kind === "schedule");
+            if (!currentTrigger) return { runId: "", status: "removed" };
+            if (!workflowScheduleMatches(current, schedule)) {
+              // Registration is intentionally left to the external reconcile loop. Mutating this schedule inside its callback races its own persistence.
+              return { runId: "", status: "stale" };
+            }
+            const principal: GridsWorkflowPrincipal = (await machineWorkflowOwnerPrincipal(current.id)) ?? {
+              userId: current.ownerUserId,
+              groupIds: await loadWorkflowUserGroupIds(current.ownerUserId),
+              serviceAccountId: null,
+            };
+            const slot = new Date(ctx.slot.getTime()).toISOString();
+            const locale = normalizeLocale(await settingsGet<string>("app.locale"));
+            const result = await invokeGridsWorkflow({
               workflowId: current.id,
-              slot,
-              status: result.error.status,
-              error: result.error.message,
+              mode: "execute",
+              channel: "schedule",
+              inputs: evaluateWorkflowTriggerInputs({ occurredAt: slot, slot }, currentTrigger.with, slot),
+              idempotencyKey: `schedule:${current.id}:${ctx.slot.getTime()}`,
+              expectedRevision: current.revision,
+              principal,
+              occurredAt: slot,
+              context: { locale },
             });
-            return { runId: "", status: "rejected" };
-          }
-          return { runId: result.data.runId, status: result.data.status };
-        },
-        { summarize: (result) => result },
-      );
-    },
-  });
+            if (!result.ok) {
+              if (workflowScheduleShouldRetry(result.error.status)) throw new Error(result.error.message);
+              log.warn("Scheduled workflow invocation was rejected", {
+                workflowId: current.id,
+                slot,
+                status: result.error.status,
+                error: result.error.message,
+              });
+              return { runId: "", status: "rejected" };
+            }
+            return { runId: result.data.runId, status: result.data.status };
+          },
+          { summarize: (result) => result },
+        );
+      },
+    });
+  } catch (error) {
+    if (!isScheduleConfigurationError(error)) throw error;
+    const problem = `The schedule configuration was rejected: ${errorMessage(error)}. Correct the cron expression or time zone and save it again.`;
+    scheduleConfigurationProblems.set(workflow.id, { ...schedule, revision: workflow.revision, problem });
+    log.error("Workflow schedule configuration is invalid", { workflowId, error: errorMessage(error) });
+    return;
+  }
+  scheduleConfigurationProblems.delete(workflow.id);
   pendingScheduleDeletes.delete(scheduleId);
 };
 
@@ -669,6 +696,9 @@ export const reconcileWorkflowRuntime = async (): Promise<void> => {
     // Snapshot before re-reading active IDs so a newer registration is kept.
     const registered = new Set([...pendingScheduleDeletes.keys(), ...(await workflowScheduler().list()).map((item) => item.id)]);
     const activeIds = new Set((await listScheduledWorkflows()).map(workflowScheduleId));
+    for (const id of scheduleConfigurationProblems.keys()) {
+      if (!activeIds.has(`${SCHEDULE_PREFIX}${id}`)) scheduleConfigurationProblems.delete(id);
+    }
     for (const id of registered) {
       if (!id.startsWith(SCHEDULE_PREFIX) || activeIds.has(id)) continue;
       try {
@@ -695,8 +725,9 @@ let runtimeEventController: AbortController | null = null;
 let runtimeEventTask: Promise<void> | null = null;
 const workflowRuntimeTasks = createRuntimeTaskTracker();
 
-const applyWorkflowRuntimeEvent = async <T>(event: { cursor: string; data: T }, apply: (data: T) => Promise<void>): Promise<string> => {
-  await apply(event.data);
+export const applyWorkflowRuntimeEvent = async (event: { cursor: string; data: { workflowId: string } }): Promise<string> => {
+  workflowRecordEvents.wake();
+  await registerSchedule(event.data.workflowId);
   return event.cursor;
 };
 
@@ -713,10 +744,7 @@ const startRuntimeEventReader = (after: string | null): void => {
           await reconcileWorkflowRuntime();
         }
         for await (const event of liveWorkflowRuntimeEvents({ after: cursor, signal })) {
-          cursor = await applyWorkflowRuntimeEvent(event, async (data) => {
-            workflowRecordEvents.wake();
-            await registerSchedule(data.workflowId);
-          });
+          cursor = await applyWorkflowRuntimeEvent(event);
         }
       } catch (error) {
         if (signal.aborted) return;

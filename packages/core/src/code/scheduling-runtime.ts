@@ -4,7 +4,7 @@ import { RunnerConfigSchema, type RunnerFetchRequest, type RunnerFetchResponse }
 import { CAPABILITY_MAX_REQUEST_BYTES, CodeCheckedVersionManifestSchema } from "@k2b/cloud/contracts";
 import { coreSettings, logger, startRuntimeInterval } from "@k2b/cloud/services";
 import { createPgOutbox, type OutboxRow } from "@k2b/cloud/services/outbox";
-import type { Queue, ScheduleInfo, Scheduler, Worker } from "@k2b/sync";
+import { ConflictError, type Queue, type ScheduleInfo, type Scheduler, type Worker } from "@k2b/sync";
 import { claimCodeWork } from "./dispatch";
 import { startCodeEventCatchupRuntime } from "./event-catchup";
 import { startCodeEventConsumer } from "./events";
@@ -133,6 +133,8 @@ export function createCodeScheduleReconciler(scheduler: Scheduler) {
     try {
       await scheduler.delete({ id: schedule.id });
     } catch (error) {
+      // Another replica replaced the definition; let fresh inventory and Code authority decide its fate.
+      if (error instanceof ConflictError) pendingDeletes.delete(schedule.id);
       throw new Error(`Could not delete schedule ${schedule.id}: ${error instanceof Error ? error.message : String(error)}`, {
         cause: error,
       });

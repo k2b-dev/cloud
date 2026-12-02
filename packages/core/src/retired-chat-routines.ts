@@ -17,7 +17,7 @@ export async function retireChatTaskSchedules(scheduler: RetiredScheduler = reti
   // until cleanup succeeds, even when the next list no longer contains it.
   const failures: Error[] = [];
   for (const id of pending) {
-    signal?.throwIfAborted();
+    if (signal?.aborted) break;
     try {
       await scheduler.delete({ id });
       pending.delete(id);
@@ -30,4 +30,5 @@ export async function retireChatTaskSchedules(scheduler: RetiredScheduler = reti
       failures,
       `Retired chat schedule cleanup failed: ${failures.map((error) => error.message).join("; ")}; retrying`,
     );
+  signal?.throwIfAborted();
 }
