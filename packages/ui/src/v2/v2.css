@@ -83,6 +83,8 @@
   /* heights by place */
   --k2-h-head: 56px;
   --k2-h-status: 52px;
+  --k2-hero-before: 16px;
+  --k2-hero-after: 12px;
   /* the head row of a head block, close above its status row */
   --k2-h-block: 48px;
   --k2-h-tabs: 44px;
@@ -1456,7 +1458,7 @@
 
 /* ── Band: free height, line below from edge to edge; a tone only by meaning ────────────────────────────────── */
 .k2-ui .k2-band {
-  padding: 12px 0;
+  padding: var(--k2-hero-before) 0 var(--k2-hero-after);
   border-bottom: var(--k2-hairline);
   display: flex;
   flex-direction: column;
@@ -1509,7 +1511,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 12px 32px;
-  padding: 16px var(--k2-edge);
+  padding: var(--k2-hero-before) var(--k2-edge) var(--k2-hero-after);
   border-bottom: var(--k2-hairline);
   color: var(--k2-text);
   min-width: 0;
@@ -2248,7 +2250,7 @@
   min-width: 0;
 }
 .k2-ui .k2-sh > :is(h2, h3) {
-  font: var(--k2-t-body);
+  font: var(--k2-t-row);
   font-weight: 600;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -2335,18 +2337,9 @@
   border-bottom: 0;
   padding-bottom: 0;
 }
-/* in a side column (the info column of a record) a section is quieter: plain symbol, row title, 28 px head */
+/* A context column keeps the same section-head rhythm; its plain symbol stays quiet. */
 .k2-ui .k2-pane[data-side] .k2-sec {
   border-bottom: 0;
-  padding: 12px 0 4px;
-}
-.k2-ui .k2-pane[data-side] .k2-sh {
-  min-height: var(--k2-h-control-small);
-  padding: 0 var(--k2-edge);
-}
-.k2-ui .k2-pane[data-side] .k2-sh > :is(h2, h3) {
-  font: var(--k2-t-row);
-  font-weight: 600;
 }
 .k2-ui .k2-pane[data-side] .k2-sh > .k2-icon {
   color: var(--k2-subtle);

@@ -100,9 +100,8 @@ exceptions. It is the only figure of its size on the screen.
   exceptions; never their own rows or cards.
 - Mockup hero: 16 px above, 12 px below, 20 px edge; 14 px between its rows and
   32 px between figure and chart. On the phone figure, chart and
-  exceptions stand one under the other. This is a mockup rule: the current
-  `Band` primitive uses 12/12 padding; `Figures` uses 16/16. Report that
-  port gap rather than claim either primitive supplies 16/12.
+  exceptions stand one under the other. `Band` and `Figures` share 16/12
+  padding through `--k2-hero-before` and `--k2-hero-after`.
 
 Pick the figure from the brief: the count or amount a person acts on, not
 the size of the table.
@@ -311,8 +310,8 @@ OK, no chip in every row.
 | Step | Value | For |
 | --- | --- | --- |
 | meta | 400 12px/16px | labels, counts, times, captions |
-| row | 400 13px/20px | rows and most text |
-| body | 400 14px/20px | reading text, section heads (600) |
+| row | 400 13px/20px | rows, most text, section heads (600) |
+| body | 400 14px/20px | reading text |
 | lead | 600 18px/24px | the open object's name, a phone title |
 | figure | 600 30px/34px | the hero figure, once per screen |
 
@@ -322,19 +321,11 @@ Numbers use tabular figures. A count is meta text, never a heading.
 
 - Head 56 px; a toolbar under it `--k2-h-bar` (40 px); a table's column head 36 px
   (`--k2-h-columns`) on n50 with clear lines above and below.
-- Detail `Section`: no outer top padding, 8 px below; its head has a
-  `--k2-h-status` minimum (52 px), 8 px top inset and no bottom inset,
-  centred body type in 600. A long title grows the head. In `Pane side`,
-  the section has 12 px above and 4 px below, a `--k2-h-control-small`
-  head (28 px) with no vertical inset and row type in 600. Facts as a
-  grid with a 116 px label column (104 px on the phone), 8 px between
-  rows, 16 px between label and value; feed entries 7 px above and below.
-- The requested uniform section head is 13/600 in a 52 px row in main
-  and context columns. The primitives differ: main is 14/600 with a 52 px
-  minimum and 8 px top inset; context is 13/600 with a 28 px minimum,
-  no head inset and 12/4 section padding. The starter follows these
-  primitive values; report the uniform-head gap when porting. Long titles
-  grow primitive heads; the fixed 43 px rule above is for list group heads.
+- `Section` in main and context columns: no outer top padding, 8 px below;
+  its head has a `--k2-h-status` minimum (52 px), 8 px top inset and no
+  bottom inset, row type (13/600). A long title grows the head. Facts as a
+  grid keep a 116 px label column (104 px on the phone), 8 px between rows
+  and 16 px between label and value; feed entries have 7 px above and below.
 - Text edge 20 px, 16 px on the phone.
 - More information per screen than a classic admin page, but each fact
   once.

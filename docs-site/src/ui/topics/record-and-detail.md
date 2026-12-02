@@ -69,7 +69,7 @@ Use it only where the figure answers the question the page is for, once per scre
 
 ### Section
 
-A titled part with a count, at most two text buttons, a summary and one link to all of it at the end.
+A titled part whose head uses 13/600 in a row of at least 52 px, in both main and context columns. Long titles grow the head. It has a count, at most two text buttons, a summary and one link to all of it at the end.
 
 <Props of="Section" />
 
@@ -81,7 +81,7 @@ What belongs together, framed: a head with a state, deeds and `meta`; `folded` w
 
 ### Band
 
-One statement that stands out in a column, in a tone; free height and one line below.
+One statement that stands out in a column, in a tone; free height and one line below. Like `Figures`, its hero padding is 16 px above and 12 px below.
 
 <Props of="Band" />
 

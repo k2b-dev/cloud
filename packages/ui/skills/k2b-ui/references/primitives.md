@@ -237,6 +237,8 @@ cuts, from its start, until the fold takes over.
 
 ### Band
 
+`Band` and `Figures` share hero padding: 16 px above, 12 px below.
+
 A block of free height with one line below. `tone`: `note`, `ai`, `yours`,
 `bad`, `warn`, `app` (the app's tint, for the one statement that belongs to
 it, such as a hero without a picture above it) (meaning only). Holds `Text`, `Row`, `Prose`, `Tiles`,
@@ -365,7 +367,8 @@ loads and when it fails. No `src`: no cover, never an empty band.
 
 ### Section
 
-A titled part: `icon`, `color` (icon on a tinted tile), `title`, `count`,
+A titled part, with a 13/600 head of at least 52 px in main and context columns:
+`icon`, `color` (icon on a tinted tile), `title`, `count`,
 `meta` (a quiet note after the count, such as the day of a day list:
 "Today 5 Mon 30 Nov"; cut with "…" before the deeds where the line has no
 room), `actions` (≤ 2 text buttons in the head), `summary` (one sentence),

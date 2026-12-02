@@ -84,7 +84,7 @@ decides.
    padded `Row` and centred 44 px table examples. Group heads stay 43 px
    high; actions are quiet text links, no buttons or hint lines inside.
    Detail sub-heads have 16/4 spacing. Hero padding is 16/12; section
-   heads follow the explicit primitive differences in look rule 9.
+   heads share 13/600 in a row of at least 52 px in every column (look rule 9).
    `shoot.mjs` warns when a list's group heads (`data-v2="ListGroup"`) do
    not part with a visibly stronger line, miss either text-gap ratio, or
    differ in height by more than 1 px (rows marked `data-v2="Row"`). No box in a

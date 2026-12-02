@@ -13,9 +13,8 @@
     label 116 px, context column 400 px from 1680 px, object sign 40 px with radius 6 px.
     ListGroup's normal one-line box is 43 px (16 + 20 + 6 + 1); fixed here with the text moved down for
     text-edge rhythm. The primitive has no fixed-height/action prop and its first head is 38 px: port gap.
-    Hero 16/12 and detail sub-head 16/4 are mockup rules; Band is 12/12, Figures 16/16 in the primitives.
-    Section heads follow the primitives: main 14/600, 52 px minimum; context 13/600, 28 px minimum,
-    rather than the requested uniform 13/600, 52 px. NavItem hint needs the release after #5059.
+    Hero 16/12 matches Band and Figures; detail sub-heads use 16/4.
+    Section heads use 13/600 with a 52 px minimum in every column. NavItem hint needs the release after #5059.
   - A newer token is read with its value as fallback, so the file also works with an older published package.
   - Blocks that become a @k2b/ui primitive in the port carry data-v2="<Part>"; the rest is ported as markup.
 -->
@@ -175,7 +174,7 @@
     .sec { padding: 0 var(--k2-edge) 8px; border-top: 1px solid var(--k2-line); }
     .sec:first-of-type { border-top: 0; }
     /* Section: --k2-h-status (52 px) head with 8 px top inset; 8 px below the content. */
-    .sec h2 { display: flex; align-items: center; gap: 8px; min-height: var(--k2-h-status); padding-top: 8px; font: var(--k2-t-body); font-weight: 600; }
+    .sec h2 { display: flex; align-items: center; gap: 8px; min-height: var(--k2-h-status); padding-top: 8px; font: var(--k2-t-row); font-weight: 600; }
     .sec h2 em { font-style: normal; font-weight: 400; font: var(--k2-t-meta); color: var(--k2-subtle); }
     .sec h3 { margin: 16px 0 4px; font: var(--k2-t-row); font-weight: 600; }
     .log li { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 12px; padding: 8px 0; }
