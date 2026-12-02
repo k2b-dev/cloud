@@ -996,8 +996,8 @@ screens. Compact buttons keep 28 px.
   edge, and every word in it (a value, a placeholder, a chip of
   `TagsInput`, a chosen entry, a date) stands in the row type, 13 px on a wide screen and 16 px below 768 px; a placeholder differs only by its quiet colour. Do not set type
   on a control's parts: the rule `v2-field-type` reports it.
-- `Field`: `label`, `name`, `hint`, `error` (replaces the hint, marks the
-  control), `optional` (one quiet word at the end of the label line: a unit
+- `Field`: `label`, `name`, `hint`, `error` (replaces the hint and keeps
+  its room, so nothing under the field moves; marks the control), `optional` (one quiet word at the end of the label line: a unit
   such as "Sekunden", or "optional"), `action` (one quiet deed at the end
   of the label line instead, such as "Auf Standard zurücksetzen"; the field
   keeps its height), one control as child. Place fields directly in a
