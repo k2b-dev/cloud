@@ -52,9 +52,10 @@ beforeAll(async () => {
     port: 0,
     fetch(request) {
       const path = new URL(request.url).pathname;
+      // the page starts after its load event, which WebKit holds back for a pending chunk
       if (path === "/")
         return new Response(
-          `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}.ti{display:inline-block;width:1em;height:1em}</style></head><body class="k2-ui"><div id="root"></div><script type="module" src="/v2-row-unavailable.entry.js"></script></body></html>`,
+          `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}.ti{display:inline-block;width:1em;height:1em}</style></head><body class="k2-ui"><div id="root"></div><script>addEventListener("load",()=>import("/v2-row-unavailable.entry.js"))</script></body></html>`,
           { headers: { "Content-Type": "text/html" } },
         );
       return new Response(Bun.file(join(out, path.slice(1))), { headers: { "Content-Type": "text/javascript" } });
@@ -74,8 +75,7 @@ const withPage = async (run: (page: Page) => Promise<void>, chunk: (route: Route
   const errors = pageErrors(page);
   try {
     await page.route(`**/${chunkName}`, chunk);
-    // WebKit holds the load event back for a pending chunk, which is what these tests hold
-    await page.goto(`http://localhost:${server.port}/`, { waitUntil: "commit" });
+    await page.goto(`http://localhost:${server.port}/`);
     await page.waitForFunction(() => window.__mounted === true);
     await settled(page);
     await run(page);
