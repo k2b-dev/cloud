@@ -28,4 +28,6 @@ test("the stylesheet sets monospace for marked words from the mono token, in the
   expect(rule).toContain("font-family: var(--k2-font-mono);");
   // a size of its own (0.923em was 11.999 px on a 20 px line) leaves the type roles; measureV2Layout reports it
   expect(rule).not.toContain("font-size");
+  // code in reading text takes the same token; without a family it fell to the browser's own monospace
+  expect(css.match(/\.k2-ui \.k2-prose :where\(code, pre\) \{[^}]*\}/)?.[0] ?? "").toContain("font-family: var(--k2-font-mono);");
 });

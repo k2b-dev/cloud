@@ -3903,6 +3903,10 @@
 .k2-ui .k2-prose :where(b, strong) {
   font-weight: 600;
 }
+/* code is read sign by sign: the mono token, not the browser's own monospace */
+.k2-ui .k2-prose :where(code, pre) {
+  font-family: var(--k2-font-mono);
+}
 /* Reading text inside an entry (a row's line, a comment drawn in a Canvas) stands on the entry's own text edge: the
    edge belongs to the column, so here it takes none of its own, only the reading measure. */
 .k2-ui :is(.k2-row, .k2-canvas) .k2-prose {

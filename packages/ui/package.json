@@ -24,6 +24,7 @@
     "./base.css": "./dist/base.css",
     "./global.css": "./dist/global.css",
     "./styles.css": "./dist/styles.css",
+    "./fonts/onest.css": "./dist/onest.css",
     "./fonts/plex.css": "./dist/plex.css",
     "./icons/tabler.css": "./dist/tabler.css",
     "./chart-inspection": {
@@ -137,8 +138,10 @@
     "@codemirror/language": "6.13.1",
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.43.15",
+    "@fontsource/geist-mono": "5.3.0",
     "@fontsource/ibm-plex-mono": "5.3.0",
     "@fontsource/ibm-plex-sans": "5.3.0",
+    "@fontsource/onest": "5.3.1",
     "@k2b/stdlib": "0.37.0",
     "@lezer/highlight": "1.2.5",
     "@lezer/markdown": "1.8.1",

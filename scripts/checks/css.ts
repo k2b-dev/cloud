@@ -104,7 +104,7 @@ const focusShadowMisuses = (source: string): { line: number; owner: string }[] =
 
 const checkEmbeddableUiStyles = (packagesRoot: string, report: Report) => {
   const uiStylesheet = join(packagesRoot, "ui", "src", "styles", "index.css");
-  const uiFontPreset = join(packagesRoot, "ui", "src", "fonts", "plex.css");
+  const uiFontPresets = ["plex.css", "onest.css"].map((file) => join(packagesRoot, "ui", "src", "fonts", file));
   if (!existsSync(uiStylesheet)) {
     report(uiStylesheet, "missing @k2b/ui stylesheet entrypoint");
     return;
@@ -126,9 +126,11 @@ const checkEmbeddableUiStyles = (packagesRoot: string, report: Report) => {
     if (!prelude.includes(".k2b-ui")) report(uiStylesheet, `selector must stay below .k2b-ui: ${prelude}`);
   }
 
-  if (!existsSync(uiFontPreset)) {
-    report(uiFontPreset, "missing optional IBM Plex preset");
-  } else {
+  for (const uiFontPreset of uiFontPresets) {
+    if (!existsSync(uiFontPreset)) {
+      report(uiFontPreset, "missing optional font preset");
+      continue;
+    }
     const fontSource = withoutCssComments(readFileSync(uiFontPreset, "utf8"));
     for (const prelude of selectorPreludes(fontSource)) {
       if (prelude.startsWith("@")) continue;

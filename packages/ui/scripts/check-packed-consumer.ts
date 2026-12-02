@@ -74,6 +74,8 @@ try {
     "map-glyphs/OFL.txt",
     "dist/licenses/ibm-plex-sans.txt",
     "dist/licenses/ibm-plex-mono.txt",
+    "dist/licenses/onest.txt",
+    "dist/licenses/geist-mono.txt",
     "dist/licenses/tabler-icons.txt",
     "dist/licenses/emojibase-data.txt",
   ]) {

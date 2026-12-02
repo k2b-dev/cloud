@@ -60,6 +60,13 @@ import "@k2b/ui/icons/tabler.css";
 
 Omit either preset when your application already provides that asset.
 
+`@k2b/ui/fonts/onest.css` is the other font preset: Onest for text and Geist
+Mono for code. Load one of the two. Onest has no italic face, so the browser
+slants emphasis. Its figures have different widths; set
+`font-variant-numeric: tabular-nums` where numbers stand in a column. Until a
+face arrives, local fallback faces with the same width and line height hold
+its place. The licenses are in `dist/licenses`.
+
 A page written in plain HTML instead of Solid components can use the
 classless [Base stylesheet](./surfaces/base-stylesheet), `@k2b/ui/base.css`.
 It styles the document itself, so load it only into a page that it owns.
@@ -79,7 +86,7 @@ in every `icon` prop and navigation slot. Use the icon where an icon stands for
 feat/code, such as navigation, app tiles, and tab bars; headers and labels that
 name feat/code use its wordmark.
 
-The Plex preset references separate WOFF2 files in its adjacent `fonts/`
+Both font presets reference separate WOFF2 files in their adjacent `fonts/`
 directory. Keep these assets with the stylesheet when copying it for direct
 serving. Their filenames contain a content hash, so they can be cached
 independently. CSS bundlers resolve the relative URLs normally.
