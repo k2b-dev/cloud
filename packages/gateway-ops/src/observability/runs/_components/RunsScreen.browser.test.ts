@@ -252,6 +252,17 @@ describe("the runs list on v2", () => {
               { minutes, phone: view !== desktop },
             );
           const shape = await geometry();
+          const assertGeometry = async () => {
+            const actual = await geometry();
+            if (minutes && view !== desktop) {
+              // #5116 / #5059 item 34: WebKit's shared Table/Loading phone rows differ by 0.5 px; only their heights tolerate < 1 px.
+              const { heights, ...rest } = actual;
+              const { heights: expectedHeights, ...expectedRest } = shape;
+              expect(rest).toEqual(expectedRest);
+              expect(heights).toHaveLength(expectedHeights.length);
+              for (const [index, height] of heights.entries()) expect(Math.abs(height - expectedHeights[index]!)).toBeLessThan(1);
+            } else expect(actual).toEqual(shape);
+          };
           const summary = () =>
             tab
               .locator(
@@ -280,7 +291,7 @@ describe("the runs list on v2", () => {
           expect(await visibleCount(tab.locator(placeholder))).toBe(count);
           await settled(tab);
           expect(await summary()).toEqual(before);
-          expect(await geometry()).toEqual(shape);
+          await assertGeometry();
           if (!minutes) await shoot(tab, `later-load-light-${view.width}`);
           held.resolve();
           const failure = tab.locator('[data-k2-part="Failed"]');
@@ -299,7 +310,7 @@ describe("the runs list on v2", () => {
           await settled(tab);
           expect(await tab.locator('[data-k2-part="Failed"], [data-k2-part="Empty"]').count()).toBe(0);
           expect(await visibleCount(tab.locator(placeholder))).toBe(count);
-          expect(await geometry()).toEqual(shape);
+          await assertGeometry();
           expect(await tab.locator(".gw-rn-band, .gw-rn-cs, .k2-fbar-results, .k2-status-facts").count()).toBe(0);
           expect(await tab.locator("body").innerText()).not.toContain("Suchindex nachziehen");
           retryHeld.resolve();
