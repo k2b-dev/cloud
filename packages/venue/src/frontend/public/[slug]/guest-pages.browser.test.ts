@@ -7,6 +7,7 @@ import { withCoreStylesheet } from "@k2b/cloud/ssr/testing";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import { createComponent, type JSX } from "solid-js";
 import { renderToString } from "solid-js/web";
+import { receptionContrast } from "../../../../../cloud/test/reception-contrast";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../ui/test/browser";
 import "../../ssr-test-plugin";
 import { app } from "../../../config";
@@ -756,6 +757,59 @@ const contrast = (a: readonly number[], b: readonly number[]) => {
 };
 
 describe("Venue guest pages: the venue's column, colour and plate", () => {
+  for (const [name, accentColor] of [
+    ["blue", "#2563eb"],
+    ["orange", "#ea580c"],
+  ] as const)
+    for (const [view, theme] of [
+      [desktop, "light"],
+      [desktop, "dark"],
+      [phone, "light"],
+      [tablet, "light"],
+      [tablet, "dark"],
+    ] as const)
+      test(`reception follow-up: ${name} ${theme} at ${view.width}`, async () => {
+        const state = guestStates.open();
+        const status = { ...state, venue: { ...state.venue, accentColor } };
+        const { context, tab, errors } = await open(view, guestHtml(status), { theme });
+        try {
+          await shoot(tab, `venue-${name}-${theme}-${view.width}`);
+          if (view === desktop) {
+            const ratios = await receptionContrast(tab, [
+              { name: "statusEdge", selector: ".vg-status", property: "borderTopColor", ground: ".vg-status", outside: true },
+              { name: "todayEdge", selector: ".vg-today", property: "borderTopColor", ground: ".vg-today", outside: true },
+              { name: "statusFill", selector: ".vg-status", property: "backgroundColor", ground: ".vg-status", outside: true },
+              { name: "todayFill", selector: ".vg-today", property: "backgroundColor", ground: ".vg-today", outside: true },
+              { name: "menuSign", selector: ".vg-ph", property: "backgroundColor", ground: ".vg-ph", outside: true },
+              { name: "statusText", selector: ".vg-figure", ground: ".vg-status" },
+              { name: "statusSecondary", selector: ".vg-next", ground: ".vg-status" },
+              { name: "todayText", selector: ".vg-today .vg-t", ground: ".vg-today" },
+              { name: "hoursBar", selector: ".vg-today .vg-bar > i", property: "backgroundColor", ground: ".vg-today .vg-bar" },
+              {
+                name: "hoursBarOnWash",
+                selector: ".vg-today .vg-bar > i",
+                property: "backgroundColor",
+                ground: ".vg-today",
+                outside: true,
+              },
+            ]);
+            console.info(`VENUE_WASH_CONTRAST ${name} ${theme} ${JSON.stringify(ratios)}`);
+            for (const [part, ratio] of Object.entries(ratios))
+              expect(ratio, `${name} ${theme} ${part}`).toBeGreaterThan(
+                part.startsWith("hoursBar") ? 3 : part.endsWith("Text") || part === "statusSecondary" ? 4.5 : 1,
+              );
+            expect(
+              await tab
+                .locator(".vg-status, .vg-today")
+                .evaluateAll((elements) => elements.map((element) => getComputedStyle(element).borderTopStyle)),
+            ).toEqual(["solid", "solid"]);
+          }
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 30_000);
+
   // the Empfang frame's column: its width less 16 px on each side on the phone, else the width
   const bare = statusAt({ ...cafe, rules: [], changes: [], sections: [] }, saturdayAt("12:00"));
   const cases = [
