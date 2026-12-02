@@ -1290,7 +1290,7 @@ describe("Assistant on v2", () => {
         expect(secrets!.y).toBeGreaterThanOrEqual(card!.y + card!.height);
         const back = page.locator('[data-k2-part="Back"]');
         await back.waitFor({ state: "visible" });
-        await back.click();
+        await back.getByRole("link").click();
         await page.locator(".k2b-chat-composer").waitFor();
         expect(await pane.count()).toBe(0);
         expect(new URL(page.url()).searchParams.has("approvals")).toBe(false);
