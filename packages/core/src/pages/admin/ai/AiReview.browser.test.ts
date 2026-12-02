@@ -893,3 +893,40 @@ test("a new rule offers only priced active chat models, and a rule whose model l
   expect(await button("Save").first().isDisabled()).toBe(false);
   expect(errors).toEqual([]);
 });
+
+for (const area of ["budget", "model"] as const)
+  test(`the person picker of a ${area} adds what was picked, and a name nobody has never offers everyone instead`, async () => {
+    const ada = "77777777-7777-4777-8777-777777777772";
+    await page.route("**/api/accounts/entities?**", (route) =>
+      json(route, {
+        items:
+          new URL(route.request().url()).searchParams.get("search") === "Ada"
+            ? [{ kind: "user", user: { id: ada, uid: "ada", displayName: "Ada Renz", mail: "ada.renz@example.org", avatarHash: null } }]
+            : [],
+      }),
+    );
+    const model = catalog.models.find((entry) => entry.id === "mistral-small")!;
+    await goto(area === "budget" ? "sec=budgets&rule=claude" : `sec=providers&p=cortecs&m=${model.id}&state=modeldraft`);
+    await button("Add person or group").last().click();
+    const search = page.getByRole("searchbox", { name: "Search Add person or group", exact: true });
+    // "Everyone signed in" is on offer while nothing is typed, so the empty result below is the search's answer.
+    await page.getByRole("option").first().waitFor();
+    await search.fill("zzz");
+    await page.waitForFunction(() => document.querySelectorAll('[role="option"]').length === 0);
+    await search.fill("Ada");
+    await page.getByRole("option", { name: /Ada Renz/ }).waitFor();
+    expect(await page.getByRole("option").count()).toBe(1);
+    await page.getByRole("option", { name: /Ada Renz/ }).click();
+    await search.waitFor({ state: "hidden" });
+    await main().getByText("Ada Renz", { exact: true }).first().waitFor();
+    const write = page.waitForRequest(
+      (request) =>
+        request.method() !== "GET" &&
+        request.url().includes(area === "budget" ? "/api/admin/core/ai-quotas" : `/api/admin/core/ai/models/${model.id}`),
+    );
+    await save();
+    const body = JSON.stringify((await write).postDataJSON());
+    expect(body).toContain(ada);
+    if (area === "budget") expect(body).toContain('"limit":10');
+    expect(errors).toEqual([]);
+  });
