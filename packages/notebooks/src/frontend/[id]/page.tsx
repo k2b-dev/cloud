@@ -229,6 +229,7 @@ export default ssr<AuthContext>(async (c) => {
                     initialAnnotations,
                     initialHref: currentHref,
                     initialDetail: {
+                      initialActivity: selectedRouteState?.initialActivity ?? null,
                       noteAuthors: selectedRouteState?.noteAuthors ?? { createdBy: null, lastEditedBy: null },
                       noteId: selectedNote.id,
                       noteTitle: selectedNote.title,
@@ -260,6 +261,7 @@ export default ssr<AuthContext>(async (c) => {
                   details: showDetailPanel
                     ? {
                         presentationMode: ctx.presentationMode,
+                        initialActivity: selectedRouteState?.initialActivity ?? null,
                         noteAuthors: selectedRouteState?.noteAuthors,
                         mode: readonlyMode ? "read" : "edit",
                         initiallyOpen: readonlyMode ? true : detailPanelOpen,

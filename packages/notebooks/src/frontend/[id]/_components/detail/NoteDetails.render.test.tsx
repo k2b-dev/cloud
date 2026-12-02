@@ -50,6 +50,7 @@ const renderPanel = (overrides: Partial<Props> = {}) =>
           canWrite: true,
           currentUserId: "me",
           noteAuthors: { createdBy: creator, lastEditedBy: jana },
+          initialActivity: { data: [], nextCursor: null },
           initialCommentsPage: { items: [], page: 1, perPage: 30, total: 0, hasNext: false },
           dateConfig,
           now: base,
@@ -225,11 +226,37 @@ describe("the note's details on v2", () => {
       expect(properties?.querySelector('a[href="/app/notebooks/book01/notes/note01?mode=versions"]')).not.toBeNull();
     });
   });
-  test("activity loads after the first picture, in one loading state of its rows, without raw keys", () => {
-    inspect({}, (document) => {
+  test("activity renders the server snapshot without loading rows or raw action keys", () => {
+    inspect(
+      {
+        initialActivity: {
+          data: [
+            {
+              id: "edit01",
+              actor: { kind: "user", id: "jana", displayName: "Jana Berger", avatarHash: null },
+              action: "note.edited",
+              metadata: {},
+              occurrenceCount: 1,
+              lastOccurredAt: edited,
+            },
+          ],
+          nextCursor: null,
+        },
+      },
+      (document) => {
+        const activity = titled(document, "Aktivität");
+        expect(activity?.querySelector("[data-k2-part=Loading]")).toBeNull();
+        expect(text(activity)).toContain("Jana");
+        expect(text(activity)).not.toMatch(/note[. ](?:created|edited)/);
+      },
+    );
+  });
+  test("a failed server activity read renders one retry without loading or empty content", () => {
+    inspect({ initialActivity: null }, (document) => {
       const activity = titled(document, "Aktivität");
-      expect(activity?.querySelector('[data-k2-part="Loading"]')).not.toBeNull();
-      expect(text(activity)).not.toMatch(/note[. ]created/);
+      expect(activity?.querySelector("[data-k2-part=Loading]")).toBeNull();
+      expect(activity?.querySelectorAll("[data-k2-part=Failed]")).toHaveLength(1);
+      expect(text(activity)).toContain("Erneut versuchen");
     });
   });
 });
