@@ -151,6 +151,56 @@ const shoot = async (tab: Page, name: string) => {
 };
 
 describe("the runs list on v2", () => {
+  test("failed server reads keep their failure until the operator retries", async () => {
+    for (const address of ["/admin/observability/runs", "/admin/observability/runs?tab=minutes"]) {
+      const { context, tab, errors, calls } = await open(desktop, address, { state: "storefailed" });
+      try {
+        expect(calls).toEqual([]);
+        expect(await tab.locator('[data-k2-part="Failed"]').count()).toBe(1);
+        await tab.getByRole("button", { name: "Retry" }).click();
+        await tab.locator('[data-k2-part="Failed"]').waitFor({ state: "detached" });
+        expect(calls).toHaveLength(1);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("a later read holds exactly the visible run rows on desktop and phone, then reports failures with Retry", async () => {
+    for (const view of [desktop, { width: 390, height: 844, touch: true }]) {
+      const { context, tab, errors, calls } = await open(view, "/admin/observability/runs?kind=job", {
+        answer: (call) => ({ delay: 500, ...(call === 1 ? { status: 503 } : {}) }),
+      });
+      try {
+        expect(calls).toEqual([]);
+        const row = view === desktop ? ".gw-rn-tbl tbody tr:not(.gw-rn-grp)" : ".gw-rn-rows > li:not(.gw-rn-rgrp)";
+        const count = await tab.locator(row).count();
+        const height = (await tab.locator(row).first().boundingBox())!.height;
+        const search = tab.getByRole("searchbox", { name: "Search runs" });
+        await search.fill("Postfach");
+        const requested = tab.waitForRequest(listRequest);
+        await search.press("Enter");
+        await requested;
+        const placeholders = view === desktop ? ".gw-rn-tbl tr[data-loading]" : '.gw-rn-rows > li > [data-k2-part="Loading"]';
+        expect(await tab.locator(placeholders).count()).toBe(count);
+        // settled: this is the deliberately held loading state, including the visible line inside each row.
+        expect((await tab.locator(`${placeholders} .k2-row-l1 .k2-skel`).first().boundingBox())!.width).toBeGreaterThan(0);
+        // settled: the deliberately held later read is the subject; measure its placeholders before the answer.
+        expect(Math.abs((await tab.locator(row).first().boundingBox())!.height - height)).toBeLessThanOrEqual(1);
+        await shoot(tab, `later-load-light-${view.width}`);
+        await tab.locator('[data-k2-part="Failed"]').waitFor();
+        await shoot(tab, `failure-light-${view.width}`);
+        await tab.getByRole("button", { name: "Retry" }).click();
+        await tab.waitForFunction(() => !window.document.querySelector('[data-k2-part="Failed"], .gw-rn-tbl tr[data-loading]'));
+        expect(calls).toHaveLength(2);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
   test("a kind filter writes the address, loads the list in place, and a reload shows the same runs", async () => {
     const { context, tab, errors, calls } = await open(desktop, "/admin/observability/runs");
     try {

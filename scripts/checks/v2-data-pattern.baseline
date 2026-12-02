@@ -65,13 +65,6 @@ packages/filesv2/src/frontend/admin-v2/Machines.tsx | 1
 packages/filesv2/src/frontend/admin-v2/Shares.tsx | 1
 packages/filesv2/src/frontend/admin-v2/Templates.tsx | 1
 packages/filesv2/src/frontend/admin-v2/Versions.tsx | 2
-packages/gateway-ops/src/observability/logs/_components/LogsScreen.tsx | 2
-packages/gateway-ops/src/observability/metrics/_components/MetricsScreen.tsx | 2
-packages/gateway-ops/src/observability/notifications/_components/NotificationsScreen.tsx | 2
-packages/gateway-ops/src/observability/runs/_components/RunsScreen.tsx | 1
-packages/gateway-ops/src/observability/sync/_components/RunNow.tsx | 1
-packages/gateway-ops/src/observability/telemetry/browser/CollectionSwitch.tsx | 1
-packages/gateway-ops/src/observability/workflows/_components/RunActions.tsx | 1
 packages/grids/src/frontend/_components/forms/PublicForm.tsx | 2
 packages/grids/src/frontend/_components/overview/CreateBaseDialog.tsx | 1
 packages/ipa-hosts/src/frontend/_components/HostsScreen.tsx | 1

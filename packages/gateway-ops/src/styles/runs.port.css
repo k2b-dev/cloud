@@ -366,6 +366,30 @@ a.gw-rn-ln:hover > span:last-child {
   text-overflow: ellipsis;
   color: var(--k2-n800);
 }
+/* Loading lines fill this custom row; the title grid otherwise shrinks the empty line to zero width. */
+:is(.gw-rn-tbl, .gw-rn-rows) [data-k2-part="Loading"] .k2-row-l1 {
+  grid-auto-columns: minmax(0, 1fr);
+}
+/* The port's rows are 44 px on desktop and 60 px on the phone. Keep those same places during a later read. */
+.gw-rn-tbl [data-k2-part="Loading"] .k2-row {
+  height: 43px;
+  min-height: 43px;
+  padding: 0;
+}
+.gw-rn-tbl .gw-rn-grp [data-k2-part="Loading"] .k2-row {
+  height: 33px;
+  min-height: 33px;
+}
+.gw-rn-rows > li > [data-k2-part="Loading"] .k2-row {
+  height: 60px;
+  min-height: 60px;
+  padding-inline: 0;
+}
+.gw-rn-rgrp [data-k2-part="Loading"] .k2-row {
+  height: 18px;
+  min-height: 18px;
+  padding: 0;
+}
 .gw-rn-tbl td + td,
 .gw-rn-tbl th + th {
   box-shadow: inset 1px 0 0 var(--k2-line-subtle);

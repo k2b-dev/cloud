@@ -130,6 +130,50 @@ const ADDRESS: Record<string, string> = {
 };
 
 describe("gateway routes, notifications and capabilities on v2", () => {
+  test("an earlier notification keeps a rejected draft and blocks repeated saves while a write is pending", async () => {
+    const { context, tab, errors } = await open(desktop, "legacy", "/admin/observability/deliveries?tab=legacy&notification=n-2");
+    let release = () => {};
+    try {
+      let reject = true;
+      const writes: unknown[] = [];
+      const pendingWrite = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await tab.route(`${origin}/api/notifications/n-2`, async (route) => {
+        writes.push(route.request().postDataJSON());
+        if (!reject) await pendingWrite;
+        await route.fulfill({ status: reject ? 503 : 200, json: reject ? { message: "unavailable" } : { success: true } });
+      });
+      await tab.getByRole("button", { name: "Bearbeiten" }).click();
+      const dialog = tab.getByRole("dialog");
+      await dialog.getByRole("textbox", { name: "Betreff" }).fill("Draft kept");
+      const save = dialog.getByRole("button", { name: "Speichern" });
+      await save.click();
+      await dialog.getByText("Benachrichtigung konnte nicht aktualisiert werden.").waitFor();
+      expect(await dialog.getByRole("textbox", { name: "Betreff" }).inputValue()).toBe("Draft kept");
+      expect(await tab.locator('[data-k2-part="Toast"]').count()).toBe(0);
+      await shoot(tab, "legacy-save-failed-light-1440");
+      reject = false;
+      const requested = tab.waitForRequest((request) => new URL(request.url()).pathname === "/api/notifications/n-2");
+      await save.click();
+      await requested;
+      expect(await save.getAttribute("aria-busy")).toBe("true");
+      expect(await save.getAttribute("aria-disabled")).toBe("true");
+      await shoot(tab, "legacy-saving-light-1440");
+      expect(writes).toHaveLength(2);
+      expect(writes[1]).toEqual(writes[0]);
+      const navigation = tab.waitForEvent("load");
+      release();
+      await navigation;
+      await tab.waitForSelector('body[data-ready="true"]');
+      expect(await tab.getByRole("dialog").count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      release();
+      await context.close();
+    }
+  }, 60_000);
+
   test("each screen keeps the v2 rules at 1440, 1024 and 390 px, with normal and worst-case data", async () => {
     const cases: [string, string, string, View][] = [];
     for (const screen of Object.keys(ADDRESS)) {

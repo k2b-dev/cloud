@@ -1,4 +1,5 @@
 import type { AdminAreaGroup } from "@k2b/cloud/ssr";
+import { mutation, query as readQuery } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
   Bar,
@@ -96,62 +97,53 @@ export default function LogsScreen(props: LogsScreenProps) {
     }),
   );
   const [state, setState] = createSignal<LogsState>(props.state);
-  const [data, setData] = createSignal<LogsData | null>(props.data);
-  const [error, setError] = createSignal<string | null>(props.error);
   const [liveOff, setLiveOff] = createSignal(props.liveOff);
-  const [liveFailed, setLiveFailed] = createSignal(false);
   const [online, setOnline] = createSignal(true);
   const [ignored, setIgnored] = createSignal(props.ignored);
   const [cleanupOpen, setCleanupOpen] = createSignal(false);
   const [page, setPage] = createSignal(props.page);
   const format = createMemo(() => logRowFormatter(locale(), props.timeZone));
-  const rows = createMemo(() => (data()?.entries ?? []).map((entry) => format().row(entry, props.today)));
   const total = () => data()?.total ?? 0;
   const pages = () => Math.min(LOG_PAGE_MAX, Math.max(1, Math.ceil(total() / LOGS_PER_PAGE)));
   const live = () => !liveOff() && endsNow(state()) && page() === 1;
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
 
-  let controller: AbortController | undefined;
-  let loading = false;
-  /** A load the person started is running: the status row shows its loading mark. Live refreshes stay quiet. */
-  const [refreshing, setRefreshing] = createSignal(false);
-  /**
-   * Loads the list for a state through the API; the old rows stay until the new ones come. A newer load aborts an
-   * older one. A live refresh (`quiet`) never aborts a load the person started, and its failure only marks live.
-   */
-  const load = async (next: LogsState, quiet = false): Promise<boolean> => {
-    if (quiet && loading) return true;
-    controller?.abort();
-    const current = new AbortController();
-    controller = current;
-    loading = !quiet;
-    setRefreshing(!quiet);
+  const sourceFor = (next: LogsState, nextPage: number) => {
     const params = query().serialize(next);
     params.set("per_page", String(LOGS_PER_PAGE));
-    if (page() > 1) params.set("page", String(page()));
-    try {
+    if (nextPage > 1) params.set("page", String(nextPage));
+    return params.toString();
+  };
+  const [source, setSource] = createSignal(sourceFor(props.state, props.page));
+  // A mode describes why we read, not whether a request is running. The query owns that lifecycle.
+  const [readMode, setReadMode] = createSignal<"replace" | "quiet">("replace");
+  const snapshot = readQuery.create({
+    source,
+    initial: { source: source(), data: { source: source(), value: props.data, error: props.error } },
+    load: async (source, { abortSignal }) => {
       const response = await apiClient.index.$get(
-        { query: Object.fromEntries(params) as Record<string, string> },
-        { init: { signal: current.signal } },
+        { query: Object.fromEntries(new URLSearchParams(source)) },
+        { init: { signal: abortSignal } },
       );
       if (!response.ok) throw new Error(t().storeUnavailable);
       const body = await response.json();
-      if (current.signal.aborted) return true;
-      setData({ entries: body.entries, total: body.pagination.total, levels: body.levels });
-      setError(null);
-      setLiveFailed(false);
-      return true;
-    } catch (failure) {
-      if (current.signal.aborted) return true;
-      if (quiet) setLiveFailed(true);
-      else setError(failure instanceof Error ? failure.message : t().storeUnavailable);
-      return false;
-    } finally {
-      if (controller === current) {
-        loading = false;
-        setRefreshing(false);
-      }
-    }
+      return { source, value: { entries: body.entries, total: body.pagination.total, levels: body.levels }, error: null };
+    },
+  });
+  const data = () => snapshot.data()?.value;
+  const rows = createMemo(() => (data()?.entries ?? []).map((entry) => format().row(entry, props.today)));
+  const active = () => snapshot.loading() || snapshot.refreshing();
+  const refreshing = () => readMode() === "replace" && (active() || (!snapshot.error() && snapshot.data()?.source !== source()));
+  const error = () => (!data() && snapshot.data()?.error) || (!refreshing() && readMode() === "replace" && snapshot.error());
+  const liveFailed = () => readMode() === "quiet" && snapshot.error() !== null;
+  const load = async (next: LogsState, quiet = false): Promise<boolean> => {
+    // A timer never interrupts a person's read, and a failed SSR read waits for their retry.
+    if (quiet && (active() || !data() || snapshot.data()?.source !== source())) return true;
+    setReadMode(quiet ? "quiet" : "replace");
+    const nextSource = sourceFor(next, page());
+    if (nextSource !== source()) setSource(nextSource);
+    else await snapshot.refresh();
+    return snapshot.error() === null;
   };
 
   /** The rows a state asks for: everything but the grouping, which only arranges the rows of the page. */
@@ -238,7 +230,6 @@ export default function LogsScreen(props: LogsScreenProps) {
     });
     onCleanup(() => {
       poll?.stop();
-      controller?.abort();
       removeEventListener("popstate", step, { capture: true });
       document.removeEventListener("visibilitychange", visible);
       removeEventListener("online", connection);
@@ -403,10 +394,14 @@ export default function LogsScreen(props: LogsScreenProps) {
               </Notice>
             )}
           </Show>
+          <Show when={readMode() === "quiet" && snapshot.error() && !live()}>
+            <Failed text={t().storeUnavailable} onRetry={() => void load(state())} />
+          </Show>
           <Show when={!error()} fallback={<Failed text={t().storeUnavailable} onRetry={() => void load(state())} />}>
             <Table
               label={t().logs}
               rows={rows()}
+              loading={refreshing() && rows().length > 0 ? { rows: rows().length, lines: 1 } : false}
               rowKey={(row) => row.id}
               sticky
               current={props.entry ?? undefined}
@@ -450,7 +445,7 @@ export default function LogsScreen(props: LogsScreenProps) {
                 { title: t().duration, width: { min: 80, default: 100 }, align: "end", cell: (row) => row.duration ?? "—", drop: true },
               ]}
             />
-            <Show when={pages() > 1}>
+            <Show when={!refreshing() && pages() > 1}>
               <Bar
                 start={<Text type="meta">{t().pageOf({ page: page(), pages: pages() })}</Text>}
                 end={
@@ -482,7 +477,9 @@ export default function LogsScreen(props: LogsScreenProps) {
         onOpenChange={setCleanupOpen}
         onDone={(deleted) => {
           toast(t().deleted({ count: deleted }), { status: "ok" });
-          void load(state());
+          setReadMode("quiet");
+          // A confirming read must start after the deletion, even when an older read is already running.
+          void snapshot.invalidate().catch(() => {});
         }}
       />
     </Workspace>
@@ -501,23 +498,23 @@ function CleanupDialog(props: { open: boolean; onOpenChange: (open: boolean) => 
   const locale = useLocale();
   const t = () => logsMessages.resolve([locale()]).t;
   const [days, setDays] = createSignal("30");
-  const [busy, setBusy] = createSignal(false);
   const [failure, setFailure] = createSignal<string | null>(null);
   const valid = () => /^[1-9]\d{0,4}$/.test(days());
-  const submit = async () => {
-    if (!valid()) return setFailure(t().cleanupDaysInvalid);
-    setBusy(true);
-    setFailure(null);
-    try {
-      const response = await apiClient.cleanup.$delete({ query: { days: days() } });
+  const cleanup = mutation.create({
+    mutation: async (days: string, { abortSignal }) => {
+      const response = await apiClient.cleanup.$delete({ query: { days } }, { init: { signal: abortSignal } });
       const body = await response.json();
       if (!response.ok || !("deleted" in body)) throw new Error(t().cleanupFailed);
+      return body.deleted;
+    },
+    onError: (error) => setFailure(error.message),
+  });
+  const submit = async () => {
+    if (!valid()) return setFailure(t().cleanupDaysInvalid);
+    setFailure(null);
+    if ((await cleanup.mutate(days())) === "success") {
       props.onOpenChange(false);
-      props.onDone(body.deleted);
-    } catch (error) {
-      setFailure(error instanceof Error ? error.message : t().cleanupFailed);
-    } finally {
-      setBusy(false);
+      props.onDone(cleanup.data() ?? 0);
     }
   };
   return (
@@ -528,7 +525,7 @@ function CleanupDialog(props: { open: boolean; onOpenChange: (open: boolean) => 
       foot={
         <>
           <Button onClick={() => props.onOpenChange(false)}>{t().cancel}</Button>
-          <Button icon="trash" busy={busy()} onClick={() => void submit()}>
+          <Button icon="trash" mutation={cleanup} failed={false} action={() => void submit()}>
             {t().cleanupConfirm}
           </Button>
         </>

@@ -1,6 +1,7 @@
 import { api } from "@k2b/cloud/browser";
 import type { TraceSuccessMinutes } from "@k2b/cloud/services";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { query as readQuery } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
   Bar,
@@ -13,6 +14,7 @@ import {
   HeadSearch,
   Icon,
   ListOrder,
+  Loading,
   Menu,
   type NavProps,
   Notice,
@@ -45,7 +47,7 @@ import {
   runsHref,
   runsQuery,
 } from "../query";
-import type { JobTimeline, RunFigures, RunRecord, RunRow, RunsList, RunsPart } from "../service";
+import type { JobTimeline, RunRecord, RunRow, RunsList } from "../service";
 import { runDurationFormatter } from "./duration";
 import RunRecordPane from "./RunRecordPane";
 
@@ -100,14 +102,7 @@ export default function RunsScreen(props: RunsScreenProps) {
     }),
   );
   const [state, setState] = createSignal<RunsState>(props.state);
-  const [parts, setParts] = createSignal<RunsPart[]>(props.list?.parts ?? []);
-  const [figures, setFigures] = createSignal<RunFigures>(props.list?.figures ?? {});
-  const [timeline, setTimeline] = createSignal<JobTimeline | null>(props.list?.timeline ?? null);
-  const [minutes, setMinutes] = createSignal(props.minutes);
-  // a new filter starts the list at its first page; the pager follows what was loaded, not the first address
   const [page, setPage] = createSignal(props.page);
-  const [loading, setLoading] = createSignal(false);
-  const [failed, setFailed] = createSignal(false);
   const [ignored, setIgnored] = createSignal(props.ignored);
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
   const kindLabel = (kind: RunKind, plural = true) =>
@@ -143,44 +138,43 @@ export default function RunsScreen(props: RunsScreenProps) {
   };
   const duration = createMemo(() => runDurationFormatter(locale()));
 
+  const sourceFor = (next: RunsState, nextPage: number) => {
+    const params = query().serialize(next);
+    if (nextPage > 1) params.set("page", String(nextPage));
+    return params.toString();
+  };
+  const [source, setSource] = createSignal(sourceFor(props.state, props.page));
+  const snapshot = readQuery.create<string, { source: string; list: RunsList | null; minutes: RunsScreenProps["minutes"] }>({
+    source,
+    initial: { source: source(), data: { source: source(), list: props.list, minutes: props.minutes } },
+    load: async (source, { abortSignal }) => {
+      const params = Object.fromEntries(new URLSearchParams(source));
+      if (props.tab === "minutes") {
+        const response = await client.minutes.$get({ query: params }, { init: { signal: abortSignal } });
+        if (!response.ok) throw new Error(t().minutesUnavailable);
+        const body = await response.json();
+        return { source, list: null, minutes: { minutes: body.minutes, error: null } };
+      }
+      const response = await client.index.$get({ query: params }, { init: { signal: abortSignal } });
+      if (!response.ok) throw new Error(t().unavailable({ kind: t().runs }));
+      return { source, list: await response.json(), minutes: null };
+    },
+  });
+  const parts = () => snapshot.data()?.list?.parts ?? [];
+  const figures = () => snapshot.data()?.list?.figures ?? {};
+  const timeline = () => snapshot.data()?.list?.timeline ?? null;
+  const minutes = () => snapshot.data()?.minutes;
+  const loading = () => snapshot.loading() || snapshot.refreshing() || (!snapshot.error() && snapshot.data()?.source !== source());
+  const failed = () => !loading() && snapshot.error() !== null;
+  const load = (next: RunsState) => {
+    const nextSource = sourceFor(next, page());
+    if (source() === nextSource) return snapshot.refresh();
+    setSource(nextSource);
+  };
   const kinds = () => kindsOf(state());
   const single = () => kinds().length === 1;
   const rows = createMemo(() => parts().flatMap((part) => part.rows));
-
-  let controller: AbortController | undefined;
-  onCleanup(() => controller?.abort());
-  /** Loads the list for a state through the API; the rows stay until the new ones come, a newer change aborts this one. */
-  const load = async (next: RunsState) => {
-    controller?.abort();
-    const current = new AbortController();
-    controller = current;
-    setLoading(true);
-    try {
-      const params = Object.fromEntries(query().serialize(next)) as Record<string, string>;
-      // the page the list shows: 1 after a new filter, the address's own after a history step
-      if (page() > 1) params.page = String(page());
-      if (props.tab === "minutes") {
-        const response = await client.minutes.$get({ query: params }, { init: { signal: current.signal } });
-        if (!response.ok) throw new Error(response.statusText);
-        const body = await response.json();
-        if (current.signal.aborted) return;
-        setMinutes({ minutes: body.minutes, error: null });
-      } else {
-        const response = await client.index.$get({ query: params }, { init: { signal: current.signal } });
-        if (!response.ok) throw new Error(response.statusText);
-        const body = await response.json();
-        if (current.signal.aborted) return;
-        setParts(body.parts);
-        setFigures(body.figures);
-        setTimeline(body.timeline);
-      }
-      setFailed(false);
-    } catch {
-      if (!current.signal.aborted) setFailed(true);
-    } finally {
-      if (controller === current) setLoading(false);
-    }
-  };
+  const unreadList = () => parts().length > 0 && parts().every((part) => part.error !== null);
 
   /** The page of the address after a history step (back or forward), read before the bar reports the step. */
   let restoring: number | undefined;
@@ -549,7 +543,7 @@ export default function RunsScreen(props: RunsScreenProps) {
       </Show>
       <For each={notes()}>{(note) => <Notice tone="note">{note}</Notice>}</For>
       <For each={parts().filter((part) => part.error)}>
-        {(part) => <Notice tone="bad">{t().unavailable({ kind: kindLabel(part.kind) })}</Notice>}
+        {(part) => <Failed text={t().unavailable({ kind: kindLabel(part.kind) })} onRetry={() => void load(state())} />}
       </For>
       <Show when={unreadFigures()}>
         <Notice tone="bad">{t().figuresUnavailable}</Notice>
@@ -661,7 +655,7 @@ export default function RunsScreen(props: RunsScreenProps) {
             <Show
               when={rows().length > 0}
               fallback={
-                changed() ? (
+                unreadList() ? null : changed() ? (
                   <Empty
                     icon="filter-off"
                     text={t().noMatches}
@@ -690,11 +684,13 @@ export default function RunsScreen(props: RunsScreenProps) {
                   <For each={groups()}>
                     {(group) => (
                       <>
-                        <Show when={!single()}>
+                        <Show when={parts().length > 1}>
                           <tr class="gw-rn-grp">
                             <td colSpan={props.run ? 3 : 5}>
-                              <b>{kindLabel(group.kind)}</b>
-                              {group.count}
+                              <Show when={!loading()} fallback={<Loading rows={1} lines={1} />}>
+                                <b>{kindLabel(group.kind)}</b>
+                                {group.count}
+                              </Show>
                             </td>
                           </tr>
                         </Show>
@@ -703,26 +699,39 @@ export default function RunsScreen(props: RunsScreenProps) {
                             const app = appOf(row.appId);
                             const tone = toneOf(row.status);
                             return (
-                              <tr aria-current={current(row) ? "true" : undefined}>
-                                <td>
-                                  <a class="gw-rn-cellnm" href={openOf(row).href}>
-                                    <span class="gw-mark" style={{ "--gw-c": app.color }} aria-hidden="true">
-                                      <Icon name={app.icon} />
+                              <Show
+                                when={!loading()}
+                                fallback={
+                                  <tr data-loading="">
+                                    <td colSpan={props.run ? 3 : 5}>
+                                      <Loading rows={1} lines={1} />
+                                    </td>
+                                  </tr>
+                                }
+                              >
+                                <tr aria-current={current(row) ? "true" : undefined}>
+                                  <td>
+                                    <a class="gw-rn-cellnm" href={openOf(row).href}>
+                                      <span class="gw-mark" style={{ "--gw-c": app.color }} aria-hidden="true">
+                                        <Icon name={app.icon} />
+                                      </span>
+                                      <b>{row.name}</b>
+                                      <span class="gw-rn-meta gw-rn-wide">{[row.detail, mailLine(row)].filter(Boolean).join(" · ")}</span>
+                                    </a>
+                                  </td>
+                                  <td>
+                                    <span class="gw-state" data-tone={tone}>
+                                      <span class="gw-dot" data-tone={tone} />
+                                      {statusLabel(row.status)}
                                     </span>
-                                    <b>{row.name}</b>
-                                    <span class="gw-rn-meta gw-rn-wide">{[row.detail, mailLine(row)].filter(Boolean).join(" · ")}</span>
-                                  </a>
-                                </td>
-                                <td>
-                                  <span class="gw-state" data-tone={tone}>
-                                    <span class="gw-dot" data-tone={tone} />
-                                    {statusLabel(row.status)}
-                                  </span>
-                                </td>
-                                <td class="gw-rn-wide gw-rn-hide-m">{app.label}</td>
-                                <td class="gw-mono gw-rn-at">{startedAt(row.at)}</td>
-                                <td class="gw-rn-wide gw-rn-num">{row.durationMs === null ? "—" : (duration()(row.durationMs) ?? "—")}</td>
-                              </tr>
+                                  </td>
+                                  <td class="gw-rn-wide gw-rn-hide-m">{app.label}</td>
+                                  <td class="gw-mono gw-rn-at">{startedAt(row.at)}</td>
+                                  <td class="gw-rn-wide gw-rn-num">
+                                    {row.durationMs === null ? "—" : (duration()(row.durationMs) ?? "—")}
+                                  </td>
+                                </tr>
+                              </Show>
                             );
                           }}
                         </For>
@@ -735,10 +744,12 @@ export default function RunsScreen(props: RunsScreenProps) {
                 <For each={groups()}>
                   {(group) => (
                     <>
-                      <Show when={!single()}>
+                      <Show when={parts().length > 1}>
                         <li class="gw-rn-rgrp">
-                          <b>{kindLabel(group.kind)}</b>
-                          {group.count}
+                          <Show when={!loading()} fallback={<Loading rows={1} lines={1} />}>
+                            <b>{kindLabel(group.kind)}</b>
+                            {group.count}
+                          </Show>
                         </li>
                       </Show>
                       <For each={group.rows}>
@@ -747,19 +758,23 @@ export default function RunsScreen(props: RunsScreenProps) {
                           const tone = toneOf(row.status);
                           return (
                             <li>
-                              <a class="gw-rn-r" href={openOf(row).href} aria-current={current(row) ? "true" : undefined}>
-                                <span class="gw-mark" data-size="28" style={{ "--gw-c": app.color }} aria-hidden="true">
-                                  <Icon name={app.icon} />
-                                </span>
-                                <span class="gw-rn-r-main">
-                                  <b>{row.name}</b>
-                                  <span class="gw-rn-r-meta">{[app.label, startedAt(row.at), row.detail].filter(Boolean).join(" · ")}</span>
-                                </span>
-                                <span class="gw-state" data-tone={tone}>
-                                  <span class="gw-dot" data-tone={tone} />
-                                  {statusLabel(row.status)}
-                                </span>
-                              </a>
+                              <Show when={!loading()} fallback={<Loading rows={1} lines={2} lead="mark" />}>
+                                <a class="gw-rn-r" href={openOf(row).href} aria-current={current(row) ? "true" : undefined}>
+                                  <span class="gw-mark" data-size="28" style={{ "--gw-c": app.color }} aria-hidden="true">
+                                    <Icon name={app.icon} />
+                                  </span>
+                                  <span class="gw-rn-r-main">
+                                    <b>{row.name}</b>
+                                    <span class="gw-rn-r-meta">
+                                      {[app.label, startedAt(row.at), row.detail].filter(Boolean).join(" · ")}
+                                    </span>
+                                  </span>
+                                  <span class="gw-state" data-tone={tone}>
+                                    <span class="gw-dot" data-tone={tone} />
+                                    {statusLabel(row.status)}
+                                  </span>
+                                </a>
+                              </Show>
                             </li>
                           );
                         }}
@@ -772,7 +787,7 @@ export default function RunsScreen(props: RunsScreenProps) {
           </Show>
         </div>
       </Canvas>
-      <Show when={!failed()}>
+      <Show when={!failed() && !loading()}>
         {/* each kind beside others shows its newest; its own list pages through all of it */}
         <Show when={!single() && parts().some((part) => part.more)}>
           <Bar
@@ -865,10 +880,14 @@ export default function RunsScreen(props: RunsScreenProps) {
         }
       >
         <Notice tone="note">{t().minutesNote}</Notice>
-        <Show when={!failed() && !minutes()?.error} fallback={<Failed text={t().minutesUnavailable} onRetry={() => void load(state())} />}>
+        <Show
+          when={!failed() && (loading() || !minutes()?.error)}
+          fallback={<Failed text={t().minutesUnavailable} onRetry={() => void load(state())} />}
+        >
           <Table
             label={t().minutesTab}
             rows={data()?.minutes ?? []}
+            loading={loading() && (data()?.minutes.length ?? 0) > 0 ? { rows: data()!.minutes.length, lines: 2 } : false}
             rowKey={(row) => `${row.at}:${row.appId}:${row.source}:${row.category}:${row.name}`}
             sticky
             empty={
@@ -895,7 +914,7 @@ export default function RunsScreen(props: RunsScreenProps) {
               { title: t().longest, width: { min: 100, default: 110 }, align: "end", cell: (row) => ms(row.maxDurationMs), drop: true },
             ]}
           />
-          <Show when={minutePages() > 1}>
+          <Show when={!loading() && minutePages() > 1}>
             <Bar
               start={<Text type="meta">{t().pageOf({ page: page(), pages: minutePages() })}</Text>}
               end={

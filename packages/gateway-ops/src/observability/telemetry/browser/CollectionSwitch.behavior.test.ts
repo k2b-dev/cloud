@@ -51,7 +51,7 @@ browserTest("collection has no initial fetch, verifies writes and recovers from 
   }
 });
 
-browserTest("leaving the page aborts a pending save and prevents duplicate writes", async () => {
+browserTest("a pending save prevents duplicate writes and continues after leaving the page", async () => {
   const dom = createDomTestHarness();
   let requestSignal: AbortSignal | undefined;
   const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
@@ -74,7 +74,7 @@ browserTest("leaving the page aborts a pending save and prevents duplicate write
     control.click();
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     dispose();
-    expect(requestSignal?.aborted).toBe(true);
+    expect(requestSignal?.aborted).toBe(false);
     await Promise.resolve();
   } finally {
     dispose();

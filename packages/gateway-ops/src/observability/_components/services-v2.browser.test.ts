@@ -127,6 +127,63 @@ const SCREENS = [
 ] as const;
 
 describe("the service pages of Observability on v2", () => {
+  test("a rejected workflow cancellation explains the failure and offers a retry after the same question", async () => {
+    const calls: { path: string; body: string | null }[] = [];
+    const { context, tab, errors } = await open(desktop, "workflows", "/admin/observability/workflows?run=1&cancelable=1", {
+      api: (route, url) => {
+        calls.push({ path: url.pathname, body: route.request().postData() });
+        return route.abort("connectionreset");
+      },
+    });
+    try {
+      await tab.getByRole("button", { name: "Aktionen", exact: true }).click();
+      await tab.getByRole("menuitem", { name: "Lauf abbrechen" }).click();
+      const question = tab.getByRole("alertdialog");
+      await question.waitFor();
+      expect(calls).toEqual([]);
+      await question.getByRole("button", { name: "Lauf abbrechen" }).click();
+      await tab.locator('[data-k2-part="Toast"]').waitFor();
+      expect(calls).toEqual([{ path: "/api/gateway/workflows/runs/6f1c2d3e-0000-4000-8000-000000000001/cancel", body: null }]);
+      await tab.getByRole("button", { name: "Erneut versuchen" }).click();
+      await question.waitFor();
+      expect(calls).toHaveLength(1);
+      expect(errors.filter((error) => !error.includes("Failed to fetch"))).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("an accepted manual run retries a failed outcome read without starting another run", async () => {
+    let posts = 0;
+    let reads = 0;
+    const { context, tab, errors } = await open(desktop, "sync", "/admin/observability/nats/sync", {
+      api: (route) => {
+        if (route.request().method() === "POST") {
+          posts++;
+          return route.fulfill({ json: { runId: "accepted-run" } });
+        }
+        reads++;
+        return reads === 1
+          ? route.fulfill({ status: 503, json: { message: "unavailable" } })
+          : route.fulfill({ json: { completed: true, error: null } });
+      },
+    });
+    try {
+      const run = tab.getByRole("button", { name: "Jetzt ausführen" }).first();
+      await run.click();
+      expect(await run.getAttribute("aria-busy")).not.toBe("true");
+      await tab.getByRole("alertdialog").getByRole("button", { name: "Jetzt ausführen" }).click();
+      await tab.getByRole("button", { name: "Erneut versuchen" }).waitFor();
+      expect(posts).toBe(1);
+      await tab.getByRole("button", { name: "Erneut versuchen" }).click();
+      await tab.locator('[data-k2-part="Chip"][data-status="ok"]', { hasText: "Abgeschlossen" }).first().waitFor();
+      expect([posts, reads]).toEqual([1, 2]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("every screen and its worst case keep the v2 rules at 1440, 1024 and 390 px", async () => {
     const evidence: Record<string, { elements: number; loaders: number }> = {};
     const findings: string[] = [];

@@ -152,6 +152,116 @@ const shoot = async (tab: Page, name: string) => {
 };
 
 describe("the log list on v2", () => {
+  test("a failed server read waits for Retry, including when live is on", async () => {
+    const { context, tab, errors, calls } = await open(desktop, "/admin/observability/logs?time=last-15m", { state: "loadfail" });
+    try {
+      expect(calls).toEqual([]);
+      expect(await tab.locator('[data-k2-part="Failed"]').isVisible()).toBe(true);
+      expect(await tab.locator('[data-k2-part="Empty"]').count()).toBe(0);
+      await tab.clock.install();
+      await tab.clock.fastForward(6_000);
+      expect(calls).toEqual([]);
+      await tab.getByRole("button", { name: "Retry" }).click();
+      await tab.locator("[data-k2-part=Table]").waitFor();
+      expect(calls).toHaveLength(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("later filters use the current row count and height, and supersede an older read", async () => {
+    for (const view of [desktop, { width: 390, height: 844, touch: true }]) {
+      const { context, tab, errors, calls } = await open(view, "/admin/observability/logs?time=last-15m&live=off", {
+        answer: (call) => ({ delay: call === 1 ? 2_000 : 500 }),
+      });
+      try {
+        expect(calls).toEqual([]);
+        const row = view === desktop ? '[data-k2-part="Table"] tbody tr' : '.k2-table-phone [data-k2-part="Row"]';
+        const count = await tab.locator(row).count();
+        const height = (await tab.locator(row).first().boundingBox())!.height;
+        const search = tab.getByRole("searchbox", { name: "Search messages" });
+        await search.fill("Greylisting");
+        const requested = tab.waitForRequest(listRequest);
+        await search.press("Enter");
+        await requested;
+        const placeholder =
+          view === desktop ? '[data-k2-part="Table"] tr[data-loading]' : '.k2-table-phone [data-k2-part="Loading"] .k2-row';
+        expect(await tab.locator(placeholder).count()).toBe(count);
+        // settled: the deliberately held later read is the subject; measure its placeholders before the answer.
+        const placeholderHeight = (await tab.locator(placeholder).first().boundingBox())!.height;
+        // k2b-ui gap (#5101): Table always reserves two lines on the phone; this wrapped log row occupies 20 px more.
+        expect(height - placeholderHeight).toBe(view === desktop ? 0 : 20);
+        await shoot(tab, `later-load-light-${view.width}`);
+        await search.fill("Upstream mail");
+        await search.press("Enter");
+        await tab.getByText("1 of 1 entries").waitFor();
+        await tab.waitForFunction(() => !window.document.querySelector('[aria-busy="true"]'));
+        expect(await tab.getByRole("row", { name: /Greylisting/ }).count()).toBe(0);
+        expect(calls).toHaveLength(2);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test.skip("a live confirmation read keeps the mounted row and keyboard focus (waits for #5109: plain Table rows remount on refetch)", async () => {
+    const { context, tab, errors } = await open(desktop, "/admin/observability/logs?time=last-15m", { answer: () => ({ delay: 500 }) });
+    try {
+      const button = tab.getByRole("row", { name: /Upstream mail: Zeitüberschreitung nach 30 s/ }).getByRole("button", { name: "7f3a9c" });
+      await button.focus();
+      const original = await button.elementHandle();
+      await tab.waitForRequest(listRequest);
+      expect(await tab.locator("tr[data-loading]").count()).toBe(0);
+      expect(await original!.evaluate((element) => element.isConnected && element === window.document.activeElement)).toBe(true);
+      await tab.waitForResponse((response) => listRequest(response.request()));
+      await settled(tab);
+      expect(await original!.evaluate((element) => element.isConnected && element === window.document.activeElement)).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("an empty result stays empty during the next read", async () => {
+    const { context, tab, errors } = await open(desktop, "/admin/observability/logs?time=last-15m&live=off&q=nothing-here", {
+      answer: () => ({ delay: 500 }),
+    });
+    try {
+      const search = tab.getByRole("searchbox", { name: "Search messages" });
+      await search.fill("Greylisting");
+      const requested = tab.waitForRequest(listRequest);
+      await search.press("Enter");
+      await requested;
+      expect(await tab.getByText("No entries match these filters.").isVisible()).toBe(true);
+      expect(await tab.locator('tr[data-loading], [data-k2-part="Loading"]').count()).toBe(0);
+      await tab.getByText("3 of 3 entries").waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a confirmed cleanup stays successful when its quiet confirming read fails", async () => {
+    const { context, tab, errors } = await open(desktop, "/admin/observability/logs?time=last-15m&live=off", {
+      answer: () => ({ status: 503 }),
+    });
+    try {
+      await tab.route(`${origin}/api/logging/cleanup?**`, (route) => route.fulfill({ json: { deleted: 2 } }));
+      await tab.getByRole("button", { name: "More log actions" }).click();
+      await tab.getByRole("menuitem", { name: "Clean up old entries…" }).click();
+      await tab.getByRole("dialog").getByRole("button", { name: "Delete", exact: true }).click();
+      await tab.getByText("Deleted 2 entries").waitFor();
+      await tab.locator('[data-k2-part="Failed"]').waitFor();
+      expect(await tab.getByRole("row", { name: /Upstream mail: Zeitüberschreitung nach 30 s/ }).isVisible()).toBe(true);
+      expect(await tab.getByRole("dialog").count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("a row's request ID shows only that request, in the address and after a reload", async () => {
     const { context, tab, errors, calls } = await open(desktop, "/admin/observability/logs?time=last-15m");
     try {
