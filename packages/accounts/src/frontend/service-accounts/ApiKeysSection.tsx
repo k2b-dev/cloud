@@ -84,7 +84,7 @@ export default function ApiKeysSection(props: ApiKeysSectionProps) {
   const toast = useToast();
   const { showChanges } = usePageSwap();
   const [page, setPage] = createSignal(1);
-  const [creating, setCreating] = createSignal(false);
+  const [newKeyOpen, setNewKeyOpen] = createSignal(false);
   const [opened, setOpened] = createSignal<AccountKey | null>(null);
   const [gone, setGone] = createSignal(false);
   const [replacing, setReplacing] = createSignal<Replacing | null>(null);
@@ -125,7 +125,7 @@ export default function ApiKeysSection(props: ApiKeysSectionProps) {
   /** Opens or closes a key, the dialog for a new key, or nothing, and writes it into the address. */
   const show = (target: AccountKey | "new" | null) => {
     setOpened(target === "new" ? null : target);
-    setCreating(target === "new");
+    setNewKeyOpen(target === "new");
     keepInAddress(target === "new" ? "new" : (target?.id ?? null));
   };
   const create = { label: t().createMachineKey, icon: "plus", onClick: () => show("new") };
@@ -271,7 +271,7 @@ export default function ApiKeysSection(props: ApiKeysSectionProps) {
           }
         />
       </Show>
-      <Show when={creating() && props.account.kind === "agent" ? props.account : undefined}>
+      <Show when={newKeyOpen() && props.account.kind === "agent" ? props.account : undefined}>
         {(agent) => (
           <MachineKeyDialog
             account={{ id: agent().id, name: props.account.name }}

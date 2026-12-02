@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
+import { initializeTestPlatform } from "../../../../../scripts/fixtures/platform";
 import {
   bindProcessApplicationId,
   clearProcessApplicationId,
@@ -6,8 +7,12 @@ import {
   getProcessPlatformPermissions,
 } from "../../_internal/process-identity";
 import { MailFilterSchema, MailProfileInputSchema, MailProfileKeySchema } from "../../contracts/outgoing-mail";
+import { closePlatformClients } from "../../runtime/clients";
 import { mail } from "./index";
 import { outgoingMailStore, resolveMailCredentials } from "./store";
+
+beforeAll(() => initializeTestPlatform());
+afterAll(() => closePlatformClients());
 
 const input = {
   name: "Alerts",
