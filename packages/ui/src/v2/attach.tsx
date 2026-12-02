@@ -382,17 +382,12 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
       void rail?.then((parts) => parts?.stop());
     });
     const tell = (collapsed: boolean) => {
-      const page = () => {
-        const now = pageOptions();
-        return typeof now === "object" ? now : undefined;
-      };
-      const told = options.onSidebarCollapsedChange ?? page()?.onSidebarCollapsedChange;
+      const now = pageOptions();
+      const entry = typeof now === "object" ? now : undefined;
+      const told = options.onSidebarCollapsedChange ?? entry?.onSidebarCollapsedChange;
       told?.(collapsed);
-      // the mark's cookie keeps it; else the page's frame entry hears it, also one that came meanwhile or still comes
-      if (keepSidebar(collapsed) || told) return;
-      const entry = page();
-      if (entry) entry.onSidebarCollapsedChange?.(collapsed);
-      else Reflect.set(document, pageKey, collapsed);
+      // the mark's cookie keeps it; else the page's frame entry, once it comes, hears it
+      if (!keepSidebar(collapsed) && !told && !entry) Reflect.set(document, pageKey, collapsed);
     };
     const set = (collapsed: boolean) => {
       if (element.hasAttribute("data-collapsed") === collapsed) return;

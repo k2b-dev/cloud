@@ -8,7 +8,7 @@ import { basename, join, resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { transform } from "../../../ssr/src/transform";
 import { transparentIslands } from "../../scripts/v2-island-css";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { launchBrowser, launchHookMs, pageErrors, settled, storedCookie } from "../../test/browser";
 import type {} from "../../test/v2-behavior/frame.entry";
 import type {} from "../../test/v2-behavior/frame-live.entry";
 import { demoBundle, serverMarkup } from "../../test/v2-behavior/harness";
@@ -962,8 +962,7 @@ for (const next of ["retry", "page"] as const)
         // the browser sends it with the next page (a server renders the rail from it)
         await page.reload();
         await page.waitForFunction(() => window.__mounted === true);
-        const kept = (await page.context().cookies("https://k2.test/")).find((cookie) => cookie.name === "ws");
-        expect(decodeURIComponent(kept?.value ?? "")).toContain('"sidebarCollapsed":true');
+        expect(decodeURIComponent((await storedCookie(page, "ws"))?.value ?? "")).toContain('"sidebarCollapsed":true');
       }
       // the refused chunk is the page's own report
       expect(errors.filter((error) => !error.includes(built.liveChunk))).toEqual([]);
