@@ -268,6 +268,7 @@ export const ActionButton = (props: {
           onNavigate={props.action.onNavigate}
           onClick={() => props.action.onClick?.()}
           disabled={props.action.disabled}
+          busy={props.action.busy}
         >
           {props.action.label}
         </Button>
@@ -283,6 +284,7 @@ export const ActionButton = (props: {
           onNavigate={props.action.onNavigate}
           onClick={() => props.action.onClick?.()}
           disabled={props.action.disabled}
+          busy={props.action.busy}
         />
       )}
     </Show>

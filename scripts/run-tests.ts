@@ -92,6 +92,14 @@ export const behaviorIgnore = "--path-ignore-patterns=**/*.behavior.test.*";
 /** The prediction a CI shard is planned to; the time between this and its budget is the margin for slow runners. */
 export const shardTargetMinutes = (browser?: boolean): number => (browser ? 11 : 15);
 
+/** The stored-weight planning cap; observed time above it gets a warning because runners vary. */
+export const unitSuiteCapSeconds = 0.9 * shardTargetMinutes() * 60;
+
+export const unitSuiteTimeNotice = (name: string, seconds: number): string | undefined =>
+  seconds > unitSuiteCapSeconds
+    ? `::warning title=Unit test suite above its size cap::${name} took ${seconds.toFixed(1)} s, over the ${unitSuiteCapSeconds} s unit-suite cap; split it into test:part:* scripts and refresh scripts/test-weights.json from CI measurements`
+    : undefined;
+
 /** How far a suite may run over its committed weight before its shard names it: #4386 hid 1.44x (693 s, 1000 s). */
 export const suiteDrift = 1.2;
 
@@ -621,6 +629,11 @@ Example: bun run test --filter packages/core --filter packages/cloud`);
           ? suiteTimeNotice(suite.name, seconds, suiteWeight(suite.name, table), Object.hasOwn(table, suite.name))
           : undefined;
       if (notice) console.log(notice);
+      // The planning test can only inspect stored weights. Name observed overruns before a later suite spends
+      // the shard budget; runner variability must not turn a passing suite into a failure (#5147, #5148).
+      const sizeNotice =
+        options.shard && !options.integration && !options.browser && code === 0 ? unitSuiteTimeNotice(suite.name, seconds) : undefined;
+      if (sizeNotice) console.log(sizeNotice);
     }
 
     if (!options.integration && !options.browser && !hasIntegrationTarget()) {

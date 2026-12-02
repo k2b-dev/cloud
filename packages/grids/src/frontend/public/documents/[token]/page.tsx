@@ -4,6 +4,7 @@ import { ssr } from "../../../../config";
 import { gridsService } from "../../../../service";
 import { resolveGridsMessages } from "../../../messages";
 import { resolvePublicMessages } from "../../messages";
+import { publicOrg } from "../../public-org";
 import { sharedDocumentFacts } from "./document-facts";
 import { PublicDocumentShare } from "./PublicDocumentShare";
 
@@ -18,7 +19,7 @@ export default ssr<AuthContext>(async (c) => {
     c.get("page").title = resolveGridsMessages(locale).t.linkUnavailable;
     c.get("page").description = resolvePublicMessages(locale).t.documentGoneText;
     return () => (
-      <MinimalLayout c={c} ui="v2" reception={{ width: "document" }}>
+      <MinimalLayout c={c} ui="v2" reception={{ width: "share", align: "middle" }}>
         <PublicDocumentShare />
       </MinimalLayout>
     );
@@ -36,8 +37,8 @@ export default ssr<AuthContext>(async (c) => {
   c.get("page").description = resolveGridsMessages(locale).t.sharedDocumentDescription;
 
   return () => (
-    <MinimalLayout c={c} ui="v2" reception={{ width: "document" }}>
-      <PublicDocumentShare document={facts} />
+    <MinimalLayout c={c} ui="v2" reception={{ width: "document", align: "start" }}>
+      <PublicDocumentShare document={facts} sharedBy={publicOrg(c.get("settings")).name} />
     </MinimalLayout>
   );
 });
