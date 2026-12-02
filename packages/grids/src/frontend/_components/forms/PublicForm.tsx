@@ -205,8 +205,10 @@ export default function PublicForm(props: PublicFormProps) {
     visitor: props.visitor,
     restore: (attempt) => {
       if (pending()) return;
-      if (attempt.ask) setOffer(attempt);
-      else bringBack(attempt);
+      if (!attempt.ask) return bringBack(attempt);
+      // the browser puts typed text back into a form by itself; new controls have none of it
+      fill(initialValues(), {});
+      setOffer(attempt);
     },
   });
   const toast = useToast();
