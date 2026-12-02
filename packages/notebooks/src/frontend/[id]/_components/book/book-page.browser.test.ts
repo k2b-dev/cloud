@@ -301,7 +301,7 @@ beforeAll(async () => {
       const fullWidth = decodeURIComponent(cookie).includes('"fullWidth":true');
       return new Response(
         `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style></head>` +
-          `<body class="k2b-ui" style="margin:0"><div id="root" class="k2-ui" style="position:fixed;inset:0;display:flex">${pageMarkup(collapsed, fullWidth, url.searchParams.has("reader"), SAMPLES[url.searchParams.get("data") ?? ""])}</div>` +
+          `<body class="k2b-ui" style="margin:0"><div id="root" class="k2-ui" data-k2-host-navigation style="position:fixed;inset:0;display:flex">${pageMarkup(collapsed, fullWidth, url.searchParams.has("reader"), SAMPLES[url.searchParams.get("data") ?? ""])}</div>` +
           // what a full page load would lose, and the article the server sent
           `<script>window.bookPageMarker = "first load"; window.serverArticle = document.getElementById("notebook-book-content");</script>` +
           `<script type="module" src="/harness.js"></script></body></html>`,
@@ -662,14 +662,40 @@ for (const width of [1440, 390])
       // three entries of the box, one column
       expect(measured.columns).toHaveLength(3);
       expect(new Set(measured.columns).size).toBe(1);
-      // a strike is painted, not computed, by the entries around it: what is open paints the same without any strike
+      // A strike is painted, not computed, by the entries around it: what is open paints the same without any strike.
+      // The pictures are compared by their colours: between two of them the browser may round a corner of the checkbox
+      // by one step, while a strike is a line in the ink of the words.
+      const ink = 32;
       const paint = async (words: string) => {
         const entry = page.locator("#notebook-book-content li", { hasText: new RegExp(`^\\s*${words}\\s*$`) });
         const struck = await entry.screenshot();
         const off = await page.addStyleTag({ content: "#notebook-book-content * { text-decoration-line: none !important; }" });
         const plain = await entry.screenshot();
         await off.evaluate((tag) => (tag as Element).remove());
-        return struck.equals(plain) ? "plain" : "struck";
+        const difference = await page.evaluate(
+          async (shots) => {
+            const [first, second] = await Promise.all(
+              shots.map(async (shot) => {
+                const image = new Image();
+                image.src = `data:image/png;base64,${shot}`;
+                await image.decode();
+                const canvas = document.createElement("canvas");
+                canvas.width = image.width;
+                canvas.height = image.height;
+                const context = canvas.getContext("2d")!;
+                context.drawImage(image, 0, 0);
+                return context.getImageData(0, 0, image.width, image.height).data;
+              }),
+            );
+            let most = first!.length === second!.length ? 0 : 255;
+            first!.forEach((value, index) => {
+              most = Math.max(most, Math.abs(value - (second![index] ?? value)));
+            });
+            return most;
+          },
+          [struck.toString("base64"), plain.toString("base64")],
+        );
+        return difference > ink ? "struck" : "plain";
       };
       for (const words of ["Darin offen", "Locker darin offen", "Im Zitat offen", "Im lockeren Zitat offen", "Im Kasten offen"])
         expect([words, await paint(words)]).toEqual([words, "plain"]);

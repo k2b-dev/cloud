@@ -497,7 +497,7 @@ export const runLocalTool = async (
         );
         if (denial) return denial;
         if (input.mode === "append") {
-          const file = await open(path, "r+");
+          const file = await open(path, constants.O_WRONLY | constants.O_APPEND);
           try {
             const current = await file.stat();
             if (!old || current.ino !== old.ino || current.dev !== old.dev || current.size !== old.size || current.mtimeMs !== old.mtimeMs)
@@ -506,7 +506,7 @@ export const runLocalTool = async (
             let written = 0;
             while (written < buffer.length) {
               signal.throwIfAborted();
-              const result = await file.write(buffer, written, buffer.length - written, old.size + written);
+              const result = await file.write(buffer, written, buffer.length - written);
               written += result.bytesWritten;
             }
           } finally {

@@ -189,7 +189,8 @@ not be sent in one request, including JSON escaping and UTF-8 bytes.
 
 The NDJSON stream starts with `start`, yields one `widget` line per entry as
 it finishes, and ends with `done`. Successful capability entries carry
-`widget.view`; older handlers carry `widget.blocks`. A widget line also
+`widget.view`, with `widget.blocks` that ask a page opened before views to
+reload; older handlers carry `widget.blocks` alone. A widget line also
 names its entry `id`, key, status and elapsed time. Aborting stops calls still
 in progress. GET remains available for calls without entry settings.
 

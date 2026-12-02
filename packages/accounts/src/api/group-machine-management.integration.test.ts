@@ -1,13 +1,80 @@
 import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { accountsAppService, serviceAccountCredentials } from "@k2b/cloud/services";
+import { accounts, accountsAppService, serviceAccountCredentials } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import "../../../../scripts/fixtures/authorization-preload";
 import groups from "./groups";
 
 const suite = suiteFor("database", "nats", "valkey");
 suite("direct machine group management", () => {
+  test("both human and machine cycle errors return 400 and the machine transaction records the failure", async () => {
+    const suffix = crypto.randomUUID();
+    const [admin] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,admin)
+      VALUES(${`cycle-admin-${suffix}`},'local','user',true) RETURNING id`;
+    const [parent, child] = await sql<{ id: string }[]>`INSERT INTO auth.groups(cn,name,provider) VALUES
+      (${`local:cycle-parent-${suffix}`},${`cycle-parent-${suffix}`},'local'),
+      (${`local:cycle-child-${suffix}`},${`cycle-child-${suffix}`},'local') RETURNING id`;
+    const [machine] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts(name,kind)
+      VALUES(${`Cycle manager ${suffix}`},'agent') RETURNING id`;
+    let pending: Promise<Response> | undefined;
+    try {
+      await sql`INSERT INTO auth.group_manager_service_accounts(group_id,service_account_id) VALUES(${child!.id}::uuid,${machine!.id}::uuid)`;
+      const key = await serviceAccountCredentials.createApiToken({ serviceAccountId: machine!.id, name: "Cycle guard", scopes: ["write"] });
+      if (!key.ok) throw new Error(key.error.message);
+      const cookie = `session_token=${await createTestSession(admin!.id)}`;
+      const authorization = `Bearer ${key.data.token}`;
+      const reverse = (headers: { cookie: string } | { authorization: string }) =>
+        groups.request(`/${child!.id}/members`, {
+          method: "POST",
+          headers: { ...headers, "content-type": "application/json" },
+          body: JSON.stringify({ type: "group", id: parent!.id }),
+        });
+      await sql.begin(async (db) => {
+        expect(await accounts.localGroups.addMember({ id: parent!.id, group: child!.id }, db)).toMatchObject({ ok: true });
+        const [holder] = await db<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+        pending = Promise.resolve(reverse({ authorization }));
+        let blocked = false;
+        for (let attempt = 0; attempt < 100; attempt++) {
+          const [row] = await sql`SELECT pid FROM pg_stat_activity WHERE ${holder!.pid}=ANY(pg_blocking_pids(pid))`;
+          if (row) {
+            blocked = true;
+            break;
+          }
+          await Bun.sleep(10);
+        }
+        expect(blocked).toBe(true);
+      });
+      for (const response of [await pending!, await reverse({ cookie })]) {
+        expect(response.status).toBe(400);
+        expect(await response.text()).toContain("Local group nesting cannot create cycles");
+      }
+      const meter = await meterSql();
+      try {
+        const statements = await meter.during(async () => {
+          expect((await reverse({ authorization })).status).toBe(400);
+        });
+        const begin = statements.findLastIndex((statement) => statement.startsWith("BEGIN"));
+        expect(begin).toBeGreaterThanOrEqual(0);
+        expect(statements[begin + 1]).toContain("pg_advisory_xact_lock");
+        expect(statements[begin + 2]).toStartWith("SELECT id FROM auth.service_accounts");
+      } finally {
+        await meter.close();
+      }
+      // The denied cycle must leave the outer machine transaction usable for its audit.
+      expect(
+        await sql`SELECT 1 FROM audit.events WHERE target_id=${child!.id}
+        AND metadata->>'actorServiceAccountId'=${machine!.id} AND outcome='failed'`,
+      ).toHaveLength(2);
+      expect(await sql`SELECT 1 FROM auth.group_groups_v2 WHERE parent_group_id=${child!.id}::uuid`).toHaveLength(0);
+    } finally {
+      await pending;
+      await sql`DELETE FROM auth.service_accounts WHERE id=${machine!.id}::uuid`;
+      await sql`DELETE FROM auth.groups WHERE id IN (${parent!.id}::uuid,${child!.id}::uuid)`;
+      await sql`DELETE FROM auth.users WHERE id=${admin!.id}::uuid`;
+    }
+  });
   for (const kind of ["standalone", "agent"] as const) {
     test(`${kind}: membership is not management; exact grant, revoke, scope and account state apply through real tokens`, async () => {
       const suffix = crypto.randomUUID();
