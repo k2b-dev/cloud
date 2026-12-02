@@ -461,6 +461,24 @@ test("a group's action follows what the app says, and every entry counts in one 
   });
 });
 
+test("a group's action follows a changed menu, also when only its entries change", async () => {
+  await withPage({ mode: "group", groupMenu: true, initial: 20, total: 20 }, async (page) => {
+    const open = async () => {
+      await page.getByRole("button", { name: "Group 0 actions" }).click();
+      const menu = page.getByRole("menu");
+      await menu.waitFor();
+      const entries = await menu.getByRole("menuitem").allInnerTexts();
+      await page.keyboard.press("Escape");
+      await menu.waitFor({ state: "hidden" });
+      return entries;
+    };
+    expect(await open()).toEqual(["Show group 0"]);
+    // the action keeps its words; only its menu's entries change
+    await page.evaluate(() => (Reflect.get(window, "__virtualActionWord") as (word: string) => void)("Open group"));
+    expect(await open()).toEqual(["Open group 0"]);
+  });
+});
+
 test("table group heads stick below the column heads", async () => {
   await withPage({ mode: "table", grouped: true, initial: 200, total: 200 }, async (page) => {
     await scroll(page, 1200, true);

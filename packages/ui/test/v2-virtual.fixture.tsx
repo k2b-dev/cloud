@@ -10,6 +10,8 @@ export type VirtualScene = {
   lines?: 1 | 2;
   grouped?: boolean;
   groupAction?: boolean;
+  /** The group's action is a menu ("Group N actions") of one entry. */
+  groupMenu?: boolean;
   grid?: boolean;
   selectable?: boolean;
   layout?: "section" | "dialog" | "document" | "split";
@@ -191,12 +193,17 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
                 ? (row) => ({
                     key: String(Math.floor(row.index / 10)),
                     label: `Group ${Math.floor(row.index / 10)}`,
-                    action: props.groupAction
+                    action: props.groupMenu
                       ? {
-                          label: `${actionWord()} ${Math.floor(row.index / 10)}`,
-                          href: `#${actionWord().toLowerCase().replace(" ", "-")}-${Math.floor(row.index / 10)}`,
+                          label: `Group ${Math.floor(row.index / 10)} actions`,
+                          items: [{ label: `${actionWord()} ${Math.floor(row.index / 10)}`, onClick: () => undefined }],
                         }
-                      : undefined,
+                      : props.groupAction
+                        ? {
+                            label: `${actionWord()} ${Math.floor(row.index / 10)}`,
+                            href: `#${actionWord().toLowerCase().replace(" ", "-")}-${Math.floor(row.index / 10)}`,
+                          }
+                        : undefined,
                   })
                 : undefined
             }

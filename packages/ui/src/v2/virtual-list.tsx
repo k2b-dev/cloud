@@ -24,7 +24,7 @@ export type VirtualListProps<T> = VirtualOptions & {
   children: (item: T, index: number) => JSX.Element;
 };
 
-/** Whether a group's head says and does the same: its words, its count and its action. */
+/** Whether a group's head says and does the same: its words, its count and every part of its action, its menu too. */
 const sameHead = (before: ListGroupProps, now: ListGroupProps) => {
   const [a, b] = [before.action, now.action];
   return (
@@ -39,7 +39,10 @@ const sameHead = (before: ListGroupProps, now: ListGroupProps) => {
         a.disabled === b.disabled &&
         a.busy === b.busy &&
         a.onClick === b.onClick &&
-        a.onNavigate === b.onNavigate))
+        a.onNavigate === b.onNavigate &&
+        a.meta === b.meta &&
+        a.forward === b.forward &&
+        a.items === b.items))
   );
 };
 
