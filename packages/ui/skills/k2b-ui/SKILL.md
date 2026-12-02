@@ -158,7 +158,7 @@ place: [primitives](references/primitives.md).
 | an answer that opens in place (a question in a FAQ) | `Disclosure` | `settings.tsx` |
 | reading text, an email body, a page of Markdown | `Prose` | `content.tsx`, `mail.tsx` |
 | attachments, media files, like things to press | `Tiles` | `content.tsx`, `mail.tsx` |
-| a state, tag or count; one amount in a head or headline | `Chip`; `amount="in"` / `"out"` only for that single amount. Table amounts are plain right-aligned tabular numbers in the row font, sign/colour per look rule 4 | `table.tsx` |
+| a state, tag or count; one amount in a head or headline | `Chip`; table amounts default to plain right-aligned tabular numbers. Approved money-direction language may use row-weight `Chip amount` in rows, `--k2-amount-in`/`-out` and out `variant="mark"` ([look rule 4](references/look.md#4-rows-keep-one-height)) | `table.tsx` |
 | a banner across the top of a page or detail (a place's picture); `slim` above a task | `Cover` directly in the `Pane` (no `src`: no band) | – |
 | a person's or agent's picture | `Person image` on `Avatar`, `RecordHead avatar`, `Row avatar` (initials stay while it loads or fails) | – |
 | a deed under way (saving, sending) | `Button busy`; a deed that cannot be taken now: `disabled` | `actions.tsx` |
@@ -193,7 +193,7 @@ place: [primitives](references/primitives.md).
    waiting, wrong, AI, yours. Size comes from the place.
 5. **Wrong fails at once.** Types reject a missing label; the rule and
    `describeV2` name the fix.
-6. **Recipes for whole screens.** Copy one instead of composing from scratch.
+6. **Link once per screen.** References use quiet underlined `Text href`; overview numbers lead to their target with quiet “›”. States keep their dot, word and tone; their tile/head links. No “›” to content already here, no inner link in a linked row ([rules and API gaps](references/look.md#content-links)). Copy whole-screen recipes.
 7. **Rows share one baseline and at most two type styles** (font, size,
    weight). An accent is colour OR weight, never both; codes use the row
    font, numbers tabular, units the same size, only quiet; icons centre on
