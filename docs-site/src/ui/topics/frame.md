@@ -18,7 +18,7 @@ The sidebar never leaves the page on a wide screen. Its seam moves its width dow
 
 The rail keeps the sidebar's ground and lines. The app's mark stands on top, then the main action and the search, then the places, each in a cell of 44 px. A symbol shows its name and count beside it under the pointer and with the keyboard's focus. A count is a small mark. A thin line parts the groups. A fold opens as a menu to the side. The open place, or the fold that holds it, carries the app's tint. The deeds of entries and groups are in the open sidebar.
 
-Pass `navRail` only where the symbols tell the places apart. It has no effect while the `Nav` holds something without a symbol: a fold without an `icon`, a `tree`, a `list` of the app's own rows, or a `search` field. The menu of a fold needs the `Workspace` in an island.
+Pass `navRail` only where the symbols tell the places apart. It has no effect while the `Nav` holds something without a symbol: a fold, a `primary` or one of the `actions` without an `icon`, a `tree`, a `list` of the app's own rows, a `switcher`, or a `search` field. A `quota` shows in the open sidebar only. The menu of a fold needs the `Workspace` in an island.
 
 ## Tablet and phone
 

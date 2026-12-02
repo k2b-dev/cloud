@@ -182,7 +182,8 @@ export type WorkspaceProps = {
    * rail stands. In the rail an entry is its symbol with its name as a hint, a count is a mark, a group's label is a
    * line, and a fold opens as a menu to the side (in an island; the server's page has no menus); the deeds of entries and
    * groups are in the open sidebar. Off by default. It has no effect while the sidebar's first `Nav` holds something
-   * without a symbol: a fold without an `icon`, a tree, a `list` or a `search`. `attachWorkspace` reports each change
+   * without a symbol: a fold or a deed without an `icon`, a tree, a `list`, a
+   * `switcher` or a `search`. `attachWorkspace` reports each change
    * (`onSidebarCollapsedChange`) for the page to keep, and a command of the page does the same with
    * `toggleWorkspaceSidebar()`. Pass `navRail`, which brings its code along.
    */
@@ -327,8 +328,8 @@ export const Workspace = (props: WorkspaceProps) => {
   const [navs, setNavs] = createSignal<readonly ((look: RailLook) => boolean)[]>([]);
   const rail: Rail = {
     look: () => props.collapsible || undefined,
-    claim: (nav, list) => {
-      const fits = (look: RailLook) => look.fits(nav, !!list());
+    claim: (nav, own) => {
+      const fits = (look: RailLook) => look.fits(nav, !!own());
       setNavs((all) => [...all, fits]);
       return () => setNavs((all) => all.filter((each) => each !== fits));
     },
@@ -409,10 +410,12 @@ export const Workspace = (props: WorkspaceProps) => {
           collapsed: shut,
           onCollapse: (next) => {
             if (!element) return;
-            // `attachWorkspace` shuts and opens it, keeps the focus and tells the page; until it is there, the seam alone
+            // `attachWorkspace` narrows and opens it, keeps the focus and tells the page; until it is there the seam does
+            // it alone and leaves what it did, which the frame then tells
             const set: unknown = Reflect.get(element, collapseKey);
-            if (typeof set === "function") set(next);
-            else element.toggleAttribute("data-collapsed", next);
+            if (typeof set === "function") return set(next);
+            element.toggleAttribute("data-collapsed", next);
+            Reflect.set(element, collapseKey, next);
           },
           text: () => words().sidebarCollapsed,
         }

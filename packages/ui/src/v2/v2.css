@@ -6918,14 +6918,21 @@
   .k2-ui .k2-nav {
     padding-inline: 6px;
   }
+  /* the app's name has no room here; the nav says it (its label) */
   .k2-ui .k2-nav-title {
     flex-direction: column;
     gap: 0;
     height: auto;
     padding: 0;
+    font-size: 0;
+    line-height: 0;
+    visibility: hidden;
   }
   .k2-ui .k2-nav-title > .k2-icon {
     margin-block: calc((var(--k2-h-head) - 24px) / 2);
+  }
+  .k2-ui .k2-nav-title > :is(.k2-icon, .k2-nav-primary) {
+    visibility: visible;
   }
   /* the main action first, then the symbols; the deeds end with the line that parts the groups */
   .k2-ui .k2-nav-primary {
@@ -6959,9 +6966,7 @@
     margin: 0;
   }
   /* the words stay in the page for everyone who hears them */
-  .k2-ui .k2-ni > :is(.k2-ni-name, .k2-ni-count),
-  .k2-ui .k2-nav-name,
-  .k2-ui .k2-nav-label > span {
+  .k2-ui .k2-ni > :is(.k2-ni-name, .k2-ni-count) {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -7020,10 +7025,19 @@
   }
   /* a group's label is the line between it and the one before */
   .k2-ui .k2-nav-label {
+    position: relative;
     height: 1px;
     margin: 8px 6px;
     padding: 0;
+    overflow: hidden;
+    visibility: hidden;
+  }
+  .k2-ui .k2-nav-label::before {
+    content: "";
+    position: absolute;
+    inset: 0;
     background: var(--k2-line-subtle);
+    visibility: visible;
   }
   .k2-ui .k2-nav-groups > .k2-nav-label:first-child {
     display: none;

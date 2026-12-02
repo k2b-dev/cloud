@@ -25,6 +25,8 @@ const sidebarKey = Symbol.for("k2b.ui.v2.toggleSidebar");
 // the way the sidebar's seam shuts and opens the sidebar (also in layout.tsx)
 const collapseKey = Symbol.for("k2b.ui.v2.collapseSidebar");
 // the options of the page's frame entry (`attachWorkspaces`), which a Workspace that attaches itself (an island) uses too
+// a sidebar an island narrowed or opened before the page's frame entry was there to hear it
+const untoldKey = Symbol.for("k2b.ui.v2.untoldSidebar");
 const pageKey = Symbol.for("k2b.ui.v2.pageOptions");
 const pageOptions = (): AttachOptions | undefined => Reflect.get(document, pageKey);
 const toasterKey = Symbol.for("k2b.ui.v2.toaster");
@@ -387,25 +389,42 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
       wakeSeam?.();
       // the page's mark follows, so a Workspace an island renders later starts the same way (`WorkspaceLayout`)
       document.querySelector("[data-k2-workspace-layout]")?.toggleAttribute("data-sidebar-collapsed", collapsed);
-      (options.onSidebarCollapsedChange ?? pageOptions()?.onSidebarCollapsedChange)?.(collapsed);
+      const tell = options.onSidebarCollapsedChange ?? pageOptions()?.onSidebarCollapsedChange;
+      if (tell) tell(collapsed);
+      // the page's frame entry is not there yet: it tells this one once it is
+      else Reflect.set(document, untoldKey, collapsed);
     };
     // the rail's hints load with it, so the first symbol under the pointer already says its name
     let narrow: boolean | undefined;
-    const rail = new ResizeObserver(() => {
+    const look = () => {
+      frame = 0;
       if (!aside.clientWidth) return;
       const now = aside.clientWidth <= 56;
       if (now) void load().catch(() => {});
       // at first too: the room may have gone since the frame was attached
       if (now !== narrow) settle();
       narrow = now;
+    };
+    // in the next frame, never in the observer's own turn: what loads there watches sizes itself, which WebKit reports as
+    // a resize loop
+    let frame = 0;
+    const rail = new ResizeObserver(() => {
+      frame ||= requestAnimationFrame(look);
     });
     rail.observe(aside);
     stops.push(() => {
       rail.disconnect();
+      cancelAnimationFrame(frame);
       // a sidebar that stays without its rail (its Nav holds something without a symbol now) lets go of the rail's menu too
       if (aside.isConnected) settle();
     });
+    // what the seam did before the frame was there: the frame does it again, so the page hears it
+    const early: unknown = Reflect.get(element, collapseKey);
     Reflect.set(element, collapseKey, set);
+    if (typeof early === "boolean") {
+      element.toggleAttribute("data-collapsed", !early);
+      set(early);
+    }
     stops.push(() => Reflect.deleteProperty(element, collapseKey));
     // Mod+Alt+S and `toggleWorkspaceSidebar`; where the columns leave it no more room than its rail, nothing to toggle
     const toggleSidebar = (): boolean => {
@@ -520,6 +539,9 @@ export const attachWorkspaces = (options: AttachOptions = {}, root: ParentNode =
     .map((element) => attachWorkspace(element, options));
   // a Workspace in an island attaches itself, and hands its changes to the same options
   Reflect.set(document, pageKey, options);
+  const untold: unknown = Reflect.get(document, untoldKey);
+  Reflect.deleteProperty(document, untoldKey);
+  if (typeof untold === "boolean") options.onSidebarCollapsedChange?.(untold);
   return () => {
     for (const stop of stops) stop();
     if (pageOptions() === options) Reflect.deleteProperty(document, pageKey);

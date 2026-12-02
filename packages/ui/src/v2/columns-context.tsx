@@ -37,11 +37,11 @@ export const OverPage = (props: { children: JSX.Element }) => (
 export type RailFold = { item: NavItem; items: readonly NavItem[]; current: boolean };
 /** What a sidebar that narrows to a rail brings along (`navRail`). */
 export type RailLook = {
-  /** Whether everything the Nav holds has a symbol; `list` is the app's own rows. */
-  fits: (nav: NavProps, list: boolean) => boolean;
+  /** Whether everything the Nav holds has a symbol; `own`: it holds parts of the app's own (its rows, a switcher). */
+  fits: (nav: NavProps, own: boolean) => boolean;
   /** A fold's symbol with its menu. */
   fold: (props: RailFold) => JSX.Element;
 };
 /** Each Nav of a sidebar tells its Workspace what it holds, and learns the rail the Workspace asks for. */
-export type Rail = { look: Accessor<RailLook | undefined>; claim: (nav: NavProps, list: Accessor<unknown>) => () => void };
+export type Rail = { look: Accessor<RailLook | undefined>; claim: (nav: NavProps, own: Accessor<unknown>) => () => void };
 export const RailContext = createContext<Rail>();

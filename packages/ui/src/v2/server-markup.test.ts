@@ -632,6 +632,9 @@ test("a Workspace's sidebar narrows to a rail from the server on where it asks a
     page({ collapsible: navRail, sidebarCollapsed: true }, { groups: [{ items: [fold] }] }),
     page({ collapsible: navRail, sidebarCollapsed: true }, { foot: [fold] }),
     page({ collapsible: navRail, sidebarCollapsed: true }, { list: "Zeilen" }),
+    page({ collapsible: navRail, sidebarCollapsed: true }, { switcher: "Werkstatt" }),
+    page({ collapsible: navRail, sidebarCollapsed: true }, { primary: { label: "Neu" } }),
+    page({ collapsible: navRail, sidebarCollapsed: true }, { actions: [{ label: "Suchen", icon: "search" }, { label: "Hilfe" }] }),
     page({ collapsible: navRail, sidebarCollapsed: true }, { search: { label: "Suchen", value: "", onInput: () => {} } }),
   ];
   for (const plain of plains) {

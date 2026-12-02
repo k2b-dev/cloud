@@ -356,7 +356,10 @@ const bindGrip = (grip: HTMLElement): GripHandle | undefined => {
 
 /** Renders the live parts of one workspace into `host`, at the workspace's end (internal; see `attachWorkspace`). */
 export const mountLive = (element: HTMLElement, host: HTMLElement): Live => {
-  const toggle = element.querySelector<HTMLElement>(':scope > .k2-ws-main > [data-slot="head"] > .k2-ws-toggle') ?? undefined;
+  // a sidebar that narrows to its rail is never a drawer
+  const toggle = element.hasAttribute("data-collapsible")
+    ? undefined
+    : (element.querySelector<HTMLElement>(':scope > .k2-ws-main > [data-slot="head"] > .k2-ws-toggle') ?? undefined);
   const aside = element.querySelector<HTMLElement>(":scope > .k2-ws-side") ?? undefined;
   let setDrawer: (next: (was: boolean) => boolean) => void = () => {};
   const stop = render(

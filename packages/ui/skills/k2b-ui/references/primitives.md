@@ -92,7 +92,8 @@ The working surface of an app: one per screen.
   place of the drawer; `onSidebarCollapsedChange` of `attachWorkspaces` also
   hears the Workspaces islands render, which start from the mark
   `WorkspaceLayout` writes; it has no effect while the `Nav` holds something
-  without a symbol: a fold without `icon`, a `tree`, a `list`, a `search`; a
+  without a symbol: a fold or a deed without `icon`, a `tree`, a `list`, a
+  `switcher`, a `search`; a
   fold's menu in the rail needs an island; switch it on only where the symbols
   tell the places apart), the grips of its seams and tables
   and the folds of the `Nav`, and answers `Dialog.confirm` and `useToast`; the

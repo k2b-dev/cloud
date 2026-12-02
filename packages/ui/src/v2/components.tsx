@@ -399,13 +399,13 @@ export const Nav = (props: NavProps) => {
   // A part passed as JSX is made once, here, and read from here (as `Workspace` does with its parts).
   const list = resolveChildren(() => props.list);
   const switcher = resolveChildren(() => props.switcher);
-  const release = useContext(RailContext)?.claim(props, list);
+  const release = useContext(RailContext)?.claim(props, () => list() || switcher());
   if (release) onCleanup(release);
   return (
     <nav class="k2-nav" data-k2-part="Nav" aria-label={props.title}>
       <div class="k2-nav-title">
         <Icon name={props.icon} />
-        <span class="k2-nav-name">{props.title}</span>
+        {props.title}
         <Show when={props.primary || props.actions?.length}>
           <span class="k2-nav-primary">
             <For each={props.actions ?? []}>{(action) => <ActionButton action={action} variant="ghost" iconOnly />}</For>
@@ -438,7 +438,7 @@ export const Nav = (props: NavProps) => {
             <>
               <Show when={group().label}>
                 <div class="k2-nav-label">
-                  <span>{group().label}</span>
+                  {group().label}
                   <Show when={groupMenu(group().action)}>{(menu) => <Menu label={menu().label} items={menu().items} />}</Show>
                   <Show when={groupDeed(group().action)}>{(action) => <ActionButton action={action()} variant="ghost" iconOnly />}</Show>
                 </div>

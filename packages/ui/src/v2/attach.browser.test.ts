@@ -814,6 +814,50 @@ test("an island's Workspace starts as the page's layout says and keeps its colla
   }
 });
 
+test("the seam of an island works before its frame has loaded; the page hears it once both are there, in any order", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 800 } });
+  page.setDefaultTimeout(4000);
+  const errors = pageErrors(page);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    await page.route("https://k2.test/**", async (route) => {
+      const name = new URL(route.request().url()).pathname.slice(1);
+      if (name === "")
+        return route.fulfill({
+          contentType: "text/html",
+          body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body><solid-island><div id="root"></div></solid-island><span hidden data-k2-workspace-layout></span><script type="module" src="/${islandSplit.entry}"></script></body></html>`,
+        });
+      // the chunk that brings the frame to life is slow
+      if (name === islandSplit.liveChunk) await held;
+      return route.fulfill({ contentType: "text/javascript", body: readFileSync(join(islandSplit.directory, name), "utf8") });
+    });
+    await page.goto("https://k2.test/");
+    await page.waitForFunction(() => window.__mounted === true);
+    await page.evaluate(() => window.__collapsible(true));
+    await page.locator(".k2-ws[data-collapsible]").waitFor({ state: "attached" });
+    await page.locator(SEAM).focus();
+    await page.keyboard.press("Enter");
+    await becomes(page, ".k2-ws-side", 56);
+    release();
+    // the island's frame comes first, the page's entry after it
+    await page.locator("[data-k2-workspace-layout][data-sidebar-collapsed]").waitFor({ state: "attached" });
+    await page.evaluate(() => window.__attachPage());
+    expect(await page.evaluate(() => window.__pageCollapsed)).toEqual([true]);
+    await becomes(page, ".k2-ws-side", 56);
+    await page.locator(SEAM).focus();
+    await page.keyboard.press("Enter");
+    await becomes(page, ".k2-ws-side", 248);
+    expect(await page.evaluate(() => window.__pageCollapsed)).toEqual([true, false]);
+    expect(errors).toEqual([]);
+  } finally {
+    release();
+    await page.close();
+  }
+});
+
 test("two workspaces that fail to load share one notice, which leaves with the workspaces that wait", async () => {
   await withSplitPage(
     (_fulfil, abort) => abort(),

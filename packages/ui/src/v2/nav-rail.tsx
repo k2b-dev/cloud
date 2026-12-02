@@ -3,6 +3,7 @@ import { useLocale } from "../intl/locale";
 import type { RailFold, RailLook } from "./columns-context";
 import { countIn, type NavItem } from "./components";
 import { type MenuItem, RailMenu } from "./menu";
+import type { Action } from "./types";
 
 /** The entries of a fold as a menu beside the rail. */
 const entries = (items: readonly NavItem[], locale: string): MenuItem[] =>
@@ -44,13 +45,20 @@ const Fold = (props: RailFold) => {
 
 const named = (items: readonly NavItem[] = []) => items.every((item) => !item.items || item.icon);
 
+/** A symbol for every deed over the groups. */
+const signed = (deeds: readonly (Action | undefined)[]) => deeds.every((deed) => !deed || deed.icon);
+
 /**
  * The rail of a sidebar, for `Workspace collapsible={navRail}`: it brings the rail's code along, so a sidebar that never
- * narrows loads none of it. A rail shows symbols only: a tree, a search field, the app's own rows or a fold without an
- * `icon` have none to show, and keep their sidebar from it.
+ * narrows loads none of it. A rail shows symbols only: a tree, a search field, a switcher, the app's own rows, a fold or
+ * a deed without an `icon` have none to show, and keep their sidebar from it.
  */
 export const navRail: RailLook = {
-  fits: (nav, list) =>
-    !nav.search && !list && nav.groups.every((group) => group.items !== undefined && named(group.items)) && named(nav.foot),
+  fits: (nav, own) =>
+    !nav.search &&
+    !own &&
+    signed([nav.primary, ...(nav.actions ?? [])]) &&
+    nav.groups.every((group) => group.items !== undefined && named(group.items)) &&
+    named(nav.foot),
   fold: Fold,
 };
