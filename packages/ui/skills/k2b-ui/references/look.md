@@ -223,31 +223,24 @@ Mockups opt in with the [direction-language mark](mockups.md).
 
 Codes and names stay whole: never `EP-20…`. For a long table name, use
 free width first (`Table` column `rest`), then drop a secondary column,
-then wrap at word boundaries to at most two lines. This exception takes
-precedence over the normal one-line table row; never cut mid-word.
-If the full name still exceeds two lines, show a whole-word preview with
-"…" and keep the full name available in the detail (the starter's title
-keeps it available in the static mockup). Do not use a mid-word line clamp.
+then wrap between words. This exception takes precedence over the normal
+one-line table row. Two lines are the aim; a longer name wraps and is
+never cut. One word wider than the whole line may wrap inside.
 The starter measures its names after fonts load and on resize, and drops
 the code column before a name would be cut. In a port mark that lesser
 `Table` column `drop` (the primitive's phone rule); data-dependent hiding
 chooses the columns from the data in the owning screen, without table CSS.
-`Table wrap` currently allows three lines, with no two-line limit prop:
-name this gap when porting a mockup that needs the two-line exception.
-If an unbreakable name cannot fit whole, keep it available in the detail
-and name the layout gap; do not split the word to pretend it fits.
+`Table wrap` stops at three lines: name that gap when a port's names need
+more.
 A number is never cut. A two-line list row uses its two styles for its two lines (the name,
 then `--k2-t-meta`, 12px/16px), so a state in it is colour only. `Row`
 has 8 px padding above and below, a 20 px name line (`--k2-t-row`), and a
 52 px minimum for two lines (`--k2-h-row2`); its content and hairline can
 make it taller. The starter keeps a 56 px minimum on the phone. List titles
-too wrap only at word boundaries, at most two lines; a whole-word preview
-ends in "…", with the complete title in the detail (and the mockup's `title`).
-An unbreakable title that cannot fit is a layout gap, never a mid-word break.
-**Row title port gap (#5059 item 36):** `Row` has no two-line title cap;
-its `overflow-wrap:anywhere` can split words, and three-line rows truncate
-the title to one line. Use a short whole-word title with the full value in
-the detail, or the approved `Canvas` markup; do not invent a clamp prop.
+follow the same rule: they wrap between words, two lines are the aim, a
+longer title wraps and is never cut. `Row` does that with one and two
+`lines`; a row of three `lines` keeps its 72 px and cuts its title to one
+line, so choose fewer lines where a title must stay whole.
 
 In multi-line rows an amount (`time`) and its action keep separate aligned
 columns, beside the title on desktop and phone; neither stacks under the
@@ -380,8 +373,9 @@ The primitives draw two lines. Do not add your own.
   Example with 44 px centred-text table rows and 17 px text boxes: row
   gap 27 px, before-head gap 41 px (1.52 ×), after-head gap 18 px
   (0.67 ×): both pass. The same padding does not give the same ratio.
-- Keep mockup group heads **43 px high**, the normal one-line `ListGroup`
-  box (16 + 20 + 6 + 1 px). Place the text within that fixed box to meet
+- Keep a list's group heads **43 px high**, the normal one-line `ListGroup`
+  box (16 + 20 + 6 + 1 px). Table group heads keep their own measure
+  (36 px in the large table of Grids, 34 px in the app mockups). Place the text within that fixed box to meet
   the ratios; taller rows may need more space before the box. Its title
   uses row type in 600, its count quiet beside it. An action is a quiet
   text link on the same baseline; no button or hint line inside the head.
@@ -425,12 +419,11 @@ Numbers use tabular figures. A count is meta text, never a heading.
   head (28 px) with no vertical inset and row type in 600. Facts as a
   grid with a 116 px label column (104 px on the phone), 8 px between
   rows, 16 px between label and value; feed entries 7 px above and below.
-- The requested uniform section head is 13/600 in a 52 px row in main
-  and context columns. The primitives differ: main is 14/600 with a 52 px
+- Section heads have the size of their column: main is 14/600 with a 52 px
   minimum and 8 px top inset; context is 13/600 with a 28 px minimum,
   no head inset and 12/4 section padding. The starter follows these
-  primitive values; report the uniform-head gap when porting. Long titles
-  grow primitive heads; the fixed 43 px rule above is for list group heads.
+  primitive values. Long titles grow the heads; the fixed 43 px rule above
+  is for list group heads.
 - Text edge 20 px, 16 px on the phone.
 - More information per screen than a classic admin page, but each fact
   once.

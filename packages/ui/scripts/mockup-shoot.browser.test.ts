@@ -60,13 +60,15 @@ test("shoot rejects an unsupported browser with its usage", async () => {
   expect(output).toContain("--browser chromium|webkit");
 });
 
-test("shoot warns on row titles over two lines and mid-word breaks", async () => {
+test("shoot warns on a row title that breaks inside a word, not on its number of lines", async () => {
   const title = (text: string, css: string) =>
     `<div data-v2="Row"><span data-v2="Row.Title" style="display:block;width:90px;font:var(--k2-t-row);${css}">${text}</span></div>`;
-  expect(await shoot("title-tall", title("Ein langer Titel mit vielen ganzen Worten", ""))).toContain("row title: exceeds two lines");
-  expect(await shoot("title-word", title("Wartungsprotokollnummer", "overflow-wrap:anywhere"))).toContain(
-    "row title: breaks inside a word",
-  );
+  // no line limit: a long title wraps on and is never cut
+  expect(await shoot("title-tall", title("Ein langer Titel mit vielen ganzen Worten", ""))).not.toContain("row title:");
+  // both words fit on a line of their own
+  expect(await shoot("title-word", title("Eine Wartung", "width:60px;word-break:break-all"))).toContain("row title: breaks inside a word");
+  // one word wider than the whole line may wrap inside
+  expect(await shoot("title-wide-word", title("Wartungsprotokollnummer", "overflow-wrap:anywhere"))).not.toContain("row title:");
   expect(await shoot("title-whole", title("Kurzer Titel", ""))).not.toContain("row title:");
 }, 120_000);
 

@@ -155,15 +155,17 @@ try {
             return ranges;
           };
           for (const title of marked("Row.Title").filter(visible)) {
+            // Titles have no line limit: they wrap between words. Only a word wider than the whole line may wrap inside.
+            let line = title;
+            while (!line.clientWidth && line.parentElement) line = line.parentElement;
+            const lineStyle = getComputedStyle(line);
+            const room = line.clientWidth - Number.parseFloat(lineStyle.paddingLeft) - Number.parseFloat(lineStyle.paddingRight);
             const words = textRanges(title, true).map((range) => [...range.getClientRects()].filter((rect) => rect.width && rect.height));
-            const lines = [];
-            for (const range of textRanges(title))
-              for (const rect of range.getClientRects())
-                if (rect.width && rect.height && !lines.some((top) => Math.abs(top - rect.top) <= 1)) lines.push(rect.top);
-            if (lines.length > 2)
-              findings.push("row title: exceeds two lines; shorten at a word boundary and keep the full title in the detail");
-            if (words.some((rects) => rects.some((rect) => Math.abs(rect.top - rects[0].top) > 1)))
-              findings.push("row title: breaks inside a word; keep word boundaries");
+            const split = words.some(
+              (rects) =>
+                rects.some((rect) => Math.abs(rect.top - rects[0].top) > 1) && rects.reduce((sum, rect) => sum + rect.width, 0) <= room,
+            );
+            if (split) findings.push("row title: breaks inside a word; keep word boundaries");
           }
           for (const name of marked("RecordHead.Name").filter(visible)) {
             const box = name.getBoundingClientRect();

@@ -51,18 +51,18 @@ A mockup ports mechanically when it already speaks the library's language.
   figures; units stay the same size, only quiet. Reserve `--k2-font-mono`
   for sign-by-sign reading/copying in a `Facts` value. Centre icons on the
   text. Table names get free width first, then lose a secondary column,
-  then wrap at word boundaries to at most two lines (look rule 4);
-  never cut mid-word. Mark rows `data-v2="Row"`; `shoot.mjs` warns on baseline drift
+  then wrap between words: two lines are the aim, a longer name wraps and
+  is never cut (look rule 4). Mark rows `data-v2="Row"`; `shoot.mjs` warns on baseline drift
   over 0.5 px per physical line or more than two type styles (family, size, weight)
   across the row.
 - **Row and head marks.** These dotted roles are mockup marks, not component
-  exports. Titles (`data-v2="Row.Title"`) wrap at word
-  boundaries to at most two lines. Mark a multi-line row's amount
+  exports. Titles (`data-v2="Row.Title"`) wrap between words and are never
+  cut; two lines are the aim. Mark a multi-line row's amount
   `"Row.Amount"` and its action `"Row.Action"`: they keep separate columns,
   beside each other on desktop and phone. Mark the complete record name
   `"RecordHead.Name"`; it wraps without clipping at every width.
-  `shoot.mjs` warns on extra title lines, a locale-segmented word split
-  across lines, a clipped record name, or stacked/overlapping amount and
+  `shoot.mjs` warns on a title's locale-segmented word split across lines
+  although it fits on one, a clipped record name, or stacked/overlapping amount and
   action boxes. Text split across nested inline elements and language-specific
   sensible breaks need visual review; these marks cannot prove those.
   Cross-row column alignment stays a visual check: rows can belong to
@@ -85,15 +85,14 @@ A mockup ports mechanically when it already speaks the library's language.
   heads `data-v2="ListGroup"`, its rows `data-v2="Row"`, which the rhythm
   check of `shoot.mjs` reads): the port swaps
   exactly those and keeps the rest as markup.
-- **Text-edge rhythm.** Marked heads keep a fixed 43 px box (the normal
+- **Text-edge rhythm.** Marked list group heads keep a fixed 43 px box (the normal
   one-line `ListGroup` size), with only quiet text-link actions, no button
   or hint inside. `shoot.mjs` measures visible first/last text lines:
   before a head ≥ 1.5 × the median gap between adjacent rows in a group,
   after it ≤ 0.75 ×; heads in one list differ by at most 1 px. The same
   rule covers padded rows and centred 44 px table rows (look rule 6).
   Detail sub-heads use 16/4 spacing; hero padding is 16/12. Section heads
-  use the actual main/context primitive values, with their differences
-  from the requested uniform 13/600, 52 px head named in look rule 9.
+  use the main/context primitive values (look rule 9).
 - **Marks for large-app checks.** Mark the frame `data-v2="Workspace"`,
   content columns `data-v2="Pane"` (also `"Pane detail"`), and the phone
   head `data-v2="Bar head"`. Menu, short location and `data-v2="Tabs"`
@@ -265,12 +264,9 @@ Start from the kit beside the skill, not from an empty file:
 after `document.fonts.ready` and on resize. If they would be cut with
 the code column in place, it hides that lesser column whole; it restores
 the column when the names fit again. Measure before fitting names and
-before taking screenshots. Table names wrap to at most two lines, then
-shorten at a word boundary with "…"; their full name stays in the title
-of the static mockup and in the detail of a port. Table names wrap only at word boundaries;
-an unbreakable name that cannot fit is a layout gap, with the full name
-available in the detail. List titles follow the same two-line, whole-word
-rule; a word too wide to fit is a named layout gap. In a port,
+before taking screenshots. Table names and list titles wrap between words
+and are never cut: two lines are the aim, a longer name wraps on. Only a
+word wider than the whole line wraps inside. In a port,
 mark the lesser `Table` column `drop` for its phone behaviour; when data
 needs the room at other widths, the owning screen chooses which columns
 to pass. `drop` itself is a phone rule, not a content measurement.

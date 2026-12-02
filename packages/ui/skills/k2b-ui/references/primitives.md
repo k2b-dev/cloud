@@ -475,10 +475,9 @@ link; this content rule deliberately uses only the row's link. A `Row`:
   and `meta` share the first line in equal parts, and each takes only what
   it needs: a count or a number stays whole, a long note is cut with "…",
   and the title breaks only when it is longer than its part.
-  **Title gap (#5059 item 36):** mockups cap it at two lines at word
-  boundaries; the primitive has no cap, permits mid-word breaks, and cuts
-  three-line rows' titles to one line. Use a whole-word preview and the full
-  detail, or approved `Canvas` markup; see look rule 4.
+  A row of one or two `lines` never cuts its title (two lines are the aim;
+  only a word wider than the line breaks inside); a row of three `lines`
+  cuts it to one line; see look rule 4.
 - `marks` (chips, icons, avatars bottom right): use them with 3 lines; on a
   2-line row they add a third line. The third line shares its width with
   the marks, so keep it a preview text that may be cut, never an amount.

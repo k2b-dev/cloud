@@ -17,8 +17,8 @@
     ListGroup's normal one-line box is 43 px (16 + 20 + 6 + 1); fixed here with the text moved down for
     text-edge rhythm. The primitive has no fixed-height prop (its `action` is a quiet text action) and its first head is 38 px: port gap.
     Hero 16/12 and detail sub-head 16/4 are mockup rules; Band is 12/12, Figures 16/16 in the primitives.
-    Section heads follow the primitives: main 14/600, 52 px minimum; context 13/600, 28 px minimum,
-    rather than the requested uniform 13/600, 52 px. NavItem hint needs the release after #5059.
+    Section heads follow the primitives: main 14/600, 52 px minimum; context 13/600, 28 px minimum.
+    NavItem hint needs the release after #5059.
     Navigation sheet: the v2 overlay's 48 px top clearance and 44 px touch entries; native dialog keeps it flat
     and owns focus/escape in this mockup. Standalone Workspace phone navigation is a port gap (#5059 item 39).
   - A newer token is read with its value as fallback, so the file also works with an older published package.
@@ -76,9 +76,10 @@
     .nav a b { margin-left: auto; font-weight: 400; color: var(--k2-subtle); font-variant-numeric: tabular-nums; }
     .nav a[aria-current] { background: var(--k2-app-tint); color: var(--k2-app-text); font-weight: 500; }
     .nav a[aria-current] b { color: var(--k2-app-text); }
-    .nav a:has(.nav-hint) { height: 48px; }
+    .nav a:has(.nav-hint) { height: auto; min-height: 48px; padding-block: 4px; }
+    .nav a:has(.nav-hint) b { flex: none; }
     .nav-copy { min-width: 0; }
-    .nav-hint { display: block; font: var(--k2-t-meta); color: var(--k2-subtle); white-space: nowrap; }
+    .nav-hint { display: block; font: var(--k2-t-meta); color: var(--k2-subtle); }
 
     /* a thing's sign: colour of its kind at 13 %, its symbol in 88 % ink */
     .mk { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 6px;
@@ -110,7 +111,7 @@
     .addr { overflow-wrap: anywhere; }
     .sum small { font: var(--k2-t-meta); color: var(--k2-subtle); }
     /* the list's head is one block (statement, exceptions, toolbar): no line inside it, one clear line under it */
-    .tools { display: flex; align-items: center; gap: 8px; height: var(--k2-h-bar, 40px); padding: 0 var(--k2-edge); border-bottom: 1px solid var(--k2-line); font: var(--k2-t-meta); color: var(--k2-subtle); }
+    .tools { flex: none; display: flex; align-items: center; gap: 8px; height: var(--k2-h-bar, 40px); padding: 0 var(--k2-edge); border-bottom: 1px solid var(--k2-line); font: var(--k2-t-meta); color: var(--k2-subtle); }
     .tools .end { margin-left: auto; color: var(--k2-text-2); }
     .rows { overflow: auto; }
     /* a row: its sign, then two lines that each keep their own end, so line 2 never squeezes the name */
@@ -539,45 +540,23 @@
     const fitColumns = () => document.querySelectorAll(".positions").forEach((table) => {
       if (!table.checkVisibility()) return;
       const names = [...table.querySelectorAll(".part")];
-      for (const name of names) {
-        name.dataset.full ??= name.textContent;
-        name.textContent = name.dataset.full;
-        name.title = name.dataset.full;
-      }
-      table.removeAttribute("data-drop-code");
-      const needsRoom = names.some((name) => {
+      const overflows = (name) => {
         const range = document.createRange();
         range.selectNodeContents(name);
         const cell = name.closest("td");
         return range.getBoundingClientRect().right > cell.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(cell).paddingRight);
-      });
-      table.toggleAttribute("data-drop-code", needsRoom);
-      // Only after free width and the lesser column: at most two lines, ending at a word boundary.
-      // A longer full name remains in the title and belongs in the detail; never clamp through a word.
-      for (const name of names) {
-        const words = name.dataset.full.split(/\s+/);
-        const range = document.createRange();
-        const tooTall = () => {
-          range.selectNodeContents(name);
-          return range.getBoundingClientRect().height > 2 * Number.parseFloat(getComputedStyle(name).lineHeight);
-        };
-        while (words.length > 1 && tooTall()) {
-          words.pop();
-          name.textContent = words.join(" ") + "…";
-        }
-      }
+      };
+      for (const name of names) delete name.dataset.oneWord;
+      table.removeAttribute("data-drop-code");
+      table.toggleAttribute("data-drop-code", names.some(overflows));
+      // After free width and the lesser column the names wrap between words and are never cut (two lines are the
+      // aim); only a word wider than the whole line wraps inside.
+      for (const name of names) if (overflows(name)) name.dataset.oneWord = "";
     });
-    // Row titles keep at most two lines, ending on a whole word; no CSS clamp through a word.
+    // Row titles wrap between words and are never cut; only a word wider than the title's line wraps inside.
     const fitTitles = () => document.querySelectorAll('.row [data-v2="Row.Title"]').forEach((node) => {
-      const link = node.querySelector("a");
-      link.dataset.full ??= link.textContent;
-      link.textContent = link.dataset.full;
-      link.title = link.dataset.full;
-      const words = link.dataset.full.split(/\s+/);
-      while (words.length > 1 && node.getBoundingClientRect().height > 2 * Number.parseFloat(getComputedStyle(node).lineHeight) + 1) {
-        words.pop();
-        link.textContent = words.join(" ") + "…";
-      }
+      delete node.dataset.oneWord;
+      if (node.scrollWidth > node.clientWidth) node.dataset.oneWord = "";
     });
     // Keep secondary names at a word boundary, with their full value available.
     const fitNames = () => document.querySelectorAll(".row .m, .next b").forEach((node) => {
