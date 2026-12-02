@@ -195,3 +195,20 @@ test("shoot allows amount chips in table rows only with an approved direction la
   expect(approved).not.toContain("amount chip in a table row");
   expect(plain).toContain("direction-language");
 }, 120_000);
+
+for (const [name, change, finding] of [
+  ["fewer-rows", 'document.querySelector(".row").remove()', "row count"],
+  ["row-height", 'document.querySelector(".row").style.minHeight = "80px"', "row 1 height"],
+  ["missing-lead", 'document.querySelector(".row .mk").remove()', "lead count"],
+  ["column-width", 'document.querySelector(".positions th:nth-child(2)").style.width = "64px"', "column 2"],
+  ["late-band", 'document.querySelector(".exc").remove()', "band count"],
+]) {
+  test(`shoot warns on later-load geometry: ${name}`, async () => {
+    const output = await shoot(
+      `later-${name}`,
+      `<script>if (document.body.dataset.state.includes("loading")) { ${change} }</script>`,
+      "default,loading,detail,loading-detail",
+    );
+    expect(output).toContain(`later-load geometry: ${finding}`);
+  }, 120_000);
+}
