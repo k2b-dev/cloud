@@ -1,8 +1,8 @@
-import type { AiConversation } from "@k2b/cloud/ai";
 import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
 import { useLocale } from "@k2b/ui";
-import { type Action, Bar, Button, Canvas, Input, Menu, Nav, Pane, Path, Workspace } from "@k2b/ui/v2";
+import { type Action, Canvas, Nav, Pane, Workspace } from "@k2b/ui/v2";
 import { type Accessor, createSignal, type JSX, lazy, Show, Suspense } from "solid-js";
+import type { AssistantSidebarChat } from "../../sidebar";
 import { assistantMessages } from "../messages";
 import { useAssistantCopy } from "../ui-copy";
 import { type AssistantNavOptions, createAssistantNav } from "./assistant-nav";
@@ -21,19 +21,13 @@ const ChatDetails = lazy(() => import("./AssistantChatDetailsDialog"));
 
 export type AssistantFrameV2Props = {
   nav: Omit<AssistantNavOptions, "showDetails">;
-  /** The chat the page shows, whose deeds stand behind the head's "…"; null on a view or a Project. */
-  openChat: Accessor<AiConversation | null>;
+  /** The chat the page shows (its details dialog reads it); null on a view or a Project. */
+  openChat: Accessor<AssistantSidebarChat | null>;
   /** Opens what belongs to the open chat (files, results, sources) beside it, under the given title. */
   openContext: (title: string) => void;
-  /** Where the page stands after "Gustav": the open chat, Project or view. */
-  path: Accessor<readonly { label: string; href?: string }[]>;
   newChat: Accessor<Action>;
   /** A list screen (My apps, a Project): on the phone New chat floats as the page's main action (B, look rules). */
   fab?: Accessor<boolean>;
-  /** The view has a primary action of its own, such as Save on a settings page. */
-  pagePrimary?: Accessor<boolean>;
-  /** Further actions of the view in front, in the head before "New chat" (secondary, never a second primary). */
-  viewActions?: Accessor<JSX.Element>;
   /** The chat, a Project or a view: the Assistant's own surface, drawn by the shared chat parts. */
   main: JSX.Element;
   /** A view rebuilt on v2 that takes the chat's place, as its own `Pane`; null while the chat (or a v1 view) shows. */
@@ -49,11 +43,11 @@ export type AssistantFrameV2Props = {
 };
 
 /**
- * The Assistant on @k2b/ui v2: the sidebar as `Nav` (and the phone menu); the head with where the page stands, the
- * search of every chat, the open chat's deeds and "New chat", the one way to create; the chat with its tabs beside it.
- * "New chat" stays in the head on the phone instead of floating over the composer. The chat itself,
- * its answers, cards and the composer are Cloud's shared chat parts; they keep their behaviour and draw themselves in
- * a `Canvas` that fills the pane.
+ * The Assistant on @k2b/ui v2: the sidebar as `Nav` (and the phone menu) with Cloud's search and "New chat" as its two
+ * symbols at the top; no head row above the page (HEAD RULE: the sidebar's active row says where the page stands, a
+ * Project brings its own object head); the chat with its tabs beside it. The chat's deeds are its sidebar row's menu.
+ * The chat itself, its answers, cards and the composer are Cloud's shared chat parts; they keep their behaviour and
+ * draw themselves in a `Canvas` that fills the pane.
  */
 export default function AssistantFrameV2(props: AssistantFrameV2Props) {
   const locale = useLocale();
@@ -65,16 +59,11 @@ export default function AssistantFrameV2(props: AssistantFrameV2Props) {
     showDetails: (conversation) => {
       setDetailsOf(conversation.id);
     },
+    // The open chat's "In diesem Chat" stands in its row's menu, now that no head holds the chat's deeds.
+    openContext: () => props.openContext(v2().inThisChat),
   });
-  const path = () => [{ label: t().assistant, href: props.nav.basePath }, ...props.path()];
+  // Cloud's search with Gustav (or the open Project) as its scope: a symbol at the top of the sidebar, never a field.
   const copy = useAssistantCopy();
-  const [query, setQuery] = createSignal("");
-  const searchKey = (event: KeyboardEvent) => {
-    if (event.key !== "Enter" || event.isComposing) return;
-    event.preventDefault();
-    nav.search(query().trim());
-  };
-  // The head's search searches the open Project's chats while one is open, and says so.
   const searchLabel = () => {
     const project = props.nav.projects().find((entry) => entry.id === props.nav.activeProjectId());
     return project ? copy().searchChatsIn({ project: project.name }) : t().searchChats;
@@ -133,56 +122,21 @@ export default function AssistantFrameV2(props: AssistantFrameV2Props) {
             ? { label: props.newChat().label, icon: "plus", disabled: props.newChat().disabled, onClick: () => props.newChat().onClick?.() }
             : undefined
         }
-        sidebar={<Nav title={t().assistant} icon="moustache" groups={nav.groups()} foot={nav.foot()} />}
-        head={
-          <Bar
-            // Only a path that says more than the sidebar's "Gustav": a chat, a Project or a view.
-            start={props.path().length > 0 ? <Path label={t().assistant} items={path()} /> : undefined}
-            end={
-              <>
-                {/* The search of every chat (of the open Project while one is open). On the phone it folds into the
-                    shell's bar, so the page has one search there; Enter opens Cloud's search, as mod+shift+k does.
-                    k2b-ui gap (Z2): the head's search should be a symbol that opens over the head on click or "/"
-                    (SEARCH + CREATE rule); v2 gives the field a fixed 184 px at 1024, and the bar fold of #4392 keeps
-                    it whole beside where the page stands. */}
-                <Input
-                  type="search"
-                  icon="search"
-                  label={searchLabel()}
-                  placeholder={v2().searchHint}
-                  value={query()}
-                  onInput={setQuery}
-                  onKeyDown={searchKey}
-                />
-                {props.viewActions?.()}
-                <Show when={props.openChat()}>
-                  {(chat) => (
-                    <Menu
-                      label={v2().chatActions}
-                      items={[
-                        { label: v2().inThisChat, icon: "layout-list", onClick: () => props.openContext(v2().inThisChat) },
-                        "separator",
-                        ...nav.chatMenu(chat()),
-                      ]}
-                    />
-                  )}
-                </Show>
-                {/* The one way to create. On a list screen the floating button repeats it on the phone (`floats`);
-                    in a chat and on a settings page it stays in the head, where no button floats over the composer.
-                    k2b-ui gap: #4406: v2's primary is always blue; Gustav's primary is plum (appearance.primary "ai", rule
-                    assistant-no-blue). Lane Y brings it as a platform token; until then no colour of our own. */}
-                {/* A page with its own primary (Save on a settings page) keeps New chat secondary: one primary per page. */}
-                <Button
-                  variant={props.pagePrimary?.() ? "secondary" : "primary"}
-                  icon="plus"
-                  floats={props.fab?.()}
-                  disabled={props.newChat().disabled}
-                  onClick={() => props.newChat().onClick?.()}
-                >
-                  {props.newChat().label}
-                </Button>
-              </>
-            }
+        // HEAD RULE: no head row above the page. Search and New chat are the two symbols at the top of the sidebar;
+        // the place shows as the sidebar's active row; on the phone New chat floats on a list screen.
+        sidebar={
+          <Nav
+            title={t().assistant}
+            icon="moustache"
+            actions={[{ label: searchLabel(), icon: "search", onClick: () => nav.search() }]}
+            primary={{
+              label: props.newChat().label,
+              icon: "plus",
+              disabled: props.newChat().disabled,
+              onClick: () => props.newChat().onClick?.(),
+            }}
+            groups={nav.groups()}
+            foot={nav.foot()}
           />
         }
       >

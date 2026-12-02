@@ -1,6 +1,6 @@
 import { createMemo, createSignal } from "solid-js";
 import { isServer } from "solid-js/web";
-import { Bar, Button, Chip, FilterBar, Input, ListOrder, Pane, StatusRow, Table, Tabs, Workspace } from "../src/v2";
+import { Bar, Button, Chip, FilterBar, HeadSearch, ListOrder, Pane, StatusRow, Table, Tabs, Workspace } from "../src/v2";
 import { defineListQuery, field, type ListQueryStateOf, type LookupItem, type SavedListView, type ViewStore } from "../src/v2/list-query";
 
 // The Artikel list of the approved filter concept on invented data: fixed values, a range, a lookup that loads, a
@@ -197,9 +197,11 @@ const loadConsignors = (query: string, context: { signal: AbortSignal; limit: nu
     pending.push(entry);
   });
 
+// buyers with their faces: a person's avatar, a gallery's mark, and one that cannot be chosen, with the reason
 const BUYERS: readonly LookupItem[] = [
-  { value: "c-1001", label: "Lena Hof", meta: "Basel" },
-  { value: "c-2002", label: "Galerie Nord", meta: "Kiel" },
+  { value: "c-1001", label: "Lena Hof", meta: "Basel", face: { avatar: { name: "Lena Hof" } } },
+  { value: "c-2002", label: "Galerie Nord", meta: "Kiel", face: { mark: { icon: "building-store", color: "#7c3aed" } } },
+  { value: "c-3003", label: "Atelier Ost", meta: "Ulm", face: { mark: { icon: "palette", color: "#0e7490" } }, unavailable: "gesperrt" },
 ];
 
 export const articleQuery = defineListQuery({
@@ -319,7 +321,7 @@ export function Demo(props: { search?: string; stores?: boolean }) {
           }
           end={
             <>
-              <Input type="search" icon="search" label="Nummer oder Titel" placeholder="Nummer oder Titel" />
+              <HeadSearch label="Nummer oder Titel" placeholder="Nummer oder Titel" />
               <Button variant="primary" icon="plus">
                 Artikel
               </Button>

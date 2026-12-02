@@ -1,5 +1,4 @@
 import { appAccess, defineApp } from "@k2b/cloud";
-import { ASSISTANT_ACCENT } from "./accent";
 import { SKILLS } from "./skills";
 
 export const app = defineApp({
@@ -25,9 +24,9 @@ export const app = defineApp({
   appearance: {
     // In Gustav plum is the primary colour: actions, focus, selection, and links follow the AI palette.
     primary: "ai",
-    accent: ASSISTANT_ACCENT,
+    accent: "#8e1b6f",
     background: {
-      from: ASSISTANT_ACCENT,
+      from: "#8e1b6f",
       to: "#c4519f",
       angle: 135,
       strength: 14,

@@ -51,25 +51,37 @@ export function createMailV2Reply(props: {
   // Reply, Reply all and Forward of the menus reach Mail's reply box as v1's reader does (`MailReplyBoxApi.open`). The
   // box mounts when writing starts and registers at once; a request made before waits for it.
   let box: MailReplyBoxApi | null = null;
-  let pending: { mode: MailReplyMode; message?: MailWorkspaceMessage } | null = null;
+  let pending: { mode: MailReplyMode; message?: MailWorkspaceMessage } | { draftId: string } | null = null;
   const respond = (mode: MailReplyMode, message?: MailWorkspaceMessage) => {
     if (box && writing()) return box.open(mode, message ? { message } : {});
     pending = { mode, message };
+    setWriting(true);
+  };
+  /** Opens a draft of this conversation in the reply box, such as one a cancelled or failed send brought back. */
+  const openDraft = (draftId: string) => {
+    if (box && writing()) return box.openDraft(draftId);
+    pending = { draftId };
     setWriting(true);
   };
   const register = (api: MailReplyBoxApi) => {
     box = api;
     const queued = pending;
     pending = null;
-    if (queued) queueMicrotask(() => api.open(queued.mode, queued.message ? { message: queued.message } : {}));
+    if (!queued) return;
+    queueMicrotask(() =>
+      "draftId" in queued ? api.openDraft(queued.draftId) : api.open(queued.mode, queued.message ? { message: queued.message } : {}),
+    );
   };
+  // To whom the reply goes, by name where the message names them: its sender, or, after a message of one's own, its
+  // recipients again.
   const recipients = createMemo(() => {
     const message = latest();
     if (!message) return [];
-    const to = new Set(deriveReplyRecipients(message, "reply", identities()).to.map((address) => address.toLowerCase()));
-    return [...message.from, ...message.replyTo]
-      .filter((address) => to.has(address.address.toLowerCase()))
-      .map((address) => address.name || address.address)
+    const names = new Map<string, string>();
+    for (const address of [...message.cc, ...message.to, ...message.replyTo, ...message.from])
+      if (address.name) names.set(address.address.toLowerCase(), address.name);
+    return deriveReplyRecipients(message, "reply", identities())
+      .to.map((address) => names.get(address.toLowerCase()) ?? address)
       .filter((name, index, all) => all.indexOf(name) === index);
   });
   const sender = () => {
@@ -97,7 +109,11 @@ export function createMailV2Reply(props: {
       title: status.cannotSend,
     });
   };
-  const toLabel = () => recipients().join(", ");
+  // the first recipient and how many more: the resting line stays one line, the open reply lists them all
+  const toLabel = () => {
+    const [first, ...more] = recipients();
+    return more.length > 0 ? `${first} +${more.length}` : (first ?? "");
+  };
   const frame: MailReplyFrame = {
     render: (parts) => <MailReplyFrameV2 parts={parts} text={props.text()} />,
     placeholder: () => props.text().writeReply({ name: toLabel() }),
@@ -162,6 +178,7 @@ export function createMailV2Reply(props: {
     writing,
     /** Answers in Mail's reply box: Reply, Reply all or Forward, to the latest message or to `message`. */
     respond,
+    openDraft,
     /** Reply all is offered where the latest message has more people than its sender. */
     canReplyAll: () => {
       const message = latest();

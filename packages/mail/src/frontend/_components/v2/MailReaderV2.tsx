@@ -1,9 +1,27 @@
 import { importOnDemand } from "@k2b/cloud/browser/reload";
 import type { DateContext } from "@k2b/stdlib";
 import { prompts, toast, useLocale } from "@k2b/ui";
-import { Avatar, Band, Bar, Button, Canvas, Chip, Inline, Menu, Notice, Pane, Row, Text, Tiles } from "@k2b/ui/v2";
+import {
+  Avatar,
+  Band,
+  Bar,
+  Button,
+  Canvas,
+  Chip,
+  Dialog,
+  Inline,
+  Input,
+  Menu,
+  Notice,
+  Pane,
+  Row,
+  Text,
+  Tiles,
+  type TwoActions,
+} from "@k2b/ui/v2";
 import { createMemo, createSignal, For, on, Show } from "solid-js";
 import type { DraftDerivationKind, SenderIdentity } from "../../../contracts";
+import type { ConversationComment } from "../../../service/collaboration";
 import type { MailWorkspaceMessage } from "../../../service/workspace";
 import type { MailboxController } from "../../mail-workspace";
 import MailMessageBody from "../MailMessageBody";
@@ -12,6 +30,7 @@ import { useMailCloudUrl } from "../mail-cloud-id";
 import { deriveReplyRecipients } from "../mail-compose-derivation";
 import { isOutgoingMessage } from "../mail-conversation-history";
 import { type MailRespondIntent, mailConversationMenuItems } from "../mail-conversation-menu";
+import { createMailConversationNotes } from "../mail-conversation-notes";
 import { buildMailConversationTimeline } from "../mail-conversation-timeline";
 import { mailConversationUiMessages } from "../mail-conversation-ui-messages";
 import { createMailMessageDerive } from "../mail-derive-message";
@@ -19,8 +38,12 @@ import { mailMessageMessages } from "../mail-message-messages";
 import { normalizeContentId, referencedContentIds, resolveMessageBodyFormat, resolveMessageColors } from "../mail-message-presentation";
 import { buildMailListHref, mailRouteUrl } from "../mail-navigation";
 import { mailReaderMessages } from "../mail-reader-messages";
+import { mailSecurityFindingPresentation } from "../mail-security-finding";
 import { mailSenderIdentityStatusMessages, senderUnavailableDetail } from "../mail-sender-identity-status";
+import { showsConversationSummary } from "../mail-summary-presentation";
+import { MailDeliveryNoticeV2 } from "./MailDeliveryNoticeV2";
 import { createMailV2Reply, type MailV2Session } from "./MailReplyV2";
+import MailSummaryV2 from "./MailSummaryV2";
 import { mailV2MenuEntries } from "./mail-v2-menu";
 import type { MailV2Text } from "./mail-v2-messages";
 import { createMailV2ReaderMenus } from "./mail-v2-reader-menus";
@@ -63,10 +86,18 @@ function MessageV2(props: {
   onRespond?: (intent: MailRespondIntent, message: MailWorkspaceMessage) => void;
   /** "Use as new" of the message's "…" (absent where the person cannot write). */
   onDerive?: (kind: DraftDerivationKind, message: MailWorkspaceMessage) => unknown;
+  /** Opens a draft that a deed on the message's delivery brought back, in the conversation's reply. */
+  onOpenDraft?: ((draftId: string) => void) | undefined;
 }) {
   const locale = useLocale();
   const t = createMemo(() => mailMessageMessages.resolve([locale()]).t);
   const outgoing = () => isOutgoingMessage(props.message, props.identities);
+  // A message the security check flags says so above its text; one whose links a policy disables shows no attachments.
+  const flagged = () => {
+    const security = props.message.security;
+    return security && security.risk !== "none" ? security : null;
+  };
+  const linksDisabled = () => props.message.security?.linksDisabled ?? false;
   const sender = () => props.message.from[0];
   const senderName = () => (outgoing() ? t().you : sender()?.name || sender()?.address || t().unknownSender);
   const route = () => {
@@ -180,6 +211,36 @@ function MessageV2(props: {
           </>
         }
       />
+      {/* a message the person sent whose delivery needs them: undo, its planned time, or what went wrong */}
+      <Show when={props.message.delivery}>
+        {(delivery) => (
+          <MailDeliveryNoticeV2
+            mailboxId={props.mailboxId}
+            requestUrl={c().requestPath()}
+            delivery={delivery()}
+            canWrite={c().canWrite()}
+            dateConfig={props.dateConfig}
+            text={props.text}
+            onReconcile={() => c().reconcileWorkspace()}
+            onOpenDraft={props.onOpenDraft}
+          />
+        )}
+      </Show>
+      <Show when={flagged()}>
+        {(security) => (
+          <Notice
+            tone={security().risk === "danger" ? "bad" : "warn"}
+            icon={security().risk === "danger" ? "shield-x" : "shield-exclamation"}
+            title={security().verdict === "quarantined" ? t().blockedInReader : t().checkCarefully}
+            actions={[{ label: t().securityHelp, href: "/app/mail/help/mail-security" }]}
+          >
+            {[
+              ...security().findings.map((finding) => mailSecurityFindingPresentation(finding, t()).title),
+              ...(security().linksDisabled ? [t().linksDisabled] : []),
+            ].join(" · ")}
+          </Notice>
+        )}
+      </Show>
       <Show when={format()} fallback={<Text muted>{props.text.bodyLoading}</Text>}>
         {(bodyFormat) => (
           <Canvas label={props.text.messageText}>
@@ -195,7 +256,7 @@ function MessageV2(props: {
                 plainText={props.message.plainText}
                 attachments={props.message.attachments}
                 remoteContent={props.message.remoteContent}
-                linksDisabled={props.message.security?.linksDisabled ?? false}
+                linksDisabled={linksDisabled()}
                 frameStyle={MAIL_V2_FRAME_STYLE}
                 sharedFontsOrigin={cloudUrl ?? undefined}
                 onSelectionChange={() => undefined}
@@ -204,7 +265,7 @@ function MessageV2(props: {
           </Canvas>
         )}
       </Show>
-      <Show when={attachments().length > 0}>
+      <Show when={attachments().length > 0 && !linksDisabled()}>
         <Tiles
           label={props.text.attachments}
           items={attachments().map((attachment) => ({
@@ -250,8 +311,6 @@ export default function MailReaderV2(props: {
   const derive = createMailMessageDerive({
     mailboxId: () => data().mailbox.id,
     identities: () => data().identities,
-    currentUserId: () => props.session.currentUserId,
-    returnHref: () => c().requestPath(),
     selection: () => data().selectedConversationId,
     shows: (messageId) => data().detailMessages.some((shown) => shown.id === messageId),
     explainSenderUnavailable,
@@ -273,7 +332,34 @@ export default function MailReaderV2(props: {
     ),
   );
   // Newest first, each internal note at the time it was written, as v1's reader with the reply on top.
-  const timeline = createMemo(() => buildMailConversationTimeline(data().detailMessages, data().comments).reverse());
+  // The internal notes as v1's reader keeps them: live updates merged, earlier pages on request, edit and delete.
+  const notes = createMailConversationNotes({
+    mailboxId: () => data().mailbox.id,
+    conversationId: () => data().selectedConversationId,
+    comments: () => data().comments,
+    cursor: () => data().commentsCursor,
+  });
+  const timeline = createMemo(() => buildMailConversationTimeline(data().detailMessages, notes.notes()).reverse());
+  // A note is edited in a dialog over the reader; the save runs after it closes, a failure offers Retry (v1's).
+  const [editing, setEditing] = createSignal<ConversationComment | null>(null);
+  const [noteDraft, setNoteDraft] = createSignal("");
+  const editNote = (note: ConversationComment) => {
+    setNoteDraft(note.body ?? "");
+    setEditing(note);
+  };
+  const saveNote = () => {
+    const note = editing();
+    const body = noteDraft().trim();
+    if (!note || !body) return;
+    setEditing(null);
+    if (body !== (note.body ?? "").trim()) void notes.save(note, body);
+  };
+  const noteActions = (note: ConversationComment): TwoActions | undefined => {
+    const edit = note.canEdit ? [{ label: readerText().editNote, onClick: () => editNote(note) }] : [];
+    const remove = note.canDelete ? [{ label: readerText().deleteNote, onClick: () => notes.remove(note) }] : [];
+    const actions = [...edit, ...remove];
+    return actions.length === 0 ? undefined : actions.length === 1 ? [actions[0]!] : [actions[0]!, actions[1]!];
+  };
   const tags = () => data().conversationLocalTags?.tags ?? item()?.localTags ?? [];
   const assignees = () => data().collaborationState?.assignees ?? [];
   const readers = () => c().presence().participants;
@@ -332,7 +418,7 @@ export default function MailReaderV2(props: {
                   {(first) => (
                     <Button
                       variant="ghost"
-                      avatar={{ name: first().displayName }}
+                      avatar={<Avatar name={first().displayName} decorative />}
                       label={props.text.assignedTo({ name: first().displayName })}
                       onClick={() => void c().assignOpenConversation()}
                     />
@@ -412,19 +498,20 @@ export default function MailReaderV2(props: {
         />
       }
     >
-      <Show when={data().conversationSummary?.summary}>
+      {/* the summary in v1's states: its text, being written, failed or limited, with v1's deeds */}
+      <Show when={showsConversationSummary(data().conversationSummary) ? data().conversationSummary : null}>
         {(summary) => (
-          <Notice
-            tone="ai"
+          <MailSummaryV2
+            state={summary()}
             title={props.text.shortly}
-            actions={
-              c().canWrite()
-                ? [{ label: props.text.edit, disabled: menus.summary.saving(), onClick: () => void menus.summary.edit() }]
-                : undefined
-            }
-          >
-            {summary()}
-          </Notice>
+            editLabel={props.text.edit}
+            canEdit={c().canWrite()}
+            editing={menus.summary.saving()}
+            generating={menus.summaryGenerate.generating()}
+            onEdit={() => void menus.summary.edit()}
+            onGenerate={menus.summaryGenerate.generate}
+            onRemind={c().canWrite() ? menus.remind : undefined}
+          />
         )}
       </Show>
       <Show when={data().detailError}>{(error) => <Notice tone="bad">{error()}</Notice>}</Show>
@@ -450,19 +537,68 @@ export default function MailReaderV2(props: {
               text={props.text}
               onReply={c().canWrite() ? () => setReplyRequest((count) => count + 1) : undefined}
               onRespond={reply()?.shown() ? (intent, message) => reply()?.respond(intent, message) : undefined}
-              onDerive={c().canWrite() && props.session.currentUserId ? derive.derive : undefined}
+              onDerive={c().canWrite() && !c().assignedOnly() ? derive.derive : undefined}
+              onOpenDraft={reply()?.shown() ? (draftId) => reply()?.openDraft(draftId) : undefined}
             />
           ) : (
-            <Notice
-              tone="note"
-              title={entry.note.body === null ? props.text.noteDeleted : props.text.noteBy({ name: entry.note.author.displayName })}
-              meta={mailV2MessageTime(entry.note.createdAt, props.dateConfig)}
+            <Show
+              when={!entry.note.deletedAt && entry.note.body !== null}
+              fallback={
+                <Notice tone="note" icon="lock" title={readerText().noteDeletedBy({ name: entry.note.author.displayName })}>
+                  {mailV2MessageTime(entry.note.deletedAt ?? entry.note.createdAt, props.dateConfig)}
+                </Notice>
+              }
             >
-              {entry.note.body ?? ""}
-            </Notice>
+              <Notice
+                tone="note"
+                title={props.text.noteBy({ name: entry.note.author.displayName })}
+                meta={mailV2MessageTime(entry.note.createdAt, props.dateConfig)}
+                actions={noteActions(entry.note)}
+              >
+                {entry.note.body ?? ""}
+              </Notice>
+            </Show>
           )
         }
       </For>
+      {/* earlier notes come on request, after the oldest message (the timeline is newest first) */}
+      <Show when={notes.earlierError()}>
+        {(error) => (
+          <Notice tone="bad" actions={[{ label: props.text.retry, onClick: () => void notes.loadEarlier() }]}>
+            {error()}
+          </Notice>
+        )}
+      </Show>
+      <Show when={notes.hasEarlier() && !notes.earlierError()}>
+        <Band>
+          <Button variant="text" disabled={notes.loadingEarlier()} onClick={() => void notes.loadEarlier()}>
+            {readerText().earlierNotes}
+          </Button>
+        </Band>
+      </Show>
+      <Dialog
+        title={props.text.editNoteTitle}
+        open={editing() !== null}
+        onOpenChange={(open) => {
+          if (!open) setEditing(null);
+        }}
+        foot={
+          <>
+            <Button onClick={() => setEditing(null)}>{readerText().cancel}</Button>
+            <Button variant="primary" disabled={!noteDraft().trim()} busy={notes.saving()} onClick={saveNote}>
+              {readerText().saveNote}
+            </Button>
+          </>
+        }
+      >
+        <Input
+          multiline
+          rows={6}
+          label={editing() ? props.text.noteBy({ name: editing()!.author.displayName }) : readerText().editNote}
+          value={noteDraft()}
+          onInput={setNoteDraft}
+        />
+      </Dialog>
     </Pane>
   );
 }

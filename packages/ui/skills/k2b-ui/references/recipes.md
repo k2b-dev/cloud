@@ -74,6 +74,25 @@ levels; the open file is `current`, so its folder starts open).
 - On the phone the sidebar is a drawer with the same tree, and the table
   shows its top level; a folder opens as its own page.
 
+## conversations.tsx: conversations in the sidebar
+
+![conversations in the sidebar at 1440 px](../images/conversations-1440.png)
+![an open conversation at 390 px](../images/conversations-390.png)
+
+`Nav` with the app's name and `primary` ("Neuer Chat", an icon button at the
+end of the name's row), `search` under it,
+a plain group with the filters ("Ungelesen" with its count, "Für dich",
+"Kanäle entdecken"), its `list` (the conversations as a `List` of
+two-line `Row`s; the open one is `current`) with `phone: "page"`, and
+"Archiv" at the foot; the open conversation is the `Pane detail` beside
+it, with its way back. Two columns: no list pane of its own, no head bar.
+
+- The list scrolls on its own between the filters and the foot; it is
+  made once, so a new count or a new group keeps its rows and its scroll.
+- On the phone the list with its search is the page and "Neuer Chat"
+  floats (`Workspace` `primary`); a conversation that opens is the page in
+  its place, and its way back returns to the list.
+
 ## list-detail.tsx: a list beside the open entry
 
 ![list with detail at 1440 px](../images/list-detail-1440.png)
@@ -187,6 +206,74 @@ sender `Row` (avatar, icon buttons in `end`), `Prose`, `Tiles`.
   with a `Field` and `<Input multiline />`, followed by a `Bar` whose `end`
   holds "Senden" as a default button (the page's primary stays "Neue
   Nachricht").
+- State `closed`: no message is open. `detailEmpty` has a `hero`: a `Heat`
+  of the mails per day whose `summary` sums up the year ("… Mails in den
+  letzten 12 Monaten · Ø … pro Tag"). The hero is made once in the
+  component and handed over, never written inside the `detailEmpty` object.
+
+## overview.tsx: an overview of things with a face
+
+![overview at 1440 px](../images/overview-1440.png)
+![overview at 390 px](../images/overview-390.png)
+
+The bases of Grids. `Nav` entries with `color`, so each base leads with its
+`Mark`; a `StatusRow` whose lead says what counts today, with chips for
+what lets a person act; `Tiles variant="card"` with `stats`, `people`,
+`foot`, `trend` and the `create` card with templates as `choices`; a
+`List` of two-line `Row`s with `mark` in the colour of their kind; a
+`Pane side` with `Digest activity`, each sentence with the thing's
+`Mark` and name.
+
+- A base has one colour and symbol, the same in the sidebar, on its card
+  and in a sentence. A kind of thing (table, board, form) has one colour
+  across the app.
+- A form or a workflow that did something is a person with its name.
+- States: `empty` (a new installation; the card that makes a base stays).
+
+## home.tsx: the home of one place
+
+![home at 1440 px](../images/home-1440.png)
+![home at 390 px](../images/home-390.png)
+
+One base: `Cells` with a `trend` on the first, the things as `Section`s of
+`Row`s with `mark`, their figures in the second line and their state as a
+chip in `marks`; then `Digest activity` under "Zuletzt geändert".
+
+- A state that needs a person (a failed workflow, new form entries) stands
+  in its row and as a `dot` on its sidebar entry.
+- States: `quiet` (a day without anything that needs a person).
+
+## files.tsx: a folder with list, grid and selection
+
+![files at 1440 px](../images/files-1440.png)
+![files at 390 px](../images/files-390.png)
+
+Two full-width rows above list and detail: a head `Bar` with `Path`, a
+sharing `Chip`, the search as its symbol and one create `Menu` "+"
+("Hochladen", "Neuer Ordner");
+then the `FilterBar` with `results` and `end` (`ListOrder`, a `Menu` for
+list or grid). The list is a `Table` with `select`, `group` (folders,
+files), a `mark` column with thumbnails and types, an `avatar` column; the
+open file is a `Pane detail` with `Preview`, a bar of deeds, `Facts` and
+sections for sharing and versions. `Nav` shows storages with `color` and
+the storage's `quota`.
+
+- While files are selected, `StatusRow selection` takes the bar's place at
+  the same height.
+- States: `grid` (`Tiles variant="media"`), `selecting` (three photos).
+
+## settings-page.tsx: a settings page
+
+![settings-page at 1440 px](../images/settings-page-1440.png)
+![settings-page at 390 px](../images/settings-page-390.png)
+
+The state first as `Cells` (a `trend`, chips with tone); a `Table` for the
+one setting with a value per kind (a switch per row); `Setting` rows for
+everything else, one `Section` per topic; a `Pane side` with the methods
+as rows with `mark` and state, and `Digest activity` of who changed what.
+The head says "1 Änderung" and saves the page as a whole.
+
+- States: `saved` (nothing to save: the deeds are disabled).
 
 ## table.tsx: a table with a status row
 
@@ -255,6 +342,26 @@ answers with a toast with `status` `ok` or `bad`.
 - The open state of the dialog lives in the screen (`open`,
   `onOpenChange`).
 
+## start.tsx: the first start of an app without data
+
+![start at 1440 px](../images/start-1440.png)
+![start at 390 px](../images/start-390.png)
+
+A person opens Notebooks or Grids for the first time. No sidebar and no
+switcher: a `Pane center` with one `Text type="lead"` line ("Leg dein
+erstes Notizbuch an") and `Tiles variant="card" perRow={4}`. Each card
+shows a `preview` of what it makes across its top (`{ page }` for the
+blank way, `{ table }` with a template's first table, `{ icon }` where
+there is nothing to show), its `Mark` in the app's colour, its name and
+`meta` ("6 Seiten"). The whole card opens the dialog that makes it:
+`onOpen`, or `href` to an address that opens the dialog.
+
+- The blank way first, then at most three templates; the rest stay in
+  the dialog's choice, which a quiet line under the cards says.
+- Four in one row on a wide screen, 2 × 2 where four do not fit and on
+  the phone; the line stands centred, on the phone at the start.
+- States: `grids` (the first base: tables and a sign for the blank base).
+
 ## states.tsx: the states of a list
 
 ![states at 1440 px](../images/states-1440.png)
@@ -303,3 +410,41 @@ empty (`Empty` with "Text schreiben"), loading (`Loading` rows) and failed
 - With no data, put `Empty` in place of the `Canvas`. `Loading` and
   `Failed` hold rows, not the height of a drawing, so the page moves while a
   chart loads (gap).
+
+## public-page.tsx: a page for visitors
+
+![public-page at 1440 px](../images/public-page-1440.png)
+![public-page at 390 px](../images/public-page-390.png)
+
+A page that people open without signing in, without the Cloud shell (a
+venue's programme, a public form, a share). In Cloud it stands in
+`MinimalLayout ui="v2"`. A head `Bar` with the brand as `RecordHead` (its
+initials on its colour) and the one task as the primary with `keep` and short
+words, so on a phone the brand and the task share one row and nothing floats
+over a row; the status row names what asks to act as toned chips ("1 fast
+voll", "1 ausgebucht"), and only on a quiet day the day's count, never the
+figures a group head or a column repeats. The programme is one
+`Table` grouped by day: the event with when, where and its type (the title
+keeps the room at 1024), its host as `Avatar` (every event has one, so every
+phone row leads with a mark and the text edge never jumps), the seats taken
+as `Progress` (a value with a limit gets a meter), and the seats: a `Chip`
+with colour, sign and word only for the exceptions (booked out, almost full),
+quiet words for the rest. A page to read has no grips: its columns and its
+side column keep a width `{ fixed }`. On the phone each event is a row of two
+lines with its seats. A `Pane side` holds the visit and only what the table
+does not say: free places today as one meter, the way in as `Facts`, and
+access as a `Section` of its own (good news is no notice). The status row
+names its reference ("Bis Sonntag"), so its chips count the rows the list
+shows. Seats read one way everywhere: free seats in words beside the meter of
+what is taken. The host shows as a face and a name. Each date is said once.
+`states` exports kiosk (the same page on a wall screen: no task, what runs now
+marked "läuft" on its row, "aktualisiert sich jede Minute" in the head), empty
+and failed.
+
+- A visitor page has no rail and no sidebar: the brand stands in the head.
+- A kiosk refreshes itself and says so in words, never with a button.
+- A long title wraps (`wrap`) before it is cut, and a range of numbers in it
+  (1920–1960) stays on one line.
+- Gaps: the brand mark (`Mark`) and a larger kiosk type come with the
+  identity primitives; a phone row of a table may still wrap a long title; a
+  longer brand name or task still gives the phone head a second row.

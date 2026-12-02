@@ -36,7 +36,7 @@ const buildIslands = () =>
     return join(root, "islands", "_ssr");
   })());
 
-const { default: Fixture, mailV2Data, MAIL_V2_SIGNATURE } = await import("./mail-v2.browser-fixture");
+const { default: Fixture, mailV2Data, mailV2ReceivedPerDay, MAIL_V2_SIGNATURE } = await import("./mail-v2.browser-fixture");
 const ui = resolve(import.meta.dir, "../../../ui/dist");
 const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", resolve(import.meta.dir, "../../../cloud")))).default;
 
@@ -130,8 +130,13 @@ document.documentElement.dataset.mailV2Ready='true';
         });
       if (url.pathname.endsWith("/workspace-route") || url.pathname.endsWith("/workspace-list")) {
         const target = new URL(url.searchParams.get("href") ?? MAIL_V2_PATH, server.url);
-        return Response.json(data(target));
+        // as Mail's API: the year of mail only when the request asks for it
+        return Response.json({
+          ...data(target),
+          receivedPerDay: url.searchParams.get("receivedPerDay") === "load" ? data(target).receivedPerDay : null,
+        });
       }
+      if (url.pathname.endsWith("/received-per-day")) return Response.json(mailV2ReceivedPerDay(url, now()));
       // The open conversation's part of the page, as Mail's detail route answers it.
       const detail = /\/workspace-detail\/([^/]+)$/.exec(url.pathname);
       if (detail) {
@@ -192,6 +197,33 @@ document.documentElement.dataset.mailV2Ready='true';
         ]);
       if (url.pathname.endsWith("/compose-signature") && request.method === "POST")
         return Response.json({ html: null, text: MAIL_V2_SIGNATURE.text, mailHtml: null });
+      // the senders of a mailbox, for New message's choice: Kontakt has two, Personal none that is verified, and those of
+      // Archiv 2024 do not load
+      if (url.pathname.endsWith("/sender-identities")) {
+        const owner = url.pathname.split("/").at(-2);
+        if (owner === "Box005") return new Response(null, { status: 503 });
+        const sender = (id: string, label: string, fromAddress: string, isDefault: boolean) => ({
+          id,
+          label,
+          displayName: "Mira Solberg",
+          fromAddress,
+          status: "verified",
+          statusReason: null,
+          isDefault,
+        });
+        return Response.json(
+          owner === "Box001"
+            ? [
+                // the mailbox's own sender, the same the workspace's data brings (mail-shell fixture), so a draft from
+                // New message names it in its window
+                sender("00000000-0000-4000-8000-0000000000a1", "Kontakt", "kontakt@solberg-kramer.example", true),
+                sender("Send02", "Mira Solberg", "mira@solberg-kramer.example", false),
+              ]
+            : owner === "Box002"
+              ? [sender("Send03", "Rechnungen", "rechnung@solberg-kramer.example", true)]
+              : [],
+        );
+      }
       if (url.pathname.endsWith("/draft-seeds") && request.method === "POST") {
         const body: { origin: { input: Record<string, unknown> } } = await request.json();
         const input = body.origin.input;
@@ -207,7 +239,11 @@ document.documentElement.dataset.mailV2Ready='true';
             senderIdentityId: input.senderIdentityId,
             signatureTemplateId: MAIL_V2_SIGNATURE.id,
             quoteSource: input.quoteSource ?? null,
-            to: [{ name: "Holzwerk Brandt", address: "einkauf@holzwerk-brandt.example" }],
+            // a new message takes the recipients it brings (an email link); a reply answers Holzwerk Brandt
+            to:
+              Array.isArray(input.to) && input.to.length > 0
+                ? input.to
+                : [{ name: "Holzwerk Brandt", address: "einkauf@holzwerk-brandt.example" }],
             cc: [],
             bcc: [],
             subject: input.subject,

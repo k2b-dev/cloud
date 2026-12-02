@@ -26,6 +26,7 @@ const apps = (state: import("../code-overview.fixture").AppsState, locale: Local
       locale,
       get children() {
         return createComponent(AppsV2, {
+          onCreateInChat: () => undefined,
           userId: "fixture",
           timeZone: fixtures.FIXTURE_TIME_ZONE,
           ...fixtures.myAppsFixture(state),
@@ -47,25 +48,24 @@ describe("My apps & automations on v2", () => {
   test("one statement of today's runs, the day line, then one table row per app in the server's order", () => {
     const html = apps("normal");
     const text = visible(html);
-    // The hero: today's runs, the number of apps beside it.
-    expect(html).toContain('data-k2-part="StatusRow"');
-    expect(text).toContain("15 Läufe heute");
-    expect(text).toMatch(/4\s*Apps/);
+    // The hero (mockup screen 2): today's runs as its figure, the number of apps below it.
+    expect(html).toContain('class="ga-statement"');
+    expect(text).toContain("15 Läufe heute, 4 Apps");
     // The day line as the hero's picture, with every run opening that run.
     expect(text).toContain("9 Läufe erfolgreich, 1 fehlgeschlagen, 4 geplante Starts, 1 läuft gerade");
     expect(count(html, "?tab=runs&amp;run=")).toBe(11);
     // The table: one row per app, each opening its Code, in the server's order.
-    expect(html).toContain('data-k2-part="Table"');
+    expect(html).toContain('class="ga-tbl"');
     const order = [">Wochenbericht Vertrieb<", ">Rückfragen sammeln<", ">Stoffpreise prüfen<", ">Angebote nachfassen<"].map((part) =>
       html.indexOf(part),
     );
     expect(order.every((position) => position >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(count(html, 'href="/app/assistant/code/c_')).toBeGreaterThanOrEqual(4);
-    // State as the recipe says it: a chip only where it needs the person, plain words otherwise.
-    expect(html).toMatch(/data-k2-part="Chip"[^>]*>[\s\S]*?Letzter Lauf fehlgeschlagen/);
-    expect(html).toMatch(/data-k2-part="Chip"[^>]*>[\s\S]*?Pausiert/);
-    expect(html).not.toMatch(/data-k2-part="Chip"[^>]*>[^<]*Eingeschaltet/);
+    // State as the mockup says it: a badge only where it needs the person, a dot and its word otherwise.
+    expect(html).toMatch(/class="ga-badge"[^>]*>[\s\S]*?Letzter Lauf fehlgeschlagen/);
+    expect(html).toMatch(/class="ga-badge"[^>]*>[\s\S]*?Pausiert/);
+    expect(html).not.toMatch(/class="ga-badge"[^>]*>(?:(?!<\/span>)[\s\S])*Eingeschaltet/);
     // One meaning per column: the schedule, what happened last, the next run (else "–").
     for (const part of ["Montags um 07:00", "Preisliste von stoffe-nord.example nicht erreichbar", "Mo, 16.11."])
       expect(text).toContain(part);
@@ -73,22 +73,22 @@ describe("My apps & automations on v2", () => {
     expect(text).toContain("–");
     // B rule 1: the exceptions stand beside the hero, each with the first one it names; the create action beside them.
     // "Im Chat erstellen" stands in the page's head (AssistantPageFrame), not in the status row.
-    for (const part of ["1 braucht dich · Stoffpreise prüfen", "1 läuft · Rückfragen sammeln", "1 pausiert"]) expect(text).toContain(part);
+    for (const part of ["1 braucht dich", "1 läuft", "1 pausiert"]) expect(text).toContain(part);
     // Explanations belong to the empty state, not to every day.
     expect(text).not.toContain("Dein Code läuft als du");
   });
 
-  // The name column leads with Gustav's mark per trigger once a table column can carry a mark (#4223).
-  test.todo("each app's name leads with Gustav's mark, its symbol from what starts the Code (#4223)", () => {
+  test("each app's name leads with Gustav's mark, its symbol from what starts the Code", () => {
     const html = apps("normal");
-    expect(html).toMatch(/data-name="clock"/);
-    expect(html).toMatch(/data-name="bolt"/);
+    expect(html).toMatch(/class="ga-mark"[^>]*><i class="ti ti-clock"/);
+    // Its last runs stand beside it, in words for assistive technology.
+    expect(html).toContain('class="ga-ticks"');
+    expect(visible(html)).not.toContain("Letzte 14 Tage");
   });
 
   test("English names the same parts", () => {
     const text = visible(apps("normal", "en"));
-    for (const part of ["15 runs today", "1 needs you · Stoffpreise prüfen", "1 running · Rückfragen sammeln"])
-      expect(text).toContain(part);
+    for (const part of ["15 runs today", "1 needs you", "1 running"]) expect(text).toContain(part);
   });
 
   test("the exceptions beside the hero are the filters: pressing one shows only those apps", () => {
@@ -97,19 +97,20 @@ describe("My apps & automations on v2", () => {
     expect(html).toMatch(/aria-pressed="false"[^>]*>[\s\S]*?pausiert/);
   });
 
-  test("empty says so without a table; the page's head offers to create in the chat, once", () => {
+  test("empty says so without a table and offers to create in the chat, once", () => {
     const html = apps("leer");
     expect(html).toContain('data-k2-part="Empty"');
-    expect(visible(html)).not.toContain("Im Chat erstellen");
+    // HEAD RULE: no head holds it; the empty state's action is the one way, beside no other.
+    expect(visible(html).split("Im Chat erstellen").length - 1).toBe(1);
     // The empty state explains what Code is here.
     expect(visible(html)).toContain("Dein Code läuft als du, mit deinen Rechten und nicht mehr.");
-    expect(html).not.toContain('data-k2-part="Table"');
+    expect(html).not.toContain('class="ga-tbl"');
   });
 
-  test("loading holds the table's place without a statement that is not true yet", () => {
+  test("loading says so without a statement that is not true yet", () => {
     const html = apps("laedt");
-    expect(html).toContain('data-k2-part="Table"');
-    expect(html).not.toContain('data-k2-part="StatusRow"');
+    expect(visible(html)).toContain("Apps werden geladen");
+    expect(html).not.toContain('class="ga-statement"');
   });
 
   test("an error says the automations stay as they are and offers to try again", () => {

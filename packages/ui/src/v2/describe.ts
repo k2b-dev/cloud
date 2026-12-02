@@ -30,6 +30,8 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     "Band",
     "Cells",
     "Tiles",
+    "Board",
+    "Board.Tile",
     "Section",
     "Group",
     "List",
@@ -38,11 +40,13 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     "Row",
     "Table",
     "Facts",
+    "Preview",
     "Notice",
     "Prose",
     "Canvas",
     "Field.Row",
     "Field",
+    "Setting",
     "Disclosure",
     "Toast",
     "Empty",
@@ -63,6 +67,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     "k2-disc-body": "Disclosure",
     "k2-sec": "Section",
     "k2-band": "Band",
+    "k2-board-body": "Board.Tile",
   };
   // An island of @k2b/ssr (`<solid-island>`, `<solid-client>`) is a wrapper of `display: contents` with no meaning of
   // its own, and v2.css looks through it: so does the outline. Parents, children and siblings skip it.
@@ -99,13 +104,13 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
   const part = (element: Element | null) => element?.getAttribute("data-k2-part") ?? "";
   const partOf = (element: Element): Element | null => element.parentElement?.closest("[data-k2-part]") ?? null;
   /** Inside a box of no height that clips what overflows it (a head that gave way): drawn, but nobody can see it. */
+  // A control in a head that gave way (its bar folded to no height under the shell's search) is gone, though it keeps
+  // its own box. Only the head: elsewhere a box of no height that clips is a dialog or a sheet on its way in.
   const clippedAway = (element: Element) => {
-    for (let box = element.parentElement; box; box = box.parentElement) {
-      const style = getComputedStyle(box);
-      const clips = /hidden|clip/.test(`${style.overflowX} ${style.overflowY}`);
-      if (clips && box.getBoundingClientRect().height === 0) return true;
-    }
-    return false;
+    const head = element.closest('[data-slot="head"] > .k2-bar');
+    if (!head) return false;
+    const style = getComputedStyle(head);
+    return /hidden|clip/.test(`${style.overflowX} ${style.overflowY}`) && head.getBoundingClientRect().height === 0;
   };
   const hidden = (element: Element) => options.layout === true && (element.getClientRects().length === 0 || clippedAway(element));
   const textOf = (element: Element | null | undefined) => clip(element?.textContent ?? "");
@@ -152,6 +157,15 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
       return `(${clip(element.textContent ?? "", 30)}${kind && kind !== "plain" ? ` · ${kind}` : ""}${element.hasAttribute("data-quiet") ? " quiet" : ""})`;
     }
     if (name === "Avatar") return `@${element.getAttribute("aria-label") ?? ""}${element.hasAttribute("data-image") ? " picture" : ""}`;
+    if (name === "Avatar.Stack") return `@{${element.getAttribute("aria-label") ?? ""}}`;
+    if (name === "Mark") {
+      const kind = element.querySelector(".k2-mk-kind")?.textContent;
+      return `[${element.querySelector("[data-name]")?.getAttribute("data-name") ?? "mark"}${kind ? ` ${kind}` : ""}${element.hasAttribute("data-image") ? " picture" : ""}]`;
+    }
+    if (name === "Spark") return `spark ${quote(element.getAttribute("aria-label"))}`;
+    if (name === "Preview")
+      return `Preview ${quote(element.getAttribute("aria-label"))}${element.hasAttribute("data-image") ? " picture" : ""}`;
+    if (name === "Nav.Quota") return `quota ${quote(element.getAttribute("aria-label"))}: ${element.getAttribute("aria-valuetext") ?? ""}`;
     if (name === "Icon") return element.getAttribute("aria-label") ? `icon ${quote(element.getAttribute("aria-label"))}` : "";
     if (name === "Text") {
       const type = element.getAttribute("data-type");
@@ -324,7 +338,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
             .filter(inSight)
             .map((chip) => `[${chip.getAttribute("data-status") ? `${chip.getAttribute("data-status")} ` : ""}${quote(chip.textContent)}]`);
           const select = element.querySelector(".k2-mark, [data-k2-mark]") ? " select-all" : "";
-          if (element.hasAttribute("data-selecting")) return `StatusRow selecting ${quote(lead)}: ${start ? words(start).join(" ") : ""}`;
+          if (element.hasAttribute("data-selecting")) return `StatusRow selecting ${quote(lead)}: ${end ? words(end).join(" ") : ""}`;
           return `StatusRow ${quote(lead)}${marks.length ? ` ${marks.join(" ")}` : ""}${facts.length ? ` · ${facts.join(" · ")}` : ""}${select}${end ? ` | ${words(end).join(" ")}` : ""}`;
         }
         const startWords = start ? words(start) : [];
@@ -356,7 +370,19 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
       }
       case "Tiles": {
         const tiles = [...element.querySelectorAll(".k2-tile-title")].map((tile) => clip(tile.textContent ?? "", 30));
-        return `Tiles ${tiles.length}: ${tiles.join(", ")}${rest().length ? ` ${rest().join(" ")}` : ""}`;
+        const variant = element.getAttribute("data-variant");
+        return `Tiles${variant ? ` ${variant}` : ""} ${tiles.length}: ${tiles.join(", ")}${rest().length ? ` ${rest().join(" ")}` : ""}`;
+      }
+      case "Board": {
+        const tiles = element.querySelectorAll("[data-k2-part='Board.Tile']").length;
+        const empty = element.querySelector(".k2-board-empty-title")?.textContent;
+        return `Board ${quote(label)}${element.hasAttribute("data-arranged") ? " arranged" : ""}: ${tiles ? `${tiles} tiles` : `empty ${quote(empty)}`}`;
+      }
+      case "Board.Tile": {
+        const title = element.querySelector(".k2-board-title")?.textContent;
+        const source = element.querySelector(".k2-board-source")?.textContent;
+        const link = element.querySelector(".k2-board-go")?.getAttribute("href");
+        return `Board.Tile ${quote(title)} ${element.getAttribute("data-size")}${source ? ` · ${clip(source, 30)}` : ""}${link ? ` → ${link}` : ""}`;
       }
       case "Section":
       case "Group": {
@@ -380,11 +406,17 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
         const time = kid(element, ".k2-row-time")?.textContent;
         const meta = element.querySelector(".k2-row-meta")?.textContent;
         const lead = kid(element, ".k2-row-lead")?.querySelector("[data-k2-part]");
-        const leadWord = lead && part(lead) === "Avatar" ? ` @${lead.getAttribute("aria-label")}` : "";
+        const leadWord =
+          lead && part(lead) === "Avatar"
+            ? ` @${lead.getAttribute("aria-label")}`
+            : lead && part(lead) === "Mark"
+              ? ` [${lead.querySelector("[data-name]")?.getAttribute("data-name") ?? "mark"}${lead.hasAttribute("data-image") ? " picture" : ""}]`
+              : "";
         const state = flags(element, ["unread", "current", "selected", "yours", "strong"]);
         const opens = element.tagName === "A" ? " opens link" : element.tagName === "BUTTON" ? " opens" : "";
-        const tail = kidsMatching(element, ".k2-row-end, .k2-row-marks").flatMap(words);
-        return `Row${leadWord} ${lineTexts.join(" / ")}${meta ? ` (${clip(meta, 20)})` : ""}${time ? ` · ${clip(time, 20)}` : ""}${state.length ? ` [${state.join(", ")}]` : ""}${opens}${tail.length ? ` ${tail.join(" ")}` : ""}`;
+        const tail = kidsMatching(element, ".k2-row-end, .k2-row-marks, .k2-row-states").flatMap(words);
+        const level = element.getAttribute("data-level");
+        return `Row${level ? ` L${level}` : ""}${leadWord} ${lineTexts.join(" / ")}${meta ? ` (${clip(meta, 20)})` : ""}${time ? ` · ${clip(time, 20)}` : ""}${state.length ? ` [${state.join(", ")}]` : ""}${opens}${tail.length ? ` ${tail.join(" ")}` : ""}`;
       }
       case "Table": {
         const table = element.querySelector("table");
@@ -441,11 +473,13 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
           : (element as HTMLElement).style?.getPropertyValue?.("--k2-canvas-h");
         return `Canvas ${quote(label)}${height ? ` ${height}` : ""} (free drawing, not measured)`;
       }
-      case "Field": {
+      case "Field":
+      case "Setting": {
         const fieldLabel = kid(element, ".k2-field-label")?.childNodes[0]?.textContent;
         const message = kid(element, ".k2-field-message");
+        const was = kid(element, ".k2-field-was")?.textContent;
         const control = words(element).join(" ");
-        return `Field ${quote(fieldLabel)}: ${control || "no control"}${message ? ` — ${message.hasAttribute("data-error") ? "error" : "hint"} ${quote(message.textContent)}` : ""}`;
+        return `${name} ${quote(fieldLabel)}: ${control || "no control"}${message ? ` — ${message.hasAttribute("data-error") ? "error" : "hint"} ${quote(message.textContent)}` : ""}${was ? ` (${was})` : ""}`;
       }
       case "Field.Row":
         return "Field.Row";
@@ -466,6 +500,8 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
       }
       case "Digest.Entry": {
         const text = (selector: string) => clip(element.querySelector(selector)?.textContent ?? "", 50);
+        if (element.hasAttribute("data-activity"))
+          return `Entry @${kid(kid(element, ".k2-row-lead"), ".k2-av")?.getAttribute("aria-label") ?? ""} ${quote(text(".k2-row-l1"))} · ${text(".k2-row-l2")}`;
         return `Entry ${text(".k2-digest-date")} ${quote(text(".k2-row-l1"))} (${text(".k2-digest-state")}): ${quote(text(".k2-digest-text"))}${element.tagName === "A" ? " opens link" : ""}`;
       }
       default:
@@ -592,11 +628,23 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     allPrimaries.some((button) => surfaceOf(button) === root && !button.classList.contains("k2-fab"))
   )
     problems.push("the primary action is hidden at this width: give Workspace a `primary` action so the phone shows it");
-  for (const [surface, primaries] of bySurface)
-    if (primaries.length > 1)
+  for (const [surface, primaries] of bySurface) {
+    // The head's twin of the floating button left without `floats`: on the phone both stand, so name the fix.
+    const fab = primaries.find((button) => button.classList.contains("k2-fab"));
+    const twin =
+      fab &&
+      primaries.find(
+        (button) => button !== fab && button.closest('[data-slot="head"]') && quote(button.textContent, 24) === quote(fab.textContent, 24),
+      );
+    if (twin && primaries.length === 2)
+      problems.push(
+        `the head's ${quote(twin.textContent, 24)} repeats the floating button: mark it \`floats\` so the phone shows the main action once`,
+      );
+    else if (primaries.length > 1)
       problems.push(
         `${primaries.length} primary buttons ${surface === root ? "" : `in ${surfaceName(surface)} `}(${primaries.map((button) => quote(button.textContent, 24)).join(", ")}): one primary action per ${surface === root ? "page" : "dialog"}; make the others secondary`,
       );
+  }
   // Cut text a person sees: a control's label that does not fit its control, a line of a three-line row that wraps.
   if (options.layout) {
     for (const control of root.querySelectorAll(".k2-btn, .k2-chip, .k2-tab")) {

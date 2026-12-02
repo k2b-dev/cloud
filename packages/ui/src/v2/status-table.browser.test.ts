@@ -14,6 +14,11 @@ import { textEdge } from "./tokens";
 // starts body, head and group rows on one text edge; a phone row ends in the state of its entry.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+// the global base sheet and the shipped sheet of .k2b-ui, for a test that needs their rules too (their stop of motion
+// under reduced motion, as a v2 island in the Cloud shell gets them)
+const shellCss = ["../base/base.css", "../../dist/styles.css"]
+  .map((path) => readFileSync(resolve(import.meta.dir, path), "utf8"))
+  .join("\n");
 const testCss =
   "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0 auto 0 0; display: flex; } .ti { display: inline-block; width: 1em; height: 1em; }";
 
@@ -39,14 +44,26 @@ const withPage = async (
     host = false,
     path = false,
     bare = false,
-  }: { width?: number; column?: number; host?: boolean; path?: boolean; bare?: boolean } = {},
+    shell = false,
+    reducedMotion = false,
+    hostReduced = false,
+  }: {
+    width?: number;
+    column?: number;
+    host?: boolean;
+    path?: boolean;
+    bare?: boolean;
+    shell?: boolean;
+    reducedMotion?: boolean;
+    hostReduced?: boolean;
+  } = {},
 ) => {
-  const page = await browser.newPage({ viewport: { width, height: 900 } });
+  const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: reducedMotion ? "reduce" : "no-preference" });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   try {
     await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"${host ? " data-k2-host-search" : ""}><div id="root" style="width: ${column}px"></div></body></html>`,
+      `<!doctype html><html lang="de"${hostReduced ? ' data-k2b-motion="reduced"' : ""}><head><meta charset="utf-8">${shell ? `<style>${shellCss}</style>` : ""}<style>${css}</style><style>${testCss}</style></head><body class="${shell ? "k2b-ui k2-ui" : "k2-ui"}"${host ? " data-k2-host-search" : ""}><div id="root" style="width: ${column}px"></div></body></html>`,
     );
     if (path)
       await page.evaluate(() => {
@@ -429,7 +446,8 @@ for (const [width, column] of [
         const found = await page.evaluate(statusMarks);
         expectMarksHeld(found);
         const seen = found.chips.map((chip) => chip.seen);
-        if (column === 1440 || width < 768) expect(seen).toEqual([true, true]);
+        // a wide row keeps both; on the phone the end stays too (folded into "+n"), so the chips give way, whole
+        if (column === 1440) expect(seen).toEqual([true, true]);
         if (column === 320) expect(seen.includes(false)).toBe(true);
         // the outline names the chips a person sees, not one that gave way
         const outline = await describeV2Page(page);
@@ -493,6 +511,240 @@ test("a row of 1024 px with marks={false} is the row without marks: no empty gro
   await measure("none");
   expect(results[1]).toEqual(results[0]!);
   expect(results[1]!.group).toBe(false);
+});
+
+// The bar of what can be done with the selected entries (W1b, Files): seven actions need more room than Files' 1117 px
+// list beside its sidebar in Chromium's fonts. The actions that do not fit go whole into a "…" menu from the end; the
+// count is never cut, no action is cut, the "…" stands right after the last action in sight, the way out stays at the
+// end of the bar, and every action stays reachable, in its order.
+const allActions = ["Herunterladen", "Teilen", "Verschieben", "Kopieren", "Umbenennen", "Als Favorit markieren", "In den Papierkorb"];
+
+/** Sets the column (the width of the rows) without the window, as `withPage` does, and waits for the bar to settle. */
+const setColumn = async (page: Page, column: number) => {
+  await page.evaluate((wanted) => {
+    const root = document.getElementById("root")!;
+    const pane = document.querySelector(".k2-pane")!;
+    root.style.width = `${root.getBoundingClientRect().width + wanted - pane.getBoundingClientRect().width}px`;
+  }, column);
+  await settled(page);
+};
+
+/**
+ * The selection bar: the count, each action (in sight or not, whole, inside the row), the "…" and the way out, and the
+ * room of the actions beside what they need on one line. Self-contained (Playwright sends its source).
+ */
+const selectionBar = () => {
+  const row = document.querySelector('[data-k2-part="StatusRow"]')!;
+  const box = row.getBoundingClientRect();
+  const inner = box.right - Number.parseFloat(getComputedStyle(row).paddingRight);
+  const count = row.querySelector<HTMLElement>(".k2-status-lead")!;
+  const buttons = [...row.querySelectorAll<HTMLElement>(":is(.k2-bar-start, .k2-bar-end) .k2-btn")].filter(
+    (button) => !button.closest("[data-k2-part=Menu]"),
+  );
+  const named = (button: HTMLElement) => button.textContent?.trim() || button.getAttribute("aria-label") || "";
+  const seen = (button: HTMLElement) => {
+    const rect = button.getBoundingClientRect();
+    if (getComputedStyle(button).visibility === "hidden" || rect.width === 0) return false;
+    // in sight: on the bar's one line
+    return rect.top >= box.top - 0.5 && rect.bottom <= box.bottom + 0.5;
+  };
+  const more = buttons.find((button) => button.getAttribute("aria-haspopup") === "menu");
+  const clear = buttons.find((button) => named(button) === "Auswahl aufheben");
+  const actions = buttons.filter((button) => button !== more && button !== clear);
+  const lastSeen = actions.filter(seen).at(-1);
+  // what the bar needs for every part at its whole width (the bar's fold measures so too: bar-fold.ts) beyond its room
+  row.setAttribute("data-k2-measuring", "");
+  const end = row.querySelector<HTMLElement>(".k2-bar-end")!;
+  const parts = [...end.children].filter((part) => !part.classList.contains("k2-bar-fold"));
+  const need =
+    row.querySelector(".k2-bar-start")!.getBoundingClientRect().width +
+    parts.reduce((sum, part) => sum + part.getBoundingClientRect().width, 0);
+  row.removeAttribute("data-k2-measuring");
+  const px = (value: string) => Number.parseFloat(value) || 0;
+  const rowStyle = getComputedStyle(row);
+  const endStyle = getComputedStyle(end);
+  const room = row.clientWidth - px(rowStyle.paddingLeft) - px(rowStyle.paddingRight);
+  const spacing =
+    px(rowStyle.columnGap) +
+    px(endStyle.columnGap) * (parts.length - 1) +
+    px(endStyle.paddingLeft) +
+    px(endStyle.paddingRight) +
+    px(endStyle.marginRight);
+  return {
+    count: {
+      whole: count.scrollWidth <= count.clientWidth + 0.5,
+      text: count.textContent?.trim(),
+      font: `${getComputedStyle(count).fontWeight} ${getComputedStyle(count).fontSize}`,
+    },
+    actions: actions.map((button) => ({
+      name: named(button),
+      seen: seen(button),
+      whole: button.scrollWidth <= button.clientWidth + 0.5,
+      inside: button.getBoundingClientRect().right <= inner + 0.5,
+    })),
+    // the gap from the last action in sight to the "…" (or to the count, with every action in the menu)
+    moreAfter: more ? more.getBoundingClientRect().left - (lastSeen ?? count).getBoundingClientRect().right : undefined,
+    clear: clear && {
+      seen: seen(clear),
+      whole: clear.scrollWidth <= clear.clientWidth + 0.5,
+      endGap: inner - clear.getBoundingClientRect().right,
+    },
+    // what all the actions need on one line beyond their room (negative: room to spare)
+    over: need + spacing - room,
+    focused: document.activeElement instanceof HTMLElement ? named(document.activeElement) : "",
+  };
+};
+type SelectionBar = ReturnType<typeof selectionBar>;
+
+/** Every action in sight is whole and inside, they are the first ones, the rest are in the "…" in their order. */
+const expectBar = async (page: Page, found: SelectionBar) => {
+  expect({ whole: found.count.whole, text: found.count.text }).toEqual({ whole: true, text: "12 ausgewählt" });
+  // the way out stays, whole, at the end of the bar
+  expect(found.clear).toEqual({ seen: true, whole: true, endGap: found.clear?.endGap ?? 0 });
+  expect(Math.abs(found.clear?.endGap ?? 99)).toBeLessThanOrEqual(0.5);
+  for (const action of found.actions.filter((action) => action.seen)) expect(action).toEqual({ ...action, whole: true, inside: true });
+  const inSight = found.actions.filter((action) => action.seen).map((action) => action.name);
+  expect(inSight).toEqual(allActions.slice(0, inSight.length));
+  const rest = allActions.slice(inSight.length);
+  if (rest.length === 0) expect(found.moreAfter).toBeUndefined();
+  else {
+    // the "…" stands right after the last action in sight, one gap of 8 px
+    expect(Math.abs((found.moreAfter ?? 99) - 8)).toBeLessThanOrEqual(0.5);
+    await page.locator('[data-k2-part="StatusRow"]').getByRole("button", { name: "Weitere Aktionen" }).click();
+    const items = await page.getByRole("menuitem").allTextContents();
+    expect(items.map((item) => item.trim())).toEqual(rest);
+    await page.keyboard.press("Escape");
+    await settled(page);
+  }
+  return rest;
+};
+
+for (const [width, column] of [
+  [1440, 1117],
+  [1440, 1024],
+  [390, 390],
+] as const)
+  test(`the selection bar of a row of ${column} px in a window of ${width} px: seven actions, those without room in "…"`, async () => {
+    await withPage(
+      async (page) => {
+        await page.evaluate(() => window.__k2Selection?.());
+        await settled(page);
+        const found = await page.evaluate(selectionBar);
+        // the count reads in the body's size, strong: 14 px, 600
+        expect(found.count.font).toBe("600 14px");
+        const rest = await expectBar(page, found);
+        // the actions are in the menu exactly when they need more than their room
+        expect(rest.length > 0).toBe(found.over > 0.01);
+      },
+      { width, column },
+    );
+  });
+
+// Whatever the fonts: from the actions' widths measured in the browser, the column a pixel wider than the seven need
+// shows all seven and no "…"; a pixel narrower puts the last one into the "…"; back at the wider one all seven stand
+// again, as on a fresh load (the same width gives the same bar however it was reached).
+test("the selection bar a pixel beyond what its seven actions need: all seven; a pixel short: the last in the menu; back: all seven", async () => {
+  await withPage(
+    async (page) => {
+      await page.evaluate(() => window.__k2Selection?.());
+      await settled(page);
+      const wide = await page.evaluate(selectionBar);
+      expect(wide.over).toBeLessThan(0);
+      // the column at which the seven fill their room exactly (the room grows with the column, pixel by pixel)
+      const need = 1200 + wide.over;
+      const beyond = Math.ceil(need) + 1;
+      const short = Math.floor(need) - 1;
+      await setColumn(page, beyond);
+      expect(await expectBar(page, await page.evaluate(selectionBar))).toEqual([]);
+      await setColumn(page, short);
+      expect(await expectBar(page, await page.evaluate(selectionBar))).toEqual(["In den Papierkorb"]);
+      await setColumn(page, beyond);
+      expect(await expectBar(page, await page.evaluate(selectionBar))).toEqual([]);
+    },
+    { width: 1440, column: 1200 },
+  );
+});
+
+// An action that holds the focus and goes into the menu hands the focus to the "…", so it never falls to the page.
+test('the selection bar gives the focus of an action that goes into the menu to the "…"', async () => {
+  await withPage(
+    async (page) => {
+      await page.evaluate(() => window.__k2Selection?.());
+      await settled(page);
+      const row = page.locator('[data-k2-part="StatusRow"]');
+      await row.getByRole("button", { name: "Umbenennen" }).focus();
+      await settled(page);
+      expect((await page.evaluate(selectionBar)).focused).toBe("Umbenennen");
+      await setColumn(page, 700);
+      const found = await page.evaluate(selectionBar);
+      expect(found.actions.find((action) => action.name === "Umbenennen")?.seen).toBe(false);
+      expect(found.focused).toBe("Weitere Aktionen");
+      await expectBar(page, found);
+    },
+    { width: 1440, column: 1024 },
+  );
+});
+
+// The "…" that has just come takes its own room: the bar measures once more at once, so already the first frame after a
+// selection shows the "…" right after the last action in sight and no action that wrapped away without being in the
+// menu (a first measurement without the "…" drew it up to 123 px too far right for one frame at 640 or 731 px).
+test('the selection bar\'s first frame: the "…" right after the last action, no action lost, at 640 to 1017 px', async () => {
+  await withPage(
+    async (page) => {
+      const columns = [640, 731];
+      for (let column = 652; column <= 1017; column += 19) columns.push(column);
+      const wrong: { column: number; gap: number | null; lost: string[] }[] = [];
+      for (const column of columns) {
+        await page.evaluate(() => window.__k2Selection?.(false));
+        await setColumn(page, column);
+        // settled: the first frame after the selection is the subject
+        const first = await page.evaluate(
+          () =>
+            new Promise<{ gap: number | null; lost: string[] }>((done) => {
+              window.__k2Selection?.();
+              requestAnimationFrame(() => {
+                const row = document.querySelector('[data-k2-part="StatusRow"]')!;
+                const box = row.getBoundingClientRect();
+                const actions = [...row.querySelectorAll<HTMLElement>(".k2-bar-end > .k2-btn")];
+                const inSight = (action: HTMLElement) => {
+                  const rect = action.getBoundingClientRect();
+                  return rect.top >= box.top - 0.5 && rect.bottom <= box.bottom + 0.5;
+                };
+                const seen = actions.filter((action) => !action.hasAttribute("data-k2-folded") && inSight(action));
+                const lost = actions
+                  .filter((action) => !action.hasAttribute("data-k2-folded") && !inSight(action))
+                  .map((action) => action.textContent?.trim() ?? "");
+                const more = row.querySelector(".k2-bar-fold .k2-btn");
+                const last = seen.at(-1) ?? row.querySelector(".k2-status-lead")!;
+                done({ gap: more ? more.getBoundingClientRect().left - last.getBoundingClientRect().right : null, lost });
+              });
+            }),
+        );
+        if (first.lost.length > 0 || (first.gap !== null && Math.abs(first.gap - 8) > 0.5)) wrong.push({ column, ...first });
+      }
+      expect(wrong).toEqual([]);
+    },
+    { width: 1440, column: 1024 },
+  );
+}, 30_000);
+
+// The "…" that held the focus goes when every action has room again: the focus goes to the last action, not to the page.
+test('the selection bar gives the focus of a "…" that goes to the last action', async () => {
+  await withPage(
+    async (page) => {
+      await page.evaluate(() => window.__k2Selection?.());
+      await settled(page);
+      const row = page.locator('[data-k2-part="StatusRow"]');
+      await row.getByRole("button", { name: "Weitere Aktionen" }).focus();
+      await settled(page);
+      expect((await page.evaluate(selectionBar)).focused).toBe("Weitere Aktionen");
+      await setColumn(page, 1200);
+      const found = await page.evaluate(selectionBar);
+      expect(await expectBar(page, found)).toEqual([]);
+      expect(found.focused).toBe("In den Papierkorb");
+    },
+    { width: 1440, column: 1024 },
+  );
 });
 
 // A row with nothing at its end keeps its figures where they fit, as in Mail's list column of 432 px.
@@ -576,7 +828,34 @@ for (const column of [1440, 1024, 700])
     );
   });
 
-test("390 px: the search of the head stays as its symbol, opens over the head while it has the focus, and folds back", async () => {
+// The edge at a sticky column follows the person's own scroll on a scroll timeline: no motion of its own, so it works
+// the same under reduced motion, where the shell's sheets stop every timed animation (asked by the system or the host).
+for (const motion of ["full motion", "reduced motion", "motion reduced by the host"] as const)
+  test(`with ${motion}, the edge at a sticky column shows only while the table is scrolled sideways`, async () => {
+    await withPage(
+      async (page) => {
+        const edge = () =>
+          page.evaluate(() => {
+            const cell = document.querySelector('.k2-table[data-grid] tbody td[data-sticky="last"]')!;
+            return Number(getComputedStyle(cell, "::after").opacity);
+          });
+        const scroller = await page.evaluate(() => {
+          const table = document.querySelector<HTMLElement>(".k2-table[data-grid]")!.parentElement!;
+          return { scrolls: table.scrollWidth > table.clientWidth + 40, left: table.scrollLeft };
+        });
+        expect(scroller).toEqual({ scrolls: true, left: 0 });
+        expect(await edge()).toBe(0);
+        await page.evaluate(() => {
+          document.querySelector<HTMLElement>(".k2-table[data-grid]")!.parentElement!.scrollLeft = 40;
+        });
+        await settled(page);
+        expect(await edge()).toBe(1);
+      },
+      { column: 700, shell: true, reducedMotion: motion === "reduced motion", hostReduced: motion === "motion reduced by the host" },
+    );
+  });
+
+test("390 px: the search of the head stays as its symbol, opens over the head, keeps its words open and folds back once empty", async () => {
   await withPage(
     async (page) => {
       const search = page.getByRole("searchbox", { name: "Durchsuchen" });
@@ -608,17 +887,22 @@ test("390 px: the search of the head stays as its symbol, opens over the head wh
       });
       // the open field covers the views and draws no line of its own: the head keeps its one line
       expect((await measureV2Layout(page, { root: '[data-slot="head"] > .k2-bar' })).problems).toEqual([]);
+      // its words keep it open over the head (look rule 31); emptied, it folds back to its symbol
       await search.fill("Zeitüberschreitung");
       await search.blur();
       await settled(page);
-      expect(await shape()).toEqual(folded);
+      expect(await shape()).toEqual(open);
       expect(await search.inputValue()).toBe("Zeitüberschreitung");
+      await search.fill("");
+      await search.blur();
+      await settled(page);
+      expect(await shape()).toEqual(folded);
     },
     { width: 390 },
   );
 });
 
-test("390 px: Escape folds the open search of the head back and keeps its words, unless the app takes Escape", async () => {
+test("390 px: Escape leaves the open search of the head, which its words keep open, unless the app takes Escape", async () => {
   await withPage(
     async (page) => {
       const search = page.getByRole("searchbox", { name: "Durchsuchen" });
@@ -630,7 +914,8 @@ test("390 px: Escape folds the open search of the head back and keeps its words,
       await settled(page);
       expect(await search.evaluate((input) => document.activeElement === input)).toBe(false);
       expect(await search.inputValue()).toBe("Zeitüberschreitung");
-      expect(await width()).toBe(36);
+      // its words keep it open over the head (look rule 31)
+      expect(await width()).toBe(390 - 2 * textEdge.phone);
       // an app that takes Escape itself (onKeyDown with preventDefault) decides alone: the field stays open
       await page.evaluate(() => {
         window.__k2TakeEscape = true;
@@ -649,7 +934,7 @@ test("390 px: Escape folds the open search of the head back and keeps its words,
 
 // The Cloud shell offers the page's search in its phone bar (as the mockup draws Mail): the head keeps its tabs, and the
 // field opens over the head when the host focuses it.
-test("390 px in a host's bar: the folded search leaves the head to its tabs, opens over the head on focus, Escape folds it away", async () => {
+test("390 px in a host's bar: the folded search leaves the head to its tabs, opens over the head on focus, and folds away once empty", async () => {
   await withPage(
     async (page) => {
       const search = page.getByRole("searchbox", { name: "Durchsuchen" });
@@ -676,6 +961,11 @@ test("390 px in a host's bar: the folded search leaves the head to its tabs, ope
       await settled(page);
       expect(await search.evaluate((input) => document.activeElement === input)).toBe(false);
       expect(await search.inputValue()).toBe("Zeitüberschreitung");
+      // its words keep it open over the head (look rule 31); emptied, it folds away again
+      expect((await state()).field).toEqual([390 - 2 * textEdge.phone, textEdge.phone, textEdge.phone]);
+      await search.fill("");
+      await page.keyboard.press("Escape");
+      await settled(page);
       expect(await state()).toEqual(folded);
     },
     { width: 390, host: true },
@@ -746,23 +1036,29 @@ test("390 px in a host's bar with a path: the search opens over the status row a
   );
 });
 
-test("1440 px: Escape in the search of the head is the browser's and the app's, the field is not folded", async () => {
+// review r2 of #4537: Escape leaves the head's search on every width and keeps its words, which keep its field in the row
+test("1440 px: Escape leaves the search of the head and keeps its words, its field stays in the row", async () => {
   await withPage(async (page) => {
     const search = page.getByRole("searchbox", { name: "Durchsuchen" });
     await search.focus();
     await page.keyboard.type("mail");
     await page.keyboard.press("Escape");
     await settled(page);
-    expect(await search.evaluate((input) => document.activeElement === input)).toBe(true);
+    expect(await search.evaluate((input) => document.activeElement === input)).toBe(false);
+    expect(await search.inputValue()).toBe("mail");
+    expect(await search.evaluate((input) => Math.round(input.parentElement!.getBoundingClientRect().width))).toBe(184);
   });
 });
 
-test("1440 px: the search of the head is its field of 184 px", async () => {
+// look rule 31 (Valentin 27.11.): the head's search is its symbol while it is empty, and its field of 184 px when pressed
+test("1440 px: the search of the head is its symbol, and its field of 184 px when pressed", async () => {
   await withPage(async (page) => {
-    const width = await page.evaluate(() =>
-      Math.round(document.querySelector('[data-slot="head"] .k2-input[data-search]')!.getBoundingClientRect().width),
-    );
-    expect(width).toBe(184);
+    const width = () =>
+      page.evaluate(() => Math.round(document.querySelector('[data-slot="head"] .k2-input[data-search]')!.getBoundingClientRect().width));
+    expect(await width()).toBe(36);
+    await page.locator('[data-slot="head"] .k2-input[data-search] > input').focus();
+    await settled(page);
+    expect(await width()).toBe(184);
   });
 });
 

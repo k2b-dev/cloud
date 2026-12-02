@@ -1,7 +1,7 @@
 import { importOnDemand } from "@k2b/cloud/browser/reload";
 import type { DateContext } from "@k2b/stdlib";
 import { type DropdownAction, type DropdownItem, toast, useLocale } from "@k2b/ui";
-import type { MenuEntry, MenuItem } from "@k2b/ui/v2";
+import { type MenuEntry, type MenuItem, menuPanel } from "@k2b/ui/v2";
 import { createComponent, createMemo, onCleanup } from "solid-js";
 import type { MailboxController } from "../../mail-workspace";
 import { useMailCloudId } from "../mail-cloud-id";
@@ -11,6 +11,8 @@ import { createMailConversationState } from "../mail-conversation-state";
 import { mailConversationUiMessages } from "../mail-conversation-ui-messages";
 import { mailReaderMessages } from "../mail-reader-messages";
 import { createMailSummaryEdit } from "../mail-summary-edit";
+import { createMailSummaryGenerate } from "../mail-summary-generate";
+import { mailSummaryMessages } from "../mail-summary-messages";
 import { MailV2TimePicker } from "./MailV2TimePicker";
 import { mailV2LaterTimes, mailV2LaterValue, mailV2TimeZone } from "./mail-v2-later";
 import { mailV2MenuEntries } from "./mail-v2-menu";
@@ -32,6 +34,7 @@ export function createMailV2ReaderMenus(props: {
   const t = createMemo(() => mailConversationUiMessages.resolve([locale()]).t);
   const readerText = createMemo(() => mailReaderMessages.resolve([locale()]).t);
   const v2Text = createMemo(() => mailV2Messages.resolve([locale()]).t);
+  const summaryText = createMemo(() => mailSummaryMessages.resolve([locale()]).t);
   const c = () => props.controller();
   const data = () => c().data;
   const cloudId = useMailCloudId();
@@ -42,6 +45,14 @@ export function createMailV2ReaderMenus(props: {
 
   // The summary's "Bearbeiten" and the entry of "…" write it through v1's form, save and Retry.
   const summary = createMailSummaryEdit({
+    mailboxId: () => data().mailbox.id,
+    conversationId: () => data().selectedConversationId,
+    summary: () => data().conversationSummary,
+    onSaved: () => c().applySavedConversationSummary,
+  });
+
+  // "Mit KI zusammenfassen" and the summary's own requests ask through v1's request, with its Retry.
+  const summaryGenerate = createMailSummaryGenerate({
     mailboxId: () => data().mailbox.id,
     conversationId: () => data().selectedConversationId,
     summary: () => data().conversationSummary,
@@ -76,6 +87,11 @@ export function createMailV2ReaderMenus(props: {
    * times are those of that moment (a menu opened after 17:00 no longer offers today). A time that has passed since is
    * not sent, and one picked after another conversation opened is dropped: it was offered for the one before.
    */
+  /** Where the calendar starts without a time set: tomorrow's 8:00, an offered time every day has. */
+  const suggestedStart = (times: ReturnType<typeof mailV2LaterTimes>) => {
+    const tomorrow = times.find((time) => time.kind === "tomorrow")?.at;
+    return tomorrow ? { suggested: tomorrow } : {};
+  };
   const timeItems = (label: string, current: string | null, choose: (at: string) => void): MenuEntry[] => {
     const conversationId = data().selectedConversationId;
     const pick = (at: string) => {
@@ -83,7 +99,8 @@ export function createMailV2ReaderMenus(props: {
       if (Date.parse(at) <= Date.now()) return void toast.error(v2Text().laterPast, { title: v2Text().laterNotApplied });
       choose(at);
     };
-    const offered = mailV2LaterTimes(props.dateConfig, v2Text(), Date.now()).map(
+    const times = mailV2LaterTimes(props.dateConfig, v2Text(), Date.now());
+    const offered = times.map(
       (time): MenuItem => ({ label: time.label, ...(time.meta ? { meta: time.meta } : {}), value: time.at, onClick: () => pick(time.at) }),
     );
     // With a time set, the offered times are one choice: the one that is set carries the tick, another replaces it
@@ -95,17 +112,20 @@ export function createMailV2ReaderMenus(props: {
       "separator",
       {
         label: v2Text().laterPick,
-        panel: (close) =>
+        panel: menuPanel((close) =>
           createComponent(MailV2TimePicker, {
             label,
             timeZone: mailV2TimeZone(props.dateConfig),
             current,
+            // without a time set, the calendar starts at tomorrow's 8:00, the offered time every day has
+            ...suggestedStart(times),
             pastError: v2Text().laterPast,
             onPick: (at) => {
               close();
               pick(at);
             },
           }),
+        ),
       },
     ];
   };
@@ -199,7 +219,8 @@ export function createMailV2ReaderMenus(props: {
   const latest = () => data().detailMessages.at(-1);
   const emlItem = (): DropdownAction[] => {
     const message = latest();
-    return message?.sourceAvailable
+    // the exact source carries the attachments: closed for a message whose links a policy turns off
+    return message?.sourceAvailable && !message.security?.linksDisabled
       ? [{ label: t().downloadEml, icon: "ti ti-download", href: `/api/mail/mailboxes/${data().mailbox.id}/messages/${message.id}/source` }]
       : [];
   };
@@ -286,6 +307,16 @@ export function createMailV2ReaderMenus(props: {
                     },
                   ]
                 : []),
+              ...(data().conversationSummary?.canGenerate && !data().conversationSummary?.summary
+                ? [
+                    {
+                      label: summaryText().summarizeWithAi,
+                      icon: "ti ti-sparkles",
+                      disabled: summaryGenerate.generating() || data().conversationSummary?.status === "writing",
+                      action: () => summaryGenerate.generate("replace"),
+                    },
+                  ]
+                : []),
               ...(!c().assignedOnly()
                 ? [
                     {
@@ -339,5 +370,9 @@ export function createMailV2ReaderMenus(props: {
     linked: () => links.items(),
     /** Writing the open conversation's summary, also from the summary's own "Bearbeiten". */
     summary,
+    /** Asking the AI for the open conversation's summary, anew or from where it stopped. */
+    summaryGenerate,
+    /** The open conversation's reminder, for the summary's next step. */
+    remind: (due: string) => conversationState.setReminder(due),
   };
 }

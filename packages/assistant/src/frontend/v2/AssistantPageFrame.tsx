@@ -1,10 +1,8 @@
 import { navigateTo } from "@k2b/ssr/nav";
-import { Button } from "@k2b/ui/v2";
 import { createSignal, lazy, Show, Suspense } from "solid-js";
 import { AssistantLiveProvider } from "../assistant-live";
 import { assistantProjectHref } from "../assistant-navigation";
 import type { AssistantWorkspaceParts } from "../assistant-workspace";
-import { codeViewMessages } from "../code-view-messages";
 import { lazyAction } from "../lazy-action";
 import { useAssistantText } from "../ui-copy";
 // The page's own views come with its island, so each draws the server's data on the first picture, without a loader.
@@ -27,7 +25,7 @@ const createProjectForm = lazyAction(() => import("../AssistantProjectsDialog"))
  */
 export default function AssistantPageFrame(frame: { w: AssistantWorkspaceParts }) {
   const w = frame.w;
-  const text = useAssistantText();
+  const _text = useAssistantText();
   // The chat's title and "In diesem Chat" stand in this frame's head, not in a row above the timeline.
   w.setContextHead(false);
   // The tabs' pane has the one way back on the phone; v1's own button above the tabs stays away.
@@ -55,20 +53,6 @@ export default function AssistantPageFrame(frame: { w: AssistantWorkspaceParts }
   });
   // All chats is a v2 dialog of this page, loaded when someone opens it.
   const [allChats, setAllChats] = createSignal<"all" | "done" | null>(null);
-  const headPath = () => {
-    if (w.mainView() === "approvals") return [{ label: w.t().waitingForYou }];
-    if (w.mainView() === "code") return [{ label: w.t().myCode, href: w.codeHref }];
-    if (w.mainView() === "prefs") return [{ label: w.t().personalize }];
-    const project = w.activeProject();
-    if (project && w.projectSettings())
-      return [{ label: project.name, href: assistantProjectHref(w.basePath, project.id) }, { label: text("Project settings") }];
-    if (project) return [{ label: project.name }];
-    const open = w.activeConversation();
-    // A new chat has no name yet; "Neuer Chat" stands once, as the head's action.
-    if (!open) return [];
-    const own = w.projects().find((entry) => entry.id === open.projectId);
-    return [...(own ? [{ label: own.name, href: assistantProjectHref(w.basePath, own.id) }] : []), { label: open.title }];
-  };
   return (
     <>
       <AssistantFrameV2
@@ -115,21 +99,8 @@ export default function AssistantPageFrame(frame: { w: AssistantWorkspaceParts }
         }}
         openContext={(title) => w.openChatContext(title)}
         openChat={() => (w.mainView() || w.activeProject() ? null : (w.activeConversation() ?? null))}
-        path={headPath}
-        pagePrimary={() => w.projectSettings() && w.activeProject()?.permission === "admin"}
         // Only My apps floats New chat on the phone: a Project has its composer, which starts its new chat (look rules).
         fab={() => w.mainView() === "code"}
-        // My apps' own way to create, in the head at every width (the phone hides a status row's end), as a symbol
-        // with its name: beside the path, the search field and "Neuer Chat", words would not fit the head at 1024.
-        viewActions={() =>
-          w.mainView() === "code" && !w.codeDetailShown() ? (
-            <Button
-              icon="sparkles"
-              label={codeViewMessages.resolve([w.locale()]).t.codeCreateInChat}
-              onClick={() => void w.createFromCodeView()}
-            />
-          ) : undefined
-        }
         newChat={() => ({
           label: w.t().newChat,
           icon: "plus",
@@ -153,6 +124,8 @@ export default function AssistantPageFrame(frame: { w: AssistantWorkspaceParts }
             : w.mainView() === "code" && !w.codeDetailShown()
               ? () => (
                   <AssistantAppsV2
+                    // Creating in the chat stands in the content beside the exceptions (no head holds it).
+                    onCreateInChat={() => void w.createFromCodeView()}
                     userId={w.props.userId}
                     timeZone={w.props.timeZone}
                     initial={w.codeRendered() ? w.props.code?.page : undefined}

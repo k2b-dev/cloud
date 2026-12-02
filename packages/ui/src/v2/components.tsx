@@ -1,30 +1,40 @@
 import {
+  batch,
   type ChildrenReturn,
   createComputed,
+  createEffect,
   createMemo,
   createSignal,
   createUniqueId,
   For,
   Index,
   type JSX,
+  on,
   onCleanup,
   onMount,
   children as resolveChildren,
   Show,
   untrack,
+  useContext,
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
+import { InBarStart, watchFold } from "./bar-fold";
 import { ActionButton } from "./button";
+import { SidebarAwayContext } from "./columns-context";
 import { RowOpen } from "./content";
-import { MarkCheck } from "./controls";
+import { Input, MarkCheck } from "./controls";
 import { linkOr } from "./link";
-import { Avatar, Chip, custom, Dot, Icon } from "./marks";
-import { Menu, type MenuEntry, MenuTab } from "./menu";
-import { type NavTree, NavTreeView } from "./nav-tree";
+import { Avatar, Chip, custom, Dot, Icon, Mark, type MarkProps, RecordMark } from "./marks";
+import { Menu, type MenuEntry, type MenuItem, MenuTab } from "./menu";
+import type { NavDrop } from "./nav-drop";
+import type { NavFace } from "./nav-face";
+import type { NavTreeGroup } from "./nav-tree";
 import { useOverlayMessages } from "./overlay-messages";
+import { useStatusToolbar } from "./status-toolbar";
 import type { Action, OnNavigate, Person, Status, TwoActions } from "./types";
+import { useWorkspaceMessages } from "./workspace-messages";
 
 // Layer 2: components made only of the primitives. They exist where a form must be the same everywhere.
 
@@ -33,6 +43,12 @@ import type { Action, OnNavigate, Person, Status, TwoActions } from "./types";
 type NavEntryBase = {
   /** The words of the entry. */
   label: string;
+  /**
+   * The entry's whole name for a screen reader where its words alone do not say what it shows, such as "988 weitere
+   * Tabellen" for an entry "988 weitere" at the end of a long group. It starts with the entry's words (the name holds
+   * what is seen) and takes the place of the words and the count as the entry's name.
+   */
+  spokenLabel?: string;
   /** A count at the end, such as unread mails: a number in the page's language and in full (12.345, never cut to "9.999+"); words such as "99+" stay as given. */
   count?: number | string;
   /** The open one. */
@@ -56,12 +72,24 @@ export type NavItem = NavEntryBase &
     | {
         /** A Tabler icon before the words. */
         icon: string;
+        /** A person's place, such as their mailbox: their face (20 px) in the place of the symbol, from `navFace(person)`. */
+        face?: NavFace;
+        /**
+         * The data colour of the place, such as a base, a storage or a mailbox: the symbol then stands on a tint of it,
+         * as the place's mark (`Mark`), so the same thing looks the same in the sidebar, a list and a tile.
+         */
+        color?: string;
         /** The page the entry leads to. */
         href?: string;
         /** With `href`: opens the page in place on a plain click (see `OnNavigate`). */
         onNavigate?: OnNavigate;
         /** A deed instead of a page, for what has no address. */
         onClick?: () => void;
+        /**
+         * The place takes a row dragged onto it (`Row drag`), such as a mail onto a folder: `navDrop({ accepts, onDrop })`,
+         * which brings its code along, so a `Nav` that takes nothing loads none of it.
+         */
+        drop?: NavDrop;
         /**
          * The deeds of this entry, such as "Anheften" and "Ausblenden" of a mailbox: a "…" at its end that shows
          * under the pointer and with the keyboard's focus, always reached by Tab.
@@ -73,10 +101,13 @@ export type NavItem = NavEntryBase &
         /** The entries it folds away; they stand one level further in. */
         items: readonly NavItem[];
         icon?: undefined;
+        face?: undefined;
+        color?: undefined;
         href?: undefined;
         onNavigate?: undefined;
         onClick?: undefined;
         menu?: undefined;
+        drop?: undefined;
       }
   );
 
@@ -95,21 +126,96 @@ export type NavGroup = {
       tree?: undefined;
     }
   | {
-      /** Places in levels, such as the folders of Files or the pages of a notebook, in the place of `items`. */
-      tree: NavTree;
+      /**
+       * Places in levels, such as the folders of Files or the pages of a notebook, in the place of `items`: made with
+       * `navTree`, which brings the tree's code along, so a `Nav` without a tree loads none of it.
+       */
+      tree: NavTreeGroup;
       items?: undefined;
     }
 );
+
+/** The search of the sidebar under the app's name, such as Chat's search of its conversations. */
+export type NavSearch = {
+  /** The field's name, and its placeholder. */
+  label: string;
+  value: string;
+  onInput: (value: string) => void;
+  /** Keys in the field, such as arrows into the results. */
+  onKeyDown?: (event: KeyboardEvent) => void;
+};
 
 export type NavProps = {
   /** The app's name and symbol at the top. */
   title: string;
   /** A Tabler icon beside the app's name. */
   icon: string;
+  /** The search under the name. */
+  search?: NavSearch;
+  /**
+   * The main action, such as "Neuer Chat": a button with its icon at the end of the name's row, its label as its name
+   * and tooltip. The sidebar is away on the phone; there the `Workspace`'s `primary` floats, so pass the same action
+   * to both.
+   */
+  primary?: Action;
+  /**
+   * Further actions as symbols before the main one, such as the app's search (which opens Cloud's search with the app
+   * as its scope, never a field). They stay in the sidebar; the phone has the platform's own search.
+   */
+  actions?: readonly Action[];
   /** The app's places in groups, each with an optional heading and deed. */
   groups: readonly NavGroup[];
+  /**
+   * The app's own rows after the groups, such as Chat's conversations as a `List` of `Row`s: they reach the column's
+   * edges and scroll on their own above the foot, as a tree does. Made once, like the other parts of a frame, so new
+   * groups or counts keep the list, its rows and its scroll. A long list is virtualized by the app.
+   */
+  list?: JSX.Element;
+  /**
+   * `"page"`: on the phone the `list`, under the `search`, is the page while no pane is open beside it; an open pane
+   * is the page in its place. The title, the groups and the foot are in the platform's menu there, and the main
+   * action floats (`Workspace` `primary`). Without it the list stays in the sidebar, away on the phone.
+   */
+  phone?: "page";
   /** Entries at the foot, such as "Hidden (2)". */
   foot?: readonly NavItem[];
+  /**
+   * What the open place uses of what it may, above the foot: a `NavQuota`, such as
+   * `<NavQuota label="Werkstatt" value={38.2} of={100} text="38,2 von 100 GB" />`. A part of its own, so a sidebar
+   * without one loads none of it.
+   */
+  quota?: JSX.Element;
+};
+
+export type NavQuotaProps = { label: string; value: number; of: number; text: string };
+
+/**
+ * What the open place uses of what it may, in the `quota` of a `Nav`: a storage of 100 GB, seats of a plan. Its name
+ * and the words ("38,2 von 100 GB") on one line, a bar under them in the app colour, amber from 75 % and red from 90 %.
+ */
+export const NavQuota = (props: NavQuotaProps) => {
+  const share = () => (props.of > 0 ? Math.max(0, Math.min(1, props.value / props.of)) : 0);
+  return (
+    <div
+      class="k2-nav-quota"
+      data-k2-part="Nav.Quota"
+      data-status={share() >= 0.9 ? "bad" : share() >= 0.75 ? "warn" : undefined}
+      role="meter"
+      aria-label={props.label}
+      aria-valuemin={0}
+      aria-valuemax={props.of}
+      aria-valuenow={props.value}
+      aria-valuetext={props.text}
+    >
+      <span class="k2-nav-quota-line">
+        <span>{props.label}</span>
+        <span>{props.text}</span>
+      </span>
+      <span class="k2-nav-quota-track" style={custom({ "--k2-p": `${Math.round(share() * 1000) / 10}%` })}>
+        <i />
+      </span>
+    </div>
+  );
 };
 
 /**
@@ -178,12 +284,23 @@ const NavLink = (props: { item: NavItem; level: number }) => (
     href={props.item.href}
     onNavigate={props.item.href !== undefined ? props.item.onNavigate : undefined}
     onClick={() => props.item.onClick?.()}
+    ref={(element: HTMLElement) => props.item.drop?.bind(element)}
     class="k2-ni"
     data-k2-part="Nav.Item"
+    aria-label={props.item.spokenLabel}
     aria-current={props.item.current ? "page" : undefined}
     data-level={props.level > 1 ? String(props.level) : undefined}
   >
-    <Icon name={props.item.icon ?? "point"} />
+    <Show
+      when={props.item.face}
+      fallback={
+        <Show when={props.item.color} fallback={<Icon name={props.item.icon ?? "point"} />}>
+          {(color) => <Mark icon={props.item.icon ?? "point"} color={color()} />}
+        </Show>
+      }
+    >
+      {(face) => face().render()}
+    </Show>
     <NavEnd item={props.item} />
   </Dynamic>
 );
@@ -205,8 +322,9 @@ const NavFold = (props: { item: NavItem; items: readonly NavItem[]; level: numbe
         class="k2-ni"
         data-k2-part="Nav.Item"
         data-fold=""
+        aria-label={props.item.spokenLabel}
         aria-expanded={open() ? "true" : "false"}
-        aria-controls={open() ? id : undefined}
+        aria-controls={id}
         data-holds-current={holdsCurrent() ? "" : undefined}
         data-level={props.level > 1 ? String(props.level) : undefined}
         onClick={() => setOpen(!open())}
@@ -214,48 +332,104 @@ const NavFold = (props: { item: NavItem; items: readonly NavItem[]; level: numbe
         <Icon name={open() ? "chevron-down" : "chevron-right"} />
         <NavEnd item={props.item} />
       </button>
-      <Show when={open()}>
-        <div class="k2-nav-fold" id={id} role="group" aria-labelledby={`${id}-fold`}>
-          <Index each={props.items}>{(item) => <NavEntry item={item()} level={props.level + 1} />}</Index>
-        </div>
-      </Show>
+      {/* always there and hidden while closed: `attachWorkspace` folds the server's Nav */}
+      <div class="k2-nav-fold" id={id} role="group" aria-labelledby={`${id}-fold`} hidden={!open()}>
+        <Index each={props.items}>{(item) => <NavEntry item={item()} level={props.level + 1} />}</Index>
+      </div>
     </>
   );
 };
 
-const groupMenu = (action: NavGroup["action"]) => (action && "items" in action ? action : undefined);
-const groupDeed = (action: NavGroup["action"]) => (action && !("items" in action) ? action : undefined);
+const groupMenu = (action: NavGroup["action"]) => (action?.items ? { label: action.label, items: action.items } : undefined);
+const groupDeed = (action: NavGroup["action"]) => (action && !action.items ? action : undefined);
 
-/** The sidebar of an app: its name, groups of round entries with counts, entries at the foot. */
-export const Nav = (props: NavProps) => (
-  <nav class="k2-nav" data-k2-part="Nav" aria-label={props.title}>
-    <div class="k2-nav-title">
-      <Icon name={props.icon} />
-      {props.title}
-    </div>
-    <Index each={props.groups}>
-      {(group) => (
-        <>
-          <Show when={group().label}>
-            <div class="k2-nav-label">
-              {group().label}
-              <Show when={groupMenu(group().action)}>{(menu) => <Menu label={menu().label} items={menu().items} />}</Show>
-              <Show when={groupDeed(group().action)}>{(action) => <ActionButton action={action()} variant="ghost" iconOnly />}</Show>
-            </div>
-          </Show>
-          <Show when={group().tree} fallback={<Index each={group().items}>{(item) => <NavEntry item={item()} />}</Index>}>
-            {(tree) => <NavTreeView {...tree()} />}
-          </Show>
-        </>
-      )}
-    </Index>
-    <Show when={props.foot?.length}>
-      <div class="k2-nav-foot">
-        <Index each={props.foot}>{(item) => <NavEntry item={item()} />}</Index>
+/**
+ * The sidebar of an app: its name, its search and main action, groups of round entries with counts, its own rows, and
+ * entries at the foot.
+ */
+export const Nav = (props: NavProps) => {
+  // A part passed as JSX is made once, here, and read from here (as `Workspace` does with its parts).
+  const list = resolveChildren(() => props.list);
+  // in a sidebar the person may put away, the button that puts it away ends the title row (`attachWorkspace` binds it)
+  const away = useContext(SidebarAwayContext);
+  const release = away?.claim();
+  if (release) onCleanup(release);
+  const awayHere = () => release !== undefined && away?.collapsible() === true;
+  const words = useWorkspaceMessages();
+  return (
+    <nav class="k2-nav" data-k2-part="Nav" aria-label={props.title}>
+      <div class="k2-nav-title">
+        <Icon name={props.icon} />
+        {props.title}
+        <Show when={props.primary || props.actions?.length}>
+          <span class="k2-nav-primary">
+            <For each={props.actions ?? []}>{(action) => <ActionButton action={action} variant="ghost" iconOnly />}</For>
+            <Show when={props.primary}>{(primary) => <ActionButton action={primary()} variant="ghost" iconOnly />}</Show>
+          </span>
+        </Show>
+        <Show when={awayHere()}>
+          <button
+            type="button"
+            class="k2-btn k2-nav-away"
+            data-variant="ghost"
+            data-icon-only=""
+            aria-controls={away?.controls}
+            aria-keyshortcuts="Control+Alt+S Meta+Alt+S"
+            aria-label={words().hideSidebar}
+            title={words().hideSidebar}
+          >
+            <Icon name="layout-sidebar-left-collapse" />
+          </button>
+        </Show>
       </div>
-    </Show>
-  </nav>
-);
+      <Show when={props.search}>
+        {(search) => (
+          <div class="k2-nav-search">
+            <Input
+              type="search"
+              icon="search"
+              label={search().label}
+              placeholder={search().label}
+              value={search().value}
+              onInput={(value) => search().onInput(value)}
+              onKeyDown={(event) => search().onKeyDown?.(event)}
+            />
+          </div>
+        )}
+      </Show>
+      {/* the groups scroll between the head and the foot, so many places never push the foot out of the sidebar */}
+      <div class="k2-nav-groups">
+        <Index each={props.groups}>
+          {(group) => (
+            <>
+              <Show when={group().label}>
+                <div class="k2-nav-label">
+                  {group().label}
+                  <Show when={groupMenu(group().action)}>{(menu) => <Menu label={menu().label} items={menu().items} />}</Show>
+                  <Show when={groupDeed(group().action)}>{(action) => <ActionButton action={action()} variant="ghost" iconOnly />}</Show>
+                </div>
+              </Show>
+              <Show when={group().tree} fallback={<Index each={group().items}>{(item) => <NavEntry item={item()} />}</Index>}>
+                {(tree) => <Dynamic component={tree().view} {...tree()} />}
+              </Show>
+            </>
+          )}
+        </Index>
+      </div>
+      <Show when={list()}>
+        <div class="k2-nav-list" data-phone={props.phone}>
+          {list()}
+        </div>
+      </Show>
+      {props.quota}
+      <Show when={props.foot?.length}>
+        <div class="k2-nav-foot">
+          <Index each={props.foot}>{(item) => <NavEntry item={item()} />}</Index>
+        </div>
+      </Show>
+    </nav>
+  );
+};
 
 // ── Tabs ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -331,6 +505,9 @@ const countWith = (count: Tab["count"], hidden: number): Tab["count"] => {
  * tab is a link or a button the Tab key reaches; a tab with `menu` is the button of a menu of further views and
  * stands at the end. A tab is never cut: one that has no room hides whole and is an entry of that menu (without a
  * menu tab a tab "More" opens them), opened from there as its tab opens it, and the menu tab itself always stays whole.
+ * The open tab stays on the line: where it would hide, it stands right after the tabs before it that leave it room;
+ * only where not even it has room beside the menu tab does the menu tab stand for it, marked as open.
+ * A tab that holds the focus and hides hands it to the menu tab; a "More" that goes hands it to the last tab.
  * Known: while tabs hide, a gap of less than one tab may stand before the menu tab (closing it would move the menu tab
  * after the page loads).
  */
@@ -339,17 +516,61 @@ export const Tabs = (props: TabsProps) => {
   const locale = useLocale();
   const plain = createMemo(() => props.items.filter((tab) => !tab.menu));
   const withMenu = createMemo(() => props.items.filter((tab) => tab.menu));
-  // How many plain tabs have room, from the start; the rest wrap below the line of the tabs, where nothing shows.
-  // Measured in the browser; the server sends every tab, and the stylesheet already hides what wraps.
+  // How many plain tabs have room, from the start, each whole (the first one too, so none is ever cut); the rest wrap
+  // below the line of the tabs, where nothing shows. The open tab stays: where it would hide, it takes its place right
+  // after the tabs before it that still leave it room (`kept`). Measured in the browser; the server sends every tab,
+  // and the stylesheet already hides what wraps.
   const [fit, setFit] = createSignal(Number.POSITIVE_INFINITY);
+  const [kept, setKept] = createSignal(-1);
   let row: HTMLDivElement | undefined;
+  let nav: HTMLElement | undefined;
+  // A tab that holds the focus and hides for lack of room hands it to the menu tab ("Mehr" or the views' own), so it
+  // never falls to the page; a "Mehr" that holds it and goes, as every tab has room again, hands it to the last tab.
+  const place = (next: number, keep = -1) => {
+    const held = document.activeElement;
+    const fromMore = held !== null && nav?.querySelector(":scope > .k2-tab[data-k2-more]")?.contains(held) === true;
+    batch(() => {
+      setFit(next);
+      setKept(keep);
+    });
+    if (!row || !nav || !held) return;
+    if (row.contains(held) && held.closest(".k2-tab")?.hasAttribute("data-overflow"))
+      [...nav.querySelectorAll<HTMLElement>(":scope > .k2-tab[data-menu]")].at(-1)?.focus();
+    else if (fromMore && !held.isConnected) [...row.querySelectorAll<HTMLElement>(":scope > .k2-tab:not([data-overflow])")].at(-1)?.focus();
+  };
   onMount(() => {
     if (!row) return;
     const measure = () => {
-      const tabs = [...(row?.children ?? [])].filter((child): child is HTMLElement => child instanceof HTMLElement);
-      const first = tabs[0]?.offsetTop ?? 0;
-      const index = tabs.findIndex((tab) => tab.offsetTop > first + 1);
-      setFit(index < 0 ? Number.POSITIVE_INFINITY : index);
+      if (!row) return;
+      const tabs = [...row.children].filter((child): child is HTMLElement => child instanceof HTMLElement);
+      const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
+      const widths = tabs.map((tab) => tab.getBoundingClientRect().width);
+      const room = row.getBoundingClientRect().width + 0.5;
+      // the room of the first `count` tabs with the gaps between them
+      const span = (count: number) => widths.slice(0, count).reduce((sum, width) => sum + width, 0) + gap * Math.max(0, count - 1);
+      let count = 0;
+      while (count < tabs.length && span(count + 1) <= room) count += 1;
+      if (count === tabs.length) {
+        place(Number.POSITIVE_INFINITY);
+        return;
+      }
+      // the "Mehr" that holds the hidden tabs takes their room itself: where every tab fits in the room it and its gap
+      // take, all of them show and it goes (otherwise it keeps itself, once a bar's end gave the room back)
+      const more = row.parentElement?.querySelector<HTMLElement>(":scope > .k2-tab[data-k2-more]");
+      const navGap = Number.parseFloat(getComputedStyle(row.parentElement!).columnGap) || 0;
+      if (more && span(tabs.length) <= room + navGap + more.getBoundingClientRect().width) {
+        place(Number.POSITIVE_INFINITY);
+        return;
+      }
+      // the open tab that would hide stays, after as many tabs before it as leave it room
+      const open = plain().findIndex((tab) => tab.current);
+      if (open >= count && widths[open] !== undefined && widths[open] <= room) {
+        let before = count;
+        while (before > 0 && span(before) + gap + widths[open] > room) before -= 1;
+        place(before, open);
+        return;
+      }
+      place(count);
     };
     // What the measurement changes (the count of the menu tab, "+8" to "+12") can change the room of the tabs again.
     // So it runs in the next frame, once per frame, never inside the observer's own turn (WebKit reports that as a
@@ -380,10 +601,10 @@ export const Tabs = (props: TabsProps) => {
       parts.disconnect();
     });
   });
-  const hidden = () => plain().slice(fit());
+  const hidden = () => plain().filter((_, index) => index >= fit() && index !== kept());
   const more = () => hidden().map((tab) => asEntry(tab, locale()));
   return (
-    <nav class="k2-tabs-nav" data-k2-part="Tabs" aria-label={props.label}>
+    <nav class="k2-tabs-nav" data-k2-part="Tabs" aria-label={props.label} ref={nav}>
       <div class="k2-tabs" ref={row}>
         <Index each={plain()}>
           {(tab, index) => (
@@ -395,7 +616,8 @@ export const Tabs = (props: TabsProps) => {
               onNavigate={tab().href !== undefined ? tab().onNavigate : undefined}
               onClick={() => tab().onClick?.()}
               aria-current={tab().current ? "page" : undefined}
-              data-overflow={index >= fit() ? "" : undefined}
+              data-overflow={index >= fit() && index !== kept() ? "" : undefined}
+              data-kept={index === kept() ? "" : undefined}
             >
               <TabFace tab={tab()} />
             </Dynamic>
@@ -415,7 +637,8 @@ export const Tabs = (props: TabsProps) => {
         )}
       </Index>
       <Show when={withMenu().length === 0 && more().length > 0}>
-        <MenuTab items={more()} current={hidden().some((tab) => tab.current)}>
+        {/* marked, so a bar that measures its start's whole width leaves it out (see `Bar`) */}
+        <MenuTab items={more()} current={hidden().some((tab) => tab.current)} more>
           <TabFace tab={{ label: t().more, count: `+${more().length}` }} />
         </MenuTab>
       </Show>
@@ -427,35 +650,170 @@ export const Tabs = (props: TabsProps) => {
 
 /**
  * Where a page stands, in the start of its head instead of tabs: the places before it quiet, the page itself in 600.
- * On the phone the path gives way to the phone bar of the shell, which names the page; its head stays only for a search.
+ * Without room the places before the page shorten first, each down to its own width or 12 characters, whichever is
+ * less; the page itself shortens last, with "…". When the places do not fit even so, they go into a "…" that opens them
+ * as a menu: first the ones between the first place and the parent (from four places on), then all of them. The
+ * server sends every place, shortened to its least, so a path with room never moves when the page comes alive; only a
+ * path that has no room even so folds once, in the browser. On the phone the path gives way to the phone bar of the
+ * shell, which names the page; its head stays only for a search.
  */
 export type PathProps = { items: readonly { label: string; href?: string }[]; label: string };
 
-export const Path = (props: PathProps) => (
-  <nav class="k2-path" data-k2-part="Path" aria-label={props.label}>
-    <For each={props.items}>
-      {(item, index) => (
-        <>
-          <Show when={index() > 0}>
-            <Icon name="chevron-right" />
-          </Show>
-          <Show
-            when={index() === props.items.length - 1}
-            fallback={
-              <Show when={item.href !== undefined} fallback={<span class="k2-path-step">{item.label}</span>}>
-                <a class="k2-path-step" href={item.href}>
-                  {item.label}
-                </a>
+/** How much of a path stands in "…": nothing, the places between the first one and the parent, or every place. */
+type PathFold = 0 | 1 | 2;
+
+export const Path = (props: PathProps) => {
+  const t = useUiMessages();
+  // the server sends every place, shortened by the stylesheet; the browser folds only where even their least has no room
+  const [level, setLevel] = createSignal<PathFold>(0);
+  const last = () => props.items.length - 1;
+  const folds = (index: number, at: PathFold = level()) => index < last() && (at === 2 || (at === 1 && index > 0 && index < last() - 1));
+  let nav: HTMLElement | undefined;
+  onMount(() => {
+    if (!nav) return;
+    // a length as it lays out in the type of the element it is for
+    const width = (length: string, within: HTMLElement) => {
+      const probe = document.createElement("span");
+      probe.style.cssText = `position:absolute;visibility:hidden;width:${length}`;
+      within.append(probe);
+      const found = probe.offsetWidth;
+      probe.remove();
+      return found;
+    };
+    const measure = () => {
+      if (!nav) return;
+      const places = [...nav.querySelectorAll<HTMLElement>(":scope > .k2-path-step")];
+      const current = nav.querySelector<HTMLElement>(":scope > b");
+      if (places.length === 0 || !current) return setLevel(0);
+      // each place at its least (its own width or 12 characters), the page at its own or the start's least
+      // (`--k2-start-least`, the same least the bar's fold gives the start)
+      const cap = width("12ch", places[0]!);
+      const least = places.map((place) => Math.min(place.scrollWidth, cap));
+      const page = Math.min(current.scrollWidth, width("var(--k2-start-least)", current));
+      const more = nav.querySelector<HTMLElement>(":scope > .k2-path-fold")?.scrollWidth ?? 0;
+      const chevron = current.previousElementSibling instanceof HTMLElement ? current.previousElementSibling.offsetWidth : 0;
+      const step = chevron + 2 * (Number.parseFloat(getComputedStyle(nav).columnGap) || 0);
+      const room = nav.clientWidth + 0.5;
+      const sum = (widths: number[]) => widths.reduce((total, each) => total + each, 0);
+      // the whole path, every place unfolded: where its room comes from its own width (a pane's head block, whose
+      // grid gives the start the width of what it holds), it asks for this, so a path that folded unfolds again
+      nav.style.setProperty(
+        "--k2-path-whole",
+        `${Math.ceil(sum(places.map((place) => place.scrollWidth)) + current.scrollWidth + places.length * step)}px`,
+      );
+      const next: PathFold =
+        sum(least) + page + places.length * step <= room
+          ? 0
+          : places.length >= 3 && least[0]! + least.at(-1)! + more + page + 3 * step <= room
+            ? 1
+            : 2;
+      // a place that has the focus and folds hands it to "…", which holds it now
+      const focused = document.activeElement;
+      const at = places.findIndex((place) => place === focused);
+      const handsOver = at >= 0 && folds(at, next) && !folds(at);
+      setLevel(next);
+      if (handsOver) nav.querySelector<HTMLElement>(":scope > .k2-path-fold .k2-btn")?.focus();
+    };
+    let frame = 0;
+    const later = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        measure();
+      });
+    };
+    measure();
+    // the room, and the words of every place (a late font, new labels) change what fits
+    const sizes = new ResizeObserver(later);
+    const watch = () => {
+      if (!nav) return;
+      sizes.disconnect();
+      sizes.observe(nav);
+      for (const part of nav.querySelectorAll(":scope > .k2-path-step, :scope > b")) sizes.observe(part);
+    };
+    watch();
+    document.fonts?.addEventListener("loadingdone", later);
+    createEffect(
+      on(
+        () => props.items.map((item) => item.label).join("\u0000"),
+        () => {
+          watch();
+          later();
+        },
+        { defer: true },
+      ),
+    );
+    onCleanup(() => {
+      cancelAnimationFrame(frame);
+      sizes.disconnect();
+      document.fonts?.removeEventListener("loadingdone", later);
+    });
+  });
+  // The least of the whole path, from its words alone, so the server's page and the live one keep the same: each place
+  // at most 12 characters, the page at most 16 (`--k2-start-least`), a chevron and two gaps between each two. Beside a
+  // title in a bar's start, the title gives way until the path has this.
+  const least = () => {
+    const chars = props.items.reduce(
+      (sum, item, index) => sum + Math.min(item.label.length, index === props.items.length - 1 ? 16 : 12),
+      0,
+    );
+    return `calc(${chars}ch + ${Math.max(0, props.items.length - 1) * 30}px)`;
+  };
+  const fold = (): MenuEntry[] =>
+    props.items
+      .filter((_, index) => folds(index))
+      .map((item) => (item.href !== undefined ? { label: item.label, href: item.href } : { label: item.label, disabled: true }));
+  return (
+    <nav
+      ref={nav}
+      class="k2-path"
+      data-k2-part="Path"
+      data-fold={level()}
+      aria-label={props.label}
+      style={custom({ "--k2-path-least": least() })}
+    >
+      <For each={props.items}>
+        {(item, index) => {
+          const away = () => folds(index());
+          return (
+            <>
+              <Show when={index() > 0}>
+                <Icon name="chevron-right" />
               </Show>
-            }
-          >
-            <b aria-current="page">{item.label}</b>
-          </Show>
-        </>
-      )}
-    </For>
-  </nav>
-);
+              <Show
+                when={index() === last()}
+                fallback={
+                  <Show
+                    when={item.href !== undefined}
+                    fallback={
+                      <span class="k2-path-step" data-folded={away() ? "" : undefined}>
+                        {item.label}
+                      </span>
+                    }
+                  >
+                    <a class="k2-path-step" href={item.href} data-folded={away() ? "" : undefined} tabIndex={away() ? -1 : undefined}>
+                      {item.label}
+                    </a>
+                  </Show>
+                }
+              >
+                <b aria-current="page">{item.label}</b>
+              </Show>
+              {/* "…" stands after the first place, where it is laid out also while nothing folds, so the path can measure
+                  it; it shows only while it holds places */}
+              <Show when={index() === 0 && props.items.length > 1}>
+                <Icon name="chevron-right" />
+                <span class="k2-path-fold">
+                  <Menu variant="text" icon="dots" label={t().morePlaces} items={fold()} />
+                </span>
+              </Show>
+            </>
+          );
+        }}
+      </For>
+    </nav>
+  );
+};
 
 // ── StatusRow ────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -504,14 +862,16 @@ export type StatusRowProps = {
   /** A box at the start that selects all entries. */
   select?: { label: string; checked?: boolean | "mixed"; onChange?: (checked: boolean) => void };
   /**
-   * Filters or a segment at the end; they leave on the phone. They keep their words while the lead gives way; in a row
-   * narrower than 600 px a button with a symbol keeps only the symbol, and its words stay its name. Give each one a
-   * symbol, so it can fold; a toggle is a `Button pressed` with an `icon`, which folds, not a switch.
+   * Filters or a segment at the end; on the phone they stay in the row: what has no room folds into one "+n" menu.
+   * They keep their words while the lead gives way; in a row narrower than 600 px a button with a symbol keeps only
+   * the symbol, and its words stay its name. Give each one a symbol, so it can fold; a toggle is a `Button pressed`
+   * with an `icon`, which folds, not a switch.
    */
   filters?: JSX.Element;
   /**
    * While entries are selected the row becomes the bar of what can be done with them (rule 6): the count, the
-   * actions, and the way out.
+   * actions, and the way out. The count is never cut; actions without room go whole into a "…" menu from the end,
+   * right after the last one in sight (the bar's fold), and the way out stays at the end of the bar.
    */
   selection?: { count: string; actions: readonly Action[]; clear: Action };
 };
@@ -524,12 +884,40 @@ const holdsContent = (resolved: ChildrenReturn) =>
   resolved.toArray().some((child) => child != null && typeof child !== "boolean" && child !== "");
 
 /** The status row of a pane (52 px): the one lead statement, its loading mark, key figures, filters on the right. */
+
 export const StatusRow = (props: StatusRowProps) => {
+  useStatusToolbar();
   const t = useUiMessages();
   const filters = resolveChildren(() => props.filters);
   const marks = resolveChildren(() => props.marks);
+  // The bar's fold watches the row while entries are selected (the actions without room fold into "…" from the end,
+  // the way out never), and on the phone (the end that has no room beside the shortened lead folds into one "+n",
+  // the last first, which opens what it holds as a menu: a pressed chip is an entry with a check). Wider and without
+  // a selection, nothing folds. None on the server's page.
+  let bar: HTMLDivElement | undefined;
+  const [folded, setFolded] = createSignal<readonly MenuItem[]>([]);
+  const [phone, setPhone] = createSignal(false);
+  onMount(() => {
+    const query = matchMedia("not all and (min-width: 768px)");
+    const follow = () => setPhone(query.matches);
+    follow();
+    query.addEventListener("change", follow);
+    onCleanup(() => query.removeEventListener("change", follow));
+  });
+  const selecting = createMemo(() => props.selection !== undefined);
+  createEffect(() => {
+    // both are read, so the fold starts again on the row's other end when a selection begins or ends
+    const watch = selecting();
+    const narrow = phone();
+    if (!bar || !(watch || narrow)) return;
+    const fold = watchFold(bar, (entries) => setFolded(entries));
+    onCleanup(() => {
+      fold.stop();
+      setFolded([]);
+    });
+  });
   return (
-    <div class="k2-bar" data-k2-part="StatusRow" data-status-row="" data-selecting={props.selection ? "" : undefined}>
+    <div class="k2-bar" data-k2-part="StatusRow" data-status-row="" data-selecting={props.selection ? "" : undefined} ref={bar}>
       <Show
         when={props.selection}
         fallback={
@@ -572,23 +960,45 @@ export const StatusRow = (props: StatusRowProps) => {
               </Show>
             </div>
             <Show when={holdsContent(filters)}>
-              <div class="k2-bar-end">{filters()}</div>
+              <div class="k2-bar-end">
+                {filters()}
+                <Show when={folded().length > 0}>
+                  <span class="k2-bar-fold">
+                    <Menu items={folded()}>
+                      <span aria-hidden="true">+{folded().length}</span>
+                      <span class="k2-hidden-text">{t().moreFilters({ count: folded().length })}</span>
+                    </Menu>
+                  </span>
+                </Show>
+              </div>
             </Show>
           </>
         }
       >
         {(selection) => (
-          <div class="k2-bar-start">
-            <Show when={props.select}>
-              {(select) => <MarkCheck label={select().label} checked={select().checked} onChange={select().onChange} />}
-            </Show>
-            <span class="k2-status-lead" aria-live="polite">
-              {selection().count}
-            </span>
-            {/* in a narrow column the actions keep only their symbols, the way out its ×; the words stay their names */}
-            <For each={selection().actions}>{(action) => <ActionButton action={action} titled />}</For>
-            <ActionButton action={{ icon: "x", ...selection().clear }} variant="text" titled />
-          </div>
+          <>
+            <div class="k2-bar-start">
+              <Show when={props.select}>
+                {(select) => <MarkCheck label={select().label} checked={select().checked} onChange={select().onChange} />}
+              </Show>
+              <span class="k2-status-lead" aria-live="polite">
+                {selection().count}
+              </span>
+            </div>
+            {/* the actions fold from the end into "…" where they have no room (the bar's fold), the way out never; in a
+                narrow column they keep only their symbols first, the way out its ×; the words stay their names */}
+            <div class="k2-bar-end">
+              <For each={selection().actions}>{(action) => <ActionButton action={action} titled />}</For>
+              <Show when={folded().length > 0}>
+                <span class="k2-bar-fold">
+                  <Menu items={folded()} />
+                </span>
+              </Show>
+              <span class="k2-status-clear" data-closes="">
+                <ActionButton action={{ icon: "x", ...selection().clear }} variant="text" titled />
+              </span>
+            </div>
+          </>
         )}
       </Show>
     </div>
@@ -600,14 +1010,23 @@ export const StatusRow = (props: StatusRowProps) => {
 type NoticeBase = {
   /** What it is: a note of a person, a summary by AI, something wrong, something waiting. */
   tone: "note" | "ai" | "bad" | "warn";
-  /** A symbol other than the one of the tone, such as a pin for a pinned note. */
-  icon?: string;
+  /**
+   * A symbol other than the one of the tone, such as a pin for a pinned note; `false` for none, such as an internal note
+   * as a card (`inset`) whose title says what it is: its words then start at the notice's inner edge.
+   */
+  icon?: string | false;
   /** A short title; the text then runs under it across the full width. */
   title?: string;
   /** Quiet words after the title: who and when. */
   meta?: string;
   /** The sentence and its consequence: what is the matter, and what follows from it. */
   children: JSX.Element;
+  /**
+   * A card in a reading column, such as the summary by AI or an internal note above a conversation: on the text edges
+   * of its column, framed all round by a thin edge in its tone over its tint, rounded like a control. Without it the
+   * notice is a band from edge to edge with a line under it.
+   */
+  inset?: boolean;
 };
 
 /** At most two deeds in all: two quiet text buttons, or the one thing to do and one quiet deed beside it. */
@@ -638,9 +1057,13 @@ export const Notice = (props: NoticeProps) => (
     data-k2-part="Notice"
     data-tone={props.tone}
     data-title={props.title ? "" : undefined}
+    data-inset={props.inset ? "" : undefined}
+    data-bare={props.icon === false ? "" : undefined}
     role={props.tone === "bad" ? "alert" : "note"}
   >
-    <Icon name={props.icon ?? toneIcon[props.tone]} />
+    <Show when={props.icon !== false}>
+      <Icon name={props.icon || toneIcon[props.tone]} />
+    </Show>
     <Show when={props.title}>
       <span class="k2-notice-title">
         {props.title}
@@ -679,16 +1102,52 @@ export type DigestEntry = {
   href?: string;
 };
 
+/** One thing a person (or a form, a workflow) did: who, a sentence, where and when. */
+export type ActivityEntry = {
+  /** Who did it: a person, or a form or workflow shown as one (`{ name: "Webformular" }`). */
+  person: Person;
+  /**
+   * What they did, as one sentence: `<Text weight="strong">` for names, and the thing itself as
+   * `<Mark icon color />` followed by its name, so it looks the same as in its list.
+   */
+  text: JSX.Element;
+  /** When, such as "vor 8 Min." or "Gestern, 16:20": it leads the quiet line. */
+  time: string;
+  /** Where, quiet after the time, such as the base "Werkstatt". */
+  place?: string;
+  /** The page of the thing that changed: the sentence becomes the link … */
+  href?: string;
+  /** … which opens in place on a plain click, while it still opens in a new tab (see `OnNavigate`). */
+  onNavigate?: OnNavigate;
+};
+
 export type DigestProps =
   | {
       /** The dated entries, newest first. */
       items: readonly DigestEntry[];
+      activity?: never;
+      timeline?: never;
       children?: never;
       /** The name of the list, for assistive technology. */
       label?: string;
     }
   | {
       items?: never;
+      /** What people did, newest first: an avatar, a sentence that may wrap, then time and place. */
+      activity: readonly ActivityEntry[];
+      /**
+       * A timeline, such as the activity in a side column: 28 px faces joined by a line from one to the next, so the
+       * entries read as one course of events.
+       */
+      timeline?: boolean;
+      children?: never;
+      /** The name of the list, for assistive technology. */
+      label?: string;
+    }
+  | {
+      items?: never;
+      activity?: never;
+      timeline?: never;
       /** Plain `Row`s whose second line is a sentence, instead of dated entries. */
       children: JSX.Element;
       /** The name of the list, for assistive technology. */
@@ -702,9 +1161,42 @@ export type DigestProps =
 export const Digest = (props: DigestProps) => {
   // the entries hold JSX (their sentence): made once, here
   const items = createMemo(() => props.items);
+  const activity = createMemo(() => props.activity);
   return (
-    <div class="k2-list k2-digest" data-k2-part="Digest" role="list" aria-label={props.label}>
-      <Show when={items()} fallback={props.children}>
+    <div
+      class="k2-list k2-digest"
+      data-k2-part="Digest"
+      role="list"
+      aria-label={props.label}
+      data-timeline={activity() && props.timeline ? "" : undefined}
+    >
+      <Show when={activity()}>
+        {(list) => (
+          <For each={list()}>
+            {(entry) => (
+              <div
+                class="k2-row"
+                data-k2-part="Digest.Entry"
+                data-activity=""
+                data-lines="2"
+                data-open={entry.href !== undefined ? "" : undefined}
+                role="listitem"
+              >
+                <span class="k2-row-lead">
+                  <Avatar {...entry.person} />
+                </span>
+                <span class="k2-row-l1">
+                  <RowOpen href={entry.href} onNavigate={entry.onNavigate}>
+                    {entry.text}
+                  </RowOpen>
+                </span>
+                <span class="k2-row-l2">{entry.place ? `${entry.time} · ${entry.place}` : entry.time}</span>
+              </div>
+            )}
+          </For>
+        )}
+      </Show>
+      <Show when={items()} fallback={activity() ? undefined : props.children}>
         {(list) => (
           <For each={list()}>
             {(entry) => (
@@ -798,27 +1290,158 @@ export type RecordId = {
   copy?: boolean;
 };
 
+/** A fact in a record's own head: its quiet label over its value, and a quiet word after the value. */
+export type RecordFact = {
+  label: string;
+  /** The value, 13/500, such as a date, a count, a state's word or faces. */
+  value: JSX.Element;
+  /** The value is a state: its dot in the state's colour stands before it. */
+  status?: Status;
+  /** A quiet word after the value, such as "vor 8 Tagen" after a date. */
+  hint?: string;
+};
+
 export type RecordHeadProps = {
-  /** The name of the record, the page's heading. */
+  /** The name of the record, the page's heading. One line, cut with "…" where the head has no room. */
   name: string;
-  /** The picture or initials before the name. */
-  avatar?: Person;
-  /** Kinds of the record, such as "Private". */
+  /**
+   * As a pane's `head` (the record's own page): its deeds at the end of the name's line. Buttons with a symbol keep
+   * only the symbol on the phone. In the start of a `Bar` the bar's `end` holds them instead.
+   */
+  actions?: JSX.Element;
+  /**
+   * As a pane's `head`: at most four facts under the name, each its label over its value, side by side without boxes
+   * or lines (two by two on the phone). What sums the record up; the rest stands in the page's `Facts`.
+   */
+  facts?: readonly RecordFact[];
+  /** As a pane's `head`: the record's one problem, a line in the waiting tone under the facts. */
+  problem?: JSX.Element;
+  /**
+   * As a pane's `head`: the record's views as the last line of its head, standing on its bottom edge: a `Tabs`, or a
+   * `Bar` with `Tabs` in its start and the views' own controls at its end.
+   */
+  tabs?: JSX.Element;
+  /**
+   * On the phone a long name takes a second line before it is cut with "…", as a column's `wrap` lets its text take
+   * more lines: the head grows from 57 to 73 px, so a rename from one line to two moves the content below by 16 px.
+   * For a head whose name is the page's whole identity, such as a place's visitor page. Without it the phone head
+   * keeps one line. From 768 px the name keeps one line either way.
+   */
+  wrap?: boolean;
+  /**
+   * A quiet line under the name, such as a run's "Job · Notizbücher · notebooks:reindex": the name and its line stand
+   * in the head's 56 px, the mark or avatar before both. On the phone the line gives way to the name, as identifiers
+   * do, so it says nothing that is not also in the record. A name with a line keeps one line (`wrap` does not apply).
+   */
+  meta?: string;
+  /**
+   * Kinds of the record, such as "Private". Kinds sum up: whatever a kind says also stands in the record's `Facts`,
+   * because on the phone kinds give way to the name.
+   */
   kinds?: readonly string[];
   /**
    * Identifiers and contact at a glance. They give way when the head has no room (cut, then out of sight; always on
    * the phone), before the name is cut with "…"; the head's actions keep their place.
    */
   ids?: readonly RecordId[];
-};
+} & (
+  | {
+      /** A person's picture or initials before the name, round. */
+      avatar?: Person;
+      mark?: never;
+    }
+  | {
+      avatar?: never;
+      /**
+       * A place's or thing's sign before the name, square with rounded corners: its symbol on a tint of its colour, or
+       * its picture (a logo), as `Mark` draws it. The name beside it names it.
+       */
+      mark?: Omit<MarkProps, "label">;
+    }
+);
 
-/** The identity of a record in its head: avatar, name, kinds, identifiers. Put it in the start of the head `Bar`. */
-export const RecordHead = (props: RecordHeadProps) => (
+/**
+ * The identity of a record. As a pane's `head` it is the record's own head (look rule 5, the tinted head of the open
+ * object): on a tint of the app, its sign of 40 px, the name in 18/600 with one quiet line under it, the deeds at the
+ * end, up to four facts (label over value), its one problem, and its tabs as the last line on the head's bottom edge.
+ * In the start of a head `Bar` it is the identity in the bar's line: avatar or mark, name, kinds, identifiers.
+ */
+export const RecordHead = (props: RecordHeadProps) => (useContext(InBarStart) ? <RecordLine {...props} /> : <RecordBlock {...props} />);
+
+/** A record's own head: the tinted block of a pane's head. */
+const RecordBlock = (props: RecordHeadProps) => (
+  <header class="k2-ohead" data-k2-part="RecordHead" data-sign={props.avatar || props.mark ? "" : undefined}>
+    <div class="k2-ohead-top">
+      <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
+      <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
+      <div class="k2-ohead-name">
+        <h1 class="k2-record-title">{props.name}</h1>
+        <Show when={props.meta}>
+          <span class="k2-ohead-meta">{props.meta}</span>
+        </Show>
+      </div>
+      <For each={props.kinds}>{(kind) => <Chip>{kind}</Chip>}</For>
+      <Show when={props.actions}>
+        <div class="k2-ohead-end">{props.actions}</div>
+      </Show>
+    </div>
+    <Show when={props.facts?.length}>
+      <dl class="k2-ohead-facts">
+        <For each={props.facts?.slice(0, 4)}>
+          {(fact) => (
+            <div class="k2-ohead-fact">
+              <dt>{fact.label}</dt>
+              <dd>
+                <Show when={fact.status}>{(status) => <Dot status={status()} />}</Show>
+                {fact.value}
+                <Show when={fact.hint}>
+                  <span class="k2-ohead-hint">{fact.hint}</span>
+                </Show>
+              </dd>
+            </div>
+          )}
+        </For>
+      </dl>
+    </Show>
+    <Show when={props.problem}>
+      <p class="k2-ohead-problem">
+        <Icon name="alert-triangle" />
+        <span>{props.problem}</span>
+      </p>
+    </Show>
+    <Show when={props.tabs}>
+      <div class="k2-ohead-tabs">{props.tabs}</div>
+    </Show>
+  </header>
+);
+
+/** A record's identity in the start of a head `Bar`. */
+const RecordLine = (props: RecordHeadProps) => (
   <>
+    {/* a name of two lines on the phone: the row keeps the avatar's height, also without one (see v2.css) */}
+    <Show when={props.wrap}>
+      <span class="k2-record-strut" aria-hidden="true" />
+    </Show>
     <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
-    <h1 class="k2-record-name" data-k2-part="RecordHead">
-      {props.name}
-    </h1>
+    <Show when={props.mark}>{(mark) => <RecordMark {...mark()} />}</Show>
+    {/* with a line under it, the name and its line are one block in the head's place of the name (see v2.css) */}
+    <Show
+      when={props.meta}
+      fallback={
+        <h1 class="k2-record-name" data-k2-part="RecordHead" data-wrap={props.wrap ? "" : undefined}>
+          {props.name}
+        </h1>
+      }
+    >
+      {(meta) => (
+        <div class="k2-record-name" data-meta="">
+          <h1 class="k2-record-title" data-k2-part="RecordHead">
+            {props.name}
+          </h1>
+          <span class="k2-record-meta">{meta()}</span>
+        </div>
+      )}
+    </Show>
     <For each={props.kinds}>{(kind) => <Chip>{kind}</Chip>}</For>
     <For each={props.ids}>
       {(id) => (
@@ -826,10 +1449,13 @@ export const RecordHead = (props: RecordHeadProps) => (
           <Show when={id.icon && !id.label}>
             <Icon name={id.icon!} />
           </Show>
-          <Show when={id.label}>{id.label} </Show>
-          <Show when={id.label} fallback={id.value}>
-            <b>{id.value}</b>
-          </Show>
+          {/* the words in a part of their own, so a short place cuts them with "…" (a flex box alone cuts without) */}
+          <span class="k2-record-id-text">
+            <Show when={id.label}>{id.label} </Show>
+            <Show when={id.label} fallback={id.value}>
+              <b>{id.value}</b>
+            </Show>
+          </span>
           <Show when={id.copy}>
             <Icon name="copy" />
           </Show>

@@ -51,9 +51,7 @@ export function AddPeopleSummary(props: { preview: Preview }): JSX.Element {
  * join, with groups expanded, so the counts and hints match what adding does. An unnamed chat can get a name, or
  * become a new chat without the history: that needs every current entry, so it is offered only when one page holds them.
  */
-export function AddPeopleDialog(
-  props: AddPeopleProps & { setDismissHandler: (handler: () => void) => void; close: (chatId?: string) => void },
-): JSX.Element {
+export function createAddPeople(props: AddPeopleProps & { close: (chatId?: string) => void }) {
   const t = useChatMessages();
   const [chosen, setChosen] = createSignal<ChosenMember[]>([]);
   const [name, setName] = createSignal("");
@@ -69,9 +67,6 @@ export function AddPeopleDialog(
     intent.clear();
     props.close();
   };
-  props.setDismissHandler(() => {
-    if (!busy()) props.close();
-  });
   const [error, setError] = createSignal("");
   const [added, setAdded] = createSignal(false);
   const unnamed = () => props.conversation.name === null;
@@ -166,7 +161,57 @@ export function AddPeopleDialog(
       setBusy(false);
     }
   };
+  const retryPreview = () => setPreviewAttempt((attempt) => attempt + 1);
+  return {
+    t,
+    chosen,
+    setChosen,
+    name,
+    setName,
+    preview,
+    checking,
+    previewError,
+    retryPreview,
+    busy,
+    intent,
+    cancel,
+    error,
+    added,
+    unnamed,
+    freshMembers,
+    ready,
+    add,
+    startFresh,
+  };
+}
 
+export function AddPeopleDialog(
+  props: AddPeopleProps & { setDismissHandler: (handler: () => void) => void; close: (chatId?: string) => void },
+): JSX.Element {
+  const {
+    t,
+    chosen,
+    setChosen,
+    name,
+    setName,
+    preview,
+    checking,
+    previewError,
+    retryPreview,
+    busy,
+    intent,
+    cancel,
+    error,
+    added,
+    unnamed,
+    freshMembers,
+    ready,
+    add,
+    startFresh,
+  } = createAddPeople(props);
+  props.setDismissHandler(() => {
+    if (!busy()) props.close();
+  });
   return (
     <div class="chat-dialog">
       <form
@@ -202,7 +247,7 @@ export function AddPeopleDialog(
           >
             <InlineGuidance tone="danger" icon="ti ti-alert-circle" role="alert">
               {previewError()}{" "}
-              <Button variant="text" size="xs" onClick={() => setPreviewAttempt((attempt) => attempt + 1)}>
+              <Button variant="text" size="xs" onClick={retryPreview}>
                 {t().retry}
               </Button>
             </InlineGuidance>

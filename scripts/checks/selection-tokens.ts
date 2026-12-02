@@ -17,12 +17,7 @@ export const SELECTION_ALLOWLIST: readonly SelectionAllowance[] = [
       "Option: a card that is an option of a capability view's Choice is a radio or checkbox label, the same control state as ChoiceList and CheckboxCard, not a selected object row.",
   },
   {
-    file: "packages/core/src/pages/admin/apps/view.tsx",
-    subject: 'variant={text().primary ? "primary" : "secondary"}',
-    reason: "Action: a notice's way out is the app page's one filled action when the app has no valid key.",
-  },
-  {
-    file: "packages/core/src/pages/admin/apps/KeysCreate.island.tsx",
+    file: "packages/core/src/pages/admin/apps/KeysCreate.tsx",
     subject: 'variant={props.neverStarted ? "primary" : "secondary"}',
     reason: "Action: before an app's first start, creating its key is the page's one main action.",
   },
@@ -36,11 +31,6 @@ export const SELECTION_ALLOWLIST: readonly SelectionAllowance[] = [
     subject: 'background: "var(--k2b-selected)",',
     reason:
       "Control: the three retention preset groups select scalar form values, not navigation or objects; each button exposes aria-pressed.",
-  },
-  {
-    file: "packages/core/src/pages/me/AppDevices.island.tsx",
-    subject: 'variant={touch() ? "primary" : "secondary"}',
-    reason: "Action: copying the pairing link is the link step's main action on touch devices.",
   },
   {
     file: "packages/grids/src/frontend/_components/custom-apps/CustomAppBlockPreview.tsx",
@@ -156,34 +146,9 @@ export const SELECTION_ALLOWLIST: readonly SelectionAllowance[] = [
     reason: "Status: custom value-source badge.",
   },
   {
-    file: "packages/core/src/pages/admin/announcements/page.tsx",
-    subject: 'scheduled: { label: t.scheduled, class: "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300" },',
-    reason: "Status: scheduled announcement badge.",
-  },
-  {
     file: "packages/core/src/pages/me/notification-ui.ts",
     subject: 'return { label: t.sending, class: "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300" };',
     reason: "Status: notification is sending.",
-  },
-  {
-    file: "packages/core/src/pages/me/NotificationPreferences.island.tsx",
-    subject: 'class={`tag ${customized() ? "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300"',
-    reason: "Status: customized preferences tag.",
-  },
-  {
-    file: "packages/core/src/pages/me/AccountHub.tsx",
-    subject: '? "bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-300"',
-    reason: "Status: admin role tag in the roleClass admin branch.",
-  },
-  {
-    file: "packages/core/src/pages/me/access.page.tsx",
-    subject: 'class="tag bg-blue-100 text-blue-700 transition-colors hover:text-primary dark:bg-blue-900/50 dark:text-blue-300"',
-    reason: "Status: managed-group tag link.",
-  },
-  {
-    file: "packages/core/src/pages/me/access.page.tsx",
-    subject: '<span class="tag bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-300">',
-    reason: "Status: managed-group tag.",
   },
   {
     file: "packages/mail/src/styles/app.css",
@@ -209,11 +174,6 @@ export const SELECTION_ALLOWLIST: readonly SelectionAllowance[] = [
     file: "packages/grids/src/frontend/_components/fields/FormulaReferenceWindow.island.tsx",
     subject: 'class: "bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-200",',
     reason: "Data: field type color.",
-  },
-  {
-    file: "packages/gateway-ops/src/observability/notifications/page.tsx",
-    subject: '? "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-200"',
-    reason: "Data: notification channel color; the chip shows the channel icon and name.",
   },
   {
     file: "packages/oauth/src/frontend/page.tsx",

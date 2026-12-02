@@ -11,9 +11,11 @@ import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
 const root = mkdtempSync(resolve(tmpdir(), "k2-v2-server-markup-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
-const { Pane } = await import("./layout");
+const { Pane, Tiles, Workspace } = await import("./layout");
 const { Input } = await import("./controls");
-const { Text } = await import("./content");
+const { List, Row, Text } = await import("./content");
+const { Empty } = await import("./states");
+const { Heat } = await import("./heat");
 
 const split = (more: JSX.Element) =>
   renderToString(() =>
@@ -31,7 +33,51 @@ test("a split draws no seam for a child that renders nothing, so `{open && <Pane
   for (const nothing of [false, true, null, ""]) expect(seams(split(nothing))).toBe(alone);
 });
 
+// The place of a declared detail stands only while no detail is open, on the server as in the browser: an open detail
+// registers itself while it renders, so the server must decide where it draws the place, never ahead (#4445 review).
+test("a workspace draws the empty detail's place only while no detail is open, also on the server", () => {
+  const page = (open: boolean) =>
+    renderToString(() =>
+      createComponent(Workspace, {
+        detail: true,
+        detailEmpty: { icon: "mail", text: "Keine Nachricht ausgewählt" },
+        get children() {
+          return createComponent(Pane.Split, {
+            get children() {
+              return [
+                createComponent(Pane, { label: "Liste", children: createComponent(Text, { children: "Eintrag" }) }),
+                open
+                  ? createComponent(Pane, { label: "Nachricht", detail: true, children: createComponent(Text, { children: "Text" }) })
+                  : undefined,
+              ];
+            },
+          });
+        },
+      }),
+    );
+  expect(page(true)).not.toContain("data-detail-empty");
+  expect(page(false)).toContain("data-detail-empty");
+});
+
 // HTML drops one newline at the start of a textarea's text: the server sends one more, so leading blank lines stay.
+// A first start in the middle of the page (W2/W4): the server's markup already places it, so nothing moves when the
+// page hydrates. Both are CSS alone, set by the attributes and the one inline value the server sends.
+test("a centred pane and tiles that share a row are placed by the server's markup alone", () => {
+  const pane = renderToString(() => createComponent(Pane, { label: "Notizbücher", center: true, children: "Start" }));
+  expect(pane).toMatch(/<section[^>]*class="k2-pane"[^>]*data-center=""/);
+  expect(renderToString(() => createComponent(Pane, { label: "Notizbücher", children: "Start" }))).not.toContain("data-center");
+  const tiles = (perRow?: number) =>
+    renderToString(() => createComponent(Tiles, { label: "Wege", perRow, items: [{ icon: "notebook", title: "Tagebuch" }] }));
+  expect(tiles(4)).toMatch(/data-per-row=""[^>]*style="--k2-per-row:\s*4;\s*--k2-per-row-half:\s*2"/);
+  // where n do not fit, a row holds half of them, rounded up
+  expect(tiles(3)).toMatch(/--k2-per-row-half:\s*2"/);
+  // a count is a whole number of at least one
+  expect(tiles(2.7)).toMatch(/--k2-per-row:\s*2;/);
+  expect(tiles(-3)).toMatch(/--k2-per-row:\s*1;\s*--k2-per-row-half:\s*1"/);
+  expect(tiles(undefined)).not.toContain("data-per-row");
+  expect(tiles(undefined)).not.toContain("--k2-per-row");
+});
+
 test("a multi-line field sends its value as the text of its textarea, leading blank lines too", () => {
   for (const value of ["Zwei <Zeilen>\nund mehr", "\nErste\nZweite", "\n\nNach zwei Leerzeilen", ""]) {
     const markup = renderToString(() => createComponent(Input, { multiline: true, label: "Notiz", value }));
@@ -85,6 +131,124 @@ test("a text field sends autocomplete, length, keyboard, spelling and capitals i
   );
 });
 
+// A page to read, not to arrange (a visitor page, a wall screen): a fixed width keeps the column, without a grip.
+test("a fixed width keeps a column and a table column without a grip", async () => {
+  const { Table } = await import("./content");
+  const fixed = { fixed: 360 };
+  const panes = renderToString(() =>
+    createComponent(Pane.Split, {
+      get children() {
+        return [
+          createComponent(Pane, { label: "Liste", children: "Liste" }),
+          createComponent(Pane, { side: true, label: "Seite", width: fixed, children: "Seite" }),
+        ];
+      },
+    }),
+  );
+  expect(panes).toContain('class="k2-seam"');
+  expect(panes).not.toContain("data-k2-grip");
+  const table = (width: { fixed: number } | { min: number; default: number }) =>
+    renderToString(() =>
+      createComponent(Table<{ name: string }>, {
+        label: "Programm",
+        rows: [{ name: "Lesung" }],
+        columns: [
+          { title: "Name", width, cell: (row: { name: string }) => row.name },
+          { title: "Ort", cell: () => "Saal 2" },
+        ],
+      }),
+    );
+  expect(table(fixed)).not.toContain("k2-cgrip");
+  expect(table({ min: 280, default: 360 })).toContain("k2-cgrip");
+  expect(table(fixed)).toContain("width:360px");
+});
+
+// A meter near or at its limit says so in colour too, as the chip beside it says it in words.
+test("a meter carries its state only when it has one", async () => {
+  const { Progress } = await import("./marks");
+  expect(renderToString(() => createComponent(Progress, { value: 120, of: 120, status: "bad" }))).toContain('data-status="bad"');
+  expect(renderToString(() => createComponent(Progress, { value: 9, of: 12 }))).not.toContain("data-status");
+});
+
+test("an empty state that went wrong carries its tone on its sign; a plain one stays neutral", () => {
+  const sign = (markup: string) => markup.match(/<span class="k2-sign"[^>]*>/)?.[0] ?? "";
+  const failed = renderToString(() =>
+    createComponent(Empty, { icon: "alert-triangle", text: "Die Seite konnte nicht geöffnet werden.", tone: "bad" }),
+  );
+  expect(sign(failed)).toContain('data-tone="bad"');
+  const waiting = renderToString(() => createComponent(Empty, { icon: "clock", text: "Der Dienst startet gerade.", tone: "warn" }));
+  expect(sign(waiting)).toContain('data-tone="warn"');
+  // without a tone nothing is guessed, and no retry appears: it is not `Failed`
+  const plain = renderToString(() => createComponent(Empty, { icon: "inbox", text: "Noch keine Einlieferung." }));
+  expect(sign(plain)).not.toContain("data-tone");
+  expect(failed).not.toContain("refresh");
+});
+
+// A note's outline comes from the server already at its levels, heard as such before any script runs.
+test("a row at a level sends it in the server's markup: aria-level in a list, the level for its step outside one", () => {
+  const inList = renderToString(() =>
+    createComponent(List, {
+      label: "Inhalt",
+      get children() {
+        return [createComponent(Row, { lines: ["Werkstattordnung"], level: 1 }), createComponent(Row, { lines: ["Feiertage"], level: 3 })];
+      },
+    }),
+  );
+  expect(inList).toMatch(/role="listitem"[^>]*aria-level="3"|aria-level="3"[^>]*role="listitem"/);
+  expect(inList).toContain('data-level="1"');
+  // outside a list a row has no role, so no aria-level either; it still stands at its step
+  const alone = renderToString(() => createComponent(Row, { lines: ["Feiertage"], level: 3 }));
+  expect(alone).toContain('data-level="3"');
+  expect(alone).not.toContain("aria-level");
+  // a level outside 1..6 stands at the edge and says nothing, so it never voids the row's padding
+  for (const level of [0, 7, 2.5]) {
+    const odd = renderToString(() =>
+      createComponent(List, {
+        label: "Inhalt",
+        get children() {
+          // data that breaks the type, as a heading level read from a note may
+          return createComponent(Row, { lines: ["Feiertage"], level: level as 1 });
+        },
+      }),
+    );
+    expect(odd).not.toContain("data-level");
+    expect(odd).not.toContain("aria-level");
+  }
+});
+
+// The page's live region is in the server markup: a region that exists before its first news is heard.
+test("a Workspace brings the page's live region in its server markup: a status and an alert, empty", () => {
+  const markup = renderToString(() => createComponent(Workspace, { children: createComponent(Pane, { label: "Liste", children: "" }) }));
+  expect(markup).toContain('data-k2-part="Announcer"');
+  expect(markup).toMatch(/role="status"[^>]*aria-live="polite"/);
+  expect(markup).toMatch(/role="alert"[^>]*aria-live="assertive"/);
+});
+
+// The button that puts the sidebar away ends the first Nav's title row, from the server on; a second Nav and a sidebar
+// that cannot go away have none, and the head then keeps its own button for while the sidebar stands.
+test("a collapsible Workspace's first Nav sends the button that puts the sidebar away; nothing else does", async () => {
+  const { Nav } = await import("./components");
+  const nav = (title: string) => createComponent(Nav, { title, icon: "message", groups: [] });
+  const page = (collapsible: boolean) =>
+    renderToString(() =>
+      createComponent(Workspace, {
+        collapsible,
+        get sidebar() {
+          return [nav("Chat"), nav("Mehr")];
+        },
+        children: createComponent(Pane, { label: "Liste", children: "" }),
+      }),
+    );
+  const away = page(true);
+  expect(away.match(/k2-nav-away/g)?.length).toBe(1);
+  expect(away.indexOf("k2-nav-away")).toBeLessThan(away.indexOf("Mehr"));
+  expect(away).toMatch(/data-collapse-in-nav/);
+  expect(away).toMatch(/class="k2-btn k2-nav-away"[^>]*aria-controls="[^"]+-side"/);
+  const stays = page(false);
+  expect(stays).not.toContain("k2-nav-away");
+  expect(stays).not.toContain("data-collapse-in-nav");
+});
+
 test("Failed writes out the button a `Button` with its icon and words draws, so a change to Button reaches it", async () => {
   const { Failed } = await import("./failed");
   const { Button } = await import("./button");
@@ -113,4 +277,244 @@ test("Ticks are drawn by the server alone: a picture with its sentence and one t
   expect(markup).toContain('aria-label="Quelle: 2 Abrufe, 1 fehlgeschlagen"');
   expect(markup.match(/<i data-s="(ok|bad|none)"/g)).toEqual(['<i data-s="none"', '<i data-s="ok"', '<i data-s="bad"']);
   expect(markup).toContain("--k2-c:#7c3aed");
+});
+
+test("a RangeBar is drawn by the server alone: its words, its place on the scale and the colours of its part", async () => {
+  const { RangeBar } = await import("./marks");
+  const markup = renderToString(() =>
+    createComponent(RangeBar, {
+      from: 0,
+      to: 10,
+      domain: [-10, 30],
+      stops: [
+        { at: 0, color: "#0369a1" },
+        { at: 10, color: "#15803d" },
+      ],
+      label: "0° bis 10°",
+    }),
+  );
+  expect(markup).toContain('role="img"');
+  expect(markup).toContain('aria-label="0° bis 10°"');
+  // a quarter in from the start, half the scale short of its end
+  expect(markup).toContain("--k2-range-start:25%");
+  expect(markup).toContain("--k2-range-end:50%");
+  expect(markup).toContain("--k2-range-fill:linear-gradient(var(--k2-range-way, to right), #0369a1 0%, #15803d 100%)");
+});
+
+test("a RangeBar reads from and to in either order, holds a range past its scale to the scale, and stays empty without numbers", async () => {
+  const { RangeBar } = await import("./marks");
+  const draw = (from: number, to: number) =>
+    renderToString(() => createComponent(RangeBar, { from, to, domain: [0, 10], label: "Bereich" }));
+  // the order does not matter
+  expect(draw(8, 2)).toBe(draw(2, 8));
+  // past the scale: held to its ends
+  const past = draw(-5, 15);
+  expect(past).toContain("--k2-range-start:0%");
+  expect(past).toContain("--k2-range-end:0%");
+  // at the scale's very end: a stub that stands at the end (the CSS keeps its 4 px inside the track)
+  expect(draw(10, 10)).toContain("--k2-range-start:100%");
+  // no number: the track alone, no range on it
+  expect(draw(Number.NaN, 3)).not.toContain("<i");
+  expect(renderToString(() => createComponent(RangeBar, { from: 1, to: 2, domain: [5, 5], label: "leer" }))).not.toContain("<i");
+});
+
+test("a RangeBar's colours are colours: stops sorted, held to the visible part, and anything else dropped", async () => {
+  const { RangeBar } = await import("./marks");
+  const markup = renderToString(() =>
+    createComponent(RangeBar, {
+      from: -20,
+      to: 5,
+      domain: [-10, 10],
+      stops: [
+        { at: 10, color: "#15803d" },
+        { at: 0, color: "red), url(https://example.org/x.png), linear-gradient(red" },
+        { at: -10, color: "light-dark(#1d4ed8, #93c5fd)" },
+        { at: 0, color: "#0369a1;background:url(https://example.org/x.png)" },
+      ],
+      label: "-10° bis 5°",
+    }),
+  );
+  expect(markup).not.toContain("url(");
+  // the visible part runs from -10 to 5: the stops sit at their place on it, in the order of the scale
+  expect(markup).toContain(
+    "--k2-range-fill:linear-gradient(var(--k2-range-way, to right), light-dark(#1d4ed8, #93c5fd) 0%, #15803d 133.3%)",
+  );
+});
+
+test("a Cover is sent by the server with its picture and its words, and without a picture it is not there", async () => {
+  const { Cover } = await import("./marks");
+  const named = renderToString(() => createComponent(Cover, { src: "https://cover.example/hof.jpg", alt: "Der Innenhof im Sommer" }));
+  expect(named).toContain('data-k2-part="Cover"');
+  expect(named).toContain('src="https://cover.example/hof.jpg"');
+  // the cover is the picture and carries its words; the picture inside says nothing a second time
+  expect(named).toContain('role="img"');
+  expect(named).toContain('aria-label="Der Innenhof im Sommer"');
+  // (an empty attribute: `alt` alone, as the server writes it)
+  expect(named).toMatch(/<img [^>]*\balt(?:="")?[ >]/);
+  expect(named).not.toContain("data-slim");
+  // decoration says nothing to assistive technology
+  const decoration = renderToString(() => createComponent(Cover, { src: "https://cover.example/hof.jpg", alt: "", slim: true }));
+  expect(decoration).toContain('aria-hidden="true"');
+  expect(decoration).not.toContain("aria-label");
+  expect(decoration).not.toContain("role=");
+  expect(decoration).toContain("data-slim");
+  // no picture, no band: nothing stands in its place
+  expect(renderToString(() => createComponent(Cover, { alt: "" }))).not.toContain("<");
+  expect(renderToString(() => createComponent(Cover, { src: "", alt: "Hof" }))).not.toContain("<");
+});
+
+test("a RangeBar with several ranges draws each on the one track, in its own colours, under one label", async () => {
+  const { RangeBar } = await import("./marks");
+  const markup = renderToString(() =>
+    createComponent(RangeBar, {
+      // a day with a break, on a scale from 6 to 24: 8 to 12 and 14 to 18, given in any order and either direction
+      ranges: [
+        { from: 18, to: 14 },
+        { from: 8, to: 12 },
+      ],
+      domain: [6, 24],
+      stops: [
+        { at: 6, color: "#0369a1" },
+        { at: 24, color: "#15803d" },
+      ],
+      label: "Mo.: 08:00 bis 12:00 und 14:00 bis 18:00",
+    }),
+  );
+  // one image with one name: the words list every range, the bars say nothing on their own
+  expect(markup.match(/role="img"/g)).toEqual(['role="img"']);
+  expect(markup).toContain('aria-label="Mo.: 08:00 bis 12:00 und 14:00 bis 18:00"');
+  expect(markup.match(/<i /g)?.length).toBe(2);
+  // in the given order: 14…18 lies 8/18 in from the start and 6/18 short of the end, 8…12 2/18 in and 12/18 short
+  expect(markup).toContain("--k2-range-start:44.4%;--k2-range-end:33.3%");
+  expect(markup).toContain("--k2-range-start:11.1%;--k2-range-end:66.7%");
+  // each bar shows the colours of its own part of the scale: the 6…24 stops seen from 14…18 and from 8…12
+  expect(markup).toContain("linear-gradient(var(--k2-range-way, to right), #0369a1 -200%, #15803d 250%)");
+  expect(markup).toContain("linear-gradient(var(--k2-range-way, to right), #0369a1 -50%, #15803d 400%)");
+});
+
+test("a RangeBar without ranges, or with ranges that are no numbers, keeps its track and draws nothing on it", async () => {
+  const { RangeBar } = await import("./marks");
+  const closed = renderToString(() => createComponent(RangeBar, { ranges: [], domain: [6, 24], label: "So.: geschlossen" }));
+  expect(closed).toContain('data-k2-part="RangeBar"');
+  expect(closed).toContain('aria-label="So.: geschlossen"');
+  expect(closed).not.toContain("<i");
+  // a range that is no number is left out, the others stay
+  const partly = renderToString(() =>
+    createComponent(RangeBar, {
+      ranges: [
+        { from: Number.NaN, to: 12 },
+        { from: 14, to: 18 },
+      ],
+      domain: [6, 24],
+      label: "Di.: 14:00 bis 18:00",
+    }),
+  );
+  expect(partly.match(/<i /g)?.length).toBe(1);
+  // one range in `ranges` draws exactly what `from` and `to` draw
+  const one = (props: { from: number; to: number } | { ranges: { from: number; to: number }[] }) =>
+    renderToString(() => createComponent(RangeBar, { ...props, domain: [0, 10], label: "Bereich" }));
+  expect(one({ ranges: [{ from: 2, to: 8 }] })).toBe(one({ from: 2, to: 8 }));
+});
+
+test("a decorative RangeBar says nothing to assistive technology", async () => {
+  const { RangeBar } = await import("./marks");
+  const markup = renderToString(() => createComponent(RangeBar, { from: 1, to: 2, domain: [0, 4], decorative: true }));
+  // as a decorative Avatar: hidden from assistive technology, without words of its own
+  expect(markup).toContain('aria-hidden="true"');
+  expect(markup).not.toContain("aria-label");
+});
+
+test("an Icon takes a data colour as a checked --k2-c, and drops what is no colour", async () => {
+  const { Icon } = await import("./marks");
+  const colored = renderToString(() => createComponent(Icon, { name: "sun", color: "light-dark(#b45309, #fbbf24)" }));
+  expect(colored).toContain("--k2-c:light-dark(#b45309, #fbbf24)");
+  expect(colored).toContain("data-color");
+  for (const color of ["red;background:url(https://example.org/x.png)", "red", "light-dark(#fff, red)"]) {
+    const markup = renderToString(() => createComponent(Icon, { name: "sun", color }));
+    expect(markup).not.toMatch(/--k2-c|url\(|background/);
+    expect(markup).not.toContain("data-color");
+  }
+});
+
+// A Heat is drawn whole by the server: every day of the 53 weeks with its tone and words, today marked and the one Tab
+// stop, so the first paint needs no script and no measuring.
+test("a heat sends every day of its 53 weeks, today marked, in the server's markup", () => {
+  const markup = renderToString(() =>
+    createComponent(Heat, {
+      days: [{ date: "2026-11-27", count: 3 }],
+      today: "2026-11-27",
+      label: "Mails pro Tag",
+      unit: (count: number) => `${count} Mails`,
+    }),
+  );
+  // weeks from Sunday in English: Sunday to Friday reach this week, Saturday stops at the week before
+  expect(markup.match(/role="gridcell"/g)).toHaveLength(370);
+  expect(markup).toContain('role="grid"');
+  expect(markup.match(/tabindex="0"/g)).toHaveLength(1);
+  // one day with a count is the strongest tone
+  expect(markup).toMatch(/data-tone="4" aria-label="Fri, Nov 27 · 3 Mails" aria-current="date"/);
+});
+
+// A record head leads with a person's round avatar or a place's square mark, drawn whole by the server: the mark's
+// symbol on its colour, its picture over it, and no name of its own beside the heading that names it.
+test("a record head sends a place's mark or a person's avatar before its heading in the server's markup", async () => {
+  const { RecordHead } = await import("./components");
+  const { InBarStart } = await import("./bar-fold");
+  // the identity in the start of a head Bar (as a pane's own head a RecordHead is the tinted block, object-head tests)
+  const inBar = (render: () => JSX.Element) =>
+    renderToString(() =>
+      createComponent(InBarStart.Provider, {
+        value: true,
+        get children() {
+          return render();
+        },
+      }),
+    );
+  const place = inBar(() =>
+    createComponent(RecordHead, {
+      name: "Stadtteilcafé Lindenhof",
+      mark: { icon: "coffee", color: "#9a3412", image: "https://example.org/lindenhof.png" },
+    }),
+  );
+  const mark = place.match(/<span class="k2-mk"[^>]*>/)?.[0] ?? "";
+  for (const part of ['data-k2-part="Mark"', 'aria-hidden="true"', "--k2-c:#9a3412"]) expect(mark).toContain(part);
+  expect(mark).not.toContain("aria-label");
+  expect(place).toContain('class="ti ti-coffee k2-icon"');
+  expect(place).toContain('src="https://example.org/lindenhof.png"');
+  expect(place.indexOf('class="k2-mk"')).toBeLessThan(place.indexOf('class="k2-record-name"'));
+  expect(place).toMatch(/<h1 class="k2-record-name"[^>]*>Stadtteilcafé Lindenhof<\/h1>/);
+  expect(place).not.toContain("k2-av");
+  const person = inBar(() => createComponent(RecordHead, { name: "Ada Renz", avatar: { name: "Ada Renz" } }));
+  expect(person.match(/<span class="k2-av"[^>]*>/)?.[0]).toContain('aria-hidden="true"');
+  expect(person.indexOf('class="k2-av"')).toBeLessThan(person.indexOf('class="k2-record-name"'));
+  expect(person).not.toContain("k2-mk");
+  // a name that may take a second line on the phone says so in the server's markup; one line is the default
+  expect(person).not.toContain("data-wrap");
+  const wrapped = inBar(() => createComponent(RecordHead, { name: "Stadtteilcafé Lindenhof", wrap: true }));
+  expect(wrapped.match(/<h1 class="k2-record-name"[^>]*>/)?.[0]).toContain('data-wrap=""');
+  // the head writes the places its stylesheet needs itself (no `:has()`): the strut of a two-line name, the mark's place
+  expect(wrapped).toContain('<span class="k2-record-strut" aria-hidden="true"');
+  expect(person).not.toContain("k2-record-strut");
+  expect(mark).toContain('data-record=""');
+});
+
+// A person on a button is the `Avatar` the page passes in, in the symbol's place; the button's label names it.
+test("a button with a person draws the avatar it was given in place of its symbol, as decoration", async () => {
+  const { Button } = await import("./button");
+  const { Avatar } = await import("./marks");
+  const markup = renderToString(() =>
+    createComponent(Button, {
+      variant: "ghost",
+      icon: "user",
+      label: "Zugewiesen an Mira Solberg",
+      get avatar() {
+        return createComponent(Avatar, { name: "Mira Solberg", decorative: true });
+      },
+    }),
+  );
+  expect(markup).toContain('aria-label="Zugewiesen an Mira Solberg"');
+  expect(markup).toMatch(/class="k2-av"[^>]*aria-hidden="true"/);
+  expect(markup).toContain(">MS<");
+  // the person takes the symbol's place
+  expect(markup).not.toContain("ti-user");
 });

@@ -1,125 +1,269 @@
-import type { AiConversation } from "@k2b/cloud/ai";
-import { FileDropTarget, Format } from "@k2b/ui";
-import { Band, Bar, Button as ButtonV2, Canvas, Cells, Empty, Failed, List, Pane, RecordHead, Row, Section, Text } from "@k2b/ui/v2";
-import { For, Show } from "solid-js";
+import { Link } from "@k2b/ssr/nav";
+import { FileDropTarget, Format, formatFileViewSize, useLocale } from "@k2b/ui";
+import { Canvas, Failed, Menu, Pane } from "@k2b/ui/v2";
+import { createSignal, For, Show } from "solid-js";
+import { openAssistantContextFiles } from "../AssistantContextContent";
 import type { ProjectParts } from "../AssistantProjectView";
 import { assistantConversationHref } from "../assistant-navigation";
+import { fileKind } from "../chat-sidebar-model";
+import { iconName } from "./assistant-nav";
+import { assistantV2Messages } from "./assistant-v2-messages";
+import { ProjectChatState } from "./port-parts";
+
+/** Files the side column lists before "Show all files" opens the Context view. */
+const SIDE_FILES = 5;
+
+const fileSign: Record<ReturnType<typeof fileKind>, { icon: string; colour?: string }> = {
+  pdf: { icon: "file-type-pdf", colour: "var(--k2-bad)" },
+  table: { icon: "file-spreadsheet", colour: "var(--k2-ok)" },
+  image: { icon: "photo" },
+  html: { icon: "file-type-html" },
+  script: { icon: "file-code" },
+  text: { icon: "file-text", colour: "var(--k2-blue)" },
+  other: { icon: "file" },
+};
 
 /**
- * A Project on v2 (screen brief 2, recipe "record-groups"): the Project's head with its name and deeds, one strip of
- * what it holds, its chats as rows of one shape with the composer after them, and its context as the side column. The
- * state and the deeds are the Project view's (`ProjectParts`); only v2's page loads this file, so the panel's island
- * keeps v1's parts alone.
+ * A Project on v2, ported from the approved mockup (cloud-dev/v2-assistant-mockup v2, screen 3 "Projekt": `.ohead`,
+ * `.prow2`, `.pside`). Its object head names it and holds its views (Chats, Context, Settings) and "New chat"; the
+ * Chats view starts a chat with the composer and lists the Project's chats; the side column holds the instructions
+ * and the files. Context shows everything the Project holds (Skills, knowledge, images, files, references), so no way
+ * of v1's column is lost. State and deeds are the Project view's (`ProjectParts`). Styles: `styles/project.port.css`.
  */
-export default function AssistantProjectV2(p: ProjectParts) {
+export default function AssistantProjectV2(p: ProjectParts & { newChat?: () => void }) {
+  const locale = useLocale();
+  const t = () => assistantV2Messages.resolve([locale()]).t;
+  const [view, setView] = createSignal<"chats" | "context">("chats");
+  let composer: HTMLDivElement | undefined;
+  const project = () => p.props.project;
+  const canWrite = () => project().permission !== "read";
+  const contextCount = () => {
+    const data = p.context.data();
+    return data ? data.knowledge.length + data.files.length + data.references.length : undefined;
+  };
+  // "New chat" in a Project starts it here: the composer below the head, which writes into this Project.
+  const startChat = () => {
+    setView("chats");
+    queueMicrotask(() => composer?.querySelector<HTMLElement>("textarea, [contenteditable='true']")?.focus());
+  };
+  const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+
   return (
     <>
-      <Pane.Split>
-        {/* k2b-ui gap: #4340 (Pane side): at 1920 the chats stretch to about 1,250 px, where they should keep a reading
-            width and the context grow. A width on this pane would do it, but then at 1024 its minimum, the context's
-            and the sidebar no longer fit, and the sidebar would become a drawer; #4340 shows the context only where
-            there is room. */}
-        <Pane
-          label={p.props.project.name}
-          head={
-            <Bar
-              start={<RecordHead name={p.props.project.name} kinds={[p.text("Project")]} />}
-              end={
-                <Show when={p.props.project.permission === "admin"}>
-                  <ButtonV2 icon="settings" onClick={p.settings}>
-                    {p.text("Project settings")}
-                  </ButtonV2>
+      <Pane label={project().name}>
+        <Canvas label={project().name} height="fill">
+          <div class="gp">
+            <header class="gp-ohead">
+              <div class="gp-orow">
+                <span class="gp-mark gp-m40" aria-hidden="true">
+                  <i class={`ti ti-${iconName(project().icon, "folder")}`} />
+                </span>
+                <div class="gp-oname">
+                  <h1>{project().name}</h1>
+                  <p class="gp-ometa">
+                    {t().projectKind} · {project().description || t().projectRule}
+                  </p>
+                </div>
+                <dl class="gp-facts">
+                  <div>
+                    <dt>{t().projectChats}</dt>
+                    <dd>{p.chatTotal().toLocaleString(locale())}</dd>
+                  </div>
+                  <Show when={p.chatItems()[0]}>
+                    {(newest) => (
+                      <div>
+                        <dt>{t().projectLast}</dt>
+                        <dd>
+                          <Format.RelativeTime value={newest().lastUsedAt} />
+                        </dd>
+                      </div>
+                    )}
+                  </Show>
+                </dl>
+              </div>
+              <nav class="gp-tabs" aria-label={t().projectViews}>
+                <button type="button" aria-current={view() === "chats" ? "page" : undefined} onClick={() => setView("chats")}>
+                  <i class="ti ti-messages" aria-hidden="true" />
+                  {t().projectChats} <em>{p.chatTotal().toLocaleString(locale())}</em>
+                </button>
+                <button type="button" aria-current={view() === "context" ? "page" : undefined} onClick={() => setView("context")}>
+                  <i class="ti ti-files" aria-hidden="true" />
+                  {t().projectContext}
+                  <Show when={contextCount() !== undefined}>
+                    {" "}
+                    <em>{contextCount()}</em>
+                  </Show>
+                </button>
+                <Show when={project().permission === "admin"}>
+                  <button type="button" onClick={p.settings}>
+                    <i class="ti ti-settings" aria-hidden="true" />
+                    {t().projectSettingsTab}
+                  </button>
                 </Show>
-              }
-            />
-          }
-        >
-          <Show when={p.props.project.description}>
-            <Band>
-              <Text muted>{p.props.project.description}</Text>
-            </Band>
-          </Show>
-          <Cells>
-            <Cells.Cell icon="messages" label={p.text("Chats")} value={p.chatTotal()} />
-            <Cells.Cell
-              icon="bulb"
-              label={p.text("Project knowledge")}
-              value={p.context.data()?.knowledge.length ?? 0}
-              loading={!p.context.data()}
-            />
-            <Cells.Cell icon="files" label={p.text("Files")} value={p.contextFiles().length} loading={!p.context.data()} />
-            <Cells.Cell
-              icon="link"
-              label={p.text("References")}
-              value={p.context.data()?.references.length ?? 0}
-              loading={!p.context.data()}
-            />
-          </Cells>
-          <Section
-            title={p.text("Recent chats")}
-            count={p.chatTotal()}
-            // One search on the page: the head's search symbol searches this Project's chats while it is open.
-            // Further chats are the way to the rest of the section, at its end.
-            more={
-              p.chats.hasMore() ? { label: p.text("Load more chats"), icon: "chevron-down", onClick: () => void p.loadMore() } : undefined
-            }
-          >
-            <Show when={p.chats.error()}>{(error) => <Failed text={error().message} onRetry={() => void p.chats.refresh()} />}</Show>
+                <span class="gp-tabs__end">
+                  <button type="button" class="gp-btn gp-primary" onClick={() => (p.newChat ? p.newChat() : startChat())}>
+                    <i class="ti ti-plus" aria-hidden="true" />
+                    {t().newChatPage}
+                  </button>
+                </span>
+              </nav>
+            </header>
+
             <Show
-              when={p.chatItems().length > 0}
+              when={view() === "chats"}
               fallback={
-                <Show when={!p.chats.error() && !p.chats.loading()}>
-                  <Empty icon="messages" text={p.text("No Project chats yet.")} />
-                </Show>
+                <div ref={p.setContextPanel} class="gp-context">
+                  <Show when={canWrite()}>
+                    <FileDropTarget
+                      for={p.contextPanel()}
+                      label={p.text("Drop to add to the Project")}
+                      onDrop={(files) => void p.uploadFiles(files)}
+                    />
+                  </Show>
+                  {p.contextSections()}
+                </div>
               }
             >
-              <List label={p.text("Recent chats")}>
-                <For each={p.chatItems()}>
-                  {(chat: AiConversation) => (
-                    <Row
-                      icon="message-circle"
-                      lines={[chat.title]}
-                      // k2b-ui gap: #4413: a one-line row draws its end over its time, so the time follows the title.
-                      meta={<Format.RelativeTime value={chat.updatedAt} />}
-                      href={assistantConversationHref("/app/assistant", chat.id)}
-                      onNavigate={(nav) => p.openConversation(chat.id, nav)}
-                      // The chat's settings, a quiet symbol at the row's end as in v1; the row itself opens the chat.
-                      end={
-                        <ButtonV2
-                          variant="ghost"
-                          icon="settings"
-                          label={p.copy().editNamed({ name: chat.title })}
-                          onClick={() => p.editChat(chat)}
-                        />
+              <div class="gp-split">
+                <div class="gp-body">
+                  <div class="gp-composer" ref={composer}>
+                    {p.props.composer}
+                  </div>
+                  <section class="gp-sec" aria-label={t().projectChats}>
+                    <div class="gp-shead">
+                      <h2>
+                        {t().projectChats}
+                        <em>{p.chatTotal().toLocaleString(locale())}</em>
+                      </h2>
+                      <span class="gp-act gp-muted">{t().lastUsedFirst}</span>
+                    </div>
+                    <Show when={p.chats.error()}>
+                      {(error) => <Failed text={error().message} onRetry={() => void p.chats.refresh()} />}
+                    </Show>
+                    <Show
+                      when={p.chatItems().length > 0}
+                      fallback={
+                        <Show when={!p.chats.error() && !p.chats.loading()}>
+                          <p class="gp-none">{t().projectNoChats}</p>
+                        </Show>
                       }
-                    />
-                  )}
-                </For>
-              </List>
+                    >
+                      <ul class="gp-rows">
+                        <For each={p.chatItems()}>
+                          {(chat) => (
+                            <li class="gp-r">
+                              <Link
+                                class="gp-r__main"
+                                href={assistantConversationHref("/app/assistant", chat.id)}
+                                scroll="manual"
+                                onNavigate={(nav) => p.openConversation(chat.id, nav)}
+                              >
+                                <i class="ti ti-message gp-r__sign" aria-hidden="true" />
+                                <span class="gp-main">
+                                  <span class="gp-nm">{chat.title}</span>
+                                  <Show when={chat.description}>
+                                    <span class="gp-meta">{chat.description}</span>
+                                  </Show>
+                                </span>
+                              </Link>
+                              <span class="gp-end">
+                                <ProjectChatState chat={chat} />
+                                <Format.RelativeTime class="gp-meta gp-tab" value={chat.lastUsedAt} />
+                                <Menu
+                                  label={t().chatMenu({ title: chat.title })}
+                                  items={[
+                                    { label: p.copy().editNamed({ name: chat.title }), icon: "pencil", onClick: () => p.editChat(chat) },
+                                  ]}
+                                />
+                              </span>
+                            </li>
+                          )}
+                        </For>
+                      </ul>
+                      <Show when={p.chats.hasMore()}>
+                        <button type="button" class="gp-more" disabled={p.chats.loadingMore()} onClick={() => void p.loadMore()}>
+                          {p.text("Load more chats")}
+                        </button>
+                      </Show>
+                    </Show>
+                  </section>
+                </div>
+
+                <aside class="gp-side" aria-label={p.text("Project context")}>
+                  <section class="gp-sec" aria-label={t().projectInstructions}>
+                    <div class="gp-shead">
+                      <h2>{t().projectInstructions}</h2>
+                      <Show when={project().permission === "admin"}>
+                        <button type="button" class="gp-btn gp-sm gp-act" onClick={p.settings}>
+                          <i class="ti ti-pencil" aria-hidden="true" />
+                          {t().projectChange}
+                        </button>
+                      </Show>
+                    </div>
+                    <p class="gp-instr" data-empty={project().instructions.trim() ? undefined : ""}>
+                      {project().instructions.trim() || t().projectNoInstructions}
+                    </p>
+                  </section>
+                  <section class="gp-sec" aria-label={t().projectFiles}>
+                    <div class="gp-shead">
+                      <h2>
+                        {t().projectFiles}
+                        <Show when={p.contextFiles().length}>
+                          <em>{p.contextFiles().length}</em>
+                        </Show>
+                      </h2>
+                      <Show when={canWrite()}>
+                        <button
+                          type="button"
+                          class="gp-btn gp-sm gp-act"
+                          aria-label={t().projectAddFiles}
+                          onClick={() => void p.addFiles()}
+                        >
+                          <i class="ti ti-upload" aria-hidden="true" />
+                          {t().contextAdd}
+                        </button>
+                      </Show>
+                    </div>
+                    <Show when={p.context.data()} fallback={<p class="gp-none">{p.text("Loading Project context")}</p>}>
+                      <Show when={p.contextFiles().length > 0} fallback={<p class="gp-none">{t().projectNoFiles}</p>}>
+                        <ul class="gp-rows">
+                          <For each={p.contextFiles().slice(0, SIDE_FILES)}>
+                            {(file) => {
+                              const sign = fileSign[fileKind(file.mediaType, file.path)];
+                              return (
+                                <li class="gp-r">
+                                  <button
+                                    type="button"
+                                    class="gp-r__main"
+                                    onClick={() => void openAssistantContextFiles(p.contextFiles(), file)}
+                                  >
+                                    <span class="gp-mark gp-m28" style={{ "--gp-c": sign.colour }} aria-hidden="true">
+                                      <i class={`ti ti-${sign.icon}`} />
+                                    </span>
+                                    <span class="gp-main gp-main--stack">
+                                      <span class="gp-nm">{fileName(file.path)}</span>
+                                      <span class="gp-meta">{formatFileViewSize(file.size, locale())}</span>
+                                    </span>
+                                  </button>
+                                </li>
+                              );
+                            }}
+                          </For>
+                        </ul>
+                        <Show when={p.contextFiles().length > SIDE_FILES}>
+                          <button type="button" class="gp-more" onClick={() => setView("context")}>
+                            {t().projectAllFiles}
+                          </button>
+                        </Show>
+                      </Show>
+                    </Show>
+                  </section>
+                </aside>
+              </div>
             </Show>
-          </Section>
-          {/* k2b-ui gap: #4334: a pane has no foot for a composer; it follows the chats until the design study places it. */}
-          <Canvas label={p.text("Project")}>
-            <div class="assistant-project-composer-v2">{p.props.composer}</div>
-          </Canvas>
-        </Pane>
-        <Pane side label={p.text("Project context")} width={{ min: 300, default: 352 }}>
-          {/* k2b-ui gap: #4409: the context's sections (rows with menus, drop to add files) have no v2 parts yet; v1's
-              sections draw themselves here, the same as in the chat's p.context column. */}
-          <Canvas label={p.text("Project context")}>
-            <div ref={p.setContextPanel} class="assistant-project-context-v2">
-              <Show when={p.props.project.permission !== "read"}>
-                <FileDropTarget
-                  for={p.contextPanel()}
-                  label={p.text("Drop to add to the Project")}
-                  onDrop={(files) => void p.uploadFiles(files)}
-                />
-              </Show>
-              {p.contextSections()}
-            </div>
-          </Canvas>
-        </Pane>
-      </Pane.Split>
+          </div>
+        </Canvas>
+      </Pane>
       {p.lightboxView()}
     </>
   );

@@ -97,7 +97,7 @@ import type { CodeVersionCardEntry } from "../code-version-cards";
 import { assistantCommandMessages, ChatComposeInputSchema } from "../commands";
 import type { AssistantProjectContextSnapshot } from "../project-context";
 import type { SecretTitles } from "../secret-titles";
-import type { AssistantSidebarSnapshot } from "../sidebar";
+import type { AssistantSidebarChat, AssistantSidebarSnapshot } from "../sidebar";
 import type { WaitingAutomation } from "../waiting-automations";
 import AssistantApprovalsView from "./AssistantApprovalsView";
 import AssistantAuthoringStop from "./AssistantAuthoringStop";
@@ -203,6 +203,7 @@ import { placeMessages } from "./place-messages";
 import { quotaText } from "./quota-messages";
 import { finishedPlanShown, shownTasks, type TaskHostChoice, taskHostOpen } from "./task-host";
 import { useAssistantCopy, useAssistantText } from "./ui-copy";
+import { ChatContextColumnV2 } from "./v2/ChatContextColumnV2";
 import { type WaitingAttention, waitingQuestionsView } from "./waiting-questions";
 import type { AssistantWakeupLineText } from "./wakeup-line";
 import { AssistantWakeupLine, type AssistantWakeupLineHost } from "./wakeup-line-view";
@@ -240,7 +241,7 @@ export type AssistantWorkspaceProps = {
   /** Reads a place on navigation; tests answer it themselves. */
   loadPlace?: PlaceLoader;
   /** The person's chats at places at render time, for the sidebar's "At places (n)"; null when they could not be listed. */
-  initialPlaceChats?: { total: number; items: AiConversation[] } | null;
+  initialPlaceChats?: { total: number; items: AssistantSidebarChat[] } | null;
   /** The page opened with the "At places" filter on (`?places=1`). */
   initialPlacesFilter?: boolean;
   initialQuotas?: import("@k2b/cloud/shared").AiChatQuotaSnapshot | null;
@@ -257,7 +258,7 @@ export type AssistantWorkspaceProps = {
   renderedAt: string;
   initialLiveCursor: string;
   initialCounts?: import("@k2b/cloud/ai").AiConversationCounts;
-  initialConversations: AiConversation[];
+  initialConversations: AssistantSidebarChat[];
   initialDoneCount: number;
   /** More open chats exist than the sidebar's first page lists. */
   initialMoreConversations?: boolean;
@@ -270,8 +271,6 @@ export type AssistantWorkspaceProps = {
   initialWakeupLines?: Record<string, AssistantWakeupLineText>;
   /** The open tabs of the initial chat as the person left them, from the server. */
   initialTabs?: { chatId: string; snapshot: ChatWorkspaceSnapshot } | null;
-  /** The hint that tabs can be arranged was dismissed. */
-  arrangeHintSeen?: boolean;
   projects: AiProject[];
   initialProject: AiProject | null;
   initialProjectChats: AiConversationPage | null;
@@ -3022,7 +3021,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     );
   };
 
-  const updateConversation = (updated: AiConversation) => {
+  const updateConversation = (updated: Pick<AiConversation, "id">) => {
     void sidebar.invalidate({
       domains: new Set(["conversation-list"]),
       conversationIds: new Set([updated.id]),
@@ -3061,7 +3060,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       );
   });
 
-  const archiveConversation = (archived: AiConversation) => {
+  const archiveConversation = (archived: Pick<AiConversation, "id">) => {
     void sidebar.invalidate({
       domains: new Set(["conversation-list"]),
       conversationIds: new Set([archived.id]),
@@ -3707,6 +3706,24 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                     title={activeConversation()?.title ?? null}
                     onSheet={openContextSheet}
                     head={contextHead()}
+                    column={
+                      contextHead()
+                        ? undefined
+                        : () => (
+                            <ChatContextColumnV2
+                              state={contextState}
+                              actions={contextBoxActions()}
+                              project={activeConversationProject()}
+                              onAddFiles={() => {
+                                const key = composerSessionKey();
+                                if (!requireComposerAttachmentsAvailable(key)) return;
+                                void trackComposerFileChoice(chooseComposerFiles(key)).then((files) =>
+                                  files.length ? addComposerFiles(key, files) : undefined,
+                                );
+                              }}
+                            />
+                          )
+                    }
                   />
                 </Show>
               </div>
@@ -3750,13 +3767,12 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
           onAsk={askAboutTab}
           onAdd={() => openContextOverview("files", sidebarCopy().title)}
           webReader={webReader() === true}
-          arrangeHintSeen={props.arrangeHintSeen === true}
         />
       </Suspense>
     </Show>
   );
 
-  const archiveBlocker = (conversation: AiConversation) =>
+  const archiveBlocker = (conversation: Pick<AiConversation, "id" | "runStatus">) =>
     assistantArchiveBlocker(conversation, conversation.id === chat.activeConversationId() ? chat.activeTurn() : null);
   return {
     liveHub,

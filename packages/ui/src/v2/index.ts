@@ -12,11 +12,19 @@
 
 // The page's language, as in the rest of @k2b/ui, without the v1 entry: a v2 island imports it from here.
 export { useLocale } from "../intl/locale";
+export { type PageAccent, pageAccent } from "./accent";
 // The bare address of a display form such as `"Berg, Anna" <anna@example.org>`, as an address field reads it.
 export { addressOf } from "./addresses";
+// News for assistive technology that the page shows nowhere as it happens (a run that changed its state).
+export { announce } from "./announce";
+export { type AttachOptions, attachWorkspace, attachWorkspaces, toggleWorkspaceSidebar } from "./attach";
+// An overview of tiles that the person arranges (the start page's widgets); a module of its own, so a page without a
+// board loads none of its drag and drop.
+export { Board, type BoardArrange, type BoardProps, type BoardSize, BoardSizes, type BoardTile } from "./board";
 export { Button, type ButtonProps } from "./button";
 // Layer 2: components made of the primitives.
 export {
+  type ActivityEntry,
   Digest,
   type DigestEntry,
   type DigestProps,
@@ -24,10 +32,14 @@ export {
   type NavGroup,
   type NavItem,
   type NavProps,
+  NavQuota,
+  type NavQuotaProps,
+  type NavSearch,
   Notice,
   type NoticeProps,
   Path,
   type PathProps,
+  type RecordFact,
   RecordHead,
   type RecordHeadProps,
   type RecordId,
@@ -83,21 +95,34 @@ export {
   Input,
   type InputProps,
   type InputSend,
+  Rating,
+  type RatingProps,
   Select,
   type SelectOption,
   type SelectProps,
+  Setting,
+  type SettingProps,
   Slider,
   type SliderProps,
   TagsInput,
   type TagsInputProps,
 } from "./controls";
+// The deeds of a page that cannot be taken back, framed at its end.
+export { type DangerItem, DangerZone, type DangerZoneProps } from "./danger-zone";
 // A month of days to pick one from (with a time for points in time); DateInput opens it.
 export { DatePicker, type DatePickerProps } from "./date-picker";
 export { type DescribeV2Options, describeV2 } from "./describe";
+// A settings form's values against what is stored, and the floating bar of its unsaved changes (look rule 12).
+export { createDraft, type Draft, sameValue } from "./draft";
 // the error fallback of every island: a module of its own, which loads no other part
 export { Failed, type FailedProps } from "./failed";
+// the head of a page that answers with a number: a module of its own, so a page without it loads none of it
+export { type Figure, Figures, type FiguresProps } from "./figures";
 // Lists people filter, sort and group: the statements of a `defineListQuery` declaration, and values that load.
 export { FilterBar, type FilterBarProps, type FilterBarViews, ListOrder, type ListOrderProps, viewIcon } from "./filter-bar";
+export { HeadSearch } from "./head-search";
+// A year of days as a picture: what happened per day, in tones of one colour.
+export { Heat, type HeatDay, type HeatProps } from "./heat";
 // Layer 1: the primitives.
 export {
   Band,
@@ -111,33 +136,67 @@ export {
   Pane,
   type PaneProps,
   type Tile,
+  type TileCreate,
+  type TilePreview,
+  type TilePreviewColumn,
+  type TileStat,
   Tiles,
   type TilesProps,
   Workspace,
+  WorkspaceLayout,
+  type WorkspaceLayoutProps,
   type WorkspaceProps,
 } from "./layout";
 export { Lookup, type LookupLoad, type LookupProps, type LookupResolve } from "./lookup";
 export {
   Avatar,
   type AvatarProps,
+  type AvatarStackProps,
   Chip,
   type ChipProps,
+  Cover,
+  type CoverProps,
   Icon,
   type IconProps,
+  Mark,
+  type MarkProps,
+  Preview,
+  type PreviewProps,
   Progress,
   type ProgressProps,
+  RangeBar,
+  type RangeBarProps,
+  Spark,
+  type SparkProps,
   type TickState,
   Ticks,
   type TicksProps,
 } from "./marks";
 // Overlays: a menu, a popover (panel or tip) and toasts; their behaviour comes from the behaviour layer.
-export { Menu, type MenuContextProps, type MenuEntry, type MenuItem, type MenuProps, type MenuSection, type TriggerProps } from "./menu";
-export type { NavTree, NavTreeNode } from "./nav-tree";
+export {
+  Menu,
+  type MenuContextProps,
+  type MenuEntry,
+  type MenuItem,
+  type MenuPanel,
+  type MenuProps,
+  type MenuSection,
+  type TriggerProps,
+} from "./menu";
+export { menuPanel } from "./menu-panel";
+export { type NavDrop, navDrop } from "./nav-drop";
+export { type NavFace, navFace } from "./nav-face";
+export { type NavTree, type NavTreeGroup, type NavTreeNode, navTree } from "./nav-tree";
+// "Now" between two rows of a list in time order, and where it stands.
+export { NowLine, type NowLineProps, nowIndex } from "./now-line";
 // The overlays: v2 shapes on the behaviour layer.
 export { type ConfirmOptions, confirm, Dialog, type DialogProps } from "./overlays";
 export { Popover, type PopoverPanelProps, type PopoverProps, type PopoverTipProps } from "./popover";
+// A main action with a menu of its other ways beside it.
+export { SplitButton, type SplitButtonProps } from "./split-button";
 export { Empty, type EmptyProps, Loading, type LoadingProps } from "./states";
 export { Disclosure, type DisclosureProps, Group, type GroupProps, Section, type SectionProps } from "./structure";
 export { type ShowToast, type ToastOptions, useToast } from "./toast";
 export { fontWeights, gripTolerance, hairline, heights, radii, type TypeRole, textEdge, typeRoles } from "./tokens";
-export type { Action, OnNavigate, Person, Status, TwoActions, Width } from "./types";
+export type { Action, OnNavigate, Person, State, Status, TwoActions, Width } from "./types";
+export { UnsavedBar, type UnsavedBarProps } from "./unsaved-bar";

@@ -5,7 +5,7 @@ section: Contributing
 order: 1304
 description: Run unit, render, and integration tests locally, and understand what the pull request gate and nightly run check.
 tags: [contributing, testing, ci]
-updated: 2026-11-26
+updated: 2026-11-28
 ---
 
 # Testing
@@ -104,7 +104,7 @@ To run one file directly:
 ```bash
 bun --no-env-file test --isolate --conditions=browser \
   --preload ./packages/ui/test/solid-dom-preload.ts \
-  ./packages/core/src/pages/admin/CacheNotice.behavior.test.ts
+  ./packages/core/test/consent.behavior.test.tsx
 ```
 
 Guard browser-only tests with `isServer` from `solid-js/web`, so a plain
@@ -210,7 +210,13 @@ scroll-restore test does, because a check after a real-time wait that the delay
 has not fired yet fails on a slow runner. Wait for the state you assert, not
 for a step before it: the continuous month test waits until the grid rests at
 the week and the header names the month, because the view names the month in
-an animation frame after the scroll event.
+an animation frame after the scroll event. A wait after an action names
+something only the action changes: a condition that already held before it
+returns at once, and the next step races the action. When an action loads the
+same address again, mark the old document first and wait for a new document
+without the mark, as the Storage and outgoing mail admin tests do. The
+`test-waits` check cannot see this: whether a condition already holds depends
+on the page's state before the action, not on the test's text.
 
 A live region that a component fills after a timer is read with a bounded
 wait, such as `waitForFunction` on its text, never once after `settled()`.
@@ -236,6 +242,17 @@ whose duration is the subject of the test. The reason must be non-empty.
 Known findings live in `scripts/checks/test-waits.baseline`. Its counts can
 only decrease; `bun scripts/check.ts test-waits --fix` lowers counts and
 removes entries when findings are gone.
+
+Visibility is a state to wait for, not a value to read once. `isVisible()`
+and `isHidden()` return the page's state at that moment and do not wait, so
+`expect(await locator.isVisible()).toBe(true)` right after an action depends on
+how fast the browser renders. WebKit in CI is slower than a laptop
+([#4606](https://github.com/k2b-dev/cloud/issues/4606)). Write
+`await locator.waitFor({ state: "visible" })` or `{ state: "hidden" }`
+instead. The `one-shot-visibility` check rejects new one-shot visibility
+assertions in browser tests, suites, and harnesses. Known findings live in
+`scripts/checks/one-shot-visibility.baseline`. Its counts can only decrease;
+`bun scripts/check.ts one-shot-visibility --fix` lowers them.
 
 Scroll-driven animations, such as the navigation label fade in `@k2b/ui`,
 keep running and never finish. Before waiting for page animations to stop or
@@ -469,6 +486,10 @@ cleanup error; the probe reports that the page or browser is closed. Do not
 call Playwright between catching an error and reporting it: after the browser
 closed, Playwright rejects every call with one shared error object and
 rewrites its message, so the reported error names the later call.
+The probe also lists what the page itself fetched (its last ten resource
+timing entries) and the scripts the document holds, so a module script whose
+imports the page never asked for shows apart from a network event the test
+missed.
 No commit with an open document request points to the server or network.
 A commit with an open subresource points to that request. A silent main
 thread after a commit points to a blocked page; see
@@ -806,6 +827,24 @@ branch:
   `pdf-document` instead, because pdf.js needs a real browser.
 - Fonts differ between machines and engines. A test that expects text to wrap
   or fit uses text that is clearly too long or clearly short enough.
+- Core's `fonts.css` serves every face with `font-display: optional`: a face
+  that misses the first frame never replaces the fallback on that page. A
+  fixture that builds it (`buildFontAssets`) uses `plexPreloads(fonts)` from
+  `packages/ui/test/plex-preloads.ts`, with `fonts` the address it serves the
+  font files at. It puts `links` in its head before the stylesheet, as Cloud's
+  page head does, answers its routes with `fulfill`, which holds `fonts.css`
+  until the preloaded faces are served, and brings the page with `show`, by
+  navigation. A fixture with its own server awaits `ready` before it answers
+  `fonts.css` and reports each served face to `served`. After `setContent`,
+  some runs set the page in the fallback font. Without the preloads, a late
+  face stays out of the server's page, but WebKit draws text laid out later
+  with it, such as an island's first render. A test of a slow first visit
+  puts Cloud's own font head in its page (`FONT_PRELOAD_LINKS` and
+  `FONT_FALLBACK_HEAD` from `scripts/fixtures/cloud-font-head.ts`) and delays
+  the font files in its server: a route held in Playwright stays a failed face
+  in WebKit, so it never shows what a late download does. The `core-font-preloads` rule
+  reports a test or fixture that builds `fonts.css` without `plexPreloads`;
+  its baseline lists the older ones and only shrinks.
 - Playwright's WebKit on Linux can stop a video for good when `play()` arrives
   during a seek or right as it ends. The video reports `playing`, often then
   `waiting` and `stalled`, and its time no longer advances, although the whole
@@ -882,6 +921,14 @@ helper preserves the framework's island wrappers. Use the runner's
 the SSR helper or SSR preload. For server fragments without framework islands
 whose browser assets are built separately, pass `componentRoots: []`; other
 fixtures discover only their own island roots.
+
+A budget on island props reads them from the rendered HTML with
+`islandProps()` from `scripts/fixtures/island-props.ts`. It parses each
+wrapper's `<!--ssr-props:…-->` comment as `mount()` does and returns the bytes
+per island and in total. It fails on HTML without islands, on a wrapper
+without its comment, and on 0 bytes, so a format change fails the budget
+instead of passing it. The `island-props-reads` check rejects test code that
+reads the former `data-props` attribute.
 
 The `test-solid-plugins` check rejects direct process-wide plugin registration
 in tests and test helpers. A different compiler can silently change components
@@ -1058,6 +1105,14 @@ the oldest candidates of a background job, runs in a private database from
 `useMigratedDatabase()` in `scripts/fixtures/test-infra`. Call `drop()` in
 `afterAll` or `finally`.
 
+Bun runs a top-level `afterAll` or `beforeAll` hook even when every test in
+the file is skipped. Without `CLOUD_TEST_*` the platform `sql` is not started,
+so a top-level hook that closes or queries it fails with "sql used before
+platform start", and the run shows a failure that names no test. Guard such
+a hook on the gated database (`if (!database) return;`) or put it inside a
+gated suite. The `test-hook-sql` check rejects a top-level hook that uses the
+platform `sql` before a guard.
+
 Suites whose fixtures leave outbox work after cleanup use a private migrated database.
 Deleting fixture records can enqueue more rows through triggers, even after
 the suite has cleaned its application outbox. Those rows otherwise remain for
@@ -1151,7 +1206,11 @@ stack's cached settings to the tests and the tests' values to the stack. The dev
 stack therefore runs a second Valkey only for tests on port `6380`; the one on
 `6379` belongs to the applications. A database index is no way out, because
 the fixture refuses one. In CI, the gate's Valkey serves only the tests, so it
-stays on `6379`.
+stays on `6379`. Within the test Valkey, `scripts/fixtures/test-valkey.ts` leases
+each test process a numbered database of its own for as long as it lives and
+empties it only right after the lease; when all are leased, the process shares
+database 0 without emptying it. The platform's clients and `requireInfraUrl("valkey")` use it, and a
+process a test starts inherits it, so test files never share cache keys (#4629).
 
 ```bash
 CLOUD_TEST_DATABASE_URL='postgres://postgres:postgres@127.0.0.1:5432/cloud_{checkout}_test' \
@@ -1327,8 +1386,17 @@ try {
 }
 ```
 
+A test file can open and close any number of meters, also overlapping ones.
+The proxy stays for the whole process, and the last `close()` binds the
+handle to the database directly again. A pool that a module creates while a
+meter is open keeps the proxy and still works after `close()`.
+
 Warm the caches with one event before the measured window. Keep the window to
-the events under test, because timers that fire inside it count too. Pin the
+the events under test, because timers that fire inside it count too. Settings
+and other cache-aside reads live in the Valkey that every integration file of a
+run shares, so another file's write can empty the cache inside your window:
+count such cache fills separately (or leave them out of the pin) and prove in
+their own test that a cold cache adds only those reads. Pin the
 number you measured, and name the issue when it is above the target. A fix
 lowers the number in the same pull request. Current budgets:
 `packages/cloud/src/server/middleware/request-budget.integration.test.ts`
@@ -1383,6 +1451,15 @@ never cancelled by this concurrency policy.
 This reduces draft runner demand but does not give merge queue jobs a
 scheduler priority over other jobs already queued.
 
+A failed merge queue run cancels itself when `check` or `docs` fails. These
+jobs fail early, while the test shards still run or wait for runners. The
+jobs `stop-after-check` and `stop-after-docs` then cancel the rest of the
+run, and the `gate` reports the failure and the cancelled jobs. They are the
+only jobs whose token may write actions; they check out nothing and run one
+command. Pull requests keep running every job, because their run shows every
+failure. A job that runs into its `timeout-minutes` ends as cancelled and
+does not start a stop job. The `ci-gate` check enforces these rules.
+
 The full `gate` runs `bun run check`, `bun run test`, and the
 integration suites against PostgreSQL 17, NATS JetStream, Valkey,
 Gotenberg, and Stalwart 1.0.0 for JMAP. Path-filtered jobs, such as the Grids
@@ -1399,20 +1476,28 @@ optional jobs; failed or cancelled jobs fail the full gate. The `ci-gate`
 rule and its tests check the job list, exact draft and path conditions,
 the red draft gate, skip allowances, event triggers, and concurrency policy.
 
-Unit tests run in thirteen shards, WebKit tests in twenty-two, and integration tests
-in six. Each mode uses its own measured seconds per suite in
+Unit tests run in fifteen shards, WebKit tests in twenty-six, and integration
+tests in six. Each mode uses its own measured seconds per suite in
 `scripts/test-weights.json`, assigning the longest suites first. An unknown
 suite counts as the median of its table. The browser table contains WebKit
 measurements; Chromium runs inside the unit suites. Equal weights use the suite
 name to order suites; the least-loaded shard wins, with suite count and shard
-index breaking load ties. Integration keeps the Grids exclusion;
-Grids certification runs in its own path-filtered job. Every integration shard
-gets fresh service containers, and `gate` requires the whole matrix to succeed.
-Stalwart starts on every integration shard because suite assignment changes with
-the weights and file set. Its startup overlaps installation; immediately before
-the tests, CI waits up to 90 seconds for `/jmap/session` to return `200` (the
-measured 60-second startup plus 30 seconds of reserve). Nightly uses the same
-server and readiness check in each Postgres matrix entry.
+index breaking load ties. No unit suite weighs more than nine tenths of the
+15-minute target; a larger one splits into `test:part:*` scripts of its package.
+A shard names each suite that ran more than 1.2 times its weight, so the table
+is refreshed before the shard reaches its budget. Each suite runs in a session of
+its own. A process that is still running in that session after the suite
+exited is stopped, and the shard names the suite and the process in a
+"Test suite left processes running" warning. Such a process holds the job's
+output open, and GitHub then waits for it until the job timeout (#4748). Integration keeps the Grids
+exclusion; Grids certification runs in its own path-filtered job. Every
+integration shard gets fresh service containers, and `gate` requires the whole
+matrix to succeed. Stalwart starts on every integration shard because suite
+assignment changes with the weights and file set. Its startup overlaps
+installation; immediately before the tests, CI waits up to 90 seconds for
+`/jmap/session` to return `200` (the measured 60-second startup plus 30 seconds
+of reserve). Nightly uses the same server and readiness check in each Postgres
+matrix entry.
 
 The path-filtered `stdlib` job runs when `packages/stdlib` changed. It checks
 the finance generators of `@k2b/stdlib` against independent validators: the
@@ -1795,7 +1880,7 @@ NODE_ENV=production APP_ID=grids bun run packages/cloud/scripts/build.ts
 ```
 
 `bun run test` runs the browser tests in Chromium. The gate's `webkit` job runs
-them again in WebKit in twenty-two shards with `bun run test --browser`, against
+them again in WebKit in thirty shards with `bun run test --browser`, against
 the Playwright image as in [Run WebKit locally](#run-webkit-locally). It runs
 when a workspace with browser tests or a shared input such as `packages/cloud`
 or `scripts/` changed. At its end, it lists every process that crashed on the

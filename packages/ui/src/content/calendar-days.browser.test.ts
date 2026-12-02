@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { browserName, launchBrowser } from "../../test/browser";
+import { browserName, launchBrowser, settled } from "../../test/browser";
 import type { CalendarEvent } from "./Calendar";
 import { GESTURE_GAP_MS } from "./calendar-day-scroll";
 
@@ -580,6 +580,36 @@ describe(`Calendar day and week views in ${browserName}`, () => {
       }
     }, 30_000);
   }
+
+  // The approved week (Spaces v7) heads a day with its weekday and number only; no line of its busy time below them.
+  for (const [name, context] of [
+    ["desktop", desktop],
+    ["phone", phone],
+  ] as const)
+    test(`the week's day heads draw no mark below the number on a ${name}`, async () => {
+      const page = await open(context, { view: "week" });
+      try {
+        await settled(page);
+        const marks = await page.evaluate(() =>
+          [...document.querySelectorAll<HTMLElement>(".k2b-calendar-week__head *")]
+            .filter((element) => {
+              const rect = element.getBoundingClientRect();
+              const style = getComputedStyle(element);
+              return (
+                rect.width > 0 &&
+                rect.height > 0 &&
+                rect.height <= 4 &&
+                style.visibility !== "hidden" &&
+                style.backgroundColor !== "rgba(0, 0, 0, 0)"
+              );
+            })
+            .map((element) => `${element.closest<HTMLElement>(".k2b-calendar-week__head")?.dataset.stop}: ${element.className}`),
+        );
+        expect(marks).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 30_000);
 
   test("the week view opens at the week of its date, and on a phone at that day", async () => {
     const desktopPage = await open(desktop, { view: "week", date: "2026-10-14" });

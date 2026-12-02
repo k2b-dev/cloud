@@ -61,6 +61,8 @@ test("excluded Mail files retain normal CI coverage and the package entry point 
   // CI runs the `test` script as its `test:part:*` parts; scripts/run-tests.test.ts checks that they cover the same files.
   expect(suites.filter((suite) => suite.name !== "@k2b/cloud-app-mail behavior").map((suite) => suite.command)).toEqual([
     ["bun", "run", "test:part:components"],
+    ["bun", "run", "test:part:shell"],
+    ["bun", "run", "test:part:code-v2"],
     ["bun", "run", "test:part:rest"],
   ]);
   const behavior = suites.find((suite) => suite.name === "@k2b/cloud-app-mail behavior");

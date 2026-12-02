@@ -38,15 +38,25 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### RecordHead
 
-The identity of the record in the head `Bar start`: picture, name, kinds and identifiers that give way when room is short.
+As the `head` of a record's pane, `RecordHead` is the record's own head: on the app's tint, its sign of 40 px, the name in 18/600 with one quiet line under it, its deeds at the end, up to four facts with their label over their value (no box, no line between them), the record's one problem, and its tabs as the last line of the head, standing on its bottom edge. What follows the name starts where the name starts. On the phone the facts stand two by two and deeds with a symbol keep only the symbol. This is the default for a record's page; put no strip of figures under it.
 
-<Props of="RecordHead RecordId" />
+In the head `Bar start`, such as a record opened beside a list, it is the identity in the bar's line: picture, name, kinds and identifiers that give way when room is short. A person leads with a round `avatar`; a place or thing, such as a venue, with a square `mark`: its symbol on its colour, or its logo. On the phone, picture, name and the head's actions stay in one row and the name is cut with "…". With `wrap`, for a page whose name is its whole identity such as a place's visitor page, a name too long for one line takes a second line on the phone, then it is cut with "…". Loading never moves the head, but with `wrap` renaming a record from a name of one line to one of two moves the content below by 16 px. Kinds sum up; whatever a kind says also stands in the facts, because on the phone kinds give way to the name: a kind that finds no room beside the name leaves the head.
+
+<Props of="RecordHead RecordFact RecordId" />
 
 ### Cells
 
 Two to four key statements side by side, with the area's colour; one under the other on the phone.
 
 <Props of="Cells Cells.Cell" />
+
+### Figures
+
+The head of a page whose question is a number: how many server errors in the last 24 hours, how many accounts. One figure in the figure step (600 30px/34px) with its label and a quiet line under it, optionally its short history as bars beside it with what they count between their first and last time (`trend`: `label` "Serverfehler je Stunde", `from`, `to`; on the phone only the times), and up to three figures at the end with a line between them. A figure with a `status` takes the state's colour after its dot, and `link` adds a quiet way to what it counts ("prüfen ›"). On the phone the three stand side by side under the main figure, without their quiet units.
+
+Use it only where the figure answers the question the page is for, once per screen, at its top. It is never decoration: a page without such a question starts with its `Section`s, and the key statements of a record are `Cells`.
+
+<Props of="Figures" />
 
 ### Section
 
@@ -68,7 +78,7 @@ One statement that stands out in a column, in a tone; free height and one line b
 
 ### Facts
 
-Labels with their values; `copy` for what people paste elsewhere, `mono` for keys and IDs, `inline` for one line.
+Labels with their values; `copy` for what people paste elsewhere, `mono` for keys and IDs, `inline` for one line. The sections of one record give their `Facts` `fixedLabels`, so all values stand on one edge; `quote` shows a person's own words, such as a customer's wish.
 
 <Props of="Facts Fact" />
 
@@ -92,7 +102,7 @@ Nothing is known to be missing for records. If a record needs something these pa
 
 ### Do
 
-- Put `RecordHead` in the head `Bar start` and the record's areas in `Tabs` as the head of its pane.
+- Give a record's page `RecordHead` as its pane's `head`, with its facts and its areas in `tabs`; in a list's detail, put it in the head `Bar start`.
 - Show what needs this person first (`Row yours`, `Chip yours`) and the history after.
 - Mark one area with one colour, the same in cells, sections and groups.
 - Let a part that loads on its own show its state in its own section.

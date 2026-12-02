@@ -1,4 +1,4 @@
-import { createNavigation, type NavigationItem } from "@k2b/ui";
+import { type AppWorkspaceSidebarSwitcherProps, createNavigation, type NavigationItem } from "@k2b/ui";
 import type { MenuEntry, NavGroup, NavItem, NavTree, NavTreeNode, OnNavigate } from "@k2b/ui/v2";
 import { type Accessor, createMemo, getOwner, runWithOwner } from "solid-js";
 import WorkspaceNavigationProvider from "./WorkspaceNavigationProvider";
@@ -113,7 +113,7 @@ const fromNav = (groups: readonly NavGroup[], foot: readonly NavItem[]): V2Navig
     return { ...fold, children, defaultExpanded: children.some(holdsCurrent) };
   };
   const items = groups.flatMap((group, index): NavigationItem[] => {
-    const own = group.action && "items" in group.action ? deeds(group.action.items, `group:${index}:menu`) : [];
+    const own = group.action?.items ? deeds(group.action.items, `group:${index}:menu`) : [];
     const entries = group.tree === undefined ? rows(group.items, `${index}`) : group.tree.items.map((node) => place(group.tree, node));
     const children = [...entries, ...own];
     return group.label ? [{ id: `group:${index}`, label: group.label, section: true, children }] : children;
@@ -134,6 +134,11 @@ export type V2WorkspaceNavigationProps = {
   groups: readonly NavGroup[];
   /** The same entries the `Nav` shows at its foot. */
   foot?: readonly NavItem[];
+  /**
+   * The container the page works in, such as a base or a notebook, with the others to switch to: the phone menu shows
+   * it above the entries, as the sidebar of the page shows its switcher.
+   */
+  switcher?: Accessor<AppWorkspaceSidebarSwitcherProps>;
 };
 
 /**
@@ -158,6 +163,7 @@ export default function V2WorkspaceNavigation(props: V2WorkspaceNavigationProps)
   };
   const navigation = createNavigation({
     items: () => tree().items,
+    switcher: props.switcher,
     onNavigate: (event) => {
       const open = tree().navigate.get(event.href);
       return open ? open(event) : event.fallback();

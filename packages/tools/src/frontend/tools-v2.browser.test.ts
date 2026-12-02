@@ -1,14 +1,34 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import { appHostCss } from "../../../ui/test/app-host-fixture";
-import { launchBrowser, pageErrors } from "../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 import { buildHarness } from "./tools/image-intake/browser-harness";
 
 // Every Tools screen on v2 at 1440, 1024 and 390 px: no outline problem, no layout problem, no loader in the first
 // picture, no page error. CLOUD_TOOLS_SHOTS=<dir> keeps a light screenshot and the outline of each.
-const SCREENS = ["catalog", "password", "uuid", "lorem", "hash", "encoding", "color", "mailto", "encryption", "qr"];
+const SCREENS = [
+  "catalog",
+  "password",
+  "uuid",
+  "lorem",
+  "hash",
+  "encoding",
+  "color",
+  "mailto",
+  "encryption",
+  "qr",
+  "image",
+  "image-one",
+  "image-open",
+  "image-markup",
+  "image-worst",
+  "document-markdown",
+  "document-result",
+  "markdown-pdf",
+];
 const shots = process.env.CLOUD_TOOLS_SHOTS;
 type Browser = Awaited<ReturnType<typeof launchBrowser>>;
 type Page = Awaited<ReturnType<Browser["newPage"]>>;
@@ -32,6 +52,8 @@ beforeAll(async () => {
     const file = fileURLToPath(new URL(match.replace(/\?.*$/, ""), plexUrl));
     fontsCss = fontsCss.replaceAll(match, `data:font/woff2;base64,${Buffer.from(await Bun.file(file).arrayBuffer()).toString("base64")}`);
   }
+  // real photos for the photo editor (the Venue app's café templates)
+  const photosDir = resolve(import.meta.dir, "../../../venue/public/templates");
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -41,6 +63,8 @@ beforeAll(async () => {
       if (url.pathname === "/fonts.css") return new Response(fontsCss, { headers: { "Content-Type": "text/css" } });
       if (url.pathname === "/tabler-icons.css") return new Response(icons.css, { headers: { "Content-Type": "text/css" } });
       if (url.pathname === "/tabler-icons.woff2") return new Response(Bun.file(icons.font));
+      if (url.pathname.startsWith("/photos/") && !url.pathname.includes(".."))
+        return new Response(Bun.file(resolve(photosDir, url.pathname.slice("/photos/".length))));
       if (url.pathname === "/entry.js")
         return new Response(harness, { headers: { "Content-Type": "application/javascript; charset=utf-8" } });
       return new Response(
@@ -67,7 +91,13 @@ const check = async (page: Page, name: string, width: number) => {
     const elements = await page.locator("#app *").count();
     await Bun.write(resolve(shots, `${name}-${width}.txt`), `${outline}\nelements ${elements}\n${JSON.stringify(layout.problems)}`);
   }
-  return { loaders, problems: outline.includes("Problems") ? outline : null, layout: layout.problems };
+  // a part that runs past the window's right edge is cut there: measureV2Layout let a reading column at 1024 px pass
+  const beyond = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>("[data-k2-part]")]
+      .filter((element) => element.getBoundingClientRect().right > window.innerWidth + 1)
+      .map((element) => `${element.dataset.k2Part} runs past the window's edge`),
+  );
+  return { loaders, problems: outline.includes("Problems") ? outline : null, layout: [...layout.problems, ...new Set(beyond)] };
 };
 
 for (const name of SCREENS)
@@ -89,6 +119,33 @@ for (const name of SCREENS)
       }
     }
   }, 60_000);
+
+// One block from the top: a tool page is one pane with its result and its options one under the other, the fields at
+// the reading measure. A column of options beside a short result left the rest of the page white (review 27.11.).
+const ONE_BLOCK = ["password", "uuid", "lorem", "hash", "encoding", "color", "mailto", "encryption"];
+test("a tool page is one block: one pane, its fields at the reading measure", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    for (const name of ONE_BLOCK) {
+      await page.goto(`${server.url.href}?screen=${name}`);
+      await page.locator('[data-k2-part="Workspace"]').waitFor();
+      const found = await page.evaluate(() => {
+        const fields = [...document.querySelectorAll('[data-k2-part="Pane"] .k2-field')];
+        // the facts of a result too: a value and its copy stay together, not 1100 px apart
+        const parts = [...fields, ...document.querySelectorAll('[data-k2-part="Pane"] .k2-facts')];
+        return {
+          panes: document.querySelectorAll('[data-k2-part="Pane"]').length,
+          fields: fields.length > 0,
+          // 720 px of text between the two text edges of 20 px
+          measured: parts.every((part) => part.getBoundingClientRect().width <= 760),
+        };
+      });
+      expect({ name, ...found }).toEqual({ name, panes: 1, fields: true, measured: true });
+    }
+  } finally {
+    await page.close();
+  }
+}, 60_000);
 
 // break-ui: the realistic worst cases through the harness address (the same props the server passes), never a switch
 // in the product. A long task typed into the search, a search with exactly one hit, the English catalog, and the
@@ -186,6 +243,119 @@ test("encoding shows its error at the field and the hash of the text", async () 
     await page.close();
   }
 });
+
+// ── Documents: the main paths against an answering API ──
+
+test("a chosen document converts to Markdown, and a refused one says why at the place", async () => {
+  for (const width of [1440, 390]) {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    try {
+      let refuse = false;
+      await page.route("**/tools/api/documents/markdown", (route) =>
+        refuse
+          ? route.fulfill({ status: 422, json: { message: "Das PDF enthält keinen lesbaren Text." } })
+          : route.fulfill({
+              json: {
+                filename: "angebot-1047.docx",
+                format: "docx",
+                markdown: "# Angebot 1047\n\n- Küchenfront Eiche",
+                inputBytes: 18_432,
+                outputBytes: 42,
+                truncated: false,
+              },
+            }),
+      );
+      await page.goto(`${server.url.href}?screen=document-markdown`);
+      const choose = async () => {
+        const chooser = page.waitForEvent("filechooser");
+        await page.getByRole("button", { name: "Dokument wählen" }).first().click();
+        await (await chooser).setFiles({ name: "angebot-1047.docx", mimeType: "application/octet-stream", buffer: Buffer.from("fixture") });
+      };
+      await choose();
+      // the converted document names itself once, in its tinted head; no head row (head rule), no status row
+      await page.getByRole("heading", { name: "angebot-1047.docx" }).waitFor();
+      expect(await page.locator('[data-k2-part="Path"]').count()).toBe(0);
+      expect(await page.locator('[data-k2-part="StatusRow"]').count()).toBe(0);
+      expect(await page.getByRole("region", { name: "Reines Markdown, extrahiert aus angebot-1047.docx" }).textContent()).toContain(
+        "# Angebot 1047",
+      );
+      refuse = true;
+      await choose();
+      await page.getByText("Das PDF enthält keinen lesbaren Text.").waitFor();
+      expect(await page.locator('[data-k2-part="Notice"]').textContent()).toContain("Konvertierung fehlgeschlagen");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    } finally {
+      await page.close();
+    }
+  }
+}, 60_000);
+
+test("a dropped photo is not sent, and the place says which documents are converted", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    let sent = 0;
+    await page.route("**/tools/api/documents/markdown", (route) => {
+      sent += 1;
+      return route.fulfill({ status: 500, json: { message: "not expected" } });
+    });
+    await page.goto(`${server.url.href}?screen=document-markdown`);
+    await page.getByRole("button", { name: "Dokument wählen" }).first().waitFor();
+    await page.evaluate(() => {
+      const files = new DataTransfer();
+      files.items.add(new File(["jpeg"], "photo.jpg", { type: "image/jpeg" }));
+      document.body.dispatchEvent(new DragEvent("drop", { dataTransfer: files, bubbles: true, cancelable: true }));
+    });
+    const notice = page.locator('[data-k2-part="Notice"]');
+    await notice.getByText("photo.jpg wurde nicht umgewandelt").waitFor();
+    expect(await notice.textContent()).toContain("Umgewandelt werden nur Dokumente: PDF, Word, RTF, OpenDocument");
+    expect(sent).toBe(0);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("Markdown becomes a PDF in the preview, and a change marks it stale", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    await page.route("**/tools/api/markdown/pdf", (route) =>
+      route.fulfill({ contentType: "application/pdf", body: Buffer.from("%PDF-1.4\n%fixture\n") }),
+    );
+    await page.goto(`${server.url.href}?screen=markdown-pdf`);
+    await page.getByRole("textbox", { name: "Markdown" }).fill("# Angebot 1047\n\nKüchenfront Eiche, 2 Stück");
+    await page.getByRole("button", { name: "PDF erstellen" }).first().click();
+    await page.getByText("PDF erstellt").waitFor();
+    expect(await page.locator('iframe[title="Vorschau des erstellten PDFs"]').count()).toBe(1);
+    expect(await page.getByRole("button", { name: "Laden" }).isEnabled()).toBe(true);
+    await page.getByRole("textbox", { name: "Markdown" }).fill("# Angebot 1048");
+    await page.getByText("Erstelle das PDF erneut, damit es deine letzten Änderungen enthält.").waitFor();
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+// The ported document screen (u2-tools-mockup v1) is drawn in a Canvas, which the layout rules do not measure; axe
+// checks what a person with assistive technology meets there: the file's head, both columns and the reading text.
+const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", resolve(import.meta.dir, "../../../ui")), "utf8");
+test("the ported Document to Markdown screen passes axe at 1440 and 390 px", async () => {
+  for (const width of [1440, 390]) {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    try {
+      await page.goto(`${server.url.href}?screen=document-result`);
+      await page.locator(".dm-head h1").waitFor();
+      await page.addScriptTag({ content: axeSource });
+      const violations = await page.evaluate(async () => {
+        const axe = (
+          window as unknown as { axe: { run: (context: unknown, options: unknown) => Promise<{ violations: { id: string }[] }> } }
+        ).axe;
+        const result = await axe.run({ include: [[".dm"]] }, { resultTypes: ["violations"] });
+        return result.violations.map((violation) => violation.id);
+      });
+      expect({ width, violations }).toEqual({ width, violations: [] });
+    } finally {
+      await page.close();
+    }
+  }
+}, 30_000);
 
 // The deeds of the rebuilt tools, end to end in the browser (review round 1).
 const tool = async (screen: string, width = 1440) => {
@@ -377,3 +547,117 @@ test("the event's start opens a calendar with its time", async () => {
     await page.close();
   }
 }, 60_000);
+
+test("the photo editor exports from a dialog, crops on the stage and writes a text mark from a dialog", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    const errors = pageErrors(page);
+    await page.goto(`${server.url.href}?screen=image-one`);
+    await page.locator('[data-k2-part="Workspace"]').waitFor();
+    // export: a dialog with the format and the size, closed again without a download
+    await page.getByRole("button", { name: "Exportieren" }).first().click();
+    const dialog = page.getByRole("dialog", { name: "Bild exportieren" });
+    await dialog.getByRole("radio", { name: "PNG" }).check();
+    expect(await dialog.getByRole("spinbutton", { name: /Qualität/ }).count()).toBe(0);
+    await dialog.getByRole("button", { name: "Abbrechen" }).click();
+    await dialog.waitFor({ state: "detached" });
+    // crop: the frame and its handles stand on the photo until it is cancelled
+    await page.getByRole("button", { name: "Zuschneiden" }).click();
+    await page.locator('[data-crop-handle="se"]').waitFor();
+    expect(await page.getByRole("button", { name: "Bilder hinzufügen" }).first().isDisabled()).toBe(true);
+    await page.getByRole("button", { name: "Abbrechen" }).click();
+    await page.locator('[data-crop-handle="se"]').waitFor({ state: "detached" });
+    // markup: the text tool asks for its words, and the mark counts on its tab
+    await page.getByRole("button", { name: "Markieren" }).click();
+    await page.getByRole("button", { name: "Text", exact: true }).click();
+    await settled(page);
+    const stage = await page.getByAltText("Vorschau").boundingBox();
+    if (!stage) throw new Error("The photo is not on the stage");
+    await page.mouse.click(stage.x + stage.width / 2, stage.y + stage.height / 2);
+    const words = page.getByRole("dialog", { name: "Text hinzufügen" });
+    await words.getByRole("textbox", { name: "Text" }).fill("Tisch 4");
+    await words.getByRole("button", { name: "Hinzufügen" }).click();
+    await words.waitFor({ state: "detached" });
+    await page.locator('[data-k2-part="Tabs"]').getByText("1", { exact: true }).waitFor();
+    expect(await page.getByRole("button", { name: "Markierung rückgängig machen" }).isEnabled()).toBe(true);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("the photo editor's export names a setting that is not valid at its field and holds the export", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    await page.goto(`${server.url.href}?screen=image-one`);
+    await page.locator('[data-k2-part="Workspace"]').waitFor();
+    await page.getByRole("button", { name: "Exportieren" }).first().click();
+    const dialog = page.getByRole("dialog", { name: "Bild exportieren" });
+    const exportButton = dialog.getByRole("button", { name: "Exportieren" });
+    await dialog.getByRole("spinbutton", { name: /Qualität/ }).fill("5");
+    await dialog.getByText("Gib eine Qualität von 10 bis 100 ein.").waitFor();
+    expect(await exportButton.isDisabled()).toBe(true);
+    await dialog.getByRole("spinbutton", { name: /Qualität/ }).fill("80");
+    await dialog.getByRole("spinbutton", { name: /Maximale Breite/ }).fill("0");
+    await dialog.getByText("Gib eine ganze Zahl ab 1 ein oder lass das Feld leer.").waitFor();
+    expect(await exportButton.isDisabled()).toBe(true);
+    await dialog.getByRole("spinbutton", { name: /Maximale Breite/ }).fill("");
+    expect(await exportButton.isDisabled()).toBe(false);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test('the photo editor\'s own picture tiles (the strip and its "+") show where the keyboard is', async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    await page.goto(`${server.url.href}?screen=image-open`);
+    await page.locator('[data-k2-part="Workspace"]').waitFor();
+    const tiles = page.locator("[data-tools-tile]");
+    expect(await tiles.count()).toBeGreaterThan(4);
+    await page.keyboard.press("Shift");
+    for (const index of [0, 2, 4]) {
+      await tiles.nth(index).focus();
+      await settled(page);
+      expect(await tiles.nth(index).evaluate((tile) => getComputedStyle(tile).outlineStyle)).toBe("solid");
+    }
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("the photo editor has one head row: the open photo is the last step of the path, its facts stand in the inspector", async () => {
+  for (const width of [1440, 1024]) {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    try {
+      await page.goto(`${server.url.href}?screen=image-open`);
+      await page.locator('[data-k2-part="Workspace"]').waitFor();
+      // no second full-width row under the head
+      expect({ width, rows: await page.locator('[data-k2-part="StatusRow"]').count() }).toEqual({ width, rows: 0 });
+      expect(await page.locator('[data-k2-part="Path"]').textContent()).toContain("IMG_20261121_0912_Espresso.jpg");
+      const inspector = page.getByRole("region", { name: "Bildwerkzeuge" });
+      expect(await inspector.textContent()).toContain("Bild 1 von 4");
+    } finally {
+      await page.close();
+    }
+  }
+}, 30_000);
+
+test("the photo editor's panels say each word once", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    await page.goto(`${server.url.href}?screen=image-open`);
+    const inspector = page.getByRole("region", { name: "Bildwerkzeuge" });
+    await inspector.waitFor();
+    for (const tab of ["Anpassen", "Markieren"]) {
+      await page.getByRole("button", { name: tab, exact: true }).click();
+      // the visible words of headings and buttons in the panel; icon buttons have their own names
+      const words = await inspector.evaluate((panel) =>
+        [...panel.querySelectorAll("h3, button")].map((element) => element.textContent?.trim() ?? "").filter(Boolean),
+      );
+      expect({ tab, duplicates: words.filter((word, index) => words.indexOf(word) !== index) }).toEqual({ tab, duplicates: [] });
+    }
+  } finally {
+    await page.close();
+  }
+}, 30_000);

@@ -1,6 +1,6 @@
 import { createSignal, type JSX, Show } from "solid-js";
 import { render } from "solid-js/web";
-import { Bar, Button, Chip, Input, Pane, Path, StatusRow, Table, Tabs, Text, Workspace } from "../src/v2";
+import { Bar, Button, Chip, HeadSearch, Pane, Path, StatusRow, Table, Tabs, Text, Workspace } from "../src/v2";
 
 // A filtered list as an operations log draws it: a head with views, a search and "…"; a status row with the result,
 // key figures, a loading mark and the order controls, above a large table with a sticky first column, group rows of
@@ -34,6 +34,8 @@ declare global {
      * `marks={false}`, as `missing() > 0 && <Chip …/>` does while nothing is missing.
      */
     __k2Marks?: (state?: "shown" | "none") => void;
+    /** Twelve entries selected, with seven actions: the bar of what can be done with them, as Files draws it; `false` ends the selection. */
+    __k2Selection?: (on?: boolean) => void;
     /** The search of the head takes Escape itself (its onKeyDown calls preventDefault) and counts it. */
     __k2TakeEscape?: boolean;
     __k2Escapes?: number;
@@ -108,6 +110,18 @@ window.__k2MailFact = () => {
 };
 const [chips, setChips] = createSignal<"shown" | "none" | undefined>();
 window.__k2Marks = (state = "shown") => setChips(state);
+const [selecting, setSelecting] = createSignal(false);
+window.__k2Selection = (on = true) => setSelecting(on);
+/** Seven deeds for the selected entries, as Files offers them; the last one destroys. */
+const selectionActions = [
+  { label: "Herunterladen", icon: "download" },
+  { label: "Teilen", icon: "share" },
+  { label: "Verschieben", icon: "folder-symlink" },
+  { label: "Kopieren", icon: "copy" },
+  { label: "Umbenennen", icon: "pencil" },
+  { label: "Als Favorit markieren", icon: "star" },
+  { label: "In den Papierkorb", icon: "trash" },
+];
 const liveBlocked = () =>
   logs() === "until-now" ? "Live nur mit Zeitraum bis jetzt" : logs() === "first-page" ? "Live nur auf der ersten Seite" : undefined;
 
@@ -155,9 +169,7 @@ render(
           }
           end={
             <>
-              <Input
-                type="search"
-                icon="search"
+              <HeadSearch
                 placeholder="Durchsuchen"
                 label="Durchsuchen"
                 onKeyDown={(event) => {
@@ -192,6 +204,9 @@ render(
                           : "4 neu"
               }
               loading={loading()}
+              selection={
+                selecting() ? { count: "12 ausgewählt", actions: selectionActions, clear: { label: "Auswahl aufheben" } } : undefined
+              }
               marks={
                 chips() === "shown" ? (
                   <>

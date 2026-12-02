@@ -82,15 +82,50 @@ const PEOPLE_MODELS = {
   options: MODELS,
 };
 /** The open chat's context as the server reads it: no files or results yet. */
-const contextOf = (chatId: string) => ({
+/** What a chat holds beside its timeline; `results` gives it the mail draft and the two PDFs of mockup v2-assistant v2. */
+const contextOf = (chatId: string, results = false) => ({
   chatId,
   viewerUserId: "user-mira",
   now: FIXTURE_NOW,
   timeZone: "Europe/Berlin",
-  results: [],
+  results: results
+    ? [
+        {
+          key: "file:/Rueckfrage-Berger-Kuechen.eml",
+          kind: "file" as const,
+          title: "Rückfrage an Berger Küchen",
+          description: "Mail-Entwurf, noch nicht gesendet",
+          icon: "mail",
+          deliveredAt: "2026-11-26T09:28:00.000Z",
+          turnId: "turn-4",
+          callId: "call-4",
+          messageSeq: 4,
+          file: { path: "/Rueckfrage-Berger-Kuechen.eml", mediaType: "message/rfc822", size: 2_140 },
+        },
+      ]
+    : [],
   resultsTruncated: false,
-  files: [],
-  fileCount: 0,
+  files: results
+    ? [
+        {
+          path: "/Rechnung-2026-118.pdf",
+          size: 188_416,
+          mediaType: "application/pdf",
+          origin: "user" as const,
+          updatedAt: "2026-11-26T09:20:00.000Z",
+          version: 1,
+        },
+        {
+          path: "/Angebot-2026-031.pdf",
+          size: 98_304,
+          mediaType: "application/pdf",
+          origin: "user" as const,
+          updatedAt: "2026-11-03T10:00:00.000Z",
+          version: 1,
+        },
+      ]
+    : [],
+  fileCount: results ? 2 : 0,
   working: { groups: [], groupCount: 0, looseFiles: [], count: 0, bytes: 0 },
   storage: { usedBytes: 0, maxBytes: 1_000_000_000 },
   sources: [],
@@ -119,6 +154,8 @@ type Scene = {
   placesFailed?: boolean;
   /** The page's clock, when the scene's data has its own day (My apps & automations). */
   now?: string;
+  /** The open chat delivered a result and holds files, so its context stands beside the timeline. */
+  results?: boolean;
 };
 /** A web page the person left open beside the chat, as the server stores the chat's tabs. */
 const storedTabs = (chatId: string) => ({
@@ -244,7 +281,7 @@ const propsOf = (scene: Scene, url: URL) => {
       hasArchived: Boolean(scene.archived),
     },
     initialDoneCount: conversations.filter((conversation) => conversation.isDone).length,
-    // The server lists at most 100 open chats and says when more exist (AI_SIDEBAR_CONVERSATIONS_MAX).
+    // The server lists at most 40 open chats and says when more exist (ASSISTANT_SIDEBAR_CHATS).
     initialMoreConversations: state === "huge",
     initialPlaceChats: scene.placesFailed
       ? null
@@ -264,7 +301,7 @@ const propsOf = (scene: Scene, url: URL) => {
           timeline: [],
         }
       : null,
-    initialContext: open ? contextOf(open.id) : null,
+    initialContext: open ? contextOf(open.id, scene.results) : null,
     initialTabs: open && scene.tabs ? storedTabs(open.id) : null,
     // As the server does: the opened Project stands in the list even where the sidebar has none yet.
     projects: ((opened) => [
@@ -536,7 +573,7 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
       }
     }
     const chatContext = /^\/api\/assistant\/workspace\/conversations\/(\w+)\/context$/.exec(url.pathname);
-    if (chatContext) return route.fulfill({ json: contextOf(chatContext[1]!) });
+    if (chatContext) return route.fulfill({ json: contextOf(chatContext[1]!, scene.results) });
     if (/^\/api\/assistant\/workspace\/projects\/\w+\/context$/.test(url.pathname))
       return route.fulfill({
         json: { projectId: url.pathname.split("/")[5], knowledge: [], files: [], references: [], skills: { items: [] } },
@@ -577,10 +614,12 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
       return route.fulfill({
         json: method === "GET" ? { state: { tabs: [], layout: null, front: null }, revision: 0 } : { conflict: false, revision: 1 },
       });
+    // The operator's logo as the mockup draws it (a dark square with "C"), so pictures of the shell show a logo, not a
+    // blank square.
     if (url.pathname === "/branding/logo")
       return route.fulfill({
         contentType: "image/svg+xml",
-        body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><rect width="20" height="20" rx="5" fill="#334155"/></svg>',
+        body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#0b0b0c"/><text x="16" y="21" text-anchor="middle" font-family="IBM Plex Sans, system-ui, sans-serif" font-size="14" font-weight="600" fill="#ffffff">C</text></svg>',
       });
     unanswered.push(`${method} ${url.pathname}`);
     return route.fulfill({ status: 404, json: { message: "Not found" } });
@@ -617,6 +656,19 @@ const until = async (seen: () => boolean) => {
   while (!seen()) await Bun.sleep(100);
 };
 
+/** Opens the open chat's "…" in the sidebar: its row's menu, which holds the chat's deeds now that no head does. */
+const openChatMenu = async (page: Page) => {
+  const label = await page.evaluate(() => {
+    const current = document.querySelector('[data-k2-part="Nav"] [aria-current="page"]');
+    let node = current?.parentElement ?? null;
+    while (node && !node.querySelector('button[aria-label^="Aktionen für "]')) node = node.parentElement;
+    return node?.querySelector('button[aria-label^="Aktionen für "]')?.getAttribute("aria-label") ?? null;
+  });
+  expect(label).not.toBeNull();
+  await page.locator('[data-k2-part="Nav"]').getByRole("button", { name: label!, exact: true }).click();
+  await settled(page);
+};
+
 /** The search controls a person can see: fields and buttons whose name says "search" (a folded field is 1 px). */
 const visibleSearchControls = (page: Page) =>
   page.evaluate(() =>
@@ -651,6 +703,42 @@ describe("Assistant on v2", () => {
           await context.close();
         }
       }, 60_000);
+  // Mockup v2-assistant v2: a chat that delivered something holds it beside the timeline, its result and its files.
+  for (const view of [wide, phone])
+    test(`${view.name}: a chat with a result and files keeps the v2 rules, and its result is named`, async () => {
+      const { context, page, errors, unanswered } = await open(view, "/app/assistant", { results: true });
+      try {
+        await shoot(page, `${view.name}-chat-results`);
+        expect(await page.locator('[data-k2-part="Loading"]').count()).toBe(0);
+        if (view === wide) {
+          await page.getByText("Rückfrage an Berger Küchen").first().waitFor();
+          // The ported column (mockup `aside.ctx`): its sections in the mockup's order, 320 px at the chat's full
+          // height behind one line, and the timeline ends where the column begins, so no message passes under it.
+          const column = page.getByRole("complementary", { name: "In diesem Chat" });
+          expect(await column.locator(".gv-shead h2").allTextContents()).toEqual(["Ergebnisse1", "Dateien2", "Projekt"]);
+          await column.getByRole("button", { name: "Dateien zur nächsten Nachricht hinzufügen" }).waitFor({ state: "visible" });
+          const frame = await column.evaluate((element) => {
+            const place = element.parentElement!.getBoundingClientRect();
+            const timeline = element.closest(".assistant-chat-layout")!.querySelector(".assistant-chat-messages")!.getBoundingClientRect();
+            return {
+              width: place.width,
+              height: place.height,
+              layout: element.closest(".assistant-chat-layout")!.getBoundingClientRect().height,
+              timelineEnd: timeline.right,
+              start: place.left,
+            };
+          });
+          expect(frame.width).toBe(320);
+          expect(frame.height).toBe(frame.layout);
+          expect(frame.timelineEnd).toBeLessThanOrEqual(frame.start);
+        }
+        expect(await layoutProblems(page)).toEqual([]);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
   for (const state of ["usual", "worst"] as const)
     test.todo(`1024 ${state}: an open chat's head keeps "Neuer Chat" whole beside its path (#4392)`, async () => {
       const { context, page } = await open(narrow, "/app/assistant", { state });
@@ -670,15 +758,20 @@ describe("Assistant on v2", () => {
         await pane.locator('a[href^="/app/assistant/code/c_"]').first().waitFor();
         await settled(page);
         await shoot(page, `${view.name}-apps`);
-        expect(await pane.locator('[data-k2-part="StatusRow"]').textContent()).toContain("Läufe heute");
+        expect(await pane.locator(".ga-statement").textContent()).toContain("Läufe heute");
+        // A heading is never cut: the hero's words stand whole beside the exception chips at every width.
+        const lead = await pane
+          .locator(".ga-lead small")
+          .evaluate((element) => ({ text: element.textContent, scroll: element.scrollWidth, width: element.clientWidth }));
+        expect(lead.scroll).toBeLessThanOrEqual(lead.width);
         if (view === phone) {
           // On the phone the shell's bar holds the one search; New chat floats as the list's main action.
           expect(await page.locator(".k2-fab:visible").textContent()).toContain("Neuer Chat");
           // One search on the phone: the shell's bar; the head's field folds into it.
           expect(await visibleSearchControls(page)).toHaveLength(1);
-          // The status row's end (the exception chips) is hidden on the phone (gap for R); creating in the chat
-          // stays one press away in the head.
-          expect(await page.locator('[data-slot="head"]').getByRole("button", { name: "Im Chat erstellen" }).isVisible()).toBe(true);
+          // The exception chips wrap below the figure on the phone (mockup 390), "Im Chat erstellen" beside them.
+          await pane.locator(".ga-chip").first().waitFor({ state: "visible" });
+          await pane.getByRole("button", { name: "Im Chat erstellen" }).waitFor({ state: "visible" });
         }
         // One row per app, in the server's order, each a link to its Code (the day line's marks are links too).
         const rows = await pane.evaluate((root) =>
@@ -690,9 +783,17 @@ describe("Assistant on v2", () => {
         const titles = ["Wochenbericht Vertrieb", "Rückfragen sammeln", "Stoffpreise prüfen", "Angebote nachfassen"];
         expect(rows).toHaveLength(titles.length);
         for (const [index, title] of titles.entries()) expect(rows[index]).toContain(title);
+        // Every app's name has room in its row at every width (the phone's rows once squeezed it to nothing).
+        const nameWidths = await pane
+          .locator(".ga-cellnm b")
+          .evaluateAll((names) => names.map((name) => name.getBoundingClientRect().width));
+        expect(nameWidths).toHaveLength(titles.length);
+        for (const width of nameWidths) expect(width).toBeGreaterThan(60);
         expect(await layoutProblems(page)).toEqual([]);
         // "Im Chat erstellen" (a symbol with its name in the head) starts a new chat, and My apps gives way to it.
-        await page.locator('[data-slot="head"]').getByRole("button", { name: "Im Chat erstellen" }).click();
+        // HEAD RULE: no head row; "Im Chat erstellen" stands in the content, beside the exceptions.
+        expect(await page.locator('.k2-ws-main > [data-slot="head"]:not([data-toggle-only])').count()).toBe(0);
+        await pane.getByRole("button", { name: "Im Chat erstellen" }).click();
         await until(() => created() === 1);
         await pane.waitFor({ state: "detached" });
         expect(errors).toEqual([]);
@@ -703,30 +804,43 @@ describe("Assistant on v2", () => {
     }, 60_000);
 
   for (const view of [phone, narrow, wide, large])
-    test(`${view.name}: a Project shows its head, what it holds, its chats with the composer, and its context`, async () => {
+    test(`${view.name}: a Project shows its object head and views, its chats under the composer, and its instructions and files`, async () => {
       const { context, page, errors, unanswered } = await open(view, "/app/assistant?project=Prj03", { open: false });
       try {
+        // Ported from mockup v2-assistant v2, screen 3: the Project's own head stands where the path bar stood.
         const pane = page.locator('[data-k2-part="Pane"][aria-label="Buchhaltung 2026"]');
-        await pane.locator('[data-k2-part="RecordHead"]').waitFor();
+        await pane.getByRole("heading", { level: 1, name: "Buchhaltung 2026" }).waitFor();
         await settled(page);
         await shoot(page, `${view.name}-project`);
-        expect(await pane.locator('[data-k2-part="RecordHead"]').textContent()).toBe("Buchhaltung 2026");
-        // What it holds, from the server's read: three chats, two pieces of knowledge, two files, no references.
-        expect((await pane.locator('[data-k2-part="Cells"]').textContent())?.replace(/\s+/g, " ")).toMatch(
-          /Chats\s*3.*Projektwissen\s*2.*Dateien\s*2.*Referenzen\s*0/,
-        );
+        // No path bar: the workspace keeps only its slot for the sidebar's toggle.
+        expect(await page.locator('.k2-ws-main > [data-slot="head"]:not([data-toggle-only])').count()).toBe(0);
+        // Its views, with what each holds from the server's read: three chats; two pieces of knowledge and two files.
+        const views = pane.getByRole("navigation", { name: "Ansichten des Projekts" });
+        expect((await views.getByRole("button").allTextContents()).map((label) => label.replace(/\s+/g, " ").trim())).toEqual([
+          "Chats 3",
+          "Kontext 4",
+          "Einstellungen",
+          ...(view === phone ? [] : ["Neuer Chat"]),
+        ]);
         for (const title of ["Rechnung 2026-118 prüfen", "Mahnung an Kunde Berger formulieren", "Steuerberater: Fragen zur Umsatzsteuer"]) {
-          expect(await pane.getByText(title).count()).toBe(1);
-          // Each chat's settings stay one press away from its row, as in v1.
-          expect(await pane.getByRole("button", { name: `${title} bearbeiten` }).count()).toBe(1);
+          expect(await pane.getByRole("link", { name: title }).count()).toBe(1);
+          // Each chat's settings in its row's menu, as the mockup's ⋯.
+          expect(await pane.getByRole("button", { name: `Aktionen für „${title}“` }).count()).toBe(1);
         }
         expect(await page.getByPlaceholder("Neuen Chat in Buchhaltung 2026 beginnen").count()).toBe(1);
-        if (view !== phone) expect(await page.locator('[data-k2-part="Pane"][aria-label="Projektkontext"]').isVisible()).toBe(true);
-        // The composer starts the Project's new chat: nothing floats over it, and "Neuer Chat" stays in the head.
+        const side = pane.getByRole("complementary", { name: "Projektkontext" });
+        await side.waitFor({ state: view === phone ? "hidden" : "visible" });
+        if (view !== phone) {
+          expect(await side.locator(".gp-shead h2").allTextContents()).toEqual(["Anweisungen", "Dateien2"]);
+          expect(await side.getByRole("button", { name: "Oktober.pdf" }).count()).toBe(1);
+          // "Neuer Chat" starts the Project's chat where it is written: in its composer.
+          await views.getByRole("button", { name: "Neuer Chat" }).click();
+          await page.waitForFunction(() => Boolean(document.activeElement?.closest(".gp-composer")));
+        }
+        // Context holds everything else of the Project (v1's column), so no way of it is lost.
+        await views.getByRole("button", { name: /^Kontext/ }).click();
+        await pane.getByRole("button", { name: "Mahnstufen und Fristen", exact: true }).waitFor();
         expect(await page.locator(".k2-fab:visible").count()).toBe(0);
-        expect(await page.locator('[data-slot="head"]').getByRole("button", { name: "Neuer Chat" }).isVisible()).toBe(true);
-        // One search on the phone: the shell's bar; the head's field (this Project's search) folds into it.
-        if (view === phone) expect(await visibleSearchControls(page)).toHaveLength(1);
         expect(await layoutProblems(page)).toEqual([]);
         expect(errors).toEqual([]);
         expect(unanswered).toEqual([]);
@@ -808,13 +922,16 @@ describe("Assistant on v2", () => {
     }
   }, 60_000);
 
-  test("New chat in the sidebar starts a chat and names it in the head", async () => {
+  test("New chat at the top of the sidebar starts a chat", async () => {
     const { context, page, errors, created } = await open(wide, "/app/assistant");
     try {
-      await page.getByRole("button", { name: "Neuer Chat" }).click();
+      // HEAD RULE: no head row; search and New chat are the two symbols at the top of the sidebar.
+      expect(await page.locator('.k2-ws-main > [data-slot="head"]:not([data-toggle-only])').count()).toBe(0);
+      const nav = page.locator('[data-k2-part="Nav"]');
+      await nav.getByRole("button", { name: "Alle Chats durchsuchen" }).waitFor({ state: "visible" });
+      await nav.getByRole("button", { name: "Neuer Chat" }).click();
       await page.waitForURL(/conversation=New001/);
       expect(created()).toBe(1);
-      expect(await page.locator('[data-k2-part="Path"]').textContent()).toContain("Neuer Chat");
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -864,13 +981,10 @@ describe("Assistant on v2", () => {
     }
   }, 90_000);
 
-  test("a chat is renamed in its settings from the head's menu", async () => {
+  test("a chat is renamed in its settings from its row's menu in the sidebar", async () => {
     const { context, page, errors } = await open(wide, "/app/assistant");
     try {
-      await page
-        .locator('[data-k2-workspace] [data-slot="head"]')
-        .getByRole("button", { name: "Weitere Aktionen für diesen Chat" })
-        .click();
+      await openChatMenu(page);
       await page.getByRole("menuitem", { name: "Chat bearbeiten …" }).click();
       await page.getByRole("textbox", { name: "Name" }).waitFor();
       expect(errors).toEqual([]);
@@ -882,10 +996,7 @@ describe("Assistant on v2", () => {
   test("a chat is archived after the question and the page leaves it", async () => {
     const { context, page, errors, posted } = await open(wide, "/app/assistant");
     try {
-      await page
-        .locator('[data-k2-workspace] [data-slot="head"]')
-        .getByRole("button", { name: "Weitere Aktionen für diesen Chat" })
-        .click();
+      await openChatMenu(page);
       await page.getByRole("menuitem", { name: "Archivieren …" }).click();
       await page.getByRole("alertdialog").getByRole("button", { name: "Chat archivieren" }).click();
       await page.waitForURL((url) => !url.search.includes("conversation="));
@@ -896,19 +1007,17 @@ describe("Assistant on v2", () => {
     }
   }, 60_000);
 
-  test("the search of every chat opens Cloud's search in the Assistant's chats", async () => {
+  test("the sidebar's search symbol opens Cloud's search with the Assistant's chats as its scope, no field of its own", async () => {
     const { context, page, errors } = await open(wide, "/app/assistant");
     try {
-      const search = page.getByRole("searchbox", { name: "Alle Chats durchsuchen" });
-      await search.fill("Rechnung");
-      await search.press("Enter");
+      expect(await page.getByRole("searchbox").count()).toBe(0);
+      await page.locator('[data-k2-part="Nav"]').getByRole("button", { name: "Alle Chats durchsuchen" }).click();
       const searches = await page.waitForFunction(
         () =>
           (window as unknown as { assistantV2Searches: unknown[] }).assistantV2Searches.length > 0 &&
           (window as unknown as { assistantV2Searches: unknown[] }).assistantV2Searches,
       );
       expect(JSON.stringify(await searches.jsonValue())).toContain('"appId":"assistant"');
-      expect(JSON.stringify(await searches.jsonValue())).toContain('"query":"Rechnung"');
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -956,7 +1065,7 @@ describe("Assistant on v2", () => {
         expect(counts.loading).toBe(0);
         if (state === "huge") {
           expect(await page.getByRole("button", { name: "Weitere Chats …" }).count()).toBe(1);
-          // The sidebar's bound keeps the page small: 100 chats stay under 1,200 elements.
+          // The sidebar's bound keeps the page small: its 40 chats stay under 1,200 elements.
           expect(counts.all).toBeLessThan(1_200);
         }
         expect(errors).toEqual([]);
@@ -971,7 +1080,7 @@ describe("Assistant on v2", () => {
     const { context, page, errors } = await open(phone, "/app/assistant", { tabs: true });
     try {
       expect(await page.locator('[data-k2-part="Pane"][aria-label="Chat"]').getAttribute("data-detail")).toBe("");
-      expect(await page.locator('[data-k2-part="Pane"][aria-label="Offene Tabs des Chats"]').isVisible()).toBe(false);
+      await page.locator('[data-k2-part="Pane"][aria-label="Offene Tabs des Chats"]').waitFor({ state: "hidden" });
       const composer = await page.locator(".assistant-chat-composer").boundingBox();
       expect(composer && composer.y + composer.height <= phone.height).toBe(true);
       await shoot(page, "390-chat-with-tabs");
@@ -981,11 +1090,28 @@ describe("Assistant on v2", () => {
     }
   }, 60_000);
 
-  const openInThisChat = async (page: Page) => {
-    await page.locator('[data-k2-workspace] [data-slot="head"]').getByRole("button", { name: "Weitere Aktionen für diesen Chat" }).click();
-    // On the phone the menu is a sheet that slides in (also with reduced motion); press its entry once it rests, as the
-    // ui's own menu tests do.
-    await settled(page);
+  const openInThisChat = async (page: Page, phoneMenu = false) => {
+    if (phoneMenu) {
+      // The phone has no sidebar: the shell's menu holds the open chat's row with its deeds (tested in the shell); the
+      // deed runs as a tap there would run it.
+      const ran = await page.evaluate(async () => {
+        type Item = { id: string; label: string; active?: boolean; actions?: Item[]; children?: Item[] };
+        const state = (
+          window as unknown as {
+            __cloudWorkspaceNavigation?: { navigation: { items: () => Item[]; activate: (id: string) => Promise<void> } };
+          }
+        ).__cloudWorkspaceNavigation;
+        const flat = (list: Item[]): Item[] => list.flatMap((item) => [item, ...flat(item.children ?? [])]);
+        const open = flat(state?.navigation.items() ?? []).find((item) => item.active && item.actions?.length);
+        const deed = open?.actions?.find((action) => action.label === "In diesem Chat");
+        if (!state || !deed) return false;
+        await state.navigation.activate(deed.id);
+        return true;
+      });
+      expect(ran).toBe(true);
+      return;
+    }
+    await openChatMenu(page);
     await page.getByRole("menuitem", { name: "In diesem Chat" }).click();
   };
 
@@ -997,7 +1123,7 @@ describe("Assistant on v2", () => {
       await tabs.waitFor();
       await tabs.getByText("Kontext").first().waitFor();
       expect(await page.locator('[data-k2-part="Pane"][aria-label="Chat"]').count()).toBe(1);
-      expect(await page.locator(".assistant-chat-composer").isVisible()).toBe(true);
+      await page.locator(".assistant-chat-composer").waitFor({ state: "visible" });
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -1007,10 +1133,10 @@ describe("Assistant on v2", () => {
   test("phone: In diesem Chat is the page with exactly one way back, which returns to the chat with the focus", async () => {
     const { context, page, errors } = await open(phone, "/app/assistant");
     try {
-      await openInThisChat(page);
+      await openInThisChat(page, true);
       const detail = page.locator('[data-k2-part="Pane"][aria-label="Offene Tabs des Chats"][data-detail]');
       await detail.waitFor();
-      expect(await page.locator('[data-k2-part="Pane"][aria-label="Chat"]').isVisible()).toBe(false);
+      await page.locator('[data-k2-part="Pane"][aria-label="Chat"]').waitFor({ state: "hidden" });
       // One way back: the pane's own; v1's "back to the chat" above the tabs stays away.
       const back = page.locator('[data-k2-part="Back"]').filter({ visible: true });
       expect(await back.count()).toBe(1);
@@ -1035,7 +1161,7 @@ describe("Assistant on v2", () => {
       await back.getByRole("button").or(back.getByRole("link")).first().click();
       // Back in the chat, the tabs give way: one pane at a time.
       await page.locator('[data-k2-part="Pane"][aria-label="Offene Tabs des Chats"]').waitFor({ state: "hidden" });
-      expect(await page.locator(".assistant-chat-composer").isVisible()).toBe(true);
+      await page.locator(".assistant-chat-composer").waitFor({ state: "visible" });
       await page.waitForFunction(() => document.activeElement !== document.body);
       expect(await page.evaluate(() => document.activeElement?.closest(".assistant-chat-composer") !== null)).toBe(true);
       expect(errors).toEqual([]);
@@ -1118,7 +1244,7 @@ describe("Assistant on v2", () => {
   test("a Project's settings open as a page from its head, save, and return to the Project", async () => {
     const { context, page, errors, unanswered, posted } = await open(wide, "/app/assistant?project=Prj03", { open: false });
     try {
-      await page.getByRole("button", { name: "Projekt-Einstellungen" }).click();
+      await page.getByRole("button", { name: "Einstellungen", exact: true }).click();
       const pane = page.locator('[data-k2-part="Pane"][aria-label="Projekt-Einstellungen"]');
       const name = pane.getByRole("textbox", { name: "Name" });
       await name.waitFor();
@@ -1149,9 +1275,9 @@ describe("Assistant on v2", () => {
       expect(calls.filter((call) => call.startsWith("GET /api/ai/projects/Prj03/access"))).toEqual([]);
       await page.locator('[data-k2-part="Nav"]').getByRole("link", { name: "Werkstatt Angebote" }).click();
       await until(() => new URL(page.url()).search === "?project=Prj01");
-      await page.getByRole("button", { name: "Projekt-Einstellungen" }).waitFor();
+      await page.getByRole("button", { name: "Einstellungen", exact: true }).waitFor();
       expect(await settings.count()).toBe(0);
-      await page.getByRole("button", { name: "Projekt-Einstellungen" }).click();
+      await page.getByRole("button", { name: "Einstellungen", exact: true }).click();
       expect(await settings.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Werkstatt Angebote");
       await until(() => calls.some((call) => call.startsWith("GET /api/ai/projects/Prj01/access")));
       expect(errors).toEqual([]);
@@ -1169,7 +1295,7 @@ describe("Assistant on v2", () => {
       await name.waitFor();
       await page.locator('[data-k2-part="Nav"]').getByRole("link", { name: "Werkstatt Angebote" }).click();
       await until(() => new URL(page.url()).search === "?project=Prj01");
-      await page.getByRole("button", { name: "Projekt-Einstellungen" }).waitFor();
+      await page.getByRole("button", { name: "Einstellungen", exact: true }).waitFor();
       // Every name the settings page shows on its way back, picture by picture.
       await page.evaluate(() => {
         const seen: string[] = [];

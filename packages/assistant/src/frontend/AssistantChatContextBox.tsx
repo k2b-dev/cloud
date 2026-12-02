@@ -370,6 +370,8 @@ export function AssistantChatContextPlaces(props: {
   onSheet: () => void;
   /** Whether the head row with the title and "In diesem Chat" stands above the timeline; the v2 page puts both in its head. */
   head?: boolean;
+  /** The v2 page's own column (ported from its mockup) in place of the island. */
+  column?: () => JSX.Element;
 }) {
   const copy = useCopy();
   const host = createChatContextHost({ onSheet: () => props.onSheet() });
@@ -426,15 +428,22 @@ export function AssistantChatContextPlaces(props: {
           sources or files; the chat's Project is named by the page's head. v1 keeps its column as it was, so its head
           row and column never swap places while a chat streams. */}
       <div class="assistant-context-boxcol" data-empty={props.head === false && contextEmpty() ? "" : undefined}>
-        <AssistantChatContextBox
-          variant="island"
-          state={props.state}
-          actions={props.actions}
-          project={props.project}
-          frozen={freeze.frozen}
-          handlers={freeze.handlers}
-          headingId="assistant-chat-context-title"
-        />
+        <Show
+          when={props.column}
+          fallback={
+            <AssistantChatContextBox
+              variant="island"
+              state={props.state}
+              actions={props.actions}
+              project={props.project}
+              frozen={freeze.frozen}
+              handlers={freeze.handlers}
+              headingId="assistant-chat-context-title"
+            />
+          }
+        >
+          {(column) => column()()}
+        </Show>
       </div>
       <AnchoredPopover
         anchor={host.anchor()}

@@ -794,9 +794,10 @@ describe("Gustav", () => {
         await list
           .getByRole("img", { name: "Läufe heute: 1 Lauf erfolgreich, 1 fehlgeschlagen, 1 geplanter Start" })
           .waitFor({ state: "attached" });
-        const hero = await list.locator('[data-k2-part="StatusRow"]').textContent();
+        // The port of mockup screen 2: today's runs as the figure, the exceptions beside it.
+        const hero = await list.locator(".ga-statement").textContent();
         expect(hero).toContain("Läufe heute");
-        expect(hero).toContain("1 braucht dich · Stoffpreise prüfen");
+        expect(hero).toContain("1 braucht dich");
         // Explanations stand in the empty state only.
         expect(await list.getByText("Dein Code läuft als du, mit deinen Rechten und nicht mehr.").count()).toBe(0);
         // The schedule is the second line of the name; the phone shows when the app runs next instead.
@@ -830,13 +831,14 @@ describe("Gustav", () => {
         await until(async () => (await appRows(h.page)).some((row) => row.includes(LONG.title)));
         await settled(h.page);
         if (view === desktop) {
-          const title = appsPane(h.page).locator(`.k2-cell-line:has(a.k2-row-open:text-is("${LONG.title}"))`);
+          // The name leads its row's link (mockup screen 2: mark, name, then its schedule and last run on the same line).
+          const title = appsPane(h.page).locator(`a.ga-cellnm b:text-is("${LONG.title}")`);
           const lines = await title.evaluate((element) =>
             Math.round(element.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(element).lineHeight)),
           );
           expect(lines).toBe(1);
-          expect(await title.locator("a.k2-row-open").textContent()).toBe(LONG.title);
-          // The schedule stands in its own column, not under the name.
+          expect(await title.textContent()).toBe(LONG.title);
+          // The schedule follows the name in its row.
           expect((await appRows(h.page)).find((entry) => entry.includes(LONG.title))).toContain("Alle 15 Minuten");
         }
         expect(h.errors).toEqual([]);

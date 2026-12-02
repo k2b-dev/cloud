@@ -46,13 +46,15 @@ const islandProps = (html: string): ComponentProps<typeof AssistantWorkspace> =>
   const island = parser
     .parseFromString(html, "text/html")
     .querySelector('solid-island:is([data-file="AssistantWorkspace.island.tsx"], [data-file="AssistantPanel.island.tsx"])');
-  return fromJSON(JSON.parse(island?.getAttribute("data-props") ?? "null"));
+  return fromJSON(JSON.parse(island?.firstChild?.nodeValue?.replace(/^ssr-props:/, "") ?? "null"));
 };
 const codeSeed = (html: string) => {
   const island = parser
     .parseFromString(html, "text/html")
     .querySelector('solid-island:is([data-file="AssistantWorkspace.island.tsx"], [data-file="AssistantPanel.island.tsx"])');
-  const props: ComponentProps<typeof AssistantWorkspace> = fromJSON(JSON.parse(island?.getAttribute("data-props") ?? "null"));
+  const props: ComponentProps<typeof AssistantWorkspace> = fromJSON(
+    JSON.parse(island?.firstChild?.nodeValue?.replace(/^ssr-props:/, "") ?? "null"),
+  );
   return props.code;
 };
 /** The Code destinations load their code in the browser; the server renders their loading surface. */
@@ -352,6 +354,61 @@ test.each(["/app/assistant", "/app/assistant/panel"])(
   },
 );
 
+test("the live cursor is read before any read of the first view, so no change between them is lost", async () => {
+  // The contract of `aiLive` (packages/cloud/src/ai/live.ts): cursor first, then the snapshot. A cursor read beside the
+  // snapshot would miss an event that lands between the two, and the sidebar and chat would stay stale.
+  let cursorRead = false;
+  const readsBeforeCursor: string[] = [];
+  const watch = (name: string) => {
+    if (!cursorRead) readsBeforeCursor.push(name);
+  };
+  spies.push(
+    spyOn(live.aiLive, "cursor").mockImplementation(async () => {
+      // Several turns of the event loop, so a read started beside the cursor would show here.
+      for (let turn = 0; turn < 5; turn++) await Promise.resolve();
+      cursorRead = true;
+      return "s6t.cloud-live-core.0";
+    }),
+  );
+  spies.push(
+    spyOn(sidebar, "loadAssistantSidebarSnapshot").mockImplementation(async () => {
+      watch("sidebar");
+      return {
+        counts: { unread: 0, needsAttention: 0, places: { total: 0, unread: 0, needsAttention: 0 }, hasArchived: false },
+        projects: [],
+        doneCount: 0,
+        questions: { items: [], count: 0 },
+        conversations: [chat],
+      };
+    }),
+  );
+  spies.push(
+    spyOn(ai.aiConversations, "getConversationByShortId").mockImplementation(async () => {
+      watch("chat");
+      return chat;
+    }),
+  );
+  spies.push(spyOn(ai.aiConversations, "markConversationViewed").mockResolvedValue(true));
+  spies.push(spyOn(ai.aiConversations, "listConversationTimeline").mockResolvedValue([]));
+  spies.push(spyOn(chatContext, "loadAssistantChatContextSnapshot").mockResolvedValue(null));
+  spies.push(
+    spyOn(chatWorkspace, "loadAssistantChatWorkspace").mockResolvedValue({ state: { tabs: [], layout: null, front: null }, revision: 0 }),
+  );
+  spies.push(
+    spyOn(ai, "loadAiStreamState").mockResolvedValue({
+      type: "state",
+      conversation: chat,
+      messages: [],
+      hasMoreMessages: false,
+      activeTurn: null,
+    }),
+  );
+  const response = await request(`https://cloud.example.test/app/assistant?conversation=${chat.shortId}`);
+  expect(response.status).toBe(200);
+  expect(cursorRead).toBe(true);
+  expect(readsBeforeCursor).toEqual([]);
+});
+
 test("?approvals=1 renders Waiting for you without selecting a chat, and the row stays when nothing waits", async () => {
   spies.push(
     spyOn(sidebar, "loadAssistantSidebarSnapshot").mockResolvedValue({
@@ -448,6 +505,7 @@ test("My apps & automations shows only for a person with Code, and ?code=1 seeds
   const seed = codeSeed(view);
   expect(seed).toMatchObject({ has: true, open: true, page: { items: [{ id: "c_week01", title: "Weekly sales report" }] } });
   const list = renderSeeded(AssistantAppsV2, {
+    onCreateInChat: () => undefined,
     userId: user.id,
     timeZone: "UTC",
     initial: seed?.page,
@@ -510,7 +568,7 @@ test("an unknown Code answer keeps the entry, and the list shows its error with 
   const seed = codeSeed(view);
   // A failed list is part of the seed, so the loaded view shows the error instead of asking Core again.
   expect(seed).toMatchObject({ has: true, open: true, page: null });
-  const list = renderSeeded(AssistantAppsV2, { userId: user.id, timeZone: "UTC", initial: null });
+  const list = renderSeeded(AssistantAppsV2, { onCreateInChat: () => undefined, userId: user.id, timeZone: "UTC", initial: null });
   expect(list).toContain("Your automations could not be loaded.");
   expect(list).toContain('data-k2-part="Failed"');
   expect(list).toContain("Retry");
@@ -899,5 +957,5 @@ test("live dictation availability reaches the composer only when the platform al
   const html = await (await request("https://cloud.example.test/app/assistant")).text();
   expect(status).toHaveBeenCalledWith({ type: "user", userId: user.id });
   // The island props carry the flag; the status asks for this person's own access subject.
-  expect(html).toContain("liveDictationAvailable&quot;");
+  expect(html).toContain('"liveDictationAvailable"');
 });

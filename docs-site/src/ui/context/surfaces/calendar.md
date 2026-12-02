@@ -148,7 +148,8 @@ when the page shows the views elsewhere, such as tabs in its head; the view
 commands stay. Below a 40 rem wide head, such as on a phone, the head is one
 row: the arrows, the title, which ends in "…" before anything moves to a
 second row, Today, and the views as a menu that names the view on screen
-("Week ▾"), never a segmented control. The button opens its list through
+("Week ▾"), never a segmented control. `toolbarContent` that does not fit
+beside the arrows and Today takes a second row; it never covers an arrow. The button opens its list through
 `popovertarget`, and the views in it are the switcher's links, so the server's page
 switches views before any script runs. `getDateHref`, `getViewHref`, and
 `getEventHref` keep navigation functional in the server response.
@@ -198,8 +199,9 @@ Without `range`, the month view shows one month and pages: the arrow keys
 page at the edge of the grid, and a new month starts without a selection.
 
 With `range`, the month view scrolls through the weeks of `range` from top to
-bottom, without stops. Five rows share the height below the weekday row,
-which stays in place. The week in the middle of the view sets the month in
+bottom, without stops. Six rows share the height below the weekday row,
+which stays in place, so a month shows all of its weeks when it opens, also
+when it needs six. The week in the middle of the view sets the month in
 focus by its middle day (Thursday when weeks start on Monday): the header
 names that month, and the days of other months are dimmed. Each 1st names its
 month, such as “Nov 1” or “1. Nov”. While the weeks glide by, a label names the
@@ -403,8 +405,15 @@ and the visible hours.
   free time shows in the column under the pointer or the focus, or after a
   tap on a touch screen. A click on empty time selects an hour, a
   double-click or a drag creates; a second tap on a touch screen proposes an
-  hour with handles for its start and end. Drawing shows the live length,
-  such as "14:00–15:30 · 1 hr 30 min", on 15 minutes, with Shift on 5.
+  hour with handles for its start and end. A finger draws after a long
+  press, so a swipe still scrolls; the edges scroll while it draws. Drawing
+  shows the live length, such as "14:00–15:30 · 1 hr 30 min", as a ghost
+  entry on 15 minutes, with Shift on 5, and moves nothing; releasing opens
+  the quick create at that range, and Escape cancels. On focused free time,
+  Shift+Down and Shift+Up move the end of its proposal by 15 minutes; the
+  ghost shows the range, a screen reader hears it ("Tuesday, October 6,
+  10:00–11:30"), and Enter creates it. Drawing needs `renderQuickCreate` or
+  `onSlotActivate`, the same contract as the rest of creating.
 - **Dragging in.** `controller.dragIn(event, item, onDrop)` follows a pointer
   that pressed an entry outside the calendar, such as a task in a list below
   the day view: the entry follows the pointer, the free time under it says

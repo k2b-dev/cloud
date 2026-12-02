@@ -2,6 +2,7 @@ import { listLegalLinks, listWidgets } from "@k2b/cloud";
 import { hasRole, type Role, type RuntimeAppMeta, type User, widgetKey } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import { expectUserBackedActor, getDateConfig, getLocale } from "@k2b/cloud/server";
+import { loadWidgetsWithin } from "@k2b/cloud/server/widgets-within";
 import { getDisplayRuntimeContext, getLocalizedRuntimeContext, Layout } from "@k2b/cloud/ssr";
 import { ScrollArea } from "@k2b/ui";
 import { ssr } from "../config";
@@ -19,6 +20,7 @@ import {
 } from "../shared";
 import DashboardHome from "./DashboardHome.island";
 import { dashboardMessages } from "./messages";
+import { widgetRequestOf } from "./widget-board";
 
 /** Settings from the cookie that held them before they moved to the account; read once for people who never returned. */
 const readLegacyCookie = (cookieHeader: string) => {
@@ -33,6 +35,19 @@ const readLegacyCookie = (cookieHeader: string) => {
     return null;
   }
 };
+
+/**
+ * How long the server render waits for the board's widgets before it sends the page; a widget that answers later
+ * loads in the browser. Measured (20 calls each against the test Postgres): the slowest built-in handler's p95 is
+ * 6.7 ms (spaces/today, CI run 45772333857, lines `widget-timing <app>/<widget>` of scripts/fixtures/widget-timing.ts;
+ * weather was timed without a saved place, so without its forecast request, and gateway-ops/health was skipped in
+ * that run), and Core's stream for four widgets is p95 0.9 ms, max 11.3 ms (line `widget-timing core/stream` of
+ * packages/cloud/src/server/widgets-within.integration.test.ts). Earlier readings of 26.8–44.9 ms for Core's stream
+ * came from no test that prints them, probably with the signing key made on the first call. Neither measure holds the network between Core and the apps;
+ * 160 ms (about nine times 6.7 + 11.3) leaves that room. A widget that misses it is asked twice: by the server
+ * render, which stops reading, and by the browser.
+ */
+const DASHBOARD_WIDGET_BUDGET_MS = 160;
 
 const mayUse = (requiresRoles: readonly Role[], user: User) =>
   requiresRoles.length === 0 || requiresRoles.some((role) => hasRole(user, role));
@@ -117,6 +132,18 @@ export default ssr<AuthContext>(async (c) => {
     }
   }
   const { shown, kept } = board ? splitDashboardBoard(board, catalog) : { shown: defaultDashboardBoard(catalog), kept: [] };
+  // The widgets the board shows, asked through Core with the person's own credentials as the browser would ask them.
+  // The person's own credentials ask; a request without any (none reaches this signed-in page) loads in the browser.
+  const cookie = c.req.header("cookie");
+  const authorization = c.req.header("authorization");
+  const { answered } =
+    cookie || authorization
+      ? await loadWidgetsWithin(
+          { cookie, authorization, locale, signal: c.req.raw.signal, requestId: c.req.header("x-request-id") },
+          shown.map(widgetRequestOf),
+          { budgetMs: DASHBOARD_WIDGET_BUDGET_MS },
+        )
+      : { answered: {} };
 
   return () => (
     <Layout c={c} title={t.title} fullPage>
@@ -131,6 +158,7 @@ export default ssr<AuthContext>(async (c) => {
           board={shown}
           kept={kept}
           followsDefault={board === null}
+          answered={answered}
         />
       </ScrollArea>
     </Layout>
