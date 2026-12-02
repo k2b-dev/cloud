@@ -74,7 +74,8 @@ const withPage = async (run: (page: Page) => Promise<void>, chunk: (route: Route
   const errors = pageErrors(page);
   try {
     await page.route(`**/${chunkName}`, chunk);
-    await page.goto(`http://localhost:${server.port}/`);
+    // WebKit holds the load event back for a pending chunk, which is what these tests hold
+    await page.goto(`http://localhost:${server.port}/`, { waitUntil: "commit" });
     await page.waitForFunction(() => window.__mounted === true);
     await settled(page);
     await run(page);
@@ -110,6 +111,7 @@ for (const way of ["the keyboard on the box", "the keyboard on the row", "a tap 
       else if (way === "the keyboard on the row")
         await tab(page, page.getByRole("button", { name: "List Stadtwerke Auental", exact: true }));
       else {
+        await settled(page);
         const place = (await box(page).boundingBox())!;
         await page.touchscreen.tap(place.x + place.width / 2, place.y + place.height / 2);
       }
