@@ -1,4 +1,4 @@
-import { Bar, Nav, Pane, Text, Workspace } from "../src/v2";
+import { Bar, type MenuEntry, Nav, Pane, Text, Workspace } from "../src/v2";
 
 declare global {
   interface Window {
@@ -11,6 +11,10 @@ const did = (deed: string) => () => {
   window.__navDeeds = [...(window.__navDeeds ?? []), deed];
 };
 const create = { label: "Neue Rechnung", icon: "plus", onClick: did("create") };
+const choices: readonly MenuEntry[] = [
+  { label: "Rechnung", onClick: did("rechnung") },
+  { label: "Weitere", items: [{ label: "Gutschrift", onClick: did("gutschrift") }] },
+];
 
 // A sidebar as the approved compact mockup draws it (01.12.): the app's name with its search, two groups with labels,
 // plain entries with counts, a fold with a quiet line under its name that holds the open entry one level further in,
@@ -26,7 +30,7 @@ export function Frame(props: { headless?: boolean }) {
           title="Auftrag"
           icon="briefcase"
           actions={[{ label: "Im Auftrag suchen", icon: "search", onClick: did("search") }]}
-          primary={create}
+          primary={props.headless ? { ...create, items: choices } : create}
           groups={[
             {
               label: "Kunden",
@@ -65,7 +69,7 @@ export function Frame(props: { headless?: boolean }) {
               label: "Geld",
               items: [
                 { label: "Fälligkeiten", icon: "calendar-due", count: 9, href: "#faellig" },
-                { label: "Konten", icon: "building-bank", href: "#konten" },
+                { label: "Konten", icon: "building-bank", href: "#konten", menu: choices },
                 { label: "Offene Posten", icon: "arrows-join-2", count: 12, href: "#opos" },
               ],
             },

@@ -423,3 +423,53 @@ test("a deed of the head that has the focus hands it to the same deed in the sid
     }
   });
 });
+
+/** The focused control's name, and where it stands. */
+const focusedAt = (page: Page) =>
+  page.evaluate(() => [
+    document.activeElement?.getAttribute("aria-label"),
+    document.activeElement?.closest(".k2-ws-side") ? "sidebar" : document.activeElement?.matches(".k2-grip") ? "seam" : "elsewhere",
+  ]);
+const openSubmenu = async (page: Page) => {
+  await page.getByRole("menuitem", { name: "Weitere" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await page.getByRole("menuitem", { name: "Gutschrift" }).waitFor({ state: "visible" });
+};
+
+for (const submenu of [false, true]) {
+  const which = submenu ? "a submenu" : "a menu";
+  test(`${which} of a deed in the head closes as the sidebar opens, and the sidebar's deed takes the focus`, async () => {
+    await withPage(
+      async (page) => {
+        await shut(page);
+        await page.locator(".k2-ws-deeds").getByRole("button", { name: "Neue Rechnung" }).click();
+        await page.getByRole("menuitem", { name: "Rechnung", exact: true }).waitFor({ state: "visible" });
+        if (submenu) await openSubmenu(page);
+        else await page.getByRole("menuitem", { name: "Rechnung", exact: true }).focus();
+        await page.keyboard.press("Control+Alt+KeyS");
+        await page.locator(".k2-ws-side").waitFor({ state: "visible" });
+        await page.getByRole("menu").first().waitFor({ state: "detached" });
+        await settled(page);
+        expect(await focusedAt(page)).toEqual(["Neue Rechnung", "sidebar"]);
+        // it is a live button: its own menu opens
+        await page.keyboard.press("Enter");
+        await page.getByRole("menuitem", { name: "Rechnung", exact: true }).waitFor({ state: "visible" });
+      },
+      { head: false },
+    );
+  });
+
+  test(`${which} of an entry closes as the sidebar shuts, and the seam takes the focus`, async () => {
+    await withPage(async (page) => {
+      await page.getByRole("button", { name: "Aktionen für Konten" }).focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("menuitem", { name: "Rechnung", exact: true }).waitFor({ state: "visible" });
+      if (submenu) await openSubmenu(page);
+      await page.keyboard.press("Control+Alt+KeyS");
+      await page.locator(".k2-ws-side").waitFor({ state: "hidden" });
+      await page.getByRole("menu").first().waitFor({ state: "detached" });
+      await settled(page);
+      expect(await focusedAt(page)).toEqual(["Seitenleiste – ziehen oder Eingabe zum Ausklappen", "seam"]);
+    });
+  });
+}

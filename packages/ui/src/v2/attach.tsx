@@ -351,15 +351,26 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
       if (element.hasAttribute("data-collapsed") === collapsed) return;
       // The focus on what goes away moves, so it is never lost: from the sidebar that shuts to the seam that brings it
       // back, and from a deed in the head, which leaves as the sidebar opens, to the same deed in the sidebar (found by
-      // its name, the order differs) or else the seam.
-      const focused = document.activeElement;
-      const inside = collapsed && aside.contains(focused);
+      // its name, the order differs) or else the seam. An open menu of what goes away holds the focus outside of it (its
+      // popup stands at the end of the page): it closes first, with its submenus, and counts as its button.
+      const leaving = collapsed ? aside : head?.querySelector(":scope > .k2-ws-deeds");
+      const menu = leaving?.querySelector<HTMLElement>('[aria-haspopup][aria-expanded="true"]');
+      menu?.click();
+      const from = menu ?? (leaving?.contains(document.activeElement) ? document.activeElement : undefined);
       const nameOf = (deed: Element) => deed.getAttribute("aria-label") ?? deed.textContent?.trim();
-      const deed = collapsed ? undefined : (focused?.closest(".k2-ws-deeds .k2-btn") ?? undefined);
       element.toggleAttribute("data-collapsed", collapsed);
-      if (inside) seam.focus();
-      if (deed && head?.contains(deed))
-        ([...aside.querySelectorAll<HTMLElement>(".k2-nav-primary .k2-btn")].find((each) => nameOf(each) === nameOf(deed)) ?? seam).focus();
+      if (from) {
+        const counterpart = collapsed
+          ? undefined
+          : [...aside.querySelectorAll<HTMLElement>(".k2-nav-primary .k2-btn")].find((each) => nameOf(each) === nameOf(from));
+        const target = counterpart ?? seam;
+        target.focus();
+        // a menu gives its focus back once it has closed, to a button that is hidden by now
+        if (menu)
+          requestAnimationFrame(() => {
+            if (document.activeElement !== target && (document.activeElement ?? document.body) === document.body) target.focus();
+          });
+      }
       wakeSeam?.();
       // the page's mark follows, so a Workspace an island renders later starts the same way (`WorkspaceLayout`)
       document.querySelector("[data-k2-workspace-layout]")?.toggleAttribute("data-sidebar-collapsed", collapsed);
