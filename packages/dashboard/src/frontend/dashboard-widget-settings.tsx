@@ -50,7 +50,7 @@ const SettingField = (props: {
       return (
         <Field label={field.label}>
           <Input
-            value={text() ?? ""}
+            value={text() ?? field.default ?? ""}
             placeholder={field.placeholder}
             maxLength={field.maxLength ?? WIDGET_SETTING_TEXT_MAX_LENGTH}
             onInput={(value) => props.onChange(value)}
@@ -58,7 +58,8 @@ const SettingField = (props: {
         </Field>
       );
     case "resource": {
-      const chosen = () => (typeof props.value === "object" ? props.value : undefined);
+      const chosen = (): { type: string; id: string; title?: string } | undefined =>
+        typeof props.value === "object" ? props.value : field.default === undefined ? undefined : { type: field.type, id: field.default };
       const choose = async () => {
         // the picker loads when a person chooses: it brings the search of every app, which the start page never needs
         const { openCloudResourcePicker } = await import("@k2b/cloud/browser/resource-picker");

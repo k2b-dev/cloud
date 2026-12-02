@@ -112,7 +112,7 @@ export default function BasesOverview(props: Props) {
               <Tiles
                 variant="card"
                 label="Bases"
-                // k2b-ui gap: card stats have no href or quiet chevron; the card owns their one destination.
+                // a card with its own href owns its one destination, so its stats stay plain
                 items={
                   props.empty
                     ? []
