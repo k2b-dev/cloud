@@ -952,8 +952,12 @@ for (const next of ["retry", "page"] as const)
       await notice.waitFor({ state: "visible" });
       if (next === "retry") {
         blocked = false;
+        // the notice leaves at the press; the module arrives after it, and only from then on does the rail hold a focus
+        const loaded = page.waitForResponse((response) => response.url().endsWith(`/${built.liveChunk}`));
         await notice.getByRole("button", { name: "Erneut versuchen" }).click();
         await notice.waitFor({ state: "detached" });
+        await loaded;
+        await settled(page);
         // the module is there: the focus the rail holds is handed on to the host as the phone takes the rail
         await page.locator(".k2-ws-side a.k2-ni", { hasText: "Eingang" }).focus();
         await page.setViewportSize({ width: 390, height: 800 });
