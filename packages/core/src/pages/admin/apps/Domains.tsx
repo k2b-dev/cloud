@@ -3,7 +3,7 @@ import { dates } from "@k2b/stdlib";
 import { query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Chip, Dialog, Empty, Failed, List, Loading, Menu, type MenuEntry, Notice, Row } from "@k2b/ui/v2";
-import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import StateWord from "../_area/StateWord";
 import { failure, STALE } from "./domains-api";
 import { domainError, domainsMessages } from "./domains-messages";
@@ -44,9 +44,9 @@ export default function Domains(props: DomainsProps) {
 
   const domains = query.create({
     source: () => ({ revision: domainsState.revision() }),
-    initial: props.initial ? { source: { revision: 0 }, data: props.initial } : undefined,
+    initial: { source: { revision: domainsState.revision() }, data: props.initial },
     isSameSource: (a, b) => a.revision === b.revision,
-    load: async (_, { abortSignal }): Promise<AppDomainEntry[]> => {
+    load: async (_, { abortSignal }): Promise<AppDomainEntry[] | null> => {
       const response = await api[":appId"].domains.$get({ param: { appId: props.app.id } }, { init: { signal: abortSignal } });
       if (!response.ok) throw new Error(t().loadFailed);
       const date = Date.parse(response.headers.get("date") ?? "");
@@ -54,6 +54,7 @@ export default function Domains(props: DomainsProps) {
       return ((await response.json()) as { domains: AppDomainEntry[] }).domains;
     },
   });
+  const readFailed = createMemo<boolean>((failed) => Boolean(domains.error()) || (domains.refreshing() && failed), false);
   createEffect(
     on(
       () => domains.data(),
@@ -64,6 +65,7 @@ export default function Domains(props: DomainsProps) {
   const reconcile = async () => {
     await domains.refresh().catch(() => undefined);
   };
+  const retry = domains.refresh;
 
   /** Runs redirect changes in order; a refusal stops and stays visible, and a promotion stopped halfway can finish. */
   const change = async (host: string, steps: Array<{ host: string; redirectTo: string | null }>) => {
@@ -229,8 +231,16 @@ export default function Domains(props: DomainsProps) {
           </Notice>
         )}
       </Show>
-      <Show when={!domains.error()} fallback={<Failed text={t().loadFailed} onRetry={() => void domains.refresh()} />}>
-        <Show when={domains.data()} fallback={<Loading rows={2} lines={3} />}>
+      <Show when={domains.data() === null && !domains.refreshing()}>
+        <Failed text={t().loadFailed} onRetry={() => void retry()} />
+      </Show>
+      <Show when={domains.data() !== null && readFailed()}>
+        <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void retry() }]}>
+          {t().loadFailed}
+        </Notice>
+      </Show>
+      <Show when={domains.data() !== null || domains.refreshing()}>
+        <Show when={domains.data() !== null} fallback={<Loading rows={1} lines={3} />}>
           <Show when={ordered().length > 0} fallback={<Empty icon="world" text={t().empty} />}>
             <List label={t().title}>
               <For each={ordered()}>{(domain) => <DomainRow domain={domain} />}</For>

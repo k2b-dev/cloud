@@ -345,6 +345,7 @@ export const accountMessages = i18n.define({
       quietDaysRequired: "Choose at least one day.",
       quietHoursSaved: "Quiet hours saved.",
       quietHoursSaveFailed: "Quiet hours could not be saved.",
+      quietHoursLoadFailed: "Quiet hours could not be loaded. Cloud will try again.",
       noConfigurableNotifications: "No configurable notifications are registered.",
       notificationTypeCount: ({ count }: { count: number }) =>
         i18n.plural(count, "en", { one: `${count} notification type`, other: `${count} notification types` }),
@@ -881,6 +882,7 @@ export const accountMessages = i18n.define({
       quietDaysRequired: "Wähle mindestens einen Tag.",
       quietHoursSaved: "Ruhezeiten gespeichert.",
       quietHoursSaveFailed: "Die Ruhezeiten konnten nicht gespeichert werden.",
+      quietHoursLoadFailed: "Die Ruhezeiten konnten nicht geladen werden. Cloud versucht es erneut.",
       noConfigurableNotifications: "Es sind keine konfigurierbaren Benachrichtigungen registriert.",
       notificationTypeCount: ({ count }) =>
         i18n.plural(count, "de", { one: `${count} Benachrichtigungstyp`, other: `${count} Benachrichtigungstypen` }),

@@ -99,7 +99,7 @@ export const loadAiBudgets = async (index: AiCatalogIndex, options: { brake?: bo
         days: report.timeline.map((point) => point.cost ?? 0),
       }))
       .catch(() => null),
-    // The brake's spending of the last 24 hours, only while the brake is open; null tells the browser to ask again.
+    // The brake's spending of the last 24 hours, only while the brake is open; null leaves an explicit retry.
     options.brake
       ? backgroundCostState()
           .then(
