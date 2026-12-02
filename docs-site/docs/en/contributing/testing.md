@@ -1545,7 +1545,7 @@ The unit runner also checks this 810-second planning cap against each completed
 suite's observed time. An overrun emits a warning naming the suite, its elapsed
 time, the cap and the weight-refresh hint before the next suite starts. It does
 not change the exit code or stop the shard because runner speeds vary.
-Runner tests verify that UI and Spaces parts cover every test file exactly once,
+Runner tests verify that UI, Spaces and Notebooks parts cover every test file exactly once,
 including behavior tests and files inside bracketed route directories.
 A shard names each suite that ran more than 1.2 times its weight, so the table
 is refreshed before the shard reaches its budget. Each suite runs in a session of
