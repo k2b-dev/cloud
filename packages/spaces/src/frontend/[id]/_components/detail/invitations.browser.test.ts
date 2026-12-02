@@ -7,6 +7,45 @@ const screen = createScreenBrowser(resolve(import.meta.dir, "invitations.browser
 beforeAll(screen.start, launchHookMs);
 afterAll(screen.stop);
 
+test("an SSR deadline leaves the invitation section loading until the browser reads its context", async () => {
+  let answer!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    answer = resolve;
+  });
+  let reads = 0;
+  const { context, tab, errors } = await screen.open(wide, "/invitations", {
+    pages: ["/invitations"],
+    state: "deferred",
+    api: (url) => {
+      if (url.pathname.endsWith("/invitation-context")) {
+        reads++;
+        return pending;
+      }
+      return undefined;
+    },
+  });
+  try {
+    const loading = tab.locator("[data-k2-part=Loading]");
+    await loading.waitFor();
+    expect(await tab.locator("[data-k2-part=Failed]").count()).toBe(0);
+    expect(reads).toBe(1);
+    answer(
+      Response.json({
+        mailboxes: [],
+        attendees: [{ name: "Alex Example", address: "alex@example.test" }],
+        canCancel: false,
+        lastDelivery: null,
+      }),
+    );
+    await tab.getByText("Alex Example", { exact: true }).waitFor();
+    expect(await loading.count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    answer(Response.json({ mailboxes: [], attendees: [], canCancel: false, lastDelivery: null }));
+    await context.close();
+  }
+}, 60_000);
+
 test("an event's server invitation context renders without a hydration read", async () => {
   const reads: string[] = [];
   const { context, tab, errors } = await screen.open(wide, "/app/spaces/Space1?view=list&item=Item06&mail", {

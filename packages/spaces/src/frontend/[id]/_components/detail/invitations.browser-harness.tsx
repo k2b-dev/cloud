@@ -7,6 +7,7 @@ const itemId = ResourceShortIdSchema.parse("Item01");
 const { default: EventInvitations } = await import("./EventInvitations.port");
 const root = document.getElementById("root")!;
 const failed = document.documentElement.dataset.state === "failed";
+const deferred = document.documentElement.dataset.state === "deferred";
 render(
   () => (
     <LocaleProvider locale="en">
@@ -18,14 +19,16 @@ render(
               itemId={itemId}
               title="Review"
               initial={
-                failed
-                  ? null
-                  : {
-                      mailboxes: [],
-                      attendees: [{ name: "Alex Example", address: "alex@example.test" }],
-                      canCancel: false,
-                      lastDelivery: null,
-                    }
+                deferred
+                  ? undefined
+                  : failed
+                    ? null
+                    : {
+                        mailboxes: [],
+                        attendees: [{ name: "Alex Example", address: "alex@example.test" }],
+                        canCancel: false,
+                        lastDelivery: null,
+                      }
               }
             />
           </Canvas>

@@ -102,6 +102,13 @@ if (process.env.SPACES_SETTINGS_STATE_CHILD !== "1") {
   });
 
   describe("Space settings context", () => {
+    test("other settings views leave destinations unread for the interaction query", async () => {
+      permission = "admin";
+      const result = await loadSpaceSettingsContext({ user: { id: USER_ID }, spaceId: SPACE_ID, settings });
+      if (!result.ok) throw new Error("Expected settings");
+      expect(result.data.wormholeDestinations).toBeUndefined();
+      expect(calls).not.toContain("wormholes.listDestinations");
+    });
     test("returns member settings without loading administrator data", async () => {
       const result = await loadSpaceSettingsContext({ user: { id: USER_ID }, spaceId: SPACE_ID, settings });
 
@@ -121,7 +128,12 @@ if (process.env.SPACES_SETTINGS_STATE_CHILD !== "1") {
 
     test("loads all administrator-only settings in one context", async () => {
       permission = "admin";
-      const result = await loadSpaceSettingsContext({ user: { id: USER_ID }, spaceId: SPACE_ID, settings });
+      const result = await loadSpaceSettingsContext({
+        user: { id: USER_ID },
+        spaceId: SPACE_ID,
+        settings,
+        includeWormholeDestinations: true,
+      });
 
       expect(result.ok).toBe(true);
       if (!result.ok) return;
@@ -142,7 +154,12 @@ if (process.env.SPACES_SETTINGS_STATE_CHILD !== "1") {
     test("a failed destination read is an explicit failed snapshot", async () => {
       permission = "admin";
       destinationsFailed = true;
-      const result = await loadSpaceSettingsContext({ user: { id: USER_ID }, spaceId: SPACE_ID, settings });
+      const result = await loadSpaceSettingsContext({
+        user: { id: USER_ID },
+        spaceId: SPACE_ID,
+        settings,
+        includeWormholeDestinations: true,
+      });
       if (!result.ok) throw new Error("Expected settings");
       expect(result.data.wormholeDestinations).toBeNull();
       expect(calls.filter((call) => call === "wormholes.listDestinations")).toHaveLength(1);

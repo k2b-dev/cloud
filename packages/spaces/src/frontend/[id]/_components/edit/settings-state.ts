@@ -9,6 +9,7 @@ export const loadSpaceSettingsContext = async (params: {
   spaceId: string;
   settings: SpaceUserSettings;
   locale?: string;
+  includeWormholeDestinations?: boolean;
 }): Promise<Result<SpaceSettingsContext>> => {
   const [existingSpace, permission] = await Promise.all([
     spacesService.space.get({ id: params.spaceId }),
@@ -51,10 +52,12 @@ export const loadSpaceSettingsContext = async (params: {
     spacesService.wormhole.listConfigured({ sourceSpaceId: params.spaceId, actor }),
     spacesService.space.githubToken.has({ id: params.spaceId }),
     spacesService.space.deletionScope({ id: params.spaceId }),
-    spacesService.wormhole
-      .listDestinations({ sourceSpaceId: params.spaceId, actor })
-      .then(async (result) => (result.ok ? spacesPublicResources.projectWormholeDestinations(result.data) : null))
-      .catch(() => null),
+    params.includeWormholeDestinations
+      ? spacesService.wormhole
+          .listDestinations({ sourceSpaceId: params.spaceId, actor })
+          .then(async (result) => (result.ok ? spacesPublicResources.projectWormholeDestinations(result.data) : null))
+          .catch(() => null)
+      : Promise.resolve(undefined),
   ]);
   if (!wormholes.ok) {
     return fail(wormholes.status === 403 ? err.forbidden(wormholes.error) : err.internal(wormholes.error));
@@ -67,7 +70,7 @@ export const loadSpaceSettingsContext = async (params: {
     accessEntries: access.items,
     apiKeys,
     wormholes: await spacesPublicResources.projectWormholes(wormholes.data),
-    wormholeDestinations: destinations,
+    ...(destinations === undefined ? {} : { wormholeDestinations: destinations }),
     githubTokenConfigured,
     deletion,
   });

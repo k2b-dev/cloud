@@ -26,7 +26,7 @@ export const SpaceSettingsContextSchema = z.object({
   accessEntries: z.array(AccessEntrySchema),
   apiKeys: z.array(SpaceApiKeySchema),
   wormholes: z.array(SpaceWormholeSchema),
-  wormholeDestinations: z.array(SpaceWormholeDestinationSchema).nullable(),
+  wormholeDestinations: z.array(SpaceWormholeDestinationSchema).nullable().optional(),
   /** Admin-only: whether a GitHub token for link previews is stored; the token itself is never returned. */
   githubTokenConfigured: z.boolean(),
   /** Admin-only (those who may delete the Space): what deleting it takes away; `null` for everyone else. */

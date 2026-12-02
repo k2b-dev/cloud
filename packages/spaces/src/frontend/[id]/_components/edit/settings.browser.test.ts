@@ -9,6 +9,35 @@ const screen = createScreenBrowser(resolve(import.meta.dir, "settings.browser-ha
 beforeAll(screen.start, launchHookMs);
 afterAll(screen.stop);
 
+test("destinations stay unread on General and load with their rows when Integrations opens", async () => {
+  let answer!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    answer = resolve;
+  });
+  let reads = 0;
+  const { context, tab } = await open(wide, "deferred-destinations", "/app/spaces/Space1/settings", (url) => {
+    if (url.pathname.endsWith("/wormhole-destinations")) {
+      reads++;
+      return pending;
+    }
+    return undefined;
+  });
+  try {
+    expect(reads).toBe(0);
+    await tab.getByRole("link", { name: "Integrations", exact: true }).click();
+    const section = tab.locator("#wormholes");
+    await section.locator("[data-k2-part=Loading]").waitFor();
+    expect(reads).toBe(1);
+    expect(await section.locator("[data-k2-part=Failed]").count()).toBe(0);
+    answer(Response.json([]));
+    await section.locator("[data-k2-part=Loading]").waitFor({ state: "detached" });
+    expect(reads).toBe(1);
+  } finally {
+    answer(Response.json([]));
+    await context.close();
+  }
+}, 60_000);
+
 const TABS = ["General", "Workflow", "Integrations", "Access"];
 const open = (view: View, state = "", address = "/app/spaces/Space1/settings", api?: Api) =>
   screen.open(view, address, {

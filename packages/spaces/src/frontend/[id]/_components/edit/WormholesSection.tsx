@@ -87,7 +87,7 @@ function WormholeForm(props: {
 export function WormholesSection(props: {
   spaceId: string;
   initialWormholes: SpaceWormhole[];
-  initialDestinations: SpaceWormholeDestination[] | null;
+  initialDestinations?: SpaceWormholeDestination[] | null;
   onDirtyChange: (dirty: boolean) => void;
 }) {
   const m = useSpaceMessages();
@@ -113,10 +113,11 @@ export function WormholesSection(props: {
     void wormholesQuery.invalidate({ cursor: null }).catch(() => toast(m.refreshWormholesFailed, { status: "bad" }));
 
   const [destinationsRetry, setDestinationsRetry] = createSignal(0);
+  const initialDestinations = props.initialDestinations;
   const destinationsQuery = query.create<string, SpaceWormholeDestination[], { cursor: string | null }>({
     source: () => props.spaceId,
-    initial: props.initialDestinations !== null ? { source: props.spaceId, data: props.initialDestinations } : undefined,
-    enabled: () => props.initialDestinations !== null || destinationsRetry() > 0,
+    initial: initialDestinations != null ? { source: props.spaceId, data: initialDestinations } : undefined,
+    enabled: () => initialDestinations !== null || destinationsRetry() > 0,
     load: async (spaceId, ctx) => {
       const response = await apiClient[":id"]["wormhole-destinations"].$get(
         { param: { id: spaceId } },
@@ -235,7 +236,7 @@ export function WormholesSection(props: {
   };
 
   const destinations = () => destinationsQuery.data() ?? [];
-  const destinationsFailed = () => destinationsQuery.error() || (props.initialDestinations === null && destinationsRetry() === 0);
+  const destinationsFailed = () => destinationsQuery.error() || (initialDestinations === null && destinationsRetry() === 0);
   const retryDestinations = () => {
     setDestinationsRetry((value) => value + 1);
     void destinationsQuery.refresh();

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
-import type { RequestAuthority } from "@k2b/cloud/server";
+import { REQUEST_IDLE_TIMEOUT_SECONDS, type RequestAuthority } from "@k2b/cloud/server";
 import type { SpaceItem } from "@/contracts";
 import type { MailIntegrationRequest } from "@/service/mail-integration";
 import { KANBAN_PAGE_SIZE } from "../kanban/bucket-filter";
@@ -731,7 +731,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
       }
     });
 
-    test("a stalled invitation read ends at the ordinary request budget and preserves a retryable snapshot", async () => {
+    test("an invitation deadline leaves the context not loaded for the island", async () => {
       permission = "write";
       loadedItem = { ...item, startsAt: "2026-07-01T09:00:00.000Z", endsAt: "2026-07-01T10:00:00.000Z" };
       stallInvitations = true;
@@ -746,17 +746,50 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
       });
       try {
         for (let turn = 0; turn < 30 && !invitationRequest; turn++) await Promise.resolve();
-        expect(timeout).toHaveBeenCalledWith(10_000);
+        expect(timeout).toHaveBeenCalledWith((REQUEST_IDLE_TIMEOUT_SECONDS * 1000) / 5);
         deadline.abort(new DOMException("Timed out", "TimeoutError"));
         const detail = await pending;
         if (detail.kind !== "ok") throw new Error("Expected event detail");
-        expect(detail.detail.invitationContext).toBeNull();
+        expect(detail.detail.invitationContext).toBeUndefined();
       } finally {
         deadline.abort();
         timeout.mockRestore();
         await pending;
       }
     });
+
+    test("a real HTTP listener answers slow Mail within the SSR budget without resetting the connection", async () => {
+      permission = "write";
+      loadedItem = { ...item, startsAt: "2026-07-01T09:00:00.000Z", endsAt: "2026-07-01T10:00:00.000Z" };
+      stallInvitations = true;
+      const server = Bun.serve({
+        port: 0,
+        idleTimeout: REQUEST_IDLE_TIMEOUT_SECONDS,
+        fetch: async (request) =>
+          Response.json(
+            await loadSpaceItemDetail({
+              authority: null,
+              user: { id: USER_ID, roles: ["user"] },
+              spaceId: SPACE_ID,
+              itemId: ITEM_ID,
+              mailIntegrationAvailable: true,
+              mailRequest: { signal: request.signal },
+            }),
+          ),
+      });
+      try {
+        const started = performance.now();
+        const response = await fetch(server.url, { signal: AbortSignal.timeout(REQUEST_IDLE_TIMEOUT_SECONDS * 1000) });
+        const detail = await response.json();
+        expect(response.status).toBe(200);
+        expect(detail.kind).toBe("ok");
+        expect(detail.detail.invitationContext).toBeUndefined();
+        expect(performance.now() - started).toBeLessThan((REQUEST_IDLE_TIMEOUT_SECONDS * 1000) / 2);
+        expect(invitationRequest?.signal?.aborted).toBe(true);
+      } finally {
+        await server.stop(true);
+      }
+    }, 15_000);
 
     test("fails closed before reading cursor or snapshot data", async () => {
       permission = "none";

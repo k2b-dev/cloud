@@ -523,8 +523,20 @@ const loadInvitationContext = async (
     authorizationHeader?: string;
   },
 ) => {
-  if (!params.canWrite || !params.item.startsAt || !params.item.endsAt || !(await params.mailIntegrationAvailable)) return undefined;
-  try {
+  if (!params.canWrite || !params.item.startsAt || !params.item.endsAt) return undefined;
+  // Two seconds: one fifth of the HTTP idle budget, leaving room for the other reads and rendering.
+  // Start with the parallel detail reads, including availability and every Mail continuation.
+  const deadline = AbortSignal.timeout((REQUEST_IDLE_TIMEOUT_SECONDS * 1000) / 5);
+  const signal = params.mailRequest?.signal ? AbortSignal.any([params.mailRequest.signal, deadline]) : deadline;
+  let onAbort = () => {};
+  const expired = new Promise<undefined>((resolve) => {
+    onAbort = () => resolve(undefined);
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+  });
+  const read = async () => {
+    if (!(await params.mailIntegrationAvailable)) return undefined;
+    signal.throwIfAborted();
     const result = await spacesService.calendarInvitations.getEventInvitationContext({
       spaceId: params.spaceId,
       itemId: params.item.id,
@@ -533,16 +545,17 @@ const loadInvitationContext = async (
         cookie: params.cookieHeader,
         authorization: params.authorizationHeader,
         ...params.mailRequest,
-        // Share the ordinary API request budget across every mailbox and identity page.
-        signal: AbortSignal.any([
-          ...(params.mailRequest?.signal ? [params.mailRequest.signal] : []),
-          AbortSignal.timeout(REQUEST_IDLE_TIMEOUT_SECONDS * 1000),
-        ]),
+        signal,
       },
     });
     return result.ok ? result.data : null;
+  };
+  try {
+    return await Promise.race([read(), expired]);
   } catch {
-    return null;
+    return signal.aborted ? undefined : null;
+  } finally {
+    signal.removeEventListener("abort", onAbort);
   }
 };
 
@@ -588,14 +601,14 @@ const loadSelectedItemState = async (
     itemId: recurringContext?.seriesItemId ?? detailItem.id,
     recurrenceId: recurringContext?.recurrenceId ?? null,
   };
-  const comments = await spacesService.comment.list({
-    itemId: commentTarget.itemId,
-    recurrenceId: commentTarget.recurrenceId,
-    viewerUserId: params.userId,
-    pagination: { page: 1, perPage: COMMENT_PAGE_SIZE },
-  });
 
-  const [work, references, links, attachments, checklist, blockedBy, blocks, invitationContext] = await Promise.all([
+  const [comments, work, references, links, attachments, checklist, blockedBy, blocks, invitationContext] = await Promise.all([
+    spacesService.comment.list({
+      itemId: commentTarget.itemId,
+      recurrenceId: commentTarget.recurrenceId,
+      viewerUserId: params.userId,
+      pagination: { page: 1, perPage: COMMENT_PAGE_SIZE },
+    }),
     detailItem.startsAt || detailItem.endsAt ? Promise.resolve(undefined) : spacesService.item.work.read(detailItem.id),
     spacesService.item.references.list({ itemId: detailItem.id }),
     spacesService.item.links.listWithPreviews({ itemId: detailItem.id, spaceId: params.spaceId, mode: "cached" }),
@@ -896,13 +909,14 @@ export const loadSpaceItemDetail = async (
     itemId: recurringContext?.seriesItemId ?? detailItem.id,
     recurrenceId: recurringContext?.recurrenceId ?? null,
   };
-  const comments = await spacesService.comment.list({
-    itemId: commentTarget.itemId,
-    recurrenceId: commentTarget.recurrenceId,
-    viewerUserId: params.user.id,
-    pagination: { page: 1, perPage: COMMENT_PAGE_SIZE },
-  });
-  const [work, references, links, attachments, checklist, blockedBy, blocks, invitationContext] = await Promise.all([
+
+  const [comments, work, references, links, attachments, checklist, blockedBy, blocks, invitationContext] = await Promise.all([
+    spacesService.comment.list({
+      itemId: commentTarget.itemId,
+      recurrenceId: commentTarget.recurrenceId,
+      viewerUserId: params.user.id,
+      pagination: { page: 1, perPage: COMMENT_PAGE_SIZE },
+    }),
     detailItem.startsAt || detailItem.endsAt ? Promise.resolve(undefined) : spacesService.item.work.read(detailItem.id),
     spacesService.item.references.list({ itemId: detailItem.id }),
     spacesService.item.links.listWithPreviews({ itemId: detailItem.id, spaceId: params.spaceId, mode: "fill" }),
