@@ -1,6 +1,7 @@
 import { apiClient } from "@k2b/cloud/clients/core";
 import type { UserProfile, UserProvider } from "@k2b/cloud/contracts";
 import { normalizeRedirectTo } from "@k2b/cloud/shared";
+import { mutation } from "@k2b/stdlib/solid";
 import { Button, confirm, Dialog, Field, Notice, Row, Section, Text, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal, onMount, Show } from "solid-js";
 import {
@@ -91,7 +92,7 @@ export default function SignInSection(props: { userId: string; provider: UserPro
   const [newPassword, setNewPassword] = createSignal("");
   const [confirmPassword, setConfirmPassword] = createSignal("");
   const [passwordError, setPasswordError] = createSignal<string | null>(null);
-  const [passwordBusy, setPasswordBusy] = createSignal(false);
+  const passwordBusy = () => changePasswordMutation.loading();
   const openPassword = () => {
     setCurrentPassword("");
     setNewPassword("");
@@ -99,34 +100,41 @@ export default function SignInSection(props: { userId: string; provider: UserPro
     setPasswordError(null);
     setPasswordOpen(true);
   };
-  const changePassword = async () => {
-    if (passwordBusy()) return;
-    setPasswordError(null);
-    if (!currentPassword().trim() || !newPassword() || !confirmPassword()) return setPasswordError(t().changePasswordFieldsRequired);
-    if (newPassword() !== confirmPassword()) return setPasswordError(t().passwordsDoNotMatch);
-    setPasswordBusy(true);
-    try {
-      const res = await apiClient.me.password.$post({
-        json: { currentPassword: currentPassword(), newPassword: newPassword(), confirmPassword: confirmPassword() },
-      });
-      let outcome: Outcome;
-      if (res.ok) outcome = (await res.json()).signInAgain ? "sign-in-again" : "signed-out";
-      else {
-        const body = (await res.json().catch(() => null)) as { code?: unknown } | null;
-        if (body?.code !== "SIGN_OUT_OTHERS_FAILED")
-          throw new Error(res.status === 401 ? t().currentPasswordIncorrect : t().changePasswordFailed);
-        outcome = "sign-out-failed";
+  const changePasswordMutation = mutation.create({
+    onBefore: () => ({ intent: { currentPassword: currentPassword(), newPassword: newPassword(), confirmPassword: confirmPassword() } }),
+    mutation: async (_: void, { abortSignal, intent }) => {
+      setPasswordError(null);
+      if (!intent.currentPassword.trim() || !intent.newPassword || !intent.confirmPassword)
+        return setPasswordError(t().changePasswordFieldsRequired);
+      if (intent.newPassword !== intent.confirmPassword) return setPasswordError(t().passwordsDoNotMatch);
+
+      try {
+        const res = await apiClient.me.password.$post(
+          {
+            json: { currentPassword: intent.currentPassword, newPassword: intent.newPassword, confirmPassword: intent.confirmPassword },
+          },
+          { init: { signal: abortSignal } },
+        );
+        let outcome: Outcome;
+        if (res.ok) outcome = (await res.json()).signInAgain ? "sign-in-again" : "signed-out";
+        else {
+          const body = (await res.json().catch(() => null)) as { code?: unknown } | null;
+          if (body?.code !== "SIGN_OUT_OTHERS_FAILED")
+            throw new Error(res.status === 401 ? t().currentPasswordIncorrect : t().changePasswordFailed);
+          outcome = "sign-out-failed";
+        }
+        setPasswordOpen(false);
+        if (outcome === "signed-out") signedOutElsewhere();
+        else if (outcome === "sign-in-again") signInAgain();
+        else void retryUntilSignedOut();
+      } catch (error) {
+        if (abortSignal.aborted) throw error;
+        setPasswordError(error instanceof Error ? error.message : t().changePasswordFailed);
+        throw error;
       }
-      setPasswordOpen(false);
-      if (outcome === "signed-out") signedOutElsewhere();
-      else if (outcome === "sign-in-again") signInAgain();
-      else void retryUntilSignedOut();
-    } catch (error) {
-      setPasswordError(error instanceof Error ? error.message : t().changePasswordFailed);
-    } finally {
-      setPasswordBusy(false);
-    }
-  };
+    },
+  });
+  const changePassword = async () => changePasswordMutation.mutate();
 
   // ── Sign out, delete ──
   const signOut = () =>
@@ -171,7 +179,13 @@ export default function SignInSection(props: { userId: string; provider: UserPro
             <Button disabled={passwordBusy()} onClick={() => setPasswordOpen(false)}>
               {t().cancel}
             </Button>
-            <Button variant="primary" icon="lock-check" busy={passwordBusy()} onClick={() => void changePassword()}>
+            <Button
+              variant="primary"
+              icon="lock-check"
+              mutation={changePasswordMutation}
+              failed={false}
+              action={() => void changePassword()}
+            >
               {t().change}
             </Button>
           </>

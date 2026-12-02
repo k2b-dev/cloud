@@ -415,6 +415,8 @@ none. The section owns that line, so a
 `Notice` that ends it meets its line. A long title (a
 question, a name) wraps onto more lines and the head grows with it; no word
 is cut. Put `Row`s directly in a section, or a `Digest`, `Facts`, `Group`s.
+A detail form may put `Field` and `Field.Row` directly in a `Section`;
+use `Band` for a form without a section title.
 A section of a list that people fold (Chat's sections) takes `open` and
 `onOpenChange`: a chevron at the end of its head folds it, the app keeps the
 state, and the section keeps its head, rhythm and line, without a frame (a
@@ -480,7 +482,9 @@ link; this content rule deliberately uses only the row's link. A `Row`:
   colour, symbol, word): under the lines on the title's text edge; they
   wrap to more lines instead of being cut, on the phone too, and the row
   grows only when they are there.
-- `action` (one framed button at the end; under the text on the phone; its
+- `action` (one framed button; in two-line rows with a time or amount and
+  three-line rows it keeps its own column on the phone too, with marks
+  before it. Other phone rows put it under the text; its
   name is its words and then the row's title, "Ansehen Angebot Küche", so
   rows with the same deed are told apart: name nothing yourself; on the
   phone a finger hits 44 px of it, its look unchanged),
@@ -765,7 +769,8 @@ hours (`from`, `to`, `now` from the server, `spans` with `start`, `end`,
   "in Arbeit"), `tag` (+ `color`), `amount` (`out` or `in`), `ai`, or
   plain; `icon`; `onClick` or `href` makes it a control, `pressed` marks an
   active filter. Never a colour without a word. `status` is `ok`, `warn`
-  or `bad`: `ok` is normal, with a quiet grey dot; a problem uses amber or red.
+  or `bad`: `ok` is normal; its dot is green inside the chip's own green ground and grey in a `quiet`
+  chip, where it stands on its own; a problem uses amber or red.
   Three other states ask
   for nothing: `neutral` (a grey dot: it is so, "Online", "Entwurf"),
   `open` (a hollow ring: not yet or closed now, "Öffnet Sa. um 10:00"),
@@ -910,7 +915,7 @@ screens. Compact buttons keep 28 px.
   Bind `mutation.create()` from `@k2b/stdlib/solid`: `<Button mutation={save} action={() => save.mutate(vars)}>Speichern</Button>`.
   Pending/loading is busy; each new failure reports once in the page toaster (a detached region without Workspace).
   `failed="Nicht gespeichert"` sets the sentence, `failed={(error) => error.message}` shows the server's words; `failed={false}` leaves a fixable error at its place.
-  Rows may share one mutation: only the pressed button is busy and reports, and Retry repeats that row.
+  A row deed that runs on its own (delete, revoke) gets one mutation per row id (kept in a map by id); rows share one only when one call at a time is right (only the pressed button is busy and reports, a press on another row is dropped).
   A submit button binds the same mutation as the form onSubmit; retry uses action, else mutation.retry().
   Do not toast again in onError when a Button reports. A dialog's Cancel calls mutation.abort().
 - `Setting`: `label`, `name`, `hint`, `error`, `was` ("12 Std.": an unsaved
@@ -929,7 +934,8 @@ screens. Compact buttons keep 28 px.
   control), `optional` (one quiet word at the end of the label line: a unit
   such as "Sekunden", or "optional"), `action` (one quiet deed at the end
   of the label line instead, such as "Auf Standard zurücksetzen"; the field
-  keeps its height), one control as child. `Field.Row`
+  keeps its height), one control as child. Place fields directly in a
+  `Band`, or in a titled `Section` for a detail form. `Field.Row`
   aligns label bottoms and control tops across fields, with hints and errors below their controls (independent stacked fields on the phone). Labels of `Field`
   and `Setting` wrap to at most two lines, breaking a long token only when
   necessary, then end in an ellipsis. The complete label stays the control’s
@@ -1125,7 +1131,7 @@ screens. Compact buttons keep 28 px.
   end of a long group; it starts with the entry's words),
   `menu` (its deeds, such as pin and hide: a "…" over its count that shows
   under the pointer and with the focus; Tab always reaches it),
-  `nested`, `dot` (`"ok"` for something new, `"warn"`/`"bad"` for a
+  `nested`, `dot` (`"ok"` for something new, drawn green, `"warn"`/`"bad"` for a
   problem there, `"running"` for work that runs now: a small turning mark
   in the dot's place that says "Läuft"), `color` (the place's data colour:
   its symbol becomes its `Mark`, the same as in its rows and on its card),
@@ -1232,8 +1238,11 @@ screens. Compact buttons keep 28 px.
   head itself is hidden unless it holds a search, which stays as its symbol.
   In an `Inline` with a chip (a folder's sharing) the path behaves the same,
   and on the phone it gives way there too while the chip stays.
-- `Steps`: `label`, `items: { label, meta?, state: "done" | "now" | "next"
+- `Steps`: `label`, `items: { label, meta?, state: "done" | "now" | "next" | "late"
   }[]`; a way of a few steps, such as a delivery's way inside its `Group`.
+  A `late` step requires `reason`: visible words such as “14 days overdue”,
+  also read by assistive technology. Its mark is an amber warning, never a
+  completion tick; only `now` has `aria-current="step"`.
   Measures and picture: [Steps in the look](look.md#steps-a-things-way).
 - `Notice`: `tone` `note`, `ai`, `bad`, `warn`; `title`, `meta`, `icon`,
   `actions` (≤ 2 text buttons; `disabled` on one that cannot be taken
@@ -1247,7 +1256,8 @@ screens. Compact buttons keep 28 px.
   "try again" buttons of your own. Without a title its sign and adjacent
   deeds centre on the first text line, even when the message wraps. A
   phone deed under the text leaves the sign at that first line; a short
-  band stays vertically centred.
+  band stays vertically centred. With a title, adjacent deeds align with
+  its first line; phone deeds below the text keep their place.
 - `Digest`: the newest few without lines: `items: { icon, color?, date,
   title, state: { icon, label, tone? }, text, href? }[]`, or `activity`:
   who did what, `{ person, text, time, place?, href?, onNavigate? }[]`
@@ -1499,12 +1509,26 @@ status row above it never move.
   waits and cannot be retried there, such as an error page; data to load
   again is `Failed`).
 - `Loading`: `rows` (3 when not set; give as many as usually come),
-  `lines` (1, 2 or 3, as the rows that will come), `lead` (`mark` or
-  `avatar`, matching their lead so its size and the text edge stay in place). It stands where the
-  `List` will stand; a `Table` takes `loading` itself.
+  `lines` (1, 2 or 3 text slots, as `Row.lines`), `lead` (`icon`, `mark` or
+  `avatar`), `action` (`icon` for a button with a symbol), `time`, `marks` (reserve the result's corresponding
+  slots, including the action's own line on the phone), `end` (`text` for
+  words after the action, `button` for one icon button, such as "…"; words
+  share the title's baseline, so leaving them out moves that line). For wrapping, give
+  each text slot's visual line count: `lines={{ wide: [1, 1], narrow: [1, 2] }}`
+  reserves a two-slot row whose second slot wraps to two lines below 768 px.
+  Both tuples have the same length. Measure representative result text at
+  the same available width; unknown content cannot be predicted. Three-slot
+  rows truncate, so normally use one visual line per slot. `groups={[2, 3]}`
+  replaces `rows` with two `ListGroup` heads and five rows;
+  `groups={[{ rows: 2, head: "section" }]}` reserves a `Section` head,
+  its two rows and its bottom spacing and line. It stands where the
+  result will stand; a `Table` takes `loading` itself and retains existing
+  group heads and their row counts during later loads. Reserved controls
+  take no focus, and loading is announced once.
 - `Failed`: `text` (what could not be loaded and what stays as it is),
-  `onRetry`; the button says "Erneut versuchen". Only for data that failed
-  to load once, in its place. Never in a status row: a connection that
+  `onRetry`; the button says "Erneut versuchen". Only for data that never
+  loaded, in its place; beside content that stays, a `Notice` strip with a
+  retry ([failed loads](data.md#failed-loads)). Never in a status row: a connection that
   retries on its own says so in the `StatusRow` without a button, and
   something a person must fix is a `Notice` that names the deed.
 

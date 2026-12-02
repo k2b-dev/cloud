@@ -27,6 +27,10 @@
 .it-barrow {
   margin-inline: calc(-1 * var(--k2-edge));
 }
+/* Inset notices own their margin; this already padded reading column keeps their card on its text edges. */
+.it-read-notice {
+  margin-inline: calc(-1 * var(--k2-edge));
+}
 .it-step {
   display: flex;
   align-items: center;
@@ -333,13 +337,6 @@
 }
 .it-kmeter::-moz-meter-bar {
   background: var(--k2-ok-dot);
-}
-/* the delete's red on hover, around the attachment row's button */
-:root .it-att-del {
-  display: contents;
-}
-:root .it-att-del button:not(:disabled):hover {
-  color: var(--k2b-danger-text);
 }
 .it-chk.it-on {
   color: var(--k2-n500);

@@ -87,6 +87,7 @@ export function TemplateForm(props: {
   tags: SpaceTag[];
   timeZone: string;
   loading: boolean;
+  mutation?: import("@k2b/ui/v2").ButtonMutation;
   /** A save error that keeps the input, such as a lost connection; the button then offers to try again. */
   saveError?: string;
   /** The name is taken; the field says so and stays editable. */
@@ -246,7 +247,13 @@ export function TemplateForm(props: {
           <Button onClick={props.onCancel} disabled={props.loading}>
             {t.cancel}
           </Button>
-          <Button variant="primary" busy={props.loading} onClick={submit}>
+          <Button
+            variant="primary"
+            busy={props.mutation ? undefined : props.loading}
+            mutation={props.mutation}
+            failed={false}
+            action={submit}
+          >
             {props.saveError ? t.retry : props.initial ? t.save : props.variant === "dialog" ? t.saveTemplate : t.createTemplate}
           </Button>
         </>

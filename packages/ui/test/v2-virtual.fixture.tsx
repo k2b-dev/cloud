@@ -39,7 +39,6 @@ declare global {
       setKeyPrefix: (prefix: string) => void;
       swapPaging: () => void;
       cacheFrames: number[];
-      cacheWork: number[];
       prune: (count: number) => void;
       resetQuery: () => Promise<void>;
       selected: () => readonly string[];
@@ -49,6 +48,7 @@ declare global {
       update: (index: number, name: string) => void;
     };
     __virtualHydrated: boolean;
+    __virtualCacheProbe?: { start: () => void; done: boolean; maxGap: number; tasks: number[] };
     __virtualSSRFirst?: Element;
     __virtualSSRBox?: { top: number; height: number };
   }
@@ -82,7 +82,6 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
     setKeyPrefix,
     swapPaging: () => setPagingVersion((before) => before + 1),
     cacheFrames: [] as number[],
-    cacheWork: [] as number[],
     prune: setPruned,
     resetQuery: async () => {
       await Promise.resolve();
@@ -109,6 +108,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
     getNextCursor: (page) => page.nextCursor,
     loadPage: async (start, { cursor, abortSignal: signal }) => {
       if (cursor === undefined) return { items: state.emptySource ? [] : range(start, start + 50), nextCursor: String(start + 50) };
+      if (state.cache) window.__virtualCacheProbe?.start();
       state.calls++;
       state.cursors.push(cursor);
       if (state.cache) {
@@ -162,10 +162,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
               return Promise.resolve();
             }
             setFakeError(null);
-            const started = performance.now();
-            const pending = q.loadMore();
-            if (state.cache) void pending.then(() => state.cacheWork.push(performance.now() - started));
-            return pending;
+            return q.loadMore();
           },
         }
       : undefined;

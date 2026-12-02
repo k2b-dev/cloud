@@ -236,6 +236,11 @@ chooses the columns from the data in the owning screen, without table CSS.
 name this gap when porting a mockup that needs the two-line exception.
 If an unbreakable name cannot fit whole, keep it available in the detail
 and name the layout gap; do not split the word to pretend it fits.
+A two-line row with a time or amount keeps its action in its own column
+at every width. Three-line rows also reserve that column without a time,
+so marks and text never overlap. One-line rows and two-line rows without
+a time keep their deed under the text on the phone.
+
 A number is never cut. A two-line list row uses its two styles for its two lines (the name,
 then `--k2-t-meta`, 12px/16px), so a state in it is colour only. `Row`
 has 8 px padding above and below, a 20 px name line (`--k2-t-row`), and a
@@ -256,11 +261,13 @@ can hide it. Do not use `yours` to imitate selection.
 
 The server fills every initial table, list and record. No client-side first
 load and no loading state on first paint; the island starts from that snapshot.
-Every later load (filter change, next page, refetch, opening a detail inside
-an island, retry) shows placeholders in the exact shape of its result: the
-same row count, row heights, columns, lead slots and reserved bands. When the
-data arrives, nothing moves. Reserve the result's space before starting it;
-if its shape is unknown, name that gap rather than guess a smaller skeleton.
+Every later load (filter change, next page, a refresh the person asked for,
+opening a detail inside an island, a retry of data that never loaded) shows
+placeholders in the exact shape of its result: the same row count, row
+heights, columns, lead slots and reserved bands. When the data arrives,
+nothing moves. A refresh that only confirms what is on screen,
+and the retry of a failed one, keep the content: [failed loads](data.md#failed-loads).
+Reserve the result's space before starting it; if its shape is unknown, name that gap rather than guess a smaller skeleton.
 
 Draw the shape that will arrive, with no visible real labels, numbers,
 buttons, "N of M · Load more", or group heads in the loading list/detail.
@@ -288,7 +295,8 @@ In Cloud, seed `query.create({ initial: { source, data }, ... })` or
 `query.createInfinite({ initial: { source, pages }, ... })` from SSR
 (`@k2b/stdlib/solid`). A matching source avoids a mount fetch; `refreshing()`
 retains previous data, while `loading()` means no snapshot. Drive later-load
-placeholders from both, plus `loadingMore()` for infinite queries; retained
+placeholders from both (not for a quiet refresh), plus `loadingMore()` for
+infinite queries; retained
 data describes the shape, not fresh results for a different source. Queries
 do not reserve UI space or know the next result's row count.
 Mark later loads `data-v2-load="later"` and rows, columns, leads and bands
@@ -362,7 +370,7 @@ The primitives draw two lines. Do not add your own.
 
 ### 7. Colour only for problems
 
-An OK state is normal: a small grey dot and the plain word in normal ink, without a
+An OK state on its own is normal: a small grey dot and the plain word in normal ink, without a
 ground ("● Liefert"). A warning is an amber dot with its word in amber,
 in the row's weight; a failure a red dot with its word in red, also in the
 row's weight. Colour and mark carry the state; a paused or empty
@@ -457,6 +465,10 @@ visits. The requested scroll-end fade remains a gap in this version: the
 nav groups scroll, but only pane content has the vertical fade.
 
 ### Steps: a thing's way
+
+An overdue step is `late`: an amber warning in the same 20 px mark, with
+its reason in words. It never uses the completion tick. The reason may
+wrap on the phone; the mark keeps its size and the joining line.
 
 `Steps` has one equal column per step, on `--k2-edge`. Each step has
 12 px right padding and a 4 px gap between its parts. Its circle is

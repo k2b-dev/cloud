@@ -15,8 +15,8 @@ Incoming goods of a workshop. Switch the state: "Empty" and "Filtered" are two d
 Every state keeps these rules:
 
 - **In place.** The state stands where the rows will stand. The head and the status row stay; only the place of the data changes.
-- **No layout shift.** `Loading` gets as many `rows` and the same `lines` as the rows that usually come, plus `lead="mark"` or `lead="avatar"` when they have a lead, so nothing moves when they arrive. A `Table` takes `loading` and `empty` itself and keeps its head.
-- **A way out.** `Empty` names the one next deed ("Einlieferung erfassen", "Filter zurücksetzen"); `Failed` loads again. "Erneut versuchen" belongs to `Failed` only.
+- **Reserve the result's shape.** Give `Loading` the expected `rows`, text `lines`, `lead`, and the same `action`, `end`, `time` and `marks` slots as the result. Reserve its group heads too. A `Table` takes `loading` and `empty` itself and keeps its head.
+- **A way out.** `Empty` names the one next deed ("Einlieferung erfassen", "Filter zurücksetzen"); `Failed` loads again. A failed load has "Erneut versuchen" in two places: `Failed` where data never loaded, and a `Notice` beside content that stays.
 - **The right sentence.** "Heute ist noch nichts angekommen." is not "Keine Einlieferung an Tor 2.": say whether nothing exists or the filter found nothing.
 
 ## Empty, failed or notice?
@@ -29,13 +29,15 @@ Every state keeps these rules:
 
 ### Failed
 
-- Data that failed to load once, in the place of that data.
+- Data that never loaded, in the place of that data.
 - Its sentence says what stays as it is; its button loads again.
 
 ### Notice
 
 - Something a person must know or do while the page works on: a device that does not answer, a conflict, a waiting approval.
+- A failed refresh or "load more" beside content that stays: a band with "Erneut versuchen" in `actions`, above the content or after the last row. It stays, also while its retry runs, until a read works, so nothing moves.
 - It names the deed ("Schlüssel prüfen"); `tone` says what it is: `bad`, `warn`, `note` or `ai`.
+- With a title, adjacent deeds align with its first line, even when the title or message wraps. Phone deeds below the text keep their place.
 - Without a title, the sign and any deed beside the text align with its first line, including when the message wraps. On the phone, a deed below the text leaves the sign beside the first line. A short band keeps its words vertically centred.
 - In a reading column, such as the summary by AI or an internal note above a conversation, it stands as a card with `inset`: on the text edges, framed all round in its tone over its tint, rounded like a control. A card whose title says what it is, such as an internal note, takes `icon={false}`: its words start at its inner edge. Elsewhere it is a band from edge to edge with a line under it.
 
@@ -51,13 +53,40 @@ Nothing to show (yet): a round sign, one sentence, the way out, and at most a se
 
 ### Loading
 
-Skeleton rows where the list will stand, as high as the rows that will come. Set `lead="mark"` or `lead="avatar"` to reserve the real lead size and text edge at every width; omit it for rows without a lead.
+Skeleton rows where the list will stand. Set `lines={1}`, `2` or `3` for the same text slots as `Row.lines`. Set `lead="icon"`, `"mark"` or `"avatar"` to reserve the lead's size and text edge. Add `action="icon"` for a row with an action button that has a symbol, `action` for one with words alone: it reserves the button beside the title on wide screens and below the text on phones. Add `end="text"` or `end="button"` for what `Row.end` holds after the action: words such as "Joined", or one icon button such as a "…" menu. Add `time` and `marks` when those slots are present.
+
+The skeleton leaves out what it cannot know: more than one icon button at the end, the words of buttons and the wording of text. Its bars have a fixed width, so a longer text or button can reach further left; no line moves up or down for it.
+
+A three-line list with an icon, an action and marks uses:
+
+```tsx
+<Loading rows={3} lines={3} lead="icon" action="icon" end="button" marks />
+```
+
+For text that wraps, give the visual line count of each text slot at wide and narrow widths. Both tuples have the same length as `Row.lines`; narrow means below 768 px, matching the row's phone layout. For a two-slot shift row whose second slot wraps to two lines on the phone:
+
+```tsx
+<Loading rows={4} lines={{ wide: [1, 1], narrow: [1, 2] }} lead="mark" action="icon" end="text" />
+```
+
+Measure these counts with representative result text at the same available width. They describe the expected shape; a loading state cannot predict unknown text, translations or arbitrary wrapping. A three-slot `Row` truncates its text, so each slot normally reserves one visual line.
+
+For grouped lists, `groups` gives each group's row count and replaces `rows`. Numbers reserve `ListGroup` heads; `{ rows, head: "section" }` reserves a `Section` head and that section's bottom spacing and line:
+
+```tsx
+<Loading groups={[2, 3]} lines={2} />
+<Loading groups={[{ rows: 2, head: "section" }, { rows: 3, head: "section" }]} lines={2} lead="mark" action />
+```
+
+A `Table` with existing grouped rows keeps its visible group heads and each group’s row count during later loads. Set `loading` on the table; its data rows become skeletons under the same heads.
+
+The skeleton uses the result row's text roles, padding, minimum heights and control layout. It announces loading once; its bars and reserved controls are hidden from assistive technology and take no focus.
 
 <Props of="Loading" />
 
 ### Failed
 
-Data that failed to load once, with "Erneut versuchen" in the language of the page.
+Data that never loaded, with "Erneut versuchen" in the language of the page.
 
 <Props of="Failed" />
 
@@ -89,7 +118,7 @@ A placeholder for content that is no list, such as `Facts` or `Cells`: `Loading`
 ### Don't
 
 - Put a box, a frame or a big picture around a state.
-- Put "Erneut versuchen" for data that failed to load anywhere but `Failed`.
+- Put `Failed` beside rows or fields that stay on screen; a `Notice` with a retry says it there.
 - Show a toast for a problem that stays at a place.
 - Use one sentence for "nothing yet" and "nothing behind this filter".
 

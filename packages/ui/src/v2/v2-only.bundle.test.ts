@@ -215,6 +215,7 @@ test("a List of Rows that can be dragged loads no drop of a sidebar place", asyn
   expect(total).toBeLessThanOrEqual(40_889);
   expect(modules["v2/behavior/virtual.ts"]).toBeUndefined();
   expect(modules["v2/virtual-list.tsx"]).toBeUndefined();
+  expect(modules["v2/virtual-messages.ts"]).toBeUndefined();
   expect(modules["v2/nav-drop.ts"]).toBeUndefined();
   expect(modules["v2/row-drag.ts"]).toBeGreaterThan(0);
 }, 60_000);

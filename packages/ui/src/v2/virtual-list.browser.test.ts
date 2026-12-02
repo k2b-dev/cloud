@@ -25,9 +25,60 @@ afterAll(async () => {
   unlinkSync(serverFile);
 });
 
+// First-pass responsiveness, including the first Retry row; never warm the failure before measuring.
+const cacheProbe = (chromium: boolean) => {
+  let started = false;
+  const state: NonNullable<Window["__virtualCacheProbe"]> = {
+    done: false,
+    maxGap: 0,
+    tasks: [],
+    start: () => {
+      if (started) return;
+      started = true;
+      const start = performance.now();
+      let previous = start;
+      let timer = 0;
+      const channel = new MessageChannel();
+      const record = (entries: PerformanceEntry[]) => {
+        // The script task can start before load one; count only its blocking time inside this measured pass.
+        state.tasks.push(
+          ...entries
+            .filter((entry) => entry.startTime + entry.duration >= start)
+            .map((entry) => entry.startTime + entry.duration - Math.max(start, entry.startTime)),
+        );
+      };
+      const tasks = chromium ? new PerformanceObserver((entries) => record(entries.getEntries())) : undefined;
+      tasks?.observe({ type: "longtask" });
+      channel.port1.onmessage = () => {
+        const now = performance.now();
+        state.maxGap = Math.max(state.maxGap, now - previous);
+        previous = now;
+        timer = window.setTimeout(() => channel.port2.postMessage(null), 4);
+      };
+      timer = window.setTimeout(() => channel.port2.postMessage(null), 4);
+      const observer = new MutationObserver(() => {
+        if (!document.querySelector('#root [data-k2-part="Failed"]')) return;
+        observer.disconnect();
+        window.setTimeout(() => {
+          state.maxGap = Math.max(state.maxGap, performance.now() - previous);
+          clearTimeout(timer);
+          channel.port1.close();
+          channel.port2.close();
+          if (tasks) record(tasks.takeRecords());
+          tasks?.disconnect();
+          state.done = true;
+        }, 500);
+      });
+      observer.observe(document, { childList: true, subtree: true });
+    },
+  };
+  window.__virtualCacheProbe = state;
+};
+
 const withPage = async (scene: VirtualScene, run: (page: Page) => Promise<void>, width = 1440, probe = false, touch = false) => {
   const page = await browser.newPage({ viewport: { width, height: 800 }, hasTouch: touch });
   page.setDefaultTimeout(5000);
+  if (scene.cachedEmpty) await page.addInitScript(cacheProbe, browserName === "chromium");
   if (scene.cachedEmpty && browserName === "chromium") {
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
@@ -694,15 +745,22 @@ for (const mode of ["list", "table", "tree"] as const)
   test(`review 2: ${mode} cached empty pages yield and stop after ten`, async () => {
     await withPage({ mode, initial: 0, total: 10000, paging: true, cachedEmpty: true }, async (page) => {
       await page.getByRole("button", { name: "Retry" }).waitFor();
+      await page.waitForFunction(() => window.__virtualCacheProbe?.done);
       const state = await page.evaluate(() => ({
         calls: window.__virtual.calls,
         frames: window.__virtual.cacheFrames,
-        work: window.__virtual.cacheWork.toSorted((a, b) => a - b),
+        gap: window.__virtualCacheProbe!.maxGap,
+        tasks: window.__virtualCacheProbe!.tasks,
       }));
       expect(state.calls).toBe(10);
-      // Cached load through query settlement and UI feedback fits one frame; Chromium 4x, WebKit unthrottled.
-      console.info("empty page work", browserName, mode, state.work);
-      expect(state.work[Math.floor(state.work.length * 0.95)]!).toBeLessThanOrEqual(16.7);
+      // 180 fresh-page WebKit samples: representative heartbeat maxima 15–33 ms; rAF gaps up to 388 ms,
+      // also without our loading chain. Median load-ten → frame: List ≈45 ms, Table/tree ≈35 ms.
+      // This bounds main-thread unresponsiveness in the FIRST pass (load one through Retry DOM + 500 ms).
+      // Late frames in headless WebKit are not bounded by this test. Chromium uses Long Tasks at 4x CPU.
+      // Retain the ten-frame yield, cap and Retry assertions and all eight scroll p95 budgets unchanged.
+      // A real product pause is reason to tighten this bound; never hide it behind a warmed pass.
+      console.info("empty page responsiveness", browserName, mode, { gap: state.gap, tasks: state.tasks });
+      expect(browserName === "webkit" ? state.gap : Math.max(0, ...state.tasks)).toBeLessThanOrEqual(50);
       expect(state.frames.at(-1)! - state.frames[0]!).toBeGreaterThanOrEqual(9);
       await settled(page);
       expect(await page.evaluate(() => window.__virtual.calls)).toBe(10);

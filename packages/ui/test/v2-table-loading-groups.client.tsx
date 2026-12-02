@@ -1,0 +1,51 @@
+import { createSignal } from "solid-js";
+import { render } from "solid-js/web";
+import { Bar, Button, Pane, Table, Workspace } from "../src/v2";
+
+const rows = [
+  { id: "one", day: "Wednesday, 2 December", name: "Visitor guide", detail: "Updated by Alex" },
+  { id: "two", day: "Wednesday, 2 December", name: "Workshop notes", detail: "Updated by Sam" },
+  { id: "three", day: "Tuesday, 1 December", name: "Shift schedule", detail: "Updated by Robin" },
+];
+
+const Fixture = () => {
+  const [items, setItems] = createSignal(rows);
+  const [loading, setLoading] = createSignal(false);
+  return (
+    <Workspace>
+      <Pane
+        label="Activity"
+        head={
+          <Bar
+            end={
+              <>
+                <Button onClick={() => setLoading((value) => !value)}>Toggle loading</Button>
+                <Button onClick={() => setItems(rows.map((row) => ({ ...row, name: `${row.name} revised` })))}>Replace rows</Button>
+              </>
+            }
+          />
+        }
+      >
+        <Table
+          label="Activity"
+          rows={items()}
+          rowKey={(row) => row.id}
+          virtual={new URLSearchParams(location.search).has("virtual") ? { restoreKey: "loading-groups" } : undefined}
+          sticky
+          loading={loading()}
+          group={(row) => ({ key: row.day, head: () => row.day })}
+          columns={[
+            { title: "File", cell: (row) => row.name },
+            { title: "Change", cell: (row) => row.detail },
+          ]}
+          phone={(row) => ({ lines: [row.name, row.detail] })}
+        />
+      </Pane>
+    </Workspace>
+  );
+};
+
+const root = document.getElementById("root");
+if (!root) throw new Error("table loading groups: #root is missing");
+render(() => <Fixture />, root);
+window.__k2Mounted = true;

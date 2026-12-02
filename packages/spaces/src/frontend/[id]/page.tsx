@@ -25,8 +25,16 @@ export default ssr<AuthContext>(async (c) => {
   const legacy = legacyFilterHref(new URL(c.req.url));
   if (legacy) return c.redirect(legacy);
   const user = expectUserBackedActor(c);
+  const mailAvailable = isMailInvitationIntegrationAvailable(appAccessAuthority(c));
   const statePromise = loadSpacesWorkspaceState({
     user,
+    mailIntegrationAvailable: mailAvailable,
+    mailRequest: {
+      requestId: c.req.header("X-Request-Id") ?? null,
+      traceparent: c.req.header("traceparent"),
+      tracestate: c.req.header("tracestate"),
+      signal: c.req.raw.signal,
+    },
     spaceId,
     spaceShortId,
     href: c.req.url,
@@ -45,7 +53,7 @@ export default ssr<AuthContext>(async (c) => {
   );
   const [state, mailIntegrationAvailable, sidebar, people, estimateSuggestions] = await Promise.all([
     statePromise,
-    isMailInvitationIntegrationAvailable(appAccessAuthority(c)),
+    mailAvailable,
     loadSpacesSidebar({ userId: user.id, cookieHeader: c.req.header("Cookie"), dateConfig, openSpaceId: spaceShortId }),
     peoplePromise,
     estimatePromise,
