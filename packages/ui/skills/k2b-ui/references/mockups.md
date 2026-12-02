@@ -55,6 +55,27 @@ A mockup ports mechanically when it already speaks the library's language.
   never cut mid-word. Mark rows `data-v2="Row"`; `shoot.mjs` warns on baseline drift
   over 0.5 px per physical line or more than two type styles (family, size, weight)
   across the row.
+- **Row and head marks.** These dotted roles are mockup marks, not component
+  exports. Titles (`data-v2="Row.Title"`) wrap at word
+  boundaries to at most two lines. Mark a multi-line row's amount
+  `"Row.Amount"` and its action `"Row.Action"`: they keep separate columns,
+  beside each other on desktop and phone. Mark the complete record name
+  `"RecordHead.Name"`; it wraps without clipping at every width.
+  `shoot.mjs` warns on extra title lines, a locale-segmented word split
+  across lines, a clipped record name, or stacked/overlapping amount and
+  action boxes. Text split across nested inline elements and language-specific
+  sensible breaks need visual review; these marks cannot prove those.
+  Cross-row column alignment stays a visual check: rows can belong to
+  unrelated grids, so comparing every marked amount's x-coordinate is unsafe.
+  Mark drawer/collapsed navigation `"Nav drawer"` and its head-row create
+  action `"Nav.Primary"` inside `"Bar head"`: at 768–1279 px the check
+  requires that action visibly inside the head. Mark a standalone frame
+  `"Workspace standalone"`, its head menu `"Nav.Toggle"`, and its sheet
+  `"Sheet navigation"` (closed is fine); below 768 px it warns when either
+  is missing. In a detail keep the menu beside the back control. The sheet's
+  actual opening, focus and return need an interaction check, not a presence
+  warning. All are non-fatal `console.warn` checks; missing marks hide gaps.
+  See look rules 4, 5 and 11 for the current primitive limits (#5059 35–39).
 - **The structure it will have.** One root per screen with a short scope
   class (`.ao`), short class names for its blocks. Draw the frame at the
   sizes of `Workspace`, `Nav`, `Pane` and the head `Bar`. Mark every block
@@ -142,7 +163,9 @@ A mockup ports mechanically when it already speaks the library's language.
   same rows, heights, columns, lead slots and reserved bands; nothing moves
   on arrival. In a loading hash the `Pane` data area contains blank placeholders only:
   no visible real text, buttons, pagination or `ListGroup`s. App/nav chrome
-  stays outside it; the loading announcement is screen-reader-only.
+  stays outside the data placeholders; marked `Nav.Toggle` / `Nav.Primary`
+  controls stay reachable in the head while data loads (the loading-content
+  check excludes those controls, not other buttons). The loading announcement is screen-reader-only.
   `shoot.mjs` warns on that real content. Reserve the bands that arrive
   later and mark what follows with a unique `data-v2-anchor="rows"`
   (the starter also has `"detail-body"`). In one run include `default,loading`
@@ -224,7 +247,8 @@ before taking screenshots. Table names wrap to at most two lines, then
 shorten at a word boundary with "…"; their full name stays in the title
 of the static mockup and in the detail of a port. Table names wrap only at word boundaries;
 an unbreakable name that cannot fit is a layout gap, with the full name
-available in the detail. A single over-long word in a list wraps. In a port,
+available in the detail. List titles follow the same two-line, whole-word
+rule; a word too wide to fit is a named layout gap. In a port,
 mark the lesser `Table` column `drop` for its phone behaviour; when data
 needs the room at other widths, the owning screen chooses which columns
 to pass. `drop` itself is a phone rule, not a content measurement.

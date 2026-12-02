@@ -9,7 +9,8 @@
 // It stops when a font did not load and warns
 // when lines have no rhythm, row type drifts, nav names repeat, table rows have amount chips, phone heads stack,
 // threads open away from their newest entry, a floating primary covers an open surface, links nest in linked rows,
-// overview chevrons point at content on the same page, or later-load geometry differs. Writes
+// overview chevrons point at content on the same page, later-load geometry differs, row titles split or exceed two
+// lines, record names clip, row columns stack, or marked drawer/standalone frames lose create or navigation. Writes
 // <name>-<state>-<theme>-<width>.png (or <label>-<theme>-<width>.png), the naming a review gallery groups by theme and
 // width.
 import { mkdirSync } from "node:fs";
@@ -125,6 +126,91 @@ try {
           failed = true;
           continue;
         }
+        // Explicit mockup roles; absence is not evidence that a screen has these contracts.
+        const rowAndHead = await page.evaluate(() => {
+          const findings = [];
+          const marked = (part, root = document) => [...root.querySelectorAll(`[data-v2="${part}"], [data-v2^="${part} "]`)];
+          const visible = (element) =>
+            element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !element.closest('[aria-hidden="true"]');
+          const segmenter = new Intl.Segmenter(document.documentElement.lang || undefined, { granularity: "word" });
+          const textRanges = (element, wordsOnly = false) => {
+            const ranges = [];
+            const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+            while (walker.nextNode()) {
+              const node = walker.currentNode;
+              if (!visible(node.parentElement)) continue;
+              const segments = wordsOnly
+                ? [...segmenter.segment(node.textContent)].filter((segment) => segment.isWordLike)
+                : [{ index: 0, segment: node.textContent }];
+              for (const segment of segments) {
+                const range = document.createRange();
+                range.setStart(node, segment.index);
+                range.setEnd(node, segment.index + segment.segment.length);
+                ranges.push(range);
+              }
+            }
+            return ranges;
+          };
+          for (const title of marked("Row.Title").filter(visible)) {
+            const words = textRanges(title, true).map((range) => [...range.getClientRects()].filter((rect) => rect.width && rect.height));
+            const lines = [];
+            for (const range of textRanges(title))
+              for (const rect of range.getClientRects())
+                if (rect.width && rect.height && !lines.some((top) => Math.abs(top - rect.top) <= 1)) lines.push(rect.top);
+            if (lines.length > 2)
+              findings.push("row title: exceeds two lines; shorten at a word boundary and keep the full title in the detail");
+            if (words.some((rects) => rects.some((rect) => Math.abs(rect.top - rects[0].top) > 1)))
+              findings.push("row title: breaks inside a word; keep word boundaries");
+          }
+          for (const name of marked("RecordHead.Name").filter(visible)) {
+            const box = name.getBoundingClientRect();
+            const rects = textRanges(name).flatMap((range) => [...range.getClientRects()]);
+            if (
+              name.scrollWidth > name.clientWidth + 1 ||
+              name.scrollHeight > name.clientHeight + 1 ||
+              rects.some((rect) => rect.right > box.right + 1 || rect.bottom > box.bottom + 1)
+            )
+              findings.push("record name: clipped; wrap the complete name on desktop and phone");
+          }
+          for (const row of marked("Row").filter(visible)) {
+            const amount = marked("Row.Amount", row).find(visible);
+            const action = marked("Row.Action", row).find(visible);
+            if (!amount || !action) continue;
+            const a = amount.getBoundingClientRect();
+            const b = action.getBoundingClientRect();
+            if (Math.min(a.bottom, b.bottom) <= Math.max(a.top, b.top) || Math.min(a.right, b.right) > Math.max(a.left, b.left) + 1)
+              findings.push("row columns: amount and action must stay beside each other in separate columns");
+          }
+          for (const workspace of marked("Workspace").filter(visible)) {
+            const heads = marked("Bar", workspace).filter((head) => head.dataset.v2.split(" ").includes("head") && visible(head));
+            const inHead = (part) =>
+              heads.some((head) =>
+                marked(part, head).some((element) => {
+                  if (!visible(element)) return false;
+                  const a = element.getBoundingClientRect();
+                  const b = head.getBoundingClientRect();
+                  return (
+                    a.width && a.height && a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1
+                  );
+                }),
+              );
+            if (
+              innerWidth >= 768 &&
+              innerWidth < 1280 &&
+              marked("Nav", workspace).some((nav) => nav.dataset.v2.split(" ").includes("drawer")) &&
+              !inHead("Nav.Primary")
+            )
+              findings.push("drawer create: no visible create action in the head row");
+            if (
+              innerWidth < 768 &&
+              workspace.dataset.v2.split(" ").includes("standalone") &&
+              (!inHead("Nav.Toggle") || !marked("Sheet", workspace).some((sheet) => sheet.dataset.v2.split(" ").includes("navigation")))
+            )
+              findings.push("standalone navigation: missing visible head menu or navigation sheet");
+          }
+          return findings;
+        });
+        for (const finding of rowAndHead) console.warn(`${label} ${width}: ${finding}`);
         // Mockup roles, not library APIs; see references/mockups.md. Inspect initial positions after fonts have
         // loaded, before the measurement probes can change the DOM. All findings stay non-fatal.
         const threadAndOverlays = await page.evaluate(() => {
@@ -541,7 +627,9 @@ try {
               if (!pane.checkVisibility()) continue;
               const visible = (element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
               const heads = [...pane.querySelectorAll('[data-v2^="ListGroup"]')].filter(visible);
-              const buttons = [...pane.querySelectorAll('button, [role="button"], a.btn, [data-v2^="Button"]')].filter(visible);
+              const buttons = [...pane.querySelectorAll('button, [role="button"], a.btn, [data-v2^="Button"]')].filter(
+                (button) => visible(button) && !button.matches('[data-v2="Nav.Toggle"], [data-v2="Nav.Primary"]'),
+              );
               const walker = document.createTreeWalker(pane, NodeFilter.SHOW_TEXT);
               let text = "";
               while (walker.nextNode()) {

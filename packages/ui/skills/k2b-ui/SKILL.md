@@ -53,7 +53,7 @@ app before porting: it names what the installed version lacks.
    default in `@k2b/ui/v2`; the ports move onto it with screenshots before
    and after that are equal or explained.
 
-The main actions, one rule: **creating** is the `Nav primary`, an icon button beside the app's name; on the phone it floats while the list shows.
+The main actions, one rule: **creating** is the `Nav primary`, an icon button beside the app's name; in a drawer/collapsed layout it stays in the head row; on the phone it floats while the list shows ([current frame gaps](references/look.md#11-the-phone-is-dense-too)).
 For several kinds, give it a contextual `label` ("Neue Anfrage" in that view), no `items` chooser; change the kind inside the draft.
 The **open object's** main deed is the one filled
 button in its head (on the phone it floats instead while the detail is

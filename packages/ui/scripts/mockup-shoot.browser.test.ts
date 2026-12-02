@@ -21,7 +21,7 @@ const starter = readFileSync(join(kit, "starter.html"), "utf8").replaceAll(
 );
 const root = mkdtempSync(join(tmpdir(), "k2-shoot-"));
 
-const shoot = async (name: string, addition = "", states = "default") => {
+const shoot = async (name: string, addition = "", states = "default", widths = "390,1440") => {
   const file = join(root, `${name}.html`);
   writeFileSync(file, starter.replace("</body>", `${addition}</body>`));
   const child = Bun.spawn(
@@ -31,7 +31,7 @@ const shoot = async (name: string, addition = "", states = "default") => {
       file,
       join(root, name),
       "--widths",
-      "390,1440",
+      widths,
       "--dark",
       "--states",
       states,
@@ -59,6 +59,58 @@ test("shoot rejects an unsupported browser with its usage", async () => {
   expect(output).toContain("usage: node shoot.mjs");
   expect(output).toContain("--browser chromium|webkit");
 });
+
+test("shoot warns on row titles over two lines and mid-word breaks", async () => {
+  const title = (text: string, css: string) =>
+    `<div data-v2="Row"><span data-v2="Row.Title" style="display:block;width:90px;font:var(--k2-t-row);${css}">${text}</span></div>`;
+  expect(await shoot("title-tall", title("Ein langer Titel mit vielen ganzen Worten", ""))).toContain("row title: exceeds two lines");
+  expect(await shoot("title-word", title("Wartungsprotokollnummer", "overflow-wrap:anywhere"))).toContain(
+    "row title: breaks inside a word",
+  );
+  expect(await shoot("title-whole", title("Kurzer Titel", ""))).not.toContain("row title:");
+}, 120_000);
+
+test("shoot warns when a record name is clipped", async () => {
+  const name =
+    '<h1 data-v2="RecordHead.Name" style="font:var(--k2-t-lead);width:90px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Ein vollständiger Name</h1>';
+  expect(await shoot("name-cut", name)).toContain("record name: clipped");
+  expect(
+    await shoot(
+      "name-whole",
+      name.replace("width:90px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis", "width:180px;overflow-wrap:normal"),
+    ),
+  ).not.toContain("record name:");
+}, 120_000);
+
+test("shoot warns when a multi-line row stacks amount and action", async () => {
+  const row = `<div data-v2="Row"><span data-v2="Row.Title">Titel</span><p>Meta</p><div style="display:flex;align-items:center;gap:12px">
+    <span data-v2="Row.Amount">42,00 €</span><button data-v2="Row.Action">Ansehen</button></div></div>`;
+  expect(await shoot("row-columns", row)).not.toContain("row columns:");
+  expect(
+    await shoot("row-stacked", row.replace("display:flex;align-items:center", "display:flex;flex-direction:column;align-items:start")),
+  ).toContain("row columns: amount and action must stay beside each other");
+}, 120_000);
+
+test("shoot warns when drawer navigation loses its head create action", async () => {
+  const frame =
+    '<div data-v2="Workspace"><nav data-v2="Nav drawer" hidden></nav><header data-v2="Bar head"><button data-v2="Nav.Primary">Neu</button></header></div>';
+  expect(await shoot("drawer-create", frame, "default", "1024")).not.toContain("drawer create:");
+  expect(await shoot("drawer-no-create", frame.replace('data-v2="Nav.Primary"', "hidden"), "default", "1024")).toContain(
+    "drawer create: no visible create action in the head row",
+  );
+}, 120_000);
+
+test("shoot warns when a standalone phone has no menu or navigation sheet", async () => {
+  const frame =
+    '<div data-v2="Workspace standalone"><header data-v2="Bar head"><button data-v2="Nav.Toggle">Menü</button></header><dialog data-v2="Sheet navigation"></dialog></div>';
+  expect(await shoot("phone-nav", frame)).not.toContain("standalone navigation:");
+  expect(await shoot("phone-no-nav", frame.replace('data-v2="Nav.Toggle"', "hidden"))).toContain(
+    "standalone navigation: missing visible head menu or navigation sheet",
+  );
+  expect(await shoot("phone-no-sheet", frame.replace('data-v2="Sheet navigation"', ""))).toContain(
+    "standalone navigation: missing visible head menu or navigation sheet",
+  );
+}, 120_000);
 
 test("shoot measures aligned and shifted text baselines in flex rows", async () => {
   const row = `<div data-v2="Row" style="position:fixed;top:100px;display:flex;align-items:baseline;gap:12px;font:var(--k2-t-row)">
@@ -111,8 +163,48 @@ test("shoot warns on a FAB covering an open surface", async () => {
 
 test("the starter stays silent at both widths, in every state and theme", async () => {
   expect(
-    await shoot("starter", "", "default,empty,loading,failed,worst,detail,empty-detail,loading-detail,failed-detail,worst-detail"),
+    await shoot(
+      "starter",
+      "",
+      "default,empty,loading,failed,worst,detail,empty-detail,loading-detail,failed-detail,worst-detail",
+      "390,1024,1440",
+    ),
   ).toBe("");
+}, 120_000);
+
+test("the standalone starter menu opens and returns focus without moving its panes", async () => {
+  const browser = await launchBrowser();
+  try {
+    for (const width of [390, 1024]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      await page.route("http://mockup.test/**", (route) => {
+        const path = new URL(route.request().url()).pathname;
+        return path.startsWith("/dist/")
+          ? route.fulfill({ path: resolve(import.meta.dir, "../dist", path.slice(6)) })
+          : route.fulfill({ contentType: "text/html", body: starter.replaceAll(assets.url.href, "/dist/") });
+      });
+      await page.goto("http://mockup.test/#worst");
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await settled(page);
+      const toggle = page.locator(width === 390 ? '.phonebar [data-v2="Nav.Toggle"]' : '.tools [data-v2="Nav.Toggle"]');
+      const pane = await page.locator(".list").boundingBox();
+      if (width === 1024) await page.locator('[data-v2="Nav.Primary"]').waitFor({ state: "visible" });
+      await toggle.click();
+      await settled(page);
+      await page.locator("#nav-sheet").waitFor({ state: "visible" });
+      expect(await page.locator("#nav-sheet .nav a").count()).toBe(7);
+      expect(await page.locator(".list").boundingBox()).toEqual(pane);
+      expect(await page.locator(".fab:visible").count()).toBe(0);
+      await page.keyboard.press("Escape");
+      await settled(page);
+      await page.locator("#nav-sheet").waitFor({ state: "hidden" });
+      expect(await toggle.evaluate((element) => element === document.activeElement)).toBe(true);
+      expect(await page.locator(".list").boundingBox()).toEqual(pane);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
 }, 120_000);
 
 test("the starter keeps next-item links after fitting names", async () => {

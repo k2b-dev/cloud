@@ -240,9 +240,24 @@ A number is never cut. A two-line list row uses its two styles for its two lines
 then `--k2-t-meta`, 12px/16px), so a state in it is colour only. `Row`
 has 8 px padding above and below, a 20 px name line (`--k2-t-row`), and a
 52 px minimum for two lines (`--k2-h-row2`); its content and hairline can
-make it taller. The starter keeps a 56 px minimum on the phone and lets
-a single over-long word in a list wrap instead of cutting it; table names
-keep word boundaries.
+make it taller. The starter keeps a 56 px minimum on the phone. List titles
+too wrap only at word boundaries, at most two lines; a whole-word preview
+ends in "…", with the complete title in the detail (and the mockup's `title`).
+An unbreakable title that cannot fit is a layout gap, never a mid-word break.
+**Row title port gap (#5059 item 36):** `Row` has no two-line title cap;
+its `overflow-wrap:anywhere` can split words, and three-line rows truncate
+the title to one line. Use a short whole-word title with the full value in
+the detail, or the approved `Canvas` markup; do not invent a clamp prop.
+
+In multi-line rows an amount (`time`) and its action keep separate aligned
+columns, beside the title on desktop and phone; neither stacks under the
+other. Reserve their widths from the largest real values. **Row columns
+port gap (#5059 item 35):** with two or three lines and `time`, `action`
+stands below the time, then takes a line of its own on the phone. Until
+fixed, a one-line row with meta in the detail keeps desktop columns (its
+phone action still moves below); use a `Table` with separate columns when
+both widths need them, keeping those columns in its phone rendering too.
+Name the difference from the mockup.
 
 A row chosen for pairing uses `Row select={{ selected, onChange }}`:
 `selected: true` gives the whole row `--k2-blue-tint`, with no added border
@@ -298,6 +313,12 @@ loaded/loading states in one run: `shoot.mjs` warns above 1 px of drift.
 ### 5. The open object has a tinted head
 
 The object a person opened gets a head in the owner tint:
+
+Its complete name wraps on desktop and phone; no ellipsis or line cap.
+**Record name port gap (#5059 item 37):** block and inline `RecordHead`
+names are cut today. Inline `wrap` only enables a two-line, still clamped
+phone name; it does not fix desktop names. Report the gap and keep the full
+name readable in the detail until the primitive supports the mockup.
 
 - `RecordHead`: 20 px above, 18 px below, `--k2-edge` at both sides;
   on the phone 14 px above and below;
@@ -415,9 +436,13 @@ stacked one under the other.
   `Bar` with location and `Tabs` in an `Inline` in `start`, controls in
   `end`; do not add a separate `Pane head` for views. Current port gap:
   `Workspace head` makes that `Bar` 56 px, with no 44 px prop, and its
-  drawer trigger is tablet-only. A host's phone bar must own the single
-  row and navigation menu; a standalone port must report this gap rather
-  than claim the frame supplies a 44 px phone menu bar.
+  drawer trigger is tablet-only. A standalone mockup without the Cloud
+  shell draws the menu button and its navigation sheet in that one row
+  (`#menu` in the starter). **Standalone navigation port gap (#5059 item
+  39):** v2 `Workspace` supplies neither on the phone. Until it does, the
+  host owns the menu and sheet; report the missing standalone frame support
+  rather than claim `Workspace` provides it. The 44 px height gap is
+  separate (#5059 item 5).
   While a detail is open, its back/location takes the same bar and the
   list's views give way (`Pane back`), as the starter's `#detail` shows.
 - The main action floats at the bottom right (48 px high); the end of
@@ -426,6 +451,14 @@ stacked one under the other.
 - The hero stands as figure, chart, exceptions; the object head keeps its
   tint, its facts follow rule 5.
 - An open object is the page, with its way back.
+
+Between 768 and 1280 px, while navigation is a drawer or collapsed, creating
+stays reachable in the existing head row; draw the `Nav primary` there,
+without a second toolbar. **Drawer create port gap (#5059 item 38):**
+`Nav primary` stays inside the hidden sidebar and `Workspace primary`
+floats only below 768 px. Mirror the same create action in a head `Bar end`
+while the sidebar is unavailable, and name this temporary composition;
+never add CSS to the primitive or leave creating behind the drawer.
 
 ### Long navigation
 

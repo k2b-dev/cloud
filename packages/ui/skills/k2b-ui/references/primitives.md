@@ -36,7 +36,9 @@ The working surface of an app: one per screen.
 - `primary`: the `Action` that floats bottom right on the phone only (one
   per page). Which action it is follows one rule: on a list, creating
   something new, which also stands as `Nav primary` (an icon button beside
-  the app's name), never as a button in a head; while an object is open,
+  the app's name); while its sidebar is a drawer/collapsed, the mockup keeps
+  create in the head row (temporary `Bar end` mirror: #5059 item 38 gap,
+  because the floating primary appears only below 768 px). While an object is open,
   its main deed, which also stands as the one filled `Button
   variant="primary" floats` in the object's head, so the head lets it go on
   the phone.
@@ -98,6 +100,10 @@ The working surface of an app: one per screen.
   Cloud page with `ui: "v2"` has the entry; a standalone app renders one
   `.client.tsx` on the page:
   `export default () => { onMount(() => onCleanup(attachWorkspaces())); return null; }`.
+  **Phone navigation gap (#5059 item 39):** `Workspace` has no phone menu
+  button or navigation sheet; attaching it does not supply them. A
+  standalone mockup draws both; the host owns them during the port until
+  v2 provides them (look rule 11, separate from the 44 px head-height gap).
 
 ### Pane
 
@@ -469,6 +475,10 @@ link; this content rule deliberately uses only the row's link. A `Row`:
   and `meta` share the first line in equal parts, and each takes only what
   it needs: a count or a number stays whole, a long note is cut with "…",
   and the title breaks only when it is longer than its part.
+  **Title gap (#5059 item 36):** mockups cap it at two lines at word
+  boundaries; the primitive has no cap, permits mid-word breaks, and cuts
+  three-line rows' titles to one line. Use a whole-word preview and the full
+  detail, or approved `Canvas` markup; see look rule 4.
 - `marks` (chips, icons, avatars bottom right): use them with 3 lines; on a
   2-line row they add a third line. The third line shares its width with
   the marks, so keep it a preview text that may be cut, never an amount.
@@ -481,6 +491,11 @@ link; this content rule deliberately uses only the row's link. A `Row`:
   rows with the same deed are told apart: name nothing yourself; on the
   phone a finger hits 44 px of it, its look unchanged),
   `end` (a few icon buttons, or the state chip of a one- or two-line row).
+  **Columns gap (#5059 item 35):** multi-line rows put `action` below
+  `time`, then on its own phone line. The mockup keeps amount and action in
+  separate aligned columns. Until fixed a one-line `Row` with meta in the
+  detail fixes desktop only (phone still stacks); for both widths use a
+  `Table` with separate columns, retained in its phone rendering too.
   `endOnHover`: the end shows only under the pointer or with the focus in
   the row, its place kept; a touch screen does not draw it (the second
   line then takes its column), so give the
@@ -1280,6 +1295,9 @@ screens. Compact buttons keep 28 px.
   belong here, as `RecordHead tabs`, never in the head above the list:
   the list keeps its own head and does not change when the detail's view
   does.
+  **Name gap (#5059 item 37):** the block name is currently cut to one
+  line; mockups wrap the complete name on desktop and phone. Keep its full
+  value readable in the detail and report this difference.
 - `RecordHead` in a head `Bar start` (a record in a list's detail, a run):
   `name`, `avatar` or `mark`, `kinds`, `ids: { label?, value,
   icon?, copy? }[]`, `wrap`, `meta`, the identity in the bar's line. A person leads
@@ -1293,6 +1311,8 @@ screens. Compact buttons keep 28 px.
   name too long for one line takes a second line on the phone before it is
   cut; the head grows from 57 to 73 px, so a rename from one line to two
   moves the content below by 16 px.
+  **Name gap (#5059 item 37):** `wrap` is phone-only and still clamps;
+  it does not supply the mockup's complete, wrapping desktop name.
 
 ### SplitButton
 
