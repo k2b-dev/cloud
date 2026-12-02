@@ -1,6 +1,7 @@
 # syntax=ghcr.io/k2b-dev/mirror/docker/dockerfile:1.7-labs@sha256:b99fecfe00268a8b556fad7d9c37ee25d716ae08a5d7320e6d51c4dd83246894
 # workerd requires glibc; use the mirrored Debian Bun image, not Alpine.
 FROM ghcr.io/k2b-dev/mirror/oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d AS build
+ARG INSTALL_LIMIT_SECONDS
 USER root
 WORKDIR /app
 RUN apt-get update && apt-get install --no-install-recommends -y gcc libc6-dev
@@ -11,8 +12,9 @@ RUN cc -O2 -Wall -Wextra -Werror /app/native/isolate.c -o /app/runner-isolate \
     && cc -O2 -Wall -Wextra -Werror /app/native/checker-isolate.c -o /app/checker-isolate
 COPY package.json bun.lock bunfig.toml ./
 COPY patches/ patches/
+COPY scripts/ci-install.ts scripts/
 COPY --parents packages/*/package.json pwas/*/package.json fixtures/*/package.json docs-site/package.json ./
-RUN bun install --frozen-lockfile --ignore-scripts
+RUN bun scripts/ci-install.ts --image --ignore-scripts
 # The checker consumes the editor chart schema and its public, browser-free UI core.
 # Build the same public package exports as the application images.
 COPY tsconfig.base.json ./

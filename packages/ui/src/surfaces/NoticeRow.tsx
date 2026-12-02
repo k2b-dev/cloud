@@ -1,4 +1,4 @@
-import { createSignal, type JSX, onCleanup, onMount, Show, splitProps } from "solid-js";
+import { createMemo, createSignal, type JSX, onCleanup, onMount, Show, splitProps } from "solid-js";
 import { cssColor } from "../internal/color";
 import { NoticeCard, type NoticeEyebrow, type NoticeTone } from "./NoticeCard";
 
@@ -61,15 +61,15 @@ const ROW_PROPS = [
  */
 export function NoticeRow(props: NoticeRowProps): JSX.Element {
   const [local, articleProps] = splitProps(props, ROW_PROPS);
-  if (
-    !(
-      props.detail !== undefined ||
-      props.icon ||
-      props.reserve !== undefined ||
-      props.actions !== undefined ||
-      props.detailAction !== undefined
-    )
-  )
+  // Each slot is read once: every read of a JSX prop builds it again. The slots of the form that is not chosen are never
+  // built: the single line leaves the others alone for good, and only it makes `action`.
+  let twoLines = true;
+  const detail = createMemo(() => (twoLines ? local.detail : undefined));
+  const detailAction = createMemo(() => (twoLines ? local.detailAction : undefined));
+  const actions = createMemo(() => (twoLines ? local.actions : undefined));
+  if (!(detail() !== undefined || props.icon || props.reserve !== undefined || actions() !== undefined || detailAction() !== undefined)) {
+    twoLines = false;
+    const action = createMemo(() => local.action);
     return (
       <article {...articleProps} class={`k2b-notice-card ${local.class ?? ""}`} data-tone={local.tone ?? "neutral"} data-row="">
         <Show when={local.tile}>
@@ -80,9 +80,10 @@ export function NoticeRow(props: NoticeRowProps): JSX.Element {
           )}
         </Show>
         <div class="k2b-notice-card__content">{local.children}</div>
-        <Show when={local.action}>{(action) => <div class="k2b-notice-card__action">{action()}</div>}</Show>
+        <Show when={action()}>{(action) => <div class="k2b-notice-card__action">{action()}</div>}</Show>
       </article>
     );
+  }
   let host: HTMLDivElement | undefined;
   const [narrow, setNarrow] = createSignal(false);
   onMount(() => {
@@ -123,12 +124,15 @@ export function NoticeRow(props: NoticeRowProps): JSX.Element {
         detail={
           <>
             <span class="k2b-notice-card__detail-text" title={local.detailTitle}>
-              {local.detail}
+              {detail()}
             </span>
-            <Show when={local.detailAction}>{(action) => <span class="k2b-notice-card__detail-action">{action()}</span>}</Show>
+            <Show when={detailAction()}>{(action) => <span class="k2b-notice-card__detail-action">{action()}</span>}</Show>
           </>
         }
-        actions={typeof local.actions === "function" ? local.actions({ narrow: narrow() }) : local.actions}
+        actions={(() => {
+          const value = actions();
+          return typeof value === "function" ? value({ narrow: narrow() }) : value;
+        })()}
       />
     </div>
   );
