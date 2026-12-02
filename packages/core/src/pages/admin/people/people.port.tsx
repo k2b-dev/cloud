@@ -105,7 +105,7 @@ export const ColumnHead = (props: { t: PeopleMessages; grouped: boolean }) => (
       <span class="pl-mail">{props.t.email}</span>
       <span>{props.t.kind}</span>
       <span class="pl-handle">{props.t.handle}</span>
-      <span>{props.t.groups}</span>
+      <span class="pl-groups">{props.t.groups}</span>
       <span>{props.t.state}</span>
       <span class="pl-when">{props.t.lastSeen}</span>
     </div>

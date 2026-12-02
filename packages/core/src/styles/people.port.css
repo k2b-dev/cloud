@@ -463,9 +463,12 @@ div.pl-line .pl-words > b {
   border: 0;
   background: none;
   color: var(--k2-n500);
-  font-size: 14px;
   line-height: 1;
   cursor: pointer;
+  align-self: center;
+}
+.pl-kv button > * {
+  font-size: 14px;
 }
 .pl-kv button::after {
   content: "";
@@ -728,6 +731,15 @@ div.pl-line .pl-words > b {
 }
 @container pl (min-width: 600px) and (max-width: 1079px) {
   .pl-strip {
+    display: none;
+  }
+}
+/* a window just wider than the phone has room for a name beside what matters, not for the groups too */
+@container pl (min-width: 600px) and (max-width: 799px) {
+  :is(.pl-cols, .pl-row):not(.pl-gcols) {
+    grid-template-columns: minmax(0, 1fr) 168px 180px 110px;
+  }
+  .pl :is(.pl-cols, .pl-row) > .pl-groups {
     display: none;
   }
 }

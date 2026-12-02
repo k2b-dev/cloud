@@ -236,6 +236,21 @@ describe("Personen in the Cloud shell", () => {
       }
   }, 600_000);
 
+  test("just above the phone, 768 px, a name still has room", async () => {
+    const { context, tab, errors } = await openPeople("", all, 768);
+    try {
+      if (shots) await tab.screenshot({ path: join(shots, "alive-01-personen-768.png") });
+      const names = await tab
+        .locator(".pl-row:visible .pl-name")
+        .evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().width));
+      expect(Math.min(...names)).toBeGreaterThanOrEqual(160);
+      expect((await measureV2Layout(tab, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("a long list mounts what is in view, loads the next page while scrolling and keeps each account once", async () => {
     const rows = many(230);
     const { context, tab, errors } = await openPeople(
