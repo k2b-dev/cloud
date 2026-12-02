@@ -120,6 +120,9 @@ test("an island with a Workspace, a Nav and a Menu loads no tree and no menu pan
         "surfaces/person-color.ts",
         "v2/board.tsx",
         "v2/behavior/board.tsx",
+        "v2/behavior/virtual.ts",
+        "v2/virtual-list.tsx",
+        "v2/virtual-messages.ts",
       ].includes(module),
     ),
   ).toEqual([]);
@@ -196,6 +199,11 @@ test("navDrop brings the drop of a sidebar place along", async () => {
 
 test("a List of Rows that can be dragged loads no drop of a sidebar place", async () => {
   const modules = await islandModules(`import { List, Row } from ${v2Index};\nconsole.log(List, Row);\n`);
+  const total = Object.values(modules).reduce((sum, bytes) => sum + bytes, 0);
+  console.info(`List and Row: ${total} bytes of packages/ui/src`);
+  expect(modules["v2/behavior/virtual.ts"]).toBeUndefined();
+  expect(modules["v2/virtual-list.tsx"]).toBeUndefined();
+  expect(modules["v2/virtual-messages.ts"]).toBeUndefined();
   expect(modules["v2/nav-drop.ts"]).toBeUndefined();
   expect(modules["v2/row-drag.ts"]).toBeGreaterThan(0);
 }, 60_000);

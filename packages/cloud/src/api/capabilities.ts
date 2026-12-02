@@ -21,6 +21,7 @@ import { getApp, getCapability, listApps } from "../_internal/registry";
 import { bindView } from "../blocks/bind";
 import { withoutForeignResultReferenceTitles } from "../blocks/references";
 import { validateBlocks } from "../blocks/validate";
+import { retainedResultForViewLevel } from "../blocks/view-level";
 import { capabilityCallDigest, capabilityInvocationBody, normalizeCapabilityCall } from "../capabilities/calls";
 import { resolveCommandLink } from "../capabilities/command-link";
 import {
@@ -71,6 +72,7 @@ import {
   NormalizedCapabilityCallSchema,
 } from "../contracts/capabilities";
 import { CapabilityStreamSchema } from "../contracts/capability-streams";
+import { CAPABILITY_VIEW_LEVEL, CAPABILITY_VIEW_LEVEL_HEADER, capabilityViewLevel } from "../contracts/capability-view-level";
 import { type CodeHttpRequest, CodeHttpRequestSchema } from "../contracts/code-secrets";
 import { CommandLinkSchema, CommandRequestSchema } from "../contracts/commands";
 import type { AppRegistryEntry, CapabilityRegistryEntry } from "../contracts/registry";
@@ -316,6 +318,8 @@ export type CapabilityDispatchParams = {
   locale?: string;
   /** Cloud surface this invocation came from; recorded on the execution row. */
   origin: CapabilityOrigin;
+  /** Core-only: the view level of a surface Core draws itself under another origin, such as the search preview. */
+  viewLevel?: number;
   authority?: RequestAuthority;
   /** Core-only verified parent; never constructed from app JSON. */
   parentInvocation?: CloudInvocationClaims;
@@ -817,6 +821,10 @@ const runCapabilityDispatch = async (
   deadline.check();
   headers.set("x-request-id", requestId);
   headers.set(CAPABILITY_ORIGIN_HEADER, params.origin);
+  // Core draws what it asks for itself; any other caller names the blocks it knows, and one that names none gets text.
+  const coreReads = params.origin === "assistant" || params.origin === "choice" || params.origin === "mcp";
+  const viewLevel = params.viewLevel ?? (coreReads ? CAPABILITY_VIEW_LEVEL : capabilityViewLevel(params.request.headers));
+  headers.set(CAPABILITY_VIEW_LEVEL_HEADER, String(viewLevel));
   for (const name of ["traceparent", "tracestate"] as const) {
     const value = params.request.headers.get(name);
     if (value) headers.set(name, value);
@@ -867,8 +875,9 @@ const runCapabilityDispatch = async (
       return errorResponse(CAPABILITY_FRAMEWORK_ERROR_CODES.internal, messages.cloudUnavailable, 503, { retrySafe: true });
     }
     if (claim.state === "replay") {
+      const retained = retainedResultForViewLevel(claim.body, viewLevel, params.locale ?? invocationLocale);
       if (params.codeRun && params.mandate && params.continuation && params.deadline && operation.stream?.direction === "write") {
-        const body = z.object({ stream: CapabilityStreamSchema }).passthrough().safeParse(claim.body);
+        const body = z.object({ stream: CapabilityStreamSchema }).passthrough().safeParse(retained);
         if (!body.success) return errorResponse("STREAM_FAILED", "Stored upload reservation unavailable", 409);
         try {
           body.data.stream = await rebindCodeWriteStream(body.data.stream, {
@@ -881,7 +890,7 @@ const runCapabilityDispatch = async (
           return errorResponse("STREAM_EXPIRED", "Upload reservation unavailable; inspect the provider receipt", 410);
         }
       }
-      return { body: claim.body, status: claim.status, replayed: true };
+      return { body: retained, status: claim.status, replayed: true };
     }
     if (claim.state === "conflict")
       return errorResponse(CAPABILITY_FRAMEWORK_ERROR_CODES.idempotencyConflict, messages.idempotencyConflict, 409);
@@ -1038,7 +1047,7 @@ const runCapabilityDispatch = async (
       appId: params.appId,
       appPrefixes,
       // Callers that parse results with their own SDK may predate `view`; only Core-rendered surfaces get one.
-      toView: params.origin === "assistant" || params.origin === "choice" || params.origin === "mcp",
+      toView: coreReads,
       title: () => (locale ? resolveCapabilityOperationTitle(operation, params.kind, entry.presentation, locale) : operation.title),
     });
     upstreamBody = { ok: true, data: legacy.body };
