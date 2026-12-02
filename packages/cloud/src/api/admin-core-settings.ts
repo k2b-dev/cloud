@@ -18,26 +18,27 @@ import { sql } from "../runtime/clients";
 import { type AuthContext, auth, getLocale, jsonResponse, requiresAdmin, v } from "../server";
 import { settingsDeleteLegacyKeys, settingsListLegacyKeys, settingsService } from "../services";
 import { readAccountCategoryPolicy } from "../services/account-category-policy";
-import { audit } from "../services/audit";
-import { ConfigConflict } from "../services/config-conflict";
-import { validateFreeIpaCaCert } from "../services/freeipa-config";
-import { ImageMetadataError } from "../services/image-metadata";
-import { testFreeIpaConnection } from "../services/ipa/connection";
-import { guardIpaAdminScopeSettings, readIpaAdminScope } from "../services/ipa/admin-scope";
-import { ConfirmedBrowserSignInError } from "../services/session/recent";
-import { GotenbergRenderError, testGotenberg } from "../services/pdf";
-import * as settings from "../services/settings";
-import { SETTINGS_MAP, validateSettingValue } from "../services/settings/defaults";
-import { lockLegalDocuments, touchesLegalDocuments } from "../services/settings/legal-lock";
-import { invalidateSettingsCacheForAdmin } from "../services/settings/store";
-import { assertSettingVersions } from "../services/settings/versions";
-import { adminSettingsEnvRoutes } from "./admin-settings-env";
 import {
   changeSourceAdminOwner,
   listAdminSources,
   previewSourceAdminOwner,
   requireAdminMappingConfirmation,
 } from "../services/accounts/admin-sources";
+import { audit } from "../services/audit";
+import { ConfigConflict } from "../services/config-conflict";
+import { validateFreeIpaCaCert } from "../services/freeipa-config";
+import { ImageMetadataError } from "../services/image-metadata";
+import { guardIpaAdminScopeSettings, readIpaAdminScope } from "../services/ipa/admin-scope";
+import { testFreeIpaConnection } from "../services/ipa/connection";
+import { GotenbergRenderError, testGotenberg } from "../services/pdf";
+import { ConfirmedBrowserSignInError } from "../services/session/recent";
+import * as settings from "../services/settings";
+import { SETTINGS_MAP, validateSettingValue } from "../services/settings/defaults";
+import { lockLegalDocuments, touchesLegalDocuments } from "../services/settings/legal-lock";
+import { invalidateSettingsCacheForAdmin } from "../services/settings/store";
+import { assertSettingVersions } from "../services/settings/versions";
+import { localizeAdminAuthorityErrors } from "./admin-authority-messages";
+import { adminSettingsEnvRoutes } from "./admin-settings-env";
 
 const SourceAdminPreviewSchema = z.object({ granted: z.array(z.uuid()), revoked: z.array(z.uuid()) }).strict();
 const SourceOwnerSchema = z.object({ enabled: z.boolean(), confirmed: SourceAdminPreviewSchema.optional() }).strict();
@@ -94,6 +95,7 @@ const invalidateCommittedSettings = async (keys: readonly string[]): Promise<voi
 const liveSettingKeys = async () => (await listApps()).flatMap((app) => [...(app.settingKeys ?? [])]);
 
 const app = new Hono<AuthContext>()
+  .use(localizeAdminAuthorityErrors)
   .route("/env", adminSettingsEnvRoutes)
   .get(
     "/account-sources",

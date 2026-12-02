@@ -53,6 +53,9 @@ audit records when no usable administrator remains.
 Passkeys count as a sign-in method only for their registered RP hostname. Core
 marks existing passkeys with the current `app.url` hostname during the upgrade
 and revisits unmarked keys from older registration processes at each start.
+Do not change the hostname in the same deployment as this upgrade. Core keeps
+the upgrade's known hostname and labels legacy keys only while it still matches
+the current host; keys with uncertain origins stay unknown.
 When the hostname changes or is first configured, unmarked keys become unknown;
 keys subsequently written by older processes also remain unknown. They do not
 count as a usable administrator sign-in method. Register a passkey on the new
@@ -89,7 +92,10 @@ owner before changing directory scope.
 
 While FreeIPA determines administrators, changing `freeipa.admin_groups`
 requires the same recent browser sign-in and confirmed preview as changing
-ownership. An empty administrator-group list is always refused.
+ownership. The sign-in settings show this mapping read-only with a note that
+the administrator source manages it. An empty administrator-group list is
+always refused. Re-enabling the source previews and applies the current
+mapping, even if it changed while Core managed administrator authority.
 
 Expiry cleanup skips accounts renewed before its directory deletion starts.
 Once that deletion succeeds, Cloud commits the deletion or return even if a
@@ -100,3 +106,18 @@ Rolling back applications retains the account fields and compatibility
 projection. Older applications keep the last stored administrator population.
 Returning authority to directory-group reads requires a separate, verified
 comparison of both populations; do not reset the compatibility setting.
+
+## Recover after lockout
+
+1. Sign in at `/auth/login?method=admin` using the operator's
+   `ADMIN_LOGIN_TOKEN`. This emergency account does not count as a usable
+   administrator.
+2. Create a Core account with administrator authority and a working sign-in
+   method, such as an email address for login links. Verify that sign-in works.
+3. If FreeIPA determines administrators, turn off its **May determine
+   administrators** switch to return control of the fields to Core. Use a
+   recent direct browser sign-in; the six-minute upgrade wait still applies.
+4. Read `noneLeft` and `protectedReports` from
+   `GET /api/admin/core/settings/account-sources`, or inspect
+   `cld admin accounts sources list --json`. Resolve held directory withdrawals
+   through their source and verify that a usable administrator remains.

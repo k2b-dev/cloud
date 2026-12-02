@@ -1,7 +1,7 @@
 import type { SQL } from "bun";
 import type { MutationResult } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
-import { type AuditActor } from "../audit";
+import type { AuditActor } from "../audit";
 import { logger } from "../logging";
 import { AdminGuardError, adminMutation, listUsableAdmins, losesAdminInvariant } from "./admin-guard";
 
@@ -25,9 +25,9 @@ export const remoteAdminMutation = async <T>(
   const context = { action: `accounts.user.${change.operation}`, actor: change.actor, target: { type: "user", id: change.id } };
   const prepared = await adminMutation(
     context,
-    async (tx): Promise<MutationResult<{ observedAt: string }>> => {
-      const [user] = await tx<{ source: string; is_admin: boolean; profile: string }[]>`
-      SELECT source,is_admin,profile FROM auth.users WHERE id=${change.id}::uuid FOR UPDATE`;
+    async (tx): Promise<MutationResult<{ observedAt: string; previousExpiry: Date | null }>> => {
+      const [user] = await tx<{ source: string; is_admin: boolean; profile: string; account_expires: Date | null }[]>`
+      SELECT source,is_admin,profile,account_expires FROM auth.users WHERE id=${change.id}::uuid FOR UPDATE`;
       if (!user || user.source !== change.source)
         return { ok: false, code: "ACCOUNT_CHANGED", status: 409, error: "The account changed. Refresh and retry." };
       if (change.rejectAdmin && user.is_admin && user.profile === "user")
@@ -56,13 +56,41 @@ export const remoteAdminMutation = async <T>(
       const [clock] = await tx<
         { at: string }[]
       >`SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at`;
-      return { ok: true, data: { observedAt: clock!.at } };
+      // Reserve expiry changes before releasing the guard. Another operation must see
+      // that this administrator is already temporary while the directory call runs.
+      if (change.nextExpiry !== undefined)
+        await tx`UPDATE auth.users SET account_expires=${change.nextExpiry},account_expires_observed_at=${clock!.at}::timestamptz
+          WHERE id=${change.id}::uuid`;
+      return { ok: true, data: { observedAt: clock!.at, previousExpiry: user.account_expires } };
     },
     db,
   );
   if (!prepared.ok) return prepared;
-  const response = await remote();
-  if (!response.ok) return response;
+  const restoreExpiry = async () => {
+    if (change.nextExpiry === undefined) return;
+    await adminMutation(
+      { ...context, forced: true },
+      async (tx) => {
+        // A newer report or expiry decision owns the row, including when this RPC fails.
+        await tx`UPDATE auth.users SET account_expires=${prepared.data.previousExpiry}
+        WHERE id=${change.id}::uuid AND source=${change.source}
+          AND account_expires_observed_at=${prepared.data.observedAt}::timestamptz`;
+        return { ok: true, data: undefined };
+      },
+      db,
+    );
+  };
+  let response: MutationResult<T>;
+  try {
+    response = await remote();
+  } catch (error) {
+    await restoreExpiry();
+    throw error;
+  }
+  if (!response.ok) {
+    await restoreExpiry();
+    return response;
+  }
   try {
     return await adminMutation(
       { ...context, forced: true },

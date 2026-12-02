@@ -1,12 +1,26 @@
 import { afterAll, beforeAll, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { sql } from "../../runtime/clients";
+import { freeipa } from "../../server/services";
+import { setExpiry } from "../ipa/users";
+import { providers } from "../providers";
+import * as settings from "../settings";
 import { lockAdmins } from "./admin-guard";
 import { remoteAdminMutation } from "./admin-remote";
 import { setAccountAdmin } from "./admins";
 import * as users from "./users";
-import { providers } from "../providers";
-import * as settings from "../settings";
+
+const configureDirectory = async () => {
+  for (const [key, value] of Object.entries({
+    "freeipa.enable": true,
+    "freeipa.url": "fixture.invalid",
+    "freeipa.service_user": "fixture",
+    "freeipa.service_password": "fixture-only",
+    "freeipa.groups.base_sync": ["cloud"],
+    "freeipa.groups.base_ipa_realm": ["cloud-users"],
+  }))
+    await settings.set(key, value);
+};
 
 suiteFor("database", "valkey")("remote administrator decisions", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
@@ -124,6 +138,118 @@ suiteFor("database", "valkey")("remote administrator decisions", () => {
       ),
     ).toMatchObject({ ok: false, status: 503 });
     expect(await sql`SELECT 1 FROM audit.events WHERE target_id=${user!.id} AND outcome='allowed'`).toHaveLength(0);
+  });
+  test.each(["expiry", "revoke"] as const)("an in-flight expiry reserves permanent administrator protection against %s", async (other) => {
+    await configureDirectory();
+    const [first, second] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,source,profile,is_admin,mail)
+      VALUES ('expiry-first','freeipa','user',true,'first@example.test'),('expiry-second',${other === "expiry" ? "freeipa" : "core"},'user',true,'second@example.test') RETURNING id`;
+    await sql`INSERT INTO auth.webauthn_credentials(user_id,name,credential_id,public_key,rp_id)
+      VALUES (${first!.id}::uuid,'Key','first-expiry',${new Uint8Array([1])},'localhost'),
+        (${second!.id}::uuid,'Key','second-expiry',${new Uint8Array([1])},'localhost')`;
+    const entered = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>();
+    const rpc = spyOn(freeipa.client, "call").mockImplementation(async ({ args }) => {
+      if (args?.[0] === "expiry-first") {
+        entered.resolve();
+        await release.promise;
+      }
+      return { id: 0, error: null, result: { result: {} } };
+    });
+    const expire = (id: string) => setExpiry({ id, ipaSession: "fixture", expiryDate: "2031-01-01" });
+    const pending = expire(first!.id);
+    try {
+      await Promise.race([
+        entered.promise,
+        pending.then((result) => {
+          throw new Error(`Expiry did not reach directory: ${JSON.stringify(result)}`);
+        }),
+      ]);
+      const result = other === "expiry" ? await expire(second!.id) : await setAccountAdmin({ id: second!.id, admin: false });
+      expect(result).toMatchObject({ ok: false, code: "LAST_ADMIN" });
+    } finally {
+      release.resolve();
+      try {
+        await pending;
+      } finally {
+        rpc.mockRestore();
+        await settings.set("freeipa.enable", false);
+      }
+    }
+  });
+  test.each([false, true])("failed expiry restores its previous date unless a newer observation owns it (%s)", async (newer) => {
+    const [user] = await sql<
+      { id: string }[]
+    >`INSERT INTO auth.users(uid,source,profile) VALUES ('rollback-expiry','freeipa','user') RETURNING id`;
+    const result = await remoteAdminMutation(
+      {
+        id: user!.id,
+        source: "freeipa",
+        operation: "set_expiry",
+        rejectAdmin: false,
+        removesUsable: true,
+        nextExpiry: new Date("2031-01-01"),
+      },
+      async () => {
+        expect((await sql`SELECT account_expires IS NOT NULL AS reserved FROM auth.users WHERE id=${user!.id}::uuid`)[0]?.reserved).toBe(
+          true,
+        );
+        if (newer)
+          await sql.begin(async (tx) => {
+            await lockAdmins(tx);
+            await tx`UPDATE auth.users SET account_expires='2035-01-01',account_expires_observed_at=clock_timestamp() WHERE id=${user!.id}::uuid`;
+          });
+        return { ok: false, status: 503, error: "Unavailable" };
+      },
+      async () => {
+        throw new Error("Must not commit");
+      },
+    );
+    expect(result).toMatchObject({ ok: false, status: 503 });
+    const stored = (await sql`SELECT account_expires FROM auth.users WHERE id=${user!.id}::uuid`)[0]?.account_expires;
+    if (newer) expect(stored?.toISOString()).toBe("2035-01-01T00:00:00.000Z");
+    else expect(stored).toBeNull();
+  });
+
+  test("an email edit between creation preflight and promotion cannot take over a Core administrator", async () => {
+    await configureDirectory();
+    const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,source,profile,is_admin,mail)
+      VALUES ('promotion-race','core','user',true,'before@example.test') RETURNING id`;
+    const actualCreate = providers.ipa.users.create;
+    const login = spyOn(providers.ipa.auth, "getServiceSession").mockResolvedValue("service-fixture");
+    const create = spyOn(providers.ipa.users, "create").mockImplementation(async (params) => {
+      await sql`UPDATE auth.users SET mail='target@example.test' WHERE id=${user!.id}::uuid`;
+      return actualCreate(params);
+    });
+    const rpc = spyOn(freeipa.client, "call").mockResolvedValue({
+      result: null,
+      error: { kind: "rpc", code: 4301, name: "ACIError", message: "Unexpected directory call" },
+      id: 0,
+    });
+    try {
+      expect(
+        await users.create({
+          data: {
+            provider: "ipa",
+            profile: "user",
+            email: "target@example.test",
+            givenname: "Example",
+            sn: "Person",
+            accountExpires: null,
+          },
+        }),
+      ).toMatchObject({ ok: false, code: "ADMIN_REMOVE_FIRST" });
+      expect((await sql`SELECT source,is_admin,profile FROM auth.users WHERE id=${user!.id}::uuid`)[0]).toMatchObject({
+        source: "core",
+        is_admin: true,
+        profile: "user",
+      });
+      expect(rpc).not.toHaveBeenCalled();
+    } finally {
+      rpc.mockRestore();
+      create.mockRestore();
+      login.mockRestore();
+      await settings.set("freeipa.enable", false);
+    }
   });
 
   test("creating at an existing Core address uses the same admin refusal as switching; ordinary promotion still works", async () => {

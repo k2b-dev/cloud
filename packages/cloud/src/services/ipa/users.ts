@@ -1,16 +1,16 @@
-import { remoteAdminMutation } from "../accounts/admin-remote";
-import type { AuditActor } from "../audit";
-import { adminMutation } from "../accounts/admin-guard";
 import { password } from "@k2b/stdlib";
 import type { MutationResult, UserProfile } from "../../contracts/shared";
 import { coreUserEventPublisher } from "../../events/core-user-created";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
 import { writeDeletedAccountAudit } from "../account-lifecycle/audit";
+import { adminMutation } from "../accounts/admin-guard";
+import { remoteAdminMutation } from "../accounts/admin-remote";
 import { resolveProviderProfile } from "../accounts/base-user";
 import { emailAlreadyUsed, findAccountsByEmail, lockAccountEmail, normalizeAccountEmail } from "../accounts/email-write";
 import { ordinaryAccountIdentity } from "../accounts/identity";
 import { transitionIpaUserToLocal } from "../accounts/switching";
+import type { AuditActor } from "../audit";
 import { getFreeIpaConfig } from "../freeipa-config";
 import { logger } from "../logging";
 import { EMERGENCY_ADMIN_UID } from "../providers/local/constants";
@@ -274,9 +274,16 @@ export const addIpa = async (params: {
     if (local) {
       // This row lock prevents promotion from overwriting a concurrent email edit.
       // NO KEY UPDATE remains compatible with the independent claim's FK KEY SHARE lock.
-      const [current] = await tx<{ provider: string; mail: string }[]>`
-        SELECT provider, mail FROM auth.users WHERE id=${local.id}::uuid FOR NO KEY UPDATE`;
+      const [current] = await tx<{ provider: string; mail: string; is_admin: boolean; profile: string }[]>`
+        SELECT provider,mail,is_admin,profile FROM auth.users WHERE id=${local.id}::uuid FOR NO KEY UPDATE`;
       if (!current || current.provider !== "local" || current.mail !== local.mail) return emailAlreadyUsed();
+      if (current.is_admin && current.profile === "user")
+        return {
+          ok: false,
+          code: "ADMIN_REMOVE_FIRST",
+          status: 409,
+          error: "Remove administrator authority through its owner before changing this account's source or deleting it.",
+        };
     }
     const existingLocalRows = local ? [local] : [];
     const email = local?.mail ?? normalizeAccountEmail(data.email);

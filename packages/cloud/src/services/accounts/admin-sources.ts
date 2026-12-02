@@ -5,10 +5,11 @@ import { sql } from "../../runtime/clients";
 import type { RequestAuthority } from "../../server/middleware/auth";
 import { audit } from "../audit";
 import { ConfirmedBrowserSignInError, requireConfirmedBrowserSignIn } from "../session/recent";
+import { SETTINGS_MAP, validateSettingValue } from "../settings/defaults";
+import { readStates } from "../settings/store";
 import { adminMutation, listUsableAdmins, lockAdminsShared } from "./admin-guard";
 import { adminRolloutError } from "./admins";
 import { adminSql } from "./identity";
-import { SETTINGS_MAP, validateSettingValue } from "../settings/defaults";
 
 export type AdminSourcePreview = { granted: string[]; revoked: string[] };
 
@@ -39,6 +40,17 @@ const readAdminMappingPreview = async (tx: SQL, groups: unknown): Promise<AdminS
 const readPreview = async (tx: SQL, source: string, adminGroups?: string[]): Promise<AdminSourcePreview> => {
   if (source === "core" || !(await tx`SELECT 1 FROM auth.sources WHERE id=${source}`).length)
     throw new HTTPException(404, { message: "Account source not found" });
+  if (source === "freeipa" && adminGroups === undefined) {
+    const state = (await readStates(["freeipa.admin_groups"], tx)).get("freeipa.admin_groups");
+    if (state?.stored === "unreadable")
+      throw new HTTPException(409, {
+        res: Response.json(
+          { code: "setting_unreadable", message: "Restore a readable administrator group mapping before continuing." },
+          { status: 409 },
+        ),
+      });
+    return readAdminMappingPreview(tx, state?.value);
+  }
   if (adminGroups !== undefined) {
     if (source !== "freeipa") throw new HTTPException(400, { message: "Only FreeIPA has an administrator group mapping." });
     return readAdminMappingPreview(tx, adminGroups);
@@ -125,8 +137,9 @@ export const changeSourceAdminOwner = async (
       { action: "accounts.source.may_set_admin", actor: auditActor, target: { type: "account_source", id: source } },
       async (tx) => {
         await requireSourceAdminBrowser(tx, authority);
-        const preview = await readPreview(tx, source);
+        const preview = enabled ? await readPreview(tx, source) : { granted: [], revoked: [] };
         const [owner] = await tx<{ may_set_admin: boolean }[]>`SELECT may_set_admin FROM auth.sources WHERE id=${source} FOR UPDATE`;
+        if (!owner || source === "core") throw new HTTPException(404, { message: "Account source not found" });
         if (enabled && (!confirmed || JSON.stringify(preview) !== JSON.stringify(confirmed)))
           return {
             ok: false,
@@ -137,7 +150,17 @@ export const changeSourceAdminOwner = async (
         if (owner!.may_set_admin === enabled) return { ok: true, data: undefined };
         await tx`UPDATE auth.sources SET may_set_admin=${enabled},updated_at=clock_timestamp(),updated_by=${actor.user.id}::uuid WHERE id=${source}`;
         if (enabled) {
-          await tx`UPDATE auth.users SET is_admin=admin_claim WHERE source=${source} AND is_admin IS DISTINCT FROM admin_claim`;
+          if (source === "freeipa") {
+            // Apply exactly the confirmed current mapping. A delayed pre-switch report
+            // cannot reintroduce the previous mapping's claims afterwards.
+            // The group projection can finish rebuilding without this lock. Do not
+            // read it a second time and grant someone absent from the confirmation.
+            await tx`UPDATE auth.users u SET is_admin=d.admin,admin_claim=d.admin,
+              admin_observed_at=GREATEST(u.admin_observed_at,clock_timestamp())
+              FROM (SELECT id,(is_admin OR id=ANY(${sql.array(preview.granted, "uuid")}))
+                AND NOT id=ANY(${sql.array(preview.revoked, "uuid")} ) AS admin
+                FROM auth.users WHERE source='freeipa' FOR UPDATE) d WHERE u.id=d.id`;
+          } else await tx`UPDATE auth.users SET is_admin=admin_claim WHERE source=${source} AND is_admin IS DISTINCT FROM admin_claim`;
           for (const [action, ids] of [
             ["accounts.admin.granted", preview.granted],
             ["accounts.admin.revoked", preview.revoked],

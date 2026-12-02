@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, setSystemTime
 import { suiteFor, useFreshDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
+import { setAccountAdmin } from "../accounts/admins";
 import { accountsAppService } from "../accounts/app";
 import type { AccountsNotificationSender } from "../accounts/notification-sender";
 import { transitionIpaUserToLocal } from "../accounts/switching";
@@ -161,7 +162,7 @@ suite("FreeIPA guest reactivation through the real account services", () => {
     expect(await sql`SELECT * FROM auth.ipa_reactivations WHERE user_id=${id}::uuid`).toHaveLength(0);
   });
 
-  test("returning the marked emergency identity to IPA ends its marker and restores reviewer eligibility", async () => {
+  test("returning the marked emergency identity to IPA requires removing its admin field first and ends its marker", async () => {
     await sql`UPDATE auth.users SET uid='admin',profile='user',admin=true,emergency_admin=true WHERE id=${id}::uuid`;
     const authorId = crypto.randomUUID();
     expect(await hasOtherApprovalAdmin(sql, authorId)).toBe(false);
@@ -171,6 +172,14 @@ suite("FreeIPA guest reactivation through the real account services", () => {
     for (const members of memberships.values()) {
       if (members.delete(uid)) members.add("admin");
     }
+    expect(await promote()).toMatchObject({ ok: false, code: "ADMIN_REMOVE_FIRST" });
+    expect((await sql`SELECT is_admin,source,emergency_admin FROM auth.users WHERE id=${id}::uuid`)[0]).toMatchObject({
+      is_admin: true,
+      source: "core",
+      emergency_admin: true,
+    });
+    expect(mutationMethods()).toEqual([]);
+    expect(await setAccountAdmin({ id, admin: false })).toMatchObject({ ok: true });
     expect(await promote()).toMatchObject({ ok: true, data: { id, uid: "admin", reactivated: true } });
     expect([...(await sql`SELECT provider,uid,emergency_admin FROM auth.users WHERE id=${id}::uuid`)]).toMatchObject([
       { provider: "ipa", uid: "admin", emergency_admin: false },
