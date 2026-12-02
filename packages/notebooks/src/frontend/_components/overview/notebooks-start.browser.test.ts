@@ -299,7 +299,8 @@ for (const width of [390, 1440])
           Reflect.get(window, "observePendingCreation")(state);
         });
       });
-      await dialog.getByRole("button", { name: "Anlegen" }).click();
+      // This click starts the navigation the test holds back: waiting for it would end only at the test's limit.
+      await dialog.getByRole("button", { name: "Anlegen" }).click({ noWaitAfter: true });
       await navigating;
       expect(await observed).toEqual({ busy: "true", cancelDisabled: true });
       release();
