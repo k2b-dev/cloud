@@ -5346,16 +5346,17 @@
 }
 /* A disabled field is a grey well with a light edge, also when it is invalid (its message stays), so it never reads
    as one to fill; the outer size stays. A group that is locked as a whole (`<fieldset disabled>`) locks its fields. */
-.k2-ui :is(.k2-input[data-disabled], fieldset:disabled .k2-input) {
+.k2-ui :is(.k2-input[data-disabled], :disabled .k2-input) {
   background: var(--k2-n100);
   border-color: var(--k2-line);
 }
-.k2-ui :is(.k2-input[data-disabled], fieldset:disabled .k2-input) > :is(input, textarea) {
+.k2-ui .k2-input[data-disabled] > :is(input, textarea),
+.k2-ui :disabled .k2-input > :is(input, textarea) {
   color: var(--k2-subtle);
   -webkit-text-fill-color: var(--k2-subtle);
 }
 /* a box, a switch or the options of a choice that cannot be changed now: dimmed like a disabled button */
-.k2-ui :is(.k2-choice[data-disabled], fieldset:disabled .k2-choice) {
+.k2-ui :is(.k2-choice[data-disabled], :disabled .k2-choice) {
   opacity: 0.5;
 }
 /* A few values side by side, one chosen (SegmentedControl): a grey track of a control's height, the values in it
@@ -5751,7 +5752,7 @@
   font: var(--k2-t-row);
   color: var(--k2-text);
 }
-.k2-ui :is(.k2-input[data-disabled], fieldset:disabled .k2-input)[data-select] {
+.k2-ui :is(.k2-input[data-disabled], :disabled .k2-input)[data-select] {
   color: var(--k2-subtle);
 }
 /* while its list loads for an opening, the field waits quietly; if the list cannot load, its sign says so and the field

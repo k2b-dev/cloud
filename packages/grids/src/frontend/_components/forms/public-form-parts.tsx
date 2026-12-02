@@ -1,4 +1,3 @@
-import { Notice } from "@k2b/ui/v2";
 import { For, type JSX, Show } from "solid-js";
 
 /*
@@ -134,8 +133,8 @@ export function PublicFieldDeed(props: { children: JSX.Element }) {
  */
 export function PublicFormFoot(props: {
   error?: string;
-  /** A send that did not arrive; it stands in the note's place, so the action keeps its own. */
-  refusal?: { title: string; text?: string };
+  /** The notice of a send that did not arrive; it stands in the note's place, so the action keeps its own. */
+  refusal?: JSX.Element;
   onlyTo: string;
   action: JSX.Element;
 }) {
@@ -152,13 +151,7 @@ export function PublicFormFoot(props: {
           </p>
         }
       >
-        {(refusal) => (
-          <div class="gp-pub-refusal">
-            <Notice tone="bad" inset title={refusal().text ? refusal().title : undefined}>
-              {refusal().text ?? refusal().title}
-            </Notice>
-          </div>
-        )}
+        {(refusal) => <div class="gp-pub-refusal">{refusal()}</div>}
       </Show>
       <span>{props.action}</span>
     </div>

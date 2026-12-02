@@ -238,6 +238,15 @@ export default function PublicForm(props: PublicFormProps) {
     return field.type === "number" && entry.width !== "compact" ? <PublicFieldCell narrow>{control}</PublicFieldCell> : control;
   };
 
+  const refusalNotice = () => {
+    const found = refusal();
+    return found ? (
+      <Notice tone="bad" inset title={found.text ? found.title : undefined}>
+        {found.text ?? found.title}
+      </Notice>
+    ) : undefined;
+  };
+
   return (
     <Show
       when={!done()}
@@ -314,7 +323,7 @@ export default function PublicForm(props: PublicFormProps) {
         <FormComputedSummary config={props.form.config} fields={props.fields} values={values()} dateConfig={props.dateConfig} />
         <PublicFormFoot
           error={failureCount() ? p().missingAnswers({ count: failureCount() }) : undefined}
-          refusal={refusal() ?? undefined}
+          refusal={refusalNotice()}
           onlyTo={p().onlyTo({ name: props.recipient })}
           action={
             <Button variant="primary" type="submit" icon={locked() ? "refresh" : "send"} busy={submitting()}>
