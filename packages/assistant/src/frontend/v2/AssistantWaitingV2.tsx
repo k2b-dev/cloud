@@ -169,7 +169,12 @@ export default function AssistantWaitingV2(
         <Failed text={t().waitingFailed} onRetry={() => void page.loadMore()} />
       </Show>
       <Show when={props.end} keyed>
-        {(end) => <Canvas label={t().waitingForYou}>{end}</Canvas>}
+        {(end) => (
+          <Canvas label={t().waitingForYou}>
+            {/* Quiet buttons with a padding of their own: their symbols stand on the pane's text edge. */}
+            <div style={{ padding: "8px 0" }}>{end}</div>
+          </Canvas>
+        )}
       </Show>
     </Pane>
   );

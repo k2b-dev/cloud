@@ -179,7 +179,12 @@ export default function AssistantAppsV2(
         </div>
       </Canvas>
       <Show when={props.end} keyed>
-        {(end) => <Canvas label={t().myCode}>{end}</Canvas>}
+        {(end) => (
+          <Canvas label={t().myCode}>
+            {/* Quiet buttons with a padding of their own: their symbols stand on the pane's text edge. */}
+            <div style={{ padding: "8px 0" }}>{end}</div>
+          </Canvas>
+        )}
       </Show>
     </Pane>
   );
