@@ -3,7 +3,6 @@ import { defineTool, nessi, type ProviderRequest, type StoreEntry, toolToSpec } 
 import type { Provider } from "@k2b/nessi/ai";
 import { ok } from "@k2b/stdlib";
 import { z } from "zod";
-import { type FixtureCorpus, fixtureHelpReader } from "../../test/help-reader";
 import { compileCapabilities } from "../_internal/capabilities";
 import { type CapabilityActionReviewData, CapabilityActionReviewSchema, defineCapabilities } from "../contracts/capabilities";
 import { geoMapContract } from "../contracts/geo-map";
@@ -17,7 +16,6 @@ import {
   buildAiCapabilityCatalog,
   buildAiToolCatalog,
   createAiToolResolver as buildAiToolResolver,
-  createAiHelpTools,
   createAiResourceReaderTool,
   createAiToolMetaTools,
   createLoadedAiCapabilityTools,
@@ -313,221 +311,6 @@ describe("AI capability catalog", () => {
     expect(executions).toBe(0);
   });
 
-  test("searches and reads registered Help without per-document tools", async () => {
-    const help: FixtureCorpus = {
-      appId: "grids",
-      appName: "Grids",
-      appIcon: "ti ti-table",
-      manifestHash: "hash",
-      documents: [
-        {
-          id: "grids-gql",
-          title: "GQL reference",
-          description: "Query Grids data.",
-          order: 10,
-          markdown: "# GQL\n\nUse `from table Books` to query records.",
-          searchText: "preindexed query language",
-        },
-      ],
-    };
-    const prepared = prepareAiTools({
-      tools: createAiHelpTools(fixtureHelpReader(async () => [help])("en", actor)),
-      actor,
-      conversationId: "conversation-1",
-    });
-    expect(prepared.tools.map((tool) => tool.def.name)).toEqual(["search_help", "read_help"]);
-    const search = prepared.tools[0];
-    const read = prepared.tools[1];
-    if (!search || search.kind !== "server" || !read || read.kind !== "server") throw new Error("Help tools missing");
-    const context = {
-      signal: AbortSignal.timeout(1_000),
-      requestApproval: async () => true,
-      requestClientTool: async <T>() => undefined as T,
-    };
-    expect(await search.execute({ query: "GQL preindexed", appId: "grids" }, context)).toEqual({
-      documents: [
-        {
-          appId: "grids",
-          appName: "Grids",
-          kind: "help",
-          locale: "en",
-          documentId: "grids-gql",
-          title: "GQL reference",
-          description: "Query Grids data.",
-        },
-      ],
-    });
-    expect(await read.execute({ appId: "grids", documentId: "grids-gql", query: "GQL preindexed" }, context)).toMatchObject({
-      document: { kind: "help", markdown: expect.stringContaining("from table Books"), truncated: false },
-    });
-  });
-
-  test("resolves AI Help for the turn locale without exposing message keys", async () => {
-    const help: FixtureCorpus = {
-      appId: "grids",
-      appName: "Grids",
-      appIcon: "ti ti-table",
-      manifestHash: "localized",
-      baseLocale: "en",
-      documents: [{ id: "start", title: "Start", order: 10, markdown: "# Start\n\nEnglish help." }],
-      documentsByLocale: {
-        de: [{ id: "start", title: "Starten", order: 10, markdown: "# Starten\n\nDeutsche Hilfe." }],
-      },
-    };
-    const [search] = prepareAiTools({
-      tools: createAiHelpTools(fixtureHelpReader(async () => [help])("de-CH", actor)),
-      actor,
-      conversationId: "localized",
-    }).tools;
-    if (!search || search.kind !== "server") throw new Error("Help search missing");
-    const result = await search.execute(
-      { query: "Deutsche Hilfe" },
-      { signal: AbortSignal.timeout(1_000), requestApproval: async () => true, requestClientTool: async <T>() => undefined as T },
-    );
-    expect(result).toMatchObject({ documents: [{ locale: "de", title: "Starten" }] });
-  });
-
-  test("forwards ranked Help results and bounds long reads to relevant sections", async () => {
-    const help: FixtureCorpus = {
-      appId: "contacts",
-      appName: "Contacts",
-      appIcon: "ti ti-address-book",
-      manifestHash: "hash",
-      documents: [
-        {
-          id: "contacts-start",
-          title: "Start",
-          description: "General contact overview and permissions.",
-          order: 10,
-          markdown: "# Start\n\nOpen Contacts to browse records.",
-        },
-        {
-          id: "contacts-permissions",
-          title: "Permissions",
-          description: "Share contact books safely.",
-          order: 20,
-          markdown: `# Permissions\n\n## Background\n\n${"Background details. ".repeat(700)}\n\n## Member permissions\n\nEditors can update contacts. Viewers can only read them.\n\nPress :kbd[mod+k].\n\n**Hide**{icon="eye-off"}\n\n:::details Why?\nAll details stay available.\n:::\n\n[private](help:hidden/private)`,
-        },
-      ],
-    };
-    const prepared = prepareAiTools({
-      tools: createAiHelpTools(
-        fixtureHelpReader(async () => [{ ...help, documents: [help.documents[1]!, help.documents[0]!] }])("en", actor),
-      ),
-      actor,
-      conversationId: "conversation-1",
-    });
-    const search = prepared.tools[0];
-    const read = prepared.tools[1];
-    if (!search || search.kind !== "server" || !read || read.kind !== "server") throw new Error("Help tools missing");
-    const context = {
-      signal: AbortSignal.timeout(1_000),
-      requestApproval: async () => true,
-      requestClientTool: async <T>() => undefined as T,
-    };
-
-    const result = z
-      .object({ documents: z.array(z.object({ documentId: z.string(), title: z.string() }).passthrough()) })
-      .parse(await search.execute({ query: "contact permissions", appId: "contacts" }, context));
-    expect(result.documents[0]).toMatchObject({ documentId: "contacts-permissions", title: "Permissions" });
-
-    const article = z
-      .object({
-        document: z.object({ documentId: z.string(), markdown: z.string(), truncated: z.boolean() }).passthrough().nullable(),
-      })
-      .parse(await read.execute({ appId: "contacts", documentId: "contacts-permissions", query: "member permissions" }, context));
-    expect(article.document).toMatchObject({
-      documentId: "contacts-permissions",
-      truncated: true,
-    });
-    if (!article.document) throw new Error("Help article missing");
-    expect(article.document.markdown).toContain("Editors can update contacts");
-    expect(article.document.markdown).toContain("Ctrl+K (⌘K on Mac)");
-    expect(article.document.markdown).toContain("**Hide**");
-    expect(article.document.markdown).not.toContain('{icon="');
-    expect(article.document.markdown).toContain("**Why?**\n\nAll details stay available.");
-    expect(article.document.markdown).not.toContain("help:hidden/private");
-    expect(article.document.markdown.length).toBeLessThanOrEqual(7_000);
-    expect(article.document.markdown).not.toContain("Background details");
-  });
-
-  test("keeps Help isolated and retries the live registry after a failure", async () => {
-    let attempts = 0;
-    const help: FixtureCorpus = {
-      appId: "contacts",
-      appName: "Contacts",
-      appIcon: "ti ti-address-book",
-      manifestHash: "hash",
-      documents: [
-        {
-          id: "contacts-start",
-          title: "Find contacts",
-          order: 10,
-          markdown: "# Contacts\n\nSearch for a contact and open the result.",
-        },
-      ],
-    };
-    const resolver = createAiToolResolver({
-      conversationId: "conversation-1",
-      actor,
-      staticTools: [],
-      store: {
-        getLoadedTools: async () => [],
-        loadTools: async ({ names }) => ({ loaded: names, alreadyLoaded: [], evicted: [] }),
-      },
-      help: fixtureHelpReader(async () => {
-        attempts += 1;
-        if (attempts === 1) throw new Error("registry unavailable");
-        return [help];
-      }),
-    });
-
-    const unavailable = await resolver();
-    expect(unavailable.map((tool) => tool.def.name)).toEqual(["search_tools", "load_tools", "list_apps", "search_help", "read_help"]);
-    const failingSearch = unavailable.find((tool) => tool.def.name === "search_help");
-    if (!failingSearch || failingSearch.kind !== "server") throw new Error("Missing search");
-    await expect(
-      failingSearch.execute(
-        { query: "test" },
-        { signal: AbortSignal.timeout(1000), requestApproval: async () => true, requestClientTool: async <T>() => undefined as T },
-      ),
-    ).rejects.toThrow("registry unavailable");
-    const recovered = await resolver();
-    const search = recovered.find((tool) => tool.def.name === "search_help");
-    if (!search || search.kind !== "server") throw new Error("search_help missing");
-    const result = await search.execute(
-      { query: "open the result", appId: "contacts" },
-      {
-        signal: AbortSignal.timeout(1_000),
-        requestApproval: async () => true,
-        requestClientTool: async <T>() => undefined as T,
-      },
-    );
-
-    expect(result).toMatchObject({ documents: [{ appId: "contacts", documentId: "contacts-start" }] });
-    expect(attempts).toBe(2);
-  });
-
-  test("reads Help as the turn's actor in the turn's language", async () => {
-    const readers: [string, unknown][] = [];
-    const resolver = createAiToolResolver({
-      conversationId: "conversation-1",
-      actor,
-      staticTools: [],
-      store: {
-        getLoadedTools: async () => [],
-        loadTools: async ({ names }) => ({ loaded: names, alreadyLoaded: [], evicted: [] }),
-      },
-      locale: "de",
-      help: (locale, viewer) => {
-        readers.push([locale, viewer]);
-        return fixtureHelpReader(async () => [])(locale, viewer);
-      },
-    });
-    await resolver();
-    expect(readers).toEqual([["de", actor]]);
-  });
-
   test("uses readable provider-safe names without dot or underscore collisions", () => {
     expect(aiCapabilityToolName("contacts", "query", "contact.list")).toBe("contacts__query__contact_dot_list");
     expect(aiCapabilityToolName("contacts", "query", "contact_list")).toBe("contacts__query__contact__list");
@@ -634,7 +417,6 @@ describe("AI capability catalog", () => {
           return { loaded: names, alreadyLoaded: [], evicted: [] };
         },
       },
-      help: fixtureHelpReader(async () => []),
     });
 
     const first = await resolver();
@@ -648,8 +430,6 @@ describe("AI capability catalog", () => {
       "calculate",
       "view_image",
       "transcribe_audio",
-      "search_help",
-      "read_help",
     ]);
     const search = first.find((tool) => tool.def.name === "search_tools");
     if (!search || search.kind !== "server") throw new Error("search_tools missing");
@@ -1772,33 +1552,6 @@ describe("AI capability catalog", () => {
     expect(JSON.parse(query!.input).properties.approvalReason).toBeDefined();
   });
 
-  test("keeps tool discovery available when the Help registry fails", async () => {
-    const failures: unknown[] = [];
-    const resolver = createAiToolResolver({
-      conversationId: "conversation-1",
-      actor,
-      staticTools: [],
-      store: {
-        getLoadedTools: async () => [],
-        loadTools: async ({ names }) => ({ loaded: names, alreadyLoaded: [], evicted: [] }),
-      },
-      listRegistry: async () => [capabilityApp("contacts", "Contacts")],
-      help: fixtureHelpReader(async () => {
-        throw new Error("registry unavailable");
-      }),
-      execute: async () => ({ data: [] }),
-    });
-
-    expect((await resolver()).map((tool) => tool.def.name)).toEqual([
-      "search_tools",
-      "load_tools",
-      "list_apps",
-      "search_help",
-      "read_help",
-    ]);
-    expect(failures).toHaveLength(0);
-  });
-
   test("keeps static tools available when the Capability registry fails", async () => {
     const failures: unknown[] = [];
     const resolver = createAiToolResolver({
@@ -2015,7 +1768,6 @@ test("unconfigured audio cannot be discovered or loaded, including previously lo
         return { loaded: names, alreadyLoaded: [], evicted: [] };
       },
     },
-    help: fixtureHelpReader(async () => []),
   });
   const tools = await resolver();
   expect(tools.some((tool) => tool.def.name === "transcribe_audio")).toBe(false);

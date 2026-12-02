@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.16.0](https://github.com/k2b-dev/cloud/compare/npm-editor-v0.15.1...npm-editor-v0.16.0) (2026-12-02)
+
+
+### Features
+
+* **ui:** a Markdown web link shows the host it leads to ([#4792](https://github.com/k2b-dev/cloud/issues/4792)) ([76176f2](https://github.com/k2b-dev/cloud/commit/76176f2f2d384b0e7d293fe8db262ac6d0917849))
+* **ui:** the Markdown editors' toolbars follow v2 inside a v2 screen ([#4243](https://github.com/k2b-dev/cloud/issues/4243)) ([1c7cdec](https://github.com/k2b-dev/cloud/commit/1c7cdec5fe997738fabc8a30c7abd32a5c96f187))
+
+
+### Bug Fixes
+
+* **editor:** the composer's head keeps the word before the recipient whole on a phone ([#4616](https://github.com/k2b-dev/cloud/issues/4616)) ([bf77f74](https://github.com/k2b-dev/cloud/commit/bf77f746b3fed6d3506d27ce49d7b1e4a49b4d00))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/stdlib bumped from 0.36.1 to 0.37.0
+    * @k2b/ui bumped from 0.66.0 to 0.67.0
+
 ## [0.15.1](https://github.com/k2b-dev/cloud/compare/npm-editor-v0.15.0...npm-editor-v0.15.1) (2026-11-24)
 
 

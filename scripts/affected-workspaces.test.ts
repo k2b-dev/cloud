@@ -8,6 +8,7 @@ import {
   fullSetWorkspaces,
   fullShards,
   hasBrowserTests,
+  measuredShardCount,
   selectionFor,
   shardsFor,
   workspaceGraph,
@@ -213,8 +214,6 @@ test("a moved file counts at both paths: the changes job's diff lists the deleti
 });
 
 test("a workspace whose source loops over every workspace references all of them (#4672 review 2)", () => {
-  // Cloud's help corpus test reads every app's help; Core's capability tests import every app's declaration.
-  expect(affectedWorkspaces(["packages/contacts/src/help/documents/en/contacts.help.md"], real)).toContain("packages/cloud");
   expect(affectedWorkspaces(["packages/notebooks/src/index.ts"], real)).toContain("packages/core");
   // A glob over the packages directory (`*/src/skills.ts`) walks every app too (#4672 delta review): Assistant's menu copy
   // test reads every app's skills, and Mail's rule-retirement test every package's source.
@@ -279,6 +278,23 @@ test("the full set keeps today's shard counts; a selection plans the fewest shar
   // 900, 600 + 500 and 100 s: two shards would put 1,100 s on one, above the 15-min target; three fit.
   expect(shardsFor("unit", ["packages/a", "packages/b"], named, weights)).toEqual([1, 2, 3]);
   expect(shardsFor("unit", ["packages/b"], named, weights)).toEqual([1, 2]);
+});
+
+test("new browser files and heavier unit suites grow the measured matrix without raising the target", () => {
+  const suites = (count: number): TestSuite[] =>
+    Array.from({ length: count }, (_, index) => ({ name: `suite ${index}`, cwd: "", command: [] }));
+  const weights = { unit: { measured: 382 }, browser: { measured: 280 }, integration: {} };
+  const browser = suites(60);
+  expect(measuredShardCount("webkit", browser, weights, 30)).toBe(30);
+  browser.push(...suites(1).map((suite) => ({ ...suite, name: "new browser file" })));
+  const grown = measuredShardCount("webkit", browser, weights, 30);
+  expect(grown).toBe(31);
+  expect(Math.max(...planShards(browser, grown, weights.browser).map((shard) => shard.seconds))).toBeLessThanOrEqual(660);
+  const unit = suites(30);
+  expect(measuredShardCount("unit", unit, weights, 15)).toBe(15);
+  expect(measuredShardCount("unit", unit, { ...weights, unit: { measured: 383 } }, 15)).toBe(16);
+  expect(measuredShardCount("webkit", suites(1), weights, 30)).toBe(30);
+  expect(() => measuredShardCount("webkit", suites(1), { ...weights, browser: { measured: 661 } })).toThrow("one suite exceeds");
 });
 
 test("the real graph plans shards that fit the target for every single workspace", () => {

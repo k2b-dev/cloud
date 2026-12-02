@@ -5,7 +5,7 @@ import { browserName, launchBrowser, pageErrors, settled } from "../../../ui/tes
 import { summaryState } from "./_components/mail-summary-fixtures";
 import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
 
-// Mail's mailbox on the @k2b/ui v2 pilot: the real island and controller with the mockup's data. The boxes of its
+// Mail's mailbox on the @k2b/ui v2: the real island and controller with the mockup's data. The boxes of its
 // parts are the numbers measured in the approved mockup (mail.html, the same frame as the Fibel screen tests), and
 // the behaviour is v1's: rows open in place, Escape returns to the row, a live mail keeps the focus and the scroll.
 setSystemTime(new Date(MAIL_V2_NOW));
@@ -81,7 +81,7 @@ const rowLink = (page: Page, sender: string) => row(page, sender).locator(":scop
 /** The text of the row that holds the focus. */
 const focusedRow = (page: Page) => page.evaluate(() => document.activeElement?.closest('[data-k2-part="Row"]')?.textContent ?? "");
 
-describe("Mail on the v2 pilot", () => {
+describe("Mail on the v2", () => {
   for (const [width, path] of [
     [1440, `${MAIL_V2_PATH}?conversation=Demo01`],
     [390, MAIL_V2_PATH],
@@ -691,6 +691,45 @@ describe("Mail on the v2 pilot", () => {
     }
   }, 60_000);
 
+  // At 390 px the window's head is title over "von … · Gespeichert" beside Send. A sender not yet chosen ("Absender
+  // auswählen") made that row run under Send; the row now ends with "…" before Send.
+  test("on the phone a draft's head keeps sender and save state before Send, even with no sender chosen", async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    errorsOf.set(page, pageErrors(page));
+    await answerReplyApi(page, { noSender: true });
+    await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
+    await page.goto(`${server.url}${MAIL_V2_PATH}?compose=choose`);
+    try {
+      const head = page.locator('.k2b-floating-window[data-mobile="true"] > header');
+      await head.locator(".k2b-floating-window__actions button").first().waitFor();
+      await head.locator(".mail-compose-window-status").filter({ hasText: /\S/ }).waitFor();
+      const measured = await head.evaluate((header) => {
+        const box = (selector: string) => header.querySelector(selector)!.getBoundingClientRect();
+        const status = box(".k2b-floating-window__status");
+        const parts = [...header.querySelectorAll(".mail-compose-window-sender button, .mail-compose-window-status")].map((part) =>
+          part.getBoundingClientRect(),
+        );
+        return {
+          gap: box(".k2b-floating-window__actions").left - status.right,
+          partsInside: parts.every((part) => part.width === 0 || part.right <= status.right + 0.5),
+          // the save state stays whole; the sender gives way
+          saveWhole: (() => {
+            const save = header.querySelector<HTMLElement>(".mail-compose-window-status")!;
+            return save.scrollWidth <= save.clientWidth + 0.5;
+          })(),
+          sideways: document.documentElement.scrollWidth - window.innerWidth,
+        };
+      });
+      expect(measured.gap).toBeGreaterThanOrEqual(0);
+      expect(measured.partsInside).toBe(true);
+      expect(measured.saveWhole).toBe(true);
+      expect(measured.sideways).toBe(0);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   // What keeps the draft from opening is the one thing that shows: a mailbox without a verified sender says so.
   test("`?compose` over a mailbox without a verified sender says so in a dialog; Cancel leaves the mailbox as it was", async () => {
     const page = await open(`${MAIL_V2_PATH}?compose=nosender`);
@@ -864,13 +903,14 @@ describe("Mail on the v2 pilot", () => {
   }, 60_000);
 
   /** Answers the reply's draft, lease, review and send as Mail's API does, and keeps what the page asked. */
-  const answerReplyApi = async (page: Page, options: { sendFails?: boolean } = {}) => {
+  const answerReplyApi = async (page: Page, options: { sendFails?: boolean; noSender?: boolean; draft?: Record<string, unknown> } = {}) => {
     const calls: string[] = [];
     const commands: unknown[] = [];
     // Each send the page makes resolves the next waiting promise, so a test waits for exactly the send it caused.
     let next = Promise.withResolvers<unknown>();
     const stamp = MAIL_V2_NOW;
-    let draft: Record<string, unknown> | null = null;
+    // a draft that exists before the page asks (one the server made, such as a draft taken over)
+    let draft: Record<string, unknown> | null = options.draft ?? null;
     await page.route("**/api/mail/mailboxes/Box001/**", async (route) => {
       const request = route.request();
       const path = new URL(request.url()).pathname.replace("/api/mail/mailboxes/Box001", "");
@@ -887,6 +927,8 @@ describe("Mail on the v2 pilot", () => {
           derivedFromMessageId: null,
           derivationKind: null,
           ...body.draft,
+          // a draft whose sender is not chosen yet ("Absender auswählen")
+          ...(options.noSender ? { senderIdentityId: null } : {}),
           attachments: [],
           createdBy: { kind: "user", userId: "Usr001" },
           lastEditedBy: { kind: "user", userId: "Usr001" },
@@ -1104,11 +1146,403 @@ describe("Mail on the v2 pilot", () => {
       await page.close();
     }
   }, 60_000);
+
+  // An unsaved new message in its own window (compose/local/[seedId]): on v2 it is saved as a draft (once, by the seed's
+  // id) and opens in the draft's window over the mailbox, as "In own window" does on v2; one that is gone says so with
+  // the way back.
+  test("an unsaved message's own window saves it and opens its draft's window, or says it is gone and leads back", async () => {
+    const { MAIL_V2_SEED_ID, mailV2SeedStorage } = await import("./mail-v2.browser-fixture");
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const errors = pageErrors(page);
+    try {
+      await page.addInitScript((entries) => {
+        // only the window itself, and only before the message is saved: a frame or the mailbox page writes nothing
+        if (window !== window.top || !location.pathname.includes("/compose/local/")) return;
+        for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value);
+      }, mailV2SeedStorage(MAIL_V2_NOW));
+      await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
+      const api = await answerReplyApi(page);
+      const saved = page.waitForRequest((request) => request.url().endsWith("/draft-seeds/materialize"));
+      await page.goto(`${server.url}/app/mail/Box001/compose/local/${MAIL_V2_SEED_ID}?window=1&seedPage=1`);
+      const body = (await saved).postDataJSON();
+      expect(body).toMatchObject({ idempotencyKey: MAIL_V2_SEED_ID, draft: { subject: "Termin Küche" } });
+      // the draft's window over the mailbox, named by its subject, as everywhere in Mail
+      await page.waitForURL(/\/app\/mail\/Box001\?draft=DrfNew$/);
+      await page.locator(".mail-compose-window").getByText("Termin Küche").first().waitFor();
+      expect(api.calls.filter((call) => call === "POST /draft-seeds/materialize")).toHaveLength(1);
+      // the browser no longer holds the message: it is a draft now
+      expect(await page.evaluate((id) => Object.keys(localStorage).some((key) => key.includes(id)), MAIL_V2_SEED_ID)).toBe(false);
+      expect(errors).toEqual([]);
+
+      const gone = await browser.newPage({ viewport: { width: 1024, height: 768 } });
+      try {
+        await gone.goto(`${server.url}/app/mail/Box001/compose/local/${MAIL_V2_SEED_ID}?window=1&seedPage=1`);
+        await gone.locator('[data-k2-part="Empty"]', { hasText: "Diese Nachricht ist nicht mehr verfügbar" }).waitFor();
+        expect(await gone.getByRole("link", { name: "Zurück zum Postfach" }).getAttribute("href")).toBe("/app/mail/Box001");
+      } finally {
+        await gone.close();
+      }
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // A draft is read in its mailbox (mockup m-mail-v2 v2, "05 Entwurf"): the Drafts list with its row current, the draft
+  // in the reader place at about 70 characters a line. Its address keeps it on reload; x and Back lead to the list.
+  test("a reader reads a draft beside the Drafts list; reload keeps it, x and Back return to the list", async () => {
+    const page = await open(`${MAIL_V2_PATH}?folder=Drafts1&reader=1`);
+    // The steps are full page loads, and this test is about the address, not motion: without motion there is no
+    // cross-document view transition, which Chromium reports as aborted (no script involved) when the next page loads
+    // before it can start.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    // each step starts on a page whose islands are loaded, as a person sees it before the next click
+    const ready = async () => {
+      await page.waitForFunction(() => document.documentElement.dataset.mailV2Ready === "true", undefined, { timeout: 30_000 });
+      await settled(page);
+    };
+    try {
+      const detail = page.locator('[data-k2-part="Pane"][data-detail]');
+      await ready();
+      await row(page, "Re: Treppe Haus am Hang").locator(":scope > a[href]").click();
+      await page.waitForURL(/draftView=Drf001/);
+      await detail.locator(".mail-rp.ohead h1", { hasText: "Re: Treppe Haus am Hang" }).waitFor();
+      const shown = async () => ({
+        current: await row(page, "Re: Treppe Haus am Hang").getAttribute("aria-current"),
+        rights: (await detail.locator(".mail-rp.ohead .facts").textContent())?.includes("Nur lesen"),
+        deed: await detail.getByRole("button", { name: "Als neue Nachricht übernehmen" }).first().isVisible(),
+        files: await detail.locator(".mail-rp .att .file").count(),
+      });
+      expect(await shown()).toEqual({ current: "true", rights: true, deed: true, files: 2 });
+      // The text keeps a reading measure (about 70 characters of its own font on a line) and its paragraphs the reading
+      // gap. Measured in one step once the body is laid out: a check and a later read could see two different layouts.
+      await settled(page);
+      const measured = await page
+        .waitForFunction(() => {
+          const body = document.querySelector<HTMLElement>('[data-k2-part="Pane"][data-detail] .mail-rp.draft .body');
+          const paragraphs = body ? [...body.querySelectorAll("p")].map((paragraph) => paragraph.getBoundingClientRect()) : [];
+          if (!body || body.clientWidth === 0 || paragraphs.length < 2) return false;
+          const context = document.createElement("canvas").getContext("2d")!;
+          const style = getComputedStyle(body.querySelector("p") ?? body);
+          context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+          const sample = "die Stufenhöhe beträgt 17,8 cm bei 16 Stufen. Die Zeichnung mit den Maßen hängt an.";
+          return {
+            chars: Math.round(body.clientWidth / (context.measureText(sample).width / sample.length)),
+            gap: paragraphs[1]!.top - paragraphs[0]!.bottom,
+          };
+        })
+        .then((handle) => handle.jsonValue());
+      // waitForFunction resolves only on a truthy value; the check narrows its type
+      if (!measured) throw new Error("the draft's text was never laid out");
+      expect(measured.chars).toBeGreaterThanOrEqual(65);
+      expect(measured.chars).toBeLessThanOrEqual(75);
+      expect(measured.gap).toBeGreaterThanOrEqual(8);
+
+      await ready();
+      await page.reload();
+      await detail.locator(".mail-rp.ohead h1", { hasText: "Re: Treppe Haus am Hang" }).waitFor();
+      expect(await shown()).toEqual({ current: "true", rights: true, deed: true, files: 2 });
+
+      await ready();
+      await detail.getByRole("link", { name: "Zurück zu den Entwürfen" }).first().click();
+      await page.waitForURL((url) => !url.searchParams.has("draftView") && url.searchParams.get("folder") === "Drafts1");
+      await detail.locator(".mail-rp.ohead").waitFor({ state: "detached" });
+      await ready();
+      await page.goBack();
+      await detail.locator(".mail-rp.ohead h1", { hasText: "Re: Treppe Haus am Hang" }).waitFor();
+      await ready();
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // "Als neue Nachricht übernehmen": a reader takes the draft over as their own new draft (the server copies its text,
+  // recipients and files), which opens in its window; a refusal says why and leaves the deed to try again.
+  test("a reader takes a draft over as a new message: a refusal says why, then its mailbox opens with its window", async () => {
+    const takenOver = {
+      id: "DrfNew",
+      mailboxId: "Box001",
+      conversationId: null,
+      intent: "new",
+      sourceMessageId: null,
+      derivedFromMessageId: null,
+      derivationKind: null,
+      quoteSource: null,
+      senderIdentityId: null,
+      to: [{ name: "Architekturbüro Winter", address: "planung@architektur-winter.example" }],
+      cc: [],
+      bcc: [],
+      subject: "Re: Treppe Haus am Hang",
+      body: "Hallo Herr Winter,",
+      format: "markdown",
+      priority: "normal",
+      requestDeliveryReceipt: false,
+      requestReadReceipt: false,
+      attachments: [],
+      suggestion: false,
+      suggestedBy: null,
+      createdBy: { kind: "user", userId: "Usr001" },
+      lastEditedBy: { kind: "user", userId: "Usr001" },
+      lastEditedByDisplayName: "Mira Solberg",
+      recoveryCopyCount: 0,
+      revision: 1,
+      state: "draft",
+      deliveryClass: "normal",
+      signatureTemplateId: null,
+      createdAt: MAIL_V2_NOW,
+      updatedAt: MAIL_V2_NOW,
+    };
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    errorsOf.set(page, pageErrors(page));
+    await answerReplyApi(page, { draft: takenOver });
+    const asked: unknown[] = [];
+    let refuse = true;
+    await page.route("**/api/mail/mailboxes/Box001/drafts/Drf001/copy", async (route) => {
+      asked.push(route.request().postDataJSON());
+      if (refuse) return route.fulfill({ status: 403, json: { code: "FORBIDDEN", message: "Du darfst in Kontakt nicht schreiben." } });
+      return route.fulfill({ status: 201, json: { ...takenOver, mailboxId: "Box002", creationOutcome: "created" } });
+    });
+    await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
+    await page.goto(`${server.url}${MAIL_V2_PATH}?folder=Drafts1&draftView=Drf001&reader=1`);
+    await page.waitForFunction(() => document.documentElement.dataset.mailV2Ready === "true", undefined, { timeout: 30_000 });
+    try {
+      const deed = page
+        .locator('[data-k2-part="Pane"][data-detail]')
+        .getByRole("button", { name: "Als neue Nachricht übernehmen" })
+        .first();
+      await deed.click();
+      await page.getByText("Du darfst in Kontakt nicht schreiben.").first().waitFor();
+      expect(await deed.isEnabled()).toBe(true);
+      refuse = false;
+      await deed.click();
+      expect(errorsOf.get(page)).toEqual([]);
+      // a reader may not write here: the copy goes to the mailbox they may write in, which opens with its window
+      await page.waitForURL(/\/app\/mail\/Box002\?draft=DrfNew$/);
+      // one take-over, one key: the retry sends the key of the first try, so a lost answer never makes a second copy
+      const keys = asked.map((body) => (body as { idempotencyKey: string }).idempotencyKey);
+      expect(asked).toEqual(keys.map((idempotencyKey) => ({ targetMailboxId: "Box002", idempotencyKey })));
+      expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);
+      expect(keys[1]).toBe(keys[0]!);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // A search from Drafts shows its results alone: the draft read beside the list closes (sol review, #4947).
+  test("a search from a draft read beside the Drafts list closes the draft", async () => {
+    const page = await open(`${MAIL_V2_PATH}?folder=Drafts1&draftView=Drf001&reader=1`);
+    try {
+      const detail = page.locator('[data-k2-part="Pane"][data-detail] .mail-rp.ohead');
+      await detail.waitFor();
+      const search = page.locator('.k2-ws-main > [data-slot="head"] input[type="search"]');
+      await search.fill("Treppe");
+      await search.press("Enter");
+      await page.waitForURL((url) => url.searchParams.has("searchFrom"));
+      expect(["draftView", "revision", "sendContent"].filter((name) => new URL(page.url()).searchParams.has(name))).toEqual([]);
+      await detail.waitFor({ state: "detached" });
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("a reader who may write new mail nowhere sees the deed unavailable, with the reason", async () => {
+    const page = await open(`${MAIL_V2_PATH}?folder=Drafts1&draftView=Drf001&reader=1&nowhere=1`);
+    try {
+      const deed = page
+        .locator('[data-k2-part="Pane"][data-detail]')
+        .getByRole("button", { name: "Als neue Nachricht übernehmen: Du darfst in keinem Postfach neue Mails schreiben" })
+        .first();
+      await deed.waitFor();
+      expect(await deed.isDisabled()).toBe(true);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // A draft that waits for an approval and one that left are read in the mailbox too: the approvals before the text,
+  // the deed that edits it or opens what it became.
+  test("a waiting draft shows its approvals and Edit; a sent one says so and opens its message", async () => {
+    const waiting = await open(`${MAIL_V2_PATH}?folder=Drafts1&draftView=Drf001&draftPage=pending`);
+    try {
+      const detail = waiting.locator('[data-k2-part="Pane"][data-detail]');
+      await detail.getByText("Wartet auf Freigabe").first().waitFor();
+      expect(await detail.getByRole("heading", { name: "Freigaben" }).count()).toBe(1);
+      expect(await detail.getByRole("link", { name: "Bearbeiten" }).first().getAttribute("href")).toBe(
+        "/app/mail/Box001?conversation=Demo05&draft=Drf001",
+      );
+    } finally {
+      await waiting.close();
+    }
+    const sent = await open(`${MAIL_V2_PATH}?folder=Drafts1&draftView=Drf001&draftPage=sent`);
+    try {
+      const detail = sent.locator('[data-k2-part="Pane"][data-detail]');
+      await detail.getByText("Gesendet").first().waitFor();
+      expect(await detail.getByRole("link", { name: "Nachricht öffnen" }).first().getAttribute("href")).toBe(
+        "/app/mail/Box001?conversation=Demo05",
+      );
+    } finally {
+      await sent.close();
+    }
+  }, 60_000);
+
+  // break-ui on a draft in its mailbox: words without a place to break, two dozen recipients, a dozen files, a very long
+  // writer. Every recipient stands whole (the address wraps, Cc and Bcc have their lines), so each can be checked.
+  test("a draft read in its mailbox holds the worst a draft brings: nothing sideways, the head keeps its rows, every recipient and file in view", async () => {
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+    ] as const) {
+      const page = await browser.newPage({ viewport: { width, height } });
+      const errors = pageErrors(page);
+      try {
+        await page.goto(`${server.url}${MAIL_V2_PATH}?folder=Drafts1&draftView=Drf001&reader=1&review=worst`);
+        await page.locator(".mail-rp.ohead h1").waitFor();
+        const measured = await page.evaluate(() => {
+          const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+          const rows = (element: Element) => {
+            const lineHeight = Number.parseFloat(getComputedStyle(element).lineHeight);
+            return Math.round(element.getBoundingClientRect().height / lineHeight);
+          };
+          return {
+            sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            title: rows(document.querySelector(".mail-rp.ohead h1")!),
+            meta: rows(document.querySelector(".mail-rp.ohead .ometa")!),
+            // the facts that show: rows (the phone keeps one, a wide head may wrap) and whether each stays inside the head
+            factRows: new Set(
+              [...document.querySelectorAll<HTMLElement>(".mail-rp.ohead .facts > div")]
+                .filter((fact) => fact.getClientRects().length > 0)
+                .map((fact) => Math.round(fact.getBoundingClientRect().top)),
+            ).size,
+            factsInside: [...document.querySelectorAll<HTMLElement>(".mail-rp.ohead .facts > div")]
+              .filter((fact) => fact.getClientRects().length > 0)
+              .every((fact) => fact.getBoundingClientRect().right <= box(".mail-rp.ohead").right + 0.5),
+            files: [...document.querySelectorAll(".mail-rp .att .file")].map((file) => {
+              const rect = file.getBoundingClientRect();
+              return rect.left >= 0 && rect.right <= window.innerWidth;
+            }),
+            // every recipient whole: To wraps in its place, Cc and Bcc on their lines, none cut or out of view
+            recipients: [...document.querySelectorAll<HTMLElement>(".mail-rp .msg .addr, .mail-rp .msg .rcpt")].map(
+              (line) => line.scrollWidth <= line.clientWidth + 0.5 && line.getBoundingClientRect().right <= window.innerWidth + 0.5,
+            ),
+            named: (() => {
+              const text = [...document.querySelectorAll(".mail-rp .msg .addr, .mail-rp .msg .rcpt")]
+                .map((line) => line.textContent)
+                .join(" ");
+              return Array.from({ length: 24 }, (_, index) => text.includes(`empfaenger.${index}.`)).every(Boolean);
+            })(),
+            // the state is the first fact and is never cut
+            stateWhole: (() => {
+              const state = document.querySelector<HTMLElement>(".mail-rp.ohead .facts > div:first-child dd")!;
+              return state.scrollWidth <= state.clientWidth;
+            })(),
+          };
+        });
+        expect({ width, ...measured }).toEqual({
+          width,
+          sideways: 0,
+          title: 1,
+          meta: 1,
+          factRows: width < 768 ? 1 : Math.min(measured.factRows, 2),
+          factsInside: true,
+          files: Array.from({ length: 12 }, () => true),
+          recipients: [true, true, true],
+          named: true,
+          stateWhole: true,
+        });
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }
+  }, 60_000);
+
+  // Valentin 30.11. on this window ("Termin Küche"): the recipients' field started further right than the subject's,
+  // and label, chip, placeholder and subject each had their own size. A window's fields are a form: To, Cc, Bcc and
+  // Subject start on one edge, and every word in and beside them stands in one type step.
+  for (const width of [1440, 390]) {
+    test(`at ${width} px a draft's window starts its fields on one edge and speaks in one type step`, async () => {
+      const { MAIL_V2_SEED_ID, mailV2SeedStorage } = await import("./mail-v2.browser-fixture");
+      const page = await browser.newPage({ viewport: { width, height: width < 768 ? 844 : 900 } });
+      const errors = pageErrors(page);
+      try {
+        await page.addInitScript((entries) => {
+          if (window !== window.top || !location.pathname.includes("/compose/local/")) return;
+          for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value);
+        }, mailV2SeedStorage(MAIL_V2_NOW));
+        await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
+        await answerReplyApi(page);
+        await page.goto(`${server.url}/app/mail/Box001/compose/local/${MAIL_V2_SEED_ID}?window=1&seedPage=1`);
+        await page.waitForURL(/\/app\/mail\/Box001\?draft=DrfNew$/);
+        // the draft's window: the one that shows the seed's recipient
+        const draftWindow = page
+          .locator(".mail-compose-window")
+          .filter({ has: page.locator(".mail-recipient-pill") })
+          .first();
+        await draftWindow.waitFor();
+        await draftWindow.getByRole("button", { name: "Cc, Bcc" }).click();
+        await draftWindow.locator(".mail-inline-draft-rows").waitFor();
+        await settled(page);
+        const seen = await draftWindow.evaluate((frame) => {
+          const type = (element: Element | null, pseudo?: string) => {
+            if (!element) throw new Error("a part of the draft's fields is missing");
+            const style = getComputedStyle(element, pseudo);
+            return { size: style.fontSize, line: style.lineHeight, weight: style.fontWeight, color: style.color };
+          };
+          const left = (element: Element) => Math.round(element.getBoundingClientRect().left * 10) / 10;
+          const fields = [...frame.querySelectorAll(".mail-recipient-control, .mail-inline-draft-subject .k2b-input-shell")];
+          const recipients = frame.querySelector(".mail-inline-draft-recipients .mail-recipient-input > input");
+          /** Where an element's first word starts: its box plus its own inner space. */
+          const wordStart = (element: Element) =>
+            element.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(element).paddingLeft);
+          const firstWords = [
+            frame.querySelector(".mail-inline-draft-recipients .mail-recipient-pill"),
+            frame.querySelector(".mail-inline-draft-subject input"),
+            ...frame.querySelectorAll(".mail-inline-draft-rows .mail-recipient-input > input"),
+          ].filter((element): element is Element => element !== null);
+          return {
+            fields: fields.length,
+            lefts: fields.map(left),
+            wordStarts: firstWords.map(wordStart),
+            labels: [...frame.querySelectorAll(".mail-inline-draft-field-label")].map((label) => ({
+              text: label.textContent,
+              ...type(label),
+            })),
+            words: {
+              chip: type(frame.querySelector(".mail-recipient-pill")),
+              typed: type(recipients),
+              placeholder: type(recipients, "::placeholder"),
+              subject: type(frame.querySelector(".mail-inline-draft-subject input")),
+            },
+          };
+        });
+        // To, Cc, Bcc and Subject
+        expect(seen.fields).toBe(4);
+        expect(new Set(seen.lefts).size).toBe(1);
+        // the first words too: To's chip, the subject and the empty Cc and Bcc start on one edge inside their fields
+        expect(seen.wordStarts).toHaveLength(4);
+        expect(Math.max(...seen.wordStarts) - Math.min(...seen.wordStarts)).toBeLessThanOrEqual(0.5);
+        expect(seen.labels.map((label) => label.text)).toEqual(["An", "Betreff", "Cc", "Bcc"]);
+        // one size for all; one line for all but the placeholder, whose own box the browser gives the line `normal`
+        const { placeholder, ...written } = seen.words;
+        expect(new Set([...seen.labels, ...Object.values(seen.words)].map((each) => each.size))).toEqual(
+          new Set([seen.words.subject.size]),
+        );
+        expect(new Set([...seen.labels, ...Object.values(written)].map((each) => each.line))).toEqual(new Set([seen.words.subject.line]));
+        expect(new Set(Object.values(seen.words).map((each) => each.weight)).size).toBe(1);
+        expect(new Set(seen.labels.map((label) => label.color)).size).toBe(1);
+        expect(placeholder.color).not.toBe(written.typed.color);
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+  }
 });
 
 // The live states the mockup has no picture of: each measured on its own, so a double line, a line inside one thing
 // or a lost edge shows in the state where it appears (Valentin's findings of 23.11. passed the screens above).
-describe("Mail on the v2 pilot in its live states", () => {
+describe("Mail on the v2 in its live states", () => {
   /** The lines inside each message: a message's text, attachments and head are one band, closed by its own line. */
   const linesInsideMessages = (page: Page) =>
     page.evaluate(() =>

@@ -1,16 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import type { PublicShare } from "../contracts";
-import { publicShareFacts } from "./public-facts";
+import { publicShareMeta, singleFile } from "./public-facts";
 import { publicMessages } from "./public-messages";
 
 const share: PublicShare = {
   kind: "download",
-  title: "Angebot Küche",
-  expiresAt: "2026-12-02T17:00:00Z",
+  title: "Fotos Sommerfest 2026",
+  sharedBy: "Jonas Kern",
+  expiresAt: "2026-12-14T17:00:00Z",
   items: [
-    { path: "Pläne", name: "Pläne", directory: true, size: 0 },
-    { path: "Angebot.pdf", name: "Angebot.pdf", directory: false, size: 84_000 },
-    { path: "Fotos.zip", name: "Fotos.zip", directory: false, size: 12_000_000 },
+    { path: "Backstage", name: "Backstage", directory: true, size: 0 },
+    { path: "Chor-Probe.jpg", name: "Chor-Probe.jpg", directory: false, size: 3_900_000 },
+    { path: "Ablauf-Sommerfest.pdf", name: "Ablauf-Sommerfest.pdf", directory: false, size: 180_000 },
   ],
   note: null,
   path: "",
@@ -22,23 +23,28 @@ const share: PublicShare = {
 };
 const dateConfig = { locale: "de", timeZone: "Europe/Berlin" };
 
-describe("the facts of a share's visitor page", () => {
-  test("a download link says what it holds and until when it lasts, with the days left", () => {
-    expect(publicShareFacts(share, { dateConfig, now: new Date("2026-11-28T09:00:00Z") })).toEqual([
-      { label: "Inhalt", value: "1 Ordner · 2 Dateien", wideOnly: true },
-      { label: "Link gilt bis", value: "Mi., 02.12.", left: "noch 4 Tage", endsToday: false },
-    ]);
+describe("the quiet line under a share's title", () => {
+  test("a list says what it holds and until when the link lasts, in the visitor's zone", () => {
+    expect(publicShareMeta(share, { dateConfig })).toBe("1 Ordner, 2 Dateien · bis 14. Dezember 2026, 18:00");
   });
 
-  test("on its last day the time left is the hour, in the visitor's zone", () => {
-    const [, until] = publicShareFacts(share, { dateConfig, now: new Date("2026-12-02T08:00:00Z") });
-    expect(until).toEqual({ label: "Link gilt bis", value: "Mi., 02.12.", left: "noch bis 18:00", endsToday: true });
+  test("without folders the list also says how much it holds", () => {
+    const files = { ...share, items: share.items.filter((item) => !item.directory) };
+    expect(publicShareMeta(files, { dateConfig })).toBe("2 Dateien · 4,08 MB · bis 14. Dezember 2026, 18:00");
   });
 
-  test("a link without an end says so, and a first page that is not all of it names no contents", () => {
-    expect(publicShareFacts({ ...share, expiresAt: null, next: "cursor" }, { dateConfig, now: new Date("2026-11-28T09:00:00Z") })).toEqual([
-      { label: "Link gilt bis", value: "Ohne Ablaufdatum" },
-    ]);
+  test("one file is the file itself: its name and size", () => {
+    const one = { ...share, items: [share.items[2]!] };
+    expect(singleFile(one)?.name).toBe("Ablauf-Sommerfest.pdf");
+    expect(publicShareMeta(one, { dateConfig })).toBe("Ablauf-Sommerfest.pdf · 180 KB · bis 14. Dezember 2026, 18:00");
+    // one folder, a later page, or an open folder is never shown as a single file
+    expect(singleFile({ ...share, items: [share.items[0]!] })).toBeNull();
+    expect(singleFile({ ...one, next: "cursor" })).toBeNull();
+    expect(singleFile({ ...one, path: "Backstage" })).toBeNull();
+  });
+
+  test("a first page that is not all of it names no contents, and a link without an end no date", () => {
+    expect(publicShareMeta({ ...share, expiresAt: null, next: "cursor" }, { dateConfig })).toBe("");
   });
 
   test("an inbox says its limits", () => {
@@ -47,12 +53,10 @@ describe("the facts of a share's visitor page", () => {
       kind: "inbox",
       items: [],
       expiresAt: null,
-      maxFileSize: 100_000_000,
-      maxTotalSize: 2_000_000_000,
+      maxFileSize: 104_857_600,
+      maxTotalSize: 2_147_483_648,
     };
-    const facts = publicShareFacts(inbox, { dateConfig: { locale: "en", timeZone: "UTC" }, now: new Date("2026-11-28T09:00:00Z") });
-    expect(facts.map((fact) => fact.label)).toEqual(["Per file", "In total", "Link valid until"]);
-    expect(facts[1]?.wideOnly).toBe(true);
+    expect(publicShareMeta(inbox, { dateConfig: { locale: "en", timeZone: "UTC" } })).toBe("up to 100 MiB per file · 2 GiB in total");
   });
 
   test("German and English carry the same messages", () => {

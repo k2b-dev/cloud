@@ -16,7 +16,6 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 setDefaultTimeout(30_000);
 const rail = await import("../services/rail-snapshot");
 const settings = await import("../server/middleware/settings");
-const help = await import("./help");
 const { panelContextConsent } = await import("../services/panel-context-consent");
 const { defaultRailPreferences } = await import("../contracts/rail-preferences");
 const { server, panelGeometry, consentGeometry, consentAnswers, fixtureConsent } = await import("./panel-slot.browser-harness");
@@ -31,7 +30,6 @@ beforeAll(async () => {
     spyOn(panelContextConsent, "get").mockImplementation(fixtureConsent.get),
     spyOn(rail, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
     spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
-    spyOn(help, "preloadLayoutHelp").mockResolvedValue(null),
   );
   const styles = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../styles.css")], plugins: [tailwind] });
   if (!styles.success) throw new AggregateError(styles.logs, "Could not compile panel styles");
@@ -550,7 +548,7 @@ test("mod+J toggles in the host and closes from a provider input", async () => {
   }
 });
 
-// The rail's panel button has the neutral ink of search and help; an open panel keeps its blue fill and moves no rail control.
+// The rail's panel button has the neutral ink of search; an open panel keeps its blue fill and moves no rail control.
 test("the rail panel button keeps a blue fill while open and moves no rail control", async () => {
   const { context, page } = await fixture();
   try {

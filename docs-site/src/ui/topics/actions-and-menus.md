@@ -12,7 +12,7 @@ Offers of a workshop. The head holds the views, a hint on the refresh button, a 
 
 <Example recipe="actions" height="560" default="List" />
 
-- One main action per page: `Nav primary` at the top of the sidebar, or the filled `primary` in a head the page keeps for its views; mirrored as `Workspace primary` so the phone shows it.
+- The main actions follow one rule: creating something new is `Nav primary`, the "+" beside the app's name, never a button in a head; an open object's main deed is the one filled button in its head with `floats`. `Workspace primary` mirrors what floats on the phone.
 - A deed that cannot be taken now is `disabled`, and a sentence beside it says why, such as the `Notice` "Freigabe fehlt".
 - A deed under way is `busy`: the button keeps its width, its look and the focus, and takes no second press.
 - A toggle is `pressed`: `true` on, `false` off. Never on a link or on the primary action.
@@ -44,7 +44,29 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 The one button: `primary` once per page, framed by default, `ghost` and `text` for quiet places; `busy`, `pressed` and `disabled` for its state. `primary` takes the main colour of its app: blue, or plum for an app with `appearance.primary: "ai"`, such as the Assistant.
 
+Bind the mutation that changes the data, created with `mutation.create()` from `@k2b/stdlib/solid`:
+
+```tsx
+<Button mutation={save} action={() => save.mutate(vars)} failed="Nicht gespeichert">
+  Speichern
+</Button>
+```
+
+`action` runs on a press, alongside `onClick` when given. Pending and loading make the button busy, including when a form or hotkey starts the mutation. For a form, call `save.mutate(vars)` in `onSubmit` and bind `<Button type="submit" mutation={save}>Speichern</Button>`; leave `action` out so a press submits only once.
+
+Each new failure shows one toast with Retry: it runs `action` when given, otherwise `save.retry()`. The toast uses the page toaster, or a detached region when there is no Workspace. `failed` is the app's final sentence, or `(error) => error.message` to show the server's own words; without it the toast says "That did not work." ("Das hat nicht geklappt." in German). Success, abort and a failure already present at mount report nothing. Do not toast again in `onError` when a Button reports.
+
+A deed every row runs on its own, such as a delete or a revoke, gets one mutation per row id, kept in a map by id so a re-rendered row keeps its running call, and rows run in parallel. Several buttons may bind one mutation only when one call at a time is right, such as a reorder: only the pressed button turns busy, and its failure shows one toast whose Retry repeats that row; a press on another row while one runs is dropped. A call no button started (a form's Enter, a hotkey) makes every bound button busy and is reported once.
+
+A toast reports a deed; a fixable error belongs at its place. Set `failed={false}` when a field error or `Notice` reports it there. The Button never aborts work: a dialog's Cancel calls `save.abort()`.
+
 <Props of="Button" />
+
+### Tools
+
+The small place of deeds where no bar stands, such as the corner of a card or the head of a board's column: its icon buttons and menus stand at 28 px, as in a bar, and keep 44 px to touch on a touch screen. It has no height, padding or line of its own. A button takes its size from its place, never from a prop.
+
+<Props of="Tools" />
 
 ### SplitButton
 

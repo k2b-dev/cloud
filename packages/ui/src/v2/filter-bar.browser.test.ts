@@ -325,6 +325,27 @@ test("“+ Filter” adds a dashed statement that applies once it has a value; a
   });
 });
 
+// W3 (Spaces' board, WebKit): an app whose state follows a change only once it has loaded. The new statement stays
+// while the value is on its way, so its popover stays the same layer and Escape right after the choice closes it
+test("a value an app takes in late keeps its statement, and Escape right after the choice closes the editor", async () => {
+  await withPage(`${articles}&_late`, async (page) => {
+    await page.getByRole("button", { name: "Filter", exact: true }).click();
+    await page.getByRole("menuitem", { name: /Lagerort/ }).click();
+    await page.getByRole("option", { name: "Halle B" }).click();
+    expect(new URL(page.url()).searchParams.get("location")).toBe("hall-b");
+    // the state has not come yet: the statement is still there, its editor open
+    expect(await page.locator(".k2-stmt").count()).toBe(4);
+    await page.keyboard.press("Escape");
+    await page.locator(".k2-fpop").waitFor({ state: "detached" });
+    expect(await page.locator(".k2-stmt").count()).toBe(4);
+    // once the state comes, the editor stays shut and the statement says its value
+    await page.getByRole("button", { name: "Filter Lagerort ist Halle B bearbeiten" }).waitFor();
+    await page.waitForTimeout(400);
+    expect(await page.locator(".k2-fpop").count()).toBe(0);
+    expect(await page.locator(".k2-stmt[data-draft]").count()).toBe(0);
+  });
+});
+
 test("at the length limit of the address a change is refused and every filter stays", async () => {
   // 1,995 characters of owned parameters: one more value or a sort goes over the 2,000 a link carries
   const base = "status=consigned&q=";
@@ -447,6 +468,26 @@ test("a number the field cannot read keeps the active filter and says so at the 
   });
 });
 
+test("a long field name stays inside the filter editor head", async () => {
+  await withPage(articles, async (page) => {
+    await page.getByRole("button", { name: "Filter Preis ab 500 € bearbeiten" }).click();
+    const title = page.locator(".k2-fpop .k2-fed-t");
+    expect(await title.getAttribute("title")).toBe("Preis");
+    await title.evaluate((element) => {
+      element.textContent = "W".repeat(60);
+    });
+    await settled(page);
+    expect(
+      await title.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const end = element.parentElement!.querySelector(".k2-fed-end")!.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return box.right <= end.left + 0.5 && (element.scrollWidth <= element.clientWidth || style.textOverflow === "ellipsis");
+      }),
+    ).toBe(true);
+  });
+});
+
 // #4153: a focus move that came late took the focus from a field the person had already put it in; the emptied field
 // then applied "no range" on blur, the filter and its editor went away under the typing.
 test("an editor takes the focus once, in its values, and never moves it again", async () => {
@@ -566,8 +607,30 @@ test("phone: a range editor follows a reset, so a new end never brings back the 
       await page.getByRole("button", { name: "Zurücksetzen" }).tap();
       await page.waitForFunction(() => !new URL(location.href).searchParams.has("price"));
       const fields = page.locator(".k2-fsheet .k2-fed-field input");
+      const sizes = () =>
+        fields.evaluateAll((inputs) =>
+          inputs.map((input) => ({
+            height: input.parentElement!.getBoundingClientRect().height,
+            font: getComputedStyle(input).fontSize,
+          })),
+        );
+      expect(await sizes()).toEqual([
+        { height: 44, font: "16px" },
+        { height: 44, font: "16px" },
+      ]);
       expect(await fields.first().inputValue()).toBe("");
+      await fields.nth(1).focus();
+      await settled(page);
+      expect(await sizes()).toEqual([
+        { height: 44, font: "16px" },
+        { height: 44, font: "16px" },
+      ]);
       await fields.nth(1).fill("3000");
+      await settled(page);
+      expect(await sizes()).toEqual([
+        { height: 44, font: "16px" },
+        { height: 44, font: "16px" },
+      ]);
       await fields.nth(1).press("Enter");
       expect(new URL(page.url()).searchParams.get("price")).toBe("..3000");
     },

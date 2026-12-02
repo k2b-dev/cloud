@@ -6,8 +6,11 @@ import { NOTICE_CARD_CLASSES, type NoticeTone } from "./notice-card-classes";
 export { NOTICE_CARD_CLASSES, type NoticeTone };
 
 type NoticeCardContentProps =
-  | { title: JSX.Element; detail?: JSX.Element; meta?: JSX.Element; children?: JSX.Element }
-  | { title?: never; detail?: never; meta?: never; children: JSX.Element };
+  | { title: JSX.Element; detail?: JSX.Element; meta?: JSX.Element; eyebrow?: NoticeEyebrow; children?: JSX.Element }
+  | { title?: never; detail?: never; meta?: never; eyebrow?: never; children: JSX.Element };
+
+/** A quiet line above the title: what kind of notice it is and from where, and an optional fact at its end. */
+export type NoticeEyebrow = { label: string; end?: string };
 
 export type NoticeCardProps = Omit<JSX.HTMLAttributes<HTMLElement>, "children" | "class" | "title"> &
   NoticeCardContentProps & {
@@ -43,6 +46,7 @@ function NoticeCardComponent(props: NoticeCardProps): JSX.Element {
     "title",
     "detail",
     "meta",
+    "eyebrow",
     "children",
     "actions",
     "class",
@@ -85,12 +89,24 @@ function NoticeCardComponent(props: NoticeCardProps): JSX.Element {
       </Show>
       <div class={NOTICE_CARD_CLASSES.content}>
         <Show when={local.title}>
-          {(title) => (
-            <div class={NOTICE_CARD_CLASSES.head}>
-              <p class={NOTICE_CARD_CLASSES.title}>{title()}</p>
-              <Show when={local.meta}>{(meta) => <span class={NOTICE_CARD_CLASSES.meta}>{meta()}</span>}</Show>
-            </div>
-          )}
+          {(title) =>
+            // The eyebrow is chosen once, like the row's form: a notice without one keeps its markup exactly.
+            local.eyebrow ? (
+              <div class={NOTICE_CARD_CLASSES.head}>
+                <span class={NOTICE_CARD_CLASSES.eyebrow}>
+                  <span>{local.eyebrow?.label}</span>
+                  <Show when={local.eyebrow?.end}>{(end) => <span>{end()}</span>}</Show>
+                </span>
+                <p class={NOTICE_CARD_CLASSES.title}>{title()}</p>
+                <Show when={local.meta}>{(meta) => <span class={NOTICE_CARD_CLASSES.meta}>{meta()}</span>}</Show>
+              </div>
+            ) : (
+              <div class={NOTICE_CARD_CLASSES.head}>
+                <p class={NOTICE_CARD_CLASSES.title}>{title()}</p>
+                <Show when={local.meta}>{(meta) => <span class={NOTICE_CARD_CLASSES.meta}>{meta()}</span>}</Show>
+              </div>
+            )
+          }
         </Show>
         <Show when={local.detail}>{(detail) => <p class={NOTICE_CARD_CLASSES.description}>{detail()}</p>}</Show>
         <Show when={hasBody()}>

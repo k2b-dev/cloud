@@ -18,8 +18,6 @@ Use these as intent patterns, not executable queries against an unknown schema. 
 
 ## Typed values
 
-Read grids-tables-fields for object lists and finalization, grids-formulas for LIST functions and rounding, and grids-custom-app-api for form payloads. Use Help search/read rather than copying the handbook into the chat.
-
 An object_list contains one level of parent-owned rows, not separate records. Use it for invoice positions that have no independent permissions or lifecycle; use a relation when the items need either. Load grids.gql.context kind list-columns with tableId and fieldId for the actual column IDs, scalar types, constraints and calculations; follow its cursors. The list metadata reports minimum and maximum row counts. If that discovery is unavailable, ask for the configuration or offer the existing editor link; names alone are not enough to invent writable IDs.
 
 Write a JSON array keyed by discovered six-character column IDs. Decimal amounts remain strings. Omit calculated columns even when record.read returned them. Updating a list replaces the whole list: retain all intended rows from the current record and use ifVersion; do not send just the edited row. An empty array clears a list only when its required/minimum-row rules allow it. Nested lists, per-item records and independent item permissions are not supported.
@@ -35,7 +33,7 @@ LIST_COUNT counts rows. LIST_SUM/AVG/MIN/MAX require a numeric column name or ID
 
 Finalizing a parent freezes its typed list cells and formula/lookup/rollup results atomically with final numbers. Numeric values remain queryable; a related record is not recursively finalized. A generated document is a separate immutable artifact, not proof that its source record was finalized. Follow the current record status and documented correction workflow, not edits to frozen values. Four-eyes approval applies to the reviewed version and requires another eligible person. Do not promise legal conformity or a finalization tool that is absent from the live catalog.
 
-Syntax examples from canonical GQL Help (replace names with discovered resources):
+GQL syntax examples (replace names with discovered resources):
 
 ```gql
 from table Orders

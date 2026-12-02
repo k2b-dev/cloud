@@ -131,6 +131,20 @@ export function codeTestDifference(path: z.infer<typeof CodeTestDifferenceSchema
 }
 
 /** Stable version-1 CLI/chat wire result. No durations, process IDs, random IDs, stacks or credentials. */
+/**
+ * One finding of Cloud's quality gate for a page a test run answered with: accessibility, the frame's limits and
+ * phone widths. An `error` is what the author fixes before submitting; a `warning` asks to look.
+ */
+export const CodePageFindingSchema = z
+  .object({
+    code: z.string().max(80),
+    severity: z.enum(["error", "warning"]),
+    message: z.string().max(400),
+    target: z.string().max(200).optional(),
+  })
+  .strict();
+export type CodePageFinding = z.infer<typeof CodePageFindingSchema>;
+
 export const CodeTestResultSchema = z
   .object({
     version: z.literal(1),
@@ -171,6 +185,11 @@ export const CodeTestResultSchema = z
                 /** Paths of failed assertions, without duplicating potentially large values. */
                 failures: z.array(z.string()),
                 differences: z.array(CodeTestDifferenceSchema).max(4).optional(),
+                /** Set when the run answered with a page: what Cloud's quality gate found on it. */
+                page: z
+                  .object({ findings: z.array(CodePageFindingSchema).max(30) })
+                  .strict()
+                  .optional(),
               })
               .strict(),
           ),

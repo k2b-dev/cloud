@@ -91,7 +91,7 @@ export function createGridsNav(state: NavigationState): GridsNav {
       form: entry.form,
       tableFields: state.catalog.fieldsByTable[entry.table.id] ?? [],
       onSaved: refreshCurrentPath,
-      onDelete: refreshCurrentPath,
+      onDelete: () => void refreshCurrentPath(),
     }).catch(failed(t().openFormFailed));
   };
 

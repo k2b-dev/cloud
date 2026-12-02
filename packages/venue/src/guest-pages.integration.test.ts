@@ -4,6 +4,7 @@ import type { CloudRuntime } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
 import { settings } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
+import { withCoreStylesheet } from "@k2b/cloud/ssr/testing";
 import { dates } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../scripts/fixtures/caller-address";
@@ -38,6 +39,12 @@ const send = (method: "GET" | "POST" | "PATCH", path: string, cookie: string, bo
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
+
+/**
+ * A visitor's request for a guest page beside a current Core, which serves v2.css: the Empfang frame then draws the
+ * venue's plate and colour, as in production (a test process registers no Core of its own).
+ */
+const visit = (path: string) => withCoreStylesheet(() => send("GET", path, ""));
 
 const expectStatus = async (response: Response, status: number, label: string): Promise<string> => {
   const text = await response.text();
@@ -116,13 +123,13 @@ suite("Venue guest pages load their first view in one bounded read", () => {
   test("the guest page: a fixed number of statements, no cache, the hero and the sections in the first response", async () => {
     const page = `/app/venue/public/${venue.id}`;
     // the settings and sessions the page reads are warm, as on every running server
-    await expectStatus(await send("GET", page, ""), 200, "warm");
+    await expectStatus(await visit(page), 200, "warm");
     const meter = await meterSql();
     try {
       let html = "";
       let cache = "";
       const statements = await meter.during(async () => {
-        const response = await send("GET", page, "");
+        const response = await visit(page);
         cache = response.headers.get("cache-control") ?? "";
         html = await expectStatus(response, 200, "guest page");
       });
@@ -140,7 +147,9 @@ suite("Venue guest pages load their first view in one bounded read", () => {
       expect(main).not.toContain("solid-island");
       // the page in the venue's colour (Venue's default for a new venue), led by its square mark
       expect(main).toMatch(/data-k2-accent=""[^>]*--k2-app:#2563eb/);
-      expect(main).toContain('data-k2-part="Mark"');
+      expect(main).toContain('class="minimal-reception-mark"');
+      // the plate's one action leads to the feedback page
+      expect(main).toMatch(/href="\/app\/venue\/public\/[^"]+\/feedback"/);
       console.info(`guest page: ${statements.length} statements, ${html.length} bytes of HTML`);
     } finally {
       await meter.close();
@@ -149,16 +158,16 @@ suite("Venue guest pages load their first view in one bounded read", () => {
 
   test("the feedback page: the same read, and the form island carries three strings", async () => {
     const page = `/app/venue/public/${venue.id}/feedback`;
-    await expectStatus(await send("GET", page, ""), 200, "warm");
+    await expectStatus(await visit(page), 200, "warm");
     const meter = await meterSql();
     try {
       let html = "";
       const statements = await meter.during(async () => {
-        html = await expectStatus(await send("GET", page, ""), 200, "feedback page");
+        html = await expectStatus(await visit(page), 200, "feedback page");
       });
       expect(tables(statements)).toEqual(GUEST_READS);
-      expect(html.match(/<solid-island[^>]*data-file="GuestFeedback\.island\.tsx"/g)?.length).toBe(1);
-      const props = html.match(/data-file="GuestFeedback\.island\.tsx"><!--ssr-props:(.*?)-->/)?.[1] ?? "";
+      expect(html.match(/<solid-island[^>]*data-file="GuestFeedback\.port\.island\.tsx"/g)?.length).toBe(1);
+      const props = html.match(/data-file="GuestFeedback\.port\.island\.tsx"><!--ssr-props:(.*?)-->/)?.[1] ?? "";
       expect(props.length).toBeGreaterThan(0);
       expect(props.length).toBeLessThan(600);
       expect(html).toMatch(/data-k2-accent=""[^>]*--k2-app:#2563eb/);
@@ -178,8 +187,8 @@ suite("Venue guest pages load their first view in one bounded read", () => {
     await expectStatus(await send("POST", `/api/venue/public/${venue.id}/feedback`, "", { rating: 4, comment: null }), 400, "closed");
     const html = await expectStatus(await send("GET", `/app/venue/public/${venue.id}/feedback`, ""), 200, "closed page");
     expect(html).toContain("Feedback ist gerade geschlossen");
-    expect(html).not.toContain('data-file="GuestFeedback.island.tsx"');
-    const guest = await expectStatus(await send("GET", `/app/venue/public/${venue.id}`, ""), 200, "guest page");
+    expect(html).not.toContain('data-file="GuestFeedback.port.island.tsx"');
+    const guest = await expectStatus(await visit(`/app/venue/public/${venue.id}`), 200, "guest page");
     expect(guest).not.toContain(">Bewerten<");
   });
 

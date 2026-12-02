@@ -13,7 +13,7 @@ type SummaryEdit = { mailboxId: string; conversationId: string; expectedSummaryR
 /**
  * A person writes the open conversation's summary: the form, the save and the update of the view. A failed save keeps
  * the typed text behind Retry, a failed update after a save repeats only the update, and a change of mailbox aborts
- * the save. The v1 reader and the v2 pilot edit a summary through this.
+ * the save. The v1 reader and the v2 edit a summary through this.
  */
 export function createMailSummaryEdit(props: {
   mailboxId: () => string;

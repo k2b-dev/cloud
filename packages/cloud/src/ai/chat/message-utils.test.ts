@@ -123,8 +123,6 @@ describe("AI tool icons", () => {
     ["calculate", "ti ti-calculator"],
     ["web_search", "ti ti-search"],
     ["web_extract", "ti ti-world-download"],
-    ["search_help", "ti ti-help-hexagon"],
-    ["read_help", "ti ti-help-hexagon"],
     ["search_tools", "ti ti-ai-gateway"],
     ["load_tools", "ti ti-ai-gateway"],
     ["load_skill", "ti ti-sparkles"],

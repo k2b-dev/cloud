@@ -2,13 +2,17 @@ import type { DateContext } from "@k2b/stdlib";
 import { AppWorkspace, appWorkspaceLayoutStyle, keyboardPlatform, LocaleProvider, NoticeCard, PageTrailProvider } from "@k2b/ui";
 import { WorkspaceLayout } from "@k2b/ui/v2";
 import type { JSX } from "solid-js/jsx-runtime";
-import { readAppWorkspaceLayoutCookie, resolveAppWorkspaceLayoutForSidebar } from "../_internal/app-workspace-state";
+import {
+  readAppWorkspaceLayoutCookie,
+  readSearchListWidthCookie,
+  resolveAppWorkspaceLayoutForSidebar,
+} from "../_internal/app-workspace-state";
 import { readPanelCookie } from "../_internal/panel-cookie";
 import { readShellFocusCookie } from "../_internal/shell-focus";
 import { resolveNavMatch } from "../contracts/app"; // ==========================
 import { type CloudResourceRef, CloudResourceRefSchema } from "../contracts/capabilities";
 import { MAINTENANCE_BYPASS_HEADER } from "../contracts/maintenance-signals";
-import { PANEL_HELP_ID_MAX_LENGTH, PanelPageContextSchema } from "../contracts/panel-context";
+import { PanelPageContextSchema } from "../contracts/panel-context";
 import { isPwaShellAvailable } from "../contracts/pwa";
 import { defaultRailPreferences } from "../contracts/rail-preferences";
 import { defaultScreenPreferences } from "../contracts/screen-preferences";
@@ -24,12 +28,10 @@ import AnnouncementBanners from "./AnnouncementBanners";
 import { appAppearanceStyle, resolveCurrentApp } from "./app-appearance";
 import { declaredIconColor } from "./app-icon-style";
 import { resolveRuntimeRoute, visibleNavigationApps, visiblePanelProviders } from "./app-navigation";
-import { getLayoutHelp, layoutHelpFailed } from "./help";
 import LayoutFooter from "./LayoutFooter";
 import LayoutHeader from "./LayoutHeader";
 import LayoutRail, { type LayoutAppLink } from "./LayoutRail";
 import type { LayoutContext } from "./layout-context";
-import { HELP_VIEW_LIMIT } from "./layout-help-start";
 import type { LayoutBreadcrumb } from "./layout-runtime";
 import PageTrailRow from "./PageTrailRow";
 import PanelSlot from "./PanelSlot";
@@ -43,6 +45,7 @@ import { getDisplayRuntimeContext, getLocalizedRuntimeContext, type RuntimeConte
 import ShellRuntime from "./ShellRuntime.island";
 import { type ShellContentState, ShellContentStateContext } from "./shell-content-state";
 import { type ShellData, ShellDataProvider, ShellDataScript } from "./shell-data";
+import { requireShellData } from "./shell-preload";
 import WorkspaceFrame from "./WorkspaceFrame.island";
 
 // Types
@@ -51,8 +54,6 @@ type LayoutProps = {
   children: JSX.Element;
   c: LayoutContext;
   title?: string | Breadcrumb[];
-  /** Up to three ids of the current app's Help articles that fit this page; Help lists them first under "For this view". Unknown ids and articles the reader may not see are ignored. */
-  help?: readonly string[];
   /** Share only the current place with the visible panel; false disables context for this document. */
   context?: { scope?: CloudResourceRef } | false;
   fullPage?: boolean /** Keep the shell viewport-bound and suppress its footer. */;
@@ -180,6 +181,8 @@ function ExpiryWarnings({ user, dateConfig, locale }: { user: User; dateConfig: 
 // below; eager destructuring would render children before `LocaleProvider`
 // (and the workspace layout provider) exist.
 export default function Layout(props: LayoutProps) {
+  // the shell's data (rail, announcements, panel consent, screen) is read for a page that shows it, here
+  requireShellData(props.c);
   const { c, title, fullPage, fullWidth, focusMode, flushCanvas, workspaceSidebarCollapsible } = props;
   const runtime = getLocalizedRuntimeContext(c);
   const cookie = c.req.raw.headers.get("Cookie") ?? "";
@@ -201,8 +204,8 @@ export default function Layout(props: LayoutProps) {
   const pathname = new URL(c.req.raw.url).pathname;
   const currentRoute = resolveRuntimeRoute(runtime.apps, pathname);
   const currentApp = resolveCurrentApp(runtime.apps, pathname);
-  const registeredHelp = getLayoutHelp(c);
-  const runtimeHelp = registeredHelp ? { documents: registeredHelp.documents, pageBase: registeredHelp.pageBase } : undefined;
+  // the result list's width the person dragged in the global search, which opens at it from its first frame
+  const searchListWidth = readSearchListWidthCookie(cookie);
   const workspaceLayout = resolveAppWorkspaceLayoutForSidebar(
     readAppWorkspaceLayoutCookie(cookie, currentApp?.id),
     workspaceSidebarCollapsible,
@@ -293,10 +296,6 @@ export default function Layout(props: LayoutProps) {
       .filter(Boolean)
       .join(";") || undefined;
   const appLabel = currentApp?.name ?? (pathname.startsWith("/admin") ? t.admin : undefined);
-  const helpIds = new Set(registeredHelp?.documents.map((topic) => topic.id));
-  const viewHelp = [...new Set(props.help)]
-    .filter((id) => helpIds.has(id) && id.length <= PANEL_HELP_ID_MAX_LENGTH)
-    .slice(0, HELP_VIEW_LIMIT);
   const scope = props.context && CloudResourceRefSchema.safeParse(props.context.scope);
   // Fail closed: a page whose place does not validate shares nothing rather than failing to render.
   const pageContext =
@@ -308,7 +307,6 @@ export default function Layout(props: LayoutProps) {
         pageId: crypto.randomUUID(),
         app: currentApp?.id,
         ...(scope && scope.success ? { scope: scope.data } : {}),
-        ...(viewHelp.length ? { help: viewHelp } : {}),
       }).data) ||
     null;
   const panel: ShellData["panel"] = providers.length
@@ -319,8 +317,6 @@ export default function Layout(props: LayoutProps) {
     ...(cloudOrigin ? { cloudOrigin } : {}),
     ...(panel ? { panel } : {}),
     platform: keyboardPlatform(c.req.raw.headers.get("User-Agent") ?? ""),
-    ...(viewHelp.length ? { help: viewHelp } : {}),
-    ...(layoutHelpFailed(c) ? { helpFailed: true as const } : {}),
     apps: allApps,
     ...(user
       ? {
@@ -365,7 +361,6 @@ export default function Layout(props: LayoutProps) {
           home: shellData.home,
           profile: shellData.profile,
           announcements: user ? (announcements?.latestAnnouncementVersion ?? null) : null,
-          help: registeredHelp?.manifestHash ?? (layoutHelpFailed(c) ? "failed" : null),
         },
       })
     : undefined;
@@ -386,7 +381,6 @@ export default function Layout(props: LayoutProps) {
           <ShellRuntime
             {...(currentApp?.access ? { appAccess: { id: currentApp.id, routes: currentApp.routes } } : {})}
             pageTrail
-            help={runtimeHelp}
             panel={panel ? true : undefined}
             privacy={user ? { timerSeconds: privacyTimerSeconds, name: appName } : undefined}
             browserSession={signedInBrowser}
@@ -469,8 +463,7 @@ export default function Layout(props: LayoutProps) {
           workspace={{ appId: currentApp?.id }}
           pageTrail
           focus={showRail}
-          help={runtimeHelp}
-          commands={{ searchResources: !!user }}
+          commands={{ searchResources: !!user, ...(searchListWidth ? { listWidth: searchListWidth } : {}) }}
           push={!!user}
           announcements={
             user && announcements?.announcements.length

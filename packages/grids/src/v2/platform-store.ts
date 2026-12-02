@@ -1,0 +1,199 @@
+import { connectRsql, RsqlTransportError } from "@k2b/cloud/services/rsql";
+import { unwrap } from "../engine/rsql-store";
+import { currentBackup } from "../engine/schema-change";
+import { type BaseStore, GridsDbError, type Host, type Result, type Statement } from "../engine/store";
+
+/**
+ * Budgets of the platform rsql connection for Grids bases: a transaction may run as long as rsql allows one
+ * (30 s), a response is at most rsql's own payload ceiling (1 MiB), and an export gets the time Code's exports get.
+ */
+export const GRIDS_RSQL_BUDGETS = { statementMs: 30_000, resultBytes: 1_048_576, exportMs: 120_000 } as const;
+
+type Database = Awaited<ReturnType<ReturnType<typeof connectRsql>["database"]>>;
+
+/**
+ * A base keeps one backup: the state before its latest destructive schema change, under a name of its own per
+ * version. The engine removes the one before only after the change that made the new one committed, so for the
+ * length of a change a base holds up to three times its size.
+ */
+const backupOf = (id: string, version: string) => `${id}:backup:${version}`;
+
+/**
+ * The object a restore attempt builds for generation `generation`: unique per attempt, so an attempt that lost its
+ * lock can never overwrite or remove what another one built. The directory names the one that won.
+ */
+export const attemptObject = (id: string, generation: number, token: string) => `${id}:g${generation}.${token}`;
+
+/** The generation an object of base `id` belongs to: 0 for the base id and its backups, N for `<id>:g<N>.…` and its backups. */
+export const generationIn = (id: string, name: string) => {
+  const built = /^:g(\d+)\./.exec(name.slice(id.length));
+  return built ? Number(built[1]) : 0;
+};
+
+/** Transport failures (unreachable, timeout, response over budget) become one Grids code; nothing hangs or leaks. */
+const transport = async <T>(work: () => Promise<T>): Promise<T> => {
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof RsqlTransportError) throw new GridsDbError(error.code, error.code === "rsql_limit" ? "too_large" : "unavailable");
+    throw error;
+  }
+};
+
+/** A base whose namespace is briefly away (a restore swaps it) is unavailable, not a broken statement. */
+const present = <T extends { ok: boolean; status?: number }>(result: T): T => {
+  if (!result.ok && result.status === 404) throw new GridsDbError("the base is not available right now", "unavailable");
+  return result;
+};
+
+/** One base = one namespace the platform places by the base id. */
+class PlatformBase implements BaseStore {
+  constructor(
+    readonly name: string,
+    private readonly db: Database,
+    private readonly host: PlatformHost,
+  ) {}
+  transaction(statements: Statement[]): Promise<Result[]> {
+    return transport(async () => unwrap(present(await this.db.query.transaction(statements)), "unavailable").results as Result[]);
+  }
+  query(sql: string, params: Statement["params"] = []) {
+    return transport(
+      async () => (unwrap(present(await this.db.query.run({ sql, params })), "unavailable") as { data: Record<string, unknown>[] }).data,
+    );
+  }
+  exportFile() {
+    return transport(async () => new Uint8Array(await unwrap(await this.db.export(), "export").arrayBuffer()));
+  }
+  /** The backup before a destructive schema change, named by the version it comes before. */
+  async duplicate(version: string): Promise<BaseStore> {
+    const id = backupOf(this.name, version);
+    // A copy an interrupted change left under this name is no backup anyone refers to.
+    await this.host.remove(id, { backup: false });
+    await transport(async () => unwrap(await this.db.duplicate(id), "unavailable"));
+    return this.host.open(id);
+  }
+}
+
+/** The bytes a base holds in rsql, as its namespace overview reports them (SQL cannot read the page count). */
+export async function baseBytes(id: string): Promise<number> {
+  const db = await transport(() => connectRsql(GRIDS_RSQL_BUDGETS).database(id));
+  const overview = await transport(async () => unwrap(await db.overview.get(), "unavailable"));
+  return overview.storage.used_bytes;
+}
+
+/** Bases of this app in the installation's shared rsql. `bytes` is a base's storage budget. */
+export class PlatformHost implements Host {
+  readonly kind = "platform";
+  constructor(private readonly bytes: () => Promise<number>) {}
+  private database(id: string, signal?: AbortSignal) {
+    return transport(() => connectRsql(GRIDS_RSQL_BUDGETS).database(id, { signal }));
+  }
+  /** `signal` ends every request of the store, for work with a deadline of its own. */
+  async open(id: string, signal?: AbortSignal): Promise<BaseStore> {
+    return new PlatformBase(id, await this.database(id, signal), this);
+  }
+  async create(id: string): Promise<BaseStore> {
+    const db = await this.database(id);
+    const bytes = await this.bytes();
+    await transport(async () => unwrap(await db.create(bytes, GRIDS_RSQL_BUDGETS.statementMs), "unavailable"));
+    return new PlatformBase(id, db, this);
+  }
+  /** Import arrives with slice 9; the platform API has no import yet. */
+  async importFile(): Promise<BaseStore> {
+    throw new GridsDbError("import is not available yet", "unavailable");
+  }
+  /**
+   * Every copy of a base (its backups and what an interrupted change or restore left), complete and in order: the
+   * platform records each before it exists and forgets it once it is gone, so nothing is missed and nothing guessed.
+   */
+  async copies(id: string): Promise<string[]> {
+    const handle = connectRsql(GRIDS_RSQL_BUDGETS);
+    const all: string[] = [];
+    for (let page = await transport(() => handle.objects(`${id}:`)); page.length; ) {
+      all.push(...page);
+      page = await transport(() => handle.objects(`${id}:`, { after: page.at(-1) }));
+    }
+    return all;
+  }
+
+  /**
+   * Keeps one backup: every copy but the one the base's newest change names goes, at most `limit` per call and
+   * within `signal`, so a cleanup that missed some catches up on the next. It inspects at most 200 listed
+   * copies and retains retired generations until their drain commits with the directory switch. A base it cannot read keeps everything: never guess.
+   */
+  async cleanBackups(
+    id: string,
+    now: () => Promise<{ generation: number; object: string }>,
+    opts: { limit?: number; signal?: AbortSignal; paused?: () => Promise<void> } = {},
+  ): Promise<void> {
+    const limit = opts.limit ?? 20;
+    const listed = [id, ...(await transport(() => connectRsql(GRIDS_RSQL_BUDGETS).objects(`${id}:`, { limit: 200, signal: opts.signal })))];
+    await opts.paused?.();
+    const removable = await this.removable(id, await now(), opts.signal);
+    let removed = 0;
+    for (const name of listed) {
+      if (removed >= limit) break;
+      if (!(await removable(name))) continue;
+      opts.signal?.throwIfAborted();
+      await this.remove(name, { backup: false, signal: opts.signal });
+      removed++;
+    }
+  }
+
+  /**
+   * Which copies of a base may go, judged against `current`, the base as the directory names it right before
+   * anything is removed (never an older view): never the current object, never the backup its newest change names,
+   * never a copy of a newer generation (a restore building it), and never a retired generation with an uncommitted drain. A lower generation
+   * was drained atomically with its switch, even if its cursor acknowledgement was lost.
+   */
+  async removable(id: string, current: { generation: number; object: string }, signal?: AbortSignal) {
+    const keep = await currentBackup(await this.open(current.object, signal));
+    return async (name: string): Promise<boolean> => {
+      if (name === current.object || name === keep || generationIn(id, name) > current.generation) return false;
+      const db = await this.database(name, signal);
+      const result = await transport(() =>
+        db.query.run({
+          sql: `
+        SELECT EXISTS(SELECT 1 FROM grids_meta WHERE key = 'retired') AS retired,
+          EXISTS(SELECT 1 FROM grids_audit
+            WHERE id > coalesce((SELECT CAST(value AS INTEGER) FROM grids_meta WHERE key = 'events_sent'), 0)) AS pending`,
+        }),
+      );
+      if (!result.ok && result.status === 404) return true;
+      const rows = (unwrap(result, "unavailable") as { data: { pending: number; retired: number }[] }).data;
+      const row = rows[0];
+      // A lower retired generation was drained in the transaction that switched the directory. Its cursor
+      // acknowledgement may have been lost afterwards; that does not make the committed drain pending again.
+      return row !== undefined && (!row.retired || !row.pending || generationIn(id, name) < current.generation);
+    };
+  }
+
+  /**
+   * Builds the object `next` from the backup the object `from` names; answers it. Nothing changes for anyone until
+   * the directory switches to it: `from` stays as it is and takes writes.
+   */
+  async nextGeneration(from: string, next: string): Promise<string> {
+    const slot = await currentBackup(await this.open(from));
+    if (!slot) throw new GridsDbError("the base has no backup", "no_backup");
+    await this.copy(slot, next);
+    return next;
+  }
+
+  /** Copies the namespace `from` to `to`; a leftover copy under `to` is no copy anyone refers to. */
+  private async copy(from: string, to: string) {
+    const source = await this.database(from);
+    await this.remove(to, { backup: false });
+    await transport(async () => unwrap(await source.duplicate(to), "unavailable"));
+  }
+
+  /**
+   * Removes a base with every copy of it; a namespace already gone counts as removed. Any copy that cannot go fails
+   * the whole removal, so the caller keeps the base's entry and tries again.
+   */
+  async remove(id: string, opts: { backup: boolean; signal?: AbortSignal } = { backup: true }): Promise<void> {
+    if (opts.backup) for (const name of await this.copies(id)) await this.remove(name, { backup: false, signal: opts.signal });
+    const db = await this.database(id, opts.signal);
+    const result = await transport(() => db.remove());
+    if (!result.ok && result.status !== 404) unwrap(result, "unavailable");
+  }
+}

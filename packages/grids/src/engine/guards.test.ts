@@ -78,7 +78,6 @@ describe("a schema from outside cannot change generated SQL", () => {
     const schemas = {
       systemColumn: { version: 1, tables: [table("t", [{ name: "created_by", type: "text" }])] },
       revisionColumn: { version: 1, tables: [table("t", [{ name: "revision", type: "integer" }])] },
-      triggerName: { version: 1, tables: [table("t", [{ name: "audit", type: "person", multiple: true }])] },
       searchTable: {
         version: 1,
         tables: [table("a", [{ name: "n", type: "text" }], { search: ["n"] }), table("a_search", [])],

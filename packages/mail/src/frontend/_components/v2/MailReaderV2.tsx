@@ -29,6 +29,7 @@ import { MailDeliveryNoticeV2 } from "./MailDeliveryNoticeV2";
 import { createMailV2Reply, type MailV2Session } from "./MailReplyV2";
 import MailSummaryV2 from "./MailSummaryV2";
 import { copyMailAsText } from "./mail-copy-text-action";
+import { mailV2FileIcon, mailV2FileSize } from "./mail-v2-files";
 import { mailV2MenuEntries } from "./mail-v2-menu";
 import type { MailV2Text } from "./mail-v2-messages";
 import { createMailV2ReaderMenus } from "./mail-v2-reader-menus";
@@ -44,18 +45,6 @@ import { mailV2MessageTime } from "./mail-v2-time";
 const MAIL_V2_FRAME_STYLE =
   'body { font-family: "IBM Plex Sans", system-ui, sans-serif; font-size: 14px; line-height: 22px; color: #27272a; } ' +
   "p { margin: 0 0 8px; } p:last-child { margin-bottom: 0; }";
-
-const attachmentIcon = (contentType: string, name: string): string => {
-  if (contentType === "application/pdf" || name.toLowerCase().endsWith(".pdf")) return "file-type-pdf";
-  if (contentType.startsWith("image/")) return "photo";
-  if (contentType.startsWith("text/")) return "file-text";
-  return "file";
-};
-
-const formatSize = (bytes: number, locale: string): string =>
-  bytes < 1024 * 1024
-    ? `${new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(Math.max(1, Math.round(bytes / 1024)))} KB`
-    : `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(bytes / (1024 * 1024))} MB`;
 
 /** One message of the open conversation: who wrote it, its text in its own sandboxed frame, its attachments. */
 function MessageV2(props: {
@@ -214,7 +203,6 @@ function MessageV2(props: {
               tone={security().risk === "danger" ? "bad" : "warn"}
               icon={security().risk === "danger" ? "shield-x" : "shield-exclamation"}
               title={security().verdict === "quarantined" ? t().blockedInReader : t().checkCarefully}
-              actions={[{ label: t().securityHelp, href: "/app/mail/help/mail-security" }]}
             >
               {[
                 ...security().findings.map((finding) => mailSecurityFindingPresentation(finding, t()).title),
@@ -267,9 +255,9 @@ function MessageV2(props: {
         linksDisabled()
           ? []
           : attachments().map((attachment) => ({
-              icon: attachmentIcon(attachment.contentType, attachment.filename ?? ""),
+              icon: mailV2FileIcon(attachment.contentType, attachment.filename ?? ""),
               name: attachment.filename?.trim() || props.text.attachments,
-              size: formatSize(attachment.sizeBytes, locale()),
+              size: mailV2FileSize(attachment.sizeBytes, locale()),
               href: attachmentHref(attachment.id),
             }))
       }
@@ -280,7 +268,7 @@ function MessageV2(props: {
 }
 
 /**
- * The reader of Mail's v2 pilot: the open conversation's head with its actions, its state line, the short summary,
+ * The reader of Mail's v2: the open conversation's head with its actions, its state line, the short summary,
  * the reply and the messages, newest first, and the team's internal notes.
  */
 export default function MailReaderV2(props: {

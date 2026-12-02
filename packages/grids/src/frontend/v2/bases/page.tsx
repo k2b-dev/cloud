@@ -1,0 +1,89 @@
+import { type AuthContext, getDateConfig, getLocale } from "@k2b/cloud/server";
+import { Layout } from "@k2b/cloud/ssr";
+import { dates } from "@k2b/stdlib";
+import { ssr } from "../../../config";
+import { gridsLive } from "../../../service/live";
+import { type BaseCaller, listBaseAccess } from "../../../v2/access";
+import { getBase, listBases } from "../../../v2/bases";
+import { BASE_SETTINGS_TABS, v2Paths } from "../paths";
+import BaseHome from "./BaseHome.island";
+import BaseSettings from "./BaseSettings.island";
+import FirstStart from "./FirstStart.island";
+import { basesMessages } from "./messages";
+
+/** The switcher lists at most this many bases: the API's own page cap. */
+const SWITCHER_LIMIT = 1000;
+
+/** The bases of the switcher, by name; a failed read leaves the open base alone in it. */
+const switcherOf = async (caller: BaseCaller) => {
+  const listed = await listBases(caller, { limit: SWITCHER_LIMIT });
+  return listed.ok
+    ? listed.data.map(({ id, name, icon, color }) => ({ id, name, icon, color })).sort((a, b) => a.name.localeCompare(b.name))
+    : [];
+};
+
+/**
+ * `/app/grids/v2`: Grids has no overview of bases (decided 29.11.). With a base it opens the one changed last; without
+ * one it shows the first start, which makes the first base.
+ */
+export const entryPage = ssr<AuthContext>(async (c) => {
+  const listed = await listBases({ actor: c.get("actor"), accessSubject: c.get("accessSubject") }, { limit: SWITCHER_LIMIT });
+  if (!listed.ok) return ssr.error(c, listed.error.status);
+  const last = listed.data.reduce<(typeof listed.data)[number] | undefined>(
+    (best, base) => (!best || base.updatedAt > best.updatedAt ? base : best),
+    undefined,
+  );
+  if (last) return c.redirect(v2Paths.base(last.id), 302);
+  return () => (
+    <Layout c={c} fullWidth ui="v2" title="Grids">
+      <FirstStart />
+    </Layout>
+  );
+});
+
+/**
+ * A base's home: its head, its tables with what is new since Monday 00:00 in the viewer's time zone, and the last
+ * changes. Its members are the people, groups and accounts with a grant of their own.
+ */
+export const homePage = ssr<AuthContext>(async (c) => {
+  const caller: BaseCaller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
+  const liveCursor = await gridsLive.cursor();
+  const dateConfig = getDateConfig(c);
+  const now = new Date();
+  const since = dates.startOfWeek(now, dateConfig).toISOString();
+  const base = await getBase(c.req.param("baseId") ?? "", caller, { since });
+  if (!base.ok) return ssr.error(c, base.error.status);
+  const [entries, bases] = await Promise.all([listBaseAccess(base.data.id), switcherOf(caller)]);
+  const members = entries.filter((entry) => entry.principal.type !== "authenticated" && entry.principal.type !== "public").length;
+  return () => (
+    <Layout c={c} fullWidth ui="v2" title={base.data.name}>
+      <BaseHome
+        base={base.data}
+        bases={bases}
+        members={members}
+        now={now.toISOString()}
+        timeZone={dateConfig.timeZone ?? "UTC"}
+        since={since}
+        liveCursor={liveCursor}
+        create={c.req.query("new") === "table"}
+      />
+    </Layout>
+  );
+});
+
+/** A base's settings, the tabs Allgemein and Zugriff; every member reads them, who manages the base changes them. */
+export const settingsPage = ssr<AuthContext>(async (c) => {
+  const tab = BASE_SETTINGS_TABS.find((entry) => entry === (c.req.param("tab") ?? "allgemein"));
+  if (!tab) return ssr.error(c, 404);
+  const caller: BaseCaller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
+  const liveCursor = await gridsLive.cursor();
+  const base = await getBase(c.req.param("baseId") ?? "", caller);
+  if (!base.ok) return ssr.error(c, base.error.status);
+  const [entries, bases] = await Promise.all([listBaseAccess(base.data.id), switcherOf(caller)]);
+  const { t } = basesMessages.resolve([getLocale(c)]);
+  return () => (
+    <Layout c={c} fullWidth ui="v2" title={t.settingsOf({ base: base.data.name })}>
+      <BaseSettings liveCursor={liveCursor} base={base.data} bases={bases} tab={tab} entries={entries} />
+    </Layout>
+  );
+});

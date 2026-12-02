@@ -891,7 +891,9 @@ suite("isolated app approval protocol", () => {
       port: 0,
       fetch: new Hono().route("/", createIdentityPublicRoutes()).route(APP_APPROVAL_PATH, routes).fetch,
     });
-    cfg = { issuer: `http://127.0.0.1:${server.port}`, appOrigin: "http://127.0.0.1:43119", enabled: true, adminPairing: false };
+    cfg = { issuer: `http://127.0.0.1:${server.port}`, appOrigin: "https://approval-app.example.test", enabled: true, adminPairing: false };
+    // The stand-in endpoint must stay distinct from every port the local server can receive.
+    expect(new URL(cfg.appOrigin).origin).not.toBe(new URL(cfg.issuer).origin);
     await settings.set("app.url", cfg.issuer);
     await settings.set("security.rate_limit_per_second", 10000);
     invalidateIdentityRuntimeConfig();

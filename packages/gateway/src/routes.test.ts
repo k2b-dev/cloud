@@ -95,8 +95,8 @@ describe("reserved /pwa prefix", () => {
   });
 });
 
-test("an unknown application lease can route until withdrawal without affecting platform Help", () => {
-  const core = app("core", ["/", "/api/help", "/help"]);
+test("an unknown application lease can route until withdrawal without affecting Core routes", () => {
+  const core = app("core", ["/", "/api/core"]);
   const retired = app("retired-app", ["/retired-app", "/api/retired-app", "/admin/retired-app", "/public/retired-app"]);
   const before = buildAppRoutesDetailed([core, retired]);
   expect(before.warnings).toEqual([]);
@@ -104,5 +104,5 @@ test("an unknown application lease can route until withdrawal without affecting 
   const after = buildAppRoutesDetailed([core]);
   expect(after.warnings).toEqual([]);
   expect(after.routes).toEqual(before.routes.filter((route) => route.appId === "core"));
-  expect(after.routes.map((route) => route.prefix)).toContain("/api/help");
+  expect(after.routes.map((route) => route.prefix)).toContain("/api/core");
 });

@@ -124,7 +124,7 @@ const open = async (scene: string, width: number, theme: "light" | "dark" = "lig
 
 /**
  * A clipboard the page writes and the test reads. Chromium grants the real one. WebKit's Playwright knows no clipboard
- * permission, so there, as in the help panel and message row tests, a recorder takes the page's writes: `writeText`,
+ * permission, so there, as in the message row tests, a recorder takes the page's writes: `writeText`,
  * and `write` with the text of its item, which Copy writes beside the HTML table.
  */
 const useClipboard = async (page: Page) => {
@@ -192,23 +192,16 @@ describe("Approval scenes", () => {
           expect(await noOverflow(page)).toBe(0);
           await shot(page, `review-facts-${theme}-${width}`);
           await page.goto("https://cloud.example.test/?scene=review-admin");
-          // The v2 review decides in Cloud's one approval card, as chat and the side panel do; its head has no decisions.
-          const admin = page.locator(".cloud-approval-frame");
-          expect(await admin.count()).toBe(1);
-          const secondary = admin.getByRole("button", {
-            name: width === 390 ? "Ablehnen / ändern" : "Ablehnen oder ändern …",
-            exact: true,
-          });
+          // Administration's review is a page for administrators (mockup code-admin v13), not an inline approval card:
+          // the question is its head and both decisions stand at its foot. Inline cards in chat, lists and panels keep
+          // Cloud's one ApprovalFrame (approval-parity.browser.test.ts).
+          await page.getByText("Version 5 von Eingänge ordnen freigeben?", { exact: true }).waitFor();
+          expect(await page.locator(".scene--review-admin .cloud-approval-frame").count()).toBe(0);
+          const admin = page.locator(".ca-deck");
+          const secondary = admin.getByRole("button", { name: "Ablehnen oder ändern …", exact: true });
           await secondary.waitFor();
-          if (width === 390) {
-            const singleLine = await secondary.locator(".k2b-button__label").evaluate((label) => ({
-              height: label.getBoundingClientRect().height,
-              line: Number.parseFloat(getComputedStyle(label).lineHeight),
-            }));
-            expect(singleLine.height).toBeLessThanOrEqual(singleLine.line + 1);
-          }
-          const approve = admin.locator("[data-approval-primary]");
-          expect(await approve.isVisible()).toBe(true);
+          const approve = admin.getByRole("button", { name: "Version 5 freigeben", exact: true });
+          await approve.waitFor();
           expect(await page.locator(".scene--review-admin").getByRole("button", { name: "Version 5 freigeben" }).count()).toBe(1);
           expect(await noOverflow(page)).toBe(0);
           await shot(page, `review-admin-${theme}-${width}`);
@@ -915,6 +908,10 @@ describe("Approval scenes", () => {
         );
         expect(looks.length).toBe(3);
         expect(new Set(looks).size).toBe(1);
+        // every place heads the card with the kind and the app, and says when the request expires at its end
+        const heads = await page.locator(".cloud-approval-frame .k2b-notice-card__eyebrow").allTextContents();
+        expect(heads.length).toBe(3);
+        for (const head of heads) expect(head).toMatch(/^Freigabe · \S.*Läuft ab in 9 Min\.$/);
         expect(await noOverflow(page)).toBe(0);
         await shot(page, `24-freigabe-ueberall-${theme}-${width}`);
       } finally {

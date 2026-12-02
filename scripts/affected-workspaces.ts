@@ -25,7 +25,8 @@
  */
 import { readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { planShards, shardTargetMinutes, type TestSuite, type TestWeights } from "./run-tests";
+import { discoverTestSuites, planShards, shardTargetMinutes, suiteWeight, type TestSuite, type TestWeights } from "./run-tests";
+import { recommendShardCount } from "./test-weights";
 import committedWeights from "./test-weights.json";
 import { workspacePackages, workspaceRoot } from "./workspace";
 
@@ -40,10 +41,40 @@ export const fullSetWorkspaces = [
   "packages/ui",
 ];
 
-/** The shard counts of the full set; ci.yml's matrix comments explain each budget. */
+/** Minimum full-set counts preserve the measured headroom; more files or heavier weights add shards automatically. */
 export const fullShards = { unit: 15, webkit: 30, integration: 6 } as const;
 
 type Kind = keyof typeof fullShards;
+
+/** Use the runner's measured plan, including the median weight for new suites, without raising its target. */
+export const measuredShardCount = (kind: Kind, suites: TestSuite[], weights: TestWeights = committedWeights, minimum = 1): number => {
+  if (suites.length === 0) return minimum;
+  const table = kind === "webkit" ? weights.browser : weights[kind];
+  const target = shardTargetMinutes(kind === "webkit");
+  // #4906 reserves 15% of aggregate capacity for growth. The existing per-shard
+  // target still governs the actual LPT plan, including indivisible heavy suites.
+  const capacity = Math.min(
+    suites.length,
+    Math.ceil(suites.reduce((sum, suite) => sum + suiteWeight(suite.name, table), 0) / (target * 60 * 0.85)),
+  );
+  const count = recommendShardCount(suites, table, target, Math.max(minimum, capacity));
+  if (count === undefined) throw new Error(`${kind}: one suite exceeds the shard target; split it or refresh its measured weight`);
+  return Math.max(minimum, count);
+};
+
+/** Discover actual files so newly added, unmeasured browser tests contribute to capacity too. */
+export const testShardCounts = async (workspaces: string[] | "all" = "all", root = workspaceRoot) => {
+  const selected = workspaces === "all" ? undefined : workspaces;
+  const [unit, webkit] = await Promise.all([
+    discoverTestSuites(root, { integration: false, workspaces: selected }),
+    discoverTestSuites(root, { integration: false, browser: true, workspaces: selected }),
+  ]);
+  return {
+    unit: measuredShardCount("unit", unit, committedWeights, workspaces === "all" ? fullShards.unit : 1),
+    webkit: measuredShardCount("webkit", webkit, committedWeights, workspaces === "all" ? fullShards.webkit : 1),
+    integration: fullShards.integration,
+  };
+};
 type PackageJson = { name?: string } & Partial<
   Record<"dependencies" | "devDependencies" | "peerDependencies" | "optionalDependencies", Record<string, string>>
 >;
@@ -89,7 +120,7 @@ const checkClosure = (root: string, start: string): Set<string> => {
  * The other workspaces one workspace's source reaches without a declared dependency: a quoted
  * relative path that resolves into another workspace (an import or a file a test reads), a quoted
  * workspace directory, or an import of another workspace's package name. Source that walks every
- * workspace (a test over every app's help or declaration) references all of them. Also whether the
+ * workspace (a test over every app's declaration) references all of them. Also whether the
  * workspace has browser tests.
  */
 const sourceReferences = (root: string, dir: string, dirs: string[], dirByName: Map<string, string>) => {
@@ -231,7 +262,12 @@ if (import.meta.main) {
   }
   const graph = workspaceGraph();
   const workspaces = event === undefined ? "all" : selectionFor(event, (await Bun.stdin.text()).split("\n"), graph);
+  const counts = await testShardCounts(workspaces);
   console.log(`workspaces=${workspaces === "all" ? "all" : workspaces.join(" ")}`);
-  for (const kind of Object.keys(fullShards) as Kind[]) console.log(`${kind}shards=${JSON.stringify(shardsFor(kind, workspaces, graph))}`);
+  for (const kind of Object.keys(fullShards) as Kind[]) {
+    const shards =
+      kind === "integration" ? shardsFor(kind, workspaces, graph) : Array.from({ length: counts[kind] }, (_, index) => index + 1);
+    console.log(`${kind}shards=${JSON.stringify(shards)}`);
+  }
   console.log(`browsertests=${hasBrowserTests(workspaces, graph)}`);
 }

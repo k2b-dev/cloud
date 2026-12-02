@@ -188,7 +188,7 @@ Use `openSpotlightSearch` for application or workspace navigation. It supplies s
 
 The host owns keyboard bindings. `SpotlightButton` does not assume a shortcut;
 set `shortcutLabel` only for a binding the host actually registers. Cloud apps
-use context Commands so search and Layout Help share the active shortcuts.
+use context Commands to expose actions and shortcuts through search.
 
 ## Custom dialogs
 
