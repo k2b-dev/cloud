@@ -254,6 +254,14 @@ can hide it. Do not use `yours` to imitate selection.
 
 ### Loading without real content
 
+The server fills every initial table, list and record. No client-side first
+load and no loading state on first paint; the island starts from that snapshot.
+Every later load (filter change, next page, refetch, opening a detail inside
+an island, retry) shows placeholders in the exact shape of its result: the
+same row count, row heights, columns, lead slots and reserved bands. When the
+data arrives, nothing moves. Reserve the result's space before starting it;
+if its shape is unknown, name that gap rather than guess a smaller skeleton.
+
 Draw the shape that will arrive, with no visible real labels, numbers,
 buttons, "N of M · Load more", or group heads in the loading list/detail.
 The app name, navigation and phone head may remain outside that data area;
@@ -265,14 +273,27 @@ content with `visibility: hidden`, `inert` and `aria-hidden`, and draws only
 blank measured placeholders over its reserved layout.
 
 `Loading rows lines` supplies blank rows; `Table loading` keeps its column
-head, and `Facts loading` keeps its labels. These primitives do not blank
+head (`loading={{ rows, lines }}`), and `Facts loading` keeps its labels.
+`Facts loading` and `Cells.Cell loading` hold existing values unseen, retaining
+wrapping; keep the previous values supplied while refetching.
+`Loading lead="mark"` or `"avatar"` reserves the rows' lead; table
+placeholders have no per-cell lead shape prop. These primitives do not blank
 every label in a whole page. Name that gap if the entire data area must be
 a skeleton; never claim their `loading` prop hides all headings or labels.
+`StatusRow loading` is a reserved busy indicator in chrome, not a result
+placeholder; it does not replace the shaped loading area.
 For `shoot.mjs`, mark list/detail bodies `data-v2="Pane"`; it warns on
 visible real text, buttons and `ListGroup`s there in a loading hash.
-Mark a stable downstream element `data-v2-anchor="rows"` (unique name),
-so loading/default captures at the same width, theme and detail mode can
-warn when a late band moves it. Compare both states in the same run.
+In Cloud, seed `query.create({ initial: { source, data }, ... })` or
+`query.createInfinite({ initial: { source, pages }, ... })` from SSR
+(`@k2b/stdlib/solid`). A matching source avoids a mount fetch; `refreshing()`
+retains previous data, while `loading()` means no snapshot. Drive later-load
+placeholders from both, plus `loadingMore()` for infinite queries; retained
+data describes the shape, not fresh results for a different source. Queries
+do not reserve UI space or know the next result's row count.
+Mark later loads `data-v2-load="later"` and rows, columns, leads and bands
+as described in [mockups](mockups.md#2-build-a-mockup-that-ports). Compare
+loaded/loading states in one run: `shoot.mjs` warns above 1 px of drift.
 
 A `RecordHead wrap` in a head bar shows its full name at every width.
 The head grows with the name, with the same height before and after
@@ -341,7 +362,7 @@ The primitives draw two lines. Do not add your own.
 
 ### 7. Colour only for problems
 
-An OK state is a small dot and the plain word in normal ink, without a
+An OK state is normal: a small grey dot and the plain word in normal ink, without a
 ground ("● Liefert"). A warning is an amber dot with its word in amber,
 in the row's weight; a failure a red dot with its word in red, also in the
 row's weight. Colour and mark carry the state; a paused or empty
