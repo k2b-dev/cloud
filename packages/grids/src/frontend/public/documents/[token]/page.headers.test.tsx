@@ -43,7 +43,7 @@ describe("the shared document page", () => {
     expect(html).toContain(">Rechnung-2026-11-0042-Werkstatt-Nordhausen-Ersatzteile-Druckluftanlage-final-v3.pdf<");
     // Existing anonymous links must never publish an internal template name, including in their meta description.
     expect(html).not.toContain("Internal template with confidential context");
-    expect(html).toContain("Invoice · shared by Cloud");
+    expect(html).toContain("Shared by Cloud");
   });
 
   test("a link that is gone is not stored either", async () => {

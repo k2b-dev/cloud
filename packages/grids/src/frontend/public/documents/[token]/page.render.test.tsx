@@ -42,7 +42,7 @@ describe("public document share page", () => {
     expect(html).not.toContain("<main");
     expect(html).toContain('<article class="gp-pubdoc"');
     expect(html).toContain(">RE-2026-0182.pdf</h1>");
-    expect(html).toContain("Invoice · shared by Werkstatt Kern");
+    expect(html).toContain("Shared by Werkstatt Kern");
     expect(html).toContain("ti-file-type-pdf");
     expect(html).toContain("gp-pub-a4");
     for (const fact of ["Size", "84 kB", "Issued", "Fri, 11/27/2026", "Link valid until", "Wed, 12/02", " · 4 days left"])

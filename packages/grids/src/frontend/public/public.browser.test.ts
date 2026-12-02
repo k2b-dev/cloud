@@ -374,7 +374,7 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
     const { context, tab } = await open(views[0]!, "/share/grids/documents/gdl_test");
     try {
       expect(await tab.getByRole("link", { name: "Herunterladen" }).count()).toBe(1);
-      expect(await tab.locator(".gp-pub-head p").textContent()).toBe("Rechnung · geteilt von Werkstatt Kern");
+      expect(await tab.locator(".gp-pub-head p").textContent()).toBe("Geteilt von Werkstatt Kern");
       expect(
         await tab.locator(".gp-pub-a4").evaluate((paper) => ({
           width: paper.getBoundingClientRect().width,
@@ -388,6 +388,46 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
       await context.close();
     }
   }, 30_000);
+
+  test("the document stands in the Empfang frame: the operator's plate, a column of 640 px, the wash, the footer and the download first", async () => {
+    for (const view of views) {
+      const { context, tab, errors } = await open(view, "/share/grids/documents/gdl_test");
+      try {
+        const found = await tab.evaluate(() => {
+          const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
+          return {
+            column: box(".minimal-reception-col")?.width,
+            content: box(".gp-pubdoc")?.width,
+            house: document.querySelector(".minimal-reception-house")?.textContent,
+            wash: getComputedStyle(document.querySelector("main[data-reception='document']")!, "::before").backgroundImage,
+            footer: document.querySelectorAll("footer[data-reception] nav a").length,
+            previewRowBackground: getComputedStyle(document.querySelector('.gp-pub-a4 [data-line="row"]')!).backgroundColor,
+          };
+        });
+        expect(found.column).toBe(Math.min(640, view.width - 32));
+        // the content fills the column, with no width or edge of its own
+        expect(found.content).toBe(found.column);
+        expect(found.house).toBe("Werkstatt Kern");
+        expect(found.wash).toContain("linear-gradient");
+        expect(found.footer).toBe(3);
+        // The illustration has two separated columns; a row background must not paint over their gap.
+        expect(found.previewRowBackground).toBe("rgba(0, 0, 0, 0)");
+        // one page title: the file's name (the plate names the house, not a heading)
+        expect(await tab.locator("h1").allTextContents()).toEqual(["RE-2026-0182.pdf"]);
+        // the keyboard reaches the one download first, past the plate, above the first page
+        await tab.keyboard.press("Tab");
+        const focused = tab.locator(":focus");
+        expect(await focused.getAttribute("href")).toBe("/share/grids/documents/gdl_test/download");
+        await settled(tab);
+        const box = await focused.boundingBox();
+        expect(box!.y).toBeLessThan((await tab.locator(".gp-pub-prev").boundingBox())!.y);
+        if (view.width < 768) expect(box!.width).toBe(view.width - 32);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
 
   test("the form, receipt and unavailable message pass axe on desktop and phone", async () => {
     for (const view of [views[0]!, views[2]!])
