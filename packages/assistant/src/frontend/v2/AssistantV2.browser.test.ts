@@ -329,6 +329,21 @@ const FIXTURE_QUEUE = [
     retrying: false,
   },
 ];
+/** The person's Skills, as the settings list them. */
+const FIXTURE_SKILLS = ["angebote-pruefen", "rechnung-ablegen", "wochenplan", "lieferanten-rueckfrage"].map((name, index) => ({
+  source: null,
+  id: `skill-${index}`,
+  shortId: `sk${index}`,
+  name,
+  description: name,
+  permission: "admin",
+  enabled: true,
+  manualOnly: false,
+  revision: 1,
+  referenceCount: 0,
+  createdAt: FIXTURE_NOW,
+  updatedAt: FIXTURE_NOW,
+}));
 /** What the person left open beside the chat, as the server stores the chat's tabs: a web page, or a file. */
 const storedTabs = (chatId: string, tabs: true | "file") => ({
   chatId,
@@ -700,26 +715,11 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
       return route.fulfill({ json: { prompt: "Du bist Gustav, der Assistent von Mira.", renderedAt: FIXTURE_NOW } });
     if (url.pathname === "/api/ai/approval-preferences" && method === "GET") return route.fulfill({ json: { approvals: [] } });
     if (url.pathname === "/api/ai/skills" && method === "GET")
+      return route.fulfill({ json: { skills: scene.state === "empty" ? [] : FIXTURE_SKILLS } });
+    // One Skill, as its editor reads it.
+    if (url.pathname === `/api/ai/skills/${FIXTURE_SKILLS[0]!.id}` && method === "GET")
       return route.fulfill({
-        json: {
-          skills:
-            scene.state === "empty"
-              ? []
-              : ["angebote-pruefen", "rechnung-ablegen", "wochenplan", "lieferanten-rueckfrage"].map((name, index) => ({
-                  source: null,
-                  id: `skill-${index}`,
-                  shortId: `sk${index}`,
-                  name,
-                  description: name,
-                  permission: "admin",
-                  enabled: true,
-                  manualOnly: false,
-                  revision: 1,
-                  referenceCount: 0,
-                  createdAt: FIXTURE_NOW,
-                  updatedAt: FIXTURE_NOW,
-                })),
-        },
+        json: { skill: { ...FIXTURE_SKILLS[0], instructions: "Prüfe jedes Angebot.", extraFrontmatter: {}, references: [] } },
       });
     if (url.pathname.endsWith("/skills") && method === "GET") return route.fulfill({ json: { skills: [] } });
     // A Project's settings: the models to choose from, who has access, and the save.
@@ -1389,7 +1389,14 @@ describe("Assistant on v2", () => {
     test(`${view.name}: a Skill's link opens that Skill's editor once, and the address forgets it`, async () => {
       const { context, page, errors } = await open(view, `${path}?skill=skill-0`, {});
       try {
-        await page.getByRole("dialog").first().waitFor();
+        // Its editor, with that Skill's own name.
+        await page.waitForFunction(() =>
+          [
+            ...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+              "dialog input, dialog textarea, [role=dialog] input, [role=dialog] textarea",
+            ),
+          ].some((field) => field.value === "angebote-pruefen"),
+        );
         expect(new URL(page.url()).searchParams.has("skill")).toBe(false);
         expect(errors).toEqual([]);
       } finally {
