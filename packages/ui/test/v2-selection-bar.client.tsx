@@ -9,6 +9,8 @@ import { Bar, Button, Chip, Pane, SelectionBar, StatusRow, Table, Tabs, UnsavedB
 declare global {
   interface Window {
     __k2Mounted?: boolean;
+    /** Set before the fixture mounts: the list stands in a split inside a column whose status row holds the filters. */
+    __selNested?: boolean;
     __sel: {
       choose: (count: number) => void;
       all: () => void;
@@ -40,6 +42,8 @@ const long = [
 
 const root = document.getElementById("root");
 if (!root) throw new Error("selection-bar: #root is missing");
+// the list in a split inside a column whose status row holds the filters, as Files does
+const nested = window.__selNested === true;
 render(() => {
   const [chosen, setChosen] = createSignal<readonly string[]>([]);
   const [everything, setEverything] = createSignal(false);
@@ -63,91 +67,110 @@ render(() => {
     busy: setBusy,
     did,
   };
-  return (
-    <Workspace primary={{ label: "Neuer Artikel", icon: "plus" }}>
-      <Pane
-        label="Artikel"
-        head={
-          <Bar
-            start={
-              <Tabs
-                label="Ansichten"
-                items={[
-                  { label: "Alle", count: 312, href: "#alle", current: true },
-                  { label: "Knapp", count: 14, href: "#knapp" },
-                ]}
-              />
-            }
-            end={
-              <Button variant="primary" icon="plus" floats>
-                Neuer Artikel
-              </Button>
-            }
-          />
-        }
-        status={
-          <StatusRow
-            lead="312 Artikel"
-            filters={
-              <>
-                <Button variant="ghost" icon="building-warehouse">
-                  Alle Lager
-                </Button>
-                <Button variant="ghost" icon="arrows-sort">
-                  Name
-                </Button>
-              </>
-            }
-          />
-        }
-      >
-        <Table
-          label="Artikel"
-          rows={rows}
-          rowKey={(row) => row.id}
-          select={{
-            selected: chosen(),
-            onChange: (keys) => {
-              setEverything(false);
-              setChosen(keys);
-            },
-            all: "Alle Artikel",
-            row: (row) => row.name,
-          }}
-          columns={[
-            { title: "Artikel", cell: (row) => row.name },
-            { title: "Nummer", cell: (row) => row.id },
-            { title: "Bestand", cell: (row) => `${row.stock} Stück` },
-            // a chip in every row: the bar floats over chips on purpose
-            { title: "Zustand", cell: (row) => (row.stock < 40 ? <Chip status="warn">knapp</Chip> : <Chip>frei</Chip>) },
-          ]}
-          phone={(row) => ({ lines: [row.name, row.id] })}
-        />
-        <UnsavedBar changes={{ count: unsaved, discard: () => setUnsaved(0), save: async () => setUnsaved(0) }} />
-        <SelectionBar
-          count={chosen().length}
-          all={chosen().length === rows.length ? { total: 312, selected: everything(), onSelect: () => setEverything(true) } : undefined}
-          actions={words().map((action, index) => ({
-            ...action,
-            primary: index === 0,
-            busy: busy() && index === 0,
-            onClick: () => did.push(action.label),
-          }))}
-          more={[
-            { label: "Duplizieren", icon: "copy", onClick: () => did.push("Duplizieren") },
-            { label: "Löschen", icon: "trash", danger: true, onClick: () => did.push("Löschen") },
-          ]}
-          onClear={() => {
-            setEverything(false);
-            setChosen([]);
-          }}
-          failure={
-            failed()
-              ? { title: "Nicht verschoben", reason: "Lager Süd hat keinen Platz mehr.", onRetry: () => did.push("retry") }
-              : undefined
+  const list = () => (
+    <Pane
+      label="Artikel"
+      head={
+        <Bar
+          start={
+            <Tabs
+              label="Ansichten"
+              items={[
+                { label: "Alle", count: 312, href: "#alle", current: true },
+                { label: "Knapp", count: 14, href: "#knapp" },
+              ]}
+            />
+          }
+          end={
+            <Button variant="primary" icon="plus" floats>
+              Neuer Artikel
+            </Button>
           }
         />
-      </Pane>
+      }
+      status={
+        <StatusRow
+          lead="312 Artikel"
+          filters={
+            <>
+              <Button variant="ghost" icon="building-warehouse">
+                Alle Lager
+              </Button>
+              <Button variant="ghost" icon="arrows-sort">
+                Name
+              </Button>
+            </>
+          }
+        />
+      }
+    >
+      <Table
+        label="Artikel"
+        rows={rows}
+        rowKey={(row) => row.id}
+        select={{
+          selected: chosen(),
+          onChange: (keys) => {
+            setEverything(false);
+            setChosen(keys);
+          },
+          all: "Alle Artikel",
+          row: (row) => row.name,
+        }}
+        columns={[
+          { title: "Artikel", cell: (row) => row.name },
+          { title: "Nummer", cell: (row) => row.id },
+          { title: "Bestand", cell: (row) => `${row.stock} Stück` },
+          // a chip in every row: the bar floats over chips on purpose
+          { title: "Zustand", cell: (row) => (row.stock < 40 ? <Chip status="warn">knapp</Chip> : <Chip>frei</Chip>) },
+        ]}
+        phone={(row) => ({ lines: [row.name, row.id] })}
+      />
+      <UnsavedBar changes={{ count: unsaved, discard: () => setUnsaved(0), save: async () => setUnsaved(0) }} />
+      <SelectionBar
+        count={chosen().length}
+        all={chosen().length === rows.length ? { total: 312, selected: everything(), onSelect: () => setEverything(true) } : undefined}
+        actions={words().map((action, index) => ({
+          ...action,
+          primary: index === 0,
+          busy: busy() && index === 0,
+          onClick: () => did.push(action.label),
+        }))}
+        more={[
+          { label: "Duplizieren", icon: "copy", onClick: () => did.push("Duplizieren") },
+          { label: "Löschen", icon: "trash", danger: true, onClick: () => did.push("Löschen") },
+        ]}
+        onClear={() => {
+          setEverything(false);
+          setChosen([]);
+        }}
+        failure={
+          failed() ? { title: "Nicht verschoben", reason: "Lager Süd hat keinen Platz mehr.", onRetry: () => did.push("retry") } : undefined
+        }
+      />
+    </Pane>
+  );
+  return (
+    <Workspace primary={{ label: "Neuer Artikel", icon: "plus" }}>
+      {nested ? (
+        <Pane
+          label="Ablage"
+          status={
+            <StatusRow
+              lead="Ablage"
+              filters={
+                <Button variant="ghost" icon="folder">
+                  Ordner
+                </Button>
+              }
+            />
+          }
+        >
+          <Pane.Split>{list()}</Pane.Split>
+        </Pane>
+      ) : (
+        list()
+      )}
     </Workspace>
   );
 }, root);

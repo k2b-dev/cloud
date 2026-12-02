@@ -121,12 +121,20 @@ export const SelectionBar = (props: SelectionBarProps) => {
     // the views and filters of the list rest while entries are chosen
     createEffect(() => {
       if (!on()) return;
-      const scopes = [pane.querySelector(':scope > [data-slot="head"]'), pane.querySelector(':scope > [data-slot="status"]')];
-      // a list that is the workspace's own column (not a detail) rests the views of the workspace's head too
-      const main = pane.parentElement?.closest(".k2-ws-main");
-      const own =
-        pane.parentElement === main || (pane.parentElement?.classList.contains("k2-split") && pane.parentElement.parentElement === main);
-      if (main && own && !pane.hasAttribute("data-detail")) scopes.push(main.querySelector(':scope > [data-slot="head"]'));
+      // The list's own pane, and outward the panes it stands in (a split in a column with its filters, as Files) up to
+      // the workspace's head, as long as the column is no detail: a detail's views do not change what is chosen.
+      const scopes: (Element | null)[] = [];
+      for (let column: Element | null = pane; column; ) {
+        scopes.push(column.querySelector(':scope > [data-slot="head"]'), column.querySelector(':scope > [data-slot="status"]'));
+        if (column.hasAttribute("data-detail")) break;
+        let up: Element | null = column.parentElement;
+        if (up?.classList.contains("k2-split")) up = up.parentElement;
+        if (up?.classList.contains("k2-ws-main")) {
+          scopes.push(up.querySelector(':scope > [data-slot="head"]'));
+          break;
+        }
+        column = up?.classList.contains("k2-scroll") ? up.parentElement : null;
+      }
       const parts = scopes.flatMap((scope) => (scope ? [...scope.querySelectorAll<HTMLElement>(resting)] : []));
       for (const part of parts) {
         part.setAttribute("data-k2-resting", "");

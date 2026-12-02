@@ -24,7 +24,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (width: number, run: (page: Page) => Promise<void>, height = 900) => {
+const withPage = async (width: number, run: (page: Page) => Promise<void>, height = 900, nested = false) => {
   const phone = width < 768;
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: phone, isMobile: phone });
   const page = await context.newPage();
@@ -34,6 +34,7 @@ const withPage = async (width: number, run: (page: Page) => Promise<void>, heigh
     await page.setContent(
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
+    if (nested) await page.evaluate(() => Object.assign(window, { __selNested: true }));
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
     await settled(page);
@@ -137,6 +138,20 @@ test("1440: while rows are chosen the views and filters rest in place, and come 
       [false, false],
     ]);
   });
+}, 30_000);
+
+test("1440: a list in a split inside a column rests the filters of that column too", async () => {
+  await withPage(
+    1440,
+    async (page) => {
+      const outer = page.locator('[data-k2-part="StatusRow"]', { hasText: "Ablage" }).locator("xpath=./div[contains(@class,'k2-bar-end')]");
+      expect(await outer.evaluate((end) => (end as HTMLElement).inert)).toBe(false);
+      await act(page, "window.__sel.choose(2)");
+      expect(await outer.evaluate((end) => (end as HTMLElement).inert)).toBe(true);
+    },
+    900,
+    true,
+  );
 }, 30_000);
 
 test("1024 and 390: actions without room go into “…” from the end; in a narrow pane they keep their symbols", async () => {
