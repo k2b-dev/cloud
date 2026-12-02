@@ -32,7 +32,6 @@ import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
 import { BarFold, Menu, type MenuEntry, type MenuItem } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
-import { keepSidebar } from "./sidebar-mark";
 import { Empty, PlaceholderValue } from "./states";
 import { type StatusToolbar, StatusToolbarContext } from "./status-toolbar";
 import { type Action, type ColumnWidth, columnPx, draggable, type OnNavigate, type Person, type Status, type Width } from "./types";
@@ -291,8 +290,6 @@ const pageLayout = (): { sidebarCollapsed?: boolean } => {
 };
 
 const sidebarDefault: Width = { min: 200, default: 248 };
-/** Where `attachWorkspace` keeps the way to shut or open a workspace's sidebar (also in attach.tsx). */
-const collapseKey = Symbol.for("k2b.ui.v2.collapseSidebar");
 /** What a column without a width keeps at least: the concept's main column, 400 px (as in v2.css). */
 const flexibleMin = 400;
 
@@ -423,16 +420,7 @@ export const Workspace = (props: WorkspaceProps) => {
     collapse: collapsible()
       ? {
           collapsed: shut,
-          onCollapse: (next) => {
-            if (!element) return;
-            // `attachWorkspace` narrows and opens it, keeps the focus and tells the page; until it is there the seam does
-            // it alone and leaves what it did, which the frame then tells
-            const set: unknown = Reflect.get(element, collapseKey);
-            if (typeof set === "function") return set(next);
-            element.toggleAttribute("data-collapsed", next);
-            Reflect.set(element, collapseKey, next);
-            keepSidebar(next);
-          },
+          onCollapse: (next) => element && rail.look()?.collapse(element, next),
           text: () => words().sidebarCollapsed,
         }
       : undefined,

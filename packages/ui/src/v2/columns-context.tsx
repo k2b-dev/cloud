@@ -39,6 +39,8 @@ export type RailFold = { item: NavItem; items: readonly NavItem[]; current: bool
 export type RailLook = {
   /** Whether everything the Nav holds has a symbol; `own`: it holds parts of the app's own (its rows, a switcher). */
   fits: (nav: NavProps, own: boolean) => boolean;
+  /** Narrows or opens the sidebar of a Workspace as its seam asks. */
+  collapse: (workspace: HTMLElement, collapsed: boolean) => void;
   /** A fold's symbol with its menu. */
   fold: (props: RailFold) => JSX.Element;
 };

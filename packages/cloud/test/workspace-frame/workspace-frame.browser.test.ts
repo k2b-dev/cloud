@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
@@ -135,8 +135,8 @@ const open = async (held?: Promise<void>) => {
   await tab.route(`${origin}/**`, async (route) => {
     const url = new URL(route.request().url());
     const island = /^\/islands\/(.+)$/.exec(url.pathname)?.[1];
-    // a slow chunk: everything an island loads after its own script
-    if (island && held && !scripts.includes(url.pathname)) await held;
+    // a slow chunk: the one that brings the frame to life
+    if (island && held && !scripts.includes(url.pathname) && readFileSync(join(root, island), "utf8").includes("k2WsLive")) await held;
     if (island) return route.fulfill({ contentType: "text/javascript", path: join(root, island) });
     if (url.pathname !== "/app/frame") return route.fulfill({ status: 204, body: "" });
     // cookie-store: the server request's header; a write of the page was awaited with storedCookie before the reload

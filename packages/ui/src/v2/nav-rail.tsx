@@ -3,7 +3,11 @@ import { useLocale } from "../intl/locale";
 import type { RailFold, RailLook } from "./columns-context";
 import { countIn, type NavItem } from "./components";
 import { type MenuItem, RailMenu } from "./menu";
+import { keepSidebar } from "./sidebar-mark";
 import type { Action } from "./types";
+
+/** Where `attachWorkspace` keeps the way to narrow or open a workspace's sidebar (also in attach.tsx). */
+const collapseKey = Symbol.for("k2b.ui.v2.collapseSidebar");
 
 /** The entries of a fold as a menu beside the rail. */
 const entries = (items: readonly NavItem[], locale: string): MenuItem[] =>
@@ -60,5 +64,14 @@ export const navRail: RailLook = {
     signed([nav.primary, ...(nav.actions ?? [])]) &&
     nav.groups.every((group) => group.items !== undefined && named(group.items)) &&
     named(nav.foot),
+  // `attachWorkspace` does it, keeps the focus and tells the page. Until it is there the seam does it alone, keeps it for
+  // the next page and leaves it, so the frame tells the page once it has loaded.
+  collapse: (workspace, collapsed) => {
+    const set: unknown = Reflect.get(workspace, collapseKey);
+    if (typeof set === "function") return set(collapsed);
+    workspace.toggleAttribute("data-collapsed", collapsed);
+    Reflect.set(workspace, collapseKey, collapsed);
+    keepSidebar(collapsed);
+  },
   fold: Fold,
 };
