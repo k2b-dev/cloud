@@ -153,6 +153,14 @@ editing that JSON setting directly. Allocation and the current configuration
 are checked inside each database transaction. No partial account or group
 allocation is published when a check fails.
 
+## Update FreeIPA group relationships
+
+FreeIPA group member and manager changes follow the directory result.
+Repeating an addition for an existing relationship or a removal for an absent
+one returns success and brings Cloud's membership list into agreement.
+A directory rejection returns HTTP 400 and leaves that relationship unchanged
+in Cloud.
+
 ## Create and prepare POSIX groups
 
 The Accounts group API supports both local and FreeIPA groups:
