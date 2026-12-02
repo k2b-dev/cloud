@@ -87,7 +87,14 @@ export type GatewayTelemetryEvent = {
   method: string;
   status: number;
   durationMs: number;
-  errorKind: "upstream_unavailable" | "unmatched_route" | null;
+  /** A peer close (including an app idle timeout) does not establish that the app is unreachable. */
+  errorKind:
+    | "upstream_unavailable"
+    | "upstream_connection_closed"
+    | "upstream_timeout"
+    | "gateway_resource_exhausted"
+    | "unmatched_route"
+    | null;
   occurredAt: string;
 };
 
