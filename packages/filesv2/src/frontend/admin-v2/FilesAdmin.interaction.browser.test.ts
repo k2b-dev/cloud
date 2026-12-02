@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
+import { launchBrowser, pageErrors, settled, waitInPage } from "../../../../ui/test/browser";
 
 // The deeds of the Files administration with its islands running: what each sends, and what it asks first. The
 // pictures of every state are FilesAdmin.browser.test.ts.
@@ -24,6 +24,14 @@ beforeAll(async () => {
       {
         name: "files-admin-fixture",
         setup(builder) {
+          // This manually rendered fixture has no SSR page swap. Isolate Dialog's focus return from a document reload.
+          builder.onResolve({ filter: /^@k2b\/ssr\/nav$/ }, ({ importer }) =>
+            importer.endsWith("/Machines.tsx") ? { path: "machine-refresh", namespace: "fixture" } : undefined,
+          );
+          builder.onLoad({ filter: /^machine-refresh$/, namespace: "fixture" }, () => ({
+            contents: 'export const refreshCurrentPath = () => Promise.resolve("refreshed");',
+            loader: "js",
+          }));
           builder.onLoad({ filter: /\.tsx$/ }, async ({ path }) => {
             const result = await transformAsync(await Bun.file(path).text(), {
               filename: path,
@@ -109,6 +117,70 @@ const shot = async (page: Page, name: string, width: number) => {
   mkdirSync(process.env.FILESV2_DATA_SHOTS, { recursive: true });
   await page.screenshot({ path: resolve(process.env.FILESV2_DATA_SHOTS, `${name}-light-${width}.png`), fullPage: true });
 };
+
+for (const kind of ["grant", "create"] as const) {
+  for (const ending of ["Escape", "Cancel", "save"] as const) {
+    if (kind === "create") {
+      test.skip(`machine create focus after ${ending} at390: main hides the floats opener without a floating replacement`, () => {});
+    }
+    test.each(kind === "create" ? [1440] : [1440, 390])(
+      `machine ${kind} returns focus to its opener after ${ending} (%s)`,
+      async (width) => {
+        const page = await open(kind === "create" ? "maschinen-liste" : "maschinen");
+        const errors = pageErrors(page);
+        try {
+          await page.setViewportSize({ width, height: 900 });
+          const opener = page.getByRole("button", { name: kind === "grant" ? "Zugriff erteilen" : "Maschinenablage", exact: true });
+          await opener.focus();
+          await opener.evaluate((element) => element.setAttribute("data-focus-target", ""));
+          const original = await opener.elementHandle();
+          await opener.press("Enter");
+          const dialog = page.getByRole("dialog", { name: kind === "grant" ? "Zugriff erteilen" : "Neue Maschinenablage", exact: true });
+          await dialog.waitFor();
+          await settled(page);
+          if (ending === "Escape") await page.keyboard.press("Escape");
+          else if (ending === "Cancel") await dialog.getByRole("button", { name: "Abbrechen", exact: true }).click();
+          else {
+            await page.route("**/api/accounts/entities?*", (route) =>
+              route.fulfill({
+                json: {
+                  items: [
+                    {
+                      kind: "service_account",
+                      serviceAccount: { id: "focus-agent", name: "Focus Agent", kind: "agent", status: "active" },
+                    },
+                  ],
+                },
+              }),
+            );
+            await dialog.getByRole("button", { name: kind === "grant" ? "Wer" : "Agent", exact: true }).click();
+            const search = page.getByRole("searchbox");
+            await search.fill("Focus");
+            await page.getByRole("option", { name: /Focus Agent/ }).click();
+            await settled(page);
+            const saved = page.waitForResponse(
+              (response) => response.request().method() === "POST" && response.url().includes("/admin/machine-storage"),
+            );
+            await dialog.getByRole("button", { name: kind === "grant" ? "Zugriff erteilen" : "Ablage erstellen", exact: true }).click();
+            await saved;
+          }
+          await dialog.waitFor({ state: "hidden" });
+          await settled(page);
+          await waitInPage(
+            page,
+            "machine dialog returns focus to its opening button",
+            () => document.activeElement === document.querySelector("[data-focus-target]"),
+          );
+          expect(await original!.evaluate((element) => element === document.activeElement)).toBe(true);
+          expect(errors).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      },
+      60_000,
+    );
+  }
+}
 
 test.each([1440, 390])(
   "activity label retries keep the compact failure strip and loaded rows (%s)",

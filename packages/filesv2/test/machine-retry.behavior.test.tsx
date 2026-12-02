@@ -76,13 +76,14 @@ describe("machine forms retry the current draft; revocations keep their confirme
     const { AdminLocationSchema } = await import("../src/frontend/admin-location");
     const [location, setLocation] = createSignal<AdminLocation>(AdminLocationSchema.parse({ view: "machines", open: "A" }));
     const [creating, setCreating] = createSignal(false);
+    const [storages, setStorages] = createSignal({ items: [storage("A"), storage("B")], next: null });
     const dom = createDomTestHarness();
     delegateEvents(["click"]);
     let machines: ReturnType<typeof createMachines> | undefined;
     const dispose = render(() => {
       machines = createMachines({
         location,
-        storages: () => ({ items: [storage("A"), storage("B")], next: null }),
+        storages,
         creating,
         onCreating: setCreating,
       });
@@ -103,13 +104,14 @@ describe("machine forms retry the current draft; revocations keep their confirme
     return {
       dom,
       machines: machines!,
-      select: (id: string) => setLocation(AdminLocationSchema.parse({ view: "machines", open: id })),
+      select: (id?: string) => setLocation(AdminLocationSchema.parse({ view: "machines", open: id })),
+      setStorages,
       setCreating,
     };
   };
 
   test.each(["grant", "create"])("a failed %s retries the current fields and closes its own form", async (kind) => {
-    const { dom, machines, select, setCreating } = await mount();
+    const { dom, machines, setCreating } = await mount();
     if (kind === "grant") machines.startGrant();
     else setCreating(true);
     await settle();
@@ -133,8 +135,6 @@ describe("machine forms retry the current draft; revocations keep their confirme
       [...dom.document.querySelectorAll<HTMLElement>('[role="option"]')]
         .find((option) => option.textContent?.trim() === "Read and write")!
         .click();
-      // The form still belongs to A when the surrounding selection changes.
-      select("B");
     }
     await settle();
     button(dom.document, "Try again").click();
@@ -152,6 +152,29 @@ describe("machine forms retry the current draft; revocations keep their confirme
     await settle();
     expect(submit.isConnected).toBe(false);
     expect(dom.document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  test.each(["back", "another storage", "removed storage"])("a grant closes and is forgotten after %s", async (reason) => {
+    const { dom, machines, select, setStorages } = await mount();
+    machines.startGrant();
+    await settle();
+    const picker = pickers.at(-1)!;
+    picker.onChange([picked("principal-a")]);
+    await settle();
+    const submit = button(dom.document, "Grant access");
+    if (reason === "removed storage") setStorages({ items: [storage("B")], next: null });
+    else select(reason === "back" ? undefined : "B");
+    await settle();
+    expect(submit.isConnected).toBe(false);
+    expect(calls).toHaveLength(0);
+    setStorages({ items: [storage("A"), storage("B")], next: null });
+    select("A");
+    await settle();
+    expect(button(dom.document, "Grant access")).toBeUndefined();
+    machines.startGrant();
+    await settle();
+    expect(pickers.at(-1)).not.toBe(picker);
+    expect(button(dom.document, "Grant access").disabled).toBe(true);
   });
 
   test.each([

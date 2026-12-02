@@ -10,9 +10,12 @@ const states = {
   ...fixtures.templateStates,
   ...fixtures.settingsStates,
   ...fixtures.activityStates,
+  ...fixtures.machineStates,
 };
 const state = new URL(location.href).searchParams.get("state") ?? "ablagen";
-const data = (states[(state === "aktivitaet-grenzen" ? "aktivitaet" : state) as keyof typeof states] ?? fixtures.storageStates.ablagen!)();
+const fixture = state === "aktivitaet-grenzen" ? "aktivitaet" : state === "maschinen-liste" ? "maschinen" : state;
+const data = (states[fixture as keyof typeof states] ?? fixtures.storageStates.ablagen!)();
+if (state === "maschinen-liste" && data.view === "storages") data.location = { ...data.location, open: undefined };
 if (state === "aktivitaet-grenzen" && data.view === "activity" && data.initial) {
   data.initial.page = { ...data.initial.page, next: "older", exhausted: false, searchLimitReached: true };
 }
