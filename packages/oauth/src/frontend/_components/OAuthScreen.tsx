@@ -381,14 +381,8 @@ export default function OAuthScreen(props: OAuthScreenProps) {
   });
   const rows = () => listRead.data()?.clients ?? props.clients;
   const total = () => listRead.data()?.total ?? props.figures.total;
-  const [listReadReason, setListReadReason] = createSignal<"quiet" | "retry">("quiet");
   const listRefreshFailed = createMemo<boolean>((failed) => Boolean(listRead.error()) || (listRead.refreshing() && failed), false);
-  const retryList = async () => {
-    setListReadReason("retry");
-    await listRead.refresh();
-    setListReadReason("quiet");
-  };
-  const listRetry = () => listReadReason() === "retry" && (listRead.loading() || listRead.refreshing());
+  const retryList = () => listRead.refresh();
 
   // ── Deeds on an open client ───────────────────────────────────────────────────────────────────────────────────
   // A retry repeats what the person already agreed to; it does not ask again.
@@ -668,7 +662,7 @@ export default function OAuthScreen(props: OAuthScreenProps) {
       <Show when={!nothingYet()}>{hero()}</Show>
       <Show when={!editing() && failure()}>{(text) => <Notice tone="bad">{text()}</Notice>}</Show>
       <Show when={listRefreshFailed() && !secret()}>
-        <Notice tone="bad" actions={[{ label: t().retryList, onClick: () => void retryList(), disabled: listRetry() }]}>
+        <Notice tone="bad" actions={[{ label: t().retryList, icon: "refresh", onClick: () => void retryList() }]}>
           {t().listLoadFailed}
         </Notice>
       </Show>
@@ -676,7 +670,6 @@ export default function OAuthScreen(props: OAuthScreenProps) {
       <Table
         label={t().clients}
         rows={rows()}
-        loading={listRetry() && rows().length > 0 ? { rows: rows().length, lines: 1 } : undefined}
         rowKey={(client) => client.id}
         sticky
         current={props.open?.id}
@@ -769,13 +762,13 @@ export default function OAuthScreen(props: OAuthScreenProps) {
               <Button
                 icon="chevron-left"
                 href={href({ page: props.paging.page - 1 })}
-                disabled={props.paging.page <= 1 || listRetry()}
+                disabled={props.paging.page <= 1}
                 label={t().previous}
               />
               <Button
                 icon="chevron-right"
                 href={href({ page: props.paging.page + 1 })}
-                disabled={props.paging.page >= props.paging.pages || listRetry()}
+                disabled={props.paging.page >= props.paging.pages}
                 label={t().next}
               />
             </>
@@ -1037,7 +1030,7 @@ export default function OAuthScreen(props: OAuthScreenProps) {
         foot={<Button onClick={closeSecret}>{t().close}</Button>}
       >
         <Show when={secret()?.reload && listRefreshFailed()}>
-          <Notice tone="bad" actions={[{ label: t().retryList, onClick: () => void retryList(), disabled: listRetry() }]}>
+          <Notice tone="bad" actions={[{ label: t().retryList, icon: "refresh", onClick: () => void retryList() }]}>
             {t().listLoadFailed}
           </Notice>
         </Show>

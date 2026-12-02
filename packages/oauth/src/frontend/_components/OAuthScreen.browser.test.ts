@@ -237,84 +237,132 @@ describe("OAuth on v2", () => {
     }
   }, 60_000);
 
-  test("a saved client survives a failed quiet list refresh and retries only the read", async () => {
-    const { context, tab, errors, calls } = await open(desktop, "/admin/oauth");
-    let release!: () => void;
-    const hold = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let releaseQuiet!: () => void;
-    const quietHold = new Promise<void>((resolve) => {
-      releaseQuiet = resolve;
-    });
-    let reads = 0;
-    await context.route(`**${API}?**`, async (route) => {
-      if (route.request().method() !== "GET") return route.fallback();
-      reads += 1;
-      if (reads === 1) {
-        await quietHold;
-        return route.fulfill({ status: 503, json: {} });
-      }
-      await hold;
-      return route.fulfill({
-        json: {
-          clients: NORMAL,
-          pagination: { total: NORMAL.length },
-        },
+  for (const view of [desktop, phone])
+    test(`a failed refresh keeps its rows, retry focus and strip geometry at ${view.width}px`, async () => {
+      const { context, tab, errors, calls } = await open(view, "/admin/oauth");
+      let releaseQuiet!: () => void;
+      const quietHold = new Promise<void>((resolve) => {
+        releaseQuiet = resolve;
       });
-    });
-    try {
-      expect(calls).toEqual([]);
-      await tab.getByRole("button", { name: "Neuer Client" }).first().click();
-      const editor = tab.getByRole("dialog");
-      await editor.getByRole("textbox", { name: "Name" }).fill("Wiki");
-      const table = tab.locator("[data-k2-part=Table]").first();
-      const rowCount = await visibleCount(table.locator("tbody tr"));
-      expect(rowCount).toBeGreaterThan(0);
-      await settled(tab);
-      const before = await table.boundingBox();
-      await table
-        .locator("tbody tr")
-        .first()
-        .evaluate((row) => row.setAttribute("data-retained", "true"));
-      await editor.getByRole("button", { name: "Erstellen" }).click();
-      const secret = tab.getByRole("dialog", { name: "Client erstellt" });
-      await secret.getByText(FAKE_SECRET).waitFor();
-      expect(await table.locator("[data-retained=true]").count()).toBe(1);
-      expect(await table.locator("tr[data-loading]").count()).toBe(0);
-      releaseQuiet();
-      await secret.getByText("Client erstellt. Die Liste konnte nicht aktualisiert werden.").waitFor();
-      expect(reads).toBe(1);
-      expect(await visibleCount(tab.locator("[data-k2-part=Failed]"))).toBe(0);
-      const notice = secret.locator("[data-k2-part=Notice]");
-      await notice.evaluate((element) => element.setAttribute("data-retained-notice", "true"));
-      await settled(tab);
-      const failedDialog = await secret.boundingBox();
-      await shoot(tab, "oauth-refresh-failure-notice-1440");
-      await notice.getByRole("button", { name: "Erneut versuchen" }).click();
-      await notice.locator("button:disabled").waitFor();
-      await settled(tab);
-      expect(Math.abs((await secret.boundingBox())!.height - failedDialog!.height)).toBeLessThan(1);
-      expect(await visibleCount(notice)).toBe(1);
-      expect(await visibleCount(secret.locator("[data-retained-notice=true]"))).toBe(1);
-      expect(await visibleCount(secret.locator("[data-k2-part=Loading]"))).toBe(0);
-      expect(await visibleCount(table.locator("tbody tr[data-loading]"))).toBe(rowCount);
-      console.info("oauth retry table geometry", { before: before?.height, loading: (await table.boundingBox())?.height });
-      expect(await visibleCount(tab.locator("[data-k2-part=Failed]"))).toBe(0);
-      await shoot(tab, "oauth-refresh-retry-notice-1440");
-      release();
-      await notice.waitFor({ state: "detached" });
-      expect(reads).toBe(2);
-      expect(calls.filter((call) => call.startsWith("POST"))).toEqual([`POST ${API}`]);
-      expect(await secret.getByText(FAKE_SECRET).count()).toBe(1);
-      expect(errors).toEqual([]);
-    } finally {
-      releaseQuiet();
-      release();
-      await context.close();
-    }
-  }, 30_000);
-
+      let releaseRetry!: () => void;
+      const retryHold = new Promise<void>((resolve) => {
+        releaseRetry = resolve;
+      });
+      let releasePaneRetry!: () => void;
+      const paneRetryHold = new Promise<void>((resolve) => {
+        releasePaneRetry = resolve;
+      });
+      let reloadRequested!: () => void;
+      const reloadRequest = new Promise<void>((resolve) => {
+        reloadRequested = resolve;
+      });
+      let reads = 0;
+      await context.route(`**${API}?**`, async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        reads += 1;
+        if (reads === 1) {
+          await quietHold;
+          return route.fulfill({ status: 503, json: {} });
+        }
+        if (reads === 2) {
+          await retryHold;
+          return route.fulfill({ status: 503, json: {} });
+        }
+        await paneRetryHold;
+        return route.fulfill({ json: { clients: NORMAL, pagination: { total: NORMAL.length } } });
+      });
+      try {
+        expect(calls).toEqual([]);
+        const table = tab.locator("[data-k2-part=Table]").first();
+        const surface = view.touch ? tab.locator("[data-k2-part=List]").first() : table;
+        const rows = surface.locator(view.touch ? "[data-k2-part=Row]" : "tbody tr");
+        const rowCount = await visibleCount(rows);
+        expect(rowCount).toBeGreaterThan(0);
+        await rows.evaluateAll((elements) => elements.forEach((element) => element.setAttribute("data-retained-row", "true")));
+        const before = await surface.boundingBox();
+        await tab.getByRole("button", { name: "Neuer Client" }).first().click();
+        const editor = tab.getByRole("dialog");
+        await editor.getByRole("textbox", { name: "Name" }).fill("Wiki");
+        await editor.getByRole("button", { name: "Erstellen" }).click();
+        const secret = tab.getByRole("dialog", { name: "Client erstellt" });
+        await secret.getByText(FAKE_SECRET).waitFor();
+        expect(await visibleCount(surface.locator("[data-retained-row=true]"))).toBe(rowCount);
+        expect(await table.locator("tr[data-loading]").count()).toBe(0);
+        releaseQuiet();
+        const message = "Client erstellt. Die Liste konnte nicht aktualisiert werden.";
+        await secret.getByText(message).waitFor();
+        expect(reads).toBe(1);
+        const notice = secret.locator("[data-k2-part=Notice]");
+        await notice.evaluate((element) => element.setAttribute("data-retained-notice", "true"));
+        await settled(tab);
+        const failedDialog = await secret.boundingBox();
+        const failedNotice = await notice.boundingBox();
+        const failedText = await notice.getByText(message, { exact: true }).boundingBox();
+        const retry = notice.getByRole("button", { name: "Erneut versuchen" });
+        await shoot(tab, `03-created-dialog-failed-light-${view.width}`);
+        const retryRequest = tab.waitForRequest((request) => request.method() === "GET" && request.url().includes(API));
+        await retry.focus();
+        await retry.press("Enter");
+        await retryRequest;
+        await settled(tab);
+        expect(await retry.isEnabled()).toBe(true);
+        expect(await retry.evaluate((button) => button === button.ownerDocument.activeElement)).toBe(true);
+        expect(await secret.boundingBox()).toEqual(failedDialog);
+        expect(await notice.boundingBox()).toEqual(failedNotice);
+        expect(await notice.getByText(message, { exact: true }).boundingBox()).toEqual(failedText);
+        expect(await secret.locator("[data-retained-notice=true]").count()).toBe(1);
+        expect(await visibleCount(surface.locator("[data-retained-row=true]"))).toBe(rowCount);
+        expect(await table.locator("tr[data-loading]").count()).toBe(0);
+        expect(await surface.boundingBox()).toEqual(before);
+        expect(await tab.locator("[data-k2-part=Failed], [data-k2-part=Loading]").count()).toBe(0);
+        // A second press coalesces with the running read, without disabling the focused button.
+        await retry.press("Enter");
+        await settled(tab);
+        expect(reads).toBe(2);
+        const retryResponse = tab.waitForResponse((response) => response.url().includes(API) && response.status() === 503);
+        releaseRetry();
+        await retryResponse;
+        await settled(tab);
+        // Cancel document navigation after Close so the pane's recovery state is observable too.
+        await context.route("**/admin/oauth", async (route) => {
+          reloadRequested();
+          await route.abort("aborted");
+        });
+        await secret.getByRole("button", { name: "Schließen" }).first().click({ noWaitAfter: true });
+        await reloadRequest;
+        const paneNotice = tab.locator("[data-k2-part=Notice]");
+        await paneNotice.getByText(message).waitFor();
+        await paneNotice.evaluate((element) => element.setAttribute("data-retained-notice", "true"));
+        await settled(tab);
+        const failedPaneNotice = await paneNotice.boundingBox();
+        const failedPaneText = await paneNotice.getByText(message, { exact: true }).boundingBox();
+        await shoot(tab, `01-list-failed-light-${view.width}`);
+        const paneRetry = paneNotice.getByRole("button", { name: "Erneut versuchen" });
+        const paneRequest = tab.waitForRequest((request) => request.method() === "GET" && request.url().includes(API));
+        await paneRetry.focus();
+        await paneRetry.press("Enter", { noWaitAfter: true });
+        await paneRequest;
+        await settled(tab);
+        expect(await paneRetry.isEnabled()).toBe(true);
+        expect(await paneRetry.evaluate((button) => button === button.ownerDocument.activeElement)).toBe(true);
+        expect(await paneNotice.boundingBox()).toEqual(failedPaneNotice);
+        expect(await paneNotice.getByText(message, { exact: true }).boundingBox()).toEqual(failedPaneText);
+        expect(await tab.locator("[data-retained-notice=true]").count()).toBe(1);
+        expect(await visibleCount(surface.locator("[data-retained-row=true]"))).toBe(rowCount);
+        expect(await table.locator("tr[data-loading]").count()).toBe(0);
+        await shoot(tab, `02-list-retry-light-${view.width}`);
+        releasePaneRetry();
+        await paneNotice.waitFor({ state: "detached" });
+        expect(reads).toBe(3);
+        expect(calls.filter((call) => call.startsWith("POST"))).toEqual([`POST ${API}`]);
+        expect(errors).toEqual([]);
+      } finally {
+        releaseQuiet();
+        releaseRetry();
+        releasePaneRetry();
+        await context.close();
+      }
+    }, 60_000);
   for (const body of ["<html>cut-off response", "{}"])
     test(`a successful create with an unreadable answer closes its editor (${body})`, async () => {
       const { context, tab, errors } = await open(desktop, "/admin/oauth");
