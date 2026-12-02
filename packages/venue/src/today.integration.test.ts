@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, setSystemTime, test
 import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext, DashboardWidgetSize, User } from "@k2b/cloud/contracts";
 import { meterSql } from "../../../scripts/fixtures/sql-meter";
-import { databaseSuite, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
+import { databaseSuite } from "../../../scripts/fixtures/test-infra";
 import { timingUser } from "../../../scripts/fixtures/widget-timing";
 import { venueCapabilities } from "./capabilities";
 import { newShortId } from "./lib/short-id";
@@ -12,13 +12,12 @@ const NOW = new Date("2026-11-25T10:00:00.000Z");
 const suite = databaseSuite();
 
 suite("the venue tile", () => {
-  let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
+  const venueIds: string[] = [];
   let person: User;
   let stranger: User;
   const short = newShortId();
 
   beforeAll(async () => {
-    database = await useMigratedDatabase("venue_today");
     person = await timingUser();
     stranger = await timingUser();
     const other = newShortId();
@@ -27,6 +26,7 @@ suite("the venue tile", () => {
       VALUES (${short}, ${`today-${crypto.randomUUID()}`}, 'Atelier', 'regular', true),
              (${other}, ${`today-${crypto.randomUUID()}`}, 'Zentrale', 'regular', true)
       RETURNING id`;
+    venueIds.push(...venues.map(({ id }) => id));
     for (const { id } of venues) {
       const [grant] = await sql<{ id: string }[]>`
         INSERT INTO auth.access (user_id, permission) VALUES (${person.id}::uuid, 'read') RETURNING id`;
@@ -48,9 +48,11 @@ suite("the venue tile", () => {
   beforeEach(() => setSystemTime(NOW));
   afterEach(() => setSystemTime());
   afterAll(async () => {
-    if (!database) return;
-    await sql.close();
-    await database.drop();
+    // the venues take their rules, shifts, sign-ups and grants' links with them
+    for (const id of venueIds) await sql`DELETE FROM venue.venues WHERE id = ${id}::uuid`;
+    if (!person) return;
+    await sql`DELETE FROM auth.access WHERE user_id = ${person.id}::uuid`;
+    await sql`DELETE FROM auth.users WHERE id IN (${person.id}::uuid, ${stranger.id}::uuid)`;
   });
 
   const read = async (size?: DashboardWidgetSize, reader = person) => {
