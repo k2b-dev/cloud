@@ -10119,9 +10119,9 @@
   }
   /* the page leaves room under its end for the floating main action (16 + 48 + 16 px), so the last row stays readable
      when scrolled to the end: the outermost pane of a workspace with that action ends in a spacer, and so does the
-     last pane of a split that stands in its place */
+     last pane of a split that stands in its place that the phone shows (the empty place of a detail is not there) */
   .k2-ui .k2-ws:has(> .k2-fab) > .k2-ws-main > .k2-pane > .k2-scroll::after,
-  .k2-ui .k2-ws:has(> .k2-fab) > .k2-ws-main > .k2-split > .k2-pane:not(:has(~ .k2-pane)) > .k2-scroll::after {
+  .k2-ui .k2-ws:has(> .k2-fab) > .k2-ws-main > .k2-split > .k2-pane:not([data-detail-empty], :has(~ .k2-pane:not([data-detail-empty]))) > .k2-scroll::after {
     content: "";
     flex: none;
     height: 80px;
