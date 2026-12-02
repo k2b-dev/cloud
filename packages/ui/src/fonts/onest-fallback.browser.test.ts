@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser } from "playwright";
-import { launchBrowser, launchHookMs } from "../../test/browser";
+import { browserName, launchBrowser, launchHookMs } from "../../test/browser";
 
 // The local fallbacks of the Onest preset take the width and the line of the faces they stand in for, so a face that
 // arrives late (`font-display: swap`) does not move the text around it.
@@ -26,8 +26,9 @@ afterAll(async () => {
   await browser?.close();
 });
 
+// WebKit on Linux finds a local face by its family name only, so it has no bold fallback to measure
 for (const { family, weights } of [
-  { family: "Onest", weights: [400, 500, 600, 700] },
+  { family: "Onest", weights: browserName === "webkit" ? [400, 500] : [400, 500, 600, 700] },
   { family: "Geist Mono", weights: [400] },
 ])
   for (const weight of weights)
@@ -55,7 +56,7 @@ for (const { family, weights } of [
           },
           { family, weight, texts },
         );
-        // a machine without an Arial or Courier New face (or their metric copies) has no fallback to measure
+        // needs an Arial and a Courier New, or their metric copies (Liberation, Arimo, Cousine)
         expect(sizes.loaded).toEqual([true, true]);
         for (const [index, face] of sizes.face.entries()) {
           const fallback = sizes.fallback[index]!;
