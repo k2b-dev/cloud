@@ -339,9 +339,6 @@
   border-bottom: 0;
 }
 /* Pending reads keep only the port's measured columns and row counts; discarded values leave the DOM. */
-.fa-t[data-loading]:has(colgroup) {
-  table-layout: fixed;
-}
 .fa-t[data-loading] tbody tr:not([data-day]) td,
 .fa-t tbody tr[data-loading] td {
   position: relative;
