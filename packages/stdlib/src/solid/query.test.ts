@@ -1,7 +1,7 @@
 import { describe, expect, it, mock } from "bun:test";
 import { createComputed, createRoot, createSignal } from "solid-js";
 import { testRoot } from "../_test-helpers";
-import { type QueryCause, query } from "./query";
+import { type QueryCause, type QueryResult, query } from "./query";
 
 const deferred = <T>() => {
   let resolve!: (value: T) => void;
@@ -54,6 +54,40 @@ const defineBrowserQueryTests = () => {
       expect(result.data()).toBe("initial");
       expect(result.loading()).toBe(false);
       expect(load).not.toHaveBeenCalled();
+      dispose();
+    });
+
+    it("does not subscribe a surrounding computation to its source or enabled state", async () => {
+      const [source, setSource] = createSignal("/a");
+      const [enabled, setEnabled] = createSignal(true);
+      const loaded: string[] = [];
+      let outerRuns = 0;
+      let current!: QueryResult<string>;
+      const dispose = createRoot((disposeRoot) => {
+        createComputed(() => {
+          outerRuns++;
+          current = query.create({
+            source,
+            enabled,
+            load: async (value) => {
+              loaded.push(value);
+              return value;
+            },
+          });
+        });
+        return disposeRoot;
+      });
+      await flush();
+
+      setSource("/b");
+      await flush();
+      setEnabled(false);
+      setEnabled(true);
+      await flush();
+
+      expect(outerRuns).toBe(1);
+      expect(loaded).toEqual(["/a", "/b"]);
+      expect(current.data()).toBe("/b");
       dispose();
     });
 
