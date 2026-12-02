@@ -5,7 +5,7 @@ section: Operations
 order: 410
 description: Administer FreeIPA hosts, hostgroups, mirrored membership, and synchronization.
 tags: [freeipa, hosts, hostgroups, operations]
-updated: 2026-09-07
+updated: 2026-12-02
 ---
 
 # Hosts
@@ -26,6 +26,12 @@ synchronize the mirror on demand or on a schedule.
 FreeIPA remains the source of truth. If a record is missing or a value reverts,
 first determine whether the directory write failed or the local mirror needs a
 successful synchronization.
+
+When FreeIPA rejects a host-group addition or removal for a host, Cloud reports
+the entry error as HTTP 400 and keeps that relationship unchanged in its list.
+A rejection of the whole request keeps its mapped status. Repeating an
+addition for an existing membership or a removal for an absent one succeeds
+and brings the list into agreement with FreeIPA.
 
 ## Understand the Hosts model
 
