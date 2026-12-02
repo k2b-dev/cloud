@@ -286,8 +286,12 @@ describe("OAuth on v2", () => {
       await secret.getByText("Client erstellt. Die Liste konnte nicht aktualisiert werden.").waitFor();
       expect(reads).toBe(1);
       expect(await tab.locator("[data-k2-part=Failed]").count()).toBe(1);
+      await settled(tab);
+      const failedDialog = await secret.boundingBox();
       await secret.getByRole("button", { name: "Erneut versuchen" }).click();
       await secret.locator("[data-k2-part=Loading]").waitFor();
+      await settled(tab);
+      expect(Math.abs((await secret.boundingBox())!.height - failedDialog!.height)).toBeLessThan(1);
       expect(await table.locator("tbody tr[data-loading]").count()).toBe(rowCount);
       console.info("oauth retry table geometry", { before: before?.height, loading: (await table.boundingBox())?.height });
       expect(await tab.locator("[data-k2-part=Failed]").count()).toBe(0);
@@ -300,6 +304,50 @@ describe("OAuth on v2", () => {
     } finally {
       releaseQuiet();
       release();
+      await context.close();
+    }
+  }, 30_000);
+
+  for (const body of ["<html>cut-off response", "{}"])
+    test(`a successful create with an unreadable answer closes its editor (${body})`, async () => {
+      const { context, tab, errors } = await open(desktop, "/admin/oauth");
+      let writes = 0;
+      await context.route(`**${API}`, async (route) => {
+        if (route.request().method() !== "POST") return route.fallback();
+        writes += 1;
+        return route.fulfill({ status: 200, contentType: "application/json", body });
+      });
+      try {
+        await tab.getByRole("button", { name: "Neuer Client" }).first().click();
+        const editor = tab.getByRole("dialog");
+        await editor.getByRole("textbox", { name: "Name" }).fill("Wiki");
+        await editor.getByRole("button", { name: "Erstellen" }).click();
+        await editor.waitFor({ state: "detached" });
+        await tab.getByText("Client konnte nicht erstellt werden.", { exact: true }).waitFor();
+        expect(await tab.getByRole("button", { name: "Erstellen", exact: true }).count()).toBe(0);
+        expect(await tab.getByRole("button", { name: "Erneut versuchen", exact: true }).count()).toBe(0);
+        expect(writes).toBe(1);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 30_000);
+
+  test.skip("the row identity survives the post-create read (waits for #5109)", async () => {
+    const { context, tab } = await open(desktop, "/admin/oauth");
+    try {
+      const table = tab.locator("[data-k2-part=Table]").first();
+      await table
+        .locator("tbody tr")
+        .first()
+        .evaluate((row) => row.setAttribute("data-retained", "true"));
+      await tab.getByRole("button", { name: "Neuer Client" }).first().click();
+      const editor = tab.getByRole("dialog");
+      await editor.getByRole("textbox", { name: "Name" }).fill("Wiki");
+      await editor.getByRole("button", { name: "Erstellen" }).click();
+      await table.getByText("Wiki", { exact: true }).waitFor();
+      expect(await table.locator("[data-retained=true]").count()).toBe(1);
+    } finally {
       await context.close();
     }
   }, 30_000);

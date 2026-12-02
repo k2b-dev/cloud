@@ -335,11 +335,13 @@ export default function OAuthScreen(props: OAuthScreenProps) {
       ).catch(() => null);
       if (!response) throw new Error(t().notSaved);
       if (!response.ok) throw new Error(target === "new" ? t().failedCreate : t().failedUpdate);
+      setEditing(null);
       if (target !== "new") {
         location.reload();
         return new Promise<never>(() => {});
       }
-      const body = await response.json();
+      const body = await response.json().catch(() => null);
+      if (!body || typeof body !== "object" || !("clientId" in body)) throw new Error(t().failedCreate);
       if ("clientId" in body) {
         setSecret({
           title: t().clientCreated,
@@ -349,7 +351,6 @@ export default function OAuthScreen(props: OAuthScreenProps) {
         });
         // the list behind the dialog reads this page again from the same service, so the new client stands with all
         // its data; the secret stays in the dialog until it is closed
-        setEditing(null);
         await listRead.refresh();
       }
     },
@@ -383,7 +384,10 @@ export default function OAuthScreen(props: OAuthScreenProps) {
   const rows = () => listRead.data()?.clients ?? props.clients;
   const total = () => listRead.data()?.total ?? props.figures.total;
   const [listReadReason, setListReadReason] = createSignal<"quiet" | "retry">("quiet");
+  let listRecovery: HTMLDivElement | undefined;
+  const [listRecoveryHeight, setListRecoveryHeight] = createSignal<number>();
   const retryList = async () => {
+    if (listRecovery) setListRecoveryHeight(listRecovery.getBoundingClientRect().height);
     setListReadReason("retry");
     await listRead.refresh();
     setListReadReason("quiet");
@@ -666,6 +670,7 @@ export default function OAuthScreen(props: OAuthScreenProps) {
   const clients = () => (
     <Pane label={t().clients} scrollKey="oauth-clients" width={props.open ? { min: 480, default: 640 } : undefined}>
       <Show when={!nothingYet()}>{hero()}</Show>
+      <Show when={!editing() && failure()}>{(text) => <Notice tone="bad">{text()}</Notice>}</Show>
       <Show when={listRead.error() && !listRetry() && !secret()}>
         <Failed text={t().listLoadFailed} onRetry={() => void retryList()} />
       </Show>
@@ -1034,9 +1039,11 @@ export default function OAuthScreen(props: OAuthScreenProps) {
         foot={<Button onClick={closeSecret}>{t().close}</Button>}
       >
         <Show when={secret()?.reload && (listRead.error() || listRetry())}>
-          <Show when={!listRetry()} fallback={<Loading lines={1} />}>
-            <Failed text={t().listLoadFailed} onRetry={() => void retryList()} />
-          </Show>
+          <div ref={listRecovery} style={{ "min-height": listRecoveryHeight() ? `${listRecoveryHeight()}px` : undefined }}>
+            <Show when={!listRetry()} fallback={<Loading lines={1} />}>
+              <Failed text={t().listLoadFailed} onRetry={() => void retryList()} />
+            </Show>
+          </div>
         </Show>
         <Show when={secret()?.reload}>
           <Text>
