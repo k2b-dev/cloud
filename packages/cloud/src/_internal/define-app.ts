@@ -7,7 +7,8 @@ import { createResourceAppAccessRoutes } from "../api/app-resource-access";
 import { createSettingsOpsRoutes, settingsInvocationOperation } from "../api/settings-ops";
 import { type AppAccessDeclaration, compileAppAccess } from "../contracts/app-access";
 import { assertAssistantPlaceSkills } from "../contracts/assistant-place";
-import { CapabilityInvocationBodySchema } from "../contracts/capabilities";
+import { CAPABILITY_WIDGET_SIZE_HEADER, CapabilityInvocationBodySchema } from "../contracts/capabilities";
+import { isDashboardWidgetSize } from "../contracts/widgets";
 import { startAppEventDelivery } from "../events/app-event-delivery";
 import { bindAppEvents } from "../events/app-events";
 import { startLiveOutbox } from "../events/live";
@@ -1094,6 +1095,7 @@ export const defineApp = <
             if (!parsedCall.success)
               return c.json({ code: CAPABILITY_FRAMEWORK_ERROR_CODES.validationFailed, message: messages.requestInputOnly }, 400);
             const body = parsedCall.data;
+            const widgetSize = c.req.header(CAPABILITY_WIDGET_SIZE_HEADER);
             const actor = c.get("actor");
             const user = actor.kind === "user" ? actor.user : actor.delegatedUser;
             const idempotencyKey = c.req.header("idempotency-key") || undefined;
@@ -1110,6 +1112,7 @@ export const defineApp = <
                 user,
                 idempotencyKey,
                 locale: requestLocale,
+                ...(kind === "query" && isDashboardWidgetSize(widgetSize) ? { widget: { size: widgetSize } } : {}),
                 requestId: normalizeInvocationRequestId(c.req.header("x-request-id")) ?? crypto.randomUUID(),
                 origin: CapabilityOriginSchema.catch("http").parse(c.req.header(CAPABILITY_ORIGIN_HEADER)),
                 signal: c.req.raw.signal,
