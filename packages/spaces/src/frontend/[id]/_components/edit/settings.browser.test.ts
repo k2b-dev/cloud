@@ -9,6 +9,35 @@ const screen = createScreenBrowser(resolve(import.meta.dir, "settings.browser-ha
 beforeAll(screen.start, launchHookMs);
 afterAll(screen.stop);
 
+test("destinations stay unread on General and load with their rows when Integrations opens", async () => {
+  let answer!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    answer = resolve;
+  });
+  let reads = 0;
+  const { context, tab } = await open(wide, "deferred-destinations", "/app/spaces/Space1/settings", (url) => {
+    if (url.pathname.endsWith("/wormhole-destinations")) {
+      reads++;
+      return pending;
+    }
+    return undefined;
+  });
+  try {
+    expect(reads).toBe(0);
+    await tab.getByRole("link", { name: "Integrations", exact: true }).click();
+    const section = tab.locator("#wormholes");
+    await section.locator("[data-k2-part=Loading]").waitFor();
+    expect(reads).toBe(1);
+    expect(await section.locator("[data-k2-part=Failed]").count()).toBe(0);
+    answer(Response.json([]));
+    await section.locator("[data-k2-part=Loading]").waitFor({ state: "detached" });
+    expect(reads).toBe(1);
+  } finally {
+    answer(Response.json([]));
+    await context.close();
+  }
+}, 60_000);
+
 const TABS = ["General", "Workflow", "Integrations", "Access"];
 const open = (view: View, state = "", address = "/app/spaces/Space1/settings", api?: Api) =>
   screen.open(view, address, {
@@ -16,6 +45,101 @@ const open = (view: View, state = "", address = "/app/spaces/Space1/settings", a
     state,
     api: async (url, route) => (await api?.(url, route)) ?? (url.pathname.endsWith("/wormholes") ? [] : undefined),
   });
+
+for (const view of [wide, phone])
+  test(`${view.name}: the Wormholes notice stands as a card on the inset of its column`, async () => {
+    const { context, tab } = await open(view, "", "/app/spaces/Space1/settings?tab=integrations", (url) =>
+      url.pathname.endsWith("/wormhole-destinations") ? [] : undefined,
+    );
+    try {
+      const notice = tab.locator('#wormholes .k2-notice[data-tone="note"]');
+      await notice.waitFor();
+      await tab.locator("#wormholes [data-k2-part=Empty]").waitFor();
+      const found = await notice.evaluate((element) => {
+        const empty = element.ownerDocument.querySelector("#wormholes [data-k2-part=Empty]")!;
+        const sign = empty.querySelector(".k2-sign")!.getBoundingClientRect();
+        const box = element.getBoundingClientRect();
+        return {
+          inset: element.hasAttribute("data-inset"),
+          // the empty state below starts on the column's own inset, and so does the card
+          edge: Math.abs(box.left - sign.left),
+          sign: element.querySelector(":scope > .k2-icon")!.getBoundingClientRect().left - box.left,
+        };
+      });
+      expect(found.inset).toBe(true);
+      expect(found.edge).toBeLessThanOrEqual(1);
+      expect(found.sign).toBeGreaterThanOrEqual(8);
+      expect(await layoutProblems(tab)).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+// What stands under a setting's value (its state, its deeds) starts on the value's column and keeps its own width: the
+// token's deeds stood in a Bar, 20 px in and over a line, and the column stretched every chip to a band.
+for (const view of [wide, phone])
+  for (const locale of ["en", "de"])
+    for (const state of ["", "github-token"])
+      test(`${view.name} ${locale}${state ? " with a token" : ""}: the GitHub token's field, state and deeds start on one edge`, async () => {
+        const { context, tab } = await screen.open(view, "/app/spaces/Space1/settings?tab=integrations", {
+          pages: ["/app/spaces/Space1/settings"],
+          locale,
+          state,
+          api: (url) => (/\/wormhole(s|-destinations)$/.test(url.pathname) ? [] : undefined),
+        });
+        try {
+          const found = await tab.locator("#github").evaluate((section) => {
+            const box = (element: Element) => element.getBoundingClientRect();
+            const column = box(section.querySelector(".sp-ctl")!);
+            const under = [...section.querySelectorAll('[data-k2-part="Chip"], [data-k2-part="Button"]')].map(box);
+            return {
+              label: box(section.querySelector(".sp-l")!).left - box(section.querySelector(".sp-content")!).left,
+              field: box(section.querySelector('[data-k2-part="Input"]')!).left - column.left,
+              // each line under the field: its first thing's distance from the column, and whether everything fits in it
+              starts: [...new Set(under.map((one) => Math.round(one.top + one.height / 2)))].map(
+                (middle) =>
+                  Math.min(...under.filter((one) => Math.round(one.top + one.height / 2) === middle).map((one) => one.left)) - column.left,
+              ),
+              whole: under.every((one) => one.left >= column.left - 1 && one.right <= column.right + 1),
+              chip: box(section.querySelector('[data-k2-part="Chip"]')!).width / column.width,
+              lines: [...section.querySelectorAll(".sp-ctl *")].filter(
+                (element) =>
+                  element.getBoundingClientRect().width > 200 &&
+                  Number.parseFloat(getComputedStyle(element).borderBottomWidth) > 0 &&
+                  !element.closest('[data-k2-part="Input"]'),
+              ).length,
+            };
+          });
+          expect(Math.abs(found.label)).toBeLessThanOrEqual(1);
+          expect(Math.abs(found.field)).toBeLessThanOrEqual(1);
+          for (const start of found.starts) expect(Math.abs(start)).toBeLessThanOrEqual(1);
+          expect(found.whole).toBe(true);
+          expect(found.chip).toBeLessThan(0.6);
+          expect(found.lines).toBe(0);
+          expect(await layoutProblems(tab)).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
+
+for (const view of [wide, phone])
+  test(`${view.name}: what a value was before its change stays a chip under it`, async () => {
+    const { context, tab } = await open(view, "", "/app/spaces/Space1/settings?tab=general");
+    try {
+      await tab.getByRole("textbox", { name: "Name" }).fill("Planning 2027");
+      const chip = tab.locator('.sp-ctl [data-k2-part="Chip"]');
+      await chip.waitFor();
+      const found = await chip.evaluate((element) => {
+        const column = element.closest(".sp-ctl")!.getBoundingClientRect();
+        const box = element.getBoundingClientRect();
+        return { start: Math.abs(box.left - column.left), part: box.width / column.width };
+      });
+      expect(found.start).toBeLessThanOrEqual(1);
+      expect(found.part).toBeLessThan(0.8);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
 
 describe("a Space's settings on v2", () => {
   for (const view of [wide, phone])
@@ -216,3 +340,63 @@ describe("a Space's settings on v2", () => {
         }
       }, 60_000);
 });
+
+for (const view of [wide, phone])
+  test(`${view.name}: a failed status save stays in the dialog with its values and a single retry toast`, async () => {
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    const { context, tab } = await open(view, "", "/app/spaces/Space1/settings?tab=workflow", (url, route) => {
+      if (url.pathname.endsWith("/columns") && route.request().method() === "POST") return pending;
+      return undefined;
+    });
+    try {
+      await tab.getByRole("button", { name: "New status", exact: true }).click();
+      const dialog = tab.getByRole("dialog", { name: "New status" });
+      await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Ready to ship");
+      const save = dialog.getByRole("button", { name: "Create status", exact: true });
+      await save.click();
+      await save.locator('xpath=self::*[@aria-busy="true"]').waitFor();
+      expect(await dialog.getByRole("button", { name: "Cancel", exact: true }).isDisabled()).toBe(true);
+      await tab.keyboard.press("Escape");
+      expect(await dialog.count()).toBe(1);
+      expect(await dialog.getByRole("textbox", { name: "Name", exact: true }).inputValue()).toBe("Ready to ship");
+      finish(Response.json({ message: "Status refused" }, { status: 500 }));
+      await tab.getByText("Status refused", { exact: true }).waitFor();
+      expect(await tab.getByText("Status refused", { exact: true }).count()).toBe(1);
+      expect(await dialog.getByRole("textbox", { name: "Name", exact: true }).inputValue()).toBe("Ready to ship");
+      expect(await tab.getByRole("button", { name: "Try again", exact: true }).count()).toBe(1);
+    } finally {
+      finish(Response.json({}));
+      await context.close();
+    }
+  }, 60_000);
+
+test("a wormhole save keeps its dialog through Escape, then reports a failure beside the entered values", async () => {
+  let finish!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  const { context, tab } = await open(wide, "wormholes", "/app/spaces/Space1/settings?tab=integrations", (url, route) => {
+    if (url.pathname.endsWith("/wormholes") && route.request().method() === "POST") return pending;
+    return undefined;
+  });
+  try {
+    await tab.getByRole("button", { name: "New wormhole", exact: true }).click();
+    const dialog = tab.getByRole("dialog", { name: "New wormhole" });
+    const save = dialog.getByRole("button", { name: "Create wormhole", exact: true });
+    await save.click();
+    await save.locator('xpath=self::*[@aria-busy="true"]').waitFor();
+    expect(await dialog.getByRole("button", { name: "Cancel", exact: true }).isDisabled()).toBe(true);
+    await tab.keyboard.press("Escape");
+    expect(await dialog.count()).toBe(1);
+    finish(Response.json({ message: "Wormhole refused" }, { status: 500 }));
+    await tab.getByText("Wormhole refused", { exact: true }).waitFor();
+    expect(await dialog.count()).toBe(1);
+    expect(await dialog.getByRole("button", { name: "Cancel", exact: true }).isEnabled()).toBe(true);
+  } finally {
+    finish(Response.json({}));
+    await context.close();
+  }
+}, 60_000);

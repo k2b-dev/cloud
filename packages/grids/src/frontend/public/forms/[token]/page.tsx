@@ -1,6 +1,9 @@
 import { type AuthContext, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { MinimalLayout } from "@k2b/cloud/ssr";
 import { toPublicForm } from "../../../../api/form-api-shared";
+import { initialFormRelationLabels } from "../../../../api/form-relation-lookup";
+import { apiMessages } from "../../../../api/messages";
+import { currentActorViewer } from "../../../../api/permissions";
 import { toPublicFields } from "../../../../api/public-dto";
 import { ssr } from "../../../../config";
 import { planFormComputedFields } from "../../../../form-computed-fields";
@@ -39,7 +42,7 @@ export default ssr<AuthContext>(async (c) => {
     c.get("page").title = t.formNotFound;
     const gone = resolvePublicMessages(locale).t;
     return () => (
-      <MinimalLayout c={c} ui="v2">
+      <MinimalLayout c={c} ui="v2" reception={{ width: "share", align: "middle" }}>
         <PublicFormUnavailable org={org} title={gone.formGoneTitle} text={gone.formGoneText} />
       </MinimalLayout>
     );
@@ -88,6 +91,13 @@ export default ssr<AuthContext>(async (c) => {
   // Mirrors the public API DTO: only form render config, no table ids,
   // share tokens, owner metadata, timestamps, or server-applied values.
   const safeForm = await toPublicForm(materializeFormRenderDefaults(form, internalFields, { dateConfig }));
+  const relationLabels = await initialFormRelationLabels({
+    form,
+    fields: internalFields,
+    viewer: currentActorViewer(c),
+    timeZone: dateConfig.timeZone,
+    untitledLabel: apiMessages(c).untitledRecord,
+  });
   // These existing rich controls still need the legacy island stylesheet, including inside inline-created records.
   const v1Islands = [...fields, ...Object.values(inlineTargetFields).flat()].some(
     (field) =>
@@ -96,13 +106,14 @@ export default ssr<AuthContext>(async (c) => {
   );
 
   return () => (
-    <MinimalLayout c={c} ui="v2" v1Islands={v1Islands}>
+    <MinimalLayout c={c} ui="v2" v1Islands={v1Islands} reception={{ width: "document", align: "start" }}>
       <PublicFormScreen
         org={org}
         publicToken={token}
         form={safeForm}
         fields={fields}
         inlineTargetFields={inlineTargetFields}
+        relationLabels={relationLabels}
         dateConfig={dateConfig}
       />
     </MinimalLayout>

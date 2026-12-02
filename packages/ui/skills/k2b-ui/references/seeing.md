@@ -46,7 +46,7 @@ columns dropped.
 ## In your app's tests
 
 `@k2b/ui/v2/testing` brings the checks to a Playwright test of your app (port
-phase: the first `@k2b/ui` release after 0.66.0) (Playwright is an optional peer dependency of `@k2b/ui`):
+phase: `@k2b/ui` 0.67.0 or later) (Playwright is an optional peer dependency of `@k2b/ui`):
 
 ```ts
 import { expect, test } from "@playwright/test";

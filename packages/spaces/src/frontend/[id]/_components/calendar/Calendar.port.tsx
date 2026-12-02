@@ -226,7 +226,7 @@ export default function Calendar(props: CalendarProps) {
   const locale = useLocale();
   const toast = useToast();
   const [optimisticTimes, setOptimisticTimes] = createSignal<Record<string, CalendarEventTimeChange>>({});
-  const [createDialogPending, setCreateDialogPending] = createSignal(false);
+  const [createDialogOpen, setCreateDialogOpen] = createSignal(false);
   const [seriesItemSource, setSeriesItemSource] = createSignal<string | null>(null);
   const [controller, setController] = createSignal<CalendarController | null>(null);
   /** The focus date the scrolling view reports; the URL and other views follow it. */
@@ -572,8 +572,8 @@ export default function Calendar(props: CalendarProps) {
     reconcileAfterWrite();
   };
   const openCreateDialog = async (defaults: QuickCreateDefaults) => {
-    if (createDialogPending()) return;
-    setCreateDialogPending(true);
+    if (createDialogOpen()) return;
+    setCreateDialogOpen(true);
     const spaceId = props.spaceId;
     try {
       // The dialog stays open until the create answers, so a failure shows in it with the input still there.
@@ -585,14 +585,14 @@ export default function Calendar(props: CalendarProps) {
           templates={props.templates}
           quickCreate
           defaults={{ ...filterDefaults(), ...defaults }}
-          onSubmit={async (data) => close(await createSpaceItem(spaceId, data, t.createItemFailed))}
+          onSubmit={async (data, signal) => close(await createSpaceItem(spaceId, data, t.createItemFailed, signal))}
           onCancel={() => close(null)}
           dateConfig={props.dateConfig}
         />
       ));
       if (item) announceCreated(item);
     } finally {
-      setCreateDialogPending(false);
+      setCreateDialogOpen(false);
     }
   };
   const createEventFromSlot = (slot: CalendarEventTimeChange, title?: string) =>
@@ -668,7 +668,7 @@ export default function Calendar(props: CalendarProps) {
         locale: locale(),
       }).then((saved) => saved && reconcileAfterWrite());
   };
-  const creatingEvent = createDialogPending;
+  const creatingEvent = createDialogOpen;
   /**
    * New event creates on the selected days of the month view, else on today while it shows, else on the 1st of the
    * month in view; in the day and week views at the selected slot or day, else today at the next full hour while today

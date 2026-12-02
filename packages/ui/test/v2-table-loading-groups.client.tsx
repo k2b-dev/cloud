@@ -30,6 +30,7 @@ const Fixture = () => {
           label="Activity"
           rows={items()}
           rowKey={(row) => row.id}
+          virtual={new URLSearchParams(location.search).has("virtual") ? { restoreKey: "loading-groups" } : undefined}
           sticky
           loading={loading()}
           group={(row) => ({ key: row.day, head: () => row.day })}

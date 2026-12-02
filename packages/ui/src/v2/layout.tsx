@@ -1168,54 +1168,57 @@ export type CellProps = {
 };
 
 /** Two to four equal cells side by side with a line between them; one under the other on the phone. */
-export const Cells = (props: {
-  /** Two to four `Cells.Cell`. */
-  children: JSX.Element;
-}) => (
-  <div class="k2-cells" data-k2-part="Cells">
-    {props.children}
-  </div>
-);
-
-Cells.Cell = (props: CellProps) => {
-  const meta = resolveChildren(() => props.meta);
-  return (
-    // a cell that leads somewhere: its label is the link, stretched over the cell, so a value may hold its own controls
-    <div
-      class="k2-cell"
-      data-k2-part="Cells.Cell"
-      data-open={props.href !== undefined ? "" : undefined}
-      data-current={props.current ? "" : undefined}
-      aria-current={props.current ? "true" : undefined}
-      aria-busy={props.loading ? "true" : undefined}
-      style={custom({ "--k2-c": props.color })}
-    >
-      <Icon name={props.icon} />
-      <span class="k2-cell-label">
-        <RowOpen href={props.href}>{props.label}</RowOpen>
-        <Show when={props.count !== undefined}>
-          <span class="k2-cell-count">{props.count}</span>
-        </Show>
-      </span>
-      <Show when={props.href} fallback={<span />}>
-        <i class="ti ti-chevron-right k2-icon k2-cell-go" aria-hidden="true" />
-      </Show>
-      <span class="k2-cell-value">
-        <Show when={!props.loading} fallback={<PlaceholderValue>{props.value}</PlaceholderValue>}>
-          {props.value}
-        </Show>
-        <Show when={props.trend}>{(trend) => <Spark {...trend()} />}</Show>
-      </span>
-      <Show when={meta() !== undefined}>
-        <span class="k2-cell-meta">
-          <Show when={!props.loading} fallback={<PlaceholderValue said={false}>{meta()}</PlaceholderValue>}>
-            {meta()}
-          </Show>
-        </span>
-      </Show>
+export const Cells = /* @__PURE__ */ Object.assign(
+  (props: {
+    /** Two to four `Cells.Cell`. */
+    children: JSX.Element;
+  }) => (
+    <div class="k2-cells" data-k2-part="Cells">
+      {props.children}
     </div>
-  );
-};
+  ),
+  {
+    Cell: (props: CellProps) => {
+      const meta = resolveChildren(() => props.meta);
+      return (
+        // a cell that leads somewhere: its label is the link, stretched over the cell, so a value may hold its own controls
+        <div
+          class="k2-cell"
+          data-k2-part="Cells.Cell"
+          data-open={props.href !== undefined ? "" : undefined}
+          data-current={props.current ? "" : undefined}
+          aria-current={props.current ? "true" : undefined}
+          aria-busy={props.loading ? "true" : undefined}
+          style={custom({ "--k2-c": props.color })}
+        >
+          <Icon name={props.icon} />
+          <span class="k2-cell-label">
+            <RowOpen href={props.href}>{props.label}</RowOpen>
+            <Show when={props.count !== undefined}>
+              <span class="k2-cell-count">{props.count}</span>
+            </Show>
+          </span>
+          <Show when={props.href} fallback={<span />}>
+            <i class="ti ti-chevron-right k2-icon k2-cell-go" aria-hidden="true" />
+          </Show>
+          <span class="k2-cell-value">
+            <Show when={!props.loading} fallback={<PlaceholderValue>{props.value}</PlaceholderValue>}>
+              {props.value}
+            </Show>
+            <Show when={props.trend}>{(trend) => <Spark {...trend()} />}</Show>
+          </span>
+          <Show when={meta() !== undefined}>
+            <span class="k2-cell-meta">
+              <Show when={!props.loading} fallback={<PlaceholderValue said={false}>{meta()}</PlaceholderValue>}>
+                {meta()}
+              </Show>
+            </span>
+          </Show>
+        </div>
+      );
+    },
+  },
+);
 
 // ── Tiles ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -1224,6 +1227,9 @@ Cells.Cell = (props: CellProps) => {
 const statIcon: Record<Status, string> = { ok: "circle-check", warn: "alert-circle", bad: "alert-triangle" };
 
 export type TileStat = {
+  /** A number's target, only on an unlinked tile and without a state. */
+  href?: string;
+  onNavigate?: OnNavigate;
   /** A Tabler icon before the words. */
   icon?: string;
   /** The figure in words, such as "6 Tabellen". */
@@ -1438,7 +1444,21 @@ const TileCard = (props: { tile: Tile }) => (
           {(stat) => (
             <span class="k2-tile-stat" data-status={stat.status} data-yours={stat.yours ? "" : undefined}>
               <Show when={stat.icon ?? (stat.status ? statIcon[stat.status] : undefined)}>{(name) => <Icon name={name()} />}</Show>
-              {stat.label}
+              <Show
+                when={stat.href !== undefined && props.tile.href === undefined && !props.tile.onOpen && !stat.status && !stat.yours}
+                fallback={
+                  <span class="k2-tile-stat-label" title={stat.label}>
+                    {stat.label}
+                  </span>
+                }
+              >
+                <Dynamic component={linkOr(stat.href, "span")} class="k2-number-link" href={stat.href} onNavigate={stat.onNavigate}>
+                  <span class="k2-number-link-value" title={stat.label}>
+                    {stat.label}
+                  </span>
+                  <span aria-hidden="true">›</span>
+                </Dynamic>
+              </Show>
             </span>
           )}
         </For>
@@ -1605,42 +1625,3 @@ export const Tiles = (props: TilesProps) => {
     </div>
   );
 };
-
-// ── Canvas ───────────────────────────────────────────────────────────────────────────────────────────────────────
-
-export type CanvasProps = {
-  /** What the drawing shows, for assistive technology. */
-  label: string;
-  /**
-   * The height of the drawing in px; the width comes from its place. `"fill"`: the drawing is the whole pane (an
-   * editor, a frame of another page, a map that is the page). It stands directly in its `Pane` and takes the height
-   * the pane has left under what stands above it, from the first render on, so nothing is measured and nothing moves;
-   * it scrolls itself, and below 240 px the pane scrolls instead. It asks its pane for those 240 px only, never for
-   * what the drawing holds: one drawing that asks for no height of its own takes the whole height, and what is taller
-   * scrolls inside it. Give it one child, the drawing: a second child stands in a row of its own under the first and
-   * is cut away.
-   */
-  height?: number | "fill";
-  /** The drawing: an SVG, a map, a chart of `@k2b/ui`; inside it, CSS is free. */
-  children: JSX.Element;
-};
-
-/**
- * The one way out: a surface with its own drawing, where an app may write its own CSS. Never measured by the rules.
- * It draws no line of its own; the structure around it separates it, and a drawing that needs an edge draws it.
- * While the drawing loads, has no data or fails, `Loading`, `Empty` or `Failed` stand inside it and keep its height.
- */
-export const Canvas = (props: CanvasProps) => (
-  <div
-    class="k2-canvas"
-    data-k2-part="Canvas"
-    data-k2-canvas=""
-    role="group"
-    aria-label={props.label}
-    data-height={props.height !== undefined ? "" : undefined}
-    data-fill={props.height === "fill" ? "" : undefined}
-    style={custom({ "--k2-canvas-h": typeof props.height === "number" ? `${props.height}px` : undefined })}
-  >
-    {props.children}
-  </div>
-);

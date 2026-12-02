@@ -5,7 +5,7 @@ section: Operations
 order: 1200
 description: Durability, lazy projections and operating limits for shared Mail drafts.
 tags: [mail, collaboration, upgrade, scaling]
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 
 # Mail collaborative drafts
@@ -182,7 +182,7 @@ assigned-only writer may not start one; their input stays a recovery copy of
 that reply, which can be restored only if its send is undone. The limit of 100
 listed copies applies to every draft that receives one.
 
-With Sync 7.1.1, a join whose missing prefix is covered by the SQL snapshot
+With Sync 7.2.0, a join whose missing prefix is covered by the SQL snapshot
 rebases in place. A gap in the live stream reconnects with backoff and resends
 pending input. For an uncovered gap, Mail saves the valid retained updates at
 the captured head, preserves the original revision and marks history incomplete.

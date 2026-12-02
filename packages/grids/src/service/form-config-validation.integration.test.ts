@@ -1,10 +1,12 @@
 import { beforeAll, describe, expect } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { err, fail, ok } from "@k2b/stdlib";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { testFor, testInfra } from "../../../../scripts/fixtures/test-infra";
 import { fromPublicFormConfig } from "../api/form-api-shared";
 import { createAuthenticatedFormRoutes } from "../api/form-authenticated-routes";
 import { createPublicFormRoutes } from "../api/form-public-routes";
+import { initialFormRelationLabels } from "../api/form-relation-lookup";
 import { toPublicFields } from "../api/public-dto";
 import { planFormComputedFields, previewFormComputedFields } from "../form-computed-fields";
 import { testShortId } from "../integration-test-utils";
@@ -284,5 +286,136 @@ postgresTest("standalone filtered pickers require active tokens or Base Write an
     expect((await allowed.request(endpoint)).status).toBe(404);
   } finally {
     await sql`DELETE FROM grids.bases WHERE id = ${fixture.baseId}::uuid`;
+  }
+});
+
+postgresTest("a form's linked defaults come with the titles the visitor's own picker would show, and no others", async () => {
+  const fixture = await createFixture();
+  const userId = Bun.randomUUIDv7();
+  try {
+    const shown = { id: Bun.randomUUIDv7(), shortId: testShortId() };
+    const hidden = { id: Bun.randomUUIDv7(), shortId: testShortId() };
+    await sql`INSERT INTO grids.records (id, short_id, table_id, data) VALUES
+      (${shown.id}::uuid, ${shown.shortId}, ${fixture.targetTableId}::uuid, ${{ [fixture.targetNameFieldId]: "Public camera" }}::jsonb),
+      (${hidden.id}::uuid, ${hidden.shortId}, ${fixture.targetTableId}::uuid, ${{ [fixture.targetNameFieldId]: "Internal camera" }}::jsonb)`;
+    const entry = { kind: "user_input" as const, fieldId: fixture.relationFieldId, defaultValue: [shown.id, hidden.id] };
+    const form = (filtered: boolean) => ({
+      tableId: fixture.sourceTableId,
+      config: {
+        fields: [
+          filtered
+            ? { ...entry, relationFilter: { fieldId: fixture.targetNameFieldId, op: "startsWith" as const, value: "Public" } }
+            : entry,
+        ],
+      },
+    });
+    const fields = await listByTable(fixture.sourceTableId);
+    // a viewer keeps what it read for its request, so each reading has its own
+    const labels = (filtered: boolean, reader: string | null) =>
+      initialFormRelationLabels({
+        form: form(filtered),
+        fields,
+        viewer: { userId: reader, userGroups: [], serviceAccountId: null },
+        timeZone: "UTC",
+        untitledLabel: "Untitled record",
+      });
+    // the form's own filter opens its records to everyone with the link, and only those
+    expect(await labels(true, null)).toEqual({ [shown.shortId]: "Public camera" });
+    // without one, a title needs read access to the linked table
+    expect(await labels(false, null)).toEqual({});
+    expect(await labels(false, userId)).toEqual({});
+    await sql`
+      INSERT INTO auth.users (id, uid, provider, profile, display_name, given_name, sn)
+      VALUES (${userId}::uuid, ${`form-labels-${userId}`}, 'local', 'user', 'Form Label User', 'Form', 'User')
+    `;
+    const [access] = await sql<{ id: string }[]>`
+      INSERT INTO auth.access (user_id, permission) VALUES (${userId}::uuid, 'read') RETURNING id::text
+    `;
+    await sql`INSERT INTO grids.base_access (base_id, access_id) VALUES (${fixture.baseId}::uuid, ${access!.id}::uuid)`;
+    expect(await labels(false, userId)).toEqual({
+      [shown.shortId]: "Public camera",
+      [hidden.shortId]: "Internal camera",
+    });
+  } finally {
+    await sql`DELETE FROM grids.bases WHERE id = ${fixture.baseId}::uuid`;
+    await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
+  }
+});
+
+postgresTest("a public form names every linked default, and its queries do not grow with the relations that share a table", async () => {
+  const fixture = await createFixture();
+  const userId = Bun.randomUUIDv7();
+  const meter = await meterSql();
+  try {
+    await sql`
+      INSERT INTO auth.users (id, uid, provider, profile, display_name, given_name, sn)
+      VALUES (${userId}::uuid, ${`form-label-budget-${userId}`}, 'local', 'user', 'Form Label User', 'Form', 'User')
+    `;
+    const [access] = await sql<{ id: string }[]>`
+      INSERT INTO auth.access (user_id, permission) VALUES (${userId}::uuid, 'read') RETURNING id::text
+    `;
+    await sql`INSERT INTO grids.base_access (base_id, access_id) VALUES (${fixture.baseId}::uuid, ${access!.id}::uuid)`;
+    const records = Array.from({ length: 51 }, () => ({ id: Bun.randomUUIDv7(), shortId: testShortId() }));
+    for (const [index, record] of records.entries())
+      await sql`INSERT INTO grids.records (id, short_id, table_id, data) VALUES
+        (${record.id}::uuid, ${record.shortId}, ${fixture.targetTableId}::uuid, ${{ [fixture.targetNameFieldId]: `Public ${index}` }}::jsonb)`;
+    const relations = Array.from({ length: 12 }, () => Bun.randomUUIDv7());
+    for (const [index, id] of relations.entries())
+      await sql`INSERT INTO grids.fields (id, short_id, table_id, name, type, config, position) VALUES
+        (${id}::uuid, ${testShortId()}, ${fixture.sourceTableId}::uuid, ${`Contact ${index}`}, 'relation',
+          ${{ targetTableId: fixture.targetTableId, cardinality: "multiple" }}::jsonb, ${10 + index})`;
+    const fields = await listByTable(fixture.sourceTableId);
+    const read = async (fieldIds: string[], recordIds: string[], filter?: (index: number) => string) => {
+      let labels: Record<string, string> = {};
+      const statements = await meter.during(async () => {
+        labels = await initialFormRelationLabels({
+          form: {
+            tableId: fixture.sourceTableId,
+            config: {
+              fields: fieldIds.map((fieldId, index) => ({
+                kind: "user_input" as const,
+                fieldId,
+                defaultValue: recordIds,
+                ...(filter
+                  ? { relationFilter: { fieldId: fixture.targetNameFieldId, op: "startsWith" as const, value: filter(index) } }
+                  : {}),
+              })),
+            },
+          },
+          fields,
+          viewer: { userId, userGroups: [], serviceAccountId: null },
+        });
+      });
+      return { labels, statements: statements.length };
+    };
+    const first = relations.slice(0, 1);
+    const ids = records.map((record) => record.id);
+    const all = Object.fromEntries(records.map((record, index) => [record.shortId, `Public ${index}`]));
+    const same = () => "Public";
+    // more defaults than one lookup answers, each with its title
+    for (const filter of [undefined, same]) expect((await read(first, ids, filter)).labels).toEqual(all);
+    // unfiltered relations to one table cost what one costs, for one default and for 51, and as much for either
+    const one = (await read(first, ids.slice(0, 1))).statements;
+    expect(one).toBeLessThanOrEqual(5);
+    for (const [fieldIds, recordIds] of [
+      [first, ids],
+      [relations, ids.slice(0, 1)],
+      [relations, ids],
+    ] as const)
+      expect((await read([...fieldIds], [...recordIds])).statements).toBe(one);
+    // so do relations with the same filter: 51 defaults are a second lookup, however many relations have them
+    const lookup = (await read(first, ids.slice(0, 1), same)).statements;
+    expect(lookup).toBeLessThanOrEqual(5);
+    expect((await read(relations, ids.slice(0, 1), same)).statements).toBe(lookup);
+    expect((await read(first, ids, same)).statements).toBe(lookup + 1);
+    const repeated = await read(relations, ids, same);
+    expect(repeated.statements).toBe(lookup + 1);
+    expect(repeated.labels).toEqual(all);
+    // a filter of its own is a lookup of its own, and nothing else
+    expect((await read(relations, ids.slice(0, 1), (index) => "Public".slice(0, 1 + (index % 6)))).statements).toBe(lookup + 5);
+  } finally {
+    await meter.close();
+    await sql`DELETE FROM grids.bases WHERE id = ${fixture.baseId}::uuid`;
+    await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
   }
 });

@@ -88,6 +88,7 @@ function fixtures(permission: PermissionLevel, defaultPresentationMode: Presenta
   track(spyOn(notebooksService.note, "getByShortId")).mockResolvedValue(currentNote);
   track(spyOn(noteStore, "getWithContentByShortId")).mockResolvedValue(currentNote);
   track(spyOn(notebooksService.note, "getWithContentByShortId")).mockResolvedValue(currentNote);
+  track(spyOn(notebooksService.activity, "list")).mockResolvedValue({ items: [], nextCursor: null });
   track(spyOn(notebooksService.activity, "noteAuthors")).mockResolvedValue({ createdBy: null, lastEditedBy: null });
   track(spyOn(notebooksService.attachment, "count")).mockResolvedValue(0);
   track(spyOn(notebooksService.tag, "listForNotebook")).mockResolvedValue([{ tag: "team", count: 1 }]);
@@ -170,7 +171,8 @@ describe("notebook page presentation authorization", () => {
     expect(html).toContain('data-layout-authenticated="true"');
     expect(html).toContain("ShellRuntime");
     expect(html).toContain("layout-content-main");
-    expect(html).toContain("notebook-book-workspace");
+    // Book is a v2 workspace inside the shell
+    expect(html).toContain("data-k2-workspace");
     expect(html).toContain("<strong>handbook</strong>");
     expect(html).not.toMatch(/NoteEditor|NotebookDetailPanel|collaboration-state-not-for-book/);
   });

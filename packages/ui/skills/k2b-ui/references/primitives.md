@@ -3,11 +3,24 @@
 Every part marks its root with `data-k2-part="<Name>"`; that name is what
 `describeV2` prints. No part takes `class`, `style`, `size`, `gap`,
 `padding` or `density`. Shared types: `Action = { label, icon?, href?,
-onNavigate?, onClick?, meta?, forward?, disabled?, items? }` (`items`: further choices, such as
+onNavigate?, onClick?, meta?, forward?, disabled?, busy?, items? }` (`items`: further choices, such as
 "Später" with its times: the action is then a menu button, and a submenu where a bar folds it into
 its "…"), `Width = { min, default }` (px), `Status =
 "ok" | "warn" | "bad"`, `Person = { name, initials?, color?, image? }` (`image` is the address of a picture). Icons are
 Tabler names without `ti-` (`plus`, `package`).
+
+`Action busy` uses the shared Button's busy state for Notice actions and
+primary, Row actions, Empty actions, StatusRow deeds and other actions
+rendered as buttons. Keep the label and icon unchanged while it runs: the
+button keeps its dimensions, name and focus, says `aria-busy="true"`, and
+takes no second press without becoming natively disabled. Reduced motion
+leaves the progress sign still. An action folded into a bar's menu is
+unavailable while its button is busy; the folded entry shows no spinner.
+`busy` is not supported on an action with `items`, `Workspace.primary`,
+`Section.actions`, `Group.actions`, `Group.menu` or `Section.more`. Menu entries
+use their existing returned-Promise progress, rather than `Action.busy`.
+`Failed.onRetry` is a compact fallback outside Action: replace it with
+Loading for the retry, or use a kept Notice beside existing content.
 
 **Links that open in place.** Every `href` stays a real `<a href>`: it works
 before the page is live and opens in a new tab with a modifier key. Beside
@@ -36,7 +49,9 @@ The working surface of an app: one per screen.
 - `primary`: the `Action` that floats bottom right on the phone only (one
   per page). Which action it is follows one rule: on a list, creating
   something new, which also stands as `Nav primary` (an icon button beside
-  the app's name), never as a button in a head; while an object is open,
+  the app's name); while its sidebar is a drawer/collapsed, the mockup keeps
+  create in the head row (temporary `Bar end` mirror: #5059 item 38 gap,
+  because the floating primary appears only below 768 px). While an object is open,
   its main deed, which also stands as the one filled `Button
   variant="primary" floats` in the object's head, so the head lets it go on
   the phone.
@@ -98,6 +113,10 @@ The working surface of an app: one per screen.
   Cloud page with `ui: "v2"` has the entry; a standalone app renders one
   `.client.tsx` on the page:
   `export default () => { onMount(() => onCleanup(attachWorkspaces())); return null; }`.
+  **Phone navigation gap (#5059 item 39):** `Workspace` has no phone menu
+  button or navigation sheet; attaching it does not supply them. A
+  standalone mockup draws both; the host owns them during the port until
+  v2 provides them (look rule 11, separate from the 44 px head-height gap).
 
 ### Pane
 
@@ -275,21 +294,20 @@ them, `status`), `figures`
 24 px each side of a line; `wide` leaves in a pane under 1180 px; in a
 pane under 600 px the rest share equal columns under the main figure). Only where the figure answers
 the page's question, once per screen, at the top; never decoration.
+`href` and `onNavigate` on `Figures` or a side figure make the number a quiet
+“›” target. A side figure with `status` stays plain. A number's `href` takes
+precedence over its older separate `link`, so a target appears only once.
+Omit `href` when the target already stands on this page.
+Linked words shorten with an ellipsis before the chevron; the full value stays in the accessible name. Number targets have at least 24 × 24 px of touch area without growing their row. Values without a target retain their plain markup; an empty `href` still names a target.
+
 `Figures.List` (`figures`, `label`) is the figures alone, for a statement
 a ported screen draws in its `Canvas`: put it at the end of that row.
-The main `Figures` value has no `href`. A secondary `Figure.link` is
-`{ label, href, onNavigate? }`: quiet meta words followed by “›” beside
-the value; the number itself is not a link. Name the missing main-number
-link and secondary-number link gaps rather than invent props. Omit a
-secondary link when its target is visible here or linked elsewhere on the
-screen. Draw an overview number link with quiet “›” in a mockup/approved
-port only when the target is elsewhere ([content links](look.md#content-links)).
+A secondary `Figure.link` is `{ label, href, onNavigate? }`: quiet meta
+words followed by “›” beside the value; the number's own `href` comes
+before it. Omit a link when its target is visible here or linked elsewhere
+on the screen ([content links](look.md#content-links)).
 
 ### Tiles
-
-`TileStat` has no `href` or chevron prop: its counts stay inside the card's
-one link. Name that overview-number gap when the count needs a separate
-target or its own “›”; never add a nested link to imitate it.
 
 Like things to press, such as attachments: `items: { icon, title, meta?,
 href?, onNavigate?, color?, copy?, menu? }[]`, `more` (an action after them), `label`.
@@ -328,6 +346,9 @@ nothing is cut at 1440 or on the phone: leave out what does not fit; the
 phone shows a table's first two columns, so an amount comes second). The whole card opens its `href`. `create` adds the last
 card that makes a new thing: dashed, `title`, `meta`, `href` or `onClick`,
 and `choices` as round chips (templates). Cards hold no box and no line.
+A `TileStat` accepts `href` and `onNavigate` for a number with a quiet “›”.
+A linked or opening tile owns navigation: its stats stay plain. A stat with
+`status` or `yours` also stays plain, since state never becomes a link.
 Among media, `create` is the last tile too: a dashed picture with a plus,
 then its `title` and `meta` ("Neuer Ordner", "oder Dateien hierher
 ziehen").
@@ -475,6 +496,9 @@ link; this content rule deliberately uses only the row's link. A `Row`:
   and `meta` share the first line in equal parts, and each takes only what
   it needs: a count or a number stays whole, a long note is cut with "…",
   and the title breaks only when it is longer than its part.
+  A row of one or two `lines` never cuts its title (two lines are the aim;
+  only a word wider than the line breaks inside); a row of three `lines`
+  and a virtual row cut it to one line; see look rule 4.
 - `marks` (chips, icons, avatars bottom right): use them with 3 lines; on a
   2-line row they add a third line. The third line shares its width with
   the marks, so keep it a preview text that may be cut, never an amount.
@@ -563,6 +587,48 @@ the number as `meta`, the state chip in `end`, the deed as `action`.
 
 ### Table
 
+Use `rowKey={(row) => row.id}` for quiet refreshes. New row objects with matching keys keep their mounted rows, selection and the table's row-opening control. A reorder moves existing rows; new keys mount and removed keys unmount. The desktop, phone form and mounted virtual rows share this behavior. Rows outside the virtual window still recycle unless focused. Without `rowKey`, replacing row objects remounts the rows.
+
+Cell and `phone` callbacks receive the app's current object, preserving identity for `===`, `Set` and `indexOf`. Only a changed row object rerenders that row's callback contents during a refresh. The row-opening control keeps focus, but a rebuilt app-owned cell control can lose focus, and a menu created in the callback can close. Keep a context menu outside the callbacks when it must survive refreshes.
+
+Row keys must be unique. For a repeated key, the first row wins and development builds warn once per table. Matching group keys keep the mounted group action and its focus while the heading content updates.
+
+Unbounded rows use `VirtualList` for a list, or `Table virtual={{ restoreKey, lines? }}` for a table. Both use the same
+ui-sdk virtualizer. `VirtualList` replaces `List`/`For`: `items` is the app's flattened rows, including the server page, `rowKey` is stable,
+`label` names it, `restoreKey` is stable within the URL, `lines` matches the child `Row` (and `marked` reserves its
+one-line mark/avatar), `children(row, index)` makes only mounted rows. `group(row) => { key, label, count? }` groups
+consecutive rows with sticky heads. Ordinary `List` loads none of the virtualization code.
+
+Table selection covers loaded rows only; selecting all loaded rows leaves a mixed header while another page exists.
+
+Both take `paging`, the structural slice `Pick<InfiniteQueryResult<unknown>, "hasMore" | "loadingMore" | "error" | "loadMore">`
+from `@k2b/stdlib/solid`. Use its query pattern; the UI owns no cursor or page store:
+
+```tsx
+const q = query.createInfinite({
+  source: () => props.filter,
+  initial: { source: props.filter, pages: [props.firstPage] },
+  loadPage: (filter, { cursor, abortSignal }) => readRows({ filter, cursor, signal: abortSignal }),
+  getNextCursor: (page) => page.nextCursor,
+});
+const rows = createMemo(() => q.pages().flatMap((page) => page.items));
+<Table rows={rows()} columns={columns} rowKey={(row) => row.id} virtual={{ restoreKey: "entries" }} paging={q} />
+```
+
+For `VirtualList`, pass the same rows as `items={rows()}` and the same `paging={q}`. The app owns deduplication and
+updates to any loaded row. The query owns SSR pages, cancellation, source changes, request coalescing, cursor progress
+and atomic invalidation. The UI calls `loadMore()` 600 px ahead, rechecks after empty pages, reserves three placeholders
+of the real row shape, and shows `Failed` with retry while `error()` is set. No automatic retry or load-more button. Empty pages yield one frame; ten consecutive empty pages stop automatic loading with retry. A new query or replaced row range resets that stop. Retry calls the query’s `loadMore()`; it may do nothing during a canonical refresh, and `error()` can also describe a failed refresh. The app owns refresh recovery. Page announcements count appended rows in the inherited locale and stay silent during restoration.
+
+SSR sends the first page; hydration keeps its visible elements. Four overscan rows each side, one focused row and
+one sticky head bound the mounted range. Fixed row shapes only: no wrapping or expanding content. Virtual `Row`
+titles stay on one line with “…”; their full text still names the row. Row indices and
+list positions describe the loaded sequence; unknown totals are -1. Arrow keys/Home/End reach recycled rows.
+Reload/back save only offset and loaded count under URL/restoreKey and re-request pages up to that count.
+A failed page ends restoration at the loaded range with retry in view. Restore tree expansion through the route or `tree.expanded`. Browser find-in-page sees only mounted rows: offer server
+search/filtering. Export/print from the dataset, not the DOM. Measured budgets and the full contract live in
+[Lists and tables](/en/ui/v2/lists-and-tables#virtuallist).
+
 `columns: Column<T>[]`, `rows: T[]`, `label`, `color` (as on `List`: the
 open row in the tint of the app it belongs to, a chosen row blue; rows part
 with the quiet line, the column head with the clear one). A column: `title`, `cell(row)`
@@ -613,15 +679,14 @@ with `group`. `rows` are the top level; an open row's `children` stand under
 it, 20 px further in per level (at most eight steps). `children(row)` is
 `undefined` while not loaded; `load(row, { signal })` fetches them the first
 time the row opens (the arrow turns, a rejection leaves a red mark, opening
-again retries). `more(row | null)` says that more children (or top rows)
-exist (`true` or a count), and a last row "Weitere laden" calls
-`loadMore(row | null)`; the focus goes on to the first new row. The table
+again retries). `more(row)` says that more children exist (`true` or a count); its placeholder tail automatically calls
+`loadMore(row, { signal })` as it approaches. Root pages use `paging={q}` and app-owned `rows`. Add `virtual` to recycle tree rows; paging alone keeps loaded rows mounted. A branch page must add rows or end its level, since it has no cursor to prove progress. Forward the signal; unmount aborts requests. The table
 is then a treegrid: one Tab stop, Up/Down/Home/End move, Right opens and
 enters, Left closes (also a row that is still loading: its late answer
 opens nothing) and goes to the parent, Enter opens the row, Space selects
 with `select` (the boxes are no Tab stops). A level that pages says its
 whole size (`aria-setsize`, -1 while `more` is `true`); a page that
-fails says so on its "Weitere laden" row, and Enter tries again; the focus
+fails shows `Failed` with retry at its tail, and Enter on the tail tries again; the focus
 follows the new rows only while it waited on that row. `expanded` left out: the table keeps it, starting
 with the way to `current`. On the phone only the top level shows.
 
@@ -728,7 +793,8 @@ hours (`from`, `to`, `now` from the server, `spans` with `start`, `end`,
   "in Arbeit"), `tag` (+ `color`), `amount` (`out` or `in`), `ai`, or
   plain; `icon`; `onClick` or `href` makes it a control, `pressed` marks an
   active filter. Never a colour without a word. `status` is `ok`, `warn`
-  or `bad`: `ok` is normal, with a quiet grey dot; a problem uses amber or red.
+  or `bad`: `ok` is normal; its dot is green inside the chip's own green ground and grey in a `quiet`
+  chip, where it stands on its own; a problem uses amber or red.
   Three other states ask
   for nothing: `neutral` (a grey dot: it is so, "Online", "Entwurf"),
   `open` (a hollow ring: not yet or closed now, "Öffnet Sa. um 10:00"),
@@ -1089,7 +1155,7 @@ screens. Compact buttons keep 28 px.
   end of a long group; it starts with the entry's words),
   `menu` (its deeds, such as pin and hide: a "…" over its count that shows
   under the pointer and with the focus; Tab always reaches it),
-  `nested`, `dot` (`"ok"` for something new, `"warn"`/`"bad"` for a
+  `nested`, `dot` (`"ok"` for something new, drawn green, `"warn"`/`"bad"` for a
   problem there, `"running"` for work that runs now: a small turning mark
   in the dot's place that says "Läuft"), `color` (the place's data colour:
   its symbol becomes its `Mark`, the same as in its rows and on its card),
@@ -1156,14 +1222,19 @@ screens. Compact buttons keep 28 px.
   Current gap: `Tabs` accepts only a flat `items: Tab[]`, with no groups or
   divider entry. Do not invent `groups`, `divider` or a `"separator"` tab,
   or add wrapper CSS in a port; name the gap for a mockup needing a divider.
-- `StatusRow`: `lead` (the one statement, "7 ungelesen"; cut with "…"
+- `StatusRow`: `href` and `onNavigate` make the lead a quiet “›” target
+  (gap: a linked lead is cut although it has room, #5198); a lead with
+  `status` stays plain. A fact's `href` links its value, named by the
+  complete fact. Facts that wrap out of sight leave the tab order after
+  mount. Omit links for state words or targets already shown on this page.
+  `lead` (the one statement, "7 ungelesen"; cut with "…"
   first where it does not fit, its whole words as a hint on hover),
   `status` (`ok`, `warn`, `bad`: the sign of the state before the lead in
   its colour, a check, a circle with "!", a triangle; the lead says it in
   words), `loading` (results
   refresh in place: `true` turns a quiet mark after the lead; pass `false`
   while idle so its 16 px stay reserved and nothing moves; leave it out where
-  the row never refreshes), `facts: { before?, value?, after? }[]` (they
+  the row never refreshes), `facts: { before?, value?, after?, href?, onNavigate? }[]` (they
   share the room before the filters with the lead, each up to its own width:
   beside a short lead they take the rest, beside a long lead they keep their
   width and the lead is cut; where both are long the lead keeps 40 % (60 %
@@ -1297,6 +1368,10 @@ screens. Compact buttons keep 28 px.
   belong here, as `RecordHead tabs`, never in the head above the list:
   the list keeps its own head and does not change when the detail's view
   does.
+  **Name gap (#5059 item 37):** the block name is still cut to one line,
+  and `wrap` does not reach it; mockups wrap the complete name on desktop
+  and phone. Report this difference; a head `Bar start` with `wrap` shows
+  the whole name.
 - `RecordHead` in a head `Bar start` (a record in a list's detail, a run):
   `name`, `avatar` or `mark`, `kinds`, `ids: { label?, value,
   icon?, copy? }[]`, `wrap`, `meta`, the identity in the bar's line. A person leads

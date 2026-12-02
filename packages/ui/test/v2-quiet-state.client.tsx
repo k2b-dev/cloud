@@ -53,6 +53,9 @@ render(
             }
           />
         </List>
+        <List label="Posteingang">
+          <Row unread lines={["Jonas Hartwig", "Rechnung"]} />
+        </List>
       </Pane>
     </Workspace>
   ),

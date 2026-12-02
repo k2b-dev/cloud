@@ -134,6 +134,7 @@ import type { CommentAuthor } from "../service/comments";
 import { suggestEstimate } from "../service/estimate-suggestion";
 import { spacesLive } from "../service/live";
 import { spacesLiveChannels } from "../service/live-channels";
+import { isMailInvitationIntegrationAvailable } from "../service/mail-integration";
 import { type SpacesMessages, spacesApiErrorMessage, spacesMessages } from "../service/messages";
 import { loadOverviewCounts, loadOverviewWork } from "../service/overview";
 import {
@@ -986,6 +987,8 @@ const app = new Hono<AuthContext>()
       const itemId = await resolvePublicId("items", c.req.param("itemId") ?? "");
       if (!spaceId || !itemId) return respond(c, fail(err.notFound("Item")));
       const result = await loadSpaceItemDetail({
+        mailIntegrationAvailable: isMailInvitationIntegrationAvailable(auth.getAuthority(c)),
+        mailRequest: mailIntegrationRequest(c),
         user: userResult.data,
         spaceId,
         itemId,

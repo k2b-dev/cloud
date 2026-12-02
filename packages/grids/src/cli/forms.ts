@@ -142,7 +142,7 @@ export const formCommands = [
   command("forms submit", {
     summary: "Submit a form",
     description:
-      "Pass field public IDs or {data,inlineCreates?,idempotencyKey?}. Reuse the exact body and key after an uncertain result. --record edits an existing record through the Form and requires --yes, version and idempotencyKey in the body; inlineUpdates use each child's recordId, version and data.",
+      "Pass field public IDs or {data,inlineCreates?,idempotencyKey?}. Required checkbox inputs must be true. Reuse the exact body and key after an uncertain result. --record edits an existing record through the Form and requires --yes, version and idempotencyKey in the body; inlineUpdates use each child's recordId, version and data.",
     args: tableArgs,
     flags: {
       ...baseFlag,

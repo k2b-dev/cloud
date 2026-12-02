@@ -28,6 +28,12 @@ const NOTEBOOKS: Record<string, { name: string; graph: () => NoteGraph; current:
     graph: worstGraph,
     current: "w00002",
   },
+  // the same names in 100 notes, for the list: the layout measurement reads every text
+  wrst02: {
+    name: "Qualitätshandbuch Logistikzentrum Nord – Wareneingang, Lager & Versand (Entwurf)",
+    graph: () => worstGraph({ perArea: 9, total: 100 }),
+    current: "w00002",
+  },
   one001: { name: "R", graph: oneLinkGraph, current: null },
 };
 

@@ -146,6 +146,8 @@ export const Button = (props: ButtonProps) => {
   const busy = () => props.busy || (["pending", "loading"].includes(props.mutation?.status() ?? "") && !elsewhere());
   // while another bound button's call runs, this one takes no press (the mutation would drop it) and shows so
   const off = () => props.disabled || busy() || elsewhere();
+  // Link reads this during a click; keep its condition out of JSX's lazily created memos.
+  const navigation = () => (off() || props.href === undefined || props.download ? undefined : props.onNavigate);
   // A bound button reports the failures of its mutation; the watcher loads after mount, so an island pays for it only
   // in the browser. It starts from the settle seen at mount and reports a failure that came while it loaded.
   let press: (() => void) | undefined;
@@ -172,7 +174,7 @@ export const Button = (props: ButtonProps) => {
     <Dynamic
       component={off() && props.href !== undefined ? "a" : linkOr(props.href, "button")}
       href={off() ? undefined : props.href}
-      onNavigate={off() || props.href === undefined || props.download ? undefined : props.onNavigate}
+      onNavigate={navigation()}
       download={off() || props.href === undefined || !props.download ? undefined : props.download === true ? "" : props.download}
       type={props.href ? undefined : (props.type ?? "button")}
       form={props.href ? undefined : props.form}
@@ -266,6 +268,7 @@ export const ActionButton = (props: {
           onNavigate={props.action.onNavigate}
           onClick={() => props.action.onClick?.()}
           disabled={props.action.disabled}
+          busy={props.action.busy}
         >
           {props.action.label}
         </Button>
@@ -281,6 +284,7 @@ export const ActionButton = (props: {
           onNavigate={props.action.onNavigate}
           onClick={() => props.action.onClick?.()}
           disabled={props.action.disabled}
+          busy={props.action.busy}
         />
       )}
     </Show>
