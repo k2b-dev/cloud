@@ -206,7 +206,7 @@
   align-items: center;
   gap: 12px;
   padding: 10px 0;
-  border-bottom: 1px solid var(--k2-line-subtle);
+  border-bottom: 1px solid color-mix(in srgb, var(--k2-text) 16%, transparent);
   color: inherit;
   text-decoration: none;
 }
@@ -244,12 +244,20 @@
   text-decoration: underline;
 }
 
-/* a document that changed since the visitor agreed: on its tint, what is new, and the way to read it */
+/* a document that changed since the visitor agreed: on an opaque surface, what is new, and the way to read it */
 .core-visit .cv-changed {
   margin: 4px 0 6px;
-  padding: 12px;
+  padding: 11px;
+  border: 1px solid color-mix(in srgb, var(--k2-blue) 30%, var(--k2-surface));
   border-radius: 10px;
-  background: var(--k2-blue-tint);
+  background: var(--k2-surface);
+}
+
+/* the dark surface is darker than the wash and has no hue: there the blue tint carries the change */
+@media screen {
+  :is(.dark, [data-theme="dark"]) .core-visit .cv-changed {
+    background: var(--k2-blue-tint);
+  }
 }
 
 .core-visit .cv-changed + .cv-changed {
@@ -269,12 +277,13 @@
   width: 32px;
   height: 32px;
   border-radius: var(--k2-r-mark);
-  background: color-mix(in srgb, currentColor 8%, var(--k2-surface));
+  background: color-mix(in srgb, currentColor 16%, var(--k2-surface));
   font-size: 18px;
 }
 
+/* the sign takes the card's own ground, white in light and the blue tint in dark */
 .core-visit .cv-changed .cv-mark {
-  background: var(--k2-surface);
+  background: color-mix(in srgb, currentColor 16%, transparent);
 }
 
 .core-visit .cv-changed-when {
