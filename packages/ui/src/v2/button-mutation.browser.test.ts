@@ -241,23 +241,50 @@ test("a settled mutation reports nothing at mount and a detached region leaves w
   }
 });
 
-test("a press before the failure watcher loaded still owns its failure: retry runs the button's action again", async () => {
-  const page = await open("early");
+test("a call no button pressed (a hotkey, a floating copy) retries with the bound button's action", async () => {
+  const page = await open();
   const errors = pageErrors(page);
   try {
-    const button = page.getByRole("button", { name: "Speichern" });
+    // the action itself, as the floating button of a phone or a hotkey runs it: no press on the bound button
+    await page.evaluate(() => {
+      void window.__buttonMutation.trigger();
+    });
     await status(page, "pending");
-    expect(await page.evaluate(() => window.__buttonMutation.state().actions)).toBe(1);
     await startWork(page);
     await finish(page, "error");
     const toast = page.locator(".k2-toast");
     await toast.waitFor();
     await toast.getByRole("button", { name: "Erneut versuchen" }).click();
-    // the action again (with its own follow-up after success), not mutation.retry()
     await status(page, "pending");
     expect(await page.evaluate(() => window.__buttonMutation.state().actions)).toBe(2);
-    expect(await button.getAttribute("aria-busy")).toBe("true");
     await startWork(page);
+    await finish(page, "success");
+    await toast.waitFor({ state: "detached" });
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});
+
+test("a press before the failure watcher loaded still owns its failure: retry repeats that row", async () => {
+  const page = await open("early");
+  const errors = pageErrors(page);
+  try {
+    const a = page.getByRole("button", { name: "Entfernen A" });
+    const b = page.getByRole("button", { name: "Entfernen B" });
+    await status(page, "pending");
+    await startWork(page);
+    expect(await b.getAttribute("aria-busy")).toBe("true");
+    expect(await a.getAttribute("aria-busy")).toBeNull();
+    await finish(page, "error");
+    const toast = page.locator(".k2-toast");
+    await toast.waitFor();
+    await settled(page);
+    expect(await visibleCount(toast)).toBe(1);
+    await toast.getByRole("button", { name: "Erneut versuchen" }).click();
+    await status(page, "pending");
+    await startWork(page);
+    expect(await page.evaluate(() => window.__buttonMutation.names())).toEqual(["B", "B"]);
     await finish(page, "success");
     await toast.waitFor({ state: "detached" });
     expect(errors).toEqual([]);
