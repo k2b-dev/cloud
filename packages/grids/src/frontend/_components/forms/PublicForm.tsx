@@ -18,6 +18,7 @@ import { PublicFieldRows } from "./public-form-field-rows";
 import {
   PublicFieldCell,
   PublicFieldset,
+  PublicFormAsk,
   PublicFormFoot,
   PublicFormFrame,
   PublicFormHead,
@@ -283,7 +284,7 @@ export default function PublicForm(props: PublicFormProps) {
 
   const submit = async (event: SubmitEvent) => {
     event.preventDefault();
-    if (submitting()) return;
+    if (submitting() || offer()) return;
     if (!pending()) {
       setRefusal(null);
       setValues((current) => ({ ...current, ...filledIn() }));
@@ -303,7 +304,6 @@ export default function PublicForm(props: PublicFormProps) {
       const idempotencyKey = crypto.randomUUID();
       const payload = pending() ?? buildFormSubmitPayload(fields, values(), inlineCreates(), { omitEmpty: true, idempotencyKey });
       setPending(payload);
-      setOffer(null);
       const attempt = retrying ? undefined : snapshot(payload);
       if (attempt) attempts.keep(attempt);
       const response = await apiClient.forms.public[":token"].submit.$post({ param: { token: props.publicToken }, json: payload });
@@ -385,21 +385,11 @@ export default function PublicForm(props: PublicFormProps) {
     return field.type === "number" && entry.width !== "compact" ? <PublicFieldCell narrow>{control}</PublicFieldCell> : control;
   };
 
+  const resume = (attempt: KeptAttempt) => {
+    bringBack(attempt);
+    formRef?.querySelector<HTMLElement>('button[type="submit"]')?.focus();
+  };
   const refusalNotice = () => {
-    const waiting = offer();
-    if (waiting)
-      return (
-        <Notice
-          tone="warn"
-          inset
-          actions={[
-            { label: p().discard, onClick: discard },
-            { label: p().resume, onClick: () => bringBack(waiting) },
-          ]}
-        >
-          {p().offer}
-        </Notice>
-      );
     const found = refusal();
     return found ? (
       <Notice
@@ -443,12 +433,29 @@ export default function PublicForm(props: PublicFormProps) {
           formRef = element;
         }}
         ready={clientReady()}
+        forget={pending() !== null || offer() !== null}
         onSubmit={(event) => void submit(event)}
       >
         <Show when={linksNewRecords()}>
           <Notice tone="note">{t().linkedRecordsWarning}</Notice>
         </Show>
-        <PublicFieldset sending={submitting()} locked={locked()}>
+        <Show when={offer()}>
+          {(attempt) => (
+            <PublicFormAsk>
+              <Notice
+                tone="warn"
+                inset
+                actions={[
+                  { label: p().discard, onClick: discard },
+                  { label: p().resume, onClick: () => resume(attempt()) },
+                ]}
+              >
+                {p().offer}
+              </Notice>
+            </PublicFormAsk>
+          )}
+        </Show>
+        <PublicFieldset sending={submitting()} locked={locked() || offer() !== null}>
           <Show when={filled()} keyed>
             <For each={sections.groups}>
               {(group) => {
@@ -492,10 +499,10 @@ export default function PublicForm(props: PublicFormProps) {
         <PublicFormFoot
           error={failureCount() ? p().missingAnswers({ count: failureCount() }) : undefined}
           refusal={refusalNotice()}
-          refusalLine={Boolean(offer()) || !refusal()?.text}
+          refusalLine={!refusal()?.text}
           onlyTo={p().onlyTo({ name: props.recipient })}
           action={
-            <Button variant="primary" type="submit" icon={locked() ? "refresh" : "send"} busy={submitting()}>
+            <Button variant="primary" type="submit" icon={locked() ? "refresh" : "send"} busy={submitting()} disabled={offer() !== null}>
               {locked() ? p().retry : (props.form.config.submitLabel ?? p().submit)}
             </Button>
           }
