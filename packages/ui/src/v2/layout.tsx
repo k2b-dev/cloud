@@ -376,6 +376,8 @@ export const Workspace = (props: WorkspaceProps) => {
   const collapsed = () => collapsible() && (props.sidebarCollapsed ?? layout.sidebarCollapsed ?? page.sidebarCollapsed ?? false);
   // whether the sidebar is shut now: the server's state, then every change `attachWorkspace` makes (its seam, Mod+Alt+S)
   const [shut, setShut] = createSignal(untrack(collapsed));
+  // whether the sidebar is a drawer now, which only the browser's width says
+  const [drawn, setDrawn] = createSignal(false);
   const accent = () => props.accent?.vars;
   // Below that room (from 768 px on; the phone has its own pages) the sidebar is a drawer: one container query on
   // this workspace's width. It is the one rule here that is made per workspace, since the room is the workspace's own.
@@ -434,11 +436,20 @@ export const Workspace = (props: WorkspaceProps) => {
     createEffect(
       on(bound, () => {
         const target = element;
-        if (target)
-          withAttach(
-            ({ attachRenderedWorkspace }) => attachRenderedWorkspace(target),
-            () => setAttachFailed(true),
-          );
+        if (!target) return;
+        // the drawer's button shows exactly while the sidebar is a drawer (the stylesheet decides); its size says when
+        const toggle = target.querySelector<HTMLElement>(':scope > .k2-ws-main > [data-slot="head"] > .k2-ws-toggle');
+        const look = () => setDrawn((toggle?.getClientRects().length ?? 0) > 0);
+        look();
+        if (toggle && typeof ResizeObserver !== "undefined") {
+          const sizes = new ResizeObserver(look);
+          sizes.observe(toggle);
+          onCleanup(() => sizes.disconnect());
+        }
+        withAttach(
+          ({ attachRenderedWorkspace }) => attachRenderedWorkspace(target),
+          () => setAttachFailed(true),
+        );
       }),
     );
   });
@@ -486,8 +497,10 @@ export const Workspace = (props: WorkspaceProps) => {
               >
                 <Icon name="layout-sidebar" />
               </button>
-              {/* the sidebar's deeds, while the sidebar is a drawer or collapsed (v2.css); the phone floats the primary */}
-              <Show when={headDeeds().length > 0}>
+              {/* The sidebar's deeds, only while the sidebar is collapsed or a drawer: while it stands, its own are the one
+                  place of them, in the markup too. The server knows a collapsed sidebar; a drawer the browser finds, and
+                  the head keeps the room of the deeds from the server on (--k2-ws-lead), so nothing moves. */}
+              <Show when={(shut() || drawn()) && headDeeds().length > 0}>
                 <span class="k2-ws-deeds">
                   {/* by place, so a deed that changes (its label, disabled) keeps its button and the focus on it */}
                   <Index each={headDeeds()}>{(action) => <ActionButton action={action()} variant="ghost" iconOnly />}</Index>

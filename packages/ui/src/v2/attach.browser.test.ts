@@ -115,7 +115,7 @@ const SEAM = ".k2-ws-side + .k2-seam > .k2-grip";
 const boxes = (page: Page) =>
   page.$$eval("[data-k2-part]", (parts) =>
     parts
-      .filter((part) => !part.closest("[data-k2-ws-live]"))
+      .filter((part) => !part.closest("[data-k2-ws-live], .k2-ws-deeds"))
       .map((part) => {
         const box = part.getBoundingClientRect();
         return `${part.getAttribute("data-k2-part")} ${[box.x, box.y, box.width, box.height].map(Math.round).join(",")}`;
@@ -304,6 +304,29 @@ test("Mod+Alt+S shuts and opens the sidebar, and the focus in a sidebar that shu
     await page.keyboard.press("Control+Alt+KeyS");
     await side.waitFor({ state: "visible" });
     expect(await page.evaluate(() => window.__collapsed)).toEqual([true, false]);
+  });
+});
+
+test("a server's Workspace: the head holds the sidebar's links only while the sidebar is collapsed or a drawer", async () => {
+  const links = (page: Page) =>
+    page.$$eval(".k2-ws-deeds > a", (each) => each.map((link) => `${link.getAttribute("aria-label")} ${link.getAttribute("href")}`));
+  const both = ["Neuer Auftrag #neu", "Suchen #suchen"];
+  expect(markup.match(/aria-label="Neuer Auftrag"/g)).toHaveLength(1);
+  await withPage(1440, async (page) => {
+    expect(await links(page)).toEqual([]);
+    expect(await page.evaluate(() => window.__toggleSidebar())).toBe(true);
+    await page.locator(".k2-ws-deeds").waitFor({ state: "visible" });
+    expect(await links(page)).toEqual(both);
+    // the one a person (and a screen reader) meets: the sidebar's own is hidden with it
+    expect(await page.getByRole("link", { name: "Neuer Auftrag" }).count()).toBe(1);
+    await page.getByRole("link", { name: "Neuer Auftrag" }).click();
+    expect(await page.evaluate(() => location.hash)).toBe("#neu");
+    expect(await page.evaluate(() => window.__toggleSidebar())).toBe(true);
+    await page.locator(".k2-ws-deeds").waitFor({ state: "detached" });
+  });
+  await withPage(900, async (page) => {
+    await page.locator(".k2-ws-deeds").waitFor({ state: "visible" });
+    expect(await links(page)).toEqual(both);
   });
 });
 

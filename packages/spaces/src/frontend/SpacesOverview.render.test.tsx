@@ -15,6 +15,7 @@ const { default: SpacesOverview } = await import("./SpacesOverview.island.tsx");
 const { overviewMessages } = await import("./overview-messages");
 const { toWorkPage } = await import("./overview-rows");
 const { LocaleProvider } = await import("@k2b/ui");
+const { WorkspaceLayout } = await import("@k2b/ui/v2");
 
 // The rendered text as a parser reads it: text nodes only, without tags or hydration comments.
 const textOf = (html: string) => {
@@ -37,73 +38,83 @@ type Extra = {
   items?: OverviewWork["items"];
   spaceColor?: string;
   nextCursor?: string | null;
+  /** The person left the sidebar collapsed, as the Layout reads it from the cookie. */
+  collapsed?: boolean;
 };
 const render = (initialActivityError: string | null = null, locale = "en", extra: Extra = {}) =>
   renderToString(() =>
     createComponent(LocaleProvider, {
       locale,
       get children() {
-        return createComponent(SpacesOverview, {
-          spaces: [
-            {
-              id: "Space1",
-              name: "Launch",
-              color: "#3b82f6",
-              openItemCount: 3,
-            },
-            {
-              id: "Space2",
-              name: "Archive",
-              color: "#10b981",
-              openItemCount: 0,
-            },
-          ],
-          initialView: extra.initialView ?? "mine",
-          initialPinnedSpaceIds: ["Space1"],
-          recentSpaceIds: [],
-          unlistedSpaceCount: 0,
-          // the page sends My work as the rows render it (`toWorkPage`), as the server does
-          initialWork: toWorkPage({
-            view: extra.initialView ?? "mine",
-            nextOffset: null,
-            items: [
-              ...(extra.items ?? []),
+        const overview = () =>
+          createComponent(SpacesOverview, {
+            spaces: [
               {
-                shortId: "Item01",
-                spaceShortId: "Space1",
-                spaceName: "Launch",
-                spaceColor: extra.spaceColor ?? "#3b82f6",
-                title: "Ship overview",
-                priority: "urgent",
-                deadline: "2026-08-21T08:00:00.000Z",
-                deadlineAllDay: false,
-                startsAt: null,
-                endsAt: null,
-                canWrite: true,
+                id: "Space1",
+                name: "Launch",
+                color: "#3b82f6",
+                openItemCount: 3,
+              },
+              {
+                id: "Space2",
+                name: "Archive",
+                color: "#10b981",
+                openItemCount: 0,
               },
             ],
-            counts: { mine: 1, today: 0, upcoming: 0 },
-            day: extra.day,
-          }),
-          initialActivity: {
-            items: [
-              {
-                id: "1",
-                space: { id: "Space1", name: extra.activitySpace ?? "Launch", color: "#3b82f6" },
-                item: { id: "Item01", title: extra.itemTitle ?? "Ship overview" },
-                actor: { kind: "user", id: "00000000-0000-4000-8000-000000000001", displayName: "Sofie", avatarHash: null },
-                action: "task.completed",
-                metadata: {},
-                occurrenceCount: 1,
-                createdAt: "2026-08-20T10:00:00.000Z",
-                lastOccurredAt: "2026-08-20T10:00:00.000Z",
-              },
-            ],
-            nextCursor: extra.nextCursor ?? null,
+            initialView: extra.initialView ?? "mine",
+            initialPinnedSpaceIds: ["Space1"],
+            recentSpaceIds: [],
+            unlistedSpaceCount: 0,
+            // the page sends My work as the rows render it (`toWorkPage`), as the server does
+            initialWork: toWorkPage({
+              view: extra.initialView ?? "mine",
+              nextOffset: null,
+              items: [
+                ...(extra.items ?? []),
+                {
+                  shortId: "Item01",
+                  spaceShortId: "Space1",
+                  spaceName: "Launch",
+                  spaceColor: extra.spaceColor ?? "#3b82f6",
+                  title: "Ship overview",
+                  priority: "urgent",
+                  deadline: "2026-08-21T08:00:00.000Z",
+                  deadlineAllDay: false,
+                  startsAt: null,
+                  endsAt: null,
+                  canWrite: true,
+                },
+              ],
+              counts: { mine: 1, today: 0, upcoming: 0 },
+              day: extra.day,
+            }),
+            initialActivity: {
+              items: [
+                {
+                  id: "1",
+                  space: { id: "Space1", name: extra.activitySpace ?? "Launch", color: "#3b82f6" },
+                  item: { id: "Item01", title: extra.itemTitle ?? "Ship overview" },
+                  actor: { kind: "user", id: "00000000-0000-4000-8000-000000000001", displayName: "Sofie", avatarHash: null },
+                  action: "task.completed",
+                  metadata: {},
+                  occurrenceCount: 1,
+                  createdAt: "2026-08-20T10:00:00.000Z",
+                  lastOccurredAt: "2026-08-20T10:00:00.000Z",
+                },
+              ],
+              nextCursor: extra.nextCursor ?? null,
+            },
+            initialActivityError,
+            dateConfig: { locale, timeZone: "Europe/Berlin", firstDayOfWeek: 1 },
+            now: "2026-08-20T12:00:00.000Z",
+          });
+        if (!extra.collapsed) return overview();
+        return createComponent(WorkspaceLayout, {
+          sidebarCollapsed: true,
+          get children() {
+            return overview();
           },
-          initialActivityError,
-          dateConfig: { locale, timeZone: "Europe/Berlin", firstDayOfWeek: 1 },
-          now: "2026-08-20T12:00:00.000Z",
         });
       },
     }),
@@ -345,6 +356,15 @@ test("My work's head holds its views alone; New task stands at the top of the Sp
   expect(head).not.toContain("New task");
   const nav = html.slice(html.indexOf('data-k2-part="Nav"'), html.indexOf("</nav>", html.indexOf('data-k2-part="Nav"')));
   expect(nav).toMatch(/class="k2-nav-primary"[\s\S]*?aria-label="New task"/);
+});
+
+// Only where the person left the sidebar collapsed: its New task is out of reach there, so the head shows it once.
+test("with the sidebar collapsed, My work's head holds New task before its views", () => {
+  const html = render(null, "en", { collapsed: true });
+  const start = html.indexOf('data-slot="head"');
+  const head = html.slice(start, html.indexOf('data-k2-part="Pane"', start));
+  expect(head.match(/aria-label="New task"/g)).toHaveLength(1);
+  expect(head.indexOf('aria-label="New task"')).toBeLessThan(head.indexOf('data-k2-part="Tabs"'));
 });
 
 // The port's root says it is port markup (`data-port`): UP's rows take its column as their edge, and the layout

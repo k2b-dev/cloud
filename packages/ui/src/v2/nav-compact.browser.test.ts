@@ -328,8 +328,8 @@ const ownRow = (page: Page) =>
   page.evaluate(() => {
     const main = document.querySelector(".k2-ws-main")!.getBoundingClientRect();
     const at = (selector: string) => {
-      const element = document.querySelector(selector)!;
-      if (element.getClientRects().length === 0) return null;
+      const element = document.querySelector(selector);
+      if (!element || element.getClientRects().length === 0) return null;
       const box = element.getBoundingClientRect();
       return { top: Math.round(box.top - main.top), left: Math.round(box.left - main.left), height: Math.round(box.height) };
     };
@@ -370,8 +370,8 @@ const fromRight = (page: Page) =>
   page.evaluate(() => {
     const main = document.querySelector(".k2-ws-main")!.getBoundingClientRect();
     const start = (selector: string) => {
-      const element = document.querySelector(selector)!;
-      return element.getClientRects().length === 0 ? null : Math.round(main.right - element.getBoundingClientRect().right);
+      const element = document.querySelector(selector);
+      return !element || element.getClientRects().length === 0 ? null : Math.round(main.right - element.getBoundingClientRect().right);
     };
     return { toggle: start(".k2-ws-toggle"), deeds: start(".k2-ws-deeds"), words: start(".k2-ws-main > [data-slot='head'] .k2-bar-start") };
   });
@@ -473,3 +473,49 @@ for (const submenu of [false, true]) {
     });
   });
 }
+
+test("while the sidebar stands, its deeds are the only ones: none in the head's markup, one button for a screen reader", async () => {
+  expect(markup).not.toContain('class="k2-ws-deeds"');
+  expect(markup.match(/aria-label="Neue Rechnung"/g)).toHaveLength(1);
+  const once = async (page: Page) => {
+    for (const name of ["Neue Rechnung", "Im Auftrag suchen"]) expect(await page.getByRole("button", { name }).count()).toBe(1);
+  };
+  await withPage(async (page) => {
+    expect(await page.locator(".k2-ws-deeds").count()).toBe(0);
+    await once(page);
+    await shut(page);
+    await once(page);
+    await page.keyboard.press("Control+Alt+KeyS");
+    await page.locator(".k2-ws-deeds").waitFor({ state: "detached" });
+    await once(page);
+  });
+});
+
+test("a drawer's deeds come with the island into the room the server's head already keeps: nothing else moves", async () => {
+  const page = await browser.newPage({ viewport: { width: 1024, height: 900 } });
+  page.setDefaultTimeout(2000);
+  try {
+    await page.setContent(
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss} #root { right: 400px; }</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`,
+    );
+    await page.locator(".k2-ws-toggle").waitFor({ state: "visible" });
+    await settled(page);
+    const places = () =>
+      page.$$eval(".k2-ws-main *", (parts) =>
+        parts
+          .filter((part) => !part.closest(".k2-ws-deeds, [data-k2-ws-live]"))
+          .map((part) => {
+            const box = part.getBoundingClientRect();
+            return `${part.tagName}.${[...part.classList].join(" ")} ${[box.x, box.y, box.width, box.height].map(Math.round).join(",")}`;
+          }),
+      );
+    const before = await places();
+    expect(await page.locator(".k2-ws-deeds").count()).toBe(0);
+    await page.addScriptTag({ content: bundle });
+    await page.locator(".k2-ws-deeds").waitFor({ state: "visible" });
+    await settled(page);
+    expect(await places()).toEqual(before);
+  } finally {
+    await page.close();
+  }
+});

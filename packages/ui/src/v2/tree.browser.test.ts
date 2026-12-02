@@ -158,6 +158,26 @@ test("nav tree: Shift+F10 and a right-click open a folder's deeds; a deed never 
   });
 });
 
+for (const from of ["its context menu", "an open folder that has a menu"] as const)
+  test(`nav tree: the sidebar shuts from ${from}: menus close, nothing is pressed, and the seam takes the focus`, async () => {
+    await withPage(async (page) => {
+      // an open folder says aria-haspopup and aria-expanded itself, and is no menu's button
+      if (from === "an open folder that has a menu") await place(page, "Projekte").focus();
+      else {
+        await place(page, "Website").locator(":scope > .k2-nt-row").click({ button: "right" });
+        await page.getByRole("menuitem", { name: "Umbenennen" }).waitFor({ state: "visible" });
+        await page.getByRole("menuitem", { name: "Umbenennen" }).focus();
+      }
+      await page.keyboard.press("Control+Alt+KeyS");
+      await page.locator(".k2-ws-side").waitFor({ state: "hidden" });
+      await page.getByRole("menu").first().waitFor({ state: "detached" });
+      await settled(page);
+      expect(await page.evaluate(() => document.activeElement?.classList.contains("k2-grip"))).toBe(true);
+      // nothing was chosen, opened or followed on the way
+      expect(await page.evaluate(() => [window.__treeDeeds ?? [], location.hash])).toEqual([[], ""]);
+    });
+  });
+
 test("nav tree: a place that becomes the open one later opens the way to it", async () => {
   await withPage(async (page) => {
     await place(page, "Projekte").locator(":scope > .k2-nt-row > .k2-nt-chev").click();

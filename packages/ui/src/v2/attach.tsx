@@ -352,10 +352,13 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
       // The focus on what goes away moves, so it is never lost: from the sidebar that shuts to the seam that brings it
       // back, and from a deed in the head, which leaves as the sidebar opens, to the same deed in the sidebar (found by
       // its name, the order differs) or else the seam. An open menu of what goes away holds the focus outside of it (its
-      // popup stands at the end of the page): it closes first, with its submenus, and counts as its button.
+      // popup stands at the end of the page): it closes first, with its submenus, and counts as its button; the menu of a
+      // thing itself (`Menu.Context`) has no button, so it is told that its thing leaves and answers by taking the event.
       const leaving = collapsed ? aside : head?.querySelector(":scope > .k2-ws-deeds");
-      const menu = leaving?.querySelector<HTMLElement>('[aria-haspopup][aria-expanded="true"]');
-      menu?.click();
+      const button = leaving?.querySelector<HTMLElement>('[data-slot$="-trigger"][aria-haspopup][aria-expanded="true"]');
+      button?.click();
+      const told = leaving && !document.dispatchEvent(new CustomEvent("k2-leave", { detail: leaving, cancelable: true }));
+      const menu = button ?? (told ? leaving : undefined);
       const from = menu ?? (leaving?.contains(document.activeElement) ? document.activeElement : undefined);
       const nameOf = (deed: Element) => deed.getAttribute("aria-label") ?? deed.textContent?.trim();
       element.toggleAttribute("data-collapsed", collapsed);
@@ -400,6 +403,34 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
         return;
       if (toggleSidebar()) event.preventDefault();
     });
+  }
+
+  // The sidebar's deeds at the start of the head, while the sidebar is collapsed or a drawer. A Workspace Solid renders
+  // keeps them itself; for the server's, whose deeds are links, copies of the sidebar's own stand in, "+" first.
+  if (!rendered && head && aside) {
+    const away = () => element.hasAttribute("data-collapsed") || (toggle?.getClientRects().length ?? 0) > 0;
+    const sync = () => {
+      const stands = head.querySelector(":scope > .k2-ws-deeds");
+      if (!away()) return stands?.remove();
+      const source = aside.querySelector<HTMLElement>(".k2-nav-primary");
+      const links = [...(source?.querySelectorAll<HTMLElement>(":scope > a.k2-btn[href]") ?? [])];
+      if (stands || !links.length) return;
+      if (source?.hasAttribute("data-primary") && source.lastElementChild === links.at(-1)) links.unshift(...links.splice(-1));
+      const deeds = document.createElement("span");
+      deeds.className = "k2-ws-deeds";
+      deeds.append(...links.map((link) => link.cloneNode(true)));
+      if (toggle) toggle.after(deeds);
+      else head.prepend(deeds);
+    };
+    sync();
+    const states = new MutationObserver(sync);
+    states.observe(element, { attributes: true, attributeFilter: ["data-collapsed"] });
+    stops.push(() => states.disconnect());
+    if (toggle && typeof ResizeObserver !== "undefined") {
+      const sizes = new ResizeObserver(sync);
+      sizes.observe(toggle);
+      stops.push(() => sizes.disconnect());
+    }
   }
 
   // A grip of the server's markup moves its column as an island's does (`useGrip`), which needs @ui-sdk/core: it comes

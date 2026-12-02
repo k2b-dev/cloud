@@ -399,7 +399,7 @@ export const Nav = (props: NavProps) => {
         <Icon name={props.icon} />
         {props.title}
         <Show when={props.primary || props.actions?.length}>
-          <span class="k2-nav-primary">
+          <span class="k2-nav-primary" data-primary={props.primary ? "" : undefined}>
             <For each={props.actions ?? []}>{(action) => <ActionButton action={action} variant="ghost" iconOnly />}</For>
             <Show when={props.primary}>{(primary) => <ActionButton action={primary()} variant="ghost" iconOnly />}</Show>
           </span>

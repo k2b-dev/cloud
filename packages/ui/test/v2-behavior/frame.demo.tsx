@@ -13,6 +13,8 @@ export function Demo() {
           <Nav
             title="Auftrag"
             icon="briefcase"
+            primary={{ label: "Neuer Auftrag", icon: "plus", href: "#neu" }}
+            actions={[{ label: "Suchen", icon: "search", href: "#suchen" }]}
             groups={[
               {
                 items: [
