@@ -248,6 +248,7 @@ test.each([1440, 390])(
       reply = { path: "Docs", items: [{ path: "Docs/c.txt", name: "c.txt", size: 3, directory: false }], next: null };
       release();
       await page.getByText("c.txt", { exact: true }).waitFor();
+      await settled(page);
       const pathBox = await page.locator(".fp-path").boundingBox();
       const rowsY = (await page.locator(".fp-rows").boundingBox())!.y;
       const parentRead = page.waitForRequest((request) => {
@@ -256,6 +257,7 @@ test.each([1440, 390])(
       });
       await page.getByRole("button", { name: "Back", exact: true }).click();
       await parentRead;
+      await settled(page);
       expect(await page.locator(".fp-path[data-loading]").boundingBox()).toEqual(pathBox);
       expect((await page.locator(".fp-rows").boundingBox())!.y).toBe(rowsY);
       expect(await page.locator(".fp-entries").innerHTML()).not.toContain("c.txt");
