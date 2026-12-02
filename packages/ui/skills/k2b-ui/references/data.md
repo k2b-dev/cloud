@@ -22,13 +22,16 @@ hand-made busy signal beside a raw `fetch`/`$post`, and a query without
 - `initial.source` equals the query's first `source()`, so hydration does
   not fetch again.
 - A server read that failed is passed as failed (for example `null`), and
-  the island shows `Failed` with its retry. It does not fetch by itself.
+  the island shows `Failed` with its retry. It does not fetch by itself:
+  keep the query off with `enabled` until the person presses Retry. An
+  infinite query with `initial: { pages: [] }` loads its first page.
 
 ## Later loads
 
 - A load whose result is not on screen yet shows placeholders in the shape
-  of that result. That covers another filter, source or page, a retry after
-  an error, a refresh the person asked for, and a detail opening:
+  of that result. That covers another filter, source or page, a refresh
+  the person asked for, a retry of data that never loaded, and a detail
+  opening:
   `Table loading={{ rows, lines }}`, `Facts loading`, or `Loading` in the
   row shape, with `rows` the count on screen now. Nothing moves when the
   data comes.
@@ -39,6 +42,30 @@ hand-made busy signal beside a raw `fetch`/`$post`, and a query without
   place.
 - An empty result keeps its empty state during a load. Never guess a
   page-size count of placeholders.
+
+## Failed loads
+
+- Data that never loaded: `Failed` stands where the data would stand.
+- Content that stays on screen (a failed refresh, confirming read or
+  "load more"): the compact `Notice` strip with a retry, above the
+  content, or after the last row for "load more". Never `Failed`
+  beside kept rows or fields.
+- The strip stays until a read works, also while its retry runs, and
+  its height does not change. Nothing on the page moves. Only a
+  "load more" retry appends placeholder rows.
+- Derive it; do not keep a signal for it:
+
+  ```tsx
+  const readFailed = createMemo<boolean>(
+    (failed) => Boolean(items.error()) || (items.refreshing() && failed),
+    false,
+  );
+  <Show when={items.data() && readFailed()}>
+    <Notice tone="bad" title={t().refreshTitle} actions={[{ label: t().retry, icon: "refresh", onClick: () => void items.refresh() }]}>
+      {t().refreshText}
+    </Notice>
+  </Show>
+  ```
 
 ## Changes
 

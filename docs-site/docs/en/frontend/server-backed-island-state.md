@@ -43,19 +43,27 @@ repository rule `v2-data-pattern` flags a hand-made busy signal beside a raw
    - A query that waits for an interaction, such as a dialog opening, uses
      `enabled`.
    - A server read that failed reaches the island as failed. The island shows
-     the failure with a retry and does not fetch by itself.
+     the failure with a retry and does not fetch by itself: `enabled` keeps the
+     query off until the retry. An infinite query with
+     `initial: { pages: [] }` loads its first page.
 2. **A later load shows placeholders in the shape of its result.**
    - When the result for the current request is not on screen yet, `Table`,
      `Facts` and `Loading` stand in with the same rows, lines and bands, so
      nothing moves when the data arrives. Such loads are another filter,
-     source or page, a retry after an error, a refresh the person asked for,
-     and a detail opening.
+     source or page, a refresh the person asked for, a retry of data that
+     never loaded, and a detail opening.
    - A refresh that only confirms what is on screen keeps the content
      mounted. That covers a refresh after the person's own save, a timer, and
      a live invalidation.
    - "Load more" adds placeholders after the loaded rows.
    - An empty result keeps its empty state.
-3. **A change is a mutation bound to its button.**
+3. **A failed load shows one of two forms.**
+   - `Failed` stands only where the data never loaded.
+   - Beside content that stays on screen, a compact `Notice` strip with a
+     retry reports the failed refresh, confirming read or "load more".
+     It stays until a read works, also while its retry runs, so nothing
+     moves. Only a "load more" retry appends placeholders.
+4. **A change is a mutation bound to its button.**
    - Create it with `mutation.create()` and bind it with
      `<Button mutation={save} action={() => save.mutate(vars)}>`. The button
      is busy while the call runs, takes no second press, and reports each
