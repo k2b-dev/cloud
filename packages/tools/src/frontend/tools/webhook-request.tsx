@@ -6,9 +6,7 @@ import {
   Chip,
   Empty,
   Facts,
-  Inline,
   Loading,
-  Mark,
   Notice,
   Pane,
   Prose,
@@ -172,12 +170,8 @@ export const RequestTable = (props: {
         {
           title: props.t.filterEndpoint,
           width: { min: 160, default: 220 },
-          cell: (row) => (
-            <Inline>
-              <Mark {...(props.markOf?.(row) ?? { icon: "webhook" })} />
-              {endpointOf(row)}
-            </Inline>
-          ),
+          mark: (row) => props.markOf?.(row) ?? { icon: "webhook" },
+          cell: (row) => endpointOf(row),
         },
         ...(props.current
           ? []

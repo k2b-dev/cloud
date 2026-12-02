@@ -200,7 +200,7 @@ function Received(props: { data: WebhookTesterData }) {
     };
 
   // ── Writes ──
-  const [creating, setCreating] = createSignal(false);
+  const [naming, setNaming] = createSignal(false);
   const [name, setName] = createSignal("");
   const [nameError, setNameError] = createSignal<string>();
   const create = mutation.create<Endpoint, { name: string }>({
@@ -242,7 +242,7 @@ function Received(props: { data: WebhookTesterData }) {
     setName("");
     setNameError(undefined);
     setCreateError(undefined);
-    setCreating(true);
+    setNaming(true);
   };
   const submitCreate = async () => {
     if (create.loading()) return;
@@ -252,7 +252,7 @@ function Received(props: { data: WebhookTesterData }) {
     // the reason stands in the dialog, where the name can be changed and sent again
     if (outcome === "error") return setCreateError(create.error()?.message || t().endpointCreateFailed);
     if (outcome !== "success") return;
-    setCreating(false);
+    setNaming(false);
     toast(t().endpointCreated, { status: "ok" });
     // a failed read stays visible in the strip above the list
     await queries.endpoints.invalidate().catch(() => undefined);
@@ -475,11 +475,11 @@ function Received(props: { data: WebhookTesterData }) {
       </Pane.Split>
       <Dialog
         title={t().newEndpoint}
-        open={creating()}
-        onOpenChange={setCreating}
+        open={naming()}
+        onOpenChange={setNaming}
         foot={
           <>
-            <Button onClick={() => setCreating(false)}>{t().cancel}</Button>
+            <Button onClick={() => setNaming(false)}>{t().cancel}</Button>
             <Button variant="primary" icon="plus" mutation={create} failed={false} action={() => void submitCreate()}>
               {t().create}
             </Button>
