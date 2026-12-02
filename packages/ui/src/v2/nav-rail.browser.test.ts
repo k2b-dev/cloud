@@ -6,6 +6,14 @@ import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/bro
 import { demoBundle, serverMarkup } from "../../test/v2-behavior/harness";
 import { measureV2Layout } from "./testing";
 
+declare global {
+  interface Window {
+    /** The demo's ways to give its sidebar a search field and its fold another name. */
+    __railSearch?: (shown: boolean) => void;
+    __railRename?: (name: string) => void;
+  }
+}
+
 // The rail (Valentin 02.12.: the sidebar never disappears): a sidebar whose app opts in (`Workspace collapsible`) narrows
 // to 56 px with a 44 px cell per place. A symbol is named for everyone, shows its name beside it under the pointer and
 // with the keyboard's focus, marks a count instead of cutting it, and a fold opens as a menu to the side. Runs in Chromium
