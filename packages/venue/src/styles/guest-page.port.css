@@ -1,0 +1,429 @@
+/* PORT of the approved mockup cloud-dev/core-besucherseiten-v2 v3 ("Empfang", motif 26: the venue's guest page),
+   following the MOCKUP-PORT STANDARD: the mockup's markup and CSS nearly 1:1, scoped to `.venue-guest`, which stands in
+   the column of the Empfang frame (`MinimalLayout reception`). The frame (the venue's plate with its sign, name and
+   "Bewerten", the column, the wash, the footer) is the platform's. Values read @k2b/ui v2 tokens where one exists; the
+   rest keep the mockup's number and are listed in the PR. It only reads tokens and never names a v2 class or sets a
+   `--k2-` token. The venue's colour comes from the frame's plate (`data-k2-accent` on the column). */
+
+.venue-guest {
+  /* the venue's colour (mockup --accent, --accent-ink, --accent-tint) */
+  --vg-c: var(--k2-app, var(--k2-blue));
+  --vg-ink: var(--k2-app-text);
+  /* Opaque surfaces and soft accent hairlines separate the status from the reception wash; signs keep their tint. */
+  --vg-tint: color-mix(in srgb, var(--vg-c) 16%, var(--k2-surface));
+  --vg-edge: color-mix(in srgb, var(--vg-c) 30%, var(--k2-surface));
+  --vg-card: var(--k2-surface);
+  --vg-bar: var(--vg-ink);
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+/* the dark surface is darker than the wash and has no hue: there the venue's own tint carries the status */
+@media screen {
+  :is(.dark, [data-theme="dark"]) .venue-guest {
+    --vg-card: var(--k2-app-tint);
+  }
+}
+.venue-guest :where(h1, h2, p, ul) {
+  margin: 0;
+  padding: 0;
+}
+.venue-guest :where(ul) {
+  list-style: none;
+}
+.venue-guest :where(a) {
+  color: inherit;
+  text-decoration: none;
+}
+/* a sign keeps its square while the icon font loads, so nothing beside it moves when the glyph arrives */
+.venue-guest i.ti {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1;
+  font-style: normal;
+  flex: none;
+}
+.venue-guest :focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: var(--k2-r-mark);
+}
+/* the venue's name for assistive technology: the plate above says it to the eye */
+.venue-guest .vg-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ── the two columns: the content beside the week (mockup .vgrid; the frame gives the 36 px above) ── */
+.venue-guest .vg-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 40px;
+}
+.venue-guest .vg-split.vg-one {
+  grid-template-columns: minmax(0, 1fr);
+}
+.venue-guest :is(.vg-main, .vg-side) {
+  min-width: 0;
+}
+
+/* ── the status: the statement of now on its own surface (mockup .status) ── */
+.venue-guest .vg-status {
+  padding: 15px 17px;
+  border: 1px solid var(--vg-edge);
+  border-radius: 12px;
+  background: var(--vg-card);
+}
+.venue-guest .vg-big {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
+}
+.venue-guest .vg-figure {
+  font: var(--k2-t-figure);
+  letter-spacing: -0.01em;
+  color: var(--vg-ink);
+}
+.venue-guest .vg-figure.vg-neutral {
+  color: var(--k2-text);
+}
+.venue-guest .vg-until {
+  font: var(--k2-t-lead);
+  color: var(--k2-text);
+}
+.venue-guest .vg-why {
+  margin-top: 6px;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.venue-guest .vg-why.vg-warn {
+  color: var(--k2-warn-ink);
+}
+.venue-guest .vg-why.vg-app {
+  color: var(--vg-ink);
+}
+.venue-guest .vg-why .vg-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--k2-r-round);
+  background: currentColor;
+  flex: none;
+  transform: translateY(-1px);
+}
+.venue-guest .vg-next {
+  margin-top: 6px;
+  color: var(--k2-text-2);
+  overflow-wrap: anywhere;
+}
+.venue-guest .vg-desc {
+  margin-top: 16px;
+  font: var(--k2-t-body);
+  color: var(--k2-text-2);
+  overflow-wrap: anywhere;
+}
+
+/* ── a section: its head over a line, then its rows (mockup .sec-head) ── */
+.venue-guest .vg-sec {
+  margin-top: 28px;
+}
+.venue-guest .vg-side > .vg-sec:first-child {
+  margin-top: 0;
+}
+.venue-guest .vg-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--k2-line);
+  font: var(--k2-t-row);
+  font-weight: 600;
+  color: var(--k2-text);
+}
+.venue-guest .vg-head .vg-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.venue-guest .vg-head > .ti {
+  align-self: center;
+}
+.venue-guest .vg-count {
+  flex: none;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  font-variant-numeric: tabular-nums;
+}
+.venue-guest .vg-prose {
+  margin-top: 10px;
+}
+
+/* a notice: a tinted note, no edge line (mockup .note.warn) */
+.venue-guest .vg-note {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 8px;
+  margin-top: 20px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--k2-warn-tint);
+  color: var(--k2-text-2);
+  overflow-wrap: anywhere;
+}
+.venue-guest .vg-note > .ti {
+  font-size: 16px;
+  margin-top: 2px;
+  color: var(--k2-warn-ink);
+}
+.venue-guest .vg-note b {
+  display: block;
+  font-weight: 600;
+  color: var(--k2-text);
+}
+
+/* the menu: a name and its quiet lines, the price at the end; a quiet line between two rows (mockup .menu-row) */
+.venue-guest .vg-mr {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--k2-line-subtle);
+}
+.venue-guest .vg-mr:last-child {
+  border-bottom: 0;
+}
+.venue-guest .vg-mr.vg-pic {
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+}
+.venue-guest .vg-mr .vg-n,
+.venue-guest .vg-row .vg-n {
+  font-weight: 500;
+  color: var(--k2-text);
+  overflow-wrap: anywhere;
+}
+.venue-guest :is(.vg-mr, .vg-row) .vg-d {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  overflow-wrap: anywhere;
+}
+.venue-guest .vg-p {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.venue-guest .vg-thumb {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--k2-r-mark);
+  overflow: hidden;
+  background: var(--k2-n100);
+}
+.venue-guest .vg-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.venue-guest .vg-thumb.vg-ph {
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  color: var(--vg-ink);
+  background: var(--vg-tint);
+}
+
+/* ── the week: each day by its short name, its bars on one scale and its hours in words (mockup .hrow, .hscale) ── */
+.venue-guest .vg-hours {
+  display: grid;
+  margin-top: 6px;
+}
+.venue-guest .vg-hr {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 96px;
+  column-gap: 10px;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 8px;
+  margin: 0 -8px;
+  border-radius: 6px;
+}
+.venue-guest .vg-hr.vg-today {
+  padding: 0 7px;
+  border: 1px solid var(--vg-edge);
+  background: var(--vg-card);
+  font-weight: 500;
+}
+.venue-guest .vg-day {
+  text-decoration: none;
+}
+.venue-guest .vg-bar {
+  position: relative;
+  height: 6px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--k2-text) 10%, transparent);
+}
+.venue-guest .vg-bar > i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 3px;
+  background: var(--vg-bar);
+}
+.venue-guest .vg-t {
+  text-align: right;
+  font: var(--k2-t-meta);
+  color: var(--k2-text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.venue-guest .vg-t:has(br) {
+  padding: 6px 0;
+}
+.venue-guest .vg-t.vg-off {
+  color: var(--k2-subtle);
+}
+.venue-guest .vg-t.vg-warn {
+  color: var(--k2-warn-ink);
+  font-weight: 600;
+}
+/* a day's note (such as "Mittagstisch") under its bars, quiet */
+.venue-guest .vg-hnote {
+  grid-column: 2 / -1;
+  margin-top: -6px;
+  padding-bottom: 6px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  overflow-wrap: anywhere;
+}
+.venue-guest .vg-scale {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 96px;
+  column-gap: 10px;
+  margin-top: 2px;
+}
+.venue-guest .vg-ticks {
+  position: relative;
+  height: 16px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  font-variant-numeric: tabular-nums;
+}
+.venue-guest .vg-ticks > span {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+/* the scale's ends stand inside the track */
+.venue-guest .vg-ticks > span:first-child {
+  transform: none;
+}
+.venue-guest .vg-ticks > span:last-child {
+  transform: translateX(-100%);
+}
+
+/* changed hours: the date, then the state (a closure in warn) and its reason (mockup .chg) */
+.venue-guest .vg-cr {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--k2-line-subtle);
+}
+.venue-guest .vg-cr:last-child {
+  border-bottom: 0;
+}
+.venue-guest .vg-date {
+  font-weight: 500;
+  color: var(--k2-text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.venue-guest .vg-what {
+  color: var(--k2-text-2);
+  overflow-wrap: anywhere;
+}
+.venue-guest .vg-what b {
+  font-weight: 600;
+  color: var(--k2-warn-ink);
+}
+
+/* links: a sign on a quiet square, the label and its target, a chevron (mockup .rows .row, .mark.grey) */
+.venue-guest .vg-row {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--k2-line-subtle);
+}
+.venue-guest .vg-links > li:last-child > .vg-row {
+  border-bottom: 0;
+}
+.venue-guest .vg-row .vg-txt {
+  display: grid;
+  min-width: 0;
+}
+.venue-guest .vg-row .vg-d {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.venue-guest .vg-mark {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--k2-r-mark);
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  background: var(--k2-n100);
+  color: var(--k2-text-2);
+}
+.venue-guest .vg-go {
+  font-size: 16px;
+  color: var(--k2-subtle);
+}
+.venue-guest a.vg-row:hover .vg-n {
+  color: var(--k2-blue-ink);
+  text-decoration: underline;
+}
+
+/* ── the page that reveals nothing: a quiet sign, one sentence, the way to Venues (mockup motif 23) ── */
+.venue-guest.vg-gone > h1 {
+  margin-top: 16px;
+  font: var(--k2-t-lead);
+  color: var(--k2-text);
+}
+.venue-guest .vg-gone-mark {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  font-size: 24px;
+  background: var(--k2-n100);
+  color: var(--k2-text-2);
+}
+.venue-guest .vg-lede {
+  margin-top: 4px;
+  font: var(--k2-t-body);
+  color: var(--k2-muted);
+}
+/* the one action across the column: its button stretches as the grid's one item */
+.venue-guest .vg-wide {
+  display: grid;
+  margin-top: 20px;
+}
+
+/* ── phone (below 768, as v2's phone): the side column follows the main one ── */
+@media not all and (min-width: 768px) {
+  .venue-guest .vg-split {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+  }
+}

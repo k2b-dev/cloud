@@ -164,7 +164,7 @@ export const pendingCodeVersionActivation = (codeId: string, versionId: string) 
 
 /** The review as the person who manages the Code sees it: comments as text, never their place in the source. */
 const ReviewSchema = z.object({
-  status: z.enum(["not_required", "pending", "approved", "changes_requested", "rejected", "withdrawn", "superseded", "expired"]),
+  status: z.enum(["not_required", "pending", "approved", "changes_requested", "rejected", "revoked", "withdrawn", "superseded", "expired"]),
   origin: z.union([
     z.object({ kind: z.literal("cli") }),
     z.object({ kind: z.literal("ai_chat"), conversationId: z.string(), automaticAfterReview: z.boolean() }),

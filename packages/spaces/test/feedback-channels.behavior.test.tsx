@@ -4,12 +4,13 @@ import { createComponent, createRoot } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../ui/test/dom";
 import type { SpaceItem } from "../src/contracts";
+import { buttonNamed, installV2Globals, sendDialog } from "./v2-dom";
 
 const now = "2026-10-03T10:00:00.000Z";
 const item: SpaceItem = {
   id: "Item01",
   spaceId: "Space1",
-  columnId: null,
+  columnId: "Col001",
   title: "Book the venue",
   description: null,
   location: null,
@@ -18,6 +19,7 @@ const item: SpaceItem = {
   endsAt: null,
   allDay: false,
   deadline: null,
+  deadlineAllDay: false,
   estimatedDurationMinutes: null,
   activeBlockerCount: 0,
   priority: null,
@@ -32,6 +34,12 @@ const item: SpaceItem = {
   assignees: [],
   tags: [],
 };
+/** A row's done toggle, found by its name. */
+/** A task's tick at the start of its row (#4656), named by the task's title. */
+const checkInput = (root: ParentNode, title: string) =>
+  Array.from(root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')).find(
+    (input) => document.getElementById(input.getAttribute("aria-labelledby") ?? "")?.textContent === title,
+  ) ?? null;
 const flush = async () => {
   await Promise.resolve();
   await new Promise((resolve) => setTimeout(resolve, 10));
@@ -47,6 +55,8 @@ const completions: unknown[] = [];
 const moves: unknown[] = [];
 let createAnswers: Response[] = [];
 const creations: Array<{ spaceId: string; title: unknown }> = [];
+/** Every created item as the API received it. */
+const created: unknown[] = [];
 const commentAnswer = () => Response.json({ message: "Comments are closed for this item" }, { status: 409 });
 
 describe("Spaces feedback channels", () => {
@@ -63,6 +73,7 @@ describe("Spaces feedback channels", () => {
         items: {
           $post: async ({ param, json }: { param: { id: string }; json: { title?: unknown } }) => {
             creations.push({ spaceId: param.id, title: json.title });
+            created.push(json);
             return createAnswers.shift() ?? Response.json({ ...item, spaceId: param.id, title: json.title });
           },
           [":itemId"]: {
@@ -99,7 +110,7 @@ describe("Spaces feedback channels", () => {
       };
       return { dismiss, update: () => {} };
     });
-    const { default: ItemRow } = await import("../src/frontend/[id]/_components/list/ItemRow");
+    const { default: ItemRow } = await import("../src/frontend/[id]/_components/list/ItemRow.port");
     const { createRetryToasts } = await import("../src/frontend/lib/feedback");
     const { createLeavingItems } = await import("../src/frontend/[id]/_components/shared/leaving");
     const dispose = render(
@@ -120,7 +131,7 @@ describe("Spaces feedback channels", () => {
         }),
       dom.root,
     );
-    const tick = () => dom.root.querySelector<HTMLInputElement>('input[aria-label="Mark complete: Book the venue"]')!;
+    const tick = () => checkInput(dom.root, "Book the venue")!;
 
     completions.length = 0;
     completionAnswers = [Response.json({ message: "Spaces is unavailable" }, { status: 503 })];
@@ -154,7 +165,7 @@ describe("Spaces feedback channels", () => {
       successes.push({ message, options });
       return { dismiss: () => {}, update: () => {} };
     });
-    const { default: ItemRow } = await import("../src/frontend/[id]/_components/list/ItemRow");
+    const { default: ItemRow } = await import("../src/frontend/[id]/_components/list/ItemRow.port");
     const { createRetryToasts } = await import("../src/frontend/lib/feedback");
     const { createLeavingItems } = await import("../src/frontend/[id]/_components/shared/leaving");
     const dispose = render(
@@ -178,7 +189,7 @@ describe("Spaces feedback channels", () => {
     );
 
     completions.length = 0;
-    dom.root.querySelector<HTMLInputElement>('input[aria-label="Mark complete: Book the venue"]')!.click();
+    checkInput(dom.root, "Book the venue")!.click();
     await flush();
     expect(successes.map((notice) => notice.message)).toEqual(["Item completed"]);
     const undo = successes[0]!.options?.action;
@@ -197,27 +208,8 @@ describe("Spaces feedback channels", () => {
   });
 
   test("a failed create keeps its dialog open with the reason and the Space it was opened for", async () => {
-    const { dialogCore, toast } = await import("@k2b/ui");
-    const { createItemController } = await import("../src/frontend/[id]/_components/sidebar/CreateItemButton");
-    // Render the dialog in place, as the real dialog layer would.
-    const form = spyOn(dialogCore, "open").mockImplementation(
-      (view) =>
-        new Promise((resolve) => {
-          const host = dom.document.createElement("div");
-          dom.root.append(host);
-          const disposeDialog = render(
-            () =>
-              view((value) => {
-                disposeDialog();
-                host.remove();
-                resolve(value);
-              }),
-            host,
-          );
-        }),
-    );
-    const successes = spyOn(toast, "success").mockImplementation(() => ({ dismiss: () => {}, update: () => {} }));
-    const errors = spyOn(toast, "error").mockImplementation(() => ({ dismiss: () => {}, update: () => {} }));
+    const { createItemController } = await import("../src/frontend/[id]/_components/sidebar/create-item");
+    installV2Globals(dom);
     const assign = spyOn(dom.window.location, "assign").mockImplementation(() => {});
     let spaceId = "SpaceA";
     let controller: ReturnType<typeof createItemController> | undefined;
@@ -236,74 +228,105 @@ describe("Spaces feedback channels", () => {
     createAnswers = [Response.json({ message: "Spaces is unavailable" }, { status: 503 })];
     const created = controller!.createItem({ returnTo: "/app/mail/inbox" });
     await flush();
-    const title = dom.root.querySelector<HTMLInputElement>('input[placeholder="What needs to be done?"]')!;
+    const title = dom.document.querySelector<HTMLInputElement>('input[placeholder="What needs to be done?"]')!;
     title.value = "Order name labels";
-    title.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
-    const submit = () => dom.root.querySelector("form")!.dispatchEvent(new dom.window.Event("submit", { bubbles: true, cancelable: true }));
-    submit();
+    title.dispatchEvent(new Event("input", { bubbles: true }));
+    sendDialog(dom);
     await flush();
 
     // The form stays with the input and the reason; nothing is retried from a toast.
-    const alerts = [...dom.root.querySelectorAll('[role="alert"]')].map((alert) => alert.textContent?.trim()).filter(Boolean);
+    // The form's own notice; the people picker loads (and fails) on its own here, without an API for it.
+    const alerts = [...dom.document.querySelectorAll('[data-k2-part="Notice"][role="alert"]')]
+      .map((alert) => alert.textContent?.trim())
+      .filter(Boolean);
     expect(alerts).toEqual(["Spaces is unavailable"]);
     expect(title.value).toBe("Order name labels");
-    expect(errors).not.toHaveBeenCalled();
+    expect(dom.document.querySelectorAll('[data-k2-part="Toast"]')).toHaveLength(0);
     expect(assign).not.toHaveBeenCalled();
 
     // A later compose command selects another Space before the user submits again.
     spaceId = "SpaceB";
-    submit();
+    sendDialog(dom);
     await created;
     expect(creations).toEqual([
       { spaceId: "SpaceA", title: "Order name labels" },
       { spaceId: "SpaceA", title: "Order name labels" },
     ]);
-    expect(successes).toHaveBeenCalledWith("Task created");
     expect(assign).toHaveBeenCalledWith("/app/mail/inbox");
+    expect(dom.document.querySelector('[data-k2-part="Toast"]')?.textContent).toContain("Task created");
 
     dispose();
-    form.mockRestore();
-    successes.mockRestore();
-    errors.mockRestore();
+    // A closing v2 dialog finishes its focus work a moment later, while the window still exists.
+    await Bun.sleep(20);
     assign.mockRestore();
   });
 
   test("a failed edit keeps its dialog open, so a later inline change is never overwritten by a stale Retry", async () => {
-    const { dialogCore, toast } = await import("@k2b/ui");
     const { openEditItemDialog } = await import("../src/frontend/[id]/_components/shared/editItem");
-    let closeDialog: ((value?: unknown) => void) | undefined;
-    const form = spyOn(dialogCore, "open").mockImplementation(
-      (view) =>
-        new Promise((resolve) => {
-          const host = dom.document.createElement("div");
-          dom.root.append(host);
-          const disposeDialog = render(() => {
-            closeDialog = (value) => {
-              disposeDialog();
-              host.remove();
-              resolve(value as never);
-            };
-            return view(closeDialog);
-          }, host);
-        }),
-    );
-    const errors = spyOn(toast, "error").mockImplementation(() => ({ dismiss: () => {}, update: () => {} }));
+    installV2Globals(dom);
     const columns = [{ id: "Col001", spaceId: item.spaceId, name: "Open", color: null, rank: "1024", isDone: false }];
 
-    const saved = openEditItemDialog({ spaceId: item.spaceId, item: { ...item, columnId: "Col001" }, columns, tags: [] });
+    const saved = openEditItemDialog({
+      spaceId: item.spaceId,
+      item: { ...item, columnId: "Col001" },
+      columns,
+      tags: [],
+      currentUserId: "33333333-3333-4333-8333-333333333333",
+    });
     await flush();
-    dom.root.querySelector("form")!.dispatchEvent(new dom.window.Event("submit", { bubbles: true, cancelable: true }));
+    sendDialog(dom);
     await flush();
 
-    const alerts = [...dom.root.querySelectorAll('[role="alert"]')].map((alert) => alert.textContent?.trim()).filter(Boolean);
+    // The form's own notice; the people picker loads (and fails) on its own here, without an API for it.
+    const alerts = [...dom.document.querySelectorAll('[data-k2-part="Notice"][role="alert"]')]
+      .map((alert) => alert.textContent?.trim())
+      .filter(Boolean);
     expect(alerts).toEqual(["Spaces is unavailable"]);
-    expect(dom.root.querySelector("form")).not.toBeNull();
-    expect(errors).not.toHaveBeenCalled();
+    expect(dom.document.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(dom.document.querySelectorAll('[data-k2-part="Toast"]')).toHaveLength(0);
 
-    closeDialog!(null);
+    buttonNamed(dom, "Cancel")!.click();
     expect(await saved).toBeNull();
-    form.mockRestore();
-    errors.mockRestore();
+    await Bun.sleep(20);
+  });
+
+  // One generated event of a series, edited on its own ("Only this event"): the dialog stores it as an override of that
+  // event, as the calendar does, with the series' people unless the form changed them; the series is not touched.
+  test("an occurrence edited on its own is stored as an override of its event", async () => {
+    const { openEditItemDialog } = await import("../src/frontend/[id]/_components/shared/editItem");
+    installV2Globals(dom);
+    const columns = [{ id: "Col001", spaceId: item.spaceId, name: "Open", color: null, rank: "1024", isDone: false }];
+    const person = { id: "44444444-4444-4444-8444-444444444444", kind: "user" as const, displayName: "Kim Example", avatarHash: null };
+    created.length = 0;
+    const saved = openEditItemDialog({
+      spaceId: item.spaceId,
+      item: {
+        ...item,
+        columnId: "Col001",
+        startsAt: "2026-12-01T13:00:00.000Z",
+        endsAt: "2026-12-01T14:00:00.000Z",
+        assignees: [person],
+        recurrence: null,
+      },
+      columns,
+      tags: [],
+      currentUserId: "33333333-3333-4333-8333-333333333333",
+      occurrence: { seriesItemId: "Item99", recurrenceId: "2026-12-01T13:00:00.000Z" },
+    });
+    await flush();
+    sendDialog(dom);
+    await flush();
+    expect(await saved).not.toBeNull();
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({
+      recurringEventId: "Item99",
+      recurrenceId: "2026-12-01T13:00:00.000Z",
+      startsAt: "2026-12-01T13:00:00.000Z",
+      endsAt: "2026-12-01T14:00:00.000Z",
+      assigneeIds: [person.id],
+    });
+    expect((created[0] as { recurrence?: unknown }).recurrence).toBeUndefined();
+    await Bun.sleep(20);
   });
 
   test("a Retry toast closes with its component, and a failure after it is gone shows none", async () => {
@@ -338,7 +361,7 @@ describe("Spaces feedback channels", () => {
     const { prompts, toast } = await import("@k2b/ui");
     const dialogs = spyOn(prompts, "error").mockResolvedValue(undefined);
     const errors = spyOn(toast, "error").mockImplementation(() => ({ dismiss: () => {}, update: () => {} }));
-    const { default: CommentsSection } = await import("../src/frontend/[id]/_components/detail/CommentsSection");
+    const { default: CommentsSection } = await import("../src/frontend/[id]/_components/detail/CommentsSection.port");
     const dispose = render(
       () =>
         createComponent(CommentsSection, {
@@ -350,6 +373,9 @@ describe("Spaces feedback channels", () => {
           loading: false,
           hasMore: false,
           loadingMore: false,
+          refreshing: false,
+          loadingRows: 1,
+          loaded: true,
           onLoadMore: () => {},
           onRetry: () => {},
           currentUserId: "user",
@@ -360,12 +386,13 @@ describe("Spaces feedback channels", () => {
     );
     const composer = dom.root.querySelector<HTMLTextAreaElement>("textarea")!;
     composer.value = "Can we move this to Friday?";
-    composer.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
-    dom.root.querySelector("form")!.dispatchEvent(new dom.window.Event("submit", { bubbles: true, cancelable: true }));
-    for (let attempt = 0; attempt < 20 && !dom.root.querySelector(".k2b-discussion__status"); attempt++) await flush();
+    composer.dispatchEvent(new Event("input", { bubbles: true }));
+    Array.from(dom.root.querySelectorAll("button"))
+      .find((button) => button.textContent?.trim() === "Post comment")!
+      .click();
+    for (let attempt = 0; attempt < 20 && !dom.root.textContent?.includes("Comments are closed"); attempt++) await flush();
 
-    const alerts = [...dom.root.querySelectorAll('[role="alert"]')].map((alert) => alert.textContent).filter(Boolean);
-    expect(alerts).toEqual(["Comments are closed for this item"]);
+    expect(dom.root.textContent).toContain("Comments are closed for this item");
     expect(composer.value).toBe("Can we move this to Friday?");
     expect(dialogs).not.toHaveBeenCalled();
     expect(errors).not.toHaveBeenCalled();

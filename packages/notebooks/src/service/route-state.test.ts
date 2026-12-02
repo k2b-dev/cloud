@@ -3,6 +3,7 @@ import { notebooksService } from "./index";
 import { loadEditableNoteRouteData } from "./route-state";
 
 const base = {
+  requestId: "route-state-test",
   notebookId: "11111111-1111-4111-8111-111111111111",
   notebookShortId: "book01",
   origin: "https://cloud.example.test",
@@ -64,10 +65,11 @@ test("the authorized route snapshot carries authors, outgoing links, and tags in
     hasChildren: false,
     yjsSnapshotAt: null,
   });
-  const backlinks = spyOn(notebooksService.note.backlinks, "list").mockResolvedValue([]);
+  const backlinks = spyOn(notebooksService.note.backlinks, "list").mockResolvedValue({ items: [], total: 0 });
   const linked = { noteId: "note02", title: "Glossary", notebookId: "book02", notebookName: "Private", updatedAt: timestamp };
   const outgoing = spyOn(notebooksService.note.outgoingLinks, "list").mockResolvedValue([linked]);
   const authorsRead = spyOn(notebooksService.activity, "noteAuthors").mockResolvedValue(authors);
+  const activityRead = spyOn(notebooksService.activity, "list").mockResolvedValue({ items: [], nextCursor: null });
   try {
     const result = await loadEditableNoteRouteData({ ...base, href: "/app/notebooks/book01/notes/note01" });
     expect(result.kind).toBe("ok");
@@ -77,10 +79,28 @@ test("the authorized route snapshot carries authors, outgoing links, and tags in
     expect(result.state.detail.relations).toEqual({ outgoing: [linked], tags: ["cold-chain"] });
     // Outgoing links follow the backlinks' access rule, including the admin bypass.
     expect(outgoing).toHaveBeenCalledWith({ noteId, userId: base.userId, bypassAccess: base.bypassAccess, limit: 100 });
+    // Backlinks are bounded the same way: the first page and the total (#4417).
+    expect(backlinks).toHaveBeenCalledWith({ noteId, userId: base.userId, bypassAccess: base.bypassAccess, limit: 100 });
+    expect(result.state.detail.backlinksTotal).toBe(0);
+    expect(result.state.detail.initialActivity).toEqual({ data: [], nextCursor: null });
+    expect(activityRead).toHaveBeenCalledWith({ notebookId: base.notebookId, noteId, userId: base.userId, bypassAccess: false, limit: 10 });
+    activityRead.mockRejectedValueOnce(new Error("Activity unavailable"));
+    const logged = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const failed = await loadEditableNoteRouteData({ ...base, href: "/app/notebooks/book01/notes/note01" });
+      expect(failed.kind === "ok" && failed.state.detail.initialActivity).toBeNull();
+      expect(logged).toHaveBeenCalledWith("[notebooks:route-state]", "Activity snapshot failed", {
+        requestId: base.requestId,
+        error: "Activity unavailable",
+      });
+    } finally {
+      logged.mockRestore();
+    }
   } finally {
     note.mockRestore();
     backlinks.mockRestore();
     outgoing.mockRestore();
     authorsRead.mockRestore();
+    activityRead.mockRestore();
   }
 });

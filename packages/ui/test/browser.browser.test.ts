@@ -32,6 +32,12 @@ if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
         if (path === "/hang" || path === "/never") return new Promise<Response>(() => {});
         // The next document takes a moment, so the page that a navigation leaves keeps waiting for it.
         if (path === "/next") await Bun.sleep(500);
+        // A module script whose import never arrives: the page parses, and DOMContentLoaded waits for the module.
+        if (path === "/module")
+          return new Response('<!doctype html><script type="module" src="/entry.js"></script>', {
+            headers: { "Content-Type": "text/html; charset=utf-8" },
+          });
+        if (path === "/entry.js") return new Response('import "/never";', { headers: { "Content-Type": "text/javascript" } });
         return new Response(path === "/stalled" ? '<!doctype html><img src="/never">' : "<!doctype html><p>Start</p>", {
           headers: { "Content-Type": "text/html; charset=utf-8" },
         });
@@ -343,6 +349,23 @@ if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
     }
   }, 20_000);
 
+  // #4189: under Playwright's clock (`page.clock.install`), requestAnimationFrame runs on fake time, which advances only
+  // as the test lets it; a paused clock never shows a frame. settled() waits for real frames, so it still settles.
+  test("settled() settles a page whose fake clock is paused", async () => {
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      await page.clock.install({ time: new Date("2026-11-27T12:00:00Z") });
+      await page.setContent(`<!doctype html><p id="text">text</p>`);
+      await page.clock.pauseAt(new Date("2026-11-27T12:01:00Z"));
+      // before the fix this waited for a frame of the paused fake clock and never returned
+      await settled(page);
+      expect(await page.locator("#text").textContent()).toBe("text");
+    } finally {
+      await context.close();
+    }
+  }, 20_000);
+
   test("settled() names the animations of a page that keeps animating", async () => {
     const context = await browser.newContext();
     try {
@@ -454,6 +477,36 @@ if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
       expect(error.message).toContain("has been closed");
       expect(error.message).toContain(error.cause.message.split("\n")[0] ?? "");
       expect(error.message.endsWith("\nthe page reported: TypeError: boom")).toBe(true);
+    } finally {
+      await context.close();
+    }
+  });
+
+  // Guard for #4402 and #4393: a page whose client never booted (a module request that failed, an answer of 404) let
+  // the test fail later with "window.mountChat is not a function" or a bare timeout, and the evidence was gone.
+  test("waitInPage() names the scripts that failed to load or were answered with 400 and above", async () => {
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      page.setDefaultTimeout(1_000);
+      await page.route("http://boot.test/**", async (route) => {
+        const { pathname } = new URL(route.request().url());
+        if (pathname === "/client.js") return route.abort();
+        if (pathname === "/chunk.js") return route.fulfill({ status: 404, body: "" });
+        return route.fulfill({
+          contentType: "text/html",
+          body: '<!doctype html><script type="module" src="/client.js"></script><script type="module" src="/chunk.js"></script>',
+        });
+      });
+      await page.goto("http://boot.test/");
+      const error = await waitInPage(page, "the client defines window.ready", () => Reflect.get(window, "ready") === true).then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      if (!(error instanceof Error)) throw new Error(`waitInPage() did not fail: ${String(error)}`);
+      expect(error.message.startsWith("the client defines window.ready: ")).toBe(true);
+      expect(error.message).toContain("\nscripts and documents that failed to load: GET http://boot.test/client.js: ");
+      expect(error.message).toContain("\nscripts and documents answered with 400 and above: 404 GET http://boot.test/chunk.js");
     } finally {
       await context.close();
     }
@@ -658,6 +711,26 @@ if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
       expect(timing?.slice(`Page timing of ${stalled}: `.length)).toMatch(
         /^response \d+ ms, DOMContentLoaded \d+ ms, load not yet, now \d+ ms$/,
       );
+    } finally {
+      await context.close();
+    }
+  }, 20_000);
+
+  // #4707: DOMContentLoaded never fired, nothing was open, and the main thread answered. Only the page's own record
+  // tells whether it ever asked for the module's import, which the network events alone cannot show.
+  test("a module script that holds DOMContentLoaded shows what the page itself fetched and which scripts it holds", async () => {
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      const stalled = new URL("/module", server.url).href;
+      const entry = new URL("/entry.js", server.url).href;
+      const error = await page.goto(stalled, { timeout: 1500 }).catch((error: unknown) => error);
+      if (!(error instanceof errors.TimeoutError)) throw new Error("Expected a navigation timeout");
+      expect(error.message).toContain("DOMContentLoaded: did not fire");
+      expect(error.message).toContain(`GET ${new URL("/never", server.url).href}`);
+      expect(error.message).toContain("readyState interactive");
+      expect(error.message).toMatch(new RegExp(`Page resources \\(its own timing\\):\\n${entry.replaceAll(".", "\\.")} \\d+ ms`));
+      expect(error.message).toContain(`Page scripts: ${entry} (module)`);
     } finally {
       await context.close();
     }

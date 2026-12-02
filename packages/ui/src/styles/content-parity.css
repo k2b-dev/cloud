@@ -145,6 +145,13 @@
   box-shadow: none;
 }
 
+/* In a v2 screen the calendar is the content of its Canvas: it lies flat, without an edge or rounded corners of its
+   own, so the lines of the structure around it stand once (no box in a box). Elsewhere, as on v1 pages, it is a card. */
+.k2b-ui :is([data-k2-canvas] .k2b-content-calendar) {
+  border: 0;
+  border-radius: 0;
+}
+
 /* Entries: a light neutral surface with a thin edge in the entry's color and
    neutral text, so the color names the category without tinting the page.
    The edge keeps 3:1 against the surface in both themes: engines with
@@ -190,11 +197,12 @@
   white-space: nowrap;
 }
 
-/* One row: navigation, the period title, the application's controls right
-   after it, and Today, the views, and the actions at the end. A narrower
-   calendar first draws filter chips as icons, then gives the controls a row
-   of their own, and a phone keeps Today and the actions beside the title.
-   Nothing draws a line below the header. */
+/* One row: the navigation "Today ‹ › title", the application's controls
+   right after it, and the views and the actions at the end. The title comes
+   last in the navigation, so a longer one never moves Today or the arrows. A
+   narrower calendar first draws filter chips as icons, then gives the
+   controls a row of their own, and a phone keeps the views and the actions
+   beside the title. Nothing draws a line below the header. */
 .k2b-ui .k2b-calendar-header {
   position: relative;
   display: flex;
@@ -218,6 +226,11 @@
 .k2b-ui .k2b-calendar-header__navigation {
   flex: none;
   gap: 0.25rem;
+}
+
+/* Today stands a little apart from the arrows it leads. */
+.k2b-ui .k2b-calendar-header__navigation > .k2b-calendar-header__today {
+  margin-inline-end: 0.25rem;
 }
 
 .k2b-ui .k2b-calendar-header__content {
@@ -257,6 +270,62 @@
   margin-inline-start: auto;
 }
 
+/* The views as a menu: only on a phone (below). */
+.k2b-ui .k2b-calendar-view-menu {
+  display: none;
+}
+
+.k2b-ui .k2b-calendar-view-menu__trigger {
+  gap: 0.25rem;
+}
+
+/* The views' list: a native popover, so it opens before any script runs; with one it stands below its button. */
+.k2b-ui .k2b-calendar-view-menu__list {
+  position: fixed;
+  min-width: 10rem;
+  padding: 0.25rem;
+  border: 1px solid var(--k2b-border);
+  border-radius: 0.75rem;
+  color: var(--k2b-text);
+  background: var(--k2b-surface-elevated, var(--k2b-surface));
+  box-shadow: var(--k2b-shadow-float);
+}
+
+.k2b-ui .k2b-calendar-view-menu__item {
+  display: flex;
+  width: 100%;
+  min-height: 2.75rem;
+  box-sizing: border-box;
+  align-items: center;
+  padding: 0 0.75rem;
+  border: 0;
+  border-radius: 0.5rem;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  font-size: 0.875rem;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.k2b-ui .k2b-calendar-view-menu__item:hover {
+  background: var(--k2b-calendar-event-hover, var(--k2b-surface-muted));
+}
+
+.k2b-ui .k2b-calendar-view-menu__item[aria-current]:not([aria-current="false"]) {
+  font-weight: 600;
+}
+
+.k2b-ui .k2b-calendar-view-menu__item > i {
+  margin-inline-start: auto;
+}
+
+.k2b-ui .k2b-calendar-view-menu__item:focus-visible {
+  outline: var(--k2b-focus-width) solid var(--k2b-focus-ring);
+  outline-offset: var(--k2b-focus-offset);
+}
+
 /* Chips give their names up to make room for the view switcher; without one the row has that room. */
 @container k2b-calendar-header (min-width: 64.001rem) and (max-width: 84rem) {
   .k2b-ui .k2b-calendar-header:not([data-view-switcher="false"]) .k2b-calendar-header__content .k2b-filter-chip {
@@ -278,11 +347,18 @@
 
 }
 
-/* A phone: navigation, title, Today, and the actions, then the views and the
-   application's controls as icons. */
+/* A phone: Today, the arrows, the title, the views as a menu, and the
+   actions, then the application's controls as icons. */
 @container k2b-calendar-header (max-width: 40rem) {
   .k2b-ui .k2b-calendar-header__actions {
     display: contents;
+  }
+
+  /* The navigation never gets narrower than Today, its arrows, and its title, so the application's controls go to a
+     row of their own before they could cover an arrow; the rest of the row goes to the title. */
+  .k2b-ui .k2b-calendar-header__navigation {
+    flex: 1 1 0;
+    min-width: min-content;
   }
 
   .k2b-ui .k2b-calendar-header__title {
@@ -291,7 +367,11 @@
     font-size: 0.9375rem;
   }
 
-  /* Today and the actions sit at the end of the row, so a shorter title moves nothing; reserving the widest title
+  .k2b-ui .k2b-calendar-header__navigation > .k2b-calendar-header__today {
+    margin-inline-end: 0.125rem;
+  }
+
+  /* The views and the actions sit at the end of the row, so a shorter title moves nothing; reserving the widest title
      would push them into another row. */
   .k2b-ui .k2b-calendar-header__title-size {
     display: none;
@@ -301,17 +381,19 @@
     order: 2;
   }
 
-  .k2b-ui .k2b-calendar-header__actions > .k2b-calendar-header__today {
-    order: 1;
-    margin-inline-start: auto;
-  }
-
+  /* The views are a menu in the one row (CalendarViewMenu), never a row of segments of their own. */
   .k2b-ui .k2b-calendar-header__actions > :is(.k2b-calendar-view-switcher, .k2b-segmented-control) {
-    order: 3;
+    display: none;
   }
 
-  .k2b-ui .k2b-calendar-view-switcher .k2b-segmented-control__option {
-    padding-inline: 0.5rem;
+  .k2b-ui .k2b-calendar-header__actions > .k2b-calendar-view-menu {
+    display: block;
+    order: 1;
+  }
+
+  /* The first of the views and the actions takes the rest of the row before it. */
+  .k2b-ui .k2b-calendar-header__actions > :is(.k2b-calendar-view-menu, :first-child) {
+    margin-inline-start: auto;
   }
 
   .k2b-ui .k2b-calendar-header__content {
@@ -785,8 +867,9 @@
   font-weight: 600;
 }
 
-/* With a range the month scrolls through its weeks: five rows share the
-   height below the weekday row, which stays in place. Rows sit at their week's
+/* With a range the month scrolls through its weeks: six rows share the
+   height below the weekday row, which stays in place, so the first picture
+   of a month shows all of its weeks, also when it needs six. Rows sit at their week's
    place in the track, so rows that render or load later move nothing. */
 
 .k2b-ui .k2b-calendar-month-viewport {
@@ -825,12 +908,12 @@
   padding-block: 0;
 }
 
-/* Whole pixels, as the week view's columns: a scroll position lands exactly on a row, and the last of the five rows
+/* Whole pixels, as the week view's columns: a scroll position lands exactly on a row, and the last of the six rows
    shows whole, so focusing it scrolls nothing. The rows take their height from percentages of the scroller, which
    layout resolves, and not from container units: WebKit kept the place and height that server-rendered rows had
    before mount until a later restyle, even with the right week index already in their style. */
 .k2b-ui .k2b-calendar-month[data-continuous] .k2b-calendar-month__track {
-  height: calc(var(--k2b-calendar-weeks) * max(5rem, round(down, calc((100% - var(--k2b-calendar-weekday-row)) / 5), 1px)));
+  height: calc(var(--k2b-calendar-weeks) * max(5rem, round(down, calc((100% - var(--k2b-calendar-weekday-row)) / 6), 1px)));
 }
 
 /* Placed in the scroller, below the weekday row: there a percentage is of the scroller's visible height. */
@@ -838,9 +921,9 @@
   position: absolute;
   top: calc(
     var(--k2b-calendar-weekday-row) + var(--k2b-calendar-week-index) *
-      max(5rem, round(down, calc((100% - var(--k2b-calendar-weekday-row)) / 5), 1px))
+      max(5rem, round(down, calc((100% - var(--k2b-calendar-weekday-row)) / 6), 1px))
   );
-  height: max(5rem, round(down, calc((100% - var(--k2b-calendar-weekday-row)) / 5), 1px));
+  height: max(5rem, round(down, calc((100% - var(--k2b-calendar-weekday-row)) / 6), 1px));
   inset-inline: 0;
 }
 
@@ -945,6 +1028,7 @@
 }
 
 .k2b-ui .k2b-calendar-month__lanes {
+  container: k2b-month-lanes / size;
   position: absolute;
   z-index: 1;
   inset-inline: 0;
@@ -960,9 +1044,13 @@
   pointer-events: auto;
 }
 
+/* The cell's height picks how many rows it draws (the container queries below the "+N" rules), so the server's
+   picture is already the final one. Each piece carries its row with every entry drawn (--k2b-month-row) and, per
+   row count n where that differs, --k2b-month-d{n} and --k2b-month-r{n} (planMonthWeek). */
 .k2b-ui .k2b-calendar-month__segment {
+  --k2b-calendar-row: var(--k2b-month-r0, var(--k2b-month-row));
   left: 2px;
-  display: flex;
+  display: var(--k2b-month-d0, flex);
   width: calc(var(--k2b-calendar-span) * 100% - 4px);
 }
 
@@ -1066,9 +1154,10 @@
 }
 
 .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more {
+  --k2b-calendar-row: var(--k2b-month-r0, 0);
   right: 2px;
   left: 2px;
-  display: flex;
+  display: var(--k2b-month-d0, none);
   align-items: center;
   overflow: hidden;
   padding: 0 0.375rem;
@@ -1096,6 +1185,109 @@
 
 .k2b-ui .k2b-calendar-month__more-short {
   display: none;
+}
+
+/* "+N" says how many entries it holds at the row count the cell has: one text per count, the others hidden. */
+.k2b-ui .k2b-calendar-month__more-count {
+  display: var(--k2b-month-n0, none);
+}
+
+/* One query per row count n, from the height n lanes and their gaps need (monthLanesHeight, 1.25rem lanes with
+   0.125rem gaps), up to MONTH_MAX_LANES; a later query wins, so a taller cell keeps the last one that holds. */
+@container k2b-month-lanes (height >= 1.25rem) {
+  .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d1, flex); --k2b-calendar-row: var(--k2b-month-r1, var(--k2b-month-row)); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d1, none); --k2b-calendar-row: var(--k2b-month-r1, 0); }
+  .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n1, none); }
+}
+
+@container k2b-month-lanes (height >= 2.625rem) {
+  .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d2, flex); --k2b-calendar-row: var(--k2b-month-r2, var(--k2b-month-row)); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d2, none); --k2b-calendar-row: var(--k2b-month-r2, 0); }
+  .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n2, none); }
+}
+
+@container k2b-month-lanes (height >= 4rem) {
+  .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d3, flex); --k2b-calendar-row: var(--k2b-month-r3, var(--k2b-month-row)); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d3, none); --k2b-calendar-row: var(--k2b-month-r3, 0); }
+  .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n3, none); }
+}
+
+@container k2b-month-lanes (height >= 5.375rem) {
+  .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d4, flex); --k2b-calendar-row: var(--k2b-month-r4, var(--k2b-month-row)); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d4, none); --k2b-calendar-row: var(--k2b-month-r4, 0); }
+  .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n4, none); }
+}
+
+@container k2b-month-lanes (height >= 6.75rem) {
+  .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d5, flex); --k2b-calendar-row: var(--k2b-month-r5, var(--k2b-month-row)); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d5, none); --k2b-calendar-row: var(--k2b-month-r5, 0); }
+  .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n5, none); }
+}
+
+@container k2b-month-lanes (height >= 8.125rem) {
+  .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d6, flex); --k2b-calendar-row: var(--k2b-month-r6, var(--k2b-month-row)); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d6, none); --k2b-calendar-row: var(--k2b-month-r6, 0); }
+  .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n6, none); }
+}
+
+@container k2b-month-lanes (height >= 9.5rem) {
+  .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d7, flex); --k2b-calendar-row: var(--k2b-month-r7, var(--k2b-month-row)); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d7, none); --k2b-calendar-row: var(--k2b-month-r7, 0); }
+  .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n7, none); }
+}
+
+@container k2b-month-lanes (height >= 10.875rem) {
+  .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d8, flex); --k2b-calendar-row: var(--k2b-month-r8, var(--k2b-month-row)); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d8, none); --k2b-calendar-row: var(--k2b-month-r8, 0); }
+  .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n8, none); }
+}
+
+@container k2b-month-lanes (height >= 12.25rem) {
+  .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d9, flex); --k2b-calendar-row: var(--k2b-month-r9, var(--k2b-month-row)); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d9, none); --k2b-calendar-row: var(--k2b-month-r9, 0); }
+  .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n9, none); }
+}
+
+@container k2b-month-lanes (height >= 13.625rem) {
+  .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d10, flex); --k2b-calendar-row: var(--k2b-month-r10, var(--k2b-month-row)); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d10, none); --k2b-calendar-row: var(--k2b-month-r10, 0); }
+  .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n10, none); }
+}
+
+@container k2b-month-lanes (height >= 15rem) {
+  .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d11, flex); --k2b-calendar-row: var(--k2b-month-r11, var(--k2b-month-row)); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d11, none); --k2b-calendar-row: var(--k2b-month-r11, 0); }
+  .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n11, none); }
+}
+
+@container k2b-month-lanes (height >= 16.375rem) {
+  .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d12, flex); --k2b-calendar-row: var(--k2b-month-r12, var(--k2b-month-row)); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d12, none); --k2b-calendar-row: var(--k2b-month-r12, 0); }
+  .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n12, none); }
+}
+
+@container k2b-month-lanes (height >= 17.75rem) {
+  .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d13, flex); --k2b-calendar-row: var(--k2b-month-r13, var(--k2b-month-row)); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d13, none); --k2b-calendar-row: var(--k2b-month-r13, 0); }
+  .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n13, none); }
+}
+
+@container k2b-month-lanes (height >= 19.125rem) {
+  .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d14, flex); --k2b-calendar-row: var(--k2b-month-r14, var(--k2b-month-row)); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d14, none); --k2b-calendar-row: var(--k2b-month-r14, 0); }
+  .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n14, none); }
+}
+
+@container k2b-month-lanes (height >= 20.5rem) {
+  .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d15, flex); --k2b-calendar-row: var(--k2b-month-r15, var(--k2b-month-row)); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d15, none); --k2b-calendar-row: var(--k2b-month-r15, 0); }
+  .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n15, none); }
+}
+
+@container k2b-month-lanes (height >= 21.875rem) {
+  .k2b-ui .k2b-calendar-month__segment { display: var(--k2b-month-d16, flex); --k2b-calendar-row: var(--k2b-month-r16, var(--k2b-month-row)); }
+  .k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__more { display: var(--k2b-month-d16, none); --k2b-calendar-row: var(--k2b-month-r16, 0); }
+  .k2b-ui .k2b-calendar-month__more-count { display: var(--k2b-month-n16, none); }
 }
 
 /* A phone's cells are a few characters wide: the entries keep their titles at
@@ -1322,6 +1514,44 @@
 
 .k2b-ui .k2b-calendar-day-list {
   min-width: 0;
+}
+
+.k2b-ui .k2b-calendar-popover:is([data-kind="day"], [data-kind="more"]) {
+  overflow: hidden;
+}
+
+.k2b-ui .k2b-calendar-popover:is([data-kind="day"], [data-kind="more"]):popover-open {
+  display: flex;
+  flex-direction: column;
+}
+
+.k2b-ui .k2b-calendar-popover:is([data-kind="day"], [data-kind="more"]) > .k2b-calendar-day-list {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.k2b-ui .k2b-calendar-popover:is([data-kind="day"], [data-kind="more"]) .k2b-calendar-day-list > :not(.k2b-calendar-day-list__events) {
+  flex-shrink: 0;
+}
+
+.k2b-ui .k2b-calendar-popover:is([data-kind="day"], [data-kind="more"]) .k2b-calendar-day-list__events {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.k2b-ui .k2b-calendar-popover:is([data-kind="day"], [data-kind="more"]) .k2b-calendar-day-list__events li {
+  flex-shrink: 0;
+}
+
+/* Keep the shared track visible with a mouse, including before WebKit paints an overflowing list. */
+@media (pointer: fine) and (forced-colors: none) {
+  @supports selector(::-webkit-scrollbar) {
+    .k2b-ui .k2b-calendar-popover:is([data-kind="day"], [data-kind="more"]) .k2b-calendar-day-list__events {
+      overflow-y: scroll;
+    }
+  }
 }
 
 .k2b-ui .k2b-calendar-day-list__title {
@@ -2036,7 +2266,8 @@
   --k2b-calendar-night-bar: 2rem;
   --k2b-calendar-fold: 2.5rem;
   --k2b-calendar-gutter: 3.5rem;
-  --k2b-calendar-inset: 0px;
+  /* bands, "+n" and the all-day row keep 2 px from the day's clipping edge, as in the week */
+  --k2b-calendar-inset: 2px;
   container: k2b-calendar-days / inline-size;
 }
 
@@ -2300,7 +2531,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.25rem 0.375rem;
-  padding: 0.5rem 0 0 var(--k2b-calendar-gutter);
+  padding: 0.5rem var(--k2b-calendar-inset) 0 var(--k2b-calendar-gutter);
 }
 
 .k2b-ui .k2b-calendar-days__body {
@@ -2416,26 +2647,47 @@
   position: absolute;
   z-index: 2;
   box-sizing: border-box;
-  left: calc(
-    var(--k2b-calendar-inset-start, 0px) + var(--k2b-calendar-inset) + (100% - var(--k2b-calendar-inset-start, 0px) - 2 * var(--k2b-calendar-inset) + 3px) *
+  /* An overlap with "+n" beside it leaves the column's end to it (--k2b-calendar-more). The distance from the
+     column's start is one value, so a right-to-left page and a phone's narrow day each set it once. */
+  --k2b-calendar-band-start: calc(
+    var(--k2b-calendar-inset-start, 0px) + var(--k2b-calendar-inset) +
+      (100% - var(--k2b-calendar-more, 0px) - var(--k2b-calendar-inset-start, 0px) - 2 * var(--k2b-calendar-inset) + 3px) *
       var(--k2b-calendar-lane) / var(--k2b-calendar-lanes)
   );
-  width: calc((100% - var(--k2b-calendar-inset-start, 0px) - 2 * var(--k2b-calendar-inset) + 3px) / var(--k2b-calendar-lanes) - 3px);
+  left: var(--k2b-calendar-band-start);
+  width: calc(
+    (100% - var(--k2b-calendar-more, 0px) - var(--k2b-calendar-inset-start, 0px) - 2 * var(--k2b-calendar-inset) + 3px) / var(--k2b-calendar-lanes) - 3px
+  );
   border-radius: 0.5rem;
   color: var(--k2b-text);
-  background: var(--k2b-calendar-event-surface);
-  /* The edge lies inside, so the entry inside keeps its box. */
-  box-shadow: inset 0 0 0 1px var(--k2b-calendar-edge);
+  /* Filled in the entry's colour, with a fine edge of 1 px in the same hue all around, so bands stay apart from the
+     grid and from each other; no stripe at the start. The edge lies inside, so the entry inside keeps its box. */
+  background: color-mix(in srgb, var(--k2b-calendar-accent) 12%, var(--k2b-surface));
+  /* every state below keeps it */
+  --k2b-calendar-band-edge: inset 0 0 0 1px color-mix(in srgb, var(--k2b-calendar-edge) 30%, transparent);
+  box-shadow: var(--k2b-calendar-band-edge);
   transition: background-color 150ms ease, opacity 180ms ease, box-shadow 180ms ease;
 }
 
+/* Right to left: bands from the right, "+n" on the left. The build turns :dir() into languages, so a page that sets
+   dir="rtl" itself is matched by its attribute too. */
+.k2b-ui .k2b-calendar-band:is(:dir(rtl), [dir="rtl"] *):not([dir="rtl"] [dir="ltr"] *) {
+  right: var(--k2b-calendar-band-start);
+  left: auto;
+}
+
+.k2b-ui .k2b-calendar-more:is(:dir(rtl), [dir="rtl"] *):not([dir="rtl"] [dir="ltr"] *) {
+  right: auto;
+  left: var(--k2b-calendar-inset);
+}
+
 .k2b-ui .k2b-calendar-band:hover {
-  background: var(--k2b-calendar-event-hover);
+  background: color-mix(in srgb, var(--k2b-calendar-accent) 18%, var(--k2b-surface));
 }
 
 .k2b-ui .k2b-calendar-band:has(> .k2b-calendar-event[data-selected="true"]) {
-  background: color-mix(in srgb, var(--k2b-calendar-accent) 12%, var(--k2b-surface));
-  box-shadow: inset 0 0 0 2px var(--k2b-calendar-edge);
+  background: color-mix(in srgb, var(--k2b-calendar-accent) 22%, var(--k2b-surface));
+  box-shadow: inset 0 0 0 1px var(--k2b-calendar-edge);
 }
 
 .k2b-ui .k2b-calendar-band:focus-within {
@@ -2469,31 +2721,278 @@
   outline-offset: min(var(--k2b-focus-offset), 1px);
 }
 
+/* A band's title, then its time. The lines have a fixed height, so the band can say how many fit (data-lines, from
+   its height). Two lines end at a whole line with "…" once at its end; a word longer than the band is hyphenated in
+   the page's language, and only a word the browser cannot hyphenate breaks inside the word. One line is one line of
+   text, cut once by its letters with "…" as Apple cuts it, never a first word with the rest hidden. */
 .k2b-ui .k2b-calendar-band .k2b-calendar-event__title {
   max-width: 100%;
   font-size: 0.75rem;
   font-weight: 600;
-  line-height: 1.25;
+  line-height: 0.9375rem;
 }
 
 .k2b-ui .k2b-calendar-days .k2b-calendar-band .k2b-calendar-event__title {
   font-size: 0.8125rem;
+  line-height: 1rem;
 }
 
-.k2b-ui .k2b-calendar-band[data-size="m"] .k2b-calendar-event__title {
+.k2b-ui .k2b-calendar-band:is([data-size="m"], [data-size="l"]) .k2b-calendar-event__title {
   display: -webkit-box;
+  flex: none;
+  overflow: hidden;
   white-space: normal;
+  hyphens: auto;
+  /* a word shorter than ten letters is never hyphenated: "Sprint-Review" breaks at its own hyphen, not in "Re-view" */
+  hyphenate-limit-chars: 10 4 4;
+  -webkit-hyphenate-limit-before: 4;
+  -webkit-hyphenate-limit-after: 4;
+  overflow-wrap: break-word;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: var(--k2b-calendar-lines, 2);
+  -webkit-line-clamp: 2;
 }
+
+.k2b-ui .k2b-calendar-band:is([data-size="m"], [data-size="l"])[data-lines="1"] .k2b-calendar-event__title {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* A phone has lower hours: its own count of lines and its own room for the time (TimeBand). */
+@container k2b-calendar-days (max-width: 40rem) {
+  .k2b-ui .k2b-calendar-band:is([data-size="m"], [data-size="l"])[data-lines-phone="1"] .k2b-calendar-event__title {
+    display: block;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .k2b-ui .k2b-calendar-band:is([data-size="m"], [data-size="l"])[data-lines-phone="2"] .k2b-calendar-event__title {
+    display: -webkit-box;
+    white-space: normal;
+  }
+
+  .k2b-ui .k2b-calendar-band[data-meta-phone="none"] .k2b-calendar-event__meta {
+    display: none;
+  }
+
+  .k2b-ui .k2b-calendar-band[data-meta-phone="inline"] > .k2b-calendar-event {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 0.375rem;
+  }
+
+  .k2b-ui .k2b-calendar-band[data-meta-phone="inline"] .k2b-calendar-event__title {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .k2b-ui .k2b-calendar-band[data-meta-phone="inline"] > .k2b-calendar-event > :is(.k2b-calendar-event__meta, .k2b-calendar-event__row) {
+    min-width: 0;
+    flex: 1 1 0;
+    margin: 0;
+  }
+
+  .k2b-ui .k2b-calendar-band[data-meta-phone="inline"] > .k2b-calendar-event > .k2b-calendar-event__row {
+    min-width: min-content;
+  }
+
+  .k2b-ui .k2b-calendar-band[data-meta-phone="inline"] .k2b-calendar-event__meta[data-pieces] {
+    display: block;
+  }
+}
+
+@container k2b-calendar-week (max-width: 40rem) {
+  .k2b-ui .k2b-calendar-band:is([data-size="m"], [data-size="l"])[data-lines-phone="1"] .k2b-calendar-event__title {
+    display: block;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .k2b-ui .k2b-calendar-band:is([data-size="m"], [data-size="l"])[data-lines-phone="2"] .k2b-calendar-event__title {
+    display: -webkit-box;
+    white-space: normal;
+  }
+
+  .k2b-ui .k2b-calendar-band[data-meta-phone="none"] .k2b-calendar-event__meta {
+    display: none;
+  }
+
+  .k2b-ui .k2b-calendar-band[data-meta-phone="inline"] > .k2b-calendar-event {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 0.375rem;
+  }
+
+  .k2b-ui .k2b-calendar-band[data-meta-phone="inline"] .k2b-calendar-event__title {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .k2b-ui .k2b-calendar-band[data-meta-phone="inline"] > .k2b-calendar-event > :is(.k2b-calendar-event__meta, .k2b-calendar-event__row) {
+    min-width: 0;
+    flex: 1 1 0;
+    margin: 0;
+  }
+
+  .k2b-ui .k2b-calendar-band[data-meta-phone="inline"] > .k2b-calendar-event > .k2b-calendar-event__row {
+    min-width: min-content;
+  }
+
+  .k2b-ui .k2b-calendar-band[data-meta-phone="inline"] .k2b-calendar-event__meta[data-pieces] {
+    display: block;
+  }
+}
+
+.k2b-ui .k2b-calendar-band:is([data-size="m"], [data-size="l"]) .k2b-calendar-event__meta {
+  flex: none;
+  line-height: 0.875rem;
+}
+
+/* A long band of the day view on a wide screen: its type grows with it (the lines that TimeBand counts with). */
+@container k2b-calendar-days (min-width: 40.001rem) {
+  .k2b-ui .k2b-calendar-days .k2b-calendar-band[data-size="l"] .k2b-calendar-event__title {
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+  }
+
+  .k2b-ui .k2b-calendar-days .k2b-calendar-band[data-size="l"] .k2b-calendar-event__meta {
+    font-size: 0.8125rem;
+    line-height: 1rem;
+  }
+}
+
+/* too low for the time below the title: the title takes the band, the time stays in its label */
+.k2b-ui .k2b-calendar-band[data-meta="none"] .k2b-calendar-event__meta {
+  display: none;
+}
+
+/* too low for the time below a title of one line: the time stands beside the title, as far as the band is wide
+   enough for its pieces (a wide day view shows "Interview · 10:00–10:45", a narrow band the title alone) */
+.k2b-ui .k2b-calendar-band[data-meta="inline"] > .k2b-calendar-event {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 0.375rem;
+}
+
+.k2b-ui .k2b-calendar-band[data-meta="inline"] .k2b-calendar-event__title {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.k2b-ui .k2b-calendar-band[data-meta="inline"] > .k2b-calendar-event > :is(.k2b-calendar-event__meta, .k2b-calendar-event__row) {
+  min-width: 0;
+  flex: 1 1 0;
+  margin: 0;
+}
+
+/* faces and the link count keep their room: the title gives way */
+.k2b-ui .k2b-calendar-band[data-meta="inline"] > .k2b-calendar-event > .k2b-calendar-event__row {
+  min-width: min-content;
+}
+
+/* "+n": the entries of an hour that do not fit side by side, at the column's end; it opens their list */
+.k2b-ui .k2b-calendar-more {
+  position: absolute;
+  z-index: 3;
+  right: var(--k2b-calendar-inset);
+  width: calc(1.75rem - 3px);
+  height: 1.375rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 0.5rem;
+  color: var(--k2b-text);
+  background: var(--k2b-surface-muted, var(--k2b-calendar-event-surface));
+  box-shadow: inset 0 0 0 1px var(--k2b-border);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.k2b-ui .k2b-calendar-more:hover,
+.k2b-ui .k2b-calendar-more[aria-expanded="true"] {
+  background: var(--k2b-calendar-event-hover);
+}
+
+/* The list a "+n" opens: rows of a colour dot, the start time and the title, without a frame of their own. */
+.k2b-ui .k2b-calendar-popover[data-kind="more"] .k2b-calendar-day-list__events li > .k2b-calendar-event {
+  gap: 0.5rem;
+  border-color: transparent;
+  color: var(--k2b-text);
+  background: transparent;
+  box-shadow: none;
+}
+
+.k2b-ui .k2b-calendar-popover[data-kind="more"] .k2b-calendar-day-list__events li > .k2b-calendar-event:hover {
+  background: var(--k2b-calendar-event-hover);
+}
+
+.k2b-ui .k2b-calendar-popover[data-kind="more"] .k2b-calendar-day-list__events li > .k2b-calendar-event::before {
+  width: 0.5rem;
+  height: 0.5rem;
+  flex: none;
+  border-radius: 50%;
+  background: var(--k2b-calendar-edge);
+  content: "";
+}
+
+.k2b-ui .k2b-calendar-popover[data-kind="more"] .k2b-calendar-event__time {
+  color: var(--k2b-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.k2b-ui .k2b-calendar-more:focus-visible {
+  outline: var(--k2b-focus-width) solid var(--k2b-focus-ring);
+  outline-offset: var(--k2b-focus-offset);
+}
+
 
 .k2b-ui .k2b-calendar-band .k2b-calendar-event__meta {
+  /* as wide as the band at most, so a time too long ends in "…" instead of a cut letter */
+  max-width: 100%;
   margin: 0;
   color: var(--k2b-text-secondary);
   font-size: 0.6875rem;
   font-variant-numeric: tabular-nums;
   font-weight: 500;
   opacity: 1;
+}
+
+/* A band's time in pieces (start, "–end", "· 40 min left"): one line that wraps the pieces that do not fit out of
+   sight, so a narrow band shows the start time alone, or no time at all, and never cuts a time inside its digits, as
+   Apple's does. A zero-width space before the pieces (EventChip) lets even the start time wrap away. */
+.k2b-ui .k2b-calendar-band .k2b-calendar-event__meta[data-pieces] {
+  width: 100%;
+  min-width: 0;
+  height: 1lh;
+  overflow: hidden;
+  white-space: normal;
+  text-overflow: clip;
+}
+
+/* Beside faces and the link count the time takes only the room they leave; they keep theirs inside the band, and the
+   row never shrinks below them, so beside a title (a short band) the title gives way. */
+.k2b-ui .k2b-calendar-band .k2b-calendar-event__row {
+  min-width: min-content;
+}
+
+.k2b-ui .k2b-calendar-band .k2b-calendar-event__row > .k2b-calendar-event__meta[data-pieces] {
+  width: auto;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.k2b-ui .k2b-calendar-event__meta[data-pieces] > .k2b-calendar-event__piece {
+  display: inline-block;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.k2b-ui .k2b-calendar-event__meta[data-pieces] > .k2b-calendar-event__remaining {
+  margin-inline-start: 0.25em;
 }
 
 .k2b-ui .k2b-calendar-event__remaining {
@@ -2578,27 +3077,12 @@
   opacity: 0.35;
 }
 
-/* The running event fills up with the time that passed. */
+/* The running event keeps its one tint and draws its edge stronger; the now line and "x min left" say how far along
+   it is. */
 .k2b-ui .k2b-calendar-band[data-running="true"] {
   box-shadow:
-    inset 0 0 0 1px var(--k2b-calendar-edge),
+    var(--k2b-calendar-band-edge),
     0 0 0 1px var(--k2b-calendar-edge);
-}
-
-.k2b-ui .k2b-calendar-band__fill {
-  position: absolute;
-  top: 0;
-  right: 0;
-  left: 0;
-  height: var(--k2b-calendar-progress, 0%);
-  border-radius: 0.5rem 0.5rem 0 0;
-  background: linear-gradient(
-    to bottom,
-    color-mix(in srgb, var(--k2b-calendar-accent) 16%, transparent),
-    color-mix(in srgb, var(--k2b-calendar-accent) 26%, transparent)
-  );
-  pointer-events: none;
-  transition: height 1s ease;
 }
 
 /* Handles to change the length appear when the pointer is over a band. */
@@ -2909,8 +3393,9 @@
   overflow: hidden;
   border: 0;
   border-radius: 999px;
+  /* A quiet tinted pill with its text only. */
   color: var(--k2b-text-muted);
-  background: var(--k2b-surface);
+  background: color-mix(in srgb, var(--k2b-text) 5%, var(--k2b-surface));
   font: inherit;
   font-size: 0.6875rem;
   white-space: nowrap;
@@ -2918,11 +3403,6 @@
   pointer-events: auto;
   transform: translate(-50%, -50%);
   transition: background-color 150ms ease, color 150ms ease, opacity 150ms ease;
-}
-
-.k2b-ui .k2b-calendar-gap__button > i {
-  font-size: 0.75rem;
-  opacity: 0.6;
 }
 
 .k2b-ui .k2b-calendar-gap__text {
@@ -2980,10 +3460,6 @@
 
 .k2b-ui :is(.k2b-calendar-days, .k2b-calendar-week):is([data-dragging="draw"], [data-dragging="start"], [data-dragging="end"]) .k2b-calendar-gap {
   opacity: 0;
-}
-
-.k2b-ui .k2b-calendar-gap[data-hit] .k2b-calendar-gap__button > i {
-  display: none;
 }
 
 .k2b-ui .k2b-calendar-gap[data-hit] .k2b-calendar-gap__button {
@@ -3368,9 +3844,11 @@
   transform: scale(1.03);
 }
 
+/* The now line is the one thing above the entries (maintainer, grids-v2-neu v11): the hour lines lie behind the opaque
+   entries, the now line in front of them, also of one that holds the focus (z-index 5). */
 .k2b-ui .k2b-calendar-now {
   position: absolute;
-  z-index: 1;
+  z-index: 6;
   right: 0;
   left: calc(var(--k2b-calendar-inset-start, 0px) - 0.25rem);
   height: 2px;
@@ -3607,24 +4085,6 @@
   overflow: hidden;
 }
 
-/* The day's load: only its colored pieces, no gray track that would read as a line. */
-.k2b-ui .k2b-calendar-week__load {
-  position: absolute;
-  right: 0.625rem;
-  bottom: 0.375rem;
-  left: 0.625rem;
-  display: flex;
-  height: 2px;
-  overflow: hidden;
-  border-radius: 2px;
-}
-
-.k2b-ui .k2b-calendar-week__load > span {
-  height: 100%;
-  flex: none;
-  opacity: 0.75;
-}
-
 .k2b-ui .k2b-calendar-week__cheer {
   position: absolute;
   inset: 0.25rem 0.25rem 0.625rem;
@@ -3679,6 +4139,24 @@
 
 .k2b-ui .k2b-calendar-week__slot > .k2b-calendar-event {
   font-size: 0.6875rem;
+}
+
+/* A bar that began before the first day on screen keeps its title beside the all-day label: the title sticks to the
+   days' scroll edge, and the bar clips without becoming a scroll container of its own, which would hold it. */
+.k2b-ui .k2b-calendar-week__slot > .k2b-calendar-event[data-bar="true"] {
+  overflow: clip;
+}
+
+.k2b-ui .k2b-calendar-week__slot > .k2b-calendar-event[data-bar="true"] > .k2b-calendar-event__title {
+  position: sticky;
+  left: calc(var(--k2b-calendar-gutter) + 0.5rem);
+}
+
+/* Right to left the label and the gutter stand on the right. The build turns :dir() and logical properties into
+   languages, so a page that sets dir="rtl" itself is matched by its attribute too. */
+.k2b-ui .k2b-calendar-week__slot > .k2b-calendar-event[data-bar="true"] > .k2b-calendar-event__title:is(:dir(rtl), [dir="rtl"] *):not([dir="rtl"] [dir="ltr"] *) {
+  right: calc(var(--k2b-calendar-gutter) + 0.5rem);
+  left: auto;
 }
 
 .k2b-ui .k2b-calendar-week__slot[data-checkbox="true"] {
@@ -3943,15 +4421,9 @@
   bottom: 2px;
 }
 
-/* Narrow week columns keep the title; the time is in the grid already. */
+/* A band of the week is a container: in a narrow one the link count and faces give way, the time drops its pieces. */
 .k2b-ui .k2b-calendar-week .k2b-calendar-band {
   container-type: inline-size;
-}
-
-@container (max-width: 14rem) {
-  .k2b-ui .k2b-calendar-band:is([data-size="xs"], [data-size="s"]) .k2b-calendar-event__meta {
-    display: none;
-  }
 }
 
 /* The icon keeps one box whether it shows the dot or an arrow, so the button never changes its width. */
@@ -4152,6 +4624,10 @@
     padding: 0 0.375rem 0.375rem 0.5rem;
   }
 
+  .k2b-ui .k2b-calendar-week__day-head[data-overflow="true"] {
+    --k2b-calendar-head-gap: 0.25rem;
+  }
+
   .k2b-ui .k2b-calendar-week__number {
     min-width: 1.625rem;
     height: 1.625rem;
@@ -4172,6 +4648,34 @@
 
   .k2b-ui .k2b-calendar-week .k2b-calendar-band:is([data-size="xs"], [data-size="s"]) .k2b-calendar-event__meta {
     display: none;
+  }
+
+  /* A phone's day is too narrow for two bands side by side: a later band lies over the earlier one, indented by
+     1 rem, with a line of the page between them (Apple's week on a phone). Bands that start together stay side by
+     side, else the later one would cover the earlier one's title. The line of the page lies outside every state's
+     edge and ring. */
+  .k2b-ui .k2b-calendar-week .k2b-calendar-band:not([data-beside]) {
+    --k2b-calendar-band-start: calc(var(--k2b-calendar-inset-start, 0px) + var(--k2b-calendar-inset) + var(--k2b-calendar-lane) * 1rem);
+    width: calc(
+      100% - var(--k2b-calendar-more, 0px) - var(--k2b-calendar-inset-start, 0px) - 2 * var(--k2b-calendar-inset) - var(--k2b-calendar-lane) *
+        1rem
+    );
+    box-shadow:
+      var(--k2b-calendar-band-edge),
+      0 0 0 1px var(--k2b-surface);
+  }
+
+  .k2b-ui .k2b-calendar-week .k2b-calendar-band:not([data-beside]):has(> .k2b-calendar-event[data-selected="true"]) {
+    box-shadow:
+      inset 0 0 0 1px var(--k2b-calendar-edge),
+      0 0 0 1px var(--k2b-surface);
+  }
+
+  .k2b-ui .k2b-calendar-week .k2b-calendar-band:not([data-beside])[data-running="true"] {
+    box-shadow:
+      var(--k2b-calendar-band-edge),
+      0 0 0 1px var(--k2b-calendar-edge),
+      0 0 0 2px var(--k2b-surface);
   }
 }
 
@@ -4813,11 +5317,10 @@
   color: var(--k2b-danger-text);
 }
 
-/* Inset bar and fill: the marked line keeps its geometry. The info surface
-   keeps every syntax colour readable. */
+/* The marked line is set off by its fill alone (no stripe at its start); the info surface keeps every syntax colour
+   readable and the line keeps its geometry. */
 .k2b-ui .k2b-code-diff__line[data-marked="true"] {
   background: var(--k2b-info-surface);
-  box-shadow: inset 3px 0 0 var(--k2b-action);
 }
 
 .k2b-ui .k2b-code-diff__fold {
@@ -4938,10 +5441,10 @@
   color: var(--k2b-text);
 }
 
+/* the lead of a document stands out by its size and its quiet colour, on the text edge (no stripe at its start) */
 .k2b-ui .k2b-content-doc-lead {
-  @apply pl-4 text-[15px] leading-7;
+  @apply text-[15px] leading-7;
   margin: 0;
-  border-left: 4px solid var(--k2b-action);
   color: var(--k2b-text-secondary);
 }
 
@@ -6058,6 +6561,19 @@
   text-decoration-thickness: 1.5px;
 }
 
+/* Where a web link goes: its host after its words, quieter and not underlined, so words from a model or another person
+   never pass as one of Cloud's own actions. */
+.k2b-ui .k2b-text-link__host {
+  /* not the message's words: a selection or a quote never takes it along, as the code bar and the "edited" mark */
+  -webkit-user-select: none;
+  user-select: none;
+  display: inline-block;
+  margin-inline-start: 0.375em;
+  color: var(--k2b-text-muted);
+  font-size: 0.875em;
+  text-decoration: none;
+}
+
 .k2b-ui .k2b-text-link__external {
   position: relative;
   top: -0.05em;
@@ -6226,8 +6742,8 @@
    sits on the prose edge, also without a page reset of the browser's indent. */
 .k2b-ui .k2b-content-markdown blockquote {
   margin-inline: 0;
-  padding-inline-start: calc(1rem - 3px);
-  border-inline-start: 3px solid var(--k2b-border-strong);
+  padding-inline-start: calc(1rem - 2px);
+  border-inline-start: 2px solid var(--k2b-border-strong);
   color: var(--k2b-text-secondary);
 }
 
@@ -7230,6 +7746,7 @@
   top: 0;
   bottom: 0;
   left: -1px;
+  /* accent-stripes: allow a marker on a time line, not the edge of a box */
   border-left: 2px dashed var(--k2b-timeline-accent);
 }
 
@@ -8586,4 +9103,69 @@
   margin: 0;
   color: var(--k2b-text-muted);
   font-size: 13px;
+}
+
+.k2b-ui .k2b-calendar-day-list__skeleton {
+  width: 100%;
+  height: 100%;
+}
+
+.k2b-ui .k2b-calendar-more[data-day-overflow] {
+  position: relative;
+  inset: auto;
+  width: auto;
+  min-width: 1.75rem;
+  flex-shrink: 0;
+  padding-inline: 0.375rem;
+}
+
+.k2b-ui .k2b-calendar-week__day-head {
+  display: contents;
+}
+
+.k2b-ui .k2b-calendar-week__day-head[data-overflow="true"] {
+  display: grid;
+  grid-template-columns: max-content max-content max-content minmax(0, 1fr);
+  grid-row: 1;
+  min-width: 0;
+  align-items: center;
+  column-gap: var(--k2b-calendar-head-gap, 0.3125rem);
+}
+
+.k2b-ui .k2b-calendar-week__day-head[data-overflow="true"] > .k2b-calendar-week__head {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-row: 1;
+  grid-column: 1 / -1;
+  overflow: hidden;
+}
+
+.k2b-ui .k2b-calendar-week__day-head[data-overflow="true"] .k2b-calendar-week__extra {
+  grid-column: 4;
+}
+
+.k2b-ui .k2b-calendar-week__day-head > .k2b-calendar-more {
+  grid-row: 1;
+  grid-column: 3;
+  margin-block-end: 0.375rem;
+  margin-inline-start: 0.1875rem;
+}
+
+.k2b-ui .k2b-calendar-time-grid__day-head {
+  display: contents;
+}
+
+.k2b-ui .k2b-calendar-time-grid__day-head[data-overflow="true"] {
+  display: flex;
+  min-width: 0;
+  align-items: stretch;
+}
+
+.k2b-ui .k2b-calendar-time-grid__day-head[data-overflow="true"] > .k2b-calendar-time-grid__day {
+  flex: 1;
+  min-width: 0;
+}
+
+.k2b-ui .k2b-calendar-time-grid__day-head > .k2b-calendar-more {
+  align-self: center;
 }

@@ -5,7 +5,7 @@ section: Operations
 order: 1125
 description: Choose Cloud applications and identify their infrastructure, secrets, feature dependencies, startup order, and verification checks.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-11-17
+updated: 2026-12-02
 ---
 
 # Deployment requirements
@@ -26,6 +26,67 @@ In the supplied Compose files, an app ID such as `mail` maps to service
 `app-mail`; the routing service is named `gateway`. The shared library, UI
 package, CLI and desktop development tools are not additional server apps in
 this service set.
+
+## Remove the Capabilities application when upgrading
+
+The built-in Capabilities application is removed from this release. Before
+replacing your deployment files, stop and remove `app-capabilities` using the
+previous Compose configuration:
+
+```bash
+docker compose -f compose.prod.yml stop app-capabilities
+docker compose -f compose.prod.yml rm -f app-capabilities
+```
+
+Use your normal environment and infrastructure overlays for both commands.
+Wait at least three minutes after the old service stops, so any remaining
+registry lease expires before Core performs the database cleanup. Then deploy
+the new release. For Kubernetes or a custom deployment, remove the
+Capabilities workload and its service from your manifests. Remove its app-key
+mount and secret from deployment configuration once the old service is gone.
+The new release no longer publishes a Capabilities application image.
+
+There is no application-specific compatibility or registration path. An old
+container is an unknown application handled by the generic registry. Stop it
+before upgrading: graceful shutdown withdraws its routes; otherwise its last
+heartbeat lease expires within three minutes. Until expiry, an old route can
+point to the stopped service and return a gateway error. Other applications
+remain available.
+
+**Upgrading permanently deletes the removed application's own records.**
+Core removes its remembered registration and package assignment, app keys and
+service accounts with their grants, settings and domains, rail entries and
+chooser/consent preferences, notification definitions and deliveries,
+approvals and remembered approval grants, app Skill
+catalogs, app-owned Code, workflow runs/scopes and their AI admission/budget
+state, event subscriptions/outbox data, and its own capability execution and
+idempotency records. Explicit grants to this app are removed from other
+workloads' mandates; affected active mandates are paused and audited.
+
+Historical audit events, AI inference/quota and structured-run records,
+outgoing-mail messages, logging data and other providers' capability execution
+records stay, including executions called through the removed app. Core writes
+one `app.removed` audit event only when it removes or changes rows; fresh
+installations get no removal event. Direct counts separate deletions from
+changes to surviving rows; foreign-key cascades delete additional dependent
+rows. Revoked mandates owned by other applications stay unchanged. Other
+applications' data stays. Back up the database before upgrading if you need
+removed data.
+
+On large installations this transaction can extend Core startup and hold
+database locks while it deletes the old data. Wait for Core's readiness check
+to pass before starting the remaining applications.
+
+The application had no owned database schema or authored content, so there is
+no application content to export and no separate export command. The database
+schema named `capabilities` belongs to the platform and is kept. Its execution
+history is deleted only where this application was the provider.
+
+The platform capability API, mandates, `cld capabilities`, Assistant and provider
+applications continue to work. Use `cld capabilities catalog` for discovery and
+**Administration → Observability → Capabilities** for administrator inspection.
+Saved links to `/app/capabilities` and calls to its catalog-search Query no
+longer work after removal; update scripts or bookmarks that use that app.
 
 ## Code runner hosts
 
@@ -68,6 +129,83 @@ Mail's readiness check succeeds, so Mail can refuse unresolved old sends
 before Studio cleanup begins. A running container alone is insufficient.
 Custom deployments must probe `/_cloud/ready` on Mail before starting
 Assistant; Compose does not enforce this order automatically.
+
+## Remove the FAQ application when upgrading
+
+The built-in FAQ application is removed from this release. **Upgrading
+permanently deletes all FAQ entries**, including translations, audiences and
+their order. Core drops the FAQ schema even when the application is absent.
+The new release publishes no FAQ image.
+
+Before stopping the old service, export your entries with an administrator
+profile connected to the old installation. Choose an unused output filename:
+
+```bash
+cld --profile <admin-profile> faq list --json > faq-export.json
+```
+
+This command returns all entries, including IDs, translations, Markdown answers,
+audiences, positions, and creation timestamps. It needs the old running FAQ app
+and its installed `faq` CLI plugin; after removal, the API and this command are
+unavailable. Keep the JSON export as the complete source copy.
+
+To move the content into Notebooks, create a notebook and copy each question
+and Markdown answer into a note, in the desired order. Keep language variants
+in separate notes or sections. Review the notebook's sharing before copying:
+FAQ audiences are not converted into notebook access. Notebooks requires
+sign-in and notebook access; it does not replace anonymous FAQ publication.
+Export before upgrading: after the migration,
+the entries can only be recovered from a pre-upgrade backup or export.
+
+Stop and remove the old service using your previous Compose configuration,
+including your normal environment and infrastructure overlays:
+
+```bash
+docker compose -f compose.prod.yml stop app-faq
+docker compose -f compose.prod.yml rm -f app-faq
+```
+
+Wait at least three minutes after the old service stops, so any remaining
+registry lease expires before Core performs the database cleanup. Then deploy
+the new release. For Kubernetes or custom deployments, remove the
+FAQ workload and service from your manifests. Remove its app-key mount and
+secret from deployment configuration after the service is gone. Core also
+deletes the application's remembered registration, package assignment, app
+keys and service accounts with their grants, settings and domains, rail
+entries and chooser/consent preferences, notification definitions and
+deliveries, approvals and remembered approval grants, app Skill catalogs, app-owned Code, workflow runs/scopes and their AI
+admission/budget state, event subscriptions/outbox data, and its own capability
+execution and idempotency records. Explicit FAQ grants are removed from other
+workloads' mandates; affected active mandates are paused and audited.
+
+Historical audit events, AI inference/quota and structured-run records,
+outgoing-mail messages, logging data and other providers' capability execution
+records stay, including executions called through FAQ. Core writes one
+`app.removed` audit event only when it removes or changes rows; fresh
+installations get no removal event. Direct counts separate deletions from
+changes to surviving rows; foreign-key cascades delete additional dependent
+rows. Revoked mandates owned by other applications stay unchanged. Other
+applications' data stays. Back up the database before upgrading if you need
+removed data.
+
+Stopping the old FAQ service first is mandatory: restarting its old container
+would recreate an empty FAQ schema. Remove it from automatic restart and
+deployment configuration before upgrading. On large installations the cleanup
+transaction can extend Core startup and hold database locks. Wait for Core's
+readiness check to pass before starting the remaining applications.
+
+You can remove the cached CLI module with
+`cld --profile <admin-profile> plugins remove faq` after exporting.
+
+There is no application-specific compatibility or registration path. An old
+container is an unknown application handled by the generic registry. Stop it
+before upgrading: graceful shutdown withdraws its live registration; otherwise
+its last heartbeat lease expires within three minutes. The gateway and shell
+then drop its routes and footer link. Until expiry, a stopped service can still return a gateway
+error through an old route; other applications remain available. Core removes
+the remembered FAQ listing during the upgrade.
+Update bookmarks, integrations, and external links to `/faq`, `/admin/faq`, and
+`/api/faq`; those surfaces are removed without a redirect.
 
 ## Applications start with a key file and Core address
 
@@ -124,6 +262,23 @@ short-lived challenges. Core must resolve and reach each assigned host on
 TLS port 443, including through hairpin NAT or split DNS where required.
 See [Public site](/en/docs/build/public-surface#assign-and-check-domains) and
 [App domains](/en/docs/operations/app-domains).
+
+## Upgrade Core before v2 visitor pages
+
+Visitor pages built with `MinimalLayout ui="v2"` link Core's `/public/v2.css`
+instead of `global.css`. Core up to `cloud-v0.86.0` serves no `v2.css`; the
+next release serves it and declares the route beside `/public/global.css`,
+with the same caching. Deploy Core first in
+a rolling upgrade. An application on this `@k2b/cloud` that finds an older
+Core in the registry, which does not declare `/public/v2.css`, keeps linking
+that Core's `global.css`. That sheet has neither the v2 frame of a visitor page
+nor its v2 footer, so such a page shows the v1 footer and brings its frame
+inline; it stays usable until Core is upgraded. The centered card of a page
+with `measure` is a rule of the same sheet: until Core serves it, such a page
+spans the window. Nothing else changes: no environment variable, no external
+service.
+This fallback is removed once the oldest supported Core is the release that
+serves `v2.css`.
 
 ## App-paid capabilities
 
@@ -270,7 +425,7 @@ burst of large messages can still exceed the limit, and the container is
 killed and restarted.
 
 While the only Mail replica restarts, Mail pages and API requests return
-**Bad Gateway** until it is ready again. Where availability matters, run at
+**503 Service Unavailable** until it is ready again. Where availability matters, run at
 least **two Mail replicas** from the release that contains the registry fix
 for [#1561](https://github.com/k2b-dev/cloud/issues/1561) and the Mail memory
 bound from [#1571](https://github.com/k2b-dev/cloud/pull/1571), each with the
@@ -291,7 +446,7 @@ Ensure the normal browser sign-in methods remain available for confirmation.
 
 People must create personal API keys and passkeys in the browser. Automation
 that created personal API keys using OAuth tokens or API keys now receives
-`403 BROWSER_SIGN_IN_REQUIRED`; create those keys in `/me/developer` instead.
+`403 BROWSER_SIGN_IN_REQUIRED`; create those keys in `/me/security` instead.
 An older browser sign-in receives `403 REAUTHENTICATE` and requires signing in
 again. Resource and standalone service-account keys are unchanged.
 SSH public key changes of FreeIPA accounts follow the same rule: OAuth tokens,
@@ -309,7 +464,7 @@ See [the migration steps](/en/docs/reference/deprecations-and-migrations#confirm
 
 Applications built with this release may declare Action policies and return
 per-call reviews or receipts. Upgrade Core and every application that calls
-Actions, at least Assistant and Capabilities, to this release or newer first.
+Actions, including Assistant, to this release or newer first.
 Older versions still discover the Actions through derived approval metadata,
 but reject the new response shapes. Existing apps need no migration in this
 release. See [Action contract migration](/en/docs/platform/capabilities#migrate-an-application).
@@ -484,7 +639,7 @@ unchanged; do not remove or replace them.
 | NATS JetStream 2.14.3+ | Registry, coordination, durable jobs, schedules and live events | Supply `NATS_SERVERS` and one `SYNC_NAMESPACE` shared by the deployment. Use persistent storage on three nodes (default `SYNC_REPLICAS=3`) and `max_payload: 16MB` for notebook updates. The JetStream account must fit every stream's configured byte limit times its replicas; see [Reserve JetStream storage](#reserve-jetstream-storage) for the budget per application. Production can use mounted credentials and TLS through `NATS_CREDS_FILE` and `NATS_TLS_CA_FILE`; both are optional in `compose.prod.yml`. The supplied Compose wires one shared credentials path into every application service; per-application NATS credentials or a separate system credential need per-service overrides of that shared environment. |
 | Valkey / Redis-compatible service | Rate limits, caches and short-lived authentication flows | Supply `REDIS_URL`. JWT browser sessions do not use Redis session storage. |
 | Private service network | Gateway-to-app traffic, public-key retrieval and Core broker calls | Make each advertised app address reachable. Do not publish individual app, database or coordination ports. Protect cross-host traffic with authenticated TLS or an equivalent protected transport. |
-| Public gateway and HTTPS origin | Browser/API entry, callbacks, secure cookies and WebSockets | Configure DNS, ingress/TLS and `app.url` (`APP_URL` can bootstrap it). Preserve streaming, WebSocket upgrades and the `Origin` header: application live sockets signed in with a session accept only the origin of `app.url`. Only the gateway receives public application traffic. On the Cloud host, the gateway streams HTML and JSON with Brotli or gzip according to `Accept-Encoding`; ingress compression of these responses is not needed. Pass `Content-Encoding` through and do not compress or buffer SSE or NDJSON streams. Proxies and ingress must pass responses with `Cache-Control: no-transform` through without compression or any other transformation. Pass the `Sec-Fetch-Site` and `Sec-Fetch-Dest` request headers through unchanged; on the Cloud host, the gateway keeps cross-site requests and subresource loads uncompressed. Cookie-less app-domain requests without `Authorization` also compress text, JavaScript, XML and SVG, including cross-site visits. Browsers that send no Fetch Metadata headers, such as Safari before 16.4, receive uncompressed answers. The gateway waits up to 4 minutes for an app's response headers and then answers 502; a reverse proxy in front of the gateway must wait at least 5 minutes for response headers. |
+| Public gateway and HTTPS origin | Browser/API entry, callbacks, secure cookies and WebSockets | Configure DNS, ingress/TLS and `app.url` (`APP_URL` can bootstrap it). Preserve streaming, WebSocket upgrades and the `Origin` header: application live sockets signed in with a session accept only the origin of `app.url`. Only the gateway receives public application traffic. On the Cloud host, the gateway streams HTML and JSON with Brotli or gzip according to `Accept-Encoding`; ingress compression of these responses is not needed. Pass `Content-Encoding` through and do not compress or buffer SSE or NDJSON streams. Proxies and ingress must pass responses with `Cache-Control: no-transform` through without compression or any other transformation. Never let a proxy or optimizer strip HTML comments from pages (for example mod_pagespeed `remove_comments`): server-rendered islands carry their data in them and show an error without it. Pass the `Sec-Fetch-Site` and `Sec-Fetch-Dest` request headers through unchanged; on the Cloud host, the gateway keeps cross-site requests and subresource loads uncompressed. Cookie-less app-domain requests without `Authorization` also compress text, JavaScript, XML and SVG, including cross-site visits. Browsers that send no Fetch Metadata headers, such as Safari before 16.4, receive uncompressed answers. After the upload finishes (immediately for bodyless requests), a JavaScript deadline gives the app 240 seconds to send response headers, then the gateway answers `504 upstream_timeout`. A reverse proxy in front of the gateway must allow the upload time plus at least 5 minutes for response headers. This deadline is separate from application idle timers and the coarse upstream response-body idle limit; see [Silent HTTP requests](/en/docs/operations/scaling-and-shutdown#diagnose-silent-http-requests). |
 | Clock synchronization | JWT expiry and short-lived invocations | Synchronize all hosts; invocation clock-skew tolerance is two seconds. |
 | Browser for diagrams | Mermaid diagrams in Notebooks and rendered Markdown | Users on Safari need Safari 17.4 or later (iOS and iPadOS 17.4 or later). Mermaid 12 targets ES2024 and is not transpiled for older browsers. |
 
@@ -745,9 +900,10 @@ to Chromium. Scheduled chat routines are retired, and Studio RSQL
 `database` grants are unavailable in runner chat scripts. Use application
 capabilities for data access.
 
-Lasting Code can use its own lazy database. Configure RSQL 1.1.0 through Core's
-`core.code.rsql_url`, secret `core.code.rsql_api_token` and
-`core.code.rsql_allowed_targets` settings. No environment variable is needed.
+Lasting Code can use its own lazy database through the shared application
+connection. Configure RSQL 1.1.0 through `rsql.url`, secret `rsql.api_token` and
+`rsql.allowed_targets`. Existing Code connection settings migrate automatically;
+see [Shared application databases](/en/docs/operations/runtime-configuration#shared-application-databases). No environment variable is needed.
 `core.code.database_bytes` limits each Code's storage. Keep the original RSQL
 server reachable for execution and deletion; changing the URL does not migrate
 databases. Code without database calls continues to run without RSQL.
@@ -803,7 +959,6 @@ or mutate real data without approval.
 | [OAuth](/en/apps/oauth) (`oauth`) | Baseline; same database as Core; direct Core origin and an enrolled `oauth` app key (or matching legacy broker secret). Readiness probes Core before OAuth migrations. | Register external clients with exact callbacks and access rules. OAuth needs no workload credential and never receives Core's KEK. | Fetch discovery, then complete a test authorization-code/PKCE flow and refresh a token. For headless CLI sign-in, also approve one `cld login --device` code at `/oauth/device` and, with Cloud Login approval enabled, one `cld login --user` request on a paired device. Discovery alone is insufficient. |
 | [Proxy Auth](/en/apps/proxy-auth) (`proxy-auth`) | Baseline | Configure a proxy-auth client and the external reverse proxy's forward-auth/callback integration. This is not an OAuth-client requirement. | Check denied and permitted access to one test upstream through that reverse proxy. |
 | [API Docs](/en/apps/api-docs) (`api-docs`) | Baseline | Registered applications must publish reachable OpenAPI endpoints to appear as usable sources. | Open `/app/api-docs`, select an installed app, and load its specification. |
-| [Capabilities](/en/apps/capabilities) (`capabilities`) | Baseline | Core's dispatcher and the selected provider apps. The Capabilities app is a UI, not a prerequisite for other apps to call capabilities. | Open `/app/capabilities` and execute a permitted read-only query against an installed provider. |
 | [Dashboard](/en/apps/dashboard) (`dashboard`) | Baseline | Selected widget-provider apps and Core's widget proxy; no fixed requirement to install every provider. | Open `/app/dashboard`; verify a selected provider's widget and its unavailable state when that provider is absent. |
 | [Pulse](/en/apps/pulse) (`pulse`) | Baseline; included in development and production Compose; boots ready before ClickHouse setup | [Dedicated ClickHouse 26.9+](#provide-clickhouse-for-pulse) is required to use Pulse. A Cloud admin connects it under Administration → Pulse. Each base owns a database and read user. Ingestion requires configured sources, source-bound credentials and producers. The release workflow publishes the Pulse image. | Ingest a disposable batch through its source credential and inspect source health. |
 
@@ -812,13 +967,12 @@ or mutate real data without approval.
 | App ID | Startup requirements | Feature dependencies and configuration | Functional check |
 | --- | --- | --- | --- |
 | [Contacts](/en/apps/contacts) (`contacts`) | Baseline | No additional external service for contact books and records. Cross-app use requires whichever consumer/provider is selected. | Create and read a disposable contact in a test book; verify another account's access boundary. |
-| [FAQ](/en/apps/faq) (`faq`) | Baseline | No additional external service for authored FAQ content. | Publish a test entry and verify its intended visibility on `/faq`. |
 | [Files](/en/apps/filesv2) (`filesv2`) | Baseline; application-owned storage assignments | Filegate 7.1.0 with independent roots, backend token, a browser-reachable public origin outside Cloud cookie scope, and exact CORS origins. Personal and group Cloud storage requires local Linux identities; [machine storage](/en/docs/identity/files-machine-storage) uses independent ownership, explicit path grants and the existing Filegate service identity without Unix provisioning. FreeIPA requires valid POSIX identities and root `execution: true` with the explicitly configured Unix-execution daemon privileges. Set `managed: true` only for exclusive Filegate writers; keep it false with external writers. File references survive rename and move only on Filegate 7 roots with `index: true` and `managed: true`. Optional: Collabora Online 26.04 or later with its own browser-reachable address and TLS; Collabora must reach Cloud's public address (or the configured WOPI origin) and Cloud must reach Collabora. Several Collabora instances need sticky routing on `WOPISrc`. | Inspect existing storage in `/admin/filesv2`, browse an authorized directory and download through a lease. Verify external filesystem additions and denied access. With Collabora configured, open one `odt` from two sessions, save, and inspect history according to the root cooldown. Verify conflicts on managed roots; unmanaged roots provide only best-effort conflict checks. Test the real mount and export before production acceptance. |
 | [Grids](/en/apps/grids) (`grids`) | Baseline | Files are stored in Postgres (`grids.max_file_size_mb` controls upload size). Document PDF rendering requires Gotenberg. Workflow email uses notifications as app `core` and requires a [default outgoing mail sender profile](/en/docs/operations/outgoing-mail). Other workflow integrations require their selected providers. | Create a test base/table/record; upload a small file. If documents are enabled, render a test PDF. |
 | [Mail](/en/apps/mail) (`mail`) | Baseline; an unconnected mailbox is not proof of provider readiness | Mailbox synchronization and delivery require configured IMAP/SMTP endpoints, TLS, credentials and network-policy approval. Users connect their own mailboxes through IMAP/SMTP; managed Google/Microsoft browser authorization is not available. Incoming automations need Mail's workload credential and mandates; AI steps need AI configuration, Spaces actions need Spaces. Recipient suggestions and participant contacts need the contact-directory app, Contacts by default (**Administration → Mail → Contact directory** or `cld mail admin contact-directory`). | Verify a test mailbox connection and synchronization; send only to an approved test recipient. Exercise one permitted automation if enabled. |
 | [Notebooks](/en/apps/notebooks) (`notebooks`) | Baseline | Live collaboration requires WebSockets. Notes and attachments use Postgres. PDF export requires Gotenberg. External images additionally require outbound HTTPS from the Notebooks container to a public image address without redirects. An export reveals the server's egress address and the export time to the image host. S3 snapshots need per-notebook endpoint, region, bucket and credentials; they are optional. `notebooks.reindex_cron` and `notebooks.snapshot_cron` schedule maintenance. BM25 ranking is optional; see [Optional BM25 search ranking](#optional-bm25-search-ranking). | Edit a test note from two sessions; reload it and download an attachment. If snapshots are enabled, run and inspect one snapshot. |
 | [Spaces](/en/apps/spaces) (`spaces`) | Baseline | Live updates require WebSockets. Attachments use Postgres. Mail-backed invitations require Mail and an authorized sender/mailbox. Calendar weather uses the shared weather service; the Weather app UI is not required for that in-process feature. | Create a disposable item/event, verify live updates and reload; test invitations only if configured. |
-| [Venues](/en/apps/venue) (`venue`) | Baseline | No additional external service for venue records, hours, shifts and feedback. | Create a test venue and verify its public status page and intended staff-only access. |
+| [Venues](/en/apps/venue) (`venue`) | Baseline | No additional external service for venue records, hours, shifts and feedback. Menu images need the platform [object store](/en/docs/operations/object-store); without it, a save with a new menu image answers 503 `storage_not_configured` and everything else works. Image addresses are public to anyone who has them. | Create a test venue and verify its public status page and intended staff-only access. With an object store, save a menu item with an image and open its address without signing in. |
 
 ### Directory and utility applications
 
@@ -865,8 +1019,8 @@ server.
 Administrators can allow internal administrator-configured endpoints with the settings
 `gateway.webhook_allowed_targets` owned by Gateway operations (default empty,
 public targets only),
-`core.code.rsql_allowed_targets` owned by Core (default `rsql`, for the
-Code database URL; edit under **Administration → Code → Limits**), and
+the platform-owned `rsql.allowed_targets` (default `rsql`, for all application
+database connections; edit under **Administration → Code → Limits**), and
 `outgoing_mail.allowed_targets` owned by the platform (default empty, covering both SMTP
 and bounce IMAP). Administrators edit them under **Observability → Health
 check** and under
@@ -1226,11 +1380,19 @@ Spaces adds read-only `calendar.list` and `calendar.events` Queries and
 `GET /api/spaces/calendar/sources` and `GET /api/spaces/calendar/events` for
 unbound user-backed callers, and the read-only page `/app/spaces/calendar`
 (**Calendar** in the Spaces sidebar), which shows every source a person can
-read. The existing Space iCal link and `event.agenda` remain available. No new service, configuration, migration, or subscription is
+read. The existing Space iCal link and `event.agenda` remain available. No new service, configuration, or subscription is
 needed. Verify source discovery and one authorized event read after upgrading;
 a healthy container alone does not prove that the caller can read a calendar.
 The aggregate reader has a 42-day view range, 100-calendar selection,
 60-call/six-concurrent-call budget, 4 MiB page budget, and caller deadline.
+
+Spaces builds two additional per-Space due-date indexes in the background
+after migration. Startup and calendar reads continue while they build;
+reads can take longer until the indexes are ready. Verify a busy week's
+entries on every day after upgrading. The first HTML carries the days in
+view and their display fields; opening an entry loads its details.
+An incomplete-calendar warning remains after a successful detail read;
+use **Try again** to reload the calendar.
 
 ### Enable Code access to Spaces
 
@@ -1816,6 +1978,41 @@ everyone whose settings were already converted, because their old settings are
 empty. After the rollout, open the dashboard, select **Edit**, move a widget,
 select **Done**, and reload: the widget stays where you put it.
 
+### Render dashboard widgets on the server
+
+The Dashboard's server render now asks Core for the board's widgets with the
+signed-in person's own credentials, through the same `POST /api/widgets/v1`
+the browser uses, and waits at most 160 ms. Widgets that answer in time are in
+the first page; the others load in the browser as before. It needs no
+configuration change. Each dashboard page view now makes one widget request
+from the Dashboard to Core before the page is sent, and the browser then asks
+only for the widgets still missing. A widget that answers within the budget is
+called once per view, as before. A widget that misses it is called twice: Core
+starts it for the server render, which stops waiting after 160 ms, and the
+browser asks for it again. Count that second call when an application's widget
+is slow. A Core without `POST /api/widgets/v1` answers with an error, and
+every widget then loads in the browser.
+
+### Show the start page's new widget kinds
+
+The start page runs on UI v2, and widgets gain block kinds for a day bar, a
+figure with a range, a history in slots, and rows with a time, a colour,
+people, filled places and a deed, plus a headline for the line under the
+greeting. See [Choose a block](/en/docs/platform/dashboard-widgets#choose-a-block).
+It needs no configuration change.
+
+Deploy Core and the Dashboard before Spaces, Venue, Weather, Gateway Ops, and
+Accounts. An older Core rejects the new block kinds, so a widget of a newer app
+shows as failed until Core is updated. Older applications keep working with
+the new Core and Dashboard.
+
+The Gateway Ops platform widget now reads the last 24 hours of traffic from the
+minute rollups in one bounded statement per call. The Weather widget for one
+place reads the cached full forecast instead of the current weather alone, so a
+cache miss makes two provider requests instead of one. The Accounts widget
+reads the first few pending requests in one more bounded statement when there
+are any.
+
 ### Hold back browser notifications during quiet time
 
 Deploy the updated platform package and Core together to enable
@@ -1861,6 +2058,20 @@ current permissions, including revocation after resolution. Missing access,
 offline apps and missing destinations show Core's 404 page. Existing readers
 without links keep working through capability calls. See
 [Resource links](/en/docs/platform/capabilities#resource-links).
+
+### Draw the widget kinds in capability views
+
+Capability views gain `Timeline`, `List`, `Figure`, `Ticks`, `Status` and
+`Links`. Core and applications may be updated in any order, and no
+configuration or database migration is needed. Until Core runs the release
+with these kinds, it asks for view level 1, and updated applications answer it
+with the same words as text. During a rolling update, replicas of both releases
+may answer, so a result reads as text or as a drawing.
+
+A result that Core kept for a retried Action follows the level of whoever
+retries. An open approval whose recorded view cannot be shown any more says
+that it needs a new review; people decline it and ask for a new one. See
+[View levels](/en/docs/platform/capability-views#view-levels).
 
 ### Bound and expire workflow events
 
@@ -2133,19 +2344,7 @@ recovery after a lost response.
 
 ## Optional BM25 search ranking
 
-Help publication and native full-text search require the Core-managed Postgres
-schema. Every supported PostgreSQL version (15 to 17) provides this baseline.
-Apps renew their Help collection through the existing app heartbeat; Core owns
-bounded cleanup of expired collections. See [In-product Help](/en/docs/platform/help).
-
-On upgrade, Core adds four columns to `help.documents` during setup: `kind`,
-`needs`, `next_id`, and `related`. Update Core before applications that publish
-Help. Until Core adds the columns, an updated application that publishes Help
-fails its first registration and does not start. Every application republishes
-its Help once after its update because the manifest revision changed. Old
-collections expire as usual after six minutes without renewal.
-
-Help, Notebooks, Mail, Assistant conversations, AI memories, and AI Skills
+Notebooks, Mail, Assistant conversations, AI memories, and AI Skills
 search with native PostgreSQL full-text search. BM25 ranking with
 `pg_textsearch` is optional; it changes the order of matches, not which
 matches a user may see. This integration was verified with `pg_textsearch`
@@ -2163,7 +2362,6 @@ first: enabling BM25 is easy to undo only while the library is still loaded.
 
 | Application | BM25 indexes |
 | --- | --- |
-| Help (Core) | `help.help_bm25_english_idx`, `help.help_bm25_german_idx`, `help.help_bm25_simple_idx` |
 | Assistant conversations (Core) | `ai.conversations_search_bm25_idx`, `ai.messages_search_bm25_idx` |
 | AI memories (Core) | `ai.memories_search_bm25_idx` |
 | AI Skills (Core) | `ai.skills_search_bm25_idx` |
@@ -2176,12 +2374,11 @@ package is installed. Without the preload this fails and setup continues with
 native search. With the preload and a database role that may create the
 extension, it succeeds. A Postgres image that preloads `pg_textsearch`
 therefore creates the extension and the AI and Notebooks indexes on the next
-start, and from then on the database needs the library. Core sets up Help
-before its AI, so the Help indexes follow on the second Core start, and Mail
+start, and from then on the database needs the library. Mail
 builds its index on its first start after the extension exists. Run step 3
 before restarting to create every index in one pass.
 
-Help and Mail check extension and index availability on every search, so
+Mail checks extension and index availability on every search, so
 running processes use the indexes once they are ready. Assistant
 conversations, AI memories, AI Skills, and Notebooks check once per process
 and use new indexes after Core or Notebooks restarts. If the extension or an
@@ -2213,9 +2410,6 @@ Native search cannot take over, because it reads the same tables:
 
 - Core setup stops with this error, so Core does not start. Notebooks setup
   fails the same way.
-- Any application, built-in or not, that publishes Help content the database
-  does not hold yet, for example after an upgrade, does not start: it writes
-  those articles to `help.documents` when it starts.
 - Mail usually starts, but conversation lists, messages, search, and
   synchronization fail, because they read and write `mail.message_contents`.
   An upgrade whose Mail setup changes that table stops Mail setup too.
@@ -2529,8 +2723,9 @@ this admission owner before enabling freeze. Snapshot flushes add the Sync mutex
 a 120-second renewable lease; existing atomic snapshot guards remain required
 while older workers are present during a rollout.
 
-Deploy Cloud's pinned Sync 7.1.1 with the room update. It prevents an idle
-document consumer from reporting a false retention gap when another
+Deploy Cloud's pinned Sync 7.2.0 with the room update; first follow the
+[scheduler permissions and rollout steps](/en/docs/operations/nats-operations#upgrade-to-sync-720). It includes the 7.1.1 fix that prevents
+an idle document consumer from reporting a false retention gap when another
 document's safely persisted prefix is pruned. Join gaps still use the stored
 snapshot coverage and adapter recovery contract.
 

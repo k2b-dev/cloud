@@ -46,7 +46,7 @@ export default function CustomerDeliveries(props: Props) {
             />
           }
           end={
-            <Button variant="primary" icon="plus">
+            <Button variant="primary" floats icon="plus">
               Einlieferung
             </Button>
           }
@@ -128,8 +128,8 @@ export default function CustomerDeliveries(props: Props) {
                 <Facts
                   inline
                   items={[
-                    { label: "Quittung", value: "Q-2611-00009" },
-                    { label: "Vertrag", value: "VT-2610-00031" },
+                    { label: "Quittung", value: <Text href="/receipts/q-2611-00009">Q-2611-00009</Text> },
+                    { label: "Vertrag", value: <Text href="/contracts/vt-2610-00031">VT-2610-00031</Text> },
                   ]}
                   end={
                     <Button variant="text" icon="printer">
@@ -143,11 +143,25 @@ export default function CustomerDeliveries(props: Props) {
                 title="EL-2610-00031"
                 count={6}
                 meta="angekommen 14. Okt."
-                state={<Chip status="warn">Wartet auf Abholung</Chip>}
+                state={
+                  <Chip status="warn" quiet>
+                    Wartet auf Abholung
+                  </Chip>
+                }
               >
                 <Text>2 Artikel sind nicht verkauft und warten auf Abholung bis 12. Dez.</Text>
               </Group>
-              <Group icon="package" title="EL-2609-00017" folded state={<Chip status="ok">Ausgezahlt</Chip>} />
+              <Group
+                icon="package"
+                title="EL-2609-00017"
+                folded
+                state={
+                  // done is quiet: a grey dot and its word, no green
+                  <Chip status="neutral" quiet>
+                    Ausgezahlt
+                  </Chip>
+                }
+              />
             </>
           )}
         </Section>

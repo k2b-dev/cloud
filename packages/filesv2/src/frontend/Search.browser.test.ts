@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
 import { appHostCss } from "../../../ui/test/app-host-fixture";
-import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { launchBrowser, pageErrors } from "../../../ui/test/browser";
 
 // The real Browser in its search states, with fictional data; marks, chips and row geometry need a layout engine.
 const ui = new URL("../../../ui/", import.meta.url).pathname;
@@ -78,6 +78,14 @@ const open = async (options: BrowserContextOptions, hash: string, lang = "en") =
 };
 /** Another state of the same page: the harness follows the hash without loading again. */
 const show = (tab: Page, hash: string) => tab.evaluate((next) => (window.location.hash = next), hash);
+/**
+ * Reduced motion makes these rows static. Visibility forces their layout; loaded fonts make its measurements final.
+ * Do not wait for a document resize or paint event: WebKit can defer its first delivery even with these rows laid out (#5003).
+ */
+const searchRowsReady = async (tab: Page, selector: string) => {
+  await tab.locator(selector).first().waitFor();
+  await tab.evaluate(() => document.fonts.ready);
+};
 const requested = async (tab: Page) => JSON.parse((await tab.getAttribute("#root", "data-search")) ?? "undefined");
 const box = (tab: Page, selector: string) =>
   tab.$eval(selector, (element) => {
@@ -96,6 +104,7 @@ describe("Files search in a browser", () => {
       const loadingLabel = lang === "de" ? "Suche läuft…" : "Searching…";
       const selectLabel = lang === "de" ? "Auswählen" : "Select";
       try {
+        await searchRowsReady(tab, ".filesv2-list__row");
         const row = tab.locator(".filesv2-list__row", { hasText: "Rechnung Oktober.pdf" });
         expect(await row.locator(".filesv2-list__name mark").allTextContents()).toEqual(["Rechnung"]);
         expect(await row.locator(".filesv2-list__detail").textContent()).toBe("Kunden/Bäckerei Sonnenschein");
@@ -116,7 +125,6 @@ describe("Files search in a browser", () => {
         expect(await tab.getByRole("radiogroup", { name: lang === "de" ? "Ansicht" : "View" }).isVisible()).toBe(false);
         expect(await tab.locator(".filesv2-toolbar").getByText(loadingLabel, { exact: true }).isVisible()).toBe(false);
         expect(await tab.getByRole("button", { name: selectLabel, exact: true }).isVisible()).toBe(true);
-        await settled(tab);
         const heights = await tab.$$eval(".filesv2-list__row", (rows) => rows.map((item) => item.getBoundingClientRect().height));
         expect(new Set(heights)).toEqual(new Set([40]));
         const mark = await row.locator(".filesv2-list__name mark").evaluate((element) => {
@@ -130,8 +138,7 @@ describe("Files search in a browser", () => {
         const toolbar = await box(tab, ".filesv2-toolbar");
         const firstHit = await box(tab, ".filesv2-list__row");
         await show(tab, "loading");
-        await tab.waitForSelector(".filesv2-search-loading");
-        await settled(tab);
+        await searchRowsReady(tab, ".filesv2-search-loading__row");
         // Nothing above the results moves, and the placeholder rows sit where the hits were.
         expect(await box(tab, ".filesv2-toolbar")).toEqual(toolbar);
         expect(await tab.locator(".filesv2-toolbar").getByText(loadingLabel, { exact: true }).isVisible()).toBe(true);
@@ -141,8 +148,7 @@ describe("Files search in a browser", () => {
         expect(rows[0]!.top).toBe(firstHit.top);
         expect(await tab.locator(".filesv2-list__row").count()).toBe(0);
         await show(tab, "results");
-        await row.waitFor();
-        await settled(tab);
+        await searchRowsReady(tab, ".filesv2-list__row");
         expect(await box(tab, ".filesv2-toolbar")).toEqual(toolbar);
         expect(await box(tab, ".filesv2-list__row")).toEqual(firstHit);
         expect(await tab.locator(".filesv2-toolbar").getByText(loadingLabel, { exact: true }).isVisible()).toBe(false);

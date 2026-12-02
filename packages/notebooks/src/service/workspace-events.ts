@@ -76,8 +76,13 @@ const resolveNoteShortId = async (noteId: string | null, tx: TransactionSQL): Pr
   return row?.short_id ?? null;
 };
 
-type NoteHint = { id: string; shortId: string; notebookId: string; historyIncomplete?: boolean };
-const noteRef = (note: NoteHint) => ({ id: note.id, shortId: note.shortId, historyIncomplete: note.historyIncomplete });
+type NoteHint = { id: string; shortId: string; notebookId: string; historyIncomplete?: boolean; appearance?: boolean };
+const noteRef = (note: NoteHint) => ({
+  id: note.id,
+  shortId: note.shortId,
+  historyIncomplete: note.historyIncomplete,
+  ...(note.appearance ? { appearance: true } : {}),
+});
 
 export const noteCreated = (note: NoteHint & { createdAt: string }, tx: TransactionSQL): Promise<void> =>
   publish(tx, { v: 1, type: "note.created", notebookId: note.notebookId, note: noteRef(note) });

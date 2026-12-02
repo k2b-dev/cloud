@@ -114,9 +114,9 @@ test("the shipped loader binds logger inside the isolate and keeps terminal erro
           .replace("if (output) globalThis.console = { ...output.console };", "");
         return {
           getEntrypoint: () => ({
-            run: async (name: string, input: unknown) => {
+            fetch: async (request: Request) => {
               const module = await import(`data:text/javascript;base64,${Buffer.from(entry).toString("base64")}`);
-              return new module.default({ cloud: transport }).run(name, input);
+              return new module.default({ cloud: transport }).fetch(request);
             },
           }),
         };
@@ -158,6 +158,7 @@ test.each(["chat", "test"])("the shipped %s loader boots the Assistant runtime w
   const context = createContext({
     crypto,
     Blob,
+    Response,
     File,
     URL,
     AbortController,
@@ -208,10 +209,9 @@ test.each(["chat", "test"])("the shipped %s loader boots the Assistant runtime w
           );
           return {
             getEntrypoint: () => ({
-              run: (name: string, input: unknown) => {
-                context.name = name;
-                context.input = input;
-                return runInContext("new Entry({cloud: transport}).run(name,input)", context).catch((error: unknown) => {
+              fetch: (request: Request) => {
+                context.request = request;
+                return runInContext("new Entry({cloud: transport}).fetch(request)", context).catch((error: unknown) => {
                   failures.push(error);
                   throw error;
                 });

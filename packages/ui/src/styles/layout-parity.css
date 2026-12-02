@@ -2105,6 +2105,11 @@ html {
   gap: 0;
 }
 
+/* In the column, title and status each keep to the heading's width, so neither runs under the actions at the end. */
+.k2b-ui .k2b-floating-window[data-mobile="true"]:not([data-state="minimized"]) .k2b-floating-window__status {
+  max-width: 100%;
+}
+
 .k2b-ui .k2b-floating-window[data-mobile="true"]:not([data-state="minimized"]) .k2b-floating-window__title {
   max-width: 100%;
   font-size: 0.9375rem;

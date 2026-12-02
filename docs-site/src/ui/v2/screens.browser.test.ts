@@ -35,6 +35,9 @@ const screens = {
   table: "table",
   // the states of the primitives (no mockup of its own): only the layout rules
   keys: "keys",
+  // a record's own head (accounts-v2-mockup v4): only the layout rules here, its numbers in their own test below
+  accountRecord: "account-record",
+  groupRecord: "group-record",
 } as const;
 
 /** Boxes relative to the workspace, measured in the mockup at 1440 × 900 and 390 × 844 (left,top width×height). */
@@ -69,7 +72,9 @@ const mockup: Record<keyof typeof screens, Record<number, Record<string, [string
       cells: [".k2-cells", "250,166 1125x117"],
       section: [".k2-sec", "250,283 765x181"],
       todo: [".k2-sec .k2-row", "250,335 765x60"],
-      facts: [".k2-facts", "1016,499 359x200"],
+      // the mockup's 200 px and two rows of 32 px more: the kinds of the head ("Kundentyp", "Art") also stand in the
+      // facts, since on the phone they give way to the name (decision of 27.11., #4465)
+      facts: [".k2-facts", "1016,499 359x264"],
       // the rail of the shell beside the app: its logo and the open app (Kunden)
       railLogo: [".ui-v2-rail__logo", "-44,4 32x32"],
       railApp: [".ui-v2-rail__app[data-current]", "-48,92 40x36"],
@@ -86,7 +91,8 @@ const mockup: Record<keyof typeof screens, Record<number, Record<string, [string
   // akte-einlieferungen.html
   deliveries: {
     1440: {
-      section: [".k2-sec", "250,101 1125x945"],
+      // the pane's last section draws no line under it (#4887), so it ends 1 px above the mockup's 945
+      section: [".k2-sec", "250,101 1125x944"],
       group: [".k2-group", "270,185 1085x254"],
       groupHead: [".k2-gh", "271,186 1083x56"],
       steps: [".k2-steps", "271,286 1083x72"],
@@ -98,7 +104,8 @@ const mockup: Record<keyof typeof screens, Record<number, Record<string, [string
     },
     390: {
       // mockup v17: the steps stand 12 px apart on the phone, so all below them moves 16 px down
-      section: [".k2-sec", "0,101 390x1421"],
+      // no line under the pane's last section (#4887): 1 px above the mockup's 1421
+      section: [".k2-sec", "0,101 390x1420"],
       group: [".k2-group", "16,205 358x382"],
       groupHead: [".k2-gh", "17,206 356x84"],
       steps: [".k2-steps", "17,354 356x148"],
@@ -108,6 +115,8 @@ const mockup: Record<keyof typeof screens, Record<number, Record<string, [string
     },
   },
   keys: { 1440: {}, 390: {} },
+  accountRecord: { 1440: {}, 390: {} },
+  groupRecord: { 1440: {}, 390: {} },
   // tabelle-grids.html; the table is wider than its column and scrolls sideways
   table: {
     1440: {
@@ -472,7 +481,8 @@ describe("v2 demo screens keep the mockup", () => {
           atEnd: Math.round(box.right - Number.parseFloat(getComputedStyle(bar).paddingRight) - search.right),
         };
       });
-      expect(found).toEqual({ path: 0, search: [36, 36], atEnd: 0 });
+      // Phone fields grow to 44 px high; the folded icon keeps its 36 px place in the head.
+      expect(found).toEqual({ path: 0, search: [36, 44], atEnd: 0 });
     } finally {
       await page.close();
     }

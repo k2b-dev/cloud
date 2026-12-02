@@ -16,9 +16,39 @@ Open orders of a workshop: the sidebar holds the app's places, the head holds th
 
 The workspace decides from its own width, on the server's page too, so nothing jumps when the page comes alive. Switch the example to 1024 and 390 px to see each.
 
-- **Tablet:** where the sidebar at its default width does not fit beside every column at its minimum, it becomes a drawer behind a button at the start of the head. A declared `detail` counts also while it is closed, so the sidebar does not jump when an entry opens.
-- **Phone (below 768 px):** the sidebar leaves, and head actions hide unless they have `keep`. The main action floats at the bottom right from `Workspace primary`. The list is the page; an open entry is a page of its own.
-- **One way back:** on the phone, the open entry's `Pane back` is the one way back to the list, with the list's address as `href`. The close × of its head gives way there, so there are never two.
+- **Tablet:** where the sidebar at its default width does not fit beside every column at its minimum, it becomes a drawer behind a button at the start of the head. A workspace without a head draws no row for that button: it stands at the start of the first column's head or status row, which moves its content past it. A declared `detail` counts also while it is closed, so the sidebar does not jump when an entry opens.
+- **Context column:** in a split of one main column and a `Pane side` after it, the context stands beside only where the split holds both at their default widths. With less it gives way to the end of the main column at its full width, and the split scrolls in one piece: the main column is never squeezed, and nothing hides. `side={{ from: 1400 }}` asks for a large screen (a table that needs its room). It needs no room of the workspace, so the sidebar never becomes a drawer for it. A list, its reader and an info column stay beside each other as before. Put `side` on the inner column only: an outer `Pane detail` with `side` becomes the list's context column and moves under the list. A split with no measuring place above it (in a dialog, a sidebar, outside a `Workspace`) never gives way.
+- **A split inside a column:** a column whose content is a split (a list of folders beside the files) asks the workspace for what the panes of that split need beside each other, so the sidebar becomes a drawer before the split runs past the window. A detail in it counts through the workspace's `detail`, open or closed (Files: `detail={320}`), so the sidebar does not jump when it opens. What stands in a dialog or a popover asks the workspace behind it for no room.
+- **Across list and detail:** `top` holds what belongs to the page as a whole, such as the figure of a mirror with its last sync and its exceptions. It stands under the head and spans every column, so it keeps its place and its width when an entry opens beside the list; a line parts it from the columns. On the phone it scrolls away with the list and gives way while an open entry is the page.
+- **A detail that grows:** the same part inside a `Pane detail`, under its one head: what it is on the left, who and what happened in a `Pane side` on the right. From a window of ~1680 px beside a list of 640 px it stands in two columns, below that in reading order.
+- **Phone (below 768 px):** the sidebar leaves, and every head action stays (`keep` is deprecated and changes nothing). The main action floats at the bottom right from `Workspace primary`; its twin in the head or in a status row carries `floats` and leaves there. A head gives way only when it holds nothing but where the page stands: its path, its search and that twin. Any other control, such as a menu "…", keeps the head at its height. The list is the page; an open entry is a page of its own.
+- **One way back:** on the phone, the open entry's `Pane back` is the one way back to the list, with the list's address as `href`. Mark the close × of its head `Button closes`: it gives way there, so there are never two.
+- **Details as a sheet:** a detail that belongs to what stays beside it, such as a note's details, takes `phone="sheet"`: on the phone it opens as a sheet over the note instead of a page of its own. The note stays in sight behind it, dimmed, with its head; the sheet starts 14 px below the top with a grip and scrolls inside. A swipe down, a tap on the dimmed note, Escape and its head's × (`closes`, which stays here) all take its `back`, and while it is open the focus stays inside. It is a sheet from the server's first picture, so nothing moves when the page wakes; on a wide screen it is the detail beside as before.
+- **Narrow head:** below 600 px a head control with a symbol keeps only the symbol; its words stay its name. A menu keeps its chevron.
+- **The bar names the page:** a pane with `back` and no `head` of its own, such as an editor whose name stood in the workspace's head, shows its `label` after the way back on the phone: "‹ Werkstatt  Notizen.md". The way back takes at most half the bar and is cut first; its whole name stays its hint.
+
+## Keep dragged widths on reload
+
+`Pane.Split persist` and `Table persist` use the same standalone cookie contract. Read the request cookie on the server with `readWidthCookie(cookieHeader, key)` from `@k2b/ui/v2`. Pass `{ key, widths, max }` to `persist` on both the server and the island; pass only the decoded widths to the browser. The server already renders the retained widths, and hydration never reads a newer browser cookie to change them. A server-only workspace uses `attachWorkspaces()` to make its grips live and writes the same cookie.
+
+```tsx
+const persist = { key: "orders-list", widths: readWidthCookie(cookieHeader, "orders-list"), max: 640 };
+<Pane.Split persist={persist}>
+  <Pane label="Orders" persistIndex={0} width={{ min: 240, default: 320 }}>{orders}</Pane>
+  <Pane label="Order">{detail}</Pane>
+</Pane.Split>
+```
+
+Give each layout a stable, app-prefixed key of 1–64 letters, digits, underscores or hyphens; change the key when its meaning changes. Give each persisted pane a unique, stable `persistIndex` from 0 to 63; a pane without one stays transient. Keep its index when conditional siblings open, close or remount. Table columns use their array index, so keep their order stable. `max` is the application's largest retained width in CSS px, at least each resizable column's minimum. The grip also respects the available room. Missing or malformed values keep today's defaults; finite numbers are rounded and clamped to the column minimum and this maximum. Fixed columns and the table's rest column never take persisted widths.
+
+One `k2_widths_<key>` cookie holds a URI-encoded JSON array of pixel widths by pane slot or table column index (`null` for unchanged columns), at most 64 entries and 2048 encoded value bytes. Writes reuse `@k2b/stdlib` cookie utilities: one year, `Path=/`, `SameSite=Lax`, and `Secure` on HTTPS. Keep a small fixed set of layout keys per app. These preferences belong to the browser, contain no domain data and grant no access.
+
+## No head without a reason
+
+A head stands above the columns only when it adds something: the views of a list, the identity of a record with its facts or tabs, a list's filters and order. Where it would only say where the page stands, with a search and the main action, leave `head` out: the current row in the sidebar shows the place, and the workspace draws no head row on any width.
+
+- The main action and the app's search stand at the top of the sidebar, as symbols at the end of the app's name: `Nav primary` and `Nav actions`. The search opens Cloud's search with the app as its scope (`requestGlobalSearch({ scope })` from `@k2b/cloud`), never a field of its own.
+- On the phone the sidebar leaves: `Workspace primary` floats, and the shell's search stands for the app's. Pass the main action to both.
 
 ## Tabs or path?
 
@@ -26,13 +56,18 @@ The workspace decides from its own width, on the server's page too, so nothing j
 
 - Views of the same thing: "Offen", "Diese Woche", "Erledigt", or the areas of a record.
 - They stand in the head `Bar start` beside the actions, or as the `head` of a `Pane`.
-- A tab without room hides whole and joins the menu tab ("Weitere").
+- A tab without room hides whole and joins the menu tab ("Weitere"); its focus moves to the menu tab, never to the page.
+- The open tab stays on the line; it moves up beside the tabs that leave it room. Only where not even it has room does the menu tab stand for it.
+- The 2 px line uses the app's readable ink in each theme, including on the menu tab that stands for the open tab; without an app colour it keeps the default blue.
 
 ### Path
 
 - Where a sub-page stands: "Lager › Halle 1"; the last item is the page itself.
-- It stands in the head `Bar start` instead of tabs.
+- It stands in the head `Bar start` instead of tabs, and takes the room the actions leave; the actions keep their words.
+- Without room the places before the page shorten first, each down to its own width or 12 characters; the page itself shortens last, with "…".
+- When the places do not fit even at that least, they go into a "…" that opens them as a menu: first the ones between the first place and the parent (from four places on), then all of them. The server sends every place, shortened; only a path without room even so folds, once, in the browser.
 - On the phone the head with a path is hidden, and the shell's bar names the page.
+- In an `Inline` with a chip after it (a folder's sharing) the path behaves the same; on the phone it gives way there too while the chip stays.
 
 ## Parts
 
@@ -42,29 +77,49 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 One per screen: the sidebar, the head, the main action, and the columns; it turns the sidebar into a drawer where it does not fit.
 
+With `accent={pageAccent(color)}` the page speaks in a colour from data instead of the app's, such as the colour a place chose for its visitor page. `pageAccent` is a part of its own, so a page without an accent loads none of its contrast work. The accent reaches the primary action, the open row's tint, `Text` and `Band` `tone="app"`, and the bars of a `RangeBar`. The readable tones are computed where the colour arrives, on the server too, so the first paint is final. The primary's words are white or near-black, whichever keeps 4.5:1 on the colour; a colour on which neither does is darkened until white does. As text the colour is darkened in light and lightened in dark until it keeps 4.5:1 on the surface and on its tint, and a bar's quiet tone keeps 3:1, also on the blue tint of a chosen row. A primary that would vanish on the surface, such as a pale yellow on white, gets an edge of its colour at 3:1. Focus rings and the colours of states stay, and dialogs and menus rendered outside the Workspace keep the app's colour. For an `Avatar` or a `Mark` in the accent, pass `color: "var(--k2-app-text)"`. Only `#rrggbb` or `#rgb` counts; any other value leaves the app's colour.
+
 <Props of="Workspace" />
 
 ### Pane
 
-A column that scrolls, with no padding: a head, a status that stays, a `width` inside a split, and `detail`, `back` and `side`.
+A column that scrolls, with no padding: a head, a status that stays, a `width` inside a split, and `detail`, `back` (on a wide screen too with `wideBack`) and `side`.
+
+A pane's `head` and its toolbar (a `StatusRow` or `FilterBar` as its `status`) are one block: the head's `Bar` stands the toolbar between its start and its end, with no line between them, one line under the block, and the two rows close together. Where the pane is 1080 px or wider (a window of 1440 px with the sidebar open), they stand in one row: the path, then the filters and how the list shows, then the head's actions; the Tab key follows that order. A head of actions only (a `Bar` without `start`) always shares the toolbar's row. Any other status, such as the state of an open entry, keeps its own row under the head. So give the head of a list's pane to the pane (`Pane head`), not to the workspace, when the pane has a `status`. The head's search is `HeadSearch` in the head's `end`, with a `label`: it stands as its symbol, named by its label, and opens over its neighbours when pressed or with "/". Its words keep it open in the row, and Escape leaves it with its words. Its code comes with it, so a page whose heads have no search loads none of it. A row keeps its height when it carries a deed: on one line the time stands at the end and the deed after it; on the phone the deed takes the row under the text.
+
+`print` makes the pane what the page prints, such as the open conversation of a reader. On paper the pane stands alone at its full length, with its head's title, its status and its content. The page around it does not print, also outside the v2 scope (a shell, toasts, a dialog). Its controls do not print: buttons and menus, fields, the way back, tabs, chips that only act, and the filter bar's deeds. Rows and notices stay whole on a page, and paper is light, also from a dark page: v2's dark theme is for the screen only. Any print prints the pane: an app's "Print" button only calls `window.print()`, and Ctrl+P or the browser's menu do the same. One pane of a page has `print`. It changes nothing on screen. Content that is folded away, such as older messages, does not print by itself: show it from `beforeprint` to `afterprint`. A virtualized list must render all its rows when printing; `VirtualFeed` does not yet ([#4620](https://github.com/k2b-dev/cloud/issues/4620)).
 
 <Props of="Pane" />
 
+### Board
+
+Tiles of an overview that the person arranges, such as the widgets of a start page: each tile a framed block with its mark, name and source in its head, "↗" to its own page, and its content below (a `List`, `Facts`, `Text`, or a state: `Loading`, `Failed`, `Empty`). A tile is `small` (one column), `medium` (two) or `large` (two columns and two rows); a row is 172 px, and the rows of a `List` in a tile are 38 px, so a tile of one row height holds three of them with their actions. The board has four columns from about 960 px, two below; on the phone a medium or large tile takes the whole width, two small ones stand side by side, and each is as high as its content. The board stands directly in its `Pane` and fills it on a quiet ground.
+
+With `arrange` the board is arranged: each tile gets its grip, its sizes (S, M, L, as many as it offers), "Einstellen" where it has `onSettings`, and ← → ×; its content rests. Tiles move by drag at the grip (touch too), or on the keyboard: Space lifts the tile in focus, the arrows move it, Space drops it, Escape puts it back, Delete removes it. Every step is announced. The board holds no order of its own: `onOrder`, `onSize` and `onRemove` report each change, and the page saves. A long press on a tile while it is not arranged calls `onArrange`. Arranging moves no tile. `empty` stands in the board's room when it has no tiles: a sign, a title, one sentence and the way to add. `foot` holds quiet things under the tiles, such as legal links in an `Inline`. `BoardSizes` is the same S M L choice for a place that offers a tile before it stands on the board, such as a row of a widget gallery. Its code comes with it, so a page without a board loads none of its drag and drop.
+
+<Props of="Board BoardTile BoardArrange BoardSizes" />
+
 ### Bar
 
-A bar of fixed height with one line below and two places, `start` and `end`; its height comes from its place.
+A bar of fixed height with one line below and two places, `start` and `end`; its height comes from its place. The `start` keeps a least: its name at `--k2-start-least` (16ch), or its open tab. Buttons of the `end` that do not fit beside the whole `start` move into a menu "…" at its end, in their order, or into the end's own `Menu` "…" (one without a symbol of its own, whatever its `label`) as its first section, so a bar never shows two "…" (an end made outside the `Bar`, in an island of its own, gets the bar's "Mehr in dieser Leiste" instead); the primary action, a closing ×, a menu and a search stay; people shown in the end (an `Avatar` that is no button) give way with the buttons, unlisted. Only when nothing more can fold does the `start` shorten its words with "…", down to its least, never to nothing. In a workspace's head the tabs go first, whole tab by whole tab into "Mehr", and the title last, so a Space's name keeps its words beside its views.
 
 <Props of="Bar" />
 
 ### Nav
 
-The app's places in the sidebar: groups with a heading and a deed, counts, dots, folding entries and a foot.
+The app's places in the sidebar: groups with a heading and a deed, counts, dots, folding entries and a foot. A `search` stands under the app's name, across the column. The `primary` action, such as "Neuer Chat", is an icon button at the end of the name's row, its label its name and tooltip; on the phone it floats as the `Workspace` `primary`. A `list` holds the app's own rows after the groups, such as Chat's conversations: they reach the column's edges, part with a line from their text on, and scroll on their own above the foot. With `phone: "page"` the list with its search is the phone's page.
 
 <Props of="Nav NavGroup NavItem" />
+
+An entry with `items` starts open for a current descendant at any depth, including on the server; a manual close lasts through model refreshes until another descendant becomes current, while unrelated folds keep their visit state.
+
+Set an entry's `hint` to a short explanation under its label, including on a folding entry. The quiet meta text wraps in full and stays visible while the fold is closed; entries without a hint keep their usual height. The hint uses the full row width beneath counts and status marks. It hides with the sidebar and shows in the drawer. Assistive technology reads the hint as the entry's description through `aria-describedby`; `spokenLabel` still supplies only the entry's name, so leave the hint out of it.
 
 ### Tabs
 
 Views of one thing; a menu tab at the end holds the views without a tab of their own.
+
+A tab that leads to another page can use `endIcon: "arrow-up-right", iconLabel: "opens another page"`: a trailing symbol in the label's colour with extra accessible words, also under More; without `iconLabel` the symbol is decorative, and `href` alone adds nothing.
 
 <Props of="Tabs Tab" />
 
@@ -85,9 +140,9 @@ Until they are fixed, use the nearest part and write `// k2b-ui gap: …` at tha
 
 ### Do
 
-- Put the app's places in `Nav`, its views in `Tabs`, and its main action in the head and in `Workspace primary`.
+- Put the app's places in `Nav` and its views in `Tabs`. The main actions follow one rule: creating something new is `Nav primary` (with `Workspace primary` for the phone), never a button in a head; an open object's main deed is the one filled button in its head with `floats` (and `Workspace primary` while it is the phone's page).
 - Render the detail only while the address names an entry, and give its `back` the list's address.
-- Declare `detail` and `detailEmpty` on the workspace when a detail opens beside the list.
+- Declare `detail` and `detailEmpty` on the workspace when a detail opens beside the list. While nothing is open, `detailEmpty` may carry a `hero`: a picture of the place as a whole, such as a [`Heat`](/en/ui/v2/content) of the mails received per day with a line that sums it up.
 - Give a long list a `scrollKey`, so back and forward return to where it was.
 
 ### Don't

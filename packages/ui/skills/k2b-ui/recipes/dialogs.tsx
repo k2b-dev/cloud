@@ -31,7 +31,7 @@ const members: Member[] = [
 ];
 const invitations: Invitation[] = [
   { email: "einkauf@stadtwerke-auental", sent: "eingeladen am 18. Nov.", reachable: false },
-  { email: "lea.brandt@holzwerk-brandt.de", sent: "eingeladen am 21. Nov.", reachable: true },
+  { email: "lea.brandt@holzwerk-brandt.example", sent: "eingeladen am 21. Nov.", reachable: true },
 ];
 const roles = ["Lesen", "Bearbeiten", "Verwalten"];
 
@@ -76,7 +76,7 @@ export default function SpaceMembers() {
         <Bar
           start={<Text type="body">Mitglieder · Werkstatt Nord</Text>}
           end={
-            <Button variant="primary" icon="user-plus" onClick={() => setInviting(true)}>
+            <Button variant="primary" floats icon="user-plus" onClick={() => setInviting(true)}>
               Einladen
             </Button>
           }
@@ -90,7 +90,7 @@ export default function SpaceMembers() {
               {(member) => (
                 <Row
                   avatar={{ name: member.name, initials: member.initials, color: member.color }}
-                  lines={[member.name, member.role]}
+                  lines={[<Text href={`/people/${member.id}`}>{member.name}</Text>, member.role]}
                   end={<Menu label={`Aktionen für ${member.name}`} items={deeds(member)} />}
                 />
               )}
@@ -103,7 +103,10 @@ export default function SpaceMembers() {
               {(invitation) => (
                 <Row
                   icon="mail"
-                  lines={[invitation.email, invitation.sent]}
+                  lines={[
+                    invitation.reachable ? <Text href={`mailto:${invitation.email}`}>{invitation.email}</Text> : invitation.email,
+                    invitation.sent,
+                  ]}
                   action={{ label: "Erneut senden", icon: "send", onClick: () => resend(invitation) }}
                 />
               )}
@@ -126,7 +129,7 @@ export default function SpaceMembers() {
       >
         <Text>Die Person bekommt eine E-Mail mit einem Link, der sieben Tage gilt.</Text>
         <Field name="email" label="E-Mail-Adresse">
-          <Input type="email" value={email()} onInput={setEmail} placeholder="name@beispiel.de" />
+          <Input type="email" value={email()} onInput={setEmail} placeholder="name@firma.example" />
         </Field>
         <Field name="role" label="Rolle" hint="Verwalten darf auch Mitglieder einladen und entfernen.">
           <Choice name="role" options={roles} value={role()} onChange={setRole} />
@@ -142,5 +145,5 @@ export const states = {
   dialog: { render: () => <SpaceMembers />, press: "Einladen" },
   confirm: { render: () => <SpaceMembers />, press: ["Aktionen für Jonas Wolf", "Entfernen"] },
   undo: { render: () => <SpaceMembers />, press: ["Aktionen für Jonas Wolf", "Entfernen", "Entfernen"] },
-  error: { render: () => <SpaceMembers />, press: "Erneut senden" },
+  error: { render: () => <SpaceMembers />, press: "Erneut senden einkauf@stadtwerke-auental" },
 };

@@ -87,11 +87,9 @@ test("a group opened from a paged, filtered list carries the list state only as 
     const response = await app.request("/app/accounts/groups?q=fin&page=2&scope=managed", { headers: { "Accept-Language": "en" } });
     const html = await response.text();
     expect(response.status).toBe(200);
-    // The Relations tab is a view of all groups, not a group detail.
-    const detailHrefs = [...html.matchAll(/href="(\/app\/accounts\/groups\/(?!relations)[^"]+)"/g)].map((match) =>
-      match[1]!.replaceAll("&amp;", "&"),
-    );
-    expect(html).toContain('href="/app/accounts/groups/relations"');
+    // The relations are a view inside each group's record; the list no longer links a relations page.
+    expect(html).not.toContain('href="/app/accounts/groups/relations"');
+    const detailHrefs = [...html.matchAll(/href="(\/app\/accounts\/groups\/[^"]+)"/g)].map((match) => match[1]!.replaceAll("&amp;", "&"));
     expect(detailHrefs.length).toBeGreaterThan(0);
     for (const href of detailHrefs) {
       const params = new URL(href, "https://local.invalid").searchParams;
@@ -120,6 +118,26 @@ test("an address from before v2 opens the same list in the v2 address, every par
     const response = await app.request("/app/accounts/groups?search=fin&page=2&scope=managed&provider=ipa");
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toBe("/app/accounts/groups?scope=managed&provider=ipa&q=fin&page=2");
+  });
+});
+
+test("the head search is a GET form also without JavaScript: Enter sends q with the list's filters, never its page", async () => {
+  await withGroups(150, async (app) => {
+    const html = await (
+      await app.request("/app/accounts/groups?q=fin&page=2&scope=managed&provider=ipa", { headers: { "Accept-Language": "en" } })
+    ).text();
+    const form = html.match(/<form[^>]*role="search"[^>]*>[\s\S]*?<\/form>/)?.[0] ?? "";
+    expect(form).toContain('method="get"');
+    expect(form).toContain('action="/app/accounts/groups"');
+    const fields = [...form.matchAll(/<input([^>]*)>/g)].map((match) => {
+      const attribute = (name: string) => match[1]!.match(new RegExp(`${name}="([^"]*)"`))?.[1];
+      return { type: attribute("type"), name: attribute("name"), value: attribute("value") };
+    });
+    expect(fields).toEqual([
+      { type: "hidden", name: "scope", value: "managed" },
+      { type: "hidden", name: "provider", value: "ipa" },
+      { type: "search", name: "q", value: "fin" },
+    ]);
   });
 });
 

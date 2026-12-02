@@ -32,13 +32,13 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### Text
 
-Words in one of the four type roles (meta, row, body, lead); emphasis is a weight, never a size.
+Words in one of the four type roles (meta, row, body, lead); emphasis is a weight, never a size. The fifth step, figure (600 30px/34px), belongs to `Figures` alone.
 
 <Props of="Text" />
 
 ### Prose
 
-Reading text, 14/22 with a measure of 720 px; Markdown is rendered safely, without raw HTML or images.
+Reading text, 14/22 with a measure of 720 px; Markdown is rendered safely, without raw HTML or images. A Markdown table reads like a small table: cells 12 px apart on the text edge, the head as a Table head, a line between rows; a column aligned right (`--:`) holds numbers in tabular figures. With `compact`, for short text a person wrote such as a comment, a table shows its rows as lines of text instead and a heading is no larger than the text; links and inline code stay. As a part of a column it stands on the column's edge; inside an entry, such as a row's line or a comment drawn in a `Canvas`, it takes no edge of its own and starts on the entry's text edge.
 
 <Props of="Prose" />
 
@@ -50,9 +50,15 @@ Values with their labels; `mono` and `copy` make a key, a token or an ID easy to
 
 ### Tiles
 
-Like things to press, such as attachments and media files; each opens its file.
+Like things to press, such as attachments and media files; each opens its file. A plain tile can carry its own deeds at its end: a copy button for a value (an endpoint's address) and its further deeds behind "…". `variant="media"` shows photos, pages and videos as a grid of pictures that people select.
 
 <Props of="Tiles Tile" />
+
+### Preview
+
+The large picture of the open thing at the top of its detail, 4:3; its symbol stands while the picture loads, fails or is missing.
+
+<Props of="Preview" />
 
 ### Canvas
 
@@ -60,9 +66,65 @@ The one place for a drawing of its own: a plan, a map, a chart. Inside it CSS is
 
 <Props of="Canvas" />
 
+### Ticks
+
+One tick per time slot, such as the scrapes of the last 30 minutes: ok in the soft colour of what it belongs to, a failure red and taller, a slot without data a low stub. The slots read in the writing direction, oldest first. It is the one column of a list that shows its data over time, 140 × 20 px in a cell, for at most 60 slots; with `stretch` in a detail its slots stand 2 px apart and grow up to 12 px, and a wider place keeps the strip at its start. Its `label` always says what, over which time, and what happened, such as "postgres-haupt, letzte 30 Minuten: 3 von 30 Abrufen fehlgeschlagen".
+
+<Props of="Ticks" />
+
+### RangeBar
+
+A range on the one scale its list shares, such as each day of a week from its low to its high on the week's lowest low and highest high: the rows read at a glance, a cold day at the start, a warm one at the end. It reads in the writing direction, as `Ticks` do. It takes the width of its place on a quiet track, a range of one value still shows as a short bar, a range past the scale stops at its end, and a range that is no number leaves the track empty.
+
+`ranges` puts several ranges on one track in place of `from` and `to`, such as a day's opening hours with a break (8 to 12 and 14 to 18) on a week's scale from 6 to 24. Each range stands at its place, so the break shows as the gap between them; an empty list leaves the track empty, such as a closed day. The row's `label` then names every range ("Di.: 08:00 bis 12:00 und 14:00 bis 18:00"). A table's open row, such as today, keeps its tint around the bars.
+
+`stops` colour the bar by meaning along the scale, such as cold to warm. A stop's colour is a hex colour, an `oklch()`, a custom property of the page or `light-dark()` of two of them; anything else is dropped. The owner keeps the colours at 3:1 on the surface in light and dark, and text never takes them. Without `stops` the bar is neutral; inside a `Workspace accent` it takes the page's colour instead, in a quiet tone at 3:1 on the surface, and in the open row of its table (today in a week) in the colour's ink, the strongest.
+
+Its `label` says the range in words, such as "2,9° bis 9,1°": assistive technology reads it instead of the bar. When the low and the high stand as text beside the bar, the bar is `decorative` and says nothing a second time. In forced colours the range draws in the text colour on an outlined track.
+
+<Props of="RangeBar" />
+
+### Heat
+
+A year of days as a picture, such as the mails of a mailbox: one column per week with the newest at the end of the writing direction, one row per weekday, each day in a tone of one colour by its count. The four tones split the distinct counts into quarters, so the busiest day is always the strongest and one busy day does not leave the rest pale. It takes 53 weeks from one bounded aggregate (one entry per day) and `today` from the server, so the first paint needs no measuring. It fits its place by layout alone: the days shrink and never cut the newest weeks, up to 12 px each. The arrows walk the days; one tip, shared by every day, shows the day and its count (and a `detail` line) on hover and keyboard focus. Its `summary` line sums it up above it, such as "2.262 Mails in den letzten 12 Monaten · Ø 6 pro Tag". As the `hero` of a `Workspace`'s `detailEmpty`, make it once in the component and hand it over. A `color` must keep 3:1 to the surface at its strongest; without one the days take the app's readable ink.
+
+<Props of="Heat HeatDay" />
+
+### Reactions
+
+Reactions to a comment or a message: a chip per emoji with its count, pressed where the reader reacted, and a "+" for another. `onToggle(key)` asks the application to update the reader's reaction. Without it, chips only show. A reaction's `label` names who reacted in its hint. Emoji and count stand 4 px apart. With a coarse pointer, the chips and add button are visibly 36 px high with 8 px gaps; their hit areas reach 44 px high without overlapping.
+
+`add={{ onPick }}` opens the searchable emoji picker: a popover on wide screens, a sheet on phones. Its data downloads on first open. Search matches English and German names, keywords, and shortcodes. Enter in search picks the first match. Arrow Down from search enters the grid; arrows move between cells, Enter picks, typing returns to search, and Escape closes and returns focus to "+". Loading, no matches, and a failed download with retry have visible states. The add button and search use the inherited English or German locale; `add.label` can name the button differently.
+
+Supply `add={{ label, choices, onPick }}` for a short list instead, or `add={{ label, onOpen }}` to open an application-owned picker at the button. All picks call the application: it owns counts, limits on distinct emoji, and save errors. At a limit, keep the picker available so existing emoji can still be chosen, and check new emoji in `onPick`.
+
+```tsx
+<Reactions label="Reactions" reactions={reactions()} onToggle={toggle} add={{ onPick: pick }} />
+```
+
+<Props of="Reactions Reaction ReactionChoices ReactionPicker" />
+
+### EmojiPicker
+
+`EmojiPicker onPick` is the same labelled search and emoji grid for an application's own v2 `Popover` or `Dialog`. Mount it only while that surface is open; its emoji data loads when mounted. `Reactions` loads the picker module and its data only after the first open of “+”, with loading and retry states while they arrive. The containing surface owns dismissal and focus return. A pick calls `onPick(emoji)`; close the surface there if the pick completes the task.
+
+<Props of="EmojiPicker" />
+
+### DayBar
+
+A day as a bar over its whole hours (`from` to `to`), such as the appointments of today above their list: each span at its time in its data colour, a red line at `now`, and the hours under it at the start, every third hour and the end. `now` comes from the server, as hours with a fraction, so the first paint is final. Spans outside the hours are cut at the bar's edges. It is one picture with one `label` for assistive technology; the list after it says the same in words.
+
+<Props of="DayBar DaySpan" />
+
+### Disclosure
+
+Something that opens in place, such as the answer to a question. Its content is made only while it is open: a closed answer is not in the page, so the browser's find in page does not reach it.
+
+<Props of="Disclosure" />
+
 ## Not in v2 yet
 
-- Writing Markdown in place: the editor of `@k2b/editor` has no v2 form yet. Open it behind the deed "Bearbeiten".
+- The menus of the Markdown editor: inside a `Canvas` the editor and its toolbar follow v2 (see [Editor](/en/frontend/editor)), but its bubble menu, slash menu and toolbar menus still open with the v1 look.
 - A code block with highlighting, and an image or video viewer.
 - A chart with `v2.css` alone: without the `@k2b/ui` stylesheet and a `.k2b-ui` ancestor it has no size.
 - A loading or failed state as high as a drawing: `Loading` and `Failed` hold rows, so the page moves while a chart loads.

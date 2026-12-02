@@ -14,7 +14,7 @@ export type FinanceIssue = {
   /** Input path; array indices are zero-based. XML-only errors use ["xml"]. */
   path: (string | number)[];
   message: string;
-  /** One-based XML source location, when supplied by the validator. */
+  /** One-based source line, when supplied by a parser or validator. */
   line?: number;
   column?: number;
 };

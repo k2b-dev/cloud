@@ -427,11 +427,11 @@
    sits visually outside the text column edge so prose stays aligned. */
 .md-quote {
   @apply text-dimmed;
-  box-shadow: inset 3px 0 0 var(--color-zinc-300);
+  box-shadow: inset 2px 0 0 var(--color-zinc-300);
 }
 
 .dark .md-quote {
-  box-shadow: inset 3px 0 0 var(--color-zinc-600);
+  box-shadow: inset 2px 0 0 var(--color-zinc-600);
 }
 
 /* Fenced code lines — background only */

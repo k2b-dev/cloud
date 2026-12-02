@@ -7,6 +7,22 @@ import { rejectBrowserSignIn } from "./sign-in";
 // OAuth Device Authorization Grant (RFC 8628)
 // ==========================
 
+/**
+ * End the device sign-ins of a client that have not issued tokens yet: the decided ones of one person, or every one
+ * when no person is given, whether or not the device already collected them. A disconnect also stops the sign-ins on
+ * their way. Runs in the caller's transaction.
+ */
+export const expireUnissued = async (params: { db: typeof sql; clientId: string; userId: string | null }): Promise<void> => {
+  await params.db`
+    UPDATE oauth.device_authorizations
+    SET expires_at = LEAST(expires_at, 'epoch'::timestamptz)
+    WHERE client_id = ${params.clientId}
+      AND (${params.userId}::uuid IS NULL OR user_id = ${params.userId}::uuid)
+      AND status IN ('pending', 'approved', 'consumed')
+      AND authority_issued_at IS NULL
+  `;
+};
+
 /** RFC 8628 §6.1: short enough to type, long enough that brute force stays bounded by the failure limit. */
 export const DEVICE_CODE_LIFETIME_SECONDS = 600;
 /** Core app-approval sign-ins expire after five minutes. */
@@ -133,6 +149,22 @@ export const getPending = async (id: string): Promise<PendingDeviceAuthorization
       AND expires_at > now()
   `;
   return row ? mapPending(row) : null;
+};
+
+/**
+ * The client of a device authorization this person approved within its lifetime, for the page that says what is now
+ * connected; anything else (another person's, a denied or an old one) names nothing.
+ */
+export const approvedClientId = async (params: { id: string; userId: string }): Promise<string | null> => {
+  const [row] = await sql<{ client_id: string }[]>`
+    SELECT client_id FROM oauth.device_authorizations
+    WHERE id = ${params.id}::uuid
+      AND user_id = ${params.userId}::uuid
+      AND status IN ('approved', 'consumed')
+      AND NOT app_approval
+      AND decided_at > now() - make_interval(secs => ${DEVICE_CODE_LIFETIME_SECONDS})
+  `;
+  return row?.client_id ?? null;
 };
 
 type AuditActor = { userId: string; uid: string; provider: string; roles: readonly string[] };

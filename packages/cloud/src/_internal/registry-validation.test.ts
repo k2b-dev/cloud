@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { resolveApplicationPackage } from "./application-package";
 import { asAppRegistryEntry, validateAppRegistryEntry } from "./registry-validation";
 
 const valid = {
@@ -13,6 +14,21 @@ const valid = {
 
 describe("validateAppRegistryEntry", () => {
   test("accepts a valid entry", () => expect(validateAppRegistryEntry(valid)).toBeNull());
+  test("accepts an unknown application through the generic registry contract", () => {
+    const entry = {
+      ...valid,
+      id: "retired-app",
+      package: "retired-app",
+      name: "Retired app",
+      baseUrl: "http://app-retired-app:3000",
+      routes: ["/app/retired-app", "/public/retired-app"],
+      access: { kind: "signedIn" },
+      nav: { href: "/app/retired-app", match: "/app/retired-app", section: "more", requiresAuth: true },
+    };
+    expect(resolveApplicationPackage(entry.id, entry.package)).toBe("retired-app");
+    expect(validateAppRegistryEntry(entry)).toBeNull();
+    expect(asAppRegistryEntry(entry)).toMatchObject(entry);
+  });
   test("accepts an empty description without accepting a non-string", () => {
     expect(validateAppRegistryEntry({ ...valid, description: "" })).toBeNull();
     expect(validateAppRegistryEntry({ ...valid, description: 42 })).toContain("description");
@@ -46,17 +62,6 @@ describe("validateAppRegistryEntry", () => {
       "presentation.translations.de.adminLinks",
     );
   });
-  test("accepts a valid Help summary", () =>
-    expect(
-      validateAppRegistryEntry({
-        ...valid,
-        help: {
-          manifestHash: "sha256",
-          pageBase: "/app/core/help",
-          baseLocale: "en",
-        },
-      }),
-    ).toBeNull());
   test("accepts a Cloud app part only at /pwa/<id>", () => {
     expect(validateAppRegistryEntry({ ...valid, pwa: { href: "/pwa/core" } })).toBeNull();
     expect(validateAppRegistryEntry({ ...valid, pwa: { href: "/pwa/core", requiresRoles: ["user"] } })).toBeNull();
@@ -94,13 +99,6 @@ describe("validateAppRegistryEntry", () => {
       expect(validateAppRegistryEntry({ ...inventory, nav: { ...inventory.nav, badge } })).toBe(reason);
     }
   });
-  test("rejects a relative Help route", () =>
-    expect(
-      validateAppRegistryEntry({
-        ...valid,
-        help: { manifestHash: "sha256", pageBase: "help", documents: [] },
-      }),
-    ).toContain("help"));
 });
 
 test("validates optional outgoing mail permission declarations", () => {
@@ -141,4 +139,21 @@ test("registry readers drop unknown permissions without dropping routes or grant
   expect(asAppRegistryEntry(entry)).toEqual({ ...entry, platformPermissions: ["mail:send", "resources:readers"] });
   expect(asAppRegistryEntry({ ...valid, platformPermissions: ["future:permission"] })).toEqual({ ...valid, platformPermissions: [] });
   expect(entry.platformPermissions).toContain("future:permission");
+});
+
+test("accepts an unknown application through the generic registry contract", () => {
+  const entry = {
+    ...valid,
+    id: "retired-app",
+    package: "retired-app",
+    name: "Retired app",
+    baseUrl: "http://app-retired-app:3000",
+    routes: ["/retired-app", "/api/retired-app", "/admin/retired-app", "/public/retired-app"],
+    access: { kind: "signedIn", publicRoutes: ["/retired-app", "/api/retired-app/openapi.json"] },
+    nav: { href: "/retired-app", section: "hidden" },
+    legalLinks: [{ label: "Public reference", href: "/retired-app", icon: "ti ti-help-circle" }],
+  };
+  expect(validateAppRegistryEntry(entry)).toBeNull();
+  expect(asAppRegistryEntry(entry)).toMatchObject(entry);
+  expect(resolveApplicationPackage(entry.id, entry.package)).toBe("retired-app");
 });

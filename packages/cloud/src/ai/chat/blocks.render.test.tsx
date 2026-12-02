@@ -404,18 +404,6 @@ describe("capability tool presentation", () => {
       "List mail activity",
     ],
     [
-      "search_help",
-      { query: "mail tags" },
-      { documents: [{ appId: "mail", appName: "Mail", documentId: "tags", title: "Organize with tags" }] },
-      "Organize with tags",
-    ],
-    [
-      "read_help",
-      { appId: "mail", documentId: "tags" },
-      { document: { appId: "mail", appName: "Mail", documentId: "tags", title: "Organize with tags", markdown: "# Tags" } },
-      "Read help: Organize with tags",
-    ],
-    [
       "search_project",
       { query: "invoice" },
       { items: [{ kind: "knowledge", id: "abc123", title: "Invoice policy" }], truncated: false },
@@ -2025,11 +2013,16 @@ describe("turn places in the reader's language", () => {
     // No origin line above either; the figures are one flat row with Copy and Maximize at its end.
     expect(html).not.toContain("<strong>Gustav</strong>");
     expect(html.split('data-kind="Stats"').length - 1).toBe(1);
-    expect(html).toContain('class="cloud-block-figures"');
+    expect(html).toContain('class="k2-ui cloud-block-figures"');
     expect(html).toContain('aria-label="Kennzahlen kopieren"');
     expect(html).toContain('aria-label="Maximieren"');
-    // The tiles' code loads after the first frame, like an app's key figures: the labels stand, the figures wait in place.
-    for (const label of ["Girokonto", "Tagesgeld", "Kreditkarte"]) expect(html).toContain(`>${label}</span>`);
+    // One framed strip from the first frame (v24): each label with its figure, nothing waits for code.
+    for (const [label, value] of [
+      ["Girokonto", "2.481,20 €"],
+      ["Tagesgeld", "12.050,00 €"],
+      ["Kreditkarte", "−312,45 €"],
+    ])
+      expect(html).toMatch(new RegExp(`${label}</dt><dd class="v"[^>]*>${value}</dd>`));
     expect(html).toContain('data-kind="Chart"');
     expect(html).not.toContain("ti ti-mood");
     // The frame reads the time in the reader's zone, as every time in the chat does: 10:47 UTC is 11:47 in Berlin. The
@@ -2079,7 +2072,7 @@ describe("turn places in the reader's language", () => {
     );
     expect(stats.split('data-kind="Stats"').length - 1).toBe(1);
     expect(stats).not.toContain('data-kind="Chart"');
-    for (const label of ["Offene Aufgaben", "Diese Woche fällig", "Ohne Fälligkeit"]) expect(stats).toContain(`>${label}</span>`);
+    for (const label of ["Offene Aufgaben", "Diese Woche fällig", "Ohne Fälligkeit"]) expect(stats).toContain(`${label}</dt>`);
   });
 
   test("a query's table stands under Cloud's head, and an action's table shows its summary and links once", () => {
@@ -2703,7 +2696,7 @@ test("Code-started turns show their localized origin beside the prompt", () => {
         },
       }),
     );
-    expect(html).toContain(`From automation “${title}”`);
+    expect(html).toContain(`From Code “${title}”`);
     expect(html).toContain('data-kind="automation"');
     expect(html).not.toContain("<a ");
     expect(html).toContain("Review my open work.");

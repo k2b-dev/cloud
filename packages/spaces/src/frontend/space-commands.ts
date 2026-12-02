@@ -9,7 +9,7 @@ import { apiClient } from "../api/client";
 import { SpaceBrowseDataSchema } from "../capability-contracts";
 import { SpaceComposeInputSchema, SpaceInvitationInputSchema, spaceCommandMessages } from "../commands";
 import type { SpaceDetail, SpaceItemResourceReferenceInput } from "../contracts";
-import { createItemController } from "./[id]/_components/sidebar/CreateItemButton";
+import { createItemController } from "./[id]/_components/sidebar/create-item";
 
 export const createSpaceCommands = (options: { current?: () => SpaceDetail | undefined; dateConfig?: DateContext }) => {
   const locale = useLocale();
@@ -133,7 +133,7 @@ export const createSpaceCommands = (options: { current?: () => SpaceDetail | und
           );
           if (!event.ok) throw new Error(event.error.message);
           if (!active) return;
-          const { openEventInvitation } = await import("./[id]/_components/detail/EventInvitations");
+          const { openEventInvitation } = await import("./[id]/_components/detail/EventInvitations.port");
           if (!active) return;
           await openEventInvitation(event.data.data.spaceId, input.itemId, event.data.data.title, input.method, locale(), abort.signal);
           if (active && commandOptions.returnTo) window.location.assign(commandOptions.returnTo);

@@ -55,9 +55,9 @@ export const notebookSettingsMessages = i18n.define({
       identity: "Identity",
       identityDescription: "Describe this notebook wherever it appears in Cloud.",
       name: "Name",
-      nameDescription: "Shown in the sidebar and notebook overview.",
+      nameDescription: "Shown in the sidebar and the list of notebooks.",
       icon: "Icon",
-      iconDescription: "Used in the sidebar and notebook overview.",
+      iconDescription: "Used in the sidebar and the list of notebooks.",
       searchIcons: "Search icons...",
       description: "Description",
       descriptionHelp: "Optional context for people who can access this notebook.",
@@ -86,6 +86,7 @@ export const notebookSettingsMessages = i18n.define({
       onlyForYou: "Only for you",
       fullWidth: "Full width",
       fullWidthDescription: "On wide screens, text in Write, Read-only and Book uses the whole width instead of a reading column.",
+      fullWidthNarrowDescription: "Takes effect in a wider window: there, text in Write, Read-only and Book uses the whole width.",
       tabMovesFocus: "Tab moves focus instead of indenting",
       tabMovesFocusDescription:
         "When this is off, Tab indents in notes and Shift+Tab reduces the indent. Press Esc, then Tab to leave the editor.",
@@ -218,9 +219,9 @@ export const notebookSettingsMessages = i18n.define({
       identity: "Grunddaten",
       identityDescription: "Lege fest, wie dieses Notizbuch in Cloud angezeigt wird.",
       name: "Name",
-      nameDescription: "Wird in der Seitenleiste und der Notizbuchübersicht angezeigt.",
+      nameDescription: "Wird in der Seitenleiste und der Notizbuchliste angezeigt.",
       icon: "Symbol",
-      iconDescription: "Wird in der Seitenleiste und der Notizbuchübersicht verwendet.",
+      iconDescription: "Wird in der Seitenleiste und der Notizbuchliste verwendet.",
       searchIcons: "Symbole durchsuchen…",
       description: "Beschreibung",
       descriptionHelp: "Optionaler Kontext für Personen mit Zugriff auf dieses Notizbuch.",
@@ -252,6 +253,8 @@ export const notebookSettingsMessages = i18n.define({
       fullWidth: "Volle Breite",
       fullWidthDescription:
         "Auf breiten Bildschirmen nutzt der Text in den Ansichten Bearbeiten, Schreibgeschützt und Buch die ganze Breite statt einer Lesespalte.",
+      fullWidthNarrowDescription:
+        "Wirkt erst in einem breiteren Fenster: Dort nutzt der Text in Bearbeiten, Schreibgeschützt und Buch die ganze Breite.",
       tabMovesFocus: "Tab-Taste bewegt den Fokus statt einzurücken",
       tabMovesFocusDescription:
         "Ist die Option aus, rückt Tab in Notizen ein und Umschalt+Tab verringert den Einzug. Mit Esc und dann Tab verlässt du den Editor.",

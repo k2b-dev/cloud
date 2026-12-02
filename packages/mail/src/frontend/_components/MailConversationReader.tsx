@@ -3,7 +3,6 @@ import { importOnDemand } from "@k2b/cloud/browser/reload";
 import type { CloudTheme } from "@k2b/cloud/shared";
 import type { LinkNavigateEvent } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
-import { mutation as mutations } from "@k2b/stdlib/solid";
 import {
   Button,
   ContextMenu,
@@ -18,7 +17,6 @@ import {
   useLocale,
 } from "@k2b/ui";
 import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
-import { apiClient } from "../../api/client";
 import { mailCommandMessages } from "../../command-messages";
 import type { ConversationDraftSummary, ConversationWorkStatus, DraftIntent, SenderIdentity } from "../../contracts";
 import type { ConversationCollaboration, ConversationComment, MailActivityEvent, MailAssignableUser } from "../../service/collaboration";
@@ -28,12 +26,11 @@ import type { LocalTag } from "../../service/local-tags";
 import type { ConversationPresenceParticipant } from "../../service/presence";
 import type { ConversationReminder } from "../../service/reminders";
 import type { MailDetailErrors, MailWorkspaceMessage } from "../../service/workspace";
-import { readApiError } from "./api-response";
 import MailConversationNote from "./MailConversationNote";
 import MailConversationSummaryCard, { type MailSummaryGenerateMode, showsConversationSummary } from "./MailConversationSummaryCard";
 import { AttachmentLightbox, attachmentLightboxItem, loadAttachmentLightbox } from "./MailMessageAttachments";
 import MailMessageCard from "./MailMessageCard";
-import MailReaderHead, { type MailReaderHint } from "./MailReaderHead";
+import MailReaderHead from "./MailReaderHead";
 import MailReplyBox, { type MailReplyBoxApi } from "./MailReplyBox";
 import type { MailActionId } from "./mail-actions";
 import { useMailCloudId } from "./mail-cloud-id";
@@ -54,10 +51,10 @@ import { quoteOriginalOf } from "./mail-quote-original";
 import { mailReaderMessages } from "./mail-reader-messages";
 import { mailSenderIdentityStatusMessages, senderUnavailableDetail } from "./mail-sender-identity-status";
 import { createMailSummaryEdit } from "./mail-summary-edit";
+import { createMailSummaryGenerate } from "./mail-summary-generate";
 import { mailSummaryMessages } from "./mail-summary-messages";
 import type { MailReadingFormat } from "./mail-user-preferences";
 import type { MailReplyPosition } from "./mail-workspace-preferences";
-import { captureMailWorkspaceRefreshError } from "./mail-workspace-refresh";
 
 /** From this many messages on, the reader shows the newest few and folds the rest behind one button. */
 const MAIL_READER_COLLAPSE_FROM = 5;
@@ -110,11 +107,6 @@ export default function MailConversationReader(props: {
   detailErrors: MailDetailErrors;
   /** Who else has the conversation open. */
   presence: readonly ConversationPresenceParticipant[];
-  /** Whether the person has seen a one-time hint in this mailbox. */
-  hintSeen: (hint: MailReaderHint) => boolean;
-  /** The person had arranged their own toolbar before Mail v5 replaced it with fixed actions. */
-  toolbarCustomized: boolean;
-  onHintSeen: (hint: MailReaderHint) => void;
   actionPending: boolean;
   structurePending: boolean;
   onAction: (actionId: MailActionId, options?: { silent?: boolean }) => void | Promise<void>;
@@ -159,7 +151,7 @@ export default function MailConversationReader(props: {
 }) {
   const locale = useLocale();
   const t = createMemo(() => mailConversationUiMessages.resolve([locale()]).t);
-  const retryToasts = createMemo(
+  const _retryToasts = createMemo(
     on(
       () => props.mailboxId,
       () => createRetryToasts(),
@@ -289,57 +281,14 @@ export default function MailConversationReader(props: {
   });
   const summarySaving = summaryEdit.saving;
   /** The summary was saved, only the view is stale, so Retry repeats the refresh, not the save. */
-  const reportSummaryRefreshFailure = (error: Error, refresh: () => Promise<void>): void => {
-    const generation = readerMailboxGeneration;
-    retryToasts()(error.message, {
-      title: t().summaryRefreshFailed,
-      retryLabel: t().retry,
-      retry: async () => {
-        const next = await captureMailWorkspaceRefreshError(refresh);
-        if (next && !disposed && generation === readerMailboxGeneration) reportSummaryRefreshFailure(next, refresh);
-      },
-    });
-  };
-  type SummaryGenerate = { mailboxId: string; conversationId: string; expectedSummaryRevision: number; mode: MailSummaryGenerateMode };
   /** A person asks the AI for this conversation's summary; the card shows "being written" until the live update arrives. */
-  const summaryGenerate = createMemo(
-    on(
-      () => props.mailboxId,
-      () => {
-        let active = true;
-        const current = mutations.create<void, SummaryGenerate, { request: SummaryGenerate }>({
-          onBefore: (request) => ({ request }),
-          mutation: async ({ mailboxId, conversationId, expectedSummaryRevision, mode }, { abortSignal }) => {
-            if (!active) throw new DOMException("Mailbox changed", "AbortError");
-            const onSummarySaved = props.onSummarySaved;
-            const response = await apiClient.mailboxes[":mailboxId"].conversations[":conversationId"].summary.generate.$post(
-              { param: { mailboxId, conversationId }, json: { expectedSummaryRevision, mode } },
-              { init: { signal: abortSignal } },
-            );
-            if (!response.ok) throw new Error(await readApiError(response, summaryText().generateFailed));
-            const state = await response.json();
-            abortSignal.throwIfAborted();
-            const refresh = () => onSummarySaved(conversationId, state);
-            const refreshError = await captureMailWorkspaceRefreshError(refresh);
-            if (refreshError && active) reportSummaryRefreshFailure(refreshError, refresh);
-          },
-          onError: (error, context) =>
-            retryToasts()(error.message, { retryLabel: t().retry, retry: () => context && current.mutate(context.request) }),
-        });
-        onCleanup(() => {
-          active = false;
-          current.abort();
-        });
-        return current;
-      },
-    ),
-  );
-  const generateSummary = (mode: MailSummaryGenerateMode) => {
-    const conversationId = props.selectedConversationId;
-    const current = props.conversationSummary;
-    if (!conversationId || !current || summaryGenerate().loading()) return;
-    void summaryGenerate().mutate({ mailboxId: props.mailboxId, conversationId, expectedSummaryRevision: current.summaryRevision, mode });
-  };
+  const summaryGenerate = createMailSummaryGenerate({
+    mailboxId: () => props.mailboxId,
+    conversationId: () => props.selectedConversationId,
+    summary: () => props.conversationSummary,
+    onSaved: () => props.onSummarySaved,
+  });
+  const generateSummary = (mode: MailSummaryGenerateMode) => summaryGenerate.generate(mode);
   const closeHref = () => buildMailListHref(mailRouteUrl(props.requestUrl));
   let cleanupPrint: (() => void) | null = null;
   let readerScrollFrame: number | null = null;
@@ -445,12 +394,10 @@ export default function MailConversationReader(props: {
     if (open && !disposed && generation === readerMailboxGeneration) props.onOpenDeliverySettings();
   };
 
-  // "Use as new" of a message: one draft seed at a time, a failure says why (shared with the v2 pilot).
+  // "Use as new" of a message: one draft seed at a time, a failure says why (shared with the v2).
   const messageDerive = createMailMessageDerive({
     mailboxId: () => props.mailboxId,
     identities: () => props.identities,
-    currentUserId: () => props.currentUserId ?? null,
-    returnHref: () => props.requestUrl,
     selection: () => props.selectionKey,
     shows: (messageId) => props.messages.some((message) => message.id === messageId),
     explainSenderUnavailable: () => explainSenderUnavailable(),
@@ -832,7 +779,8 @@ export default function MailConversationReader(props: {
   };
   const emlItem = (): DropdownAction[] => {
     const message = latestMessage();
-    return message?.sourceAvailable
+    // the exact source carries the attachments: closed for a message whose links a policy turns off
+    return message?.sourceAvailable && !message.security?.linksDisabled
       ? [
           {
             label: t().downloadEml,
@@ -910,7 +858,7 @@ export default function MailConversationReader(props: {
                     {
                       label: summaryText().summarizeWithAi,
                       icon: "ti ti-sparkles",
-                      disabled: summaryGenerate().loading() || props.conversationSummary.status === "writing",
+                      disabled: summaryGenerate.generating() || props.conversationSummary.status === "writing",
                       action: () => generateSummary("replace"),
                     },
                   ]
@@ -954,11 +902,6 @@ export default function MailConversationReader(props: {
         ? { replyPosition: { value: props.replyPosition, run: changeReplyPosition } }
         : {}),
     });
-  const readerHint = (): MailReaderHint | null => {
-    if (!props.selectedConversationId) return null;
-    if (props.toolbarCustomized && !props.hintSeen("toolbar-moved")) return "toolbar-moved";
-    return props.hintSeen("reader-head-moved") ? null : "reader-head-moved";
-  };
   /** The person outside the team in this conversation, named in the internal note's "… never sees it". */
   const customerName = (): string | null => {
     const own = new Set(props.identities.map((identity) => identity.fromAddress.trim().toLowerCase()));
@@ -1123,8 +1066,6 @@ export default function MailConversationReader(props: {
             laterItems={laterItems}
             menuItems={overflowActions}
             menuLabel={t().moreConversationActions}
-            hint={readerHint()}
-            onHintSeen={props.onHintSeen}
           />
 
           <div class="relative min-h-0 flex-1 overflow-hidden">
@@ -1144,7 +1085,7 @@ export default function MailConversationReader(props: {
                       onEdit={() => void editConversationSummary()}
                       onGenerate={generateSummary}
                       onRemind={(due) => conversationState.setReminder(due)}
-                      generating={summaryGenerate().loading()}
+                      generating={summaryGenerate.generating()}
                     />
                   )}
                 </Show>

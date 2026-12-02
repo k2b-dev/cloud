@@ -19,6 +19,28 @@ test("the human projection binds a raw view without changing the saved envelope"
   expect(capabilityResultView(result)?.blocks[0]).toMatchObject({ kind: "Table", rows: result.data.rows });
   expect(result).toEqual(original);
 });
+test("reading a stored result keeps only the answering app's own object titles; an unknown app keeps none", () => {
+  const stored = {
+    data: {
+      rows: [
+        { ref: { type: "inventory.item", id: "v1", title: "Vase" } },
+        { ref: { type: "mail.message", id: "m1", title: "Kündigung Müller" } },
+      ],
+    },
+    view: {
+      version: 1,
+      blocks: [{ kind: "Table", title: "Objects", rows: { from: ["rows"] }, columns: [{ path: ["ref"], label: "Object", type: "ref" }] }],
+    },
+  };
+  const rows = (toolName?: string) => (capabilityResultView(stored, toolName)?.blocks[0] as { rows: unknown[] }).rows;
+  const untitled = [{ ref: { type: "inventory.item", id: "v1" } }, { ref: { type: "mail.message", id: "m1" } }];
+  expect(rows("inventory__query__list")).toEqual([stored.data.rows[0], untitled[1]]);
+  expect(rows("inventory.list")).toEqual([stored.data.rows[0], untitled[1]]);
+  expect(rows()).toEqual(untitled);
+  expect(rows("chart")).toEqual(untitled);
+  // the saved envelope stays as it was
+  expect(stored.data.rows[1]).toEqual({ ref: { type: "mail.message", id: "m1", title: "Kündigung Müller" } });
+});
 test("old saved tables convert to blocks on read, preserving exact values and safe row links", () => {
   const old = {
     data: [{ name: "Vase", amount: "12345678901234567890.1234", links: [{ href: "/app/catalog/v1" }] }],

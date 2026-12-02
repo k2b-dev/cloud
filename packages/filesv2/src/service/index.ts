@@ -16,7 +16,7 @@ import {
   previews,
   serviceAccounts,
 } from "@k2b/cloud/services";
-import { previewSourceKind, publicCloudOrigin } from "@k2b/cloud/shared";
+import { publicCloudOrigin } from "@k2b/cloud/shared";
 import { type ExecutionContext, type ExecutionIdentity, FilegateError, type Node, type RootInfo } from "@k2b/filegate";
 import { z } from "zod";
 import type { ActivityInput, ActivityPage } from "../activity-contracts";
@@ -71,6 +71,7 @@ import { shares } from "../data/shares";
 import { sameUploadExecution, sameUploadOptions, type Upload, uploadSessionId, uploads } from "../data/uploads";
 import { isMarkdown, MARKDOWN_LIMIT, markdownRevision, TEMPLATE_LIMIT } from "../document-assets";
 import { type DocumentKind, documentExtension, editableExtension } from "../documents";
+import { entryPictureKind } from "../entry-picture";
 import type { MachineOwner } from "../machine-contracts";
 import { isPdfName, pdfBody } from "../pdf-body";
 import { FOLDER_TYPE, parseStableEntryRefId } from "../resource-ref";
@@ -1201,8 +1202,8 @@ export function createFilesService(
     }
     return output;
   }
-  async function downloadLease(current: Awaited<ReturnType<typeof authorized>>): Promise<DownloadLease> {
-    void rememberOpened(current);
+  async function downloadLease(current: Awaited<ReturnType<typeof authorized>>, remember = true): Promise<DownloadLease> {
+    if (remember) void rememberOpened(current);
     const lease = await current.root.directDownload(current.target, { expiresIn: 60, fileName: current.relative.split("/").at(-1)! });
     return { url: lease.url, method: "GET", expires: lease.expires };
   }
@@ -2935,17 +2936,38 @@ export function createFilesService(
       return { result: await previews.read(source, input.size, { signal }), immutable: input.rev === source.revision };
     },
     /**
-     * The picture of an image entry for capability views, by its entry ref: the download checks on every request, then
-     * the large preview Files' details panel shows. Refused, foreign, missing, and non-image entries answer alike.
+     * The picture of an entry for capability views, by its entry ref: the download checks on every request, then the
+     * large preview Files' details panel shows, for a document its first page. Refused, foreign, missing, and entries
+     * without a picture answer alike.
      */
     async entryImage(call: UserFilesCall, input: { id: string; rev: string }, signal: AbortSignal) {
       try {
         const current = await located(call.actor, input.id, false, signal);
         const source = filePreviewSource(current.inspection.summary, current.relative, current.node);
-        if (previewSourceKind(source.name) !== "image") throw new FilesError("not_found", 404);
+        if (!entryPictureKind(source.name)) throw new FilesError("not_found", 404);
         return { result: await previews.read(source, "large", { signal }), immutable: input.rev === source.revision };
       } catch (error) {
         if ((error instanceof FilesError || error instanceof FilegateError) && [400, 403, 404].includes(error.status))
+          throw new FilesError("not_found", 404);
+        throw error;
+      }
+    },
+    /**
+     * The picture of one file of a download link for its visitor, from Files' preview pipeline (queued, bounded by its
+     * deadline, kept once drawn): `large` for a single file (a document's first page, an image as itself), `small` for an
+     * image's row. It checks the link as its download does on every request. A file without a picture, outside the link,
+     * no longer readable, or beyond the preview's limits answers like a missing one.
+     */
+    async publicSharePreview(token: string, path: string, size: "small" | "large", access: string | undefined, signal: AbortSignal) {
+      try {
+        const current = await sharing.publicShareFile(token, path, access);
+        const source = filePreviewSource(current.inspection.summary, current.relative, current.node);
+        if (!entryPictureKind(source.name)) throw new FilesError("not_found", 404);
+        if (size === "small" && entryPictureKind(source.name) !== "image") throw new FilesError("not_found", 404);
+        return { result: await previews.read(source, size, { signal }), immutable: false };
+      } catch (error) {
+        // the content limits (too large, a format Filegate refuses) read like a missing picture too
+        if ((error instanceof FilesError || error instanceof FilegateError) && [400, 403, 404, 413, 415, 422].includes(error.status))
           throw new FilesError("not_found", 404);
         throw error;
       }
@@ -3032,10 +3054,13 @@ export function createFilesService(
       if (!input.path) throw new FilesError("not_file");
       return downloadLease(await authorized(actor, input.baseId, input.path, false));
     },
-    /** Leases stay path-based: the file ID was checked against the authorized path just before. */
-    async downloadById(call: UserFilesCall, id: string): Promise<DownloadLease> {
+    /**
+     * Leases stay path-based: the file ID was checked against the authorized path just before. `remember: false` keeps
+     * the person's recent entries as they are, for a GET link that must change nothing.
+     */
+    async downloadById(call: UserFilesCall, id: string, options: { remember?: boolean } = {}): Promise<DownloadLease> {
       const actor = call.actor;
-      return downloadLease(await located(actor, id, false));
+      return downloadLease(await located(actor, id, false), options.remember !== false);
     },
     /** A PDF for the browser's own viewer: the same read right as a download, and only for a PDF by name and content. */
     async inlinePdf(

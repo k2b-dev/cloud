@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
 import { basename, resolve } from "node:path";
-import { panelIslandEntries } from "./help-panel";
 import { islandBundleSize } from "./island-bundle-size";
 import { buildIslandClosure } from "./island-closure";
 
-// The /panel islands reach @k2b/ssr's mount runtime through @k2b/ui's Button and @k2b/ssr/nav, but use none of its
+const panelIslandEntries = [resolve(import.meta.dir, "../../packages/cloud/src/ssr/GlobalSearchTrigger.tsx")];
+
+// The search island reaches @k2b/ssr's mount runtime through @k2b/ui's Button and @k2b/ssr/nav, but use none of its
 // code: a change there is dead code for this closure, the case that moved the measured size by tens of bytes (#2875).
 const mount = resolve(import.meta.dir, "../../packages/ssr/src/mount.ts");
 const source = await Bun.file(mount).text();
@@ -65,17 +66,32 @@ test("unused code that only renames the minifier's choices or the chunk hashes d
 }, 300_000);
 
 test("a real change of N compressed bytes stays visible as about N bytes", async () => {
-  // About 1,000 bytes that Brotli cannot shrink: 2,000 hex digits of a fixed hash chain, used by the island at load.
+  // 2,000 hex digits from a fixed hash chain carry about 1,000 bytes of data, used by the island at load.
   let digits = "";
   for (let seed = "panel"; digits.length < 2000; ) {
     seed = new Bun.CryptoHasher("sha256").update(seed).digest("hex");
     digits += seed;
   }
   const island = panelIslandEntries[0]!;
-  const live = `${await Bun.file(island).text()}\n(globalThis as { panelProbe?: string }).panelProbe = ${JSON.stringify(digits.slice(0, 2000))};\n`;
-  const base = await islandBundleSize(panelIslandEntries);
-  const grown = await islandBundleSize(panelIslandEntries, { [island]: live });
+  // Keep the byte probe independent of application code: changing a real island also changes Brotli's context,
+  // so its compressed delta need not equal the added data's size. The other tests cover real import graphs.
+  const probe = (value: string) =>
+    `export default () => null;\n(globalThis as { panelProbe?: string }).panelProbe = ${JSON.stringify(value)};\n`;
+  const base = await islandBundleSize([island], { [island]: probe("") });
+  const grown = await islandBundleSize([island], { [island]: probe(digits.slice(0, 2000)) });
   const delta = grown.eagerBrotliBytes - base.eagerBrotliBytes;
   expect(delta).toBeGreaterThanOrEqual(1000);
   expect(delta).toBeLessThanOrEqual(1060);
+}, 300_000);
+
+test("an island whose dead modules link modules the bundler dropped whole is measured (#4332)", async () => {
+  // V2WorkspaceNavigation reaches preference-controller and locale-preference, which the bundler drops whole and leaves
+  // out of the metafile; it still links their imports of shared/theme and shared/locale, two dead modules that the
+  // measured build replaces by stubs with only the imported names.
+  // an island of the same folder, drawn as a screen with that navigation (the build takes no entry that is not a file)
+  const entry = resolve(import.meta.dir, "../../packages/cloud/src/ssr/PwaPartCount.island.tsx");
+  const code =
+    'import { V2WorkspaceNavigation } from "./islands";\nexport default () => <V2WorkspaceNavigation label="Probe" groups={[]} />;\n';
+  const size = await islandBundleSize([entry], { [entry]: code });
+  expect(size.eagerBrotliBytes).toBeGreaterThan(0);
 }, 300_000);

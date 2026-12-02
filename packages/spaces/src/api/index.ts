@@ -134,6 +134,7 @@ import type { CommentAuthor } from "../service/comments";
 import { suggestEstimate } from "../service/estimate-suggestion";
 import { spacesLive } from "../service/live";
 import { spacesLiveChannels } from "../service/live-channels";
+import { isMailInvitationIntegrationAvailable } from "../service/mail-integration";
 import { type SpacesMessages, spacesApiErrorMessage, spacesMessages } from "../service/messages";
 import { loadOverviewCounts, loadOverviewWork } from "../service/overview";
 import {
@@ -752,16 +753,37 @@ const app = new Hono<AuthContext>()
         403: jsonResponse(ErrorResponseSchema, "Access denied"),
       },
     }),
-    v("query", z.object({ view: OverviewViewSchema })),
+    v(
+      "query",
+      z.object({
+        view: OverviewViewSchema,
+        day: z.enum(["true", "false"]).default("false").describe("`true` also returns the day: its moment and the reader's overdue count"),
+        kinds: z
+          .enum(["tasks", "work"])
+          .default("tasks")
+          .describe("For me lists `tasks` (open tasks assigned to you) or your `work` (also your events that have not ended)"),
+        offset: z.coerce.number().int().min(0).optional().describe("The `nextOffset` of the previous page; a later page carries no day"),
+      }),
+    ),
     async (c) => {
       const access = getScopedSpaceAccess(c);
       if (!access.ok) return respond(c, access);
       if (access.data.boundSpaceId) return respond(c, fail(err.forbidden("This overview requires an unbound user-backed actor")));
       const user = requireUserBackedActor(c);
       if (!user.ok) return respond(c, user);
+      const query = c.req.valid("query");
       return respond(
         c,
-        ok(await loadOverviewWork({ userId: user.data.id, view: c.req.valid("query").view, dateConfig: getDateConfig(c) })),
+        ok(
+          await loadOverviewWork({
+            userId: user.data.id,
+            view: query.view,
+            kinds: query.kinds,
+            dateConfig: getDateConfig(c),
+            offset: query.offset,
+            ...(query.day === "true" ? { day: { now: new Date() } } : {}),
+          }),
+        ),
       );
     },
   )
@@ -965,6 +987,8 @@ const app = new Hono<AuthContext>()
       const itemId = await resolvePublicId("items", c.req.param("itemId") ?? "");
       if (!spaceId || !itemId) return respond(c, fail(err.notFound("Item")));
       const result = await loadSpaceItemDetail({
+        mailIntegrationAvailable: isMailInvitationIntegrationAvailable(auth.getAuthority(c)),
+        mailRequest: mailIntegrationRequest(c),
         user: userResult.data,
         spaceId,
         itemId,
@@ -3361,7 +3385,11 @@ const adminApp = new Hono<AuthContext>()
       ]);
       return respond(
         c,
-        ok({ ...spaces, items: await projectSpaces(spaces.items.map(({ icalToken: _icalToken, ...item }) => item)), summary }),
+        ok({
+          ...spaces,
+          items: await projectSpaces(spaces.items.map(({ icalToken: _icalToken, ...item }) => item)),
+          summary: { total: summary.total, orphaned: summary.orphaned, totalPermissions: summary.totalPermissions },
+        }),
       );
     },
   )

@@ -1,6 +1,23 @@
-// Recipe: a form beside a list. The page's one primary ("Neuer Termin") stays in the head and opened the form; the
-// form saves with a default button in its own footer bar. On the phone the form is the page, with one way back.
-import { Band, Bar, Button, Check, Choice, DateInput, Field, Input, List, Pane, Row, Select, StatusRow, Text, Workspace } from "@k2b/ui/v2";
+// Recipe: a form beside a list. Creating stands as the Nav's "+" ("Neuer Termin"), the page's one primary, which
+// opened the form; the form saves with a default button in its own footer bar. On the phone the form is the page, with one way back.
+import {
+  Band,
+  Bar,
+  Button,
+  Check,
+  Choice,
+  DateInput,
+  Field,
+  Input,
+  List,
+  Nav,
+  Pane,
+  Row,
+  Select,
+  StatusRow,
+  Text,
+  Workspace,
+} from "@k2b/ui/v2";
 
 type Appointment = { id: string; customer: string; work: string; day: string };
 
@@ -31,14 +48,20 @@ export default function NewAppointment(props: Props) {
   return (
     <Workspace
       detail
-      head={
-        <Bar
-          start={<Text type="body">Termine</Text>}
-          end={
-            <Button variant="primary" icon="plus" href="#neu">
-              Neuer Termin
-            </Button>
-          }
+      // no head: it only named the place (the Nav's current entry does) and held the main action, now the Nav's "+"
+      sidebar={
+        <Nav
+          title="Werkstatt"
+          icon="hammer"
+          primary={{ label: "Neuer Termin", icon: "plus", href: "#neu" }}
+          groups={[
+            {
+              items: [
+                { label: "Termine", icon: "calendar", current: true, count: 3 },
+                { label: "Kunden", icon: "users" },
+              ],
+            },
+          ]}
         />
       }
       primary={{ label: "Neuer Termin", icon: "plus", href: "#neu" }}
@@ -59,7 +82,7 @@ export default function NewAppointment(props: Props) {
           head={
             <Bar
               start={<Text type="lead">Neuer Termin</Text>}
-              end={<Button variant="ghost" icon="x" label="Schließen" href="#termine" />}
+              end={<Button variant="ghost" icon="x" label="Schließen" href="#termine" closes />}
             />
           }
         >
@@ -94,7 +117,7 @@ export default function NewAppointment(props: Props) {
             end={
               <>
                 <Button href="#termine">Abbrechen</Button>
-                {/* a default button: the page's one primary stays "Neuer Termin" in the head */}
+                {/* a default button: the page's one primary is creating, the Nav's "+" (floating on the phone) */}
                 <Button type="submit" icon="check" busy={props.saving}>
                   Termin anlegen
                 </Button>

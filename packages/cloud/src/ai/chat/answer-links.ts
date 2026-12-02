@@ -43,6 +43,12 @@ const CITATION_RUN = new RegExp(String.raw`([^\s<>]*)\s*((?:${CHIP}\s*)*${CHIP})
 const linkAttributes = (attributes: string) => attributes.replace(/\s(?:class|data-reference|data-link|aria-label)="[^"]*"/g, "");
 
 /**
+ * What the markdown renderer adds after a link's words: a web link's host and its arrow. A chip keeps only its number;
+ * the sources under the answer name the host.
+ */
+const AFTER_NUMBER = String.raw`(?:<span class="k2b-text-link__host"[^>]*>[^<]*<\/span>)?(?:<i\b[^>]*><\/i>)?`;
+
+/**
  * Some models add their own list of sources at the end ("Sources: [1] Note [Inbox](…) · [2] …") instead of only citing
  * in the text. The chat lists cited sources under the answer, so a trailing block of that shape is taken out of the
  * answer, and each number keeps the first link of its entry as its destination. Only a block that starts with a short
@@ -66,8 +72,10 @@ const takeSourceList = (html: string): { body: string; destinations: Map<string,
 };
 
 /** One entry of a source list: a numbered link, or a bare `[n]` and its text up to the next entry. */
-const ENTRY =
-  /(?:<a\b([^>]*\shref="[^"]*"[^>]*)>(?:<i\b[^>]*><\/i>)?([1-9]\d?)(?:<i\b[^>]*><\/i>)?<\/a>)|\[([1-9]\d?)\]((?:(?!\[[1-9]\d?\]|<a\b[^>]*>(?:<i\b[^>]*><\/i>)?[1-9]\d?(?:<i\b[^>]*><\/i>)?<\/a>)[\s\S])*)/g;
+const ENTRY = new RegExp(
+  String.raw`(?:<a\b([^>]*\shref="[^"]*"[^>]*)>(?:<i\b[^>]*><\/i>)?([1-9]\d?)${AFTER_NUMBER}<\/a>)|\[([1-9]\d?)\]((?:(?!\[[1-9]\d?\]|<a\b[^>]*>(?:<i\b[^>]*><\/i>)?[1-9]\d?${AFTER_NUMBER}<\/a>)[\s\S])*)`,
+  "g",
+);
 
 /** Bare `[n]` in the answer's text, outside links and code, become chips when their number has a destination. */
 const markBareCitations = (html: string, chip: (number: string) => string | null): string => {
@@ -86,7 +94,7 @@ const markBareCitations = (html: string, chip: (number: string) => string | null
 };
 
 /** A link whose text is only a citation number; the markdown renderer adds a type or external icon around it. */
-const CITATION = /<a\b([^>]*)>(?:<i\b[^>]*><\/i>)?([1-9]\d?)(?:<i\b[^>]*><\/i>)?<\/a>/g;
+const CITATION = new RegExp(String.raw`<a\b([^>]*)>(?:<i\b[^>]*><\/i>)?([1-9]\d?)${AFTER_NUMBER}<\/a>`, "g");
 
 const unescapeAttribute = (value: string) =>
   value.replaceAll("&quot;", '"').replaceAll("&#39;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");

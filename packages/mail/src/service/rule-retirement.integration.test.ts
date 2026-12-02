@@ -1,13 +1,16 @@
 import { beforeAll, expect, test } from "bun:test";
 import { lazySync, sql } from "@k2b/cloud";
 import { accounts } from "@k2b/cloud/services";
+import { Hono } from "hono";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import historyRoutes from "../api/automation-log";
+import type { MailApiContext } from "../api/public-resource-boundary";
 import { newShortId } from "../lib/short-id";
 import { migrate } from "../migrate";
 import type { MailRequestContext } from "./auth";
 import { mergeConversations } from "./conversations";
-import { retireMailRuleBroker } from "./retired-rule-broker";
-import { readRetiredRuleRuns } from "./retired-rule-runs";
+import { createMailRuleBrokerRetirement } from "./retired-rule-broker";
+import { readRetiredRuleRuns, readRetiredRunSteps } from "./retired-rule-runs";
 import { retireMailRules } from "./rule-retirement-migrate";
 
 const suite = suiteFor("database", "nats");
@@ -23,28 +26,47 @@ const restorePreCutAdmission = async (db: typeof sql) => {
 
 suite("Mail rule retirement", () => {
   let mailboxId: string;
+  let mailboxShortId: string;
   const workflowId = crypto.randomUUID();
   const versionId = crypto.randomUUID();
   const runId = crypto.randomUUID();
+  /** A later run of the same rule that ended well: the list shows it first. */
+  const laterRunId = crypto.randomUUID();
   const eventId = crypto.randomUUID();
   const mandateId = crypto.randomUUID();
   let reader: MailRequestContext;
+  let manager: MailRequestContext;
+  const member = async (permission: "read" | "admin"): Promise<MailRequestContext> => {
+    const [person] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,admin)
+      VALUES(${`retirement-${permission}-${crypto.randomUUID()}`},'local','user',false) RETURNING id`;
+    const user = person && (await accounts.users.get({ id: person.id }));
+    if (!user) throw new Error(`Missing retirement ${permission} member`);
+    const [grant] = await sql<{ id: string }[]>`INSERT INTO auth.access(user_id,permission)
+      VALUES(${user.id}::uuid,${permission}) RETURNING id`;
+    if (!grant) throw new Error(`Missing retirement ${permission} grant`);
+    await sql`INSERT INTO mail.mailbox_access(mailbox_id,access_id) VALUES(${mailboxId}::uuid,${grant.id}::uuid)`;
+    return { actor: { kind: "user", user }, accessSubject: { type: "user", userId: user.id } };
+  };
+  const router = (context: MailRequestContext) =>
+    new Hono<MailApiContext>()
+      .use("*", async (c, next) => {
+        c.set("actor", context.actor);
+        c.set("accessSubject", context.accessSubject);
+        await next();
+      })
+      .route("/", historyRoutes);
 
   beforeAll(async () => {
     await migrate();
-    const [mailbox] = await sql<{ id: string }[]>`INSERT INTO mail.mailboxes(short_id,name)
-      VALUES(${newShortId()},'Retirement boundary') RETURNING id`;
+    const [mailbox] = await sql<{ id: string; short_id: string }[]>`INSERT INTO mail.mailboxes(short_id,name)
+      VALUES(${newShortId()},'Retirement boundary') RETURNING id,short_id`;
     if (!mailbox) throw new Error("Missing retirement mailbox");
     mailboxId = mailbox.id;
-    const [person] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,admin)
-      VALUES(${`retirement-${crypto.randomUUID()}`},'local','user',false) RETURNING id`;
-    const user = person && (await accounts.users.get({ id: person.id }));
-    if (!user) throw new Error("Missing retirement reader");
-    const [grant] = await sql<{ id: string }[]>`INSERT INTO auth.access(user_id,permission)
-      VALUES(${user.id}::uuid,'read') RETURNING id`;
-    if (!grant) throw new Error("Missing retirement read grant");
-    await sql`INSERT INTO mail.mailbox_access(mailbox_id,access_id) VALUES(${mailboxId}::uuid,${grant.id}::uuid)`;
-    reader = { actor: { kind: "user", user }, accessSubject: { type: "user", userId: user.id } };
+    mailboxShortId = mailbox.short_id;
+    reader = await member("read");
+    manager = await member("admin");
+    const user = manager.actor.kind === "user" ? manager.actor.user : null;
+    if (!user) throw new Error("Missing retirement manager");
     // Reconstruct an old installation before the one-way cut. Only this isolated
     // test database is changed, and all DDL + fixture admission commits together.
     await sql.begin(async (db) => {
@@ -59,9 +81,16 @@ suite("Mail rule retirement", () => {
       await db`INSERT INTO mail.workflow_profile(id,mailbox_id,enabled) VALUES(${workflowId}::uuid,${mailboxId}::uuid,true)`;
       await db`INSERT INTO workflows.event(id,app_id,scope_id,type,data,context,dedupe_key,occurred_at)
         VALUES(${eventId}::uuid,'mail',${mailboxId},'mail.message.received','{"message":"historical"}','{}','old-receipt','2026-11-01T12:00:00Z')`;
-      await db`INSERT INTO workflows.run(id,app_id,scope_id,workflow_id,workflow_version_id,event_id,mode,state,authorization_snapshot,idempotency_key,occurred_at)
+      await db`INSERT INTO workflows.run(id,app_id,scope_id,workflow_id,workflow_version_id,event_id,mode,state,authorization_snapshot,idempotency_key,occurred_at,created_at)
         VALUES(${runId}::uuid,'mail',${mailboxId},${workflowId}::uuid,${versionId}::uuid,${eventId}::uuid,
-          'execute','queued','{"private":"never exposed"}','old-run','2026-11-01T12:00:00Z')`;
+          'execute','queued','{"private":"never exposed"}','old-run','2026-11-01T12:00:00Z','2026-11-01T12:00:00Z')`;
+      await db`INSERT INTO workflows.run(id,app_id,scope_id,workflow_id,workflow_version_id,mode,state,authorization_snapshot,idempotency_key,occurred_at,created_at)
+        VALUES(${laterRunId}::uuid,'mail',${mailboxId},${workflowId}::uuid,${versionId}::uuid,
+          'execute','succeeded','{}','later-run','2026-11-01T13:00:00Z','2026-11-01T13:00:00Z')`;
+      await db`INSERT INTO workflows.step_outcome(run_id,step_key,source_path,kind,action,mode,state,outcome,execution_generation,effect_output)
+        VALUES(${runId}::uuid,'move','["steps",0]','action','mail.move','execute','failed',
+          '{"state":"failed","error":{"code":"folder_gone","message":"Folder Invoices is gone","retryable":false,"details":{"input":"step payload"}}}',
+          0,'{"output":"effect payload"}')`;
     });
     await migrate();
   });
@@ -129,14 +158,28 @@ suite("Mail rule retirement", () => {
       VALUES(${mailboxId}::uuid,'system','incoming_automation.backfill.start','confirmed','incoming_automation',${automationId}::uuid,
         ${{ operationId }}::jsonb)`;
     await pump.start({ key, input: { mailboxId } });
-    await retireMailRuleBroker();
-    await retireMailRuleBroker();
+    const retire = createMailRuleBrokerRetirement();
+    expect(await retire()).toBeTrue();
+    expect(await createMailRuleBrokerRetirement()()).toBeTrue();
     expect(await schedules.get({ id })).toBeNull();
     expect(await pump.get({ key })).toMatchObject({ status: "canceled", dispatched: 0 });
   });
 
+  test("retired runs and their steps follow the export permission: a read-only member is refused on every path", async () => {
+    // the export of the same retained source and run data requires mailbox management
+    expect(await readRetiredRuleRuns(reader, mailboxId, {})).toMatchObject({ ok: false, error: { status: 403 } });
+    expect(await readRetiredRuleRuns(reader, mailboxId, { run: runId })).toMatchObject({ ok: false, error: { status: 403 } });
+    expect(await readRetiredRunSteps(reader, mailboxId, runId)).toMatchObject({ ok: false, error: { status: 403 } });
+    const refused = await router(reader).request(`/mailboxes/${mailboxShortId}/retired-runs?run=${runId}`);
+    expect(refused.status).toBe(403);
+    expect(await refused.text()).not.toContain("retained YAML");
+    const allowed = await router(manager).request(`/mailboxes/${mailboxShortId}/retired-runs?run=${runId}`);
+    expect(allowed.status).toBe(200);
+    expect(await allowed.json()).toMatchObject({ items: [{ id: runId, snapshot: { source: "retained YAML" } }] });
+  });
+
   test("retained runs, YAML and receipt evidence follow existing payload retention", async () => {
-    const result = await readRetiredRuleRuns(reader, mailboxId, { run: runId });
+    const result = await readRetiredRuleRuns(manager, mailboxId, { run: runId });
     expect(result).toMatchObject({
       ok: true,
       data: {
@@ -157,7 +200,7 @@ suite("Mail rule retirement", () => {
     expect(JSON.stringify(result.data)).not.toContain("never exposed");
     expect(JSON.stringify(result.data)).not.toContain("authorization_snapshot");
     await sql`UPDATE workflows.event SET data='{}', context='{}', payload_expired_at=now() WHERE id=${eventId}::uuid`;
-    const expired = await readRetiredRuleRuns(reader, mailboxId, { run: runId });
+    const expired = await readRetiredRuleRuns(manager, mailboxId, { run: runId });
     expect(expired).toMatchObject({
       ok: true,
       data: {
@@ -177,7 +220,40 @@ suite("Mail rule retirement", () => {
     const [source] = await sql`SELECT name,active FROM mail.workflow_source_names WHERE version_id=${versionId}::uuid`;
     expect(source).toEqual({ name: "Frozen rule", active: false });
     const [other] = await sql<{ id: string }[]>`INSERT INTO mail.mailboxes(short_id,name) VALUES(${newShortId()},'Other') RETURNING id`;
-    expect(await readRetiredRuleRuns(reader, other!.id, { run: runId })).toMatchObject({ ok: false, error: { status: 403 } });
+    expect(await readRetiredRuleRuns(manager, other!.id, { run: runId })).toMatchObject({ ok: false, error: { status: 403 } });
+  });
+
+  test("the runs list newest first, each with its first failed step in words, and pages on from the last run shown", async () => {
+    const first = await readRetiredRuleRuns(manager, mailboxId, {});
+    if (!first.ok) throw new Error(first.error.message);
+    expect(first.data.items.map((item) => item.id)).toEqual([laterRunId, runId]);
+    expect(first.data.items.map((item) => item.failure)).toEqual([null, { key: "move", error: "Folder Invoices is gone" }]);
+    for (const hidden of ["step payload", "effect payload", "never exposed"]) expect(JSON.stringify(first.data)).not.toContain(hidden);
+    const next = await readRetiredRuleRuns(manager, mailboxId, { after: laterRunId });
+    if (!next.ok) throw new Error(next.error.message);
+    expect(next.data.items.map((item) => item.id)).toEqual([runId]);
+  });
+
+  test("the Code page reads a run's steps from an allowlist: key, state and error text, never source or payloads", async () => {
+    const result = await readRetiredRunSteps(manager, mailboxId, runId);
+    expect(result).toEqual({
+      ok: true,
+      data: {
+        id: runId,
+        createdAt: expect.any(String),
+        name: "Frozen rule",
+        state: "canceled",
+        stepCount: 1,
+        steps: [{ key: "move", state: "failed", error: "Folder Invoices is gone" }],
+      },
+    });
+    for (const hidden of ["retained YAML", "historical", "step payload", "effect payload", "never exposed"])
+      expect(JSON.stringify(result)).not.toContain(hidden);
+    const [other] = await sql<
+      { id: string }[]
+    >`INSERT INTO mail.mailboxes(short_id,name) VALUES(${newShortId()},'Other steps') RETURNING id`;
+    expect(await readRetiredRunSteps(manager, other!.id, runId)).toMatchObject({ ok: false, error: { status: 403 } });
+    expect(await readRetiredRunSteps(manager, mailboxId, crypto.randomUUID())).toMatchObject({ ok: false, error: { status: 404 } });
   });
 
   test("an accepted legacy send refuses retirement and remains available only for reconciliation", async () => {

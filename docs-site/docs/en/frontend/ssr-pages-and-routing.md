@@ -150,7 +150,9 @@ solve.
 
 The optional third argument accepts `title`, `description`,
 `action: { label, href, icon? }`, and `layout: "cloud" | "minimal" | "pwa"`
-(default `"cloud"`). Supply only safe, localized application copy, never
+(default `"cloud"`). `icon` is a Tabler name without the `ti-` prefix, such as
+`refresh`. On a server failure the page offers "Try again" first; when your
+action only loads the same address again, home becomes the second way out. Supply only safe, localized application copy, never
 internal error details. Use `"minimal"` for standalone pages without Cloud
 navigation. `"pwa"` (preview) renders the error as a page of the Cloud app,
 with a link back to its Start page; it is for pages below `/pwa/`. A
@@ -197,6 +199,11 @@ The page must remain correct on reload and without JavaScript. Islands are an
 enhancement, not the only rendering path.
 
 ## One-time hints for moved paths
+
+When a path moves, redirect its old URL to the new place with all parameters,
+and keep the control reachable where people look for it. Do not open a hint
+that says where something moved; built-in Cloud applications show none. The
+helpers below stay supported for applications that already use them.
 
 Render `MovedHint` directly after the old control. Decide visibility on the
 server with `hintOpen(c, "files.tags", { allowed })` from `@k2b/cloud/ssr`.

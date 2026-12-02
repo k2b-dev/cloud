@@ -1,0 +1,766 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { measureV2Layout } from "@k2b/ui/v2/testing";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
+import { NAV_BASES, NAV_DELETING_BASES } from "../../contracts";
+import { SOURCES_PAGE } from "../workspace/source-page";
+import { sqlTestLimits, sqlTestResult } from "../workspace/sql-test-fixtures";
+import {
+  FIXTURE_NOW,
+  figuresOf,
+  fixtureAlertsFor,
+  fixtureApiKeys,
+  fixtureBase,
+  fixtureBases,
+  fixtureDeletingBases,
+  fixtureHistoryFor,
+  fixtureMinutesFor,
+  fixtureQueries,
+  fixtureScrapesFor,
+  fixtureSources,
+  manySources,
+} from "./fixtures";
+import { type Crumb, renderPulseShell } from "./pulse-shell.browser-fixture";
+
+// The main paths of Pulse on v2 in Chromium (WebKit through the shared launcher): start with a first base, follow and
+// resume a deletion, open, add, edit and remove a source, run SQL, open a saved query, save settings, plus the layout rules at 1440 and
+// 390 px and the worst-case and 1,000-row states. The harness renders each page from its address; this test
+// answers the APIs with invented data.
+type Browser = Awaited<ReturnType<typeof launchBrowser>>;
+type BrowserContext = Awaited<ReturnType<Browser["newContext"]>>;
+type Page = Awaited<ReturnType<BrowserContext["newPage"]>>;
+type Route = Parameters<Extract<Parameters<Page["route"]>[1], (...args: never[]) => unknown>>[0];
+
+const ui = resolve(import.meta.dir, "../../../../ui");
+const origin = "https://cloud.example.test";
+const shots = process.env.CLOUD_PULSE_V2_SHOTS;
+const baseId = fixtureBases[0]!.id;
+
+const buildHarness = async (): Promise<string> => {
+  const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
+  const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
+  const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
+  const build = await Bun.build({
+    entrypoints: [resolve(import.meta.dir, "PulseScreens.browser-harness.tsx")],
+    target: "browser",
+    format: "iife",
+    conditions: ["browser"],
+    plugins: [
+      {
+        name: "solid-pulse-screens-test",
+        setup(builder) {
+          builder.onLoad({ filter: /\.tsx$/ }, async ({ path }) => {
+            const result = await transformAsync(await Bun.file(path).text(), {
+              filename: path,
+              babelrc: false,
+              configFile: false,
+              presets: [typescript, [solid, { generate: "dom", hydratable: false }]],
+            });
+            return { contents: result.code, loader: "js" };
+          });
+        },
+      },
+    ],
+  });
+  if (!build.success) throw new AggregateError(build.logs, "Pulse screens harness build failed");
+  return build.outputs[0]!.text();
+};
+
+let browser: Browser;
+let css: string;
+let harness: string;
+let icons: { css: string; font: string };
+// Pictures show the screen inside the real Cloud shell; the tests without pictures keep the bare page.
+let shell: Awaited<ReturnType<typeof renderPulseShell>> | undefined;
+beforeAll(async () => {
+  if (shots) shell = await renderPulseShell();
+  harness = await buildHarness();
+  const iconCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
+  const iconCss = await Bun.file(fileURLToPath(iconCssUrl)).text();
+  const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
+  if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
+  icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
+  // A Cloud page loads the v1 sheet and then v2.css; the SQL editor (a rich v1 component) needs the first.
+  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", ui))).default;
+  const styles = [resolve(import.meta.dir, "../../styles/app.css"), resolve(import.meta.dir, "../../../../../styles.css")];
+  const built = await Promise.all(styles.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
+  for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
+  const [appCss, globalCss] = await Promise.all(built.map((build) => build.outputs[0]!.text()));
+  const v2Css = readFileSync(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css")), "utf8");
+  css = ["@layer properties, theme, base, components, utilities;", appCss, globalCss, v2Css].join("\n");
+  if (shots) mkdirSync(shots, { recursive: true });
+  browser = await launchBrowser();
+}, launchHookMs);
+afterAll(async () => {
+  shell?.restore();
+  await browser?.close();
+});
+
+const head = () =>
+  `<link rel="stylesheet" href="${origin}/ui/plex.css"><link rel="stylesheet" href="${origin}/tabler-icons.css"><style>${css}</style>`;
+/** The title each Pulse page gives its layout: Start, Pulse, then the open base and "Einstellungen" where they apply. */
+const pageTitle = (address: string): Crumb[] => {
+  const [, app, , id, view] = new URL(address, origin).pathname.split("/");
+  const crumbs: Crumb[] = [
+    { title: "Start", href: "/" },
+    { title: "Pulse", href: "/app/pulse" },
+  ];
+  if (app === "admin") return [{ title: "Verwaltung", href: "/admin" }, { title: "Pulse" }];
+  const base = [...fixtureBases, ...fixtureDeletingBases].find((entry) => entry.id === id);
+  // the start before the first base names only Pulse, as its page does
+  if (!base) return id ? crumbs : [crumbs[0]!, { title: "Pulse" }];
+  crumbs.push({ title: base.name, href: `/app/pulse/${base.id}` });
+  return view === "settings" ? [...crumbs, { title: "Einstellungen" }] : crumbs;
+};
+const page = async (variant: string, address: string) => {
+  if (shell)
+    return (await shell.page(address, pageTitle(address)))
+      .replace("<html", `<html data-variant="${variant}"`)
+      .replace("</head>", `${head()}</head>`)
+      .replace("</body>", '<script src="/harness.js"></script></body>');
+  return (
+    `<!doctype html><html lang="de" class="light" data-variant="${variant}"><head><meta charset="utf-8">` +
+    `<meta name="viewport" content="width=device-width, initial-scale=1">${head()}` +
+    `<style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
+    `<body class="k2b-ui k2-ui"><div id="root"></div><script src="/harness.js"></script></body></html>`
+  );
+};
+
+/** Pins only Date in the page, flowing from the fixture instant; timers and frames stay real. */
+const pinPageClock = (at: number) => {
+  const RealDate = Date;
+  const offset = at - RealDate.now(); // real clock: the page's distance to the pinned instant
+  class PinnedDate extends RealDate {
+    constructor(...args: ConstructorParameters<DateConstructor> | []) {
+      if (args.length === 0)
+        super(RealDate.now() + offset); // real clock: flows from the pinned instant
+      else super(...(args as ConstructorParameters<DateConstructor>));
+    }
+    static override now() {
+      return RealDate.now() + offset; // real clock: flows from the pinned instant
+    }
+  }
+  globalThis.Date = PinnedDate as DateConstructor;
+};
+
+type View = { width: number; height: number; touch: boolean };
+const desktop: View = { width: 1440, height: 900, touch: false };
+const tablet: View = { width: 1024, height: 768, touch: true };
+const phone: View = { width: 390, height: 844, touch: true };
+// large screens are a target of their own: the brief plans their room, the layout rules hold there too
+const wide: View = { width: 1920, height: 1080, touch: false };
+
+type Call = { method: string; path: string; body: unknown; query?: URLSearchParams };
+/** The Pulse API as the server answers it for the invented base; `override` answers one call differently. */
+const answer = async (route: Route, calls: Call[], override?: (call: Call) => { status: number; json?: unknown } | undefined) => {
+  const request = route.request();
+  const url = new URL(request.url());
+  const call: Call = {
+    method: request.method(),
+    path: url.pathname,
+    body: request.postData() ? JSON.parse(request.postData()!) : null,
+    // only a request with a query string carries it, so writes compare as before
+    ...(url.search ? { query: url.searchParams } : {}),
+  };
+  calls.push(call);
+  const special = override?.(call);
+  if (special) return route.fulfill({ status: special.status, json: special.json ?? {} });
+  const base = `/api/pulse/bases/${baseId}`;
+  if (call.method === "POST" && call.path === "/api/pulse/bases")
+    return route.fulfill({
+      status: 201,
+      json: fixtureBase({ id: "z9Yx8Wv7", name: String((call.body as { name?: string })?.name ?? "") }),
+    });
+  if (call.path === "/api/pulse/bases") return route.fulfill({ json: fixtureBases });
+  // a failed deletion runs again
+  if (call.method === "POST" && call.path === "/api/pulse/bases/g6Ts3vL8/retry")
+    return route.fulfill({ json: { ...fixtureDeletingBases[1]!, store: { ...fixtureDeletingBases[1]!.store, state: "deleting" } } });
+  if (call.path === base && call.method === "GET")
+    return route.fulfill({ json: { ...fixtureBases[0], outage: { unavailable: false, since: null } } });
+  if (call.path === base && call.method === "PATCH") return route.fulfill({ json: { ...fixtureBases[0], ...(call.body as object) } });
+  if (call.path === `${base}/sources/figures`) return route.fulfill({ json: figuresOf(allSources(), serverNow) });
+  if (call.path === `${base}/queries` && call.method === "GET")
+    return route.fulfill({ json: { items: fixtureQueries, total: fixtureQueries.length, nextOffset: null } });
+  // the list endpoint as the server answers it: searched by name, one page from the offset
+  if (call.path === `${base}/sources` && call.method === "GET") {
+    const words = url.searchParams.get("q")?.toLowerCase() ?? "";
+    const offset = Number(url.searchParams.get("offset") ?? 0);
+    const limit = Number(url.searchParams.get("limit") ?? 500);
+    const matching = allSources().filter((source) => source.name.toLowerCase().includes(words));
+    return route.fulfill({ json: matching.slice(offset, offset + limit) });
+  }
+  if (call.path === `${base}/sources` && call.method === "POST")
+    return route.fulfill({
+      status: 201,
+      json: { ...fixtureSources[0], id: "s9Zz8Yy7", name: String((call.body as { name?: string })?.name ?? "") },
+    });
+  if (call.path.endsWith("/scrape")) return route.fulfill({ json: { metrics: 12, events: 0, states: 0 } });
+  if (call.path.endsWith("/scrapes")) return route.fulfill({ json: fixtureScrapesFor(call.path.split("/").at(-2) ?? "") });
+  if (call.path.endsWith("/minutes")) return route.fulfill({ json: fixtureMinutesFor(call.path.split("/").at(-2) ?? "") });
+  if (call.path.endsWith("/alerts")) return route.fulfill({ json: fixtureAlertsFor(call.path.split("/").at(-2) ?? "") });
+  if (call.path.endsWith("/history")) return route.fulfill({ json: fixtureHistoryFor(call.path.split("/").at(-2) ?? "") });
+  if (call.path.endsWith("/api-keys")) return route.fulfill({ json: call.path.includes("s4Cc5Dd6") ? fixtureApiKeys : [] });
+  if (call.path.startsWith(`${base}/sources/`) && call.method === "PATCH")
+    return route.fulfill({
+      json: { ...fixtureSources.find((source) => call.path.endsWith(source.id)), ...(call.body as object), revision: 2 },
+    });
+  if (call.path.startsWith(`${base}/sources/`) && call.method === "DELETE") return route.fulfill({ status: 204, body: "" });
+  if (call.path === "/api/pulse/admin/orphans")
+    return route.fulfill({ json: { items: [{ database: "pulse_base_k3m8q2" }], nextCursor: null } });
+  if (call.path === `${base}/sql/limits`) return route.fulfill({ json: sqlTestLimits });
+  // a saved query on CPU answers with a day of hourly values, as a real run would
+  if (call.path === `${base}/sql` && call.method === "POST" && String((call.body as { sql?: string })?.sql).includes("cpu"))
+    return route.fulfill({
+      json: {
+        ...sqlTestResult,
+        columns: [
+          { name: "time", type: "DateTime('UTC')" },
+          { name: "cpu", type: "Float64" },
+        ],
+        rows: Array.from({ length: 24 }, (_, hour) => [
+          `2026-11-24 ${String(hour).padStart(2, "0")}:00:00`,
+          Math.round((38 + 22 * Math.sin(hour / 3.8) + (hour % 5) * 3) * 10) / 10,
+        ]),
+        rowCount: 24,
+      },
+    });
+  if (call.path === `${base}/sql` && call.method === "POST")
+    return route.fulfill({
+      json: {
+        ...sqlTestResult,
+        columns: [
+          { name: "time", type: "DateTime('UTC')" },
+          { name: "events", type: "UInt64" },
+        ],
+        rows: [
+          ["2026-11-25 07:00:00", 12],
+          ["2026-11-25 08:00:00", 30],
+          ["2026-11-25 09:00:00", 21],
+        ],
+        rowCount: 3,
+      },
+    });
+  return route.fulfill({ status: 404, json: { message: "Not found" } });
+};
+
+/** The sources the API answers with: the page's variant decides, as the harness does for the first picture. */
+let variant = "normal";
+/** The server's time the figures answer with; a test moves it on to see what a later refresh shows. */
+let serverNow = FIXTURE_NOW;
+const allSources = () => (variant === "huge" ? manySources(1000) : variant === "empty" ? [] : fixtureSources);
+const open = async (view: View, address: string, options: { variant?: string; override?: Parameters<typeof answer>[2] } = {}) => {
+  variant = options.variant ?? "normal";
+  serverNow = FIXTURE_NOW;
+  const context: BrowserContext = await browser.newContext({
+    viewport: { width: view.width, height: view.height },
+    deviceScaleFactor: 1,
+    isMobile: view.touch,
+    hasTouch: view.touch,
+    reducedMotion: "reduce",
+    colorScheme: "light",
+  });
+  const tab = await context.newPage();
+  tab.setDefaultTimeout(10_000);
+  const errors = pageErrors(tab);
+  const calls: Call[] = [];
+  await context.addInitScript(pinPageClock, Date.parse(FIXTURE_NOW));
+  await tab.route(`${origin}/**`, async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
+    if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
+    if (url.pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
+    if (url.pathname === "/branding/logo") return route.fulfill({ path: resolve(ui, "../cloud/public/logo.svg") });
+    if (url.pathname.startsWith("/ui/")) return route.fulfill({ path: resolve(ui, "dist", url.pathname.slice(4)) });
+    if (url.pathname.startsWith("/api/")) return answer(route, calls, options.override);
+    // the shell's own assets (its scripts and sheets) are not part of these pictures
+    if (/\.[a-z0-9]+$/.test(url.pathname)) return route.fulfill({ status: 404, body: "" });
+    return route.fulfill({
+      contentType: "text/html; charset=utf-8",
+      body: await page(options.variant ?? "normal", `${url.pathname}${url.search}`),
+    });
+  });
+  await tab.goto(`${origin}${address}`);
+  await tab.waitForSelector('body[data-ready="true"]');
+  const ready = Number(await tab.locator("body").getAttribute("data-ready-at"));
+  await tab.evaluate(() => window.document.fonts.ready);
+  await settled(tab);
+  return { context, tab, errors, calls, ready };
+};
+
+const shoot = async (tab: Page, name: string) => {
+  if (shots) await tab.screenshot({ path: join(shots, `${name}.png`) });
+};
+const writes = (calls: Call[]) => calls.filter((call) => call.method !== "GET");
+
+describe("Pulse on v2", () => {
+  test("a base with more sources than a page shows one page at a time, the next page replaces it and the address keeps it", async () => {
+    const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}`, { variant: "huge" });
+    try {
+      const rows = tab.locator('[data-k2-part="Table"] tbody tr');
+      await tab.getByText(`1–${SOURCES_PAGE} von 1.000`).waitFor({ state: "visible" });
+      expect(await rows.count()).toBe(SOURCES_PAGE);
+      await tab.getByRole("link", { name: "Nächste Seite" }).click();
+      await tab.waitForURL(`${origin}/app/pulse/${baseId}?offset=${SOURCES_PAGE}`);
+      await tab.waitForSelector('body[data-ready="true"]');
+      const table = tab.locator('[data-k2-part="Table"]');
+      await table.getByText(`Quelle ${SOURCES_PAGE + 1}`, { exact: true }).waitFor();
+      // the next page replaces the rows: the DOM holds one page, not two
+      expect(await rows.count()).toBe(SOURCES_PAGE);
+      expect(await table.getByText("Quelle 1", { exact: true }).count()).toBe(0);
+      await tab.getByText(`${SOURCES_PAGE + 1}–${2 * SOURCES_PAGE} von 1.000`).waitFor({ state: "visible" });
+      // an opened source keeps its page in the address, so the list beside it, reload and back show the same rows
+      await table.getByText(`Quelle ${SOURCES_PAGE + 2}`, { exact: true }).click();
+      await tab.waitForURL((url) => url.pathname.includes("/sources/") && url.searchParams.get("offset") === String(SOURCES_PAGE));
+      await tab.waitForSelector('body[data-ready="true"]');
+      await table.getByText(`Quelle ${SOURCES_PAGE + 1}`, { exact: true }).waitFor();
+      expect(await rows.count()).toBe(SOURCES_PAGE);
+      await tab.goBack();
+      await tab.waitForURL(`${origin}/app/pulse/${baseId}?offset=${SOURCES_PAGE}`);
+      await table.getByText(`Quelle ${SOURCES_PAGE + 1}`, { exact: true }).waitFor();
+      await tab.getByRole("link", { name: "Vorige Seite" }).click();
+      await tab.waitForURL(`${origin}/app/pulse/${baseId}`);
+      await table.getByText("Quelle 1", { exact: true }).waitFor();
+      expect(await rows.count()).toBe(SOURCES_PAGE);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("the sources search asks the server, keeps the words in the address and the figures cover all sources", async () => {
+    const { context, tab, errors, calls } = await open(desktop, `/app/pulse/${baseId}`);
+    try {
+      await tab.getByRole("searchbox", { name: "Quellen durchsuchen…" }).fill("drucker");
+      await tab.waitForFunction(() => location.search === "?q=drucker");
+      await tab.locator('[data-k2-part="Table"]').getByText("Switch Halle 1").waitFor({ state: "detached" });
+      await settled(tab);
+      expect(calls.some((call) => call.path.endsWith("/sources") && call.query?.get("q") === "drucker")).toBe(true);
+      await tab.locator('[data-k2-part="Table"]').getByText("Drucker Halle 2").waitFor({ state: "visible" });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("before the first base Pulse shows only the way to begin and creates a base", async () => {
+    const { context, tab, errors, calls } = await open(desktop, "/app/pulse");
+    try {
+      await tab.getByText("Leg deine erste Basis an").waitFor({ state: "visible" });
+      // no sidebar before the first base: the start is the whole page
+      expect(await tab.locator('[data-k2-part="Nav"]').count()).toBe(0);
+      await tab.getByRole("button", { name: "Neue Basis" }).first().click();
+      const dialog = tab.getByRole("dialog");
+      await dialog.getByRole("button", { name: "Erstellen" }).click();
+      await dialog.getByText("Pflichtfeld.").waitFor({ state: "visible" });
+      expect(writes(calls)).toEqual([]);
+      await dialog.getByRole("textbox", { name: "Name" }).fill("Kühlhaus");
+      await dialog.getByRole("button", { name: "Erstellen" }).click();
+      await tab.waitForURL(`${origin}/app/pulse/z9Yx8Wv7`);
+      expect(writes(calls)).toEqual([{ method: "POST", path: "/api/pulse/bases", body: { name: "Kühlhaus", description: null } }]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a base in deletion stands under Wird gelöscht; its page resumes a failed deletion and says when it is done", async () => {
+    const { context, tab, errors, calls } = await open(desktop, "/app/pulse/g6Ts3vL8");
+    try {
+      const sidebar = tab.locator('[data-k2-part="Nav"]');
+      await sidebar.getByText("Wird gelöscht").waitFor({ state: "visible" });
+      expect(await sidebar.getByRole("link", { name: /Testbasis Herbst/ }).getAttribute("href")).toBe("/app/pulse/f2Qr7uK4");
+      expect(await sidebar.getByRole("link", { name: /Altes Lager/ }).getAttribute("aria-current")).toBe("page");
+      await shoot(tab, "deleting-failed-1440");
+      await tab.getByRole("button", { name: "Erneut versuchen" }).click();
+      await tab.getByText("Pulse macht dort weiter, wo es aufgehört hat.").first().waitFor();
+      expect(writes(calls)).toEqual([{ method: "POST", path: "/api/pulse/bases/g6Ts3vL8/retry", body: null }]);
+      // the deletion runs again and is followed; once the base is gone the row says so and leads back to Pulse
+      const back = tab.getByRole("link", { name: "Zurück zu Pulse" });
+      await back.waitFor({ timeout: 15_000 });
+      expect(await back.getAttribute("href")).toBe("/app/pulse");
+      await shoot(tab, "deleting-done-1440");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("Letzter Eingang measures against the server time of each refresh: on time first, overdue after the clock moved", async () => {
+    const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}`);
+    try {
+      const row = tab.locator('[data-k2-part="Table"] tbody tr', { hasText: "Switch Halle 1" });
+      // the first render reads the same time the server rendered with: on time, no relative time, nothing red
+      await row.getByText("10:41", { exact: true }).waitFor({ state: "visible" });
+      expect(await row.getByText(/10:41 · vor/).count()).toBe(0);
+      // the server's clock moves past two intervals of the source (60 s each); the next refresh brings it along
+      serverNow = "2026-11-25T09:45:00.000Z";
+      await row.getByText("10:41 · vor 4 Minuten").waitFor({ timeout: 15_000 });
+      expect(await row.locator('[data-k2-part="Text"][data-tone="bad"]').count()).toBe(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a source opens beside the list from its row and closes back to the list", async () => {
+    const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}`);
+    try {
+      await shoot(tab, "sources-1440");
+      await tab
+        .getByRole("link", { name: /Drucker Halle 2/ })
+        .first()
+        .click();
+      await tab.waitForURL(`${origin}/app/pulse/${baseId}/sources/s7Ee8Ff9`);
+      await settled(tab);
+      const detail = tab.locator('[data-k2-part="Pane"][aria-label="Drucker Halle 2"]');
+      await detail.getByText("http://10.0.0.12:9100/metrics").waitFor({ state: "visible" });
+      await shoot(tab, "source-open-1440");
+      expect((await measureV2Layout(tab, { root: "#root" })).problems).toEqual([]);
+      await detail.getByRole("link", { name: "Quelldetails schließen" }).click();
+      await tab.waitForURL(`${origin}/app/pulse/${baseId}`);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a push source names its active keys and connects in three numbered steps from its head", async () => {
+    const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}/sources/s4Cc5Dd6`);
+    try {
+      const detail = tab.locator('[data-k2-part="Pane"][aria-label="Webshop-Ereignisse"]');
+      await detail.getByText("1 aktiv").waitFor({ state: "visible" });
+      // the keys and the command live in the connect flow, not in the detail
+      expect(await detail.getByText("curl").count()).toBe(0);
+      await detail.getByRole("button", { name: "Verbinden" }).click();
+      const dialog = tab.getByRole("dialog", { name: "Webshop-Ereignisse verbinden" });
+      await dialog.waitFor();
+      for (const step of ["1 · API-Schlüssel anlegen", "2 · Werte senden", "3 · Prüfen"]) {
+        await dialog.getByText(step).waitFor({ state: "visible" });
+      }
+      await dialog.getByText("Webshop-Backend").waitFor({ state: "visible" });
+      await shoot(tab, "source-connect-1440");
+      await dialog.getByRole("button", { name: "Fertig" }).click();
+      await dialog.waitFor({ state: "hidden" });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("on the phone a tap on a source opens it as the page, with its name, the way back and its fetch button", async () => {
+    const { context, tab, errors } = await open(phone, `/app/pulse/${baseId}`);
+    try {
+      // a tap on the row, as a finger opens it: the phone shows the rows as a list, the row on screen takes the tap
+      await tab.locator('a.k2-row-open[href$="/sources/s7Ee8Ff9"]:visible').first().tap();
+      await tab.waitForURL(`${origin}/app/pulse/${baseId}/sources/s7Ee8Ff9`);
+      await settled(tab);
+      await shoot(tab, "source-open-390");
+      expect(await tab.locator(':text-is("Drucker Halle 2"):visible').count()).toBeGreaterThan(0);
+      const back = tab.getByRole("link", { name: "Quellen" }).first();
+      await back.waitFor({ state: "visible" });
+      await tab.getByRole("button", { name: "Jetzt abrufen" }).waitFor({ state: "visible" });
+      expect((await measureV2Layout(tab, { root: "#root" })).problems).toEqual([]);
+      // the way back is a tap too, and leads to the list
+      await back.tap();
+      await tab.waitForURL(`${origin}/app/pulse/${baseId}`);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a new metrics source is checked, created, read once and opened", async () => {
+    const { context, tab, errors, calls } = await open(desktop, `/app/pulse/${baseId}`);
+    try {
+      await tab.getByRole("button", { name: "Neue Quelle" }).first().click();
+      const dialog = tab.getByRole("dialog");
+      await dialog.getByRole("radio", { name: /abrufen|Pull|Pulse ruft/i }).click();
+      await dialog.getByRole("textbox", { name: "Name" }).fill("Kühlung");
+      await dialog.getByRole("button", { name: "Hinzufügen" }).click();
+      await dialog.getByText("Pflichtfeld.").waitFor({ state: "visible" });
+      await dialog.getByRole("textbox", { name: /Endpunkt|URL/ }).fill("https://kuehlung.example/metrics");
+      await dialog.getByRole("button", { name: "Hinzufügen" }).click();
+      await tab.waitForURL(`${origin}/app/pulse/${baseId}/sources/s9Zz8Yy7`);
+      expect(writes(calls).map((call) => `${call.method} ${call.path}`)).toEqual([
+        `POST /api/pulse/bases/${baseId}/sources`,
+        `POST /api/pulse/bases/${baseId}/sources/s9Zz8Yy7/scrape`,
+      ]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("editing and removing the open source send one write each", async () => {
+    const { context, tab, errors, calls } = await open(desktop, `/app/pulse/${baseId}/sources/s7Ee8Ff9`);
+    try {
+      // editing stands in the menu of the open source; its head keeps the name first
+      await tab.getByRole("button", { name: "Weitere Aktionen zur Quelle" }).click();
+      await tab.getByRole("menuitem", { name: "Bearbeiten" }).click();
+      const dialog = tab.getByRole("dialog");
+      await dialog.getByRole("textbox", { name: "Name" }).fill("Drucker Halle 3");
+      await dialog.getByRole("button", { name: "Speichern" }).click();
+      await dialog.waitFor({ state: "detached" });
+      const patch = writes(calls).find((call) => call.method === "PATCH");
+      expect(patch?.body).toMatchObject({ name: "Drucker Halle 3", expectedRevision: 1, scrapeIntervalSeconds: 60 });
+      await tab.getByRole("button", { name: "Weitere Aktionen zur Quelle" }).click();
+      await tab.getByRole("menuitem", { name: "Quelle entfernen" }).click();
+      await tab.getByRole("alertdialog").getByRole("button", { name: "Quelle entfernen" }).click();
+      await tab.waitForURL(`${origin}/app/pulse/${baseId}`);
+      expect(writes(calls).map((call) => call.method)).toEqual(["PATCH", "DELETE"]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("SQL runs with its parameter and shows the rows and the chart", async () => {
+    const address = `/app/pulse/${baseId}/sql?sql=${encodeURIComponent("SELECT ts AS time, count() AS events FROM events WHERE kind = :kind")}&params=${encodeURIComponent('{"kind":"order"}')}`;
+    const { context, tab, errors, calls } = await open(desktop, address);
+    try {
+      await tab.evaluate(() => {
+        const indexOf = Array.prototype.indexOf;
+        let scans = 0;
+        Object.defineProperty(window, "__sqlRowScans", { get: () => scans });
+        Array.prototype.indexOf = function (this: unknown[], row: unknown, fromIndex?: number) {
+          if (Array.isArray(row) && typeof row[0] === "string" && row[0].startsWith("2026-11-25")) scans++;
+          return indexOf.call(this, row, fromIndex);
+        };
+      });
+      await tab.getByRole("button", { name: "Ausführen" }).click();
+      await tab.getByText("3 Zeilen", { exact: false }).first().waitFor();
+      await settled(tab);
+      const run = writes(calls).find((call) => call.path.endsWith("/sql"));
+      expect(run?.body).toMatchObject({ params: { kind: "order" } });
+      await tab.locator('[data-k2-part="Table"]').getByText("30").waitFor({ state: "visible" });
+      expect(await tab.evaluate(() => Reflect.get(window, "__sqlRowScans"))).toBe(0);
+      expect(await tab.locator('[data-k2-part="Canvas"][aria-label="Diagramm"]').count()).toBe(1);
+      await shoot(tab, "sql-result-1440");
+      // Replacing a populated result with an empty one clears the old rows while the key map changes.
+      const empty = Promise.withResolvers<void>();
+      await tab.route("**/sql", async (route) => {
+        if (route.request().method() !== "POST") return route.fallback();
+        await empty.promise;
+        return route.fulfill({ json: { ...sqlTestResult, rows: [], rowCount: 0 } });
+      });
+      await tab.getByRole("button", { name: "Ausführen" }).click();
+      try {
+        await tab.getByRole("button", { name: "Abbrechen", exact: true }).waitFor();
+        // "0 Zeilen" also matches the "10.000 Zeilen" limit while the request is still pending.
+        expect(await tab.getByText(/^0 Zeilen · /).count()).toBe(0);
+        expect(await tab.locator('[data-k2-part="Table"] tbody tr[data-loading]').count()).toBeGreaterThan(0);
+      } finally {
+        empty.resolve();
+      }
+      await tab.getByRole("button", { name: "Ausführen" }).waitFor();
+      await tab
+        .getByText(/^0 Zeilen · /)
+        .first()
+        .waitFor();
+      expect(await tab.locator('[data-k2-part="Table"] tbody tr').count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a saved query opens in the console from its menu, Gespeicherte Abfragen", async () => {
+    const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}/sql`);
+    try {
+      await tab.getByRole("button", { name: "Gespeicherte Abfragen" }).click();
+      await tab.getByRole("menuitem", { name: /CPU je Stunde/ }).click();
+      await tab.waitForURL(`${origin}/app/pulse/${baseId}/sql/q1Ab2Cd3`);
+      await settled(tab);
+      await tab.getByText("CPU je Stunde, letzter Tag").first().waitFor({ state: "visible" });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("settings save a new name, and a shorter retention asks with date and amount first", async () => {
+    let refused = false;
+    const { context, tab, errors, calls } = await open(desktop, `/app/pulse/${baseId}/settings/retention`, {
+      override: (call) => {
+        if (call.method !== "PATCH" || refused || (call.body as { rawRetentionDays?: number }).rawRetentionDays !== 7) return undefined;
+        refused = true;
+        return {
+          status: 409,
+          json: {
+            code: "PULSE_RETENTION_CONFIRMATION_REQUIRED",
+            message: "Confirm",
+            preview: [{ kind: "raw", retention: 7, cutoff: "2026-11-18T09:42:00.000Z", rows: 1200, bytes: 48_000 }],
+            previewedFrom: { rawRetentionDays: 30, rollupRetentionDays: 400, sensitiveRetentionHours: 72 },
+          },
+        };
+      },
+    });
+    try {
+      await tab.getByRole("combobox", { name: "Aufbewahrung von Rohdaten" }).click();
+      await tab.getByRole("option", { name: "7 Tage" }).click();
+      await tab.getByRole("button", { name: "Speichern" }).click();
+      const question = tab.getByRole("alertdialog");
+      await question.waitFor();
+      expect(await question.innerText()).toContain("Rohdaten");
+      await question.getByRole("button", { name: /speichern/i }).click();
+      await tab.getByText("Gespeichert", { exact: false }).first().waitFor();
+      const patches = writes(calls).filter((call) => call.method === "PATCH");
+      expect(patches.map((call) => (call.body as { confirmShorterRetention?: boolean }).confirmShorterRetention ?? false)).toEqual([
+        false,
+        true,
+      ]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("every page keeps the layout rules at 1920, 1440, 1024 and 390 px", async () => {
+    const addresses = [
+      // the start before the first base, and the page of a base whose deletion stopped
+      "/app/pulse",
+      "/app/pulse/g6Ts3vL8",
+      `/app/pulse/${baseId}`,
+      `/app/pulse/${baseId}/sources/s4Cc5Dd6`,
+      // the failing source open: its cause, hour and fetches at every width
+      `/app/pulse/${baseId}/sources/s7Ee8Ff9`,
+      `/app/pulse/${baseId}/sql/q1Ab2Cd3`,
+      `/app/pulse/${baseId}/settings`,
+      `/app/pulse/${baseId}/settings/members`,
+      `/app/pulse/${baseId}/settings/retention`,
+      `/app/pulse/${baseId}/settings/usage`,
+      `/app/pulse/${baseId}/settings/danger`,
+      "/admin/pulse?view=bases",
+      "/admin/pulse?view=targets",
+    ];
+    const found: string[] = [];
+    for (const view of [wide, desktop, tablet, phone])
+      for (const address of addresses) {
+        const { context, tab, errors } = await open(view, address);
+        try {
+          const name = `${address.replace(/^\/(app|admin)\/pulse\/?/, "").replace(/[^a-z0-9]+/gi, "-") || "start"}-${view.width}`;
+          // the console is measured as it is used: with a query that ran, its rows and its chart
+          if (address.includes("/sql/")) {
+            await tab.getByRole("button", { name: "Ausführen" }).click();
+            await tab.getByText("24 Zeilen", { exact: false }).first().waitFor();
+            await settled(tab);
+          }
+          await shoot(tab, name);
+          for (const problem of (await measureV2Layout(tab, { root: "#root" })).problems) found.push(`${name}: ${problem}`);
+          found.push(...errors.map((error) => `${name}: ${error}`));
+        } finally {
+          await context.close();
+        }
+      }
+    expect(found).toEqual([]);
+  }, 300_000);
+
+  test("every state word stands whole at 1440, 1024 and 390, and the sources table spans its pane", async () => {
+    const found: string[] = [];
+    for (const view of [desktop, tablet, phone])
+      for (const address of [`/app/pulse/${baseId}`, `/app/pulse/${baseId}/sources/s7Ee8Ff9`]) {
+        const { context, tab, errors } = await open(view, address);
+        try {
+          const cut = await tab.evaluate(
+            (words) => {
+              const out: string[] = [];
+              for (const element of document.querySelectorAll<HTMLElement>('[data-k2-part="Text"]')) {
+                const text = element.textContent?.trim() ?? "";
+                if (!words.some((word) => text === word || text.startsWith(`● ${word}`))) continue;
+                if (element.scrollWidth > element.clientWidth + 1) out.push(`${text}: cut in its own box`);
+                // the nearest box that clips it must hold its whole width
+                for (let box = element.parentElement; box && box !== document.body; box = box.parentElement) {
+                  const style = getComputedStyle(box);
+                  if (style.overflowX === "visible" && style.textOverflow !== "ellipsis") continue;
+                  if (element.getBoundingClientRect().right > box.getBoundingClientRect().right + 1)
+                    out.push(`${text}: cut by ${box.tagName}`);
+                  break;
+                }
+              }
+              return out;
+            },
+            ["Noch keine Daten", "Fehler", "Pausiert", "Liefert", "Veraltet"],
+          );
+          found.push(...cut.map((entry) => `${view.width} ${address}: ${entry}`));
+          if (view === desktop && !address.includes("/sources/")) {
+            // the table reaches the end of its pane: no room is left after its last column (concept v3, image 01)
+            const gap = await tab.evaluate(() => {
+              const table = document.querySelector('[data-k2-part="Table"] table');
+              const pane = document.querySelector('[data-k2-part="Table"]')?.closest('[data-k2-part="Pane"]');
+              return table && pane ? pane.getBoundingClientRect().right - table.getBoundingClientRect().right : -1;
+            });
+            if (gap > 2 || gap < 0) found.push(`${view.width}: the table ends ${gap} px before its pane`);
+            // the hourly bars stand at the end of their cell, under the end-aligned title, not left in the wide rest
+            const loose = await tab.evaluate(() =>
+              [...document.querySelectorAll<HTMLElement>('[data-k2-part="Table"] td:last-child svg')]
+                .map((drawing) => {
+                  const cell = drawing.closest("td");
+                  if (!cell) return -1;
+                  const end = cell.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(cell).paddingRight);
+                  return Math.round(end - drawing.getBoundingClientRect().right);
+                })
+                .filter((room) => room < 0 || room > 1),
+            );
+            if (loose.length) found.push(`${view.width}: hourly bars stand ${loose.join(", ")} px before their cell's end`);
+          }
+          found.push(...errors.map((error) => `${view.width} ${address}: ${error}`));
+        } finally {
+          await context.close();
+        }
+      }
+    expect(found).toEqual([]);
+  }, 120_000);
+
+  test("worst-case names, endpoints and counts keep their rows and break nothing (break-ui)", async () => {
+    const found: string[] = [];
+    // the worst names and counts, and a base without any source
+    for (const view of [desktop, phone])
+      for (const [variant, address] of [
+        // the start with the worst bases in deletion, and the page of the longest of them
+        ["worst", "/app/pulse"],
+        ["deleting", "/app/pulse"],
+        ["worst", "/app/pulse/n3Pa8bR6"],
+        ["worst", `/app/pulse/${baseId}`],
+        ["worst", `/app/pulse/${baseId}/sources/w1Aa2Bb3`],
+        ["empty", `/app/pulse/${baseId}`],
+      ] as const) {
+        const { context, tab, errors } = await open(view, address, { variant });
+        try {
+          const name = `${variant}-${address.replace(/[^a-z0-9]+/gi, "-")}-${view.width}`;
+          await shoot(tab, name);
+          for (const problem of (await measureV2Layout(tab, { root: "#root" })).problems) found.push(`${name}: ${problem}`);
+          const wide = await tab.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+          if (wide) found.push(`${name}: the page scrolls sideways`);
+          found.push(...errors.map((error) => `${name}: ${error}`));
+        } finally {
+          await context.close();
+        }
+      }
+    expect(found).toEqual([]);
+  }, 180_000);
+
+  test("1,000 bases and 1,000 sources are ready in time and scroll", async () => {
+    for (const address of [`/app/pulse/${baseId}`]) {
+      const { context, tab, errors, ready } = await open(desktop, address, { variant: "huge" });
+      try {
+        const nodes = await tab.evaluate(() => document.querySelectorAll("*").length);
+        // k2b-ui gap: v2 Table does not virtualize yet (lane MW); the list shows one page, so the DOM holds that page only
+        const rows = await tab.locator('[data-k2-part="Table"] tbody tr').count();
+        console.log(`[scale] ${address}: ready ${ready} ms, ${nodes} elements, ${rows} rows`);
+        expect(rows).toBeLessThanOrEqual(SOURCES_PAGE);
+        expect(ready).toBeLessThan(1500);
+        // the sidebar stays bounded however many bases there are: the first ones and the deletions their admin follows
+        const entries = await tab.locator('[data-k2-part="Nav"] [data-k2-part="Nav.Item"]').count();
+        expect(entries).toBeLessThanOrEqual(NAV_BASES + NAV_DELETING_BASES);
+        await tab.mouse.move(700, 500);
+        await tab.mouse.wheel(0, 20_000);
+        await settled(tab);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 120_000);
+});

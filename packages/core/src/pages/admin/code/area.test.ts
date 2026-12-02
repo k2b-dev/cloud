@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { decodeCodeAdminCursor, encodeCodeAdminCursor } from "../../../code/admin";
-import { codeAreaHref, codeAreaLevel, parseCodeAreaQuery } from "./area";
+import { codeAreaHref, codeAreaSection, parseCodeAreaQuery } from "./area";
+import { statusText } from "./data";
+import { codeAdminMessages } from "./messages";
 
 test("the URL keeps only valid selections, so reload and back return to the same place", () => {
   const id = "a0000000-0000-4000-8000-000000000003";
@@ -28,9 +30,8 @@ test("the URL keeps only valid selections, so reload and back return to the same
   expect(parseCodeAreaQuery({ sec: "history", after: "x" })).toEqual({ sec: "history" });
   expect(codeAreaHref({ sec: "code", status: "paused", id: undefined })).toBe("/admin/code?sec=code&status=paused");
   expect(codeAreaHref({})).toBe("/admin/code");
-  expect(codeAreaLevel({ sec: "groups", id })).toBe("detail");
-  expect(codeAreaLevel({ sec: "groups" })).toBe("section");
-  expect(codeAreaLevel({})).toBe("area");
+  expect(codeAreaSection({ sec: "groups", id })).toBe("groups");
+  expect(codeAreaSection({})).toBe("approvals");
 });
 
 test("page cursors survive the URL, also for the longest Unicode titles", () => {
@@ -46,4 +47,11 @@ test("page cursors survive the URL, also for the longest Unicode titles", () => 
     after: "e0000000-0000-4000-8000-000000000001",
   });
   expect(parseCodeAreaQuery({ sec: "cleanup", after: "x" })).toEqual({ sec: "cleanup" });
+});
+
+test("revocation has its own pause reason in both admin locales", () => {
+  for (const locale of ["en", "de"])
+    expect(statusText(codeAdminMessages.resolve([locale]).t, { status: "paused", pauseReason: "revoked", pausedByName: null })).toBe(
+      locale === "en" ? "Paused: approval revoked" : "Pausiert: Freigabe widerrufen",
+    );
 });

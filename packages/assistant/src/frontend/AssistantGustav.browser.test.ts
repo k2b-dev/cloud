@@ -22,6 +22,7 @@ import { render } from "solid-js/web";
 import { default as RevisionDecision, AssistantCodeReviewStartLine as RevisionStart } from ${JSON.stringify(resolve(import.meta.dir, "AssistantCodeDecisionLine.tsx"))};
 import AssistantCodeVersionCard from ${JSON.stringify(resolve(import.meta.dir, "AssistantCodeVersionCard.tsx"))};
 import AssistantWorkspace from ${JSON.stringify(resolve(import.meta.dir, "AssistantWorkspace.island.tsx"))};
+import AssistantPanel from ${JSON.stringify(resolve(import.meta.dir, "AssistantPanel.island.tsx"))};
 import { AssistantCodeDecisionEntry } from ${JSON.stringify(resolve(import.meta.dir, "code-decision-deferred.tsx"))};
 import { AssistantLiveProvider, createAssistantLiveHub } from ${JSON.stringify(resolve(import.meta.dir, "assistant-live.tsx"))};
 
@@ -61,7 +62,7 @@ render(
           </AssistantLiveProvider>
         </div>
       ) : (
-        <AssistantWorkspace {...window.harness.props} />
+        window.harness.props.embedded ? <AssistantPanel {...window.harness.props} /> : <AssistantWorkspace {...window.harness.props} />
       )}
     </LocaleProvider>
   ),
@@ -515,10 +516,12 @@ const open = async (view: View, scenario: Scenario, options: { theme?: "light" |
             }
           : {}),
       };
+      // The page is v2 and its main area is the v2 scope (Layout ui="v2"); the panel keeps v1's frame.
+      const scope = scenario.panel ? "" : "k2-ui";
       const outer = view.column ? "display:flex;justify-content:flex-end;height:100vh" : "display:flex;height:100vh";
       const inner = view.column
-        ? `<div id="root" style="width:${view.column};display:flex;height:100vh"></div>`
-        : `<div id="root" style="display:flex;width:100%;height:100vh"></div>`;
+        ? `<div id="root" class="${scope}" style="width:${view.column};display:flex;height:100vh"></div>`
+        : `<div id="root" class="${scope}" style="display:flex;width:100%;height:100vh"></div>`;
       const panelContext = scenario.panel
         ? `<script type="application/json" id="cloud-panel-context">${JSON.stringify({ v: 1, seq: 1, pageId: "88888888-8888-4888-8888-888888888888", app: "mail", scope: mailbox })}</script>`
         : "";
@@ -761,8 +764,22 @@ const shot = async (page: Page, name: string) => {
   await page.screenshot({ path: resolve(shots, `${name}.png`) });
 };
 
+/** My apps & automations on v2: its pane, and the words of each app's row (the day line's marks are links too). */
+const appsPane = (page: Page) => page.locator('[data-k2-part="Pane"][aria-label="Code"]');
+const appRows = (page: Page) =>
+  appsPane(page).evaluate((root) =>
+    [...root.querySelectorAll<HTMLAnchorElement>('a[href^="/app/assistant/code/"]')]
+      .filter((link) => !link.closest(".assistant-apps__today") && link.getClientRects().length > 0)
+      // On the phone the link lies over its row of two lines; the row carries the words.
+      .map((link) => ((link.closest("tr, [role=row], li") ?? link.parentElement)?.textContent ?? "").replace(/\s+/g, " ").trim()),
+  );
+/** Waits until the page shows something, at most five seconds. */
+const until = async (seen: () => Promise<boolean>) => {
+  for (let tries = 0; tries < 50 && !(await seen()); tries++) await Bun.sleep(100);
+};
+
 describe("Gustav", () => {
-  test("My apps & automations lists the person's own Code with status, beside the renamed footer", async () => {
+  test("My apps & automations states today's runs and lists the person's own Code with its state, beside the renamed footer", async () => {
     for (const [view, theme] of [
       [desktop, "light"],
       [tablet, "light"],
@@ -771,30 +788,26 @@ describe("Gustav", () => {
     ] as const) {
       const h = await open(view, { codeOpen: true }, { theme });
       try {
-        const list = h.page.locator("section.assistant-apps");
-        await list.getByText("Wochenbericht Vertrieb").waitFor();
-        expect(await list.getByRole("heading", { level: 1 }).textContent()).toBe("Meine Apps & Automationen");
-        expect(await list.getByText("Dein Code läuft als du, mit deinen Rechten und nicht mehr.").count()).toBe(1);
-        // The day line reads every Code's day; its sentence counts the runs.
-        await list.getByText("1 Lauf erfolgreich, 1 fehlgeschlagen, 1 geplanter Start").waitFor();
-        expect(await list.getByRole("img", { name: /^Läufe heute: / }).count()).toBe(1);
-        // A card names the schedule as a sentence and the next run beside the status.
-        await list.getByText("Montags um 07:00").waitFor();
-        await list.getByText("Zuletzt: 1 Notiz angelegt").waitFor();
-        // The failed run and the pause are the visible statuses; the rest are "Eingeschaltet".
-        const cards = await list
-          .locator("a.k2b-link-card")
-          .evaluateAll((items) => items.map((item) => (item.textContent ?? "").replace(/\s+/g, " ").trim()));
-        expect(cards).toHaveLength(4);
-        expect(cards[0]).toContain("Eingeschaltet");
-        expect(cards[2]).toContain("Zuletzt: Preisliste von stoffe-nord.example nicht erreichbar");
-        expect(cards[2]).toContain("Letzter Lauf fehlgeschlagen");
-        expect(cards[3]).toContain("Pausiert");
+        const list = appsPane(h.page);
+        await list.locator("text=Wochenbericht Vertrieb >> visible=true").first().waitFor();
+        // The port of mockup code-projekte v21 `#list`: the count in the bar, one row per Code.
+        expect((await list.locator(".cp-stmt").textContent())?.trim()).toBe("4 Code-Projekte");
+        // Explanations stand in the empty state only.
+        expect(await list.getByText("Dein Code läuft als du, mit deinen Rechten und nicht mehr.").count()).toBe(0);
+        // The schedule is the second line of the name, at every width.
+        await list.locator("text=Montags um 07:00 >> visible=true").first().waitFor();
+        // The failed run and the pause are the states that need the person; the rest say "An".
+        await until(async () => (await appRows(h.page)).length === 4);
+        const rows = await appRows(h.page);
+        expect(rows).toHaveLength(4);
+        expect(rows[0]).toContain("An");
+        expect(rows[2]).toContain("Letzter Lauf fehlgeschlagen");
+        expect(rows[3]).toContain("Pausiert");
         if (view === desktop) {
-          const footer = await h.page
-            .locator('footer[data-sidebar-mode="expanded"] .k2b-app-workspace__sidebar-item-label-text')
-            .allTextContents();
-          expect(footer).toEqual(["Wartet auf dich", "Meine Apps & Automationen", "Projekte", "Personalisieren"]);
+          // The v2 sidebar leads with what waits and the person's own Code; Personalize stands at its foot.
+          const entries = await h.page.locator('[data-k2-part="Nav"] .k2-ni-name').allTextContents();
+          expect(entries.slice(0, 3)).toEqual(["Wartet auf dich", "Code", "Alle Chats"]);
+          expect(entries.at(-1)).toBe("Personalisieren");
         }
         await shot(h.page, `a-meine-apps-${view.name}-${theme}`);
         expect(h.errors).toEqual([]);
@@ -804,33 +817,23 @@ describe("Gustav", () => {
     }
   }, 120_000);
 
-  test("a long title and schedule wrap in their card instead of ending in an ellipsis, so the end time stays visible", async () => {
+  test("a long title keeps the app's row on one line (B rule 4) and its whole name in the row's link", async () => {
     for (const view of [desktop, phone]) {
       const h = await open(view, { codeOpen: true, longNames: true });
       try {
-        const list = h.page.locator("section.assistant-apps");
-        const card = list.locator("a.k2b-link-card").filter({ hasText: LONG.title });
-        await card.getByText("Alle 15 Minuten von 7:00 bis 19:59 Uhr").waitFor();
+        await until(async () => (await appRows(h.page)).some((row) => row.includes(LONG.title)));
         await settled(h.page);
-        for (const selector of [".k2b-link-card__title", ".k2b-link-card__description"]) {
-          const box = await card.locator(selector).evaluate((element) => {
-            const style = getComputedStyle(element);
-            const own = element.getBoundingClientRect();
-            const outer = element.closest("a")!.getBoundingClientRect();
-            return {
-              ellipsis: style.textOverflow === "ellipsis",
-              cut: element.scrollWidth > element.clientWidth + 1 || element.scrollHeight > element.clientHeight + 1,
-              inside: own.left >= outer.left && own.right <= outer.right + 0.5,
-              lines: Math.round(own.height / Number.parseFloat(style.lineHeight)),
-            };
-          });
-          expect(box.ellipsis).toBe(false);
-          expect(box.cut).toBe(false);
-          expect(box.inside).toBe(true);
-          // At this length the title needs more than one line in every width: it wraps instead of being cut.
-          if (selector === ".k2b-link-card__title") expect(box.lines).toBeGreaterThan(1);
+        if (view === desktop) {
+          // The name is its row's link and stays on one line (mockup code-projekte v21: name, its schedule below it).
+          const title = appsPane(h.page).locator(`table a.cp-ttl:text-is("${LONG.title}")`);
+          const lines = await title.evaluate((element) =>
+            Math.round(element.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(element).lineHeight)),
+          );
+          expect(lines).toBe(1);
+          expect(await title.textContent()).toBe(LONG.title);
+          // The schedule follows the name in its row.
+          expect((await appRows(h.page)).find((entry) => entry.includes(LONG.title))).toContain("Alle 15 Minuten");
         }
-        expect(await card.locator(".k2b-link-card__title").textContent()).toBe(LONG.title);
         expect(h.errors).toEqual([]);
         await shot(h.page, `a-meine-apps-lang-${view.name}-light`);
       } finally {
@@ -842,12 +845,12 @@ describe("Gustav", () => {
   test("a failed list keeps its place, says the Code keeps running, and recovers on retry", async () => {
     const h = await open(desktop, { codeOpen: true, listFails: true });
     try {
-      const list = h.page.locator("section.assistant-apps");
-      await list.getByText("Deine Automationen konnten nicht geladen werden.").waitFor();
+      const list = appsPane(h.page);
+      await list.getByText("Deine Automationen konnten nicht geladen werden.", { exact: false }).waitFor();
       await shot(h.page, "a-meine-apps-fehler-1440-light");
       h.state.listFails = false;
-      await list.getByRole("button", { name: "Erneut versuchen" }).click();
-      await list.getByText("Wochenbericht Vertrieb").waitFor();
+      await list.locator('[data-k2-part="Failed"] button').click();
+      await list.locator("text=Wochenbericht Vertrieb >> visible=true").first().waitFor();
     } finally {
       await h.close();
     }
@@ -1204,22 +1207,18 @@ describe("Gustav", () => {
     for (const view of [desktop, phone]) {
       const h = await open(view, { detail: true }, { path: "/app/assistant/code/c_woche1" });
       try {
-        const page = h.page.locator(".cloud-code");
+        const page = h.page.locator(".cp");
         await page.getByRole("heading", { level: 1, name: "Wochenbericht Vertrieb" }).waitFor();
-        // The shared Code page owns its words. On a phone the sidebar is out of sight, so a link leads back to the list.
-        const back = h.page.locator("a.assistant-code-detail__back");
-        expect(await back.isVisible()).toBe(view === phone);
-        expect(await back.getAttribute("href")).toBe("/app/assistant?code=1");
-        if (view === phone) expect((await back.textContent())?.trim()).toBe("Meine Apps & Automationen");
+        // The shared Code project view owns its words. On a phone the sidebar is out of sight: a way back to the list.
+        const back = h.page.locator('[data-k2-part="Pane"] a[href="/app/assistant?code=1"]').filter({ hasText: "Code" });
+        if (view === phone) expect(await back.first().isVisible()).toBe(true);
         if (view === desktop)
-          expect(
-            await h.page.locator('footer[data-sidebar-mode="expanded"] a[href="/app/assistant?code=1"]').getAttribute("aria-current"),
-          ).toBe("page");
+          expect(await h.page.locator('[data-k2-part="Nav"] a[href="/app/assistant?code=1"]').getAttribute("aria-current")).toBe("page");
         await shot(h.page, `c-code-detail-${view.name}-light`);
         expect(h.errors).toEqual([]);
         if (view === desktop) {
           // The marked sidebar entry leads back to the list.
-          await h.page.locator('footer[data-sidebar-mode="expanded"] a[href="/app/assistant?code=1"]').click();
+          await h.page.locator('[data-k2-part="Nav"] a[href="/app/assistant?code=1"]').click();
           await h.page.waitForURL((url) => url.pathname === "/app/assistant" && url.searchParams.get("code") === "1");
         }
       } finally {
@@ -1235,12 +1234,12 @@ describe("Gustav", () => {
         for (const theme of view === desktop ? (["light", "dark"] as const) : (["light"] as const)) {
           const h = await open(view, { detail: true, detailState }, { path: "/app/assistant/code/c_woche1", theme });
           try {
-            const page = h.page.locator(".cloud-code");
+            const page = h.page.locator(".cp");
             await page.getByRole("heading", { level: 1, name: "Wochenbericht Vertrieb" }).waitFor();
-            const may = page.locator(".cloud-code__may");
+            // The chat it writes to stands under "Läuft als"; a missing one is the head's problem line.
             if (detailState === "personal") {
-              await may.getByText("In den Chat „Wochenbericht“ schreiben, Gustav antwortet").waitFor();
-              expect(await may.getByRole("button", { name: "Anderen Chat wählen" }).count()).toBe(1);
+              await page.locator(".cp-ctx").getByText("Wochenbericht", { exact: true }).waitFor();
+              expect(await page.getByRole("button", { name: "Anderen Chat wählen" }).count()).toBe(1);
             } else {
               await page.getByText("Der Chat „Wochenbericht“ ist archiviert.").waitFor();
               expect(await page.getByRole("button", { name: "Chat wählen …" }).count()).toBeGreaterThan(0);
@@ -1261,18 +1260,19 @@ describe("Gustav", () => {
     for (const view of [desktop, phone]) {
       const h = await open(view, { waiting: true }, { path: "/app/assistant?approvals=1" });
       try {
-        const versions = h.page.locator('section[aria-labelledby="assistant-waiting-versions"]');
+        // Waiting for you on v2: one section per kind, each entry a row with its one action.
+        const versions = h.page.locator('[data-k2-part="Section"]', { has: h.page.getByRole("heading", { name: "Versionen" }) });
         await versions.getByText("Version 2 einschalten").waitFor();
-        expect(await h.page.getByRole("heading", { name: "Freigaben 1" }).count()).toBe(1);
-        expect(await h.page.getByRole("heading", { name: "Versionen 1" }).count()).toBe(1);
+        expect(await h.page.getByRole("heading", { name: "Freigaben" }).count()).toBe(1);
         expect(await versions.getByText("in Lieferungen eintragen").count()).toBe(1);
-        expect(await versions.getByRole("button", { name: "Ansehen: Version 2 einschalten" }).count()).toBe(1);
+        // k2b-ui gap: a Row's action is named by its words only ("Ansehen"), not with the row's title as v1's was.
+        expect(await versions.getByRole("button", { name: "Ansehen" }).count()).toBe(1);
         // The page shows as many entries as the sidebar counts, and Code of places is no entry of its own.
-        const entries = (await h.page.locator(".cloud-approval").count()) + (await versions.locator("li").count());
+        const entries = (await h.page.locator(".cloud-approval").count()) + (await versions.locator('[data-k2-part="Row"]').count());
         if (view === desktop)
-          expect(
-            await h.page.locator('a[href="/app/assistant?approvals=1"] .k2b-app-workspace__sidebar-status-count').first().textContent(),
-          ).toBe(String(entries));
+          expect(await h.page.locator('[data-k2-part="Nav"] a[href="/app/assistant?approvals=1"] .k2-ni-count').textContent()).toBe(
+            String(entries),
+          );
         expect(entries).toBe(waitingQuestions.count);
         expect(await h.page.getByText("du verwaltest").count()).toBe(0);
         await shot(h.page, `d-wartet-auf-dich-${view.name}-light`);

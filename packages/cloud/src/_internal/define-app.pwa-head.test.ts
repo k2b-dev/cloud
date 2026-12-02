@@ -7,6 +7,7 @@ import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import { PWA_CANVAS_COLORS } from "../contracts/pwa";
 import { themeBootstrapScript } from "../shared/theme";
 import type { RuntimeContext } from "../ssr/runtime";
+import { FONT_FALLBACK_HEAD } from "./font-preloads";
 
 const root = mkdtempSync(resolve(tmpdir(), "cloud-pwa-head-tests-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
@@ -65,6 +66,7 @@ const WEB_DOCUMENT = `<!DOCTYPE html>
     <link rel="preload" href="/public/fonts/ibm-plex-sans-latin-400-normal-3b646991d30055a9.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="/public/fonts/ibm-plex-sans-latin-500-normal-0717336fb31fcdcd.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="/public/fonts/ibm-plex-sans-latin-600-normal-8960851d691c054e.woff2" as="font" type="font/woff2" crossorigin>
+    ${FONT_FALLBACK_HEAD}
     <link rel="stylesheet" href="/public/fonts.css">
     <link rel="stylesheet" href="/public/tabler-icons.css">
     <link rel="stylesheet" href="/public/head-probe/app.css">

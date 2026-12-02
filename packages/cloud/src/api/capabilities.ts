@@ -19,7 +19,9 @@ import {
 import { capabilityTimeoutMs, createCapabilityDeadline, withCapabilityRequestTimeout } from "../_internal/capability-timeout";
 import { getApp, getCapability, listApps } from "../_internal/registry";
 import { bindView } from "../blocks/bind";
+import { withoutForeignResultReferenceTitles } from "../blocks/references";
 import { validateBlocks } from "../blocks/validate";
+import { retainedResultForViewLevel } from "../blocks/view-level";
 import { capabilityCallDigest, capabilityInvocationBody, normalizeCapabilityCall } from "../capabilities/calls";
 import { resolveCommandLink } from "../capabilities/command-link";
 import {
@@ -55,10 +57,12 @@ import {
   CAPABILITY_MAX_REVIEW_RESPONSE_BYTES,
   CAPABILITY_ORIGIN_HEADER,
   CAPABILITY_PROTOCOL_VERSION,
+  CAPABILITY_WIDGET_SIZE_HEADER,
   CapabilityActionReviewDataSchema,
   type CapabilityCatalog,
   CapabilityCatalogSchema,
   CapabilityErrorSchema,
+  type CapabilityExecutionContext,
   CapabilityIdempotencyKeySchema,
   type CapabilityInvocationBody,
   CapabilityInvocationBodySchema,
@@ -70,6 +74,7 @@ import {
   NormalizedCapabilityCallSchema,
 } from "../contracts/capabilities";
 import { CapabilityStreamSchema } from "../contracts/capability-streams";
+import { CAPABILITY_VIEW_LEVEL, CAPABILITY_VIEW_LEVEL_HEADER, capabilityViewLevel } from "../contracts/capability-view-level";
 import { type CodeHttpRequest, CodeHttpRequestSchema } from "../contracts/code-secrets";
 import { CommandLinkSchema, CommandRequestSchema } from "../contracts/commands";
 import type { AppRegistryEntry, CapabilityRegistryEntry } from "../contracts/registry";
@@ -315,6 +320,10 @@ export type CapabilityDispatchParams = {
   locale?: string;
   /** Cloud surface this invocation came from; recorded on the execution row. */
   origin: CapabilityOrigin;
+  /** Core-owned tile metadata; never taken from caller headers. */
+  widget?: CapabilityExecutionContext["widget"];
+  /** Core-only: the view level of a surface Core draws itself under another origin, such as the search preview. */
+  viewLevel?: number;
   authority?: RequestAuthority;
   /** Core-only verified parent; never constructed from app JSON. */
   parentInvocation?: CloudInvocationClaims;
@@ -816,12 +825,17 @@ const runCapabilityDispatch = async (
   deadline.check();
   headers.set("x-request-id", requestId);
   headers.set(CAPABILITY_ORIGIN_HEADER, params.origin);
+  // Core draws what it asks for itself; any other caller names the blocks it knows, and one that names none gets text.
+  const coreReads = params.origin === "assistant" || params.origin === "choice" || params.origin === "mcp";
+  const viewLevel = params.viewLevel ?? (coreReads ? CAPABILITY_VIEW_LEVEL : capabilityViewLevel(params.request.headers));
+  headers.set(CAPABILITY_VIEW_LEVEL_HEADER, String(viewLevel));
   for (const name of ["traceparent", "tracestate"] as const) {
     const value = params.request.headers.get(name);
     if (value) headers.set(name, value);
   }
   const invocationLocale = preferredLocale(params.request.headers);
   if (invocationLocale) headers.set(LOCALE_HEADER, invocationLocale);
+  if (params.widget) headers.set(CAPABILITY_WIDGET_SIZE_HEADER, params.widget.size);
   if (idempotencyKey?.success) headers.set("idempotency-key", idempotencyKey.data);
   headers.set("x-cloud-capability-schema-hash", operation.schemaHash);
   const actionWithoutRetrySafety =
@@ -866,8 +880,9 @@ const runCapabilityDispatch = async (
       return errorResponse(CAPABILITY_FRAMEWORK_ERROR_CODES.internal, messages.cloudUnavailable, 503, { retrySafe: true });
     }
     if (claim.state === "replay") {
+      const retained = retainedResultForViewLevel(claim.body, viewLevel, params.locale ?? invocationLocale);
       if (params.codeRun && params.mandate && params.continuation && params.deadline && operation.stream?.direction === "write") {
-        const body = z.object({ stream: CapabilityStreamSchema }).passthrough().safeParse(claim.body);
+        const body = z.object({ stream: CapabilityStreamSchema }).passthrough().safeParse(retained);
         if (!body.success) return errorResponse("STREAM_FAILED", "Stored upload reservation unavailable", 409);
         try {
           body.data.stream = await rebindCodeWriteStream(body.data.stream, {
@@ -880,7 +895,7 @@ const runCapabilityDispatch = async (
           return errorResponse("STREAM_EXPIRED", "Upload reservation unavailable; inspect the provider receipt", 410);
         }
       }
-      return { body: claim.body, status: claim.status, replayed: true };
+      return { body: retained, status: claim.status, replayed: true };
     }
     if (claim.state === "conflict")
       return errorResponse(CAPABILITY_FRAMEWORK_ERROR_CODES.idempotencyConflict, messages.idempotencyConflict, 409);
@@ -1037,7 +1052,7 @@ const runCapabilityDispatch = async (
       appId: params.appId,
       appPrefixes,
       // Callers that parse results with their own SDK may predate `view`; only Core-rendered surfaces get one.
-      toView: params.origin === "assistant" || params.origin === "choice" || params.origin === "mcp",
+      toView: coreReads,
       title: () => (locale ? resolveCapabilityOperationTitle(operation, params.kind, entry.presentation, locale) : operation.title),
     });
     upstreamBody = { ok: true, data: legacy.body };
@@ -1127,7 +1142,13 @@ const runCapabilityDispatch = async (
     return settle(invalid, "uncertain");
   }
 
-  const body = upstreamBody.data as Record<string, unknown>;
+  // An app names only its own objects for the caller: Cloud drops the titles it wrote for other apps' objects before the
+  // result or the approval is stored or shown, and readers name those for each person who reads them
+  // (blocks/references.ts). A review binds its view into itself.
+  const body = withoutForeignResultReferenceTitles(upstreamBody.data, params.appId, params.review ? "envelope" : "data") as Record<
+    string,
+    unknown
+  >;
   if (!params.review && body.stream !== undefined) {
     const stream = CapabilityStreamSchema.safeParse(body.stream);
     const authority = params.authority;

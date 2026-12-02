@@ -67,6 +67,9 @@ const files: Record<string, Classification> = {
   publicShare: base(),
   publicShareDownload: base(),
   publicShareArchive: base(),
+  // The visitor's picture of one shared file: it resolves the file as the download does and reads its preview.
+  publicShareFile: base(),
+  publicSharePreview: base(),
   publicInboxUpload: mixed(),
   publicInboxLease: mixed(),
   publicInboxCommit: mixed(),
@@ -179,6 +182,7 @@ function dummyService() {
       inventory: unused,
       provisioningUsers: unused,
       provisioningIdentity: unused,
+      groupMemberCounts: unused,
     },
     bindings: { find: unused, claim: unused, byId: unused, path: unused },
     displayNames: unused,

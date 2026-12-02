@@ -16,17 +16,10 @@ type Member = z.infer<typeof MemberSchema>;
  * over first: the member list's manager count says when. A refusal reads the list again, so the dialog follows a
  * change someone else made in the meantime.
  */
-export function LeaveChatDialog(
-  props: LeaveProps & { setDismissHandler: (handler: () => void) => void; close: (left?: boolean) => void },
-): JSX.Element {
+export function createLeave(props: LeaveProps & { close: (left?: boolean) => void }) {
   const t = useChatMessages();
   const [successor, setSuccessor] = createSignal<Member | null>(null);
-  // The rows of the last search, so a choice keeps the person's avatar.
-  let offered = new Map<string, Member>();
   const [busy, setBusy] = createSignal(false);
-  props.setDismissHandler(() => {
-    if (!busy()) props.close();
-  });
   const [error, setError] = createSignal("");
   const manager = () => props.conversation.permission === "admin";
   // Someone may have made the viewer a manager while the dialog was open; the server's refusal says so.
@@ -73,7 +66,19 @@ export function LeaveChatDialog(
       setBusy(false);
     }
   };
+  return { t, successor, setSuccessor, busy, error, manager, page, refetch, needsSuccessor, canSucceed, alone, checking, blocked, leave };
+}
 
+export function LeaveChatDialog(
+  props: LeaveProps & { setDismissHandler: (handler: () => void) => void; close: (left?: boolean) => void },
+): JSX.Element {
+  const { t, successor, setSuccessor, busy, error, page, refetch, needsSuccessor, canSucceed, alone, checking, blocked, leave } =
+    createLeave(props);
+  // The rows of the last search, so a choice keeps the person's avatar.
+  let offered = new Map<string, Member>();
+  props.setDismissHandler(() => {
+    if (!busy()) props.close();
+  });
   return (
     <div class="chat-dialog">
       <div class="chat-dialog__body">

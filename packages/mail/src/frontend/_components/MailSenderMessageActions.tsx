@@ -1,6 +1,6 @@
 import { importOnDemand } from "@k2b/cloud/browser/reload";
 import { mutation } from "@k2b/stdlib/solid";
-import { Dropdown, type DropdownItem, prompts, toast, useLocale } from "@k2b/ui";
+import { Dropdown, type DropdownAction, type DropdownItem, prompts, toast, useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { DraftDerivationKind, SenderIdentity } from "../../contracts";
@@ -33,8 +33,10 @@ export type MailMessageMenuProps = {
   conversationMessages?: MailWorkspaceMessage[];
   onReassignMessage: (messageId: string) => void | Promise<void>;
   onSplitMessage: (messageId: string) => void | Promise<void>;
-  /** "Use as new"; a reader without it (the v2 pilot, until its reply is rebuilt) leaves the entry out. */
+  /** "Use as new"; a reader without it (the v2, until its reply is rebuilt) leaves the entry out. */
   onDeriveMessage?: (kind: DraftDerivationKind, message: MailWorkspaceMessage) => unknown;
+  /** More entries of the "Other" section, after Technical details (the v2's "Copy as text"). */
+  otherActions?: readonly DropdownAction[];
 };
 
 export type MailMessageMenu = ReturnType<typeof createMailMessageMenu>;
@@ -183,6 +185,7 @@ export function createMailMessageMenu(props: MailMessageMenuProps) {
           disabled: inspectorLoading(),
           action: () => void openTechnicalDetails(),
         },
+        ...(props.otherActions ?? []),
       ],
     },
     ...cloudId.section({ messageId: props.message.id, conversationId: props.selectedConversationId }),

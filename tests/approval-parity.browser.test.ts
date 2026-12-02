@@ -2,7 +2,6 @@ import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser } from "playwright";
-import { type FixtureReviewVariant, fixtureApprovalDetail } from "../packages/core/src/pages/admin/code/CodeArea.fixture-data";
 import { launchBrowser, pageErrors, settled } from "../packages/ui/test/browser";
 
 const root = resolve(import.meta.dir, "..");
@@ -27,7 +26,9 @@ beforeAll(async () => {
         name: "approval-parity-dom",
         setup(builder) {
           // The cross-app harness has no application package scope; resolve the public browser distribution explicitly.
-          builder.onResolve({ filter: /^@k2b\/ui$/ }, () => ({ path: resolve(ui, "dist/browser/index.js") }));
+          builder.onResolve({ filter: /^@k2b\/ui(\/v2)?$/ }, ({ path }) => ({
+            path: resolve(ui, path === "@k2b/ui" ? "dist/browser/index.js" : "dist/browser/v2/index.js"),
+          }));
           builder.onLoad({ filter: /\.tsx$/ }, async ({ path }) => {
             const result = await transformAsync(await Bun.file(path).text(), {
               filename: path,
@@ -53,12 +54,6 @@ beforeAll(async () => {
   const fonts = ["plex.css", "tabler.css"]
     .map((file) => readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, "url($1/ui/"))
     .join("\n");
-  const adminFixtures = Object.fromEntries(
-    (["normal", "own", "sole", "approved", "rejected", "changes", "withdrawn", "followup"] satisfies FixtureReviewVariant[]).map((s) => [
-      s,
-      fixtureApprovalDetail(s),
-    ]),
-  );
   const css = [fonts, "@layer properties, theme, base, components, utilities;", ...styles].join("\n");
   assets = Bun.serve({
     hostname: "127.0.0.1",
@@ -70,7 +65,7 @@ beforeAll(async () => {
       if (url.pathname.startsWith("/ui/")) return new Response(Bun.file(resolve(ui, "dist", url.pathname.slice(4))));
       if (url.pathname !== "/") return Response.json({ data: null });
       return new Response(
-        `<!doctype html><html lang="de" class="${url.searchParams.get("theme")}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"></head><body class="k2b-ui" style="margin:0"><div id="root"></div><script>window.approvalAdminFixtures=${JSON.stringify(adminFixtures).replace(/</g, "\\u003c")}</script><script type="module" src="/harness.js"></script></body></html>`,
+        `<!doctype html><html lang="de" class="${url.searchParams.get("theme")}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"></head><body class="k2b-ui" style="margin:0"><div id="root"></div><script type="module" src="/harness.js"></script></body></html>`,
         { headers: { "content-type": "text/html" } },
       );
     },
@@ -83,6 +78,11 @@ afterAll(async () => {
   setSystemTime();
 });
 
+/**
+ * The inline approval surfaces that must look the same everywhere: chat, lists, panels and the Code page's cards all draw
+ * Cloud's one ApprovalFrame. Administration › Code › Freigaben is not one of them: it is an administrator's review page
+ * (mockup code-admin v13) with the question as its head and the decisions at its foot, tested in CodeArea.browser.test.ts.
+ */
 const families = {
   capability: ["open", "sending", "done", "declined", "expired", "failed", "unknown"],
   code: [
@@ -100,7 +100,6 @@ const families = {
     "replaced",
   ],
   page: ["new-version", "approval", "changes-requested", "versions-rejected"],
-  admin: ["normal", "own", "sole", "approved", "rejected", "changes", "withdrawn", "followup"],
   mixed: ["open"],
 };
 for (const theme of ["light", "dark"])
@@ -136,6 +135,8 @@ for (const theme of ["light", "dark"])
                   reserve: node.hasAttribute("data-reserve"),
                   gap: detail.getBoundingClientRect().top - title.getBoundingClientRect().bottom,
                   icons: node.querySelectorAll(".k2b-notice-card__icon").length,
+                  // Cloud's ApprovalCard heads itself with "Freigabe · App"; a Code version keeps the pause row's form
+                  head: node.querySelector(".k2b-notice-card__eyebrow") ? 18 : 0,
                   actions: actions.map((action) => ({
                     width: action.getBoundingClientRect().width,
                     top: action.getBoundingClientRect().top,
@@ -148,7 +149,8 @@ for (const theme of ["light", "dark"])
               expect(geometry.gap).toBeGreaterThanOrEqual(0);
               expect(geometry.gap).toBeLessThanOrEqual(4);
               expect(geometry.actions.length).toBeLessThanOrEqual(2);
-              expect(geometry.height).toBe(width === 1440 ? 64 : geometry.reserve ? 156 : geometry.height);
+              if (family === "capability") expect(geometry.head).toBe(18);
+              expect(geometry.height).toBe(width === 1440 ? 64 + geometry.head : geometry.reserve ? 156 + geometry.head : geometry.height);
               if (width === 390) for (const action of geometry.actions) expect(action.inset).toBeCloseTo(11, 0);
               if (width === 390 && geometry.actions.length === 2) {
                 expect(Math.abs(geometry.actions[0]!.width - geometry.actions[1]!.width)).toBeLessThan(1);
@@ -168,8 +170,7 @@ for (const theme of ["light", "dark"])
               if (
                 (family === "capability" && state === "open") ||
                 (family === "code" && state === "ready") ||
-                (family === "page" && state === "new-version") ||
-                (family === "admin" && state === "normal")
+                (family === "page" && state === "new-version")
               ) {
                 const primary = frames.first().locator("[data-approval-primary], [data-code-version-primary]").first();
                 if (await primary.count()) {

@@ -13,6 +13,8 @@ import { composeSafetyConfigSchema, type SenderIdentity } from "../contracts";
 import * as mailboxes from "../service/mailboxes";
 import * as publicResources from "../service/public-resources";
 import * as senderIdentities from "../service/sender-identities";
+import { loadMailComposeIntent } from "./compose-intent-data";
+import * as sidebarData from "./mail-sidebar-data";
 
 const root = mkdtempSync(join(tmpdir(), "mail-compose-intent-page-tests-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
@@ -129,7 +131,7 @@ beforeEach(() => {
   spies.push(listMailboxes, listIdentities);
 });
 
-const render = async (query = "") => {
+const composeApp = () => {
   const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
   app.use("*", async (c, next) => {
     c.set("actor", { kind: "user", user });
@@ -140,63 +142,53 @@ const render = async (query = "") => {
     c.set("runtime", { apps: [] });
     await next();
   });
-  app.get("/app/mail/compose", ...composePage);
-  const response = await app.request(`https://cloud.example.test/app/mail/compose${query}`);
-  expect(response.status).toBe(200);
-  return response.text();
+  return app;
 };
 
-// The page hands the browser a sender only for the direct start, so any sender id in the page is that one.
-const directIdentity = (html: string) => html.match(/Snd\d{3}/)?.[0] ?? null;
+/** Where `/app/mail/compose` sends the person to write a message. */
+const redirect = async (query = "") => {
+  const app = composeApp();
+  app.get("/app/mail/compose", ...composePage);
+  const response = await app.request(`https://cloud.example.test/app/mail/compose${query}`);
+  expect(response.status).toBe(302);
+  return response.headers.get("location");
+};
 
-test("one sending mailbox with one verified sender opens the composer directly, without a chooser first", async () => {
-  const html = await render(`?mailto=${encodeURIComponent("mailto:ada@example.test?subject=Hello")}&return=%2Fapp%2Fcontacts`);
-
-  expect(directIdentity(html)).toBe("Snd001");
-  expect(listIdentities).toHaveBeenCalledWith(
-    expect.objectContaining({ accessSubject: { type: "user", userId: user.id } }),
-    mailboxUuid(1),
-  );
-  expect(html).toContain("Preparing message...");
-  expect(html).toMatch(/<section[^>]*class="[^"]*\bhidden\b/);
+test("on UI v2 an email link opens the mailbox Mail opens, with New message's dialog over it", async () => {
+  const landing = spyOn(sidebarData, "loadMailLanding").mockResolvedValue(ok("Box007"));
+  spies.push(landing);
+  const mailto = encodeURIComponent("mailto:ada@example.test?subject=Hello");
+  expect(await redirect(`?mailto=${mailto}`)).toBe(`/app/mail/Box007?mailto=${mailto}&compose=1`);
+  // the mailbox page reads what the dialog starts from; this answer reads nothing more
+  expect(listMailboxes).not.toHaveBeenCalled();
 });
 
-test("the choosers stay when the sender or the mailbox is not the only option", async () => {
-  listIdentities.mockResolvedValue(ok([identity(1), identity(2)]));
-  expect(directIdentity(await render())).toBeNull();
+test("on UI v2 an asked mailbox takes the dialog, and without any mailbox Mail's own page says so", async () => {
+  const landing = spyOn(sidebarData, "loadMailLanding").mockResolvedValue(ok(null));
+  spies.push(landing);
+  expect(await redirect("?mailbox=Box002&autostart=1")).toBe("/app/mail/Box002?mailbox=Box002&autostart=1&compose=1");
+  expect(landing).not.toHaveBeenCalled();
+  expect(await redirect("?command=mail.compose")).toBe("/app/mail");
+});
 
-  listIdentities.mockResolvedValue(ok([identity(1, "unverified")]));
-  expect(directIdentity(await render())).toBeNull();
-
-  listIdentities.mockClear();
+test("over a mailbox New message starts there when it can send from it, an asked mailbox first, else the first it can write in", async () => {
   listMailboxes.mockResolvedValue(ok([mailbox(1), mailbox(2)]));
-  const html = await render();
-  expect(directIdentity(html)).toBeNull();
-  expect(listIdentities).not.toHaveBeenCalled();
-  expect(html).not.toContain("Preparing message...");
-});
-
-test("a full mailbox page keeps the choosers, because further writable mailboxes may follow it", async () => {
-  listMailboxes.mockResolvedValue(ok([mailbox(1), ...Array.from({ length: 199 }, () => mailbox(2, "read"))]));
-  expect(directIdentity(await render())).toBeNull();
-  expect(listIdentities).not.toHaveBeenCalled();
-});
-
-test("a read-only mailbox counts as no sending mailbox", async () => {
-  listMailboxes.mockResolvedValue(ok([mailbox(1, "read")]));
-  const html = await render();
-  expect(directIdentity(html)).toBeNull();
-  expect(listIdentities).not.toHaveBeenCalled();
-  expect(html).toContain("No writable mailbox");
-});
-
-test("an invalid email link keeps the page so it can explain itself", async () => {
-  expect(directIdentity(await render(`?mailto=${encodeURIComponent("https://example.test")}`))).toBeNull();
-  expect(listIdentities).not.toHaveBeenCalled();
-});
-
-test("a Command link prepares the direct start, which waits in the browser for the Command's recipient", async () => {
-  const html = await render("?command=mail.compose");
-  expect(directIdentity(html)).toBe("Snd001");
-  expect(html).toContain("Preparing message...");
+  const start = async (query: string, current: string) => {
+    const app = composeApp();
+    app.get("/", async (c) =>
+      c.json(
+        await loadMailComposeIntent(c, { actor: c.get("actor"), accessSubject: c.get("accessSubject"), requestId: null }, user, current),
+      ),
+    );
+    const intent: { initialMailboxId: string; autoStart: boolean } = await (
+      await app.request(`https://cloud.example.test/${query}`)
+    ).json();
+    return [intent.initialMailboxId, intent.autoStart];
+  };
+  // it always starts by itself, also from an email link: nothing is chosen first
+  expect(await start("", "Box002")).toEqual(["Box002", true]);
+  expect(await start("?mailbox=Box001", "Box002")).toEqual(["Box001", true]);
+  expect(await start(`?mailto=${encodeURIComponent("mailto:ada@example.test")}`, "Box002")).toEqual(["Box002", true]);
+  // a mailbox the person may only read: the draft opens in the first one they may write in
+  expect(await start("", "Box003")).toEqual(["Box001", true]);
 });

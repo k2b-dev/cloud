@@ -58,9 +58,8 @@ selection fills.
 Use row-height loading placeholders and distinguish empty, no results, and
 no access without adding a box. Every load error offers **Try again** through
 [empty-state recovery](/en/ui/surfaces/empty-states) with `state="error"` and `onRetry`;
-keep the person's selection. A moved familiar path gets a one-time
-[MovedHint](/en/ui/feedback/moved-hint) at the old place, only for people who may
-use the new path. Mail is the agreed exception and shows no hint there.
+keep the person's selection. A moved familiar path keeps working: its old URL
+redirects to the new place. Do not open a hint that says where something moved.
 
 ## Group content without decorative lines
 
@@ -282,6 +281,9 @@ On Safari, diagrams need Safari 17.4 or later.
   columns, panels, and controls are flat, and the inside of an island is flat
   too. Shared components choose their layer themselves; app code never adds a
   shadow of its own (UI-30, `bun scripts/check.ts shadow-tokens`).
+- Set a box off by its tint, a dot, or a symbol, never by a coloured stripe
+  of 2 px or more at its start. A quote keeps its thin neutral rule of
+  exactly 2 px (UI-31, `bun scripts/check.ts accent-stripes`).
 - Keep one visible dialog frame. With `PanelDialog`, the header and footer stay
   fixed while `PanelDialog.Body` owns scrolling.
 - Inputs are quiet wells with a clear focus state, not permanently emphasized

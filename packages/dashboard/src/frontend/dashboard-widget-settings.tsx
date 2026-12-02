@@ -1,17 +1,6 @@
-import { openCloudResourcePicker } from "@k2b/cloud/browser/resource-picker";
 import { WIDGET_SETTING_TEXT_MAX_LENGTH, type WidgetSettingField } from "@k2b/cloud/contracts";
-import {
-  BottomSheet,
-  Button,
-  bottomSheetAdaptiveOptions,
-  dialogCore,
-  IconButton,
-  SegmentedControl,
-  Select,
-  Switch,
-  TextInput,
-} from "@k2b/ui";
-import { createSignal, createUniqueId, For, Show } from "solid-js";
+import { Button, Check, Choice, Dialog, Field, Input, Select, useLocale } from "@k2b/ui/v2";
+import { createEffect, createSignal, For, on, Show } from "solid-js";
 import {
   DASHBOARD_MAX_TITLE_LENGTH,
   type DashboardCatalogWidget,
@@ -21,14 +10,14 @@ import {
 } from "../shared";
 import { type DashboardMessages, dashboardMessages } from "./messages";
 
-/** A choice with at most this many options shows them side by side; more open as a list. */
-const SEGMENTED_MAX_OPTIONS = 3;
+/** A choice with at most this many options shows them all; more open as a list. */
+const VISIBLE_MAX_OPTIONS = 3;
 
 /** One declared setting as the control of its kind. `value` is what the person set, or `undefined` for "not set". */
 const SettingField = (props: {
+  name: string;
   field: WidgetSettingField;
   appId: string;
-  appIcon: string;
   value: DashboardEntrySettingValue | undefined;
   onChange: (value: DashboardEntrySettingValue | undefined) => void;
   t: DashboardMessages;
@@ -38,52 +27,42 @@ const SettingField = (props: {
   switch (field.kind) {
     case "choice": {
       // Without a choice of the person the widget uses its default, so the control shows it.
-      const chosen = () => text() ?? field.default;
-      if (field.options.length > SEGMENTED_MAX_OPTIONS)
-        return (
-          <Select
-            label={field.label}
-            value={() => chosen() ?? null}
-            onValueChange={(value) => props.onChange(value ?? undefined)}
-            options={field.options.map((option) => ({ id: option.value, label: option.label }))}
-          />
-        );
-      const labelId = createUniqueId();
-      return (
-        <div class="dashboard-widget-settings__choice" role="group" aria-labelledby={labelId}>
-          <span id={labelId} class="dashboard-widget-settings__label">
-            {field.label}
-          </span>
-          <SegmentedControl
-            ariaLabel={field.label}
-            value={() => chosen() ?? ""}
-            onValueChange={props.onChange}
-            options={field.options.map((option) => ({ value: option.value, label: option.label }))}
-          />
-        </div>
+      const chosen = () => text() ?? field.default ?? "";
+      const options = field.options.map((option) => ({ value: option.value, label: option.label }));
+      return field.options.length > VISIBLE_MAX_OPTIONS ? (
+        <Field label={field.label}>
+          <Select value={chosen()} onChange={(value) => props.onChange(value)} options={options} />
+        </Field>
+      ) : (
+        <Choice name={props.name} label={field.label} value={chosen()} onChange={(value) => props.onChange(value)} options={options} />
       );
     }
     case "toggle":
       return (
-        <Switch
+        <Check
+          switch
           label={field.label}
-          value={() => (typeof props.value === "boolean" ? props.value : (field.default ?? false))}
-          onValueChange={props.onChange}
+          checked={typeof props.value === "boolean" ? props.value : (field.default ?? false)}
+          onChange={(checked) => props.onChange(checked)}
         />
       );
     case "text":
       return (
-        <TextInput
-          label={field.label}
-          placeholder={field.placeholder}
-          maxLength={field.maxLength ?? WIDGET_SETTING_TEXT_MAX_LENGTH}
-          value={() => text() ?? ""}
-          onValueChange={props.onChange}
-        />
+        <Field label={field.label}>
+          <Input
+            value={text() ?? field.default ?? ""}
+            placeholder={field.placeholder}
+            maxLength={field.maxLength ?? WIDGET_SETTING_TEXT_MAX_LENGTH}
+            onInput={(value) => props.onChange(value)}
+          />
+        </Field>
       );
     case "resource": {
-      const chosen = () => (typeof props.value === "object" ? props.value : undefined);
+      const chosen = (): { type: string; id: string; title?: string } | undefined =>
+        typeof props.value === "object" ? props.value : field.default === undefined ? undefined : { type: field.type, id: field.default };
       const choose = async () => {
+        // the picker loads when a person chooses: it brings the search of every app, which the start page never needs
+        const { openCloudResourcePicker } = await import("@k2b/cloud/browser/resource-picker");
         const item = await openCloudResourcePicker({
           title: field.label,
           initialAppId: props.appId,
@@ -97,99 +76,85 @@ const SettingField = (props: {
         }
       };
       return (
-        <TextInput
+        <Field
           label={field.label}
-          readOnly
-          placeholder={props.t.resourceNone}
-          value={() => (chosen() ? (chosen()?.title ?? props.t.resourceChosen) : "")}
-          icon={props.appIcon}
-          // A read-only input offers no clear button of its own, so the field brings one.
-          suffix={
-            <>
-              <Show when={chosen()}>
-                <IconButton size="sm" label={props.t.resourceClear({ label: field.label })} onClick={() => props.onChange(undefined)}>
-                  <i class="ti ti-x" aria-hidden="true" />
-                </IconButton>
-              </Show>
-              <Button variant="ghost" size="sm" onClick={() => void choose()}>
+          action={chosen() ? { label: props.t.resourceClear({ label: field.label }), onClick: () => props.onChange(undefined) } : undefined}
+        >
+          <Input
+            value={chosen() ? (chosen()?.title ?? props.t.resourceChosen) : ""}
+            placeholder={props.t.resourceNone}
+            disabled
+            end={
+              <Button variant="ghost" onClick={() => void choose()}>
                 {chosen() ? props.t.resourceChange : props.t.resourceChoose}
               </Button>
-            </>
-          }
-        />
+            }
+          />
+        </Field>
       );
     }
   }
 };
 
 /**
- * Asks for the settings of one widget on the board, in a form built from what the widget declares: a dialog or, on a
- * phone, a bottom sheet. Resolves with the values the person set, without the settings they left unset, or `undefined`
- * when they closed it. Nothing is saved here: the board saves with Done.
+ * The settings of one widget on the board, in a form built from what the widget declares. "Übernehmen" hands the
+ * values the person set to `onApply`, without the settings they left unset; nothing is saved here: the board saves
+ * with Done.
  */
-export const openDashboardWidgetSettings = (
-  props: { widget: DashboardCatalogWidget; name: string; settings: DashboardEntrySettings | undefined },
-  locale: string,
-): Promise<DashboardEntrySettings | undefined> => {
-  const t = dashboardMessages.resolve([locale]).t;
-  const title = t.customizeTitle({ name: props.name });
-  const subtitle = t.customizeSubtitle({ app: props.widget.appName });
-  const fields = Object.entries(props.widget.settings ?? {});
-  return dialogCore.open<DashboardEntrySettings>(
-    (close, context) => {
-      const dismiss = () => void context.requestDismiss();
-      const formId = createUniqueId();
-      const [draft, setDraft] = createSignal<DashboardEntrySettings>({ ...props.settings });
-      const set = (name: string, value: DashboardEntrySettingValue | undefined) =>
-        setDraft(({ [name]: _previous, ...rest }) => (value === undefined ? rest : { ...rest, [name]: value }));
-      const submit = () => close(fitEntrySettings(props.widget.settings ?? {}, draft()));
-      const form = (
-        <form
-          id={formId}
-          class="dashboard-widget-settings"
-          onSubmit={(event) => {
-            event.preventDefault();
-            submit();
-          }}
-        >
-          <For each={fields}>
+export function WidgetSettingsDialog(props: {
+  /** The entry whose settings are open, or none. */
+  open: { widget: DashboardCatalogWidget; name: string; settings: DashboardEntrySettings | undefined } | undefined;
+  onClose: () => void;
+  onApply: (settings: DashboardEntrySettings) => void;
+}) {
+  const locale = useLocale();
+  const t = () => dashboardMessages.resolve([locale()]).t;
+  const [draft, setDraft] = createSignal<DashboardEntrySettings>({});
+  createEffect(
+    on(
+      () => props.open,
+      (open) => setDraft({ ...open?.settings }),
+    ),
+  );
+  const set = (name: string, value: DashboardEntrySettingValue | undefined) =>
+    setDraft(({ [name]: _previous, ...rest }) => (value === undefined ? rest : { ...rest, [name]: value }));
+  const apply = () => {
+    const open = props.open;
+    if (open) props.onApply(fitEntrySettings(open.widget.settings ?? {}, draft()));
+  };
+  return (
+    <Dialog
+      title={props.open ? t().customizeTitle({ name: props.open.name }) : ""}
+      open={props.open !== undefined}
+      onOpenChange={(open) => !open && props.onClose()}
+      foot={
+        <>
+          <Button variant="ghost" icon="arrow-back-up" onClick={() => setDraft({})}>
+            {t().reset}
+          </Button>
+          <Button closes>{t().cancel}</Button>
+          <Button variant="primary" onClick={apply}>
+            {t().apply}
+          </Button>
+        </>
+      }
+    >
+      <Show when={props.open}>
+        {(open) => (
+          <For each={Object.entries(open().widget.settings ?? {})}>
             {([name, field]) => (
               <SettingField
+                name={name}
                 field={field}
-                appId={props.widget.appId}
-                appIcon={props.widget.appIcon}
+                appId={open().widget.appId}
                 value={draft()[name]}
                 onChange={(value) => set(name, value)}
-                t={t}
+                t={t()}
               />
             )}
           </For>
-        </form>
-      );
-      const footer = (
-        <>
-          <Button variant="ghost" class="dashboard-widget-settings__reset" onClick={() => setDraft({})}>
-            <i class="ti ti-arrow-back-up" aria-hidden="true" />
-            {t.reset}
-          </Button>
-          <div class="dashboard-widget-settings__actions">
-            <Button variant="secondary" onClick={dismiss}>
-              {t.cancel}
-            </Button>
-            <Button type="submit" form={formId}>
-              {t.apply}
-            </Button>
-          </div>
-        </>
-      );
-      return (
-        <BottomSheet onDismiss={dismiss}>
-          <BottomSheet.Header title={title} subtitle={subtitle} close={dismiss} />
-          <BottomSheet.Body>{form}</BottomSheet.Body>
-          <BottomSheet.Footer>{footer}</BottomSheet.Footer>
-        </BottomSheet>
-      );
-    },
-    { ...bottomSheetAdaptiveOptions, history: true, ariaLabel: title },
+        )}
+      </Show>
+    </Dialog>
   );
-};
+}

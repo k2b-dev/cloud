@@ -10,7 +10,7 @@ import type { User } from "../contracts/shared";
 import type { RuntimeContext } from "./runtime";
 
 // On a signed-in phone an open v2 detail's way back (the part `Back`) takes the title's place in the phone bar:
-// "‹ Posteingang", then search, help and the app menu, which stay usable. Only the shell's stylesheet does it. The
+// "‹ Posteingang", then search and the app menu, which stay usable. Only the shell's stylesheet does it. The
 // page is the real `Layout`'s server HTML (as in `Layout.unchanged`), so the test sees every element Layout puts
 // between the bar and the content; a hand-built page missed the page trail's script once.
 registerSsrTestPlugin({ dev: true, rootDir: resolve(import.meta.dir, "../.."), componentRoots: [] });
@@ -20,14 +20,12 @@ const { person } = await import("../_internal/define-app.test-fixture");
 const { default: Layout } = await import("./Layout");
 const rail = await import("../services/rail-snapshot");
 const settings = await import("../server/middleware/settings");
-const help = await import("./help");
 const consent = await import("./panel-consent");
 const { defaultRailPreferences } = await import("../contracts/rail-preferences");
 const { Bar, Pane, Text, Workspace } = await import("@k2b/ui/v2");
 const spies = [
   spyOn(rail, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
   spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
-  spyOn(help, "preloadLayoutHelp").mockResolvedValue(null),
   spyOn(consent, "preloadPanelConsent").mockResolvedValue(undefined),
 ];
 
@@ -184,34 +182,11 @@ const backRoom = (page: Page) =>
     return { nameEndsBeforeControls: end <= controls };
   });
 
-test("an open detail's way back takes the title's place in the phone bar; search, help and apps stay usable", async () => {
-  const page = await open({});
-  try {
-    // One row: the way back where the title was, then the bar's controls, each reached by a tap on it.
-    expect(await barRow(page)).toEqual(["Posteingang at 8", "Open global search at 278", "Open help at 314", "Open apps at 350"]);
-    expect(await backRoom(page)).toEqual({ nameEndsBeforeControls: true });
-    expect(await cardTop(page)).toBe(0);
-    expect(await page.locator(".layout-header-title").isVisible()).toBe(false);
-    // The only way back, named by the list it leads to; the workspace head (the views) gives way (#4085).
-    expect(await page.getByRole("link", { name: "Posteingang" }).count()).toBe(1);
-    expect(await page.getByText("Alle · Handlungsbedarf").isVisible()).toBe(false);
-    // The keyboard meets the bar's controls first and then the way back, the first stop of the content.
-    expect(await tabOrder(page, 4)).toEqual(["Open global search", "Open help", "Open apps", "Posteingang"]);
-  } finally {
-    await page.close();
-  }
-}, 30_000);
-
 // `Back` ends a long name in "…" within its bar (#4088), so the name stops before the bar's controls.
 test("a long list name ends before the bar's controls", async () => {
   const page = await open({ list: "Suchergebnisse für Eichenplatten aus dem Lager Nord" });
   try {
-    expect(await barRow(page)).toEqual([
-      "Suchergebnisse für Eichenplatten aus dem Lager Nord at 8",
-      "Open global search at 278",
-      "Open help at 314",
-      "Open apps at 350",
-    ]);
+    expect(await barRow(page)).toEqual(["Suchergebnisse für Eichenplatten aus dem Lager Nord at 8", "Search at 314", "Open apps at 350"]);
   } finally {
     await page.close();
   }
@@ -223,20 +198,6 @@ test("without an open detail the phone bar keeps its title and the card starts b
     expect(await page.locator(".layout-header-title").isVisible()).toBe(true);
     expect(await cardTop(page)).toBe(46);
     expect(await page.getByText("Alle · Handlungsbedarf").isVisible()).toBe(true);
-  } finally {
-    await page.close();
-  }
-}, 30_000);
-
-// The list of a v2 page (nothing open) is the phone's first page: the bar names the app at the title's place and keeps
-// search, help and the app menu, as the mockup draws it ("Mail", search, menu); the workspace head follows below.
-test("a v2 list page shows the app's name, search, help and the app menu in the phone bar", async () => {
-  const page = await open({ open: false });
-  try {
-    const title = await page.locator(".layout-header-title").boundingBox();
-    expect(await page.locator(".layout-header-title").textContent()).toBe("Mail");
-    expect(title && title.y + title.height <= 46).toBe(true);
-    expect(await barRow(page)).toEqual(["Open global search at 278", "Open help at 314", "Open apps at 350"]);
   } finally {
     await page.close();
   }
@@ -273,6 +234,35 @@ test("from 768 px the way back stays hidden and nothing of the phone bar applies
   try {
     expect(await page.getByRole("link", { name: "Posteingang" }).isVisible()).toBe(false);
     expect(await page.locator(".layout-header").isVisible()).toBe(false);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("an open detail's way back takes the title's place in the phone bar; search and apps stay usable", async () => {
+  const page = await open({});
+  try {
+    // One row: the way back where the title was, then the bar's controls, each reached by a tap on it.
+    expect(await barRow(page)).toEqual(["Posteingang at 8", "Search at 314", "Open apps at 350"]);
+    expect(await backRoom(page)).toEqual({ nameEndsBeforeControls: true });
+    expect(await cardTop(page)).toBe(0);
+    expect(await page.locator(".layout-header-title").isVisible()).toBe(false);
+    // The only way back, named by the list it leads to; the workspace head (the views) gives way (#4085).
+    expect(await page.getByRole("link", { name: "Posteingang" }).count()).toBe(1);
+    expect(await page.getByText("Alle · Handlungsbedarf").isVisible()).toBe(false);
+    // The keyboard meets the bar's controls first and then the way back, the first stop of the content.
+    expect(await tabOrder(page, 3)).toEqual(["Search", "Open apps", "Posteingang"]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+test("a v2 list page shows the app's name, search and the app menu in the phone bar", async () => {
+  const page = await open({ open: false });
+  try {
+    const title = await page.locator(".layout-header-title").boundingBox();
+    expect(await page.locator(".layout-header-title").textContent()).toBe("Mail");
+    expect(title && title.y + title.height <= 46).toBe(true);
+    expect(await barRow(page)).toEqual(["Search at 314", "Open apps at 350"]);
   } finally {
     await page.close();
   }

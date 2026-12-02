@@ -1,14 +1,13 @@
 /**
- * Tabs, Tooltip, Checkbox and Switch behaviour for v2, each one core primitive through the adapter: roving focus and
- * activation for tabs, hover and focus delays for the tooltip, checked state (with `mixed`) and the form input for
- * checkbox and switch. The v2 primitives add structure and look; no ui-sdk type crosses these exports.
+ * Tabs and rating behaviour for v2, each one core primitive through the adapter: roving focus and activation. The v2
+ * primitives add structure and look; no ui-sdk type crosses these exports. (Tooltips are `useTip`; checkboxes and
+ * switches are native inputs in the v2 controls.)
  */
-import { checkbox as checkboxPrimitive } from "@ui-sdk/core/checkbox";
-import { switchPrimitive } from "@ui-sdk/core/switch";
+import { rating as ratingPrimitive } from "@ui-sdk/core/rating";
 import { tabs as tabsPrimitive } from "@ui-sdk/core/tabs";
-import { tooltip as tooltipPrimitive } from "@ui-sdk/core/tooltip";
-import type { JSX } from "solid-js";
-import { type PartProps, part, popupComponent, type SlotComponent, slotComponent, usePrimitive } from "./adapter";
+import { createSignal, mergeProps, onCleanup } from "solid-js";
+import { isServer } from "solid-js/web";
+import { type SlotComponent, slotComponent, usePrimitive } from "./adapter";
 
 export type TabsParts = {
   List: SlotComponent;
@@ -35,65 +34,70 @@ export function useTabs(
   };
 }
 
-export type TooltipParts = {
-  /** The element the tooltip describes. */
-  Trigger: SlotComponent;
-  /** The tooltip; shown after the delay on hover and at once on keyboard focus. Takes `side`, `align`, `sideOffset`. */
-  Popup: SlotComponent;
-};
-
-/** A tooltip that names or describes its trigger; Escape hides it. */
-export function useTooltip(
-  options: () => { delay?: number; closeDelay?: number; open?: boolean; onOpenChange?: (open: boolean) => void } = () => ({}),
-): TooltipParts {
-  const handle = usePrimitive(tooltipPrimitive, options);
-  return {
-    Trigger: slotComponent(handle, "trigger", "button"),
-    Popup: popupComponent(handle, "content"),
-  };
-}
-
-type CheckOptions = {
-  checked?: boolean;
-  defaultChecked?: boolean;
-  onCheckedChange?: (checked: boolean) => void;
+export type RatingOptions = {
+  /** The score held by the caller; `null` before anyone rates. */
+  value?: number | null;
+  /** The score at first, when the rating keeps it itself; a form's reset returns to it. */
+  defaultValue?: number | null;
+  onValueChange?: (value: number | null) => void;
+  /** Shows a given score (any score, such as an average of 4.2) as one picture that cannot be changed. */
+  readOnly?: boolean;
   disabled?: boolean;
   required?: boolean;
   name?: string;
-  value?: string;
+  /** The words of a score, for each star and for a read-only rating, in the page's language. */
+  getValueLabel?: (value: number, max: number) => string;
 };
 
-export type CheckParts = {
-  /** The control and its hidden form input. */
-  Root: (props: PartProps) => JSX.Element;
-  /** The mark of a checked box, or the thumb of a switch. */
-  Mark: SlotComponent;
+export type RatingParts = {
+  /** The group (a radio group, or one picture when read-only). */
+  Root: SlotComponent;
+  /** One star; `index` from 1. Its fill (0 to 1) is `--rating-fill`, `data-filled` when whole. */
+  Item: SlotComponent;
+  /** The radio of a star, over it; `value` is its score as text. Enter on a star not chosen yet chooses it. */
+  Radio: SlotComponent;
+  /** The hidden native radio of a star that a form sends, resets and checks; `value` as for `Radio`. */
+  Input: SlotComponent;
+  /**
+   * The chosen score, and the score a pointer previews over the stars (`null` while none does). Core fills a star
+   * from the preview first; these two keep the choice and the preview apart.
+   */
+  chosen: () => number | null;
+  preview: () => number | null;
 };
 
-/** A checkbox: Space toggles; `checked: "mixed"` is not part of this first cut. */
-export function useCheckbox(options: () => CheckOptions): CheckParts {
-  const handle = usePrimitive(checkboxPrimitive, options);
-  return {
-    Root: (props) => (
-      <>
-        {part(handle, "root", undefined, props, "button")}
-        {part(handle, "input", undefined, {}, "input")}
-      </>
-    ),
-    Mark: slotComponent(handle, "indicator", "span"),
+/**
+ * A star rating: one Tab stop, arrows move and choose, Space chooses, the form sends, resets and requires the score.
+ * Core sends a form on Enter, as a native radio does; here Enter first chooses a star that is not chosen yet (the
+ * first stop of a rating nobody has rated), and only on the chosen star sends the form.
+ */
+export function useRating(options: () => RatingOptions): RatingParts {
+  const handle = usePrimitive(ratingPrimitive, options);
+  const radio = slotComponent(handle, "radio", "button");
+  const read = () => {
+    const highlighted: unknown = Reflect.get(handle.instance.get(), "highlighted");
+    return { chosen: handle.api.getValue(), preview: typeof highlighted === "string" ? Number(highlighted) : null };
   };
-}
-
-/** A switch: Space and Enter toggle. */
-export function useSwitch(options: () => CheckOptions): CheckParts {
-  const handle = usePrimitive(switchPrimitive, options);
+  const [shown, setShown] = createSignal(read(), {
+    equals: (before, after) => before.chosen === after.chosen && before.preview === after.preview,
+  });
+  if (!isServer) onCleanup(handle.instance.subscribe(() => setShown(read())));
   return {
-    Root: (props) => (
-      <>
-        {part(handle, "root", undefined, props, "button")}
-        {part(handle, "input", undefined, {}, "input")}
-      </>
-    ),
-    Mark: slotComponent(handle, "thumb", "span"),
+    chosen: () => shown().chosen,
+    preview: () => shown().preview,
+    Root: slotComponent(handle, "root", "div"),
+    Item: slotComponent(handle, "item", "span"),
+    Radio: (props) =>
+      radio(
+        mergeProps(props, {
+          onKeyDown: (event: KeyboardEvent) => {
+            const score = Number(props.value);
+            if (event.key !== "Enter" || event.altKey || event.ctrlKey || event.metaKey || handle.api.getValue() === score) return;
+            event.preventDefault();
+            handle.api.setValue(score, { reason: "item-press", event });
+          },
+        }),
+      ),
+    Input: slotComponent(handle, "input", "input"),
   };
 }

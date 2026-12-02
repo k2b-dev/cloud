@@ -71,11 +71,14 @@ if (isServer) {
       expect(await result).toEqual(selected);
 
       const escaped = openCloudResourcePicker(options);
+      // the picker's search loads when it opens
+      await waitFor(() => Boolean(dom.document.querySelector("dialog[open] input")), "picker opened for Escape");
       dom.document.querySelector("input")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
       // Happy DOM does not turn Escape into the native dialog's cancel event.
       dom.document.querySelector("dialog")!.dispatchEvent(new Event("cancel", { cancelable: true }));
       expect(await escaped).toBeUndefined();
       const closed = openCloudResourcePicker(options);
+      await waitFor(() => Boolean(dom.document.querySelector('[aria-label="Close search"]')), "picker opened for Close");
       dom.document.querySelector<HTMLButtonElement>('[aria-label="Close search"]')!.click();
       expect(await closed).toBeUndefined();
     } finally {

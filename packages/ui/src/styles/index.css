@@ -385,7 +385,9 @@
   .k2b-ui *::backdrop {
     transition-duration: 0s !important;
     transition-delay: 0s !important;
+    /* auto: 0s for a timed animation; one on a scroll timeline (a sticky column's edge) keeps following the scroll */
     animation-duration: 0s !important;
+    animation-duration: auto !important;
     animation-delay: 0s !important;
     scroll-behavior: auto !important;
   }
@@ -433,6 +435,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   transition-duration: 0s !important;
   transition-delay: 0s !important;
   animation-duration: 0s !important;
+  animation-duration: auto !important;
   animation-delay: 0s !important;
   scroll-behavior: auto !important;
 }
@@ -2669,9 +2672,14 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
    selected one is the thumb: a 1 px edge and fill in the app's ink. Options
    have no edge until selected; focus turns the edge blue and adds the focus
    ring. Every option keeps its box in every state, and nothing casts a
-   shadow. With the track the control is as tall as a field. */
+   shadow. With the track the control is as tall as a field.
+   The control is as wide as its options, and each option as wide as its
+   label and padding, so a long label is never squeezed against its edge
+   (#4165). `stretch` fills the place and gives every option the same share. */
 .k2b-ui .k2b-segmented-control {
-  @apply inline-flex w-full items-stretch;
+  @apply inline-flex max-w-full items-stretch;
+  /* as wide as its options in every parent: a flex column or a grid would stretch it otherwise */
+  width: fit-content;
   gap: 2px;
   padding: 3px;
   border: 0;
@@ -2679,13 +2687,18 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   background: var(--k2b-tray);
 }
 
+.k2b-ui .k2b-segmented-control[data-stretch] {
+  width: 100%;
+}
+
 .k2b-ui .k2b-segmented-control__option {
-  @apply relative inline-flex min-w-0 flex-1 items-center justify-center;
+  @apply relative inline-flex min-w-0 items-center justify-center;
+  flex: 0 1 auto;
   --k2b-edge-color: transparent;
   --k2b-edge-ring: transparent;
   min-height: 1.875rem;
   gap: 0.25rem;
-  padding: 0.25rem 0.5rem;
+  padding: 0.25rem 0.75rem;
   border: 0;
   border-radius: var(--k2b-radius-control);
   color: var(--k2b-text-secondary);
@@ -2704,9 +2717,13 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 
 .k2b-ui .k2b-segmented-control[data-size="sm"] .k2b-segmented-control__option {
   min-height: 1.75rem;
-  padding: 0.1875rem 0.5rem;
+  padding: 0.1875rem 0.625rem;
   font-size: 0.75rem;
   line-height: 1rem;
+}
+
+.k2b-ui .k2b-segmented-control[data-stretch] > .k2b-segmented-control__option {
+  flex: 1 1 0%;
 }
 
 .k2b-ui .k2b-segmented-control__option:not(:disabled, [aria-checked="true"], [data-selected="true"]):hover {
@@ -4639,8 +4656,8 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   opacity: 1;
 }
 
-/* Discussion.Thread: a compact thread without a surface. One 1 px line runs at its start and turns 2 px in the focus
-   colour while writing; the padding gives back the extra pixel, so no text moves. Every entry is flush on one edge
+/* Discussion.Thread: a compact thread without a surface. One 1 px line runs at its start and takes the focus colour
+   while writing, as wide as before, so no text moves and no stripe appears. Every entry is flush on one edge
    11 px after the line: an 18 px avatar, name, role, and time in one line, the text below; replies are not indented.
    Text lines are 19 px, so a short comment with the reply line is exactly as high as the writing field. */
 .k2b-ui .k2b-discussion-thread {
@@ -4657,11 +4674,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   line-height: 1.1875rem;
   outline: none;
 }
-.k2b-ui .k2b-discussion-thread[data-writing] {
-  padding-inline-start: 0.625rem;
-  /* field-edges: allow a rail beside the text being written, not a field edge */
-  border-inline-start: 2px solid var(--k2b-edge-focus);
-}
+.k2b-ui .k2b-discussion-thread[data-writing] { border-inline-start-color: var(--k2b-edge-focus); }
 .k2b-ui .k2b-discussion-thread:focus-visible { outline: var(--k2b-focus-width) solid var(--k2b-focus-ring); outline-offset: var(--k2b-focus-width); }
 .k2b-ui .k2b-discussion-thread__list { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
 .k2b-ui .k2b-discussion-thread__list:empty { display: none; }
@@ -21488,6 +21501,20 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 .k2b-ui .k2b-navigation__control[aria-disabled=true] { opacity: .5; cursor: default; }
 .k2b-ui .k2b-navigation__copy { display: flex; flex: 1; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .k2b-ui .k2b-navigation__copy small { color: var(--k2b-text-muted); font-weight: 400; }
+/* The description spans beneath counts, status and the fold's chevron. */
+.k2b-ui .k2b-navigation__row[data-description] > .k2b-navigation__control { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto auto; gap: 0; }
+.k2b-ui .k2b-navigation__row[data-description] > .k2b-navigation__control > :first-child { grid-area: 1 / 1; }
+.k2b-ui .k2b-navigation__row[data-description] > .k2b-navigation__control > .k2b-navigation__copy { display: contents; }
+.k2b-ui .k2b-navigation__row[data-description] > .k2b-navigation__control > .k2b-navigation__copy > span { grid-area: 1 / 2; margin-inline-start: .75rem; }
+.k2b-ui .k2b-navigation__row[data-description] > .k2b-navigation__control > .k2b-navigation__copy > small { grid-area: 2 / 2 / auto / -1; margin-inline-start: .75rem; }
+.k2b-ui .k2b-navigation__row[data-description] > .k2b-navigation__control > .k2b-navigation__copy:first-child > :is(span, small) { margin-inline-start: 0; }
+.k2b-ui .k2b-navigation__row[data-description] > .k2b-navigation__control > .k2b-navigation__color { grid-area: 1 / 3; width: .5rem; margin-inline-start: .75rem; }
+.k2b-ui .k2b-navigation__row[data-description] > .k2b-navigation__control > .k2b-navigation__badge { grid-area: 1 / 4; margin-inline-start: .75rem; }
+.k2b-ui .k2b-navigation__row[data-description] > .k2b-navigation__control > .k2b-navigation__status { grid-area: 1 / 5; width: 1.25rem; margin-inline-start: .75rem; }
+.k2b-ui .k2b-navigation__row[data-description] > .k2b-navigation__control > i:not(:first-child) { grid-area: 1 / 6; margin-inline-start: .75rem; }
+.k2b-ui .k2b-navigation__row[data-description] > .k2b-navigation__control > :is(i, .k2b-navigation__badge, .k2b-navigation__status),
+.k2b-ui .k2b-navigation__row[data-description] > .k2b-navigation__control > .k2b-navigation__copy > span { line-height: 1.5rem; }
+.k2b-ui .k2b-navigation__row[data-description] > .k2b-navigation__control > :is(i, .k2b-navigation__status) { height: 1.5rem; }
 .k2b-ui .k2b-navigation__control > i, .k2b-ui .k2b-navigation__badge { flex-shrink: 0; }
 /* the place of a symbol in a row without one, beside rows with one: as wide as a symbol */
 .k2b-ui .k2b-navigation__icon-space { flex: 0 0 1em; width: 1em; }

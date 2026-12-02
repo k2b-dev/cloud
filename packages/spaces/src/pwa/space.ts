@@ -7,6 +7,7 @@ import { getActorsSpacePermissions } from "@/service/access";
 import { spacesService } from "@/service/index";
 import { loadSpacesSidebar } from "@/service/overview";
 import { resolvePublicId, resolveSpacePublicIds, spacesPublicResources } from "@/service/public-resources";
+import type { ReachableSpaceIds } from "@/service/reach";
 import { isTaskOverdue } from "@/task-overdue";
 import { PWA_MAX_STATUS_PAGES, PWA_STATUS_PAGE_SIZE } from "./limits";
 import type { SpaceListFilter } from "./paths";
@@ -261,9 +262,18 @@ export async function loadPwaSpaceEntries(params: {
   userId: string;
   cookieHeader?: string;
   myWorkCount: number;
+  /** The ids of the Spaces the reader reaches, when the request resolved them already. */
+  spaceIds?: ReachableSpaceIds;
 }): Promise<PwaSpaceEntry[]> {
   const [sidebar, writable] = await Promise.all([
-    loadSpacesSidebar({ userId: params.userId, cookieHeader: params.cookieHeader, myWorkCount: params.myWorkCount }),
+    // The title's switcher lists every Space and finds among them; it has no "+n more" to the search of all Spaces.
+    loadSpacesSidebar({
+      userId: params.userId,
+      cookieHeader: params.cookieHeader,
+      myWorkCount: params.myWorkCount,
+      complete: true,
+      spaceIds: params.spaceIds,
+    }),
     spacesService.space.list({ subject: { type: "user", userId: params.userId }, requiredLevel: "write" }),
   ]);
   const writableIds = new Set((await spacesPublicResources.projectSpaces(writable.items)).map((space) => space.id));

@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { existsSync, statSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { z } from "zod";
+import { testShardCounts } from "./affected-workspaces";
 import { hasIntegrationTarget } from "./fixtures/test-infra-env";
 import {
   behaviorIgnore,
@@ -14,13 +16,18 @@ import {
   selectSuites,
   shardTargetMinutes,
   shardTimeNotice,
+  suiteTimeNotice,
   suiteWeight,
   type TestSuite,
   type TestWeights,
+  unitSuiteCapSeconds,
+  unitSuiteTimeNotice,
 } from "./run-tests";
 
 const workspaceRoot = join(import.meta.dir, "..");
 const preload = join(workspaceRoot, "scripts", "fixtures", "test-infra.ts");
+// Repository-wide capacity discovery belongs outside an individual test's deadline.
+const fullCounts = await testShardCounts();
 
 describe("root test orchestration", () => {
   test("preserves package-owned test commands and preloads the infrastructure gate elsewhere", async () => {
@@ -53,7 +60,7 @@ describe("root test orchestration", () => {
       "--preload",
       join(workspaceRoot, "packages", "ui", "test", "solid-dom-preload.ts"),
     ]);
-    expect(core?.command).toContain(join(workspaceRoot, "packages/core/src/pages/admin/CacheNotice.behavior.test.ts"));
+    expect(core?.command).toContain(join(workspaceRoot, "packages/core/test/consent.behavior.test.tsx"));
     expect(core?.command.some((arg) => arg.endsWith(".test.ts") && !arg.includes(".behavior."))).toBeFalse();
     expect(suites.some((suite) => suite.name === "@k2b/cloud-app-tools behavior")).toBeTrue();
   });
@@ -407,7 +414,7 @@ for (const mode of ["unit", "webkit", "integration"] as const) {
   test(`CI ${mode} shards cover the selection exactly once and fit the measured budget`, async () => {
     const matrixJob = z.object({
       "timeout-minutes": z.number(),
-      strategy: z.object({ "fail-fast": z.boolean(), matrix: z.object({ shard: z.array(z.number().int().positive()) }) }),
+      strategy: z.object({ "fail-fast": z.boolean(), matrix: z.object({ shard: z.string() }) }),
       steps: z.array(z.object({ run: z.string().optional() })),
     });
     const workflow = z
@@ -416,12 +423,22 @@ for (const mode of ["unit", "webkit", "integration"] as const) {
       })
       .parse(Bun.YAML.parse(await Bun.file(join(workspaceRoot, ".github/workflows/ci.yml")).text()));
     const job = workflow.jobs[mode];
-    const shards = job.strategy.matrix.shard;
+    // Use the same measured counts as the changes job; new files grow the matrix instead of failing a fixed count.
+    expect(job.strategy.matrix.shard).toBe(`\${{ fromJSON(needs.changes.outputs.${mode}shards) }}`);
+    const shards = Array.from({ length: fullCounts[mode] }, (_, index) => index + 1);
     const command = job.steps.find((step) => step.run?.startsWith("bun run test "))?.run;
     if (!command) throw new Error(`${mode} job needs its test runner command`);
+    const selection = '--workspaces "${{ needs.changes.outputs.workspaces }}"';
+    expect(command).toContain(selection);
     const options = parseArgs(
-      command.replace("${{ matrix.shard }}", "1").replace("${{ strategy.job-total }}", String(shards.length)).split(" ").slice(3),
+      command
+        .replace("${{ matrix.shard }}", "1")
+        .replace("${{ strategy.job-total }}", String(shards.length))
+        .replace(selection, "--workspaces all")
+        .split(" ")
+        .slice(3),
     );
+    expect(options.workspaces).toBeUndefined();
     expect(options.integration).toBe(mode === "integration");
     expect(Boolean(options.browser)).toBe(mode === "webkit");
     if (options.integration) expect(options.exclude).toBe("grids");
@@ -444,17 +461,14 @@ for (const mode of ["unit", "webkit", "integration"] as const) {
       // 11 min * 1.61 + 2 min < the unchanged 20-minute execution budget (#1998).
       const targetMinutes = mode === "webkit" ? options.maxMinutes! * 0.55 : 15;
       expect(shard.reduce((sum, suite) => sum + suiteWeight(suite.name, weights), 0)).toBeLessThanOrEqual(targetMinutes * 60);
-      if (mode === "unit") {
-        // Completed CI timings from #3189; the following Pulse page was closed by the shard deadline.
-        const observed = {
-          ...weights,
-          "@k2b/cloud-app-core": 491.3,
-          "@k2b/cloud-app-filesv2": 257.7,
-          "@k2b/cloud-app-filesv2 behavior": 71.2,
-          "@k2b/cloud-app-pulse": 187.9,
-        };
-        expect(shard.reduce((sum, suite) => sum + suiteWeight(suite.name, observed), 0)).toBeLessThanOrEqual(targetMinutes * 60);
-      }
+    }
+    if (mode === "unit") {
+      // One suite as large as the target fills a shard alone and leaves no room for a slow night: @k2b/ui rest was
+      // weighted 693 s, ran 1000 s in green runs and stopped its shard at the 20-minute budget (#4386). A suite at the
+      // cap still fits the target when it runs as much over its weight as a suite's maximum is over its median run
+      // (ui rest 900 -> 1000 s, 1.11x). A larger suite splits into `test:part:*` scripts.
+      const heavy = all.filter((suite) => suiteWeight(suite.name, weights) > unitSuiteCapSeconds);
+      expect(heavy.map((suite) => suite.name)).toEqual([]);
     }
     if (mode === "integration") {
       // A suite above two thirds of the target leaves a shard no room to balance: Mail as one suite
@@ -466,78 +480,115 @@ for (const mode of ["unit", "webkit", "integration"] as const) {
   });
 }
 
-test("CI unit shards run every UI test file exactly once, including the fixture and packed-consumer check", async () => {
-  const cwd = join(workspaceRoot, "packages/ui");
-  const files = await listTestFiles(cwd);
-  const { scripts } = z.object({ scripts: z.record(z.string(), z.string()) }).parse(await Bun.file(join(cwd, "package.json")).json());
-  const filesForScript = (script: string): string[] => {
-    const commands = script.split(" && ").filter((part) => part.startsWith("bun test "));
-    expect(commands).toHaveLength(1);
-    const command = commands[0];
-    if (!command) throw new Error(`missing bun test command: ${script}`);
-    // These scripts use paths and ignore patterns. Reject other flags rather than silently losing coverage.
-    const args = [...command.matchAll(/'([^']*)'|(\S+)/g)].map((match) => match[1] ?? match[2]!);
-    const paths: string[] = [];
-    const ignores: Bun.Glob[] = [];
-    for (let index = 2; index < args.length; index += 1) {
-      const arg = args[index]!;
-      if (arg === "--path-ignore-patterns") ignores.push(new Bun.Glob(args[++index]!));
-      else {
-        expect(arg.startsWith("-")).toBeFalse();
-        expect(arg.startsWith("./")).toBeTrue();
-        paths.push(arg.slice(2));
+test.each(["ui", "spaces", "notebooks"])(
+  "CI unit shards run every %s test file exactly once, including behavior tests",
+  async (workspace) => {
+    const cwd = join(workspaceRoot, "packages", workspace);
+    const files = await listTestFiles(cwd);
+    const { scripts } = z.object({ scripts: z.record(z.string(), z.string()) }).parse(await Bun.file(join(cwd, "package.json")).json());
+    const filesForScript = (script: string): string[] => {
+      const commands = script.split(" && ").filter((part) => part.startsWith("bun test "));
+      expect(commands).toHaveLength(1);
+      const command = commands[0];
+      if (!command) throw new Error(`missing bun test command: ${script}`);
+      // These scripts use paths and ignore patterns. Reject other flags rather than silently losing coverage.
+      const args = [...command.matchAll(/'([^']*)'|(\S+)/g)].map((match) => match[1] ?? match[2]!);
+      const paths: string[] = [];
+      const ignores: Bun.Glob[] = [];
+      for (let index = 2; index < args.length; index += 1) {
+        const arg = args[index]!;
+        if (arg === "--isolate") continue;
+        if (arg === "--path-ignore-patterns") ignores.push(new Bun.Glob(args[++index]!));
+        else {
+          expect(arg.startsWith("-")).toBeFalse();
+          paths.push(arg);
+        }
       }
-    }
-    return files.filter(
-      (file) => paths.some((path) => file === path || file.startsWith(`${path}/`)) && !ignores.some((glob) => glob.match(file)),
-    );
-  };
-  // The filesystem is the coverage contract, including files outside src/ and test/.
-  const expected = files;
-  const workflow = z
-    .object({
-      jobs: z.object({
-        unit: z.object({
-          strategy: z.object({ matrix: z.object({ shard: z.array(z.number()) }) }),
-          steps: z.array(z.object({ run: z.string().optional() })),
+      // Bun resolves ./ paths from cwd; unprefixed arguments filter file names by substring.
+      return files.filter(
+        (file) =>
+          (paths.length === 0 ||
+            paths.some((path) =>
+              path.startsWith("./") ? file === path.slice(2) || file.startsWith(`${path.slice(2)}/`) : file.includes(path),
+            )) &&
+          !ignores.some((glob) => glob.match(file)),
+      );
+    };
+    // The filesystem is the coverage contract, including files outside src/ and test/.
+    const expected = files;
+    const workflow = z
+      .object({
+        jobs: z.object({
+          unit: z.object({
+            steps: z.array(z.object({ run: z.string().optional() })),
+          }),
         }),
-      }),
-    })
-    .parse(Bun.YAML.parse(await Bun.file(join(workspaceRoot, ".github/workflows/ci.yml")).text()));
-  const job = workflow.jobs.unit;
-  const command = job.steps.find((step) => step.run?.startsWith("bun run test "))?.run;
-  if (!command) throw new Error("unit job needs its test runner command");
-  const options = parseArgs(
-    command
-      .replace("${{ matrix.shard }}", "1")
-      .replace("${{ strategy.job-total }}", String(job.strategy.matrix.shard.length))
-      .split(" ")
-      .slice(3),
-  );
-  expect(options.integration).toBeFalse();
-  expect(Boolean(options.browser)).toBeFalse();
-  const shards = await Promise.all(
-    job.strategy.matrix.shard.map((index) =>
-      discoverTestSuites(workspaceRoot, { ...options, shard: { index, total: job.strategy.matrix.shard.length } }),
-    ),
-  );
-  const suites = shards.flat().filter((suite) => suite.cwd === cwd);
-  const selected: string[] = [];
-  let packedChecks = 0;
-  for (const suite of suites) {
-    if (suite.name === "@k2b/ui behavior") {
-      selected.push(...suite.command.filter((arg) => behaviorTest.test(arg)).map((file) => file.slice(cwd.length + 1)));
-      continue;
+      })
+      .parse(Bun.YAML.parse(await Bun.file(join(workspaceRoot, ".github/workflows/ci.yml")).text()));
+    const job = workflow.jobs.unit;
+    const command = job.steps.find((step) => step.run?.startsWith("bun run test "))?.run;
+    if (!command) throw new Error("unit job needs its test runner command");
+    // Use the full shard count to cover shared UI, Spaces and Notebooks suites.
+    const total = fullCounts.unit;
+    const options = parseArgs(
+      command
+        .replace("${{ matrix.shard }}", "1")
+        .replace("${{ strategy.job-total }}", String(total))
+        .replace('--workspaces "${{ needs.changes.outputs.workspaces }}"', "--workspaces all")
+        .split(" ")
+        .slice(3),
+    );
+    expect(options.integration).toBeFalse();
+    expect(Boolean(options.browser)).toBeFalse();
+    const shards = await Promise.all(
+      Array.from({ length: total }, (_, index) => discoverTestSuites(workspaceRoot, { ...options, shard: { index: index + 1, total } })),
+    );
+    const suites = shards.flat().filter((suite) => suite.cwd === cwd);
+    const selected: string[] = [];
+    let packedChecks = 0;
+    for (const suite of suites) {
+      if (suite.name.endsWith(" behavior")) {
+        selected.push(...suite.command.filter((arg) => behaviorTest.test(arg)).map((file) => file.slice(cwd.length + 1)));
+        continue;
+      }
+      const script = scripts[suite.command[2]!];
+      if (!script) throw new Error(`missing test part: ${suite.name}`);
+      if (script.includes("bun run scripts/check-packed-consumer.ts")) packedChecks += 1;
+      selected.push(...filesForScript(script));
     }
-    const script = scripts[suite.command[2]!];
-    if (!script) throw new Error(`missing UI test part: ${suite.name}`);
-    if (script.includes("bun run scripts/check-packed-consumer.ts")) packedChecks += 1;
-    selected.push(...filesForScript(script));
-  }
-  expect([...filesForScript(scripts.test!), ...files.filter((file) => behaviorTest.test(file))].toSorted()).toEqual(expected.toSorted());
-  expect(packedChecks).toBe(1);
-  expect(selected.toSorted()).toEqual(expected.toSorted());
-  expect(new Set(selected).size).toBe(expected.length);
+    expect([...filesForScript(scripts.test!), ...files.filter((file) => behaviorTest.test(file))].toSorted()).toEqual(expected.toSorted());
+    expect(packedChecks).toBe(workspace === "ui" ? 1 : 0);
+    expect(selected.toSorted()).toEqual(expected.toSorted());
+    expect(new Set(selected).size).toBe(expected.length);
+  },
+);
+
+test("an observed unit suite above the planning cap warns even when its stored weight still fits", () => {
+  expect(unitSuiteCapSeconds).toBe(810);
+  // The stale Spaces weight passed the planning guard; its completed queue run exceeded the planning cap.
+  expect(504.8).toBeLessThan(unitSuiteCapSeconds);
+  expect(unitSuiteTimeNotice("@k2b/cloud-app-spaces", 835.1)).toBe(
+    "::warning title=Unit test suite above its size cap::@k2b/cloud-app-spaces took 835.1 s, over the 810 s unit-suite cap; split it into test:part:* scripts and refresh scripts/test-weights.json from CI measurements",
+  );
+  expect(unitSuiteTimeNotice("@k2b/cloud-app-spaces", 825.8)).toContain("::warning");
+  expect(unitSuiteTimeNotice("part at the cap", 810)).toBeUndefined();
+  expect(unitSuiteTimeNotice("@k2b/cloud-app-spaces rest", 506.8)).toBeUndefined();
+});
+
+test("a suite well above its weight is named, so the weights are refreshed before its shard reaches the budget", () => {
+  expect(suiteTimeNotice("@k2b/ui rest", 830, 693)).toBeUndefined();
+  expect(suiteTimeNotice("@k2b/ui rest", 1000.2, 692.6)).toBe(
+    "::warning title=Test suite above its weight::@k2b/ui rest took 1000.2 s, 1.44x its 692.6 s in scripts/test-weights.json; refresh it with `bun scripts/test-weights.ts --run <id>` or split it",
+  );
+});
+
+test("an unmeasured heavy suite is named against the median estimate used to plan its shard", () => {
+  const table = { small: 8, median: 11.6, large: 30 };
+  const estimate = suiteWeight("new flow", table);
+  expect(suiteTimeNotice("new flow", 13, estimate, false)).toBeUndefined();
+  expect(suiteTimeNotice("new flow", 352.8, estimate, false)).toBe(
+    "::warning title=Test suite above its weight::new flow took 352.8 s, 30.41x the 11.6 s median estimate for this unmeasured suite; refresh it with `bun scripts/test-weights.ts --run <id>` or split it",
+  );
 });
 
 test("a shard's time asks for fresh weights before it fails", () => {
@@ -553,8 +604,11 @@ test("a shard's time asks for fresh weights before it fails", () => {
 
 test("a package's test parts run every file: the rest part excludes exactly what the other parts name", async () => {
   for (const [workspace, name] of [
+    ["packages/chat", "@k2b/cloud-app-chat"],
     ["packages/cloud", "@k2b/cloud"],
     ["packages/mail", "@k2b/cloud-app-mail"],
+    ["packages/notebooks", "@k2b/cloud-app-notebooks"],
+    ["packages/spaces", "@k2b/cloud-app-spaces"],
     ["packages/ui", "@k2b/ui"],
   ] as const) {
     const { scripts } = (await Bun.file(join(workspaceRoot, workspace, "package.json")).json()) as { scripts: Record<string, string> };
@@ -564,8 +618,20 @@ test("a package's test parts run every file: the rest part excludes exactly what
       (part) => /test [^&]*'\*\*\/\*\.behavior\.test\.\*' ([^&]+?)\s*$/.exec(scripts[part]!)?.[1]?.split(" ") ?? [],
     );
     expect(directories.length).toBeGreaterThanOrEqual(parts.length);
-    for (const directory of directories)
-      expect(scripts["test:part:rest"]).toContain(`--path-ignore-patterns '${directory.replace(/^\.\//, "")}/**'`);
+    // A part names directories, or file prefixes where one directory holds suites of very different sizes (Chat's
+    // workspace and panel suites beside its other frontend suites); the rest ignores each, a prefix with its own "*".
+    for (const directory of directories) {
+      const path = directory.replace(/^\.\//, "");
+      // relative to the package, or to the workspace root for a part that runs from there (`--cwd=../..`)
+      const folder = [join(workspaceRoot, workspace, path), join(workspaceRoot, path)].some(
+        (candidate) => existsSync(candidate) && statSync(candidate).isDirectory(),
+      );
+      // A part may also name the end of a path, where a route folder with brackets ("[id]") holds its directory.
+      // Literal directory names such as [id] must be escaped when used in an ignore glob.
+      const literal = path.replace(/[\\*?[\]{}]/g, "\\$&");
+      const ignored = [`${literal}${folder ? "/**" : "*"}`, `**/${path}**`];
+      expect(ignored.some((pattern) => scripts["test:part:rest"]!.includes(`--path-ignore-patterns '${pattern}'`))).toBeTrue();
+    }
     // Every other ignore pattern of the rest part is the behavior-test pattern that all parts share.
     expect(scripts["test:part:rest"]!.match(/--path-ignore-patterns '/g)?.length).toBe(directories.length + 1);
     const suites = await discoverTestSuites(workspaceRoot, { integration: false, filters: [workspace] });
@@ -590,6 +656,64 @@ test("integration --list prints the exact selection without a target, heavy slot
   const suites = await discoverTestSuites(workspaceRoot, parseArgs(args));
   expect(run.stdout.toString().trim().split("\n")).toEqual(suites.map((suite) => suite.name));
 });
+
+test("a process a suite leaves running is named and stopped, so it cannot hold the job's output open (#4748)", async () => {
+  // A background process inherits the suite's stdout. GitHub ends a step only when its output closes, so a leftover
+  // kept unit (7) running until the 30-minute job timeout although the runner had finished within its budget.
+  const marker = "397.25";
+  const suite: TestSuite = {
+    name: "leaky suite",
+    cwd: workspaceRoot,
+    command: ["bash", "-c", `sleep ${marker} & echo OWNED_SLEEP_PID=$!`],
+  };
+  const run = Bun.spawn(
+    [
+      process.execPath,
+      "--no-env-file",
+      "-e",
+      `import { runTestCommand } from ${JSON.stringify(join(workspaceRoot, "scripts/run-tests.ts"))};
+     process.exitCode = await runTestCommand(${JSON.stringify(suite)}, process.env, 60_000);`,
+    ],
+    { cwd: workspaceRoot, env: process.env, stdout: "pipe", stderr: "pipe" },
+  );
+  let leftoverPid: number | undefined;
+  let outputClosed = false;
+  // Capture identity before EOF, so a broken runner can still be cleaned up when its inherited pipe stays open.
+  const stdout = (async () => {
+    const decoder = new TextDecoder();
+    let output = "";
+    for await (const chunk of run.stdout) {
+      output += decoder.decode(chunk, { stream: true });
+      const match = /OWNED_SLEEP_PID=(\d+)\n/.exec(output);
+      if (match) leftoverPid = Number(match[1]);
+    }
+    return output + decoder.decode();
+  })();
+  try {
+    // This sleep never closes its inherited output itself: EOF proves it no longer holds the job open.
+    const closed = Promise.all([stdout, new Response(run.stderr).text(), run.exited]);
+    const result = await Promise.race([closed, Bun.sleep(10_000).then(() => "still open" as const)]);
+    outputClosed = result !== "still open";
+    expect(result).not.toBe("still open");
+    const [output, stderr, code] = result as [string, string, number];
+    expect(code).toBe(0);
+    expect(leftoverPid).toBeGreaterThan(0);
+    expect(output).toContain(`OWNED_SLEEP_PID=${leftoverPid}`);
+    expect(stderr).toContain("::warning title=Test suite left processes running::leaky suite left 1 process running");
+    // ps may see bash before exec, sleep with arguments, or just [sleep]. Identity comes from the owned PID.
+    expect(stderr).toMatch(new RegExp(`stopping ${leftoverPid} \\(.+\\)`));
+  } finally {
+    // Once EOF and runner exit confirm cleanup, the PID can be reused by an unrelated process.
+    if (!outputClosed && leftoverPid) {
+      try {
+        process.kill(leftoverPid, "SIGKILL");
+      } catch (error) {
+        if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
+      }
+    }
+    run.kill("SIGKILL");
+  }
+}, 30_000);
 
 test("an active command fails at its budget instead of waiting for the job timeout", async () => {
   const suite: TestSuite = {

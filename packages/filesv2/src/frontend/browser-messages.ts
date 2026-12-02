@@ -167,9 +167,6 @@ export const browserMessages = i18n.define({
                 ? "1 document"
                 : `${n} documents`
               : `${n} selected`,
-      pillMovedTitle: "Actions moved",
-      pillMovedText: "The actions for the selection are now in the bar at the bottom.",
-      gotIt: "Got it",
       pdfMerge: "Merge",
       pdfExtract: "Take out pages",
       pdfMergeTitle: (n: number) => `Merge ${n} PDFs`,
@@ -284,18 +281,9 @@ export const browserMessages = i18n.define({
       showUploadNames: "Show completed file names to everyone with the link",
       privateInboxHint: "Other visitors cannot see uploads. You only see confirmations for your own uploads in this browser session.",
       publicUploadNames: "Received file names",
-      publicInboxLimits: "Upload limits",
-      publicFileLimit: "Per file",
-      publicTotalBudget: "Total budget",
       linkOnce: "This link is shown once. Copy it before closing this dialog.",
-      publicBrowse: "Open folder",
-      publicBack: "Back",
       moreShares: "Load more",
       quotaInvalid: "Choose positive limits. The per-file limit must not exceed the total budget.",
-      uploadTooLarge: (names: readonly string[]) =>
-        names.length === 1
-          ? `“${names[0]}” exceeds the inbox's per-file limit.`
-          : `${names.length} files exceed the inbox's per-file limit.`,
       shareDownloadScope: "Anyone with the link can download these entries until the link expires or is revoked.",
       shareInboxScope:
         "Anyone with the link can upload files into this folder until the link expires or is revoked. Uploads never replace existing files.",
@@ -328,14 +316,7 @@ export const browserMessages = i18n.define({
       revoked: "Share revoked.",
       revokeFailed: "The share could not be revoked.",
       createdBy: "Created by",
-      publicDownloadAll: "Download everything as ZIP",
-      publicLinkUnavailable: "This link is no longer available",
       publicLinkUnavailableDescription: "The share has expired or was revoked.",
-      publicAvailableUntil: (date: string) => `Available until ${date}.`,
-      publicInboxHint:
-        "Drop files here or choose them. Each file goes straight to the storage; existing names are kept by adding a suffix.",
-      publicUploaded: (name: string) => `${name} uploaded.`,
-      sharedThrough: "Shared securely through Cloud",
       select: "Select",
       selectEntry: (name: string) => `Select ${name}`,
       replaceAll: "Replace existing",
@@ -417,9 +398,6 @@ export const browserMessages = i18n.define({
       noRecentByYou: "No activity of yours yet. What you upload, change or open appears here.",
       recentFailed: "Your recent activity could not be loaded.",
       showAllActivity: "Show all",
-      openActivity: "Open Activity",
-      recentMovedTitle: "“Recent” is here now.",
-      recentMovedText: "Activity shows with the filter “Me” what you recently opened and changed.",
       activityOfStorage: "Activity of this storage",
       openedAt: "Opened",
       dropHint: (n: number) => (n === 1 ? "Move 1 entry here" : `Move ${n} entries here`),
@@ -607,9 +585,6 @@ export const browserMessages = i18n.define({
                 ? "1 Dokument"
                 : `${n} Dokumente`
               : `${n} ausgewählt`,
-      pillMovedTitle: "Aktionen umgezogen",
-      pillMovedText: "Die Aktionen für die Auswahl stehen jetzt in der Leiste unten.",
-      gotIt: "Verstanden",
       pdfMerge: "Zusammenfügen",
       pdfExtract: "Seiten herausnehmen",
       pdfMergeTitle: (n: number) => `${n} PDFs zusammenfügen`,
@@ -725,18 +700,9 @@ export const browserMessages = i18n.define({
       showUploadNames: "Empfangene Dateinamen allen Personen mit dem Link anzeigen",
       privateInboxHint: "Andere Besucher sehen keine Uploads. Du siehst nur Bestätigungen deiner eigenen Uploads in dieser Browsersitzung.",
       publicUploadNames: "Empfangene Dateinamen",
-      publicInboxLimits: "Upload-Limits",
-      publicFileLimit: "Pro Datei",
-      publicTotalBudget: "Gesamtes Budget",
       linkOnce: "Dieser Link wird einmal angezeigt. Kopiere ihn, bevor du den Dialog schließt.",
-      publicBrowse: "Ordner öffnen",
-      publicBack: "Zurück",
       moreShares: "Weitere laden",
       quotaInvalid: "Wähle positive Limits. Das Limit pro Datei darf das gesamte Budget nicht überschreiten.",
-      uploadTooLarge: (names: readonly string[]) =>
-        names.length === 1
-          ? `„${names[0]}“ überschreitet das Dateigrößenlimit des Upload-Eingangs.`
-          : `${names.length} Dateien überschreiten das Dateigrößenlimit des Upload-Eingangs.`,
       shareDownloadScope: "Jede Person mit dem Link kann diese Einträge herunterladen, bis der Link abläuft oder widerrufen wird.",
       shareInboxScope:
         "Jede Person mit dem Link kann Dateien in diesen Ordner hochladen, bis der Link abläuft oder widerrufen wird. Bestehende Dateien werden nie ersetzt.",
@@ -772,14 +738,7 @@ export const browserMessages = i18n.define({
       revoked: "Freigabe widerrufen.",
       revokeFailed: "Die Freigabe konnte nicht widerrufen werden.",
       createdBy: "Erstellt von",
-      publicDownloadAll: "Alles als ZIP herunterladen",
-      publicLinkUnavailable: "Dieser Link ist nicht mehr verfügbar",
       publicLinkUnavailableDescription: "Die Freigabe ist abgelaufen oder wurde widerrufen.",
-      publicAvailableUntil: (date: string) => `Verfügbar bis ${date}.`,
-      publicInboxHint:
-        "Dateien hier ablegen oder auswählen. Jede Datei geht direkt in die Ablage; bestehende Namen bleiben erhalten und bekommen einen Zusatz.",
-      publicUploaded: (name: string) => `${name} hochgeladen.`,
-      sharedThrough: "Sicher geteilt über Cloud",
       select: "Auswählen",
       selectEntry: (name: string) => `${name} auswählen`,
       replaceAll: "Bestehende ersetzen",
@@ -861,9 +820,6 @@ export const browserMessages = i18n.define({
       noRecentByYou: "Noch keine Aktivität von dir. Was du hochlädst, änderst oder öffnest, steht hier.",
       recentFailed: "Deine letzte Aktivität konnte nicht geladen werden.",
       showAllActivity: "Alle anzeigen",
-      openActivity: "Aktivität öffnen",
-      recentMovedTitle: "„Zuletzt“ ist jetzt hier.",
-      recentMovedText: "Aktivität zeigt mit dem Filter „Ich“, was du zuletzt geöffnet und geändert hast.",
       activityOfStorage: "Aktivität dieser Ablage",
       openedAt: "Geöffnet",
       dropHint: (n: number) => (n === 1 ? "1 Eintrag hierher verschieben" : `${n} Einträge hierher verschieben`),

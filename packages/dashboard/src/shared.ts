@@ -1,12 +1,13 @@
 import {
+  CAPABILITY_MAX_REQUEST_BYTES,
   CAPABILITY_QUALIFIED_ID_MAX_LENGTH,
   CLOUD_RESOURCE_ID_MAX_LENGTH,
   type DashboardWidgetPresentation,
   type DashboardWidgetSize,
   fitWidgetSize,
   isDashboardWidgetSize,
-  WIDGET_SETTING_NAME_MAX_LENGTH,
-  WIDGET_SETTING_TEXT_MAX_LENGTH,
+  WIDGET_KEY_MAX_LENGTH,
+  WIDGET_REQUEST_MAX_BYTES,
   WIDGET_SETTINGS_MAX_FIELDS,
   type WidgetSettings,
   type WidgetSettingsDeclaration,
@@ -45,6 +46,8 @@ export type DashboardSettings = {
 
 /** A declared widget the person may see, as the board, the gallery, and the default board know it. */
 export type DashboardCatalogWidget = {
+  /** The provider is a capability Query; legacy handlers remain available during migration. */
+  capability?: true;
   key: string;
   appId: string;
   appName: string;
@@ -69,6 +72,8 @@ export type DashboardAppSummary = {
   description: string;
   /** The app's `nav.badge` route, so the app grid opened here shows the same counts as the shell's. */
   badge?: string;
+  /** The app's declared accent (`#rrggbb`): the colour of a shortcut's mark. */
+  accent?: string;
 };
 
 export type DashboardLegalLink = {
@@ -96,6 +101,8 @@ export const isSafeDashboardShortcutHref = (href: string): boolean => /^(\/|http
 
 const isKey = (value: unknown): value is string =>
   typeof value === "string" && value.trim().length > 0 && value.trim().length <= DASHBOARD_MAX_ID_LENGTH;
+const isWidgetKey = (value: unknown): value is string =>
+  typeof value === "string" && value.trim().length > 0 && value.trim().length <= WIDGET_KEY_MAX_LENGTH;
 
 const uniqueStrings = (value: unknown): string[] =>
   Array.isArray(value) ? [...new Set(value.filter(isKey).map((entry) => entry.trim()))].slice(0, DASHBOARD_MAX_ITEMS) : [];
@@ -157,13 +164,12 @@ const plainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" &&
   (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
 
-const settingName = new RegExp(`^[a-z][a-zA-Z0-9]{0,${WIDGET_SETTING_NAME_MAX_LENGTH - 1}}$`);
 const normalizeEntrySettings = (value: unknown): DashboardEntrySettings | undefined => {
   if (!plainObject(value)) return undefined;
   const settings: DashboardEntrySettings = {};
   for (const [name, raw] of Object.entries(value).slice(0, WIDGET_SETTINGS_MAX_FIELDS)) {
-    if (!settingName.test(name) || name in Object.prototype) continue;
-    if (typeof raw === "boolean" || (typeof raw === "string" && raw.length <= WIDGET_SETTING_TEXT_MAX_LENGTH)) settings[name] = raw;
+    if (!name || name.length > CAPABILITY_MAX_REQUEST_BYTES || name in Object.prototype) continue;
+    if (typeof raw === "boolean" || (typeof raw === "string" && raw.length <= CAPABILITY_MAX_REQUEST_BYTES)) settings[name] = raw;
     else if (
       plainObject(raw) &&
       typeof raw.type === "string" &&
@@ -189,15 +195,15 @@ export const normalizeDashboardBoard = (value: unknown): DashboardBoardEntry[] |
   for (const entry of parsed) {
     if (!plainObject(entry)) continue;
     const { key, size } = entry;
-    if (!isKey(key) || !isDashboardWidgetSize(size)) continue;
-    const id = isKey(entry.id) ? entry.id.trim() : key.trim();
-    if (seen.has(id)) continue;
+    if (!isWidgetKey(key) || !isDashboardWidgetSize(size)) continue;
+    const id = isKey(entry.id) ? entry.id.trim() : isKey(key) ? key.trim() : undefined;
+    if (!id || seen.has(id)) continue;
     seen.add(id);
     const settings = normalizeEntrySettings(entry.settings);
     board.push({ id, key: key.trim(), size, ...(settings ? { settings } : {}) });
     if (board.length === DASHBOARD_MAX_ITEMS) break;
   }
-  return board;
+  return dashboardBoardFitsWidgetRequest(board) ? board : null;
 };
 
 /** Whether a widget offers settings. Only such a widget can be on a board more than once. */
@@ -251,6 +257,12 @@ export const widgetRequestSettings = (settings: DashboardEntrySettings | undefin
     Object.entries(settings).map(([name, value]) => [name, typeof value === "object" ? { type: value.type, id: value.id } : value]),
   );
 };
+
+/** A saved board must fit the stream's existing byte budget, including escaped Query field and enum values. */
+export const dashboardBoardFitsWidgetRequest = (board: readonly DashboardBoardEntry[]): boolean =>
+  new TextEncoder().encode(
+    JSON.stringify({ widgets: board.map(({ id, key, size, settings }) => ({ id, key, size, settings: widgetRequestSettings(settings) })) }),
+  ).byteLength <= WIDGET_REQUEST_MAX_BYTES;
 
 export const normalizeDashboardSettings = (value: unknown): DashboardSettings => {
   const raw = record(value);

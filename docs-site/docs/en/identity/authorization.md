@@ -687,6 +687,26 @@ visible. Use the filters to match the resource's accepted recipients. `serviceAc
 client, for example to accounts bound to this resource. They never widen
 directory visibility; the service still checks every assignment. This picker grants no access itself.
 
+On a page built with `@k2b/ui/v2`, use `PrincipalPicker` from `@k2b/cloud/access/v2`, such as for the people of a new
+chat. It holds the chosen principals as chips, each removable by its name, with `value` and `onChange`
+(`PickedPrincipal[]`). "Add" opens the search beside the field; on the phone it is a sheet. The search is the same
+directory search with the same options (`existing`, `target`, `allowAuthenticated`, `allowPublic`,
+`allowServiceAccounts`, `kinds`, `serviceAccountKinds`, `serviceAccountStatus`, `serviceAccountFilter`,
+`takenReason`, `findServiceAccount`): it waits 200 ms after typing and aborts an older search. Each match shows its
+face (a person's avatar, a group's or a Code account's mark) and its kind. A principal already on the list stays
+dimmed with `takenReason`, or is left out without one. The keyboard moves from the search into the list, and Space
+picks. With `single`, a pick replaces the one before and closes the search; the v2 `PermissionEditor` adds this way:
+one principal, its level, **Add**. The same rule for service accounts applies to both pickers.
+
+```tsx
+import { type PickedPrincipal, PrincipalPicker } from "@k2b/cloud/access/v2";
+
+const [people, setPeople] = createSignal<PickedPrincipal[]>([]);
+<Field label="People">
+  <PrincipalPicker label="People" value={people()} onChange={setPeople} allowAuthenticated={false} />
+</Field>
+```
+
 ### Keep the editor mounted across refetches
 
 `PermissionEditor` mounts from `initialEntries` and keeps its own copy after
@@ -728,6 +748,35 @@ always keeps a manager. A failed call stops the
 save; changes already saved stay saved, and the dialog keeps exactly the open
 ones with **Try again**. Closing with open changes asks before discarding them.
 
+On a page built with `@k2b/ui/v2` (its layout has `ui: "v2"`), import
+`openAccessDialog` from `@k2b/cloud/access/v2` instead. It takes the same props,
+keeps the same draft, rules, questions, and saving order, and opens a v2
+`Dialog` in its own v2 scope, so it works from any island. It is a separate
+entry, so pages that are still v1 do not load v2. Pass v2 content as
+`extraSections`, such as `ResourceApiKeys` from the same entry: the same props
+as the v1 component, one row per key, a v2 dialog to create one (name, level,
+expiry), and its token shown once to copy. `AccessSummary` from the same entry
+shows the members as one stack of faces with "+n" and the same line as v1. In
+the v2 dialog and summary, people and agents show their avatar; groups, Code's
+accounts, API keys and the audiences show a mark in their kind's colour.
+
+The v2 dialog lists access by kind: **People**, **Groups**, **Agents**,
+**Service accounts**, **API keys**, **General**, and inherited access. One field
+adds a person, group or agent by name or a service account by its exact handle;
+the level for new entries is chosen beside the field before adding, and a level
+the principal may not have (Manage for Code) falls back to its first level.
+Results stand above the list while the field holds a search; a result already
+listed says its level and, when chosen, highlights its row instead of adding it
+again. A section shows eight rows and every staged one, with **Show all** for the
+rest. Staged changes stand in the v2 unsaved bar in the dialog's foot ("3
+changes not saved · Discard · Save"); a failed save keeps the open changes there
+with **Try again**. Without changes the foot offers **Close** at the same height.
+
+Pass `inherited: [{ from, href, entries }]` for access that applies because it is
+given on a container, such as the base of a Grids app. The dialog shows it
+read-only under "Inherited from …" with a link to `href`, where it is changed.
+It is display only: the server stays the authority for what applies.
+
 The last entry that manages the resource keeps Manage: its lower levels and its
 removal are disabled, counted on the result after saving (`effectiveEntries`
 applies as in the editor). "All signed-in people" and "Public with link" are
@@ -767,8 +816,10 @@ second line is the entry's `serviceAccountDescription` with its level, such as
 "Service account of a mailbox · may edit"; read-only, it says only "May edit",
 and the row has no controls. When the entry carries `serviceAccountHref`, the
 name links there in a new tab, so an unsaved draft stays. Read-only, the
-section appears only when accounts are listed.
-**Add service account** sits beside the section's title with its full label at
+section appears only when accounts are listed. The v2 dialog has no separate
+**Add service account**: its one field takes the exact handle, and the section
+appears once an account is listed.
+In the v1 dialog, **Add service account** sits beside the section's title with its full label at
 every width and opens a field with
 **Cancel**; the sheet scrolls it into view. A complete handle is looked up
 as it is typed, and its hit appears below the field with the "Service account"

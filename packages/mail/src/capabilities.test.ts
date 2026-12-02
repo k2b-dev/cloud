@@ -1122,6 +1122,7 @@ describe("mail capabilities", () => {
     ]);
     expect(Object.keys(mailCapabilities.queries).sort()).toEqual([
       "attachment.content.read",
+      "attachment.files.list",
       "attachment.read",
       "attachment.text.read",
       "comment.read",
@@ -2755,7 +2756,11 @@ describe("mail capabilities", () => {
 
   // Each action's service can reject for access, validation, revision/lifecycle, or availability.
   // Inject at its last read/write boundary so review and run must both use the app's final-message boundary.
-  const draftRejections: Array<{ error: ServiceError & { draftId?: string }; german: string; english?: string }> = [
+  const draftRejections: Array<{
+    error: ServiceError & { draftId?: string; revision?: number; nextStep?: "update" | "intent" };
+    german: string;
+    english?: string;
+  }> = [
     { error: err.badInput("Distinct English validation detail"), german: "Prüfe die Angaben für diese Mail-Aktion" },
     { error: err.badInput("At least one recipient is required before sending"), german: "Gib mindestens eine Empfängeradresse an." },
     { error: err.notFound("Sender identity not found"), german: "Mail-Ressource wurde nicht gefunden" },
@@ -2793,10 +2798,33 @@ describe("mail capabilities", () => {
           ? "Der Entwurf konnte nicht zum Senden vorbereitet werden"
           : "Die Bearbeitungshistorie dieses Entwurfs",
     })),
+    // The hint follows the step Mail chose: update an open draft of the same intent, switch another one, none when scheduled.
     {
-      error: { ...err.conflict("Distinct English occupied reply"), code: "DRAFT_REPLY_BOX_OCCUPIED", draftId },
+      error: {
+        ...err.conflict("Distinct English occupied reply"),
+        code: "DRAFT_REPLY_BOX_OCCUPIED",
+        draftId,
+        revision: 3,
+        nextStep: "update",
+      },
+      german: "Trage deinen Inhalt mit mail.draft.patch bei expectedRevision 3 ein.",
+      english: `Reply draft ${draftId} already exists. Open it and apply your content explicitly; no supplied content was saved. Write your content into it with mail.draft.patch at expectedRevision 3.`,
+    },
+    {
+      error: {
+        ...err.conflict("Distinct English occupied reply"),
+        code: "DRAFT_REPLY_BOX_OCCUPIED",
+        draftId,
+        revision: 4,
+        nextStep: "intent",
+      },
+      german: "Wechsle den Modus mit mail.draft.intent bei expectedRevision 4.",
+      english: `Reply draft ${draftId} already exists. Open it and apply your content explicitly; no supplied content was saved. Switch its mode with mail.draft.intent at expectedRevision 4.`,
+    },
+    {
+      error: { ...err.conflict("Distinct English occupied reply"), code: "DRAFT_REPLY_BOX_OCCUPIED", draftId, revision: 5 },
       german: `Antwortentwurf ${draftId} ist bereits vorhanden.`,
-      english: `Reply draft ${draftId} already exists. Open it and apply your content explicitly; no supplied content was saved. Switch its mode with mail.draft.intent using the current revision.`,
+      english: `Reply draft ${draftId} already exists. Open it and apply your content explicitly; no supplied content was saved.`,
     },
     {
       error: { code: "DRAFT_DOCUMENT_STREAM_FULL", status: 409, message: "Distinct English storage rejection" },
@@ -3499,7 +3527,9 @@ describe("mail capabilities", () => {
       for (const call of query.mock.calls)
         expect(call[0]).toMatchObject({ request: { sort: "newest", limit: 31 }, groupByConversation: false });
       const [first, second] = result.data.data;
-      expect(first?.context).toBe("carla@example.test · Sales");
+      // the sender says who wrote it, the mailbox where it lives
+      expect(first?.context).toBe("carla@example.test");
+      expect(first?.location).toBe("Sales");
       expect(first?.metadata).toEqual([
         { label: "From", value: "carla@example.test" },
         { label: "Recipients", value: "Ada, Ben, Dan +1" },
@@ -3511,12 +3541,75 @@ describe("mail capabilities", () => {
       // Both mails share one conversation; each row opens its own mail.
       expect(first?.links[0]?.href).toEndWith(`?message=${newer.id}`);
       expect(second?.links[0]?.href).toEndWith(`?message=${older.id}`);
-      expect(second?.context).toBe("Ben · Support");
+      expect(second?.context).toBe("Ben");
+      expect(second?.location).toBe("Support");
       expect(second?.metadata?.find((entry) => entry.label === "Date")).toEqual({
         label: "Date",
         value: "2026-10-30T08:00:00.000Z",
         format: "date-time",
       });
+    });
+
+    test("a lookup answers known mails as the search row they get, folder included, and only in mailboxes the person reads", async () => {
+      expect(mailCapabilities.queries.search.universalSearch.lookup).toBe(true);
+      const filed = { ...hit, folderPath: "Projects / Moves", attachmentCount: 2 };
+      const discovery = spyOn(mailboxes, "listMailboxes").mockResolvedValue({
+        ok: true,
+        data: [mailboxRow(internalMailboxId, "Support")],
+      } as never);
+      // the lookup reads each mailbox as the person; the other one is not theirs
+      const read = spyOn(mailboxes, "getMailbox").mockImplementation(async (_context, id) =>
+        id === internalMailboxId
+          ? ({ ok: true, data: mailboxRow(internalMailboxId, "Support") } as never)
+          : { ok: false, error: { code: "FORBIDDEN", message: "Access denied", status: 403 } },
+      );
+      // one mail in a readable mailbox, one in a mailbox the person does not read; "gone" does not exist
+      const resolve = spyOn(publicResources, "resolveMessagesWithMailbox").mockResolvedValue([
+        { id: internalMessageId, mailboxId: internalMailboxId },
+        { id: "34343434-3434-4434-8434-343434343434", mailboxId: otherMailboxId },
+      ]);
+      const query = spyOn(search, "searchMessages").mockImplementation(async () => page([filed]));
+      spyOn(publicResources, "publicIds").mockImplementation(async (_kind, ids) => new Map(ids.map((id) => [id, id])) as never);
+
+      const found = await mailCapabilities.queries.search.run({ query: "report", tags: [], limit: 10 }, { ...context, locale: "en" });
+      const looked = await mailCapabilities.queries.search.run(
+        { query: "", tags: [], limit: 3, refs: ["MsH890", "Other1", "gone"].map((id) => ({ type: "mail.message", id })) },
+        { ...context, locale: "en" },
+      );
+
+      if (!found.ok || !looked.ok) throw new Error("Expected answers");
+      // the same mail reads the same in "Zuletzt geöffnet" as in a search, its folder too
+      expect(looked.data.data).toEqual(found.data.data);
+      expect(looked.data.data[0]?.metadata).toContainEqual({ label: "Folder", value: "Projects / Moves" });
+      expect(resolve.mock.calls.at(-1)?.[0]).toEqual(["MsH890", "Other1", "gone"]);
+      // the lookup is the search, limited to the asked mails of each readable mailbox, with its visibility
+      expect(query.mock.calls.at(-1)?.[0]).toMatchObject({
+        mailboxId: internalMailboxId,
+        messageIds: [internalMessageId],
+        request: { expression: { type: "all" }, sort: "newest", limit: 1 },
+        groupByConversation: false,
+      });
+      expect(query.mock.calls.filter(([params]) => params.mailboxId === otherMailboxId)).toEqual([]);
+      expect(read.mock.calls.map(([, id]) => id).sort()).toEqual([internalMailboxId, otherMailboxId].sort());
+      // the search found its mailbox through discovery; the lookup did not
+      expect(discovery).toHaveBeenCalledTimes(1);
+    });
+
+    test("a lookup finds a mail in a readable mailbox beyond the 200 that discovery lists", async () => {
+      const page = Array.from({ length: 200 }, (_, index) =>
+        mailboxRow(`${String(index).padStart(8, "0")}-0000-4000-8000-000000000000`, `Box ${index}`),
+      );
+      const discovery = spyOn(mailboxes, "listMailboxes").mockResolvedValue({ ok: true, data: page } as never);
+      spyOn(mailboxes, "getMailbox").mockResolvedValue({ ok: true, data: mailboxRow(otherMailboxId, "Archiv 2019") } as never);
+      spyOn(publicResources, "resolveMessagesWithMailbox").mockResolvedValue([{ id: internalMessageId, mailboxId: otherMailboxId }]);
+      spyOn(search, "searchMessages").mockResolvedValue({ ok: true, data: { items: [hit], nextCursor: null, backend: "native" } } as never);
+      spyOn(publicResources, "publicIds").mockImplementation(async (_kind, ids) => new Map(ids.map((id) => [id, id])) as never);
+      const looked = await mailCapabilities.queries.search.run(
+        { query: "", tags: [], limit: 1, refs: [{ type: "mail.message", id: "MsH890" }] },
+        { ...context, locale: "en" },
+      );
+      expect(looked).toMatchObject({ ok: true, data: { data: [{ location: "Archiv 2019" }] } });
+      expect(discovery).not.toHaveBeenCalled();
     });
 
     test("keeps the results of answering mailboxes and names the mailbox that failed", async () => {
@@ -3815,7 +3908,7 @@ describe("mail capabilities", () => {
       (params) =>
         new ReadableStream({
           async start(controller) {
-            await params.assertCurrentAccess?.();
+            await params.assertCurrentAccess?.(true);
             controller.enqueue(new Uint8Array([1, 2, 3]));
             controller.close();
           },

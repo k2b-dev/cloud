@@ -46,6 +46,116 @@ afterAll(async () => {
   await browser?.close();
 });
 
+test("390 px: v2 hints wrap in the real phone menu and describe the entry and closed fold", async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    await page.route("http://localhost/**", async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path !== "/mobile-navigation") return route.fulfill({ path: resolve(ui, "dist", `.${path}`) });
+      return route.fulfill({
+        contentType: "text/html",
+        body:
+          `<!doctype html><html lang="de" data-hints><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style></head>` +
+          '<body class="k2b-ui"><div id="workspace"></div></body></html>',
+      });
+    });
+    await page.goto("http://localhost/mobile-navigation");
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+    });
+    await page.addScriptTag({ content: harness });
+    await page.getByRole("button", { name: "Open menu", exact: true }).tap();
+    await page.locator("dialog .k2b-navigation").waitFor({ state: "visible" });
+    await settled(page);
+    expect(await page.getByRole("link", { name: "Posteingang 3", exact: true }).count()).toBe(1);
+    const more = page.getByRole("button", { name: "Mehr", exact: true });
+    expect(await more.getAttribute("aria-expanded")).toBe("false");
+    const hints = await page.locator("dialog .k2b-navigation__copy small").evaluateAll((elements) =>
+      elements.map((hint) => {
+        const control = hint.closest(".k2b-navigation__control")!;
+        const label = control.querySelector(".k2b-navigation__copy > span")!.getBoundingClientRect();
+        const box = hint.getBoundingClientRect();
+        const style = getComputedStyle(hint);
+        const nav = control.closest(".k2b-navigation")!.getBoundingClientRect();
+        const row = control as HTMLElement;
+        const rowStyle = getComputedStyle(row);
+        const rowBox = row.getBoundingClientRect();
+        const contentWidth = row.clientWidth - Number.parseFloat(rowStyle.paddingLeft) - Number.parseFloat(rowStyle.paddingRight);
+        const labelIndent =
+          label.left - rowBox.left - Number.parseFloat(rowStyle.borderLeftWidth) - Number.parseFloat(rowStyle.paddingLeft);
+        return {
+          text: hint.textContent,
+          description: document.getElementById(control.getAttribute("aria-describedby") ?? "")?.textContent,
+          visible: hint.getClientRects().length > 0,
+          wraps: box.height > Number.parseFloat(style.lineHeight),
+          fits: hint.scrollWidth <= hint.clientWidth + 1 && hint.scrollHeight <= hint.clientHeight + 1 && box.right <= nav.right,
+          aligned: box.left === label.left,
+          width: box.width,
+          expectedWidth: contentWidth - labelIndent,
+          overflow: style.textOverflow,
+          offsets: [...control.querySelectorAll(":scope > i, :scope > .k2b-navigation__badge")].map((accessory) => {
+            const rect = accessory.getBoundingClientRect();
+            return Math.abs(rect.y + rect.height / 2 - label.y - label.height / 2);
+          }),
+        };
+      }),
+    );
+    expect(hints).toHaveLength(2);
+    for (const hint of hints) {
+      expect(hint.description).toBe(hint.text);
+      expect(hint.visible && hint.wraps && hint.fits && hint.aligned).toBe(true);
+      expect(hint.overflow).not.toBe("ellipsis");
+      expect(Math.abs(hint.width - hint.expectedWidth)).toBeLessThanOrEqual(1);
+      for (const offset of hint.offsets) expect(offset).toBeLessThanOrEqual(1);
+    }
+    await more.tap();
+    await page.getByRole("link", { name: "Spam", exact: true }).waitFor();
+    await more.tap();
+    await page.getByRole("link", { name: "Spam", exact: true }).waitFor({ state: "hidden" });
+    await more.locator("small").waitFor({ state: "visible" });
+  } finally {
+    await page.close();
+  }
+}, 20_000);
+
+test("390 px: descriptions span beneath colour and empty status slots while preserving their plain-row widths", async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    await page.route("http://localhost/mobile-navigation", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: `<!doctype html><html lang="en" data-accessories><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style></head><body class="k2b-ui"><div id="workspace"></div></body></html>`,
+      }),
+    );
+    await page.goto("http://localhost/mobile-navigation");
+    await page.addScriptTag({ content: harness });
+    await page.getByRole("button", { name: "Open menu", exact: true }).tap();
+    await page.getByRole("link", { name: "Described", exact: true }).waitFor();
+    await settled(page);
+    const sizes = await page.locator("dialog .k2b-navigation__control").evaluateAll((controls) =>
+      controls.map((control) => ({
+        color: control.querySelector(".k2b-navigation__color")!.getBoundingClientRect().width,
+        status: control.querySelector(".k2b-navigation__status")!.getBoundingClientRect().width,
+      })),
+    );
+    expect(sizes).toHaveLength(2);
+    expect(sizes[0]!.color).toBeGreaterThan(0);
+    expect(sizes[0]!.status).toBeGreaterThan(0);
+    expect(sizes[1]).toEqual(sizes[0]);
+    const width = await page.locator("dialog .k2b-navigation__copy small").evaluate((hint) => {
+      const control = hint.closest<HTMLElement>(".k2b-navigation__control")!;
+      const style = getComputedStyle(control);
+      return {
+        actual: hint.getBoundingClientRect().width,
+        expected: control.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight),
+      };
+    });
+    expect(Math.abs(width.actual - width.expected)).toBeLessThanOrEqual(1);
+  } finally {
+    await page.close();
+  }
+}, 20_000);
+
 test("the phone menu uses each app's accent for its active row, switcher icon and current check", async () => {
   const colors: string[] = [];
   for (const accent of ["#eab308", "#008f4c"]) {
@@ -121,3 +231,49 @@ test("in the phone menu a row without a symbol starts its words on the edge of t
     await page.close();
   }
 }, 20_000);
+
+// On a v2 page whose head has its own search, the phone bar's search button opens that search; the global search
+// stays one tap away as the sheet's first entry, "Search everywhere". Other pages keep the bar's global search and
+// show no such entry.
+for (const own of [true, false])
+  test(`390 px: the app menu ${own ? "leads with Search everywhere, which opens the global search" : "has no Search everywhere"} ${own ? "on a page with its own search" : "on other pages"}`, async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    try {
+      // a signed-in v2 page's head search as Layout and @k2b/ui/v2 render it
+      const head = own
+        ? '<main data-k2-host-search><div data-slot="head"><div class="k2-bar"><div class="k2-bar-end"><span data-k2-part="Input" data-search><input type="search" aria-label="Suchen"></span></div></div></div></main>'
+        : "";
+      const html =
+        `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style>` +
+        "<style>.ti { display: inline-block; width: 1em; height: 1em; }</style></head>" +
+        `<body class="k2b-ui">${head}<div id="workspace"></div></body></html>`;
+      await page.route("http://localhost/mobile-navigation", (route) => route.fulfill({ contentType: "text/html", body: html }));
+      await page.goto("http://localhost/mobile-navigation");
+      // the phone bar's search button offers the global search to the shell (`window.cloud.openGlobalSearch`)
+      await page.evaluate(() => {
+        window.cloud = {
+          openGlobalSearch: () => {
+            document.documentElement.dataset.searched = "";
+          },
+        };
+      });
+      await page.addScriptTag({ content: harness });
+      await page.getByRole("button", { name: "Open menu", exact: true }).tap();
+      await page.locator("dialog .k2b-navigation").waitFor({ state: "visible" });
+      await settled(page);
+      const everywhere = page.getByRole("button", { name: "Search everywhere", exact: true });
+      expect(await everywhere.count()).toBe(own ? 1 : 0);
+      if (!own) return;
+      // the first entry of the sheet's body, above the app menu
+      const first = await page.evaluate(() => {
+        const body = document.querySelector("dialog .k2b-panel-dialog__body")!;
+        return body.querySelector("button, a[href]")?.textContent?.trim();
+      });
+      expect(first).toBe("Search everywhere");
+      await everywhere.tap();
+      await page.waitForFunction(() => document.documentElement.dataset.searched !== undefined);
+      expect(await page.locator("dialog .k2b-navigation").count()).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 20_000);
