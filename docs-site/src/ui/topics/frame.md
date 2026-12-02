@@ -27,6 +27,22 @@ The workspace decides from its own width, on the server's page too, so nothing j
 - **Narrow head:** below 600 px a head control with a symbol keeps only the symbol; its words stay its name. A menu keeps its chevron.
 - **The bar names the page:** a pane with `back` and no `head` of its own, such as an editor whose name stood in the workspace's head, shows its `label` after the way back on the phone: "‹ Werkstatt  Notizen.md". The way back takes at most half the bar and is cut first; its whole name stays its hint.
 
+## Keep dragged widths on reload
+
+`Pane.Split persist` and `Table persist` use the same standalone cookie contract. Read the request cookie on the server with `readWidthCookie(cookieHeader, key)` from `@k2b/ui/v2`. Pass `{ key, widths, max }` to `persist` on both the server and the island; pass only the decoded widths to the browser. The server already renders the retained widths, and hydration never reads a newer browser cookie to change them. A server-only workspace uses `attachWorkspaces()` to make its grips live and writes the same cookie.
+
+```tsx
+const persist = { key: "orders-list", widths: readWidthCookie(cookieHeader, "orders-list"), max: 640 };
+<Pane.Split persist={persist}>
+  <Pane label="Orders" persistIndex={0} width={{ min: 240, default: 320 }}>{orders}</Pane>
+  <Pane label="Order">{detail}</Pane>
+</Pane.Split>
+```
+
+Give each layout a stable, app-prefixed key of 1–64 letters, digits, underscores or hyphens; change the key when its meaning changes. Give each persisted pane a unique, stable `persistIndex` from 0 to 63; a pane without one stays transient. Keep its index when conditional siblings open, close or remount. Table columns use their array index, so keep their order stable. `max` is the application's largest retained width in CSS px, at least each resizable column's minimum. The grip also respects the available room. Missing or malformed values keep today's defaults; finite numbers are rounded and clamped to the column minimum and this maximum. Fixed columns and the table's rest column never take persisted widths.
+
+One `k2_widths_<key>` cookie holds a URI-encoded JSON array of pixel widths by pane slot or table column index (`null` for unchanged columns), at most 64 entries and 2048 encoded value bytes. Writes reuse `@k2b/stdlib` cookie utilities: one year, `Path=/`, `SameSite=Lax`, and `Secure` on HTTPS. Keep a small fixed set of layout keys per app. These preferences belong to the browser, contain no domain data and grant no access.
+
 ## No head without a reason
 
 A head stands above the columns only when it adds something: the views of a list, the identity of a record with its facts or tabs, a list's filters and order. Where it would only say where the page stands, with a search and the main action, leave `head` out: the current row in the sidebar shows the place, and the workspace draws no head row on any width.
@@ -94,6 +110,8 @@ A bar of fixed height with one line below and two places, `start` and `end`; its
 The app's places in the sidebar: groups with a heading and a deed, counts, dots, folding entries and a foot. A `search` stands under the app's name, across the column. The `primary` action, such as "Neuer Chat", is an icon button at the end of the name's row, its label its name and tooltip; on the phone it floats as the `Workspace` `primary`. A `list` holds the app's own rows after the groups, such as Chat's conversations: they reach the column's edges, part with a line from their text on, and scroll on their own above the foot. With `phone: "page"` the list with its search is the phone's page.
 
 <Props of="Nav NavGroup NavItem" />
+
+An entry with `items` starts open for a current descendant at any depth, including on the server; a manual close lasts through model refreshes until another descendant becomes current, while unrelated folds keep their visit state.
 
 Set an entry's `hint` to a short explanation under its label, including on a folding entry. The quiet meta text wraps in full and stays visible while the fold is closed; entries without a hint keep their usual height. The hint uses the full row width beneath counts and status marks. It hides with the sidebar and shows in the drawer. Assistive technology reads the hint as the entry's description through `aria-describedby`; `spokenLabel` still supplies only the entry's name, so leave the hint out of it.
 

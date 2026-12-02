@@ -144,6 +144,21 @@ the live PR body with the release-please version and dependency tree pinned by
 the action in `main.yml`. It fails when a bumped component is missing, has a
 different version, or has swallowed another release section into its notes.
 
+When the release notes exceed 65,536 characters, release-please writes them to
+`release-notes.md` on the `release-please--branches--main--release-notes`
+branch and replaces the body with "This release is too large to preview in the
+pull request body" and a link to that file. On merge, release-please reads the
+release data from the linked file, so the `release-body` job does the same.
+Keep that branch until the release is created: release-please overwrites it
+on every refresh, and without it the merged release PR creates no releases. To
+fix release notes in this case, edit the file on that branch, not the body;
+`--body <file>` checks an edited copy of the file.
+
+Some source files hold the version of another component, such as the stdlib
+version in Grids' document stamps. Name each in that component's
+`extra-files` in `release-please-config.json` with an `x-release-please-version`
+marker, so the release PR updates it together with the package version.
+
 When this guard fails on an open release PR, the cause is already in a commit
 on `main`. The maintainer must edit the release PR body as described below,
 right before merging: release-please rewrites the body on every push to

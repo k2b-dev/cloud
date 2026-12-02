@@ -252,7 +252,7 @@ describe("the public pages of Grids on v2", () => {
             column: box(".minimal-reception-col")?.width,
             content: box(".gp-pubdoc")?.width,
             house: document.querySelector(".minimal-reception-house")?.textContent,
-            wash: getComputedStyle(document.querySelector("main[data-reception='document']")!).backgroundImage,
+            wash: getComputedStyle(document.querySelector("main[data-reception='document']")!, "::before").backgroundImage,
             footer: document.querySelectorAll("footer[data-reception] nav a").length,
             previewRowBackground: getComputedStyle(document.querySelector('.gp-pub-a4 [data-line="row"]')!).backgroundColor,
           };
