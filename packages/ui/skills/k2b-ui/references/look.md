@@ -258,11 +258,11 @@ The server fills every initial table, list and record. No client-side first
 load and no loading state on first paint; the island starts from that snapshot.
 Every later load (filter change, next page, a refresh the person asked for,
 opening a detail inside an island, a retry of data that never loaded) shows
-placeholders in the exact shape of its result: the same row count, row heights, columns, lead slots and reserved bands. When the
-data arrives, nothing moves. A refresh that only confirms what is on screen,
+placeholders in the exact shape of its result: the same row count, row
+heights, columns, lead slots and reserved bands. When the data arrives,
+nothing moves. A refresh that only confirms what is on screen,
 and the retry of a failed one, keep the content: [failed loads](data.md#failed-loads).
-Reserve the result's space before starting it;
-if its shape is unknown, name that gap rather than guess a smaller skeleton.
+Reserve the result's space before starting it; if its shape is unknown, name that gap rather than guess a smaller skeleton.
 
 Draw the shape that will arrive, with no visible real labels, numbers,
 buttons, "N of M · Load more", or group heads in the loading list/detail.
