@@ -282,7 +282,7 @@ export default function OperationsScreen(props: OperationsScreenProps) {
                       phone={(runner) => ({
                         // slot for #4208/#4223 (DP): the runner's mark leads the phone row
                         lines: [
-                          t().runnerName({ n: current().runners.indexOf(runner) + 1 }),
+                          t().runnerName({ n: current().runners.findIndex((entry) => entry.instanceId === runner.instanceId) + 1 }),
                           `${t().slotsFreeOf({ free: runner.freeSlots, total: runner.freeSlots + (runner.busySlots ?? 0) })} · ${ago(runner.lastSeenAt)}`,
                         ],
                       })}
@@ -291,7 +291,8 @@ export default function OperationsScreen(props: OperationsScreenProps) {
                           title: t().runner,
                           width: { min: 120, default: 140 },
                           // slot for #4208/#4223 (DP): Column mark "server-2" in CODE_COLOR
-                          cell: (runner) => t().runnerName({ n: current().runners.indexOf(runner) + 1 }),
+                          cell: (runner) =>
+                            t().runnerName({ n: current().runners.findIndex((entry) => entry.instanceId === runner.instanceId) + 1 }),
                         },
                         // k2b-ui gap: a monospace table cell for identifiers; the short instance ID stands as quiet text
                         {

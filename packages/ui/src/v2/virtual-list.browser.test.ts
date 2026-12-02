@@ -850,6 +850,13 @@ for (const width of [1440, 390])
         async (page) => {
           await page.evaluate(() => window.__virtual.replace(10000));
           await settled(page);
+          // A same-key refresh now preserves hydrated rows. Solid creates its cached DOM templates only on the
+          // first client mount, so recycle one window before measuring growth across the remaining 10,000 rows.
+          await scroller(page, mode === "table" && width !== 390).evaluate((element) => {
+            element.scrollTop = element.clientHeight * 2;
+          });
+          await settled(page);
+          await scroll(page, 0, mode === "table" && width !== 390);
           const cdp = browserName === "chromium" ? await page.context().newCDPSession(page) : undefined;
           if (cdp) {
             await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });

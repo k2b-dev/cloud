@@ -40,6 +40,10 @@ Files with its folder tree: the sidebar's `Nav` group takes a `tree`, the table 
 
 ### Table
 
+Give a table `rowKey={(row) => row.id}` for quiet refreshes. Matching keys keep their mounted rows, keyboard focus and open row menus when a fresh response supplies new row objects. Cell values update in place; reordering moves the existing rows, adding a key mounts one row, and removing a key unmounts it. This applies to the desktop table, its `phone` form and mounted virtual rows. Virtualization still recycles rows outside the window unless they hold focus. Without `rowKey`, replacing row objects remounts their rows.
+
+With `rowKey`, cell and phone renderers read a live view of a record's fields. Compare rows by their key rather than object identity; for example, find a row's position with `rows.findIndex((entry) => entry.id === row.id)`.
+
 - People compare values down a column: amounts, dates, states.
 - They sort by a column, select many rows or group them.
 - On the phone it becomes two-line rows (`phone`).

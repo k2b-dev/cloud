@@ -527,6 +527,10 @@ the number as `meta`, the state chip in `end`, the deed as `action`.
 
 ### Table
 
+Use `rowKey={(row) => row.id}` for quiet refreshes. New row objects with matching keys keep their mounted rows, focus and open menus; cell values update in place. A reorder moves existing rows; new keys mount and removed keys unmount. The desktop, phone form and mounted virtual rows share this behavior. Rows outside the virtual window still recycle unless focused. Without `rowKey`, replacing row objects remounts the rows.
+
+With `rowKey`, cell and phone renderers read a live view of record fields. Compare rows by key; use `rows.findIndex((entry) => entry.id === row.id)` instead of `rows.indexOf(row)`.
+
 Unbounded rows use `VirtualList` for a list, or `Table virtual={{ restoreKey, lines? }}` for a table. Both use the same
 ui-sdk virtualizer. `VirtualList` replaces `List`/`For`: `items` is the app's flattened rows, including the server page, `rowKey` is stable,
 `label` names it, `restoreKey` is stable within the URL, `lines` matches the child `Row` (and `marked` reserves its
