@@ -561,7 +561,8 @@ and atomic invalidation. The UI calls `loadMore()` 600 px ahead, rechecks after 
 of the real row shape, and shows `Failed` with retry while `error()` is set. No automatic retry or load-more button. Empty pages yield one frame; ten consecutive empty pages stop automatic loading with retry. A new query or replaced row range resets that stop. Retry calls the query’s `loadMore()`; it may do nothing during a canonical refresh, and `error()` can also describe a failed refresh. The app owns refresh recovery. Page announcements count appended rows in the inherited locale and stay silent during restoration.
 
 SSR sends the first page; hydration keeps its visible elements. Four overscan rows each side, one focused row and
-one sticky head bound the mounted range. Fixed row shapes only: no wrapping or expanding content. Row indices and
+one sticky head bound the mounted range. Fixed row shapes only: no wrapping or expanding content. Virtual `Row`
+titles stay on one line with “…”; their full text still names the row. Row indices and
 list positions describe the loaded sequence; unknown totals are -1. Arrow keys/Home/End reach recycled rows.
 Reload/back save only offset and loaded count under URL/restoreKey and re-request pages up to that count.
 A failed page ends restoration at the loaded range with retry in view. Restore tree expansion through the route or `tree.expanded`. Browser find-in-page sees only mounted rows: offer server

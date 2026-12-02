@@ -3161,6 +3161,15 @@
   height: 100%;
   min-height: 0;
 }
+/* Fixed-height slots keep one title line even when ordinary rows wrap; the full text still names the row. */
+.k2-ui .k2-virtual-item > .k2-row > .k2-row-l1 > .k2-row-title {
+  display: block;
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .k2-ui .k2-virtual-item[data-group] {
   height: 44px;
   position: sticky;

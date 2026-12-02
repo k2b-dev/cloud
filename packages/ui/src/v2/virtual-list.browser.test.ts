@@ -75,6 +75,69 @@ const scroll = async (page: Page, offset: number, table = false) => {
   await settled(page);
 };
 
+for (const mode of ["list", "table"] as const)
+  for (const lines of [1, 2] as const)
+    for (const width of mode === "list" ? [1440, 390] : [390])
+      test(`virtual title: ${mode}, ${lines} lines, ${width}: one line with ellipsis stays inside its slot`, async () => {
+        await withPage(
+          { mode, lines, initial: 50, total: 50 },
+          async (page) => {
+            await page.route("https://virtual.test/assets/**", (route) => {
+              const asset = new URL(route.request().url()).pathname.slice("/assets/".length);
+              return route.fulfill({ path: resolve(import.meta.dir, "../../dist", asset) });
+            });
+            await page.addStyleTag({ url: "https://virtual.test/assets/plex.css" });
+            await page.evaluate(() => document.fonts.ready);
+            await page.addStyleTag({ content: ".k2-ui .k2-virtual { width: 300px; max-width: 100%; }" });
+            const full = "A long entry title with complete words that must remain available when its visible line ends ".repeat(4).trim();
+            await page.evaluate((name) => window.__virtual.update(0, name), full);
+            const slot = page.locator('.k2-virtual-item[data-virtual-index="0"]');
+            const title = slot.locator(".k2-row-title");
+            await slot.getByRole("button", { name: full, exact: true }).waitFor();
+            // The pending ordinary-Row rule allows two title lines; the virtual slot must override it even if loaded later.
+            for (const wrapping of [false, true]) {
+              if (wrapping)
+                await page.addStyleTag({
+                  content:
+                    ".k2-ui .k2-row-title { overflow-wrap: break-word; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }",
+                });
+              await settled(page);
+              const geometry = await title.evaluate((title) => {
+                const slot = title.closest(".k2-virtual-item")!.getBoundingClientRect();
+                const box = title.getBoundingClientRect();
+                const style = getComputedStyle(title);
+                return {
+                  top: box.top - slot.top,
+                  bottom: slot.bottom - box.bottom,
+                  slot: slot.height,
+                  height: box.height,
+                  line: Number.parseFloat(style.lineHeight),
+                  cut: title.scrollWidth > title.clientWidth,
+                  whiteSpace: style.whiteSpace,
+                  overflow: style.overflow,
+                  ellipsis: style.textOverflow,
+                  text: title.textContent,
+                  hint: title.getAttribute("title"),
+                };
+              });
+              expect(geometry.slot).toBe(mode === "table" ? 56 : lines === 2 ? 53 : 40);
+              expect(geometry.top).toBeGreaterThanOrEqual(0);
+              expect(geometry.bottom).toBeGreaterThanOrEqual(0);
+              expect(geometry.height).toBe(geometry.line);
+              expect(geometry.cut).toBe(true);
+              expect(geometry.whiteSpace).toBe("nowrap");
+              expect(geometry.overflow).toBe("hidden");
+              expect(geometry.ellipsis).toBe("ellipsis");
+              expect(geometry.text).toBe(full);
+              // Row's forthcoming full-title hint is preserved alongside its existing full accessible name.
+              if (geometry.hint !== null) expect(geometry.hint).toBe(full);
+              expect(await slot.getByRole("button", { name: full, exact: true }).count()).toBe(1);
+            }
+          },
+          width,
+        );
+      });
+
 test("server markup contains the authorized first page and its placeholders, without fetching", () => {
   const markup = server({ mode: "list", initial: 30, total: 60, paging: true }).html;
   expect(markup.match(/data-virtual-key=/g)).toHaveLength(30);
