@@ -1057,7 +1057,7 @@ export const count = () => produced;
       deletion.mockRestore();
     }
   });
-  test("schedule reconciliation drops conflicted cleanup until fresh inventory calls for deletion", async () => {
+  test("schedule reconciliation does not retry a conflicted deletion absent from inventory", async () => {
     const code = await fixture();
     const sync = createSync({
       connection,

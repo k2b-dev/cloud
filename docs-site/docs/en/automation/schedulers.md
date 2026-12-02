@@ -86,6 +86,9 @@ wanted, otherwise delete the same ID. Broker failures and lifecycle conflicts
 must not select a fallback cron expression. Use `isScheduleConfigurationError`
 from `@k2b/cloud/services` when offering a fallback: it recognizes Sync validation
 errors and NATS error `10189` (invalid schedule pattern). Other API errors propagate.
+At a configuration-error boundary, pass the schedule as its second argument to
+also recognize Sync's rejection of that time zone. Unrelated `RangeError`s
+still propagate.
 
 A replica retaining a failed deletion ID can race another replica that recreates
 the schedule, deleting the new definition before its next reconciliation pass.

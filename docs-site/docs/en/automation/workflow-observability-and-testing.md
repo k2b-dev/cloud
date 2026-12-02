@@ -15,11 +15,6 @@ the application.
 
 ## Inspect runtime state
 
-In Grids, a schedule rejected for its cron expression or time zone shows
-**Needs attention** and the reason in the workflow's automatic trigger status.
-Correct the schedule and save it to register it again. Other workflow updates
-continue while that schedule needs correction.
-
 Use the shared store instead of creating another run history:
 
 ```ts
@@ -73,6 +68,15 @@ Keep those terms distinct in application UI.
 
 `result` is the workflow output. `resultMessage` is operator-facing status
 text. `error` contains failure detail. Do not merge them into one field.
+
+## Grids automatic trigger status
+
+In Grids, a rejected schedule shows **Needs attention** in its automatic trigger
+status, with a message in the page's language asking you to correct the cron
+expression or time zone. Save the corrected schedule to register it again.
+Other workflow updates continue while that schedule needs correction.
+Operators can find the detailed rejection in the application log under the
+workflow ID.
 
 ## Cancel a run
 

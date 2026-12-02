@@ -662,8 +662,8 @@ const registerSchedule = async (workflowId: string): Promise<void> => {
       },
     });
   } catch (error) {
-    if (!isScheduleConfigurationError(error)) throw error;
-    const problem = `The schedule configuration was rejected: ${errorMessage(error)}. Correct the cron expression or time zone and save it again.`;
+    if (!isScheduleConfigurationError(error, schedule)) throw error;
+    const problem = "schedule.configuration_invalid";
     scheduleConfigurationProblems.set(workflow.id, { ...schedule, revision: workflow.revision, problem });
     log.error("Workflow schedule configuration is invalid", { workflowId, error: errorMessage(error) });
     return;
