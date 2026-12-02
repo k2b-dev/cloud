@@ -103,7 +103,8 @@ export function publicFormFixture(
       { width: "compact", helpText: "Darüber rufen wir an." },
       { decimalPlaces: 2, unit: "EUR" },
     );
-    add("F10", "Anzahl Räder", "number", "2", { width: "compact" }, { decimalPlaces: 0 });
+    // left empty until the thank-you: a required number is an error the product really shows
+    add("F10", "Anzahl Räder", "number", options.thanks ? "2" : undefined, { width: "compact" }, { decimalPlaces: 0 });
     add(
       "F11",
       "Abholung",
@@ -119,10 +120,23 @@ export function publicFormFixture(
       },
     );
     add("F12", "Hinweise für die Werkstatt", "longtext", undefined, { required: false });
-    add("F13", "Ich bin einverstanden, dass die Werkstatt mich zu diesem Auftrag per E-Mail oder Telefon kontaktiert.", "boolean");
+    add(
+      "F13",
+      "Ich bin einverstanden, dass die Werkstatt mich zu diesem Auftrag per E-Mail oder Telefon kontaktiert.",
+      "boolean",
+      // the server takes the form only with the tick
+      options.thanks ? true : undefined,
+    );
   } else {
     add("F1", "Name", "text", "Mia Lindqvist", { width: "compact" });
-    add("F2", "E-Mail", "text", options.errors ? "mia.lindqvist@" : "mia.lindqvist@example.org", { width: "compact" });
+    add(
+      "F2",
+      "E-Mail",
+      "text",
+      options.errors ? "mia.lindqvist@" : "mia.lindqvist@example.org",
+      { width: "compact" },
+      { regex: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$" },
+    );
     add(
       "F3",
       "Fahrrad",
@@ -154,28 +168,6 @@ export function publicFormFixture(
       add("F10", "Beschreibung", "longtext", undefined, { required: false }, { markdown: true });
     }
   }
-  const errors =
-    options.worst && !options.thanks
-      ? [
-          {
-            leftFieldId: "F9",
-            rightFieldId: "F9",
-            operator: "gt" as const,
-            errorFieldId: "F13",
-            message: "Bitte bestätige das, sonst können wir dich nicht erreichen.",
-          },
-        ]
-      : options.errors
-        ? [
-            {
-              leftFieldId: "F6",
-              rightFieldId: "F6",
-              operator: "gt" as const,
-              errorFieldId: "F2",
-              message: "Bitte eine vollständige E-Mail-Adresse.",
-            },
-          ]
-        : [];
   return {
     recipient: publicHouse(Boolean(options.worst)),
     publicToken: "frm_test",
@@ -190,7 +182,7 @@ export function publicFormFixture(
           ? "Für Räder aus dem Verleih Nord-Ost und für private Lastenräder. Wir rufen an, bevor etwas mehr kostet als der Rahmen unten. Abholung im Quartier dienstags und freitags."
           : "Sag uns, was am Rad zu tun ist. Wir melden uns innerhalb eines Werktags.",
         fields: entries,
-        validations: errors,
+        validations: [],
       },
     },
   };

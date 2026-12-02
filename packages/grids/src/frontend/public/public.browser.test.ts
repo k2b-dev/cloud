@@ -114,6 +114,8 @@ const page = (address: string, theme: "light" | "dark") =>
   `<!doctype html><html lang="de" class="${theme}"><head><meta charset="utf-8"><title>Auftrag annehmen</title><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler-icons.css"><style>${receptionCss}</style></head><body class="k2b-ui k2-ui app-accent-scope" style="${appAccent}">${reception(address)}<script type="module" src="${harness.entry}"></script></body></html>`;
 
 let submitAnswer: { status: number; json: unknown } = { status: 200, json: {} };
+/** Holds the answer to a send, so the sending state can be looked at. */
+let submitHeld: Promise<void> | undefined;
 const submissions: unknown[] = [];
 const open = async (view: View, address: string, theme: "light" | "dark" = "light") => {
   const context = await browser.newContext({
@@ -140,6 +142,7 @@ const open = async (view: View, address: string, theme: "light" | "dark" = "ligh
     if (url.pathname.startsWith("/fonts/")) return route.fulfill({ path: join(plex.dir, url.pathname.slice("/fonts/".length)) });
     if (url.pathname === "/api/grids/forms/public/frm_test/submit" && route.request().method() === "POST") {
       submissions.push(route.request().postDataJSON());
+      if (submitHeld) await submitHeld;
       return route.fulfill({ status: submitAnswer.status, json: submitAnswer.json });
     }
     return route.fulfill({ status: 404, json: { message: "Not found" } });
@@ -209,9 +212,9 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
     ["08-worst-ende", "/share/grids/forms/frm_test?worst", "end"],
     ["09-worst-danke", "/share/grids/forms/frm_test?worst&thanks", "thanks"],
   ] as const)
-    test(`${state}: light/dark, 1440/1024/390, exact fixture and no overflow`, async () => {
+    test(`${state}: light/dark, 1440/1024/390, the approved data and no overflow`, async () => {
       for (const view of views)
-        for (const theme of view.width === 1024 ? (["light"] as const) : (["light", "dark"] as const)) {
+        for (const theme of ["light", "dark"] as const) {
           const { context, tab, errors } = await open(view, address, theme);
           try {
             if (prepare === "focus") await tab.getByRole("textbox", { name: "Was ist zu tun?", exact: true }).focus();
@@ -233,6 +236,7 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
               expect(await tab.locator(".gp-pub-receipt dd").allTextContents()).toContain(
                 address.includes("worst") ? "150,00\u00a0€" : "Mia Lindqvist",
               );
+              if (address.includes("worst")) expect(await tab.locator(".gp-pub-receipt dd").last().textContent()).toBe("Ja");
               expect(await tab.locator(".gp-pub-thanks > p").textContent()).toContain("heute, 21:14");
             }
             if (state === "02-fehler")
@@ -244,6 +248,108 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
           }
         }
     }, 120_000);
+
+  for (const [state, address, prepare] of [
+    ["10-leer", "/share/grids/forms/frm_test?empty", ""],
+    ["11-sendet", "/share/grids/forms/frm_test", "sending"],
+    ["12-nicht-gesendet", "/share/grids/forms/frm_test", "refused"],
+    ["13-fehler-fokus", "/share/grids/forms/frm_test?errors", "focus"],
+    ["14-dokument-weg", "/share/grids/documents/gone", ""],
+    ["15-dokument-lang", "/share/grids/documents/gdl_test?worst", ""],
+  ] as const)
+    test(`${state}: a real state beside the approved ones, light/dark, 1440/1024/390`, async () => {
+      for (const view of views)
+        for (const theme of ["light", "dark"] as const) {
+          let release = () => {};
+          const { context, tab, errors } = await open(view, address, theme);
+          const button = tab.getByRole("button", { name: "Absenden", exact: true });
+          try {
+            if (prepare === "sending") {
+              submitHeld = new Promise((resolve) => {
+                release = resolve;
+              });
+              await button.click();
+              await tab.locator(".gp-pub-fields:disabled").waitFor();
+            }
+            if (prepare === "refused") {
+              submitAnswer = { status: 500, json: {} };
+              await button.click();
+              await tab.getByText("Formular konnte nicht abgesendet werden").waitFor();
+              // the retry stands on its own line, after the refusal
+              expect(await tab.locator(".gp-pub-form [data-k2-part=Notice] br").count()).toBe(1);
+              // this exact attempt is kept for the retry: the answers are locked, the action is not
+              expect(await tab.locator(".gp-pub-fields:disabled").count()).toBe(1);
+              expect(await button.isEnabled()).toBe(true);
+            }
+            if (prepare === "focus") {
+              await button.click();
+              await tab.locator(".gp-pub-note[data-error]").waitFor();
+              // the first failing field has the focus, and its ring stays in the picture
+              expect(await tab.locator("[data-grids-form-field=F2] input").evaluate((input) => input === document.activeElement)).toBe(
+                true,
+              );
+            }
+            await settled(tab);
+            await shoot(tab, `${state}-${theme}-${view.name}`);
+            expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(view.width);
+            if (state === "14-dokument-weg") await centred(tab);
+            if (state === "15-dokument-lang") {
+              // a file name shows no hyphen it does not have
+              expect(await tab.locator(".gp-pubdoc h1").evaluate((name) => getComputedStyle(name).hyphens)).toBe("manual");
+            }
+            expect(errors.filter((error) => !error.includes("500"))).toEqual([]);
+          } finally {
+            release();
+            submitHeld = undefined;
+            submitAnswer = { status: 200, json: {} };
+            await context.close();
+          }
+        }
+    }, 120_000);
+
+  test("the document's paper and its lines are light in dark too, and a wrapped fact starts on the column's edge", async () => {
+    for (const theme of ["light", "dark"] as const) {
+      const { context, tab } = await open(views[2]!, "/share/grids/documents/gdl_test", theme);
+      try {
+        const found = await tab.evaluate(() => {
+          const background = (selector: string) => getComputedStyle(document.querySelector(selector)!).backgroundColor;
+          const strip = document.querySelector(".gp-pub-facts")!;
+          const facts = [...strip.children].map((fact) => ({
+            top: Math.round(fact.getBoundingClientRect().top),
+            line: fact.getBoundingClientRect().left,
+            text: fact.querySelector("dt")!.getBoundingClientRect().left,
+          }));
+          return {
+            paper: background(".gp-pub-a4"),
+            title: background('.gp-pub-a4 [data-line="title"]'),
+            sub: background('.gp-pub-a4 [data-line="sub"]'),
+            cell: background('.gp-pub-a4 [data-line="row"] span'),
+            total: background('.gp-pub-a4 [data-line="total"]'),
+            column: document.querySelector(".gp-pubdoc")!.getBoundingClientRect().left,
+            clip: getComputedStyle(strip).clipPath,
+            facts,
+          };
+        });
+        expect(found).toMatchObject({
+          paper: "rgb(255, 255, 255)",
+          title: "rgb(212, 212, 216)",
+          sub: "rgb(228, 228, 231)",
+          cell: "rgb(228, 228, 231)",
+          total: "rgb(212, 212, 216)",
+          clip: "inset(0px 0px 0px 17px)",
+        });
+        const wrapped = found.facts.filter((fact, index) => index === 0 || fact.top > found.facts[index - 1]!.top);
+        expect(wrapped).toHaveLength(2);
+        for (const fact of wrapped) {
+          // its line lies outside the column, where the strip is cut off; its words stand on the column's edge
+          expect(fact.text).toBe(found.column);
+          expect(fact.line).toBeLessThan(found.column);
+        }
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
 
   test("short questions share aligned controls; optional labels, full-width phone controls and worst labels wrap", async () => {
     for (const view of [views[0]!, views[2]!])
@@ -311,17 +417,17 @@ describe("Grids visitor pages — Besucherseiten-Verlauf v2", () => {
     }
   }, 60_000);
 
-  test("money ends at its currency and a failed consent marks the self-labelled checkbox", async () => {
+  test("money ends at its currency and an empty required number says so beside a self-labelled checkbox", async () => {
     const { context, tab } = await open(views[0]!, "/share/grids/forms/frm_test?worst");
     try {
       const money = tab.locator("[data-grids-form-field=F9] input");
       expect(await money.evaluate((input) => getComputedStyle(input).textAlign)).toBe("end");
       expect(await money.locator("..").textContent()).toContain("€");
       await tab.getByRole("button", { name: "Absenden", exact: true }).click();
-      const consent = tab.locator("[data-grids-form-field=F13]");
-      expect(await consent.getByRole("checkbox").getAttribute("aria-invalid")).toBe("true");
-      expect(await consent.locator(".k2-field-label").count()).toBe(0);
-      expect(await consent.getByRole("alert").textContent()).toContain("Bitte bestätige das");
+      const field = tab.locator(".k2-field", { has: tab.locator("[data-grids-form-field=F10]") }).last();
+      expect(await field.getByRole("alert").textContent()).toContain("Bitte einen Wert eingeben.");
+      expect(await tab.locator("[data-grids-form-field=F10] input").getAttribute("aria-invalid")).toBe("true");
+      expect(await tab.locator("[data-grids-form-field=F13] .k2-field-label").count()).toBe(0);
     } finally {
       await context.close();
     }

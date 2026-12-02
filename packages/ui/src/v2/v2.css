@@ -10019,11 +10019,14 @@
 /* ── Input: a place at the end, such as the filter of a search (mail.html) ─────────────────────────────────────── */
 .k2-ui .k2-input-end {
   margin-left: auto;
-  margin-right: -8px;
   display: flex;
   align-items: center;
   flex: none;
   color: var(--k2-subtle);
+}
+/* a button's own room reaches into the field's edge; a unit or a symbol keeps the field's 12 px, as the value does */
+.k2-ui .k2-input-end:has(.k2-btn) {
+  margin-right: -8px;
 }
 .k2-ui .k2-input-end > .k2-btn {
   height: var(--k2-h-control-small);
@@ -10043,7 +10046,7 @@
 .k2-ui :is(:not(.k2-slot), [data-slot="status"]) > .k2-bar:not([data-status-row]) .k2-input-end > .k2-btn[data-icon-only] {
   width: 20px;
 }
-.k2-ui .k2-input-end > .k2-icon {
+.k2-ui .k2-input-end:has(.k2-btn) > .k2-icon {
   margin-right: 8px;
 }
 

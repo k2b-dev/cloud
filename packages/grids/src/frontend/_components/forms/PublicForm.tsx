@@ -308,7 +308,10 @@ export default function PublicForm(props: PublicFormProps) {
           {(message) => (
             <Notice tone="bad">
               {message()}
-              <Show when={pending()}> {t().retrySubmission}</Show>
+              <Show when={pending()}>
+                <br />
+                {t().retrySubmission}
+              </Show>
             </Notice>
           )}
         </Show>

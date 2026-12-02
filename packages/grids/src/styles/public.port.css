@@ -11,6 +11,8 @@
 .gp-pub-head :where(h1, h2) { font: var(--k2-t-lead); overflow-wrap: break-word; hyphens: auto; }
 .gp-pub-head p { margin-top: 4px; font: var(--k2-t-body); color: var(--k2-text-2); white-space: pre-line; }
 .gp-pub-head > .gp-pub-acts { flex: none; margin-top: 2px; }
+/* a file name keeps its own hyphens: a long one breaks without a new one */
+.gp-pubdoc .gp-pub-head h1 { overflow-wrap: anywhere; hyphens: manual; }
 .gp-pub-banner { display: block; width: 100%; max-height: 160px; object-fit: contain; margin-bottom: 24px; border-radius: 4px; }
 
 /* Field.Row owns the shared label/control/message tracks. The focus targets inside its Fields have no box. */
@@ -59,23 +61,26 @@
 .gp-pub-receipt dd { color: var(--k2-text); overflow-wrap: anywhere; }
 
 /* Shared document: the paper's own card edge is its only frame. No grey preview stage. */
-.gp-pub-facts { display: flex; flex-wrap: wrap; gap: 8px 0; margin-top: 16px; }
+/* Each fact starts with its line and 16 px of room. The strip stands 17 px to the left and cuts them off, so the first
+   fact of every row, also a wrapped one, starts on the column's edge without a line. */
+.gp-pub-facts { display: flex; flex-wrap: wrap; gap: 8px 0; margin: 16px 0 0 -17px; clip-path: inset(0 0 0 17px); }
 .gp-pub-facts > div { padding: 0 16px; border-left: 1px solid var(--k2-line); }
-.gp-pub-facts > div:first-child { padding-left: 0; border-left: 0; }
 .gp-pub-facts dt { font: var(--k2-t-meta); color: var(--k2-subtle); }
 .gp-pub-facts dd { font: var(--k2-t-row); font-weight: 500; font-variant-numeric: tabular-nums; }
 .gp-pub-facts [data-ends-today] { color: var(--k2-warn); }
 .gp-pub-prev { margin-top: 24px; }
 .gp-pub-a4 { width: 100%; max-width: 520px; aspect-ratio: 1 / 1.414; padding: 7% 8%; border: 1px solid var(--k2-card-edge); border-radius: 4px; background: white; display: grid; align-content: start; gap: 10px; overflow: hidden; }
-.gp-pub-a4 [data-line] { height: 6px; border-radius: 3px; background: var(--k2-n200); }
-.gp-pub-a4 [data-line="title"] { width: 40%; height: 10px; background: var(--k2-n300); }
+/* The paper stays white in dark, so its lines are the light greys too, never the theme's. */
+.gp-pub-a4 { --gp-paper-line: #e4e4e7; --gp-paper-strong: #d4d4d8; }
+.gp-pub-a4 [data-line] { height: 6px; border-radius: 3px; background: var(--gp-paper-line); }
+.gp-pub-a4 [data-line="title"] { width: 40%; height: 10px; background: var(--gp-paper-strong); }
 .gp-pub-a4 [data-line="sub"] { width: 55%; }
 .gp-pub-a4 [data-line="sub-short"] { width: 35%; }
 .gp-pub-a4 [data-line="table"] { height: auto; margin-top: 14px; background: none; display: grid; gap: 7px; }
 .gp-pub-a4 [data-line="row"] { height: auto; background: none; display: grid; grid-template-columns: 3fr 1fr; gap: 12px; }
-.gp-pub-a4 [data-line="row"] span { height: 6px; border-radius: 3px; background: var(--k2-n200); }
+.gp-pub-a4 [data-line="row"] span { height: 6px; border-radius: 3px; background: var(--gp-paper-line); }
 .gp-pub-a4 [data-line="row"] span:last-child { justify-self: end; width: 70%; }
-.gp-pub-a4 [data-line="total"] { justify-self: end; width: 35%; height: 10px; margin-top: 8px; background: var(--k2-n300); }
+.gp-pub-a4 [data-line="total"] { justify-self: end; width: 35%; height: 10px; margin-top: 8px; background: var(--gp-paper-strong); }
 
 @media not all and (min-width: 768px) {
   .gp-pub-cell[data-narrow] > * { max-width: none; }

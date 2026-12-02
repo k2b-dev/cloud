@@ -29,7 +29,9 @@ render(
             location.pathname.includes("/gone")
               ? undefined
               : {
-                  filename: "RE-2026-0182.pdf",
+                  filename: worst
+                    ? "Rechnung-2026-11-0182-Gemeinschaftswerkstatt-Fahrrad-und-Lastenradreparatur-Nord-Ost-Ersatzteile-final-v3.pdf"
+                    : "RE-2026-0182.pdf",
                   kind: "PDF",
                   size: "84 KB",
                   issued: "Fr., 27.11.2026",

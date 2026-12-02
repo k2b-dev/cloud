@@ -43,6 +43,14 @@ const read = (page: Page) =>
         unit: getComputedStyle(amount.parentElement!.querySelector(".k2-input-end")!).color,
         defaultAlign: getComputedStyle(input("default")).textAlign,
       },
+      // how far the thing at the end stands from the field's outer edge
+      ends: Object.fromEntries(
+        ["amount", "hours", "symbol", "button"].map((name) => {
+          const field = input(name).closest(".k2-input")!;
+          const end = field.querySelector(".k2-input-end")!;
+          return [name, Math.round((field.getBoundingClientRect().right - end.getBoundingClientRect().right) * 100) / 100];
+        }),
+      ),
       bad: token("--k2-bad"),
       subtle: token("--k2-subtle"),
       marks: marks.map((mark) => ({
@@ -91,6 +99,8 @@ for (const width of [1024, 390]) {
         expect(found.amount.figures).toBe("tabular-nums");
         expect(found.amount.defaultAlign).not.toBe("end");
         expect(found.amount.unit).toBe(found.subtle);
+        // a unit in words or as a symbol keeps the field's 12 px and its 1 px edge; a button reaches 8 px into them
+        expect(found.ends).toEqual({ amount: 13, hours: 13, symbol: 13, button: 5 });
         expect(found.marks.length).toBe(7);
         expect(found.marks.every((mark) => mark.invalid === "true" && mark.border === found.bad)).toBe(true);
         expect(found.consent.labels).toBe(0);
