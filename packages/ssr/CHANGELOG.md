@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.24.0](https://github.com/k2b-dev/cloud/compare/npm-ssr-v0.23.2...npm-ssr-v0.24.0) (2026-12-02)
+
+
+### Features
+
+* **assistant:** the Assistant runs on UI v2 ([#4280](https://github.com/k2b-dev/cloud/issues/4280)) ([8e65cfc](https://github.com/k2b-dev/cloud/commit/8e65cfcacef4c6222cf14c2d611cdc7aec61605c))
+* **ssr:** a pressed link starts its page request before the click, without skipping the server's check ([#4806](https://github.com/k2b-dev/cloud/issues/4806)) ([1a28183](https://github.com/k2b-dev/cloud/commit/1a28183354bb844362675b59b5948ad600da4555))
+* **ssr:** island props travel in a comment instead of an escaped attribute ([#4510](https://github.com/k2b-dev/cloud/issues/4510)) ([8b24085](https://github.com/k2b-dev/cloud/commit/8b240854cfb5ab2d21175f753cb23768111dcba0))
+* **ssr:** refreshCurrentPath() updates a swappable page in place without losing work, and loaded islands swap a frame sooner ([#4813](https://github.com/k2b-dev/cloud/issues/4813)) ([a134771](https://github.com/k2b-dev/cloud/commit/a1347718d579b99b26b00cf7dc4bb50ba4747a80))
+
 ## [0.23.2](https://github.com/k2b-dev/cloud/compare/npm-ssr-v0.23.1...npm-ssr-v0.23.2) (2026-11-24)
 
 

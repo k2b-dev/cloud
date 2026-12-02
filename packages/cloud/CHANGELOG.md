@@ -1,5 +1,138 @@
 # Changelog
 
+## [0.79.0](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.78.0...npm-cloud-v0.79.0) (2026-12-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cloud:** Applications must remove `help` from `defineApp()` and `app.start()`, remove `defineHelp()` and Help reader imports, and remove `Layout.help` props before rebuilding. Help APIs and Assistant/MCP Help tools are removed.
+* **code:** Code pages are HTML returned with the SDK's `html` tag and shown in a sandboxed frame. `c.page`, the TSX page blocks, `jsx` and the JSON page tree are removed. A Code version that still uses them fails `cld code check`, and its active pages answer 503 until the Code is rebuilt with `html` and resubmitted. Page scripts run only on routes with `{ scripts: true }` and the `page_scripts` policy row. Operations: see *Code pages are HTML* in upgrade-to-code.
+
+### Features
+
+* **access:** one v2 rights editor for every app, grouped by kind with levels that say what they allow ([#4820](https://github.com/k2b-dev/cloud/issues/4820)) ([1c78c66](https://github.com/k2b-dev/cloud/commit/1c78c662f79baebf780d949ea76f5da75492c81f))
+* **accounts:** Accounts runs on UI v2 in fewer, clearer pages ([#4182](https://github.com/k2b-dev/cloud/issues/4182)) ([9307b28](https://github.com/k2b-dev/cloud/commit/9307b281ccba50e87a6ef1a43381619cab1d03f6))
+* **accounts:** one account list for people and agents with kind, status and duplicate email filters ([#4188](https://github.com/k2b-dev/cloud/issues/4188)) ([eb80658](https://github.com/k2b-dev/cloud/commit/eb8065880999669810ae8c0b6f2f3366f2559f48))
+* **admin:** the Spaces and Weather administrations run on UI v2 ([#4839](https://github.com/k2b-dev/cloud/issues/4839)) ([c3e3a91](https://github.com/k2b-dev/cloud/commit/c3e3a91ee5eb2c60d06018d723694b1f8ad3eb35))
+* **assistant:** "Über dich": a person tells Gustav how to address them, what they do and how to answer ([#4783](https://github.com/k2b-dev/cloud/issues/4783)) ([395176d](https://github.com/k2b-dev/cloud/commit/395176db65e9f91e0876917444f208ec13fcd4f4))
+* **assistant:** Gustav shows his views and questions with the shared capability blocks ([#4791](https://github.com/k2b-dev/cloud/issues/4791)) ([f30897c](https://github.com/k2b-dev/cloud/commit/f30897cb222372d6f49559e53c332f740101cd69))
+* **assistant:** Gustav's Code shows all Code projects and opens each as a project with overview, runs and files ([#4897](https://github.com/k2b-dev/cloud/issues/4897)) ([efaf3e8](https://github.com/k2b-dev/cloud/commit/efaf3e859a7d3e55a9c6e8196a69e3c32da8c761))
+* **assistant:** the Assistant runs on UI v2 ([#4280](https://github.com/k2b-dev/cloud/issues/4280)) ([8e65cfc](https://github.com/k2b-dev/cloud/commit/8e65cfcacef4c6222cf14c2d611cdc7aec61605c))
+* **assistant:** the chat's side panel with tabs, from the approved mockup ([#4812](https://github.com/k2b-dev/cloud/issues/4812)) ([bfe89a2](https://github.com/k2b-dev/cloud/commit/bfe89a26b370dcfaaf89353c01d9e5a9cf08318c))
+* **cloud:** a capability view can carry one form with checked fields ([#4858](https://github.com/k2b-dev/cloud/issues/4858)) ([ecdcf74](https://github.com/k2b-dev/cloud/commit/ecdcf74bde0d9a0d95d4453fc231b5c9a4260049))
+* **cloud:** a Code remembers small values with kv in its own database ([#4865](https://github.com/k2b-dev/cloud/issues/4865)) ([929a428](https://github.com/k2b-dev/cloud/commit/929a428d0bda926c6514b2e9a6a555e6194bb8da))
+* **cloud:** a page's error outside the shell and the maintenance page carry the Empfang head ([#4893](https://github.com/k2b-dev/cloud/issues/4893)) ([2ac4432](https://github.com/k2b-dev/cloud/commit/2ac44321b3830aa7d8ad6bcad5d04bb7295112d4))
+* **cloud:** a panel page can be built with @k2b/ui/v2 (PanelLayout ui="v2") ([#4311](https://github.com/k2b-dev/cloud/issues/4311)) ([63e2aec](https://github.com/k2b-dev/cloud/commit/63e2aec8e478f2c5a086f1cfdd13f0ed96bcd73c))
+* **cloud:** a resource's API keys can carry an id for a jump target ([#4657](https://github.com/k2b-dev/cloud/issues/4657)) ([1307f7c](https://github.com/k2b-dev/cloud/commit/1307f7c6ce31acf769027ffa62eaae4f4d9c5159))
+* **cloud:** a v2 principal picker, and the v2 permission editor adds with it ([#4415](https://github.com/k2b-dev/cloud/issues/4415)) ([98a7649](https://github.com/k2b-dev/cloud/commit/98a7649b24a742400370f79f40f30c2b1c9314f5))
+* **cloud:** a v2 public page can stand in a centred page or task measure ([#4568](https://github.com/k2b-dev/cloud/issues/4568)) ([f3c8b6a](https://github.com/k2b-dev/cloud/commit/f3c8b6a3178d614a871cdc967115fc8a66c8f193))
+* **cloud:** an app test can render a v2 public page as a current Core serves it ([#4572](https://github.com/k2b-dev/cloud/issues/4572)) ([6216634](https://github.com/k2b-dev/cloud/commit/6216634d8c9837631e8ad31517867cb5b5e393b1))
+* **cloud:** apps share one platform rsql connection ([#4836](https://github.com/k2b-dev/cloud/issues/4836)) ([b2c24de](https://github.com/k2b-dev/cloud/commit/b2c24ded89534e2f6915c9b1f9740db2adc29f3c))
+* **cloud:** capability views hold Gustav's charts, tables with references and a sum row, and explorers ([#4789](https://github.com/k2b-dev/cloud/issues/4789)) ([6a8c667](https://github.com/k2b-dev/cloud/commit/6a8c667a1b0e532f14dc9c4cd74108d66f5508fc))
+* **cloud:** in-app help is gone; applications no longer declare help ([#4944](https://github.com/k2b-dev/cloud/issues/4944)) ([5a24369](https://github.com/k2b-dev/cloud/commit/5a24369ecd4c804e598a8a9bca40e7154dadec32))
+* **cloud:** key figures and details stand in framed panels, as the approved search and Gustav mockups show ([#4799](https://github.com/k2b-dev/cloud/issues/4799)) ([2114154](https://github.com/k2b-dev/cloud/commit/211415457cb4d12e047d0bb742355bbd4dc6184b))
+* **cloud:** server renders read dashboard widgets within a budget ([#4263](https://github.com/k2b-dev/cloud/issues/4263)) ([6fc8ca2](https://github.com/k2b-dev/cloud/commit/6fc8ca21bbf502221bad4ee7f3189ce5f0e82ee1))
+* **cloud:** startup migrations add columns, indexes and triggers without a table lock when nothing changes ([#4511](https://github.com/k2b-dev/cloud/issues/4511)) ([cd99003](https://github.com/k2b-dev/cloud/commit/cd9900302877013d2048e6084d56d042d2efe618))
+* **cloud:** the access dialog opens on UI v2 from v2 pages ([#4207](https://github.com/k2b-dev/cloud/issues/4207)) ([f7bcbd2](https://github.com/k2b-dev/cloud/commit/f7bcbd2208afe53eddc576e5a0d1c56ac52d26c9))
+* **cloud:** the access summary and dialog show faces and marks on UI v2 ([#4222](https://github.com/k2b-dev/cloud/issues/4222)) ([67a729a](https://github.com/k2b-dev/cloud/commit/67a729a937f9b320fa91dda7eca4430b3491f3e5))
+* **cloud:** the global search is the v2 port of its approved mockup, with result actions and recently opened ([#4794](https://github.com/k2b-dev/cloud/issues/4794)) ([d4c973b](https://github.com/k2b-dev/cloud/commit/d4c973be23d3af0a54077bb3dddc7f4b31fcd629))
+* **cloud:** the phone bar holds the page's menu beside its search ([#4760](https://github.com/k2b-dev/cloud/issues/4760)) ([ce4e9eb](https://github.com/k2b-dev/cloud/commit/ce4e9eb5c430dce65e3109378c92f2a27fa7973c))
+* **cloud:** the privacy screen is an opaque wash of the app's colour with a v2 card, and nothing of the page shows through ([#5032](https://github.com/k2b-dev/cloud/issues/5032)) ([d842413](https://github.com/k2b-dev/cloud/commit/d842413e7cbbeea18526a15fd68ea2c66138735b))
+* **cloud:** v2 visitor pages load Core's v2.css alone ([#4231](https://github.com/k2b-dev/cloud/issues/4231)) ([1be3596](https://github.com/k2b-dev/cloud/commit/1be359605e203e56565233e97ca391502aa0f6fd))
+* **cloud:** visitor pages render on UI v2 with MinimalLayout ui v2 ([#4227](https://github.com/k2b-dev/cloud/issues/4227)) ([29e506b](https://github.com/k2b-dev/cloud/commit/29e506b27a83177e0f30642485325920e6e4482c))
+* **cloud:** visitor pages share the privacy screen's wash and can centre a short message ([#5090](https://github.com/k2b-dev/cloud/issues/5090)) ([0cff37a](https://github.com/k2b-dev/cloud/commit/0cff37a1253069e5b0d0c53266f9dea63b3b1a99))
+* **cloud:** visitor pages stand in the Empfang frame: the plate of who runs the door, one calm column, a quiet footer ([#4868](https://github.com/k2b-dev/cloud/issues/4868)) ([e32e2cd](https://github.com/k2b-dev/cloud/commit/e32e2cd05f3f39030fbd03ae5fee4371573b6bf0))
+* **code:** administrators can revoke an approved version ([#4847](https://github.com/k2b-dev/cloud/issues/4847)) ([9d071d0](https://github.com/k2b-dev/cloud/commit/9d071d08936460698bdaba4e60f5233c84c45a9e)), closes [#4788](https://github.com/k2b-dev/cloud/issues/4788)
+* **code:** Code pages are plain HTML from the Code's own routes, in a sandboxed frame, with approved scripts and streamed downloads ([#4793](https://github.com/k2b-dev/cloud/issues/4793)) ([399a534](https://github.com/k2b-dev/cloud/commit/399a534e7434e4da3d145c09f9e856ab70678fb3))
+* **code:** pausing a Code stops its automations, its pages stay reachable ([#4905](https://github.com/k2b-dev/cloud/issues/4905)) ([f0a0738](https://github.com/k2b-dev/cloud/commit/f0a0738a7d790e0ec13fdbcf46bc3cb2e7771df0))
+* **code:** public Code pages stand in the visitor frame ([#4978](https://github.com/k2b-dev/cloud/issues/4978)) ([d2fc2f5](https://github.com/k2b-dev/cloud/commit/d2fc2f5ff81547cf993dd791ed390eb2982a8687))
+* **core:** /admin opens the operations overview, or Apps without it, instead of a start page of its own ([#4541](https://github.com/k2b-dev/cloud/issues/4541)) ([7625f20](https://github.com/k2b-dev/cloud/commit/7625f200be51ef66c799d2da103adb0930479ad2))
+* **core:** account pages and pairing run on UI v2 with one account and one activity ([#4173](https://github.com/k2b-dev/cloud/issues/4173)) ([2754b0f](https://github.com/k2b-dev/cloud/commit/2754b0fc702f6595639c6db3fedd1ed1fb0ffc0c))
+* **core:** AI and Code administration run on UI v2 ([#4396](https://github.com/k2b-dev/cloud/issues/4396)) ([af8b9d9](https://github.com/k2b-dev/cloud/commit/af8b9d948932d89a0e31eda877326b1a688c0882))
+* **core:** Code approvals open as a review page with the question, the reasons and the decisions at its foot ([#4899](https://github.com/k2b-dev/cloud/issues/4899)) ([832674b](https://github.com/k2b-dev/cloud/commit/832674b9965a4374a49504b99113249a786ea224))
+* **core:** Core administration runs on UI v2 ([#4174](https://github.com/k2b-dev/cloud/issues/4174)) ([9e1f7b1](https://github.com/k2b-dev/cloud/commit/9e1f7b1d491105630d48873b98a5f8db2710a728))
+* **core:** error pages show the code large and alone, centred, with two ways out ([#4321](https://github.com/k2b-dev/cloud/issues/4321)) ([f0553c6](https://github.com/k2b-dev/cloud/commit/f0553c6ab61d2974fbde55311628e98806ba1242))
+* **dashboard:** the start page runs on UI v2 with the Board and shows each widget's day, figure and history ([#4658](https://github.com/k2b-dev/cloud/issues/4658)) ([784d607](https://github.com/k2b-dev/cloud/commit/784d6073b542287aacc931e8a8dbd29811a41fdc))
+* **files:** a shared file's preview lies on the visitor page like paper ([#5091](https://github.com/k2b-dev/cloud/issues/5091)) ([205b677](https://github.com/k2b-dev/cloud/commit/205b67772b948df1b373ad754aef6caea1ef29e5))
+* **filesv2:** a share's visitor page shows one file with its preview, a folder with its photos, in the Empfang frame ([#4886](https://github.com/k2b-dev/cloud/issues/4886)) ([333bfcc](https://github.com/k2b-dev/cloud/commit/333bfcc342fb51d05268f9ccc7a6e3e2b825a09d))
+* **filesv2:** share links, upload inboxes and their password page are v2 visitor pages ([#4854](https://github.com/k2b-dev/cloud/issues/4854)) ([6f6ccdf](https://github.com/k2b-dev/cloud/commit/6f6ccdf3b8e3103db728ea434514edf27d71ac2f))
+* **gateway-ops:** jobs, workflow runs, deliveries and dead letters are one runs list ([#4205](https://github.com/k2b-dev/cloud/issues/4205)) ([232ca02](https://github.com/k2b-dev/cloud/commit/232ca02455c1f4f12c97d9fb67b04790db914648))
+* **grids:** Grids v2 base pages: first start, base home and base settings ([#4933](https://github.com/k2b-dev/cloud/issues/4933)) ([2e1070f](https://github.com/k2b-dev/cloud/commit/2e1070f1b04a0fdeb263f9a4e82d9dbae4fb16c9))
+* **grids:** Grids v2 tables, fields and the base home have an API that speaks the screens' model ([#4950](https://github.com/k2b-dev/cloud/issues/4950)) ([e18bd06](https://github.com/k2b-dev/cloud/commit/e18bd062491dfb40c6b946bb883f5667315974d9))
+* **grids:** publish v2 record and restore events ([#4976](https://github.com/k2b-dev/cloud/issues/4976)) ([be23671](https://github.com/k2b-dev/cloud/commit/be23671fcc73a6624ee9c4e01d39872634e1c108))
+* **grids:** schema changes keep stored records valid, with preview, backup and one transaction ([#4926](https://github.com/k2b-dev/cloud/issues/4926)) ([e1e996b](https://github.com/k2b-dev/cloud/commit/e1e996b1c2332624e417b9b439c167da2d21cf9d))
+* **grids:** the bases overview and base home run on UI v2 ([#4196](https://github.com/k2b-dev/cloud/issues/4196)) ([e5a225b](https://github.com/k2b-dev/cloud/commit/e5a225badd1700fa4eb94b9338ccfc3b4694a667))
+* **grids:** workflow run stats carry a bounded time series ([#4347](https://github.com/k2b-dev/cloud/issues/4347)) ([3fc6db2](https://github.com/k2b-dev/cloud/commit/3fc6db25d8a02b9d147c18f3af91fd12b10e9b10))
+* **ipa-hosts:** Hosts run on UI v2 ([#4247](https://github.com/k2b-dev/cloud/issues/4247)) ([243a4bc](https://github.com/k2b-dev/cloud/commit/243a4bc3eb6d524d139544a655a97671737e0a67))
+* **notebooks:** the notebooks administration runs on UI v2, ported from its mockup ([#4729](https://github.com/k2b-dev/cloud/issues/4729)) ([0ee04af](https://github.com/k2b-dev/cloud/commit/0ee04af28926e589647e88092b1308496222c4a9))
+* **oauth:** an authorization's consent and error stand in the Empfang frame, as the approved mockup draws them ([#4891](https://github.com/k2b-dev/cloud/issues/4891)) ([baf06ca](https://github.com/k2b-dev/cloud/commit/baf06ca148af28bced5a1a24db8b363ff8d02541))
+* **oauth:** OAuth admin and visitor pages render on UI v2 with their forms unchanged ([#4260](https://github.com/k2b-dev/cloud/issues/4260)) ([2efea65](https://github.com/k2b-dev/cloud/commit/2efea65efebff88111a440a43c29b3230da69695))
+* **proxy-auth:** Proxy Auth runs on UI v2 ([#4246](https://github.com/k2b-dev/cloud/issues/4246)) ([1048509](https://github.com/k2b-dev/cloud/commit/10485091dc54ab096d845d54f4311df717223ba5))
+* **pulse:** pulse runs on UI v2 ([#4198](https://github.com/k2b-dev/cloud/issues/4198)) ([275b712](https://github.com/k2b-dev/cloud/commit/275b7125de0a39dcb2d608d5cb28b87eb0745c80))
+* **ssr:** a pressed link starts its page request before the click, without skipping the server's check ([#4806](https://github.com/k2b-dev/cloud/issues/4806)) ([1a28183](https://github.com/k2b-dev/cloud/commit/1a28183354bb844362675b59b5948ad600da4555))
+* **ssr:** island props travel in a comment instead of an escaped attribute ([#4510](https://github.com/k2b-dev/cloud/issues/4510)) ([8b24085](https://github.com/k2b-dev/cloud/commit/8b240854cfb5ab2d21175f753cb23768111dcba0))
+* **ssr:** refreshCurrentPath() updates a swappable page in place without losing work, and loaded islands swap a frame sooner ([#4813](https://github.com/k2b-dev/cloud/issues/4813)) ([a134771](https://github.com/k2b-dev/cloud/commit/a1347718d579b99b26b00cf7dc4bb50ba4747a80))
+* **ui:** a Markdown web link shows the host it leads to ([#4792](https://github.com/k2b-dev/cloud/issues/4792)) ([76176f2](https://github.com/k2b-dev/cloud/commit/76176f2f2d384b0e7d293fe8db262ac6d0917849))
+* **ui:** a nav entry can explain itself in a quiet line under its name ([#5069](https://github.com/k2b-dev/cloud/issues/5069)) ([a0f0b61](https://github.com/k2b-dev/cloud/commit/a0f0b611f8ea6e9052a009fad8391a136a8c640b))
+* **ui:** a v2 action can carry further choices, as a menu button and as a submenu of the bar's "…" ([#4603](https://github.com/k2b-dev/cloud/issues/4603)) ([7da3e46](https://github.com/k2b-dev/cloud/commit/7da3e46981253a85ae06df8586067da2f8b7eb5f))
+* **ui:** a v2 nav holds a search, a main action and an app's own list, which is the phone's page ([#4443](https://github.com/k2b-dev/cloud/issues/4443)) ([d9714e7](https://github.com/k2b-dev/cloud/commit/d9714e7dcd9cddaef0434766f3bb448a95d322b2))
+* **ui:** a v2 pane prints alone, at its full length and without its controls ([#4617](https://github.com/k2b-dev/cloud/issues/4617)) ([68d3f87](https://github.com/k2b-dev/cloud/commit/68d3f87b9e0bd955ccefe5885b8b47a9a240cb1a))
+* **ui:** a v2 RangeBar shows a range on a shared scale, and a v2 icon takes a data colour ([#4442](https://github.com/k2b-dev/cloud/issues/4442)) ([f34ea3d](https://github.com/k2b-dev/cloud/commit/f34ea3dcfef792aea291ae35f7bbc644cfd58589))
+* **ui:** a v2 workspace holds the page as a whole across its list and detail in its top ([#4864](https://github.com/k2b-dev/cloud/issues/4864)) ([7813983](https://github.com/k2b-dev/cloud/commit/7813983e08e4778e21623d82d0a56c3b9cc4118b))
+* **ui:** people's faces spread over eleven hues that stay readable and apart, also for colour-blind people ([#4530](https://github.com/k2b-dev/cloud/issues/4530)) ([6a644ae](https://github.com/k2b-dev/cloud/commit/6a644ae24f39c75110c11526d7e71cf34cde9532))
+* **ui:** the v2 frame renders on the server and only its controls load script ([#4230](https://github.com/k2b-dev/cloud/issues/4230)) ([9d5282c](https://github.com/k2b-dev/cloud/commit/9d5282c909229d328af375bb75bffcbbe4336ba9))
+* **ui:** v2 navigation and tables show trees ([#4187](https://github.com/k2b-dev/cloud/issues/4187)) ([4fca75e](https://github.com/k2b-dev/cloud/commit/4fca75ebda3681c9170b37b31edbddd00938512c))
+* **ui:** v2 rows part with a quiet line, and the open row takes the tint of the app it belongs to ([#4355](https://github.com/k2b-dev/cloud/issues/4355)) ([0190356](https://github.com/k2b-dev/cloud/commit/01903569451c0088cba04fe66356fe20beb3c502))
+* **venue:** the guest pages stand in the Empfang frame with the venue's own face ([#4873](https://github.com/k2b-dev/cloud/issues/4873)) ([640439d](https://github.com/k2b-dev/cloud/commit/640439d1184cf6776298e516752463fcb6ec4865))
+* **venue:** venue runs on UI v2 ([#4199](https://github.com/k2b-dev/cloud/issues/4199)) ([1b2b82c](https://github.com/k2b-dev/cloud/commit/1b2b82cbb4333f0d63305a19a79dc6f1974caa78))
+* **weather:** weather runs on UI v2 ([#4179](https://github.com/k2b-dev/cloud/issues/4179)) ([4b89441](https://github.com/k2b-dev/cloud/commit/4b894410c73fe340308c8341ce65dc9f71a690f9))
+
+
+### Bug Fixes
+
+* **ai:** Gustav names what Code writes into a chat "Code" and the alarm budget "Wecker und Code" ([#4781](https://github.com/k2b-dev/cloud/issues/4781)) ([4ede2bc](https://github.com/k2b-dev/cloud/commit/4ede2bc37eda318c103cb8806d5ab73e81c91442))
+* **chat:** avoid pool starvation during permission checks ([#5128](https://github.com/k2b-dev/cloud/issues/5128)) ([c2cbdff](https://github.com/k2b-dev/cloud/commit/c2cbdffe53f28c5d78e231e1156d9c84607df3dd))
+* **ci:** unit shards balance by fresh measured times, and the slowest suites split ([#4404](https://github.com/k2b-dev/cloud/issues/4404)) ([723464e](https://github.com/k2b-dev/cloud/commit/723464eb40fde2c9b94247f5296973995f181268))
+* **cloud:** a page whose Plex faces miss the first frame keeps the fallback in WebKit too ([#4634](https://github.com/k2b-dev/cloud/issues/4634)) ([b684067](https://github.com/k2b-dev/cloud/commit/b684067023bb8b09cce3eca37478b7d5fb79e2a5))
+* **cloud:** a page without the shell reads none of the shell's data ([#4894](https://github.com/k2b-dev/cloud/issues/4894)) ([81014ef](https://github.com/k2b-dev/cloud/commit/81014efdd34ce600def2fe009632e715526dda0a))
+* **cloud:** a test starts only after the index builds of earlier tests ended, and a second build request in one process joins the running build ([#4883](https://github.com/k2b-dev/cloud/issues/4883)) ([be05c43](https://github.com/k2b-dev/cloud/commit/be05c4351c9a94f616b64d3fe6e64650751c1504))
+* **cloud:** calendar sources check each time zone once instead of once per item ([#4652](https://github.com/k2b-dev/cloud/issues/4652)) ([1eae756](https://github.com/k2b-dev/cloud/commit/1eae7569910e1a6adc7d466615e6eae3803e5605))
+* **cloud:** concurrent index builds start in the background and never hold startup ([#4489](https://github.com/k2b-dev/cloud/issues/4489)) ([b6fa259](https://github.com/k2b-dev/cloud/commit/b6fa25903c0899acf3aab8cb0867b48d4de0e0a8))
+* **cloud:** control collection refresh burst timing ([#5052](https://github.com/k2b-dev/cloud/issues/5052)) ([a32fd73](https://github.com/k2b-dev/cloud/commit/a32fd737405d8bbc650e7010746ec82f15c2152d))
+* **cloud:** control presence-code rollover in registration tests ([#5056](https://github.com/k2b-dev/cloud/issues/5056)) ([92890ff](https://github.com/k2b-dev/cloud/commit/92890ffd6a143e75a6bc53f0a754c17f1b8470a9))
+* **cloud:** keep approval fixture endpoints distinct ([#5073](https://github.com/k2b-dev/cloud/issues/5073)) ([7916d01](https://github.com/k2b-dev/cloud/commit/7916d014d1220fccb73f061a5abf866c4d4ebb29))
+* **cloud:** no icon stands as an empty box for a filled Tabler name ([#4560](https://github.com/k2b-dev/cloud/issues/4560)) ([e79bd17](https://github.com/k2b-dev/cloud/commit/e79bd1790c386970d9973923a0047774c471822f))
+* **cloud:** the maintenance notice says only when saving works again ([#5017](https://github.com/k2b-dev/cloud/issues/5017)) ([375ef72](https://github.com/k2b-dev/cloud/commit/375ef72671b9ad8f9caee12b2bf3d03e0b08925c))
+* **cloud:** the shell passes axe around every v2 page: a named rail, notices in a landmark, a profile button named by what it shows ([#4737](https://github.com/k2b-dev/cloud/issues/4737)) ([aadfd22](https://github.com/k2b-dev/cloud/commit/aadfd225c626393ecbd9c0c24be7895cd42ef6e2))
+* **cloud:** the view block test waits for the loading state to leave before it measures ([#4615](https://github.com/k2b-dev/cloud/issues/4615)) ([a32531e](https://github.com/k2b-dev/cloud/commit/a32531e87f77f6156fcfcfacbdee8b65b7c159b0))
+* **core:** a Plex face that arrives late no longer changes the width of what a Cloud page already shows ([#4545](https://github.com/k2b-dev/cloud/issues/4545)) ([4539431](https://github.com/k2b-dev/cloud/commit/453943163b1aa62e406695073632a113c8eacd37))
+* **deps:** keep rsql namespace operations consistent with 1.2.1 ([#4972](https://github.com/k2b-dev/cloud/issues/4972)) ([833f772](https://github.com/k2b-dev/cloud/commit/833f7727d3fa262f742f8a3ca14be92bef85ca42))
+* **test:** island payload pins read the props where @k2b/ssr writes them, and a zero on a page with islands fails ([#4653](https://github.com/k2b-dev/cloud/issues/4653)) ([6ea0a83](https://github.com/k2b-dev/cloud/commit/6ea0a83fe3168159f3ecb1485a6dd07dfe2cd1ec))
+* **test:** session origin posts wait for the page they navigate to before the next read ([#4469](https://github.com/k2b-dev/cloud/issues/4469)) ([7a7a454](https://github.com/k2b-dev/cloud/commit/7a7a4548f6f238bd68cce3c91225ab6f75283dd4))
+* **ui:** a v2 dialog opened from a modal dialog takes input, so app settings can edit access ([#4890](https://github.com/k2b-dev/cloud/issues/4890)) ([d826777](https://github.com/k2b-dev/cloud/commit/d826777d9fc8f5538437b10ff289631f79ab2431))
+* **ui:** a v2 nav without a tree and a menu without a panel load none of their code ([#4449](https://github.com/k2b-dev/cloud/issues/4449)) ([89e179c](https://github.com/k2b-dev/cloud/commit/89e179c886739502b065adbcdc954fee1faca9b9))
+* **ui:** no accent stripe at the start of a box; every quote keeps a 2 px neutral rule ([#4771](https://github.com/k2b-dev/cloud/issues/4771)) ([7c70c32](https://github.com/k2b-dev/cloud/commit/7c70c32f02a60219a99feb243f673f87685fb0bf))
+* **ui:** the island error fallback loads only its own modules, not the button, marks and states of every app ([#4333](https://github.com/k2b-dev/cloud/issues/4333)) ([35ee1f6](https://github.com/k2b-dev/cloud/commit/35ee1f6e3ded87a8590a9348c77dbebd584527ce))
+* **weather:** one person saves at most 100 places, and a place page asks their forecasts a few at a time ([#4550](https://github.com/k2b-dev/cloud/issues/4550)) ([36f7abb](https://github.com/k2b-dev/cloud/commit/36f7abb84fe93c09bb1fcc36de7b6bd8a23c543c))
+* **workflows:** verify ready indexes without planner assumptions ([#4917](https://github.com/k2b-dev/cloud/issues/4917)) ([01a4025](https://github.com/k2b-dev/cloud/commit/01a40253343da56707e449bc2d2c2ca93a6ce3f5))
+
+
+### Performance Improvements
+
+* **cloud:** a long v2 navigation weighs on a page by its first 40 entries, and on an island only once its menu opens ([#4387](https://github.com/k2b-dev/cloud/issues/4387)) ([31f50f1](https://github.com/k2b-dev/cloud/commit/31f50f167cf838047fc91d5badc0cdf2b50e9ee0))
+* **cloud:** an island takes only what it uses from @k2b/cloud, also through the islands barrel ([#4441](https://github.com/k2b-dev/cloud/issues/4441)) ([1e3788d](https://github.com/k2b-dev/cloud/commit/1e3788d30480d94ab67be430f5ced72d3f61f643))
+* **core:** logs by source and recent workflow runs read through indexes of their own ([#4481](https://github.com/k2b-dev/cloud/issues/4481)) ([f2eaf02](https://github.com/k2b-dev/cloud/commit/f2eaf02ecd65514752ad84622fbee2cecbdaed77))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/ssr bumped from 0.23.2 to 0.24.0
+    * @k2b/ui bumped from 0.66.0 to 0.67.0
+    * @k2b/stdlib bumped from 0.36.1 to 0.37.0
+    * @k2b/editor bumped from 0.15.1 to 0.16.0
+
 ## [0.78.0](https://github.com/k2b-dev/cloud/compare/npm-cloud-v0.77.0...npm-cloud-v0.78.0) (2026-11-24)
 
 
