@@ -114,8 +114,10 @@ describe("Datensatz", () => {
     const heights = (rows: Element[]) => rows.map((row) => row.getBoundingClientRect().height);
     const desk = await openV2(wide, MIA);
     try {
+      await settled(desk.tab);
       expect(await desk.tab.locator(".gv-grid tbody tr").evaluateAll(heights)).toEqual([32, 32, 32, 32]);
       await cell(desk.tab, "Menge", 1).focus();
+      await settled(desk.tab);
       expect(await cell(desk.tab, "Menge", 1).evaluate((input) => getComputedStyle(input).borderRadius)).toBe("0px");
       expect(await desk.tab.locator(".gv-grid tbody tr").evaluateAll(heights)).toEqual([32, 32, 32, 32]);
       expect(desk.errors).toEqual([]);
@@ -124,6 +126,7 @@ describe("Datensatz", () => {
     }
     const hand = await openV2(phone, MIA);
     try {
+      await settled(hand.tab);
       expect(await hand.tab.locator(".gv-pr").evaluateAll(heights)).toEqual([49, 49, 49]);
       expect(hand.errors).toEqual([]);
     } finally {
