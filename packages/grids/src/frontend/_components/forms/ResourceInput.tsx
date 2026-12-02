@@ -7,6 +7,8 @@ import { gridsFormMessages } from "./messages";
 export default function ResourceInput(props: {
   name: string;
   label: string;
+  /** The enclosing public Field owns the visible question; the control keeps this accessible name. */
+  labelHidden?: boolean;
   description?: string;
   required?: boolean;
   error?: () => string | undefined;
@@ -35,7 +37,8 @@ export default function ResourceInput(props: {
   return (
     <TextInput
       name={props.name}
-      label={props.label}
+      label={props.labelHidden ? undefined : props.label}
+      aria-label={props.labelHidden ? props.label : undefined}
       description={props.description}
       required={props.required}
       error={props.error}

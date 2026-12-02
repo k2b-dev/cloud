@@ -309,7 +309,11 @@ function GeneralForm(props: { venue: Venue; blocked: boolean; onSaved: (success:
     { value: "both", label: words().signupBoth },
   ];
   const saveMutation = mutation.create({
-    mutation: async (value: Draft, { abortSignal }) => {
+    // the save is about this form: it sends the fields as they are, so a Retry never overwrites a newer edit
+    mutation: async (_: void, { abortSignal }) => {
+      const invalid = nameError() ?? slugError();
+      if (invalid) throw new Error(invalid);
+      const value = draft();
       const response = await apiClient.venues[":id"].$patch(
         { param: { id: props.venue.id }, json: { ...value, name: value.name.trim(), description: value.description.trim() || null } },
         { init: { signal: abortSignal } },
@@ -325,7 +329,7 @@ function GeneralForm(props: { venue: Venue; blocked: boolean; onSaved: (success:
   });
   const save = () => {
     if (props.blocked || nameError() || slugError()) return;
-    return saveMutation.mutate(draft());
+    return saveMutation.mutate();
   };
   return (
     <>

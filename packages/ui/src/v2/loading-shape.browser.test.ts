@@ -8,7 +8,10 @@ import { browserName, launchBrowser, launchHookMs, settled } from "../../test/br
 import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
 
 registerSsrTestPlugin({ dev: true, rootDir: import.meta.dir });
-const { LoadingShapeFixture, loadingCases } = await import("../../test/v2-loading-shape.fixture");
+const { LoadingShapeFixture, PhoneLoadingFixture, loadingCases, phoneLoadingCases } = await import("../../test/v2-loading-shape.fixture");
+const isPhoneCase = (
+  example: (typeof loadingCases)[number] | (typeof phoneLoadingCases)[number],
+): example is (typeof phoneLoadingCases)[number] => phoneLoadingCases.some((phone) => phone === example);
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const dist = resolve(import.meta.dir, "../../dist");
 let browser: Browser;
@@ -20,11 +23,13 @@ afterAll(async () => {
 });
 
 for (const width of [1440, 390])
-  for (const example of loadingCases)
+  for (const example of [...loadingCases, ...(width === 390 ? phoneLoadingCases : [])])
     test(`${example} at ${width}: loading keeps every result row and the block's geometry`, async () => {
       const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
       try {
-        const markup = renderToString(() => createComponent(LoadingShapeFixture, { example }));
+        const markup = renderToString(() =>
+          isPhoneCase(example) ? createComponent(PhoneLoadingFixture, { example }) : createComponent(LoadingShapeFixture, { example }),
+        );
         await page.route("http://loading-shape.test/**", async (route) => {
           const path = new URL(route.request().url()).pathname;
           if (path !== "/") return route.fulfill({ path: resolve(dist, `.${path}`) });
@@ -35,7 +40,7 @@ for (const width of [1440, 390])
         });
         await page.goto("http://loading-shape.test/");
         await settled(page);
-        const geometry = await page.locator("[data-state] > div > .k2-list").evaluateAll((lists) =>
+        const geometry = await page.locator("[data-state] > div > .k2-list, .k2-table-phone > .k2-list").evaluateAll((lists) =>
           lists.map((list) => ({
             height: list.getBoundingClientRect().height,
             rows: Array.from(list.querySelectorAll(".k2-row"), (row) => row.getBoundingClientRect().height),
@@ -58,10 +63,10 @@ for (const width of [1440, 390])
           .evaluateAll((bars) => bars.map((bar) => bar.getBoundingClientRect().width));
         console.info(JSON.stringify({ engine: browserName, width, example, geometry, widths }));
         expect(geometry).toHaveLength(2);
-        expect(Math.abs(geometry[0]!.height - geometry[1]!.height)).toBeLessThanOrEqual(1);
+        expect(geometry[0]!.height).toBeGreaterThan(0);
+        expect(geometry[0]!.height).toBe(geometry[1]!.height);
         expect(geometry[0]!.rows).toHaveLength(geometry[1]!.rows.length);
-        for (const [index, height] of geometry[0]!.rows.entries())
-          expect(Math.abs(height - geometry[1]!.rows[index]!)).toBeLessThanOrEqual(1);
+        for (const [index, height] of geometry[0]!.rows.entries()) expect(height).toBe(geometry[1]!.rows[index]!);
         for (const [index, tops] of geometry[0]!.tops.entries()) {
           expect(tops).toHaveLength(geometry[1]!.tops[index]!.length);
           for (const [line, top] of tops.entries()) expect(Math.abs(top - geometry[1]!.tops[index]![line]!)).toBeLessThanOrEqual(1);
@@ -69,8 +74,64 @@ for (const width of [1440, 390])
         expect(geometry[0]!.groups).toEqual(geometry[1]!.groups);
         expect(widths.length).toBeGreaterThan(0);
         for (const barWidth of widths) expect(barWidth).toBeGreaterThan(0);
-        expect(await page.getByRole("status").count()).toBe(1);
-        expect(await page.locator(".k2-loading :is(button, a, input, [tabindex])").count()).toBe(0);
+        expect(await page.getByRole("status").filter({ visible: true }).count()).toBe(1);
+        const controls = page.locator(".k2-loading :is(button, a, input, [tabindex])");
+        expect(await controls.filter({ visible: true }).count()).toBe(0);
+        expect(await controls.evaluateAll((elements) => elements.every((element) => element.closest("[inert]")))).toBe(true);
+        if (example.startsWith("table-")) {
+          const loading = page.locator('[data-state="loading"] .k2-table-phone');
+          expect(await loading.locator('.k2-row:not([aria-hidden="true"]):visible').count()).toBe(0);
+          expect(await loading.locator('[data-k2-part="Loading"]').count()).toBe(example === "table-grouped" ? 0 : 1);
+          const slots = await loading
+            .locator(".k2-row")
+            .evaluateAll((rows) =>
+              rows.map((row) => ({ time: row.hasAttribute("data-time"), marks: !!row.querySelector(".k2-row-marks") })),
+            );
+          const loadedSlots = await page
+            .locator('[data-state="loaded"] .k2-table-phone .k2-row')
+            .evaluateAll((rows) =>
+              rows.map((row) => ({ time: row.hasAttribute("data-time"), marks: !!row.querySelector(".k2-row-marks") })),
+            );
+          expect(slots).toEqual(loadedSlots);
+          // the bars of the time and the marks end on one edge, as the loaded row's do
+          const edges = await loading.locator(".k2-row").evaluateAll((rows) =>
+            rows.flatMap((row) => {
+              const time = row.querySelector(".k2-row-time > .k2-skel")?.getBoundingClientRect().right;
+              const marks = row.querySelector(".k2-row-marks > .k2-skel")?.getBoundingClientRect().right;
+              return time !== undefined && marks !== undefined ? [Math.abs(time - marks)] : [];
+            }),
+          );
+          for (const edge of edges) expect(edge).toBeLessThanOrEqual(0.5);
+          if (example === "table-slots") expect(slots.map((slot) => slot.time)).toEqual([true, true, false]);
+          const leads = await loading
+            .locator(".k2-row")
+            .evaluateAll((rows) =>
+              rows.map((row) => (row.hasAttribute("data-avatar") ? "avatar" : row.hasAttribute("data-mark") ? "mark" : null)),
+            );
+          expect(leads).toEqual(
+            example === "table-mixed"
+              ? ["mark", "avatar", "avatar"]
+              : Array.from({ length: geometry[0]!.rows.length }, () =>
+                  example === "table-avatar" ? "avatar" : example === "table-mark" ? "mark" : null,
+                ),
+          );
+          const ends = await loading
+            .locator(".k2-row-marks > .k2-skel[data-over]")
+            .evaluateAll((bars) => bars.map((bar) => bar.getBoundingClientRect().right - bar.parentElement!.getBoundingClientRect().right));
+          for (const end of ends) expect(end).toBe(0);
+          if (example === "table-interactive") {
+            expect(await controls.count()).toBe(3);
+            expect(
+              await controls.first().evaluate((element) => {
+                if (element instanceof HTMLElement) element.focus();
+                return document.activeElement === element;
+              }),
+            ).toBe(false);
+            const loaded = page.locator('[data-state="loaded"] .k2-table-phone button').first();
+            await loaded.focus();
+            expect(await loaded.evaluate((element) => document.activeElement === element)).toBe(true);
+          }
+        }
       } finally {
         await page.close();
       }
