@@ -6011,6 +6011,11 @@
   font: var(--k2-t-row);
   color: var(--k2-text);
 }
+/* a button by its element, a field by its look: a page's own rule for disabled buttons (Cloud dims them) never dims it
+   a second time */
+.k2-ui .k2-input[data-select] {
+  opacity: 1;
+}
 .k2-ui :is(.k2-input[data-disabled], :disabled .k2-input)[data-select] {
   color: var(--k2-subtle);
 }
