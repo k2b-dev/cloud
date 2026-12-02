@@ -586,7 +586,8 @@ test("a 20-sign password stays on one line on a phone", async () => {
         used: getComputedStyle(span).fontFamily,
         token: getComputedStyle(span).getPropertyValue("--k2-font-mono").trim(),
       }));
-    expect(family.used).toBe(family.token);
+    // WebKit writes a computed family without quotes
+    expect(family.used.replaceAll('"', "")).toBe(family.token.replaceAll('"', ""));
   } finally {
     await page.close();
   }

@@ -136,6 +136,10 @@ const visit = async (inFlight: boolean) => {
         sans: of("#sans p"),
         mono: of("#mono p"),
         onest: of("#onest p"),
+        // the Onest weights the page's text really loaded: by width alone, one could pass for another face
+        loaded: [...document.fonts]
+          .filter((face) => face.family.replace(/["']/g, "") === "Onest" && face.status === "loaded")
+          .map((face) => face.weight),
         fallback: document.documentElement.getAttribute("data-k2-fonts") === "fallback",
       };
     });
@@ -155,7 +159,7 @@ for (const [name, late, fallback] of [
   for (const inFlight of [true, false])
     test(`${name}, rendered ${inFlight ? "while late faces are on their way" : "after they arrived"}: the check decides once, and nothing moves`, async () => {
       delays = late;
-      const { frames, server: shown, later, sans, mono, onest, fallback: decided } = await visit(inFlight);
+      const { frames, server: shown, later, sans, mono, onest, loaded, fallback: decided } = await visit(inFlight);
       expect(decided).toBe(fallback);
       // one geometry from the first frame on, and the same words rendered later look the same
       expect([...new Set(frames)]).toEqual([frames[0]!]);
@@ -165,7 +169,7 @@ for (const [name, late, fallback] of [
       const withoutOnest = [...sans.slice(0, words.length), mono[words.length]!];
       if (fallback) expect(shown).toEqual(withoutOnest);
       else {
-        expect(onest.filter((box, index) => Math.abs(box[0]! - mono[index]![0]!) > 1).length).toBe(onest.length);
+        for (const weight of ["400", "500", "600"]) expect(loaded).toContain(weight);
         expect(shown).toEqual(onest);
       }
     }, 30_000);
@@ -177,9 +181,9 @@ test("faces served with swap, 1 s late: the check leaves them alone, and the pag
   delays = { "400": 1000, "500": 1000, "600": 1000 };
   display = "swap";
   try {
-    const { server: shown, mono, onest, fallback: decided } = await visit(false);
+    const { server: shown, onest, loaded, fallback: decided } = await visit(false);
     expect(decided).toBe(false);
-    expect(onest.filter((box, index) => Math.abs(box[0]! - mono[index]![0]!) > 1).length).toBe(onest.length);
+    for (const weight of ["400", "500", "600"]) expect(loaded).toContain(weight);
     expect(shown).toEqual(onest);
   } finally {
     display = "optional";
