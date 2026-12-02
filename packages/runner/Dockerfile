@@ -1,6 +1,7 @@
 # syntax=ghcr.io/k2b-dev/mirror/docker/dockerfile:1.7-labs@sha256:b99fecfe00268a8b556fad7d9c37ee25d716ae08a5d7320e6d51c4dd83246894
 # workerd requires glibc; use the mirrored Debian Bun image, not Alpine.
 FROM ghcr.io/k2b-dev/mirror/oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d AS build
+ARG INSTALL_LIMIT_SECONDS
 USER root
 WORKDIR /app
 RUN apt-get update && apt-get install --no-install-recommends -y gcc libc6-dev

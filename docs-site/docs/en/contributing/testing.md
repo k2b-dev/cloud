@@ -1710,13 +1710,15 @@ range must be corrected. The check stays failed because consumer validation is
 incomplete. It does not retry, skip validation, or relax the age policy.
 
 The Cloud consumer install uses `scripts/ci-install.ts` with its isolated
-environment and captured output: two minutes per attempt, and one retry only
-after a stall. A retry removes that consumer's partial `node_modules`, retaining
+environment and captured output. In CI (`CI=true`), it gets two minutes per
+attempt and one retry only after exceeding that total-time limit. Local runs
+keep the existing 300-second limit and do not retry. A CI retry removes that consumer's partial `node_modules`, retaining
 the tarballs, manifest, age policy and download cache. Ordinary failures,
 including age blocks, fail immediately. Eight recent green packed jobs measured
 p50 1.50 s and p95/max 5.60 s from the install label to the next step, including
 the intervening isolation checks. Other packed commands keep their existing
-bounds.
+bounds. After exhausting the permitted attempts, the error explicitly names
+the install stall and preserves the captured Bun output.
 
 The release checks parse with the `release-please` root devDependency, which
 `bun install` provides, so they need no download. The `release-please-version`
@@ -1752,13 +1754,23 @@ finish an older release from a commit without the install action.
 Dockerfiles copy the same standalone helper and run
 `bun scripts/ci-install.ts --image --ignore-scripts`, followed by their
 existing production or workspace filters. Image mode uses
-`bun install --frozen-lockfile`; it needs no CI environment or action.
-The two-minute bound also covers image installs: 38 uncached layers across
-eight recent green CI runs took p50 7.8 s, p95 12.9 s and at most 16.2 s.
-Only a stalled attempt is retried once, after removing partial workspace
-installs while retaining the download cache. Other failures stop at once.
-The `ci-install` rule also rejects direct installs in Dockerfiles, including
-development and checker images.
+`bun install --frozen-lockfile`. Image installs have no total-time limit by
+default, preserving source and development builds on slow operator networks.
+The optional `INSTALL_LIMIT_SECONDS` build argument opts into a limit;
+`ci.yml` and `build-images.yml` explicitly pass `120` to every image build.
+The argument declared in the dependencies stage is inherited by `deps-dev`;
+independent build stages declare their own. CI measurements support that
+CI-only bound: 38 uncached layers across eight green runs took p50 7.8 s,
+p95 12.9 s and at most 16.2 s. They do not bound operator installs.
+Only an attempt exceeding the opted-in limit is retried once, after removing
+partial workspace installs while retaining the download cache. Other failures
+stop at once. Warning/error markers inside BuildKit are plain build-log text,
+not GitHub annotations, because BuildKit prefixes their output.
+The `ci-image-builds` rule requires the explicit CI build argument.
+The `ci-install` rule checks literal Bun `ci`, `install` and `i` commands in
+Dockerfile shell/exec RUN instructions, continuations and shell heredocs. It
+ignores comments and echo/data arguments. It is not a full shell interpreter:
+variable-expanded commands and npm are outside its scope.
 
 The standalone `cld` test compiles the release target. On Linux x64, Bun
 downloads that target's runtime into its install cache on first use. The

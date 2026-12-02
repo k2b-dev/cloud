@@ -2,7 +2,28 @@ import { expect, mock, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { install } from "./ci-install";
+import { imageInstallLimit, install } from "./ci-install";
+
+test("image bounds require an explicit positive build argument", () => {
+  expect(imageInstallLimit("")).toBeNull();
+  expect(imageInstallLimit("120")).toBe(120_000);
+  for (const value of ["0", "-1", "1.5", "abc", "Infinity", "9007199254740991"])
+    expect(() => imageInstallLimit(value)).toThrow("INSTALL_LIMIT_SECONDS");
+});
+
+test("an unbounded image install schedules no deadline or kill timer", async () => {
+  const schedule = mock(() => {
+    throw new Error("unbounded install started a timer");
+  });
+  const result = await install({
+    command: [process.execPath, "-e", "process.exit(0)"],
+    limitMs: imageInstallLimit(""),
+    schedule,
+    log: () => {},
+  });
+  expect(result.code).toBe(0);
+  expect(schedule).not.toHaveBeenCalled();
+});
 
 test("succeeds on the first attempt without cleaning or retrying", async () => {
   const clean = mock(async () => {});
@@ -32,10 +53,16 @@ for (const exitCode of [0, 3]) {
       await writeFile(join(root, "scripts/ci-install.ts"), await Bun.file(new URL("./ci-install.ts", import.meta.url)).text());
       // The copied installer has no repository imports or CI tools available.
       await writeFile(join(root, "package.json"), JSON.stringify({ workspaces: { packages: [] } }));
+      await writeFile(
+        join(root, "no-timers.ts"),
+        'globalThis.setTimeout = () => { throw new Error("image without opt-in started a timer"); };',
+      );
       await writeFile(join(root, "bun"), `#!/bin/sh\nprintf '%s\\n' "$@"\nexit ${exitCode}\n`, { mode: 0o755 });
       const child = Bun.spawn(
         [
           process.execPath,
+          "--preload",
+          join(root, "no-timers.ts"),
           join(root, "scripts/ci-install.ts"),
           "--image",
           "--ignore-scripts",
@@ -45,7 +72,7 @@ for (const exitCode of [0, 3]) {
         ],
         {
           cwd: root,
-          env: { ...process.env, PATH: root },
+          env: { ...process.env, PATH: root, CI: "true", INSTALL_LIMIT_SECONDS: "" },
           stdout: "pipe",
           stderr: "pipe",
         },

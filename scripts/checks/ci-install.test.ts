@@ -74,3 +74,32 @@ test("accepts the shared image installer without flagging comments or build comm
     }),
   ).toEqual([]);
 });
+
+test.each([
+  "  RUN bun install --ignore-scripts\n",
+  "RUN bun i --ignore-scripts\n",
+  'RUN ["/usr/local/bin/bun", "install"]\n',
+  'RUN ["sh", "-c", "bun install"]\n',
+  "RUN <<EOF\nbun install --ignore-scripts\nEOF\n",
+  "RUN <<'EOF'\n# bun i is a comment\necho 'bun install'\nbun ci\nEOF\n",
+  "RUN sh <<EOF\nbun i\nEOF\n",
+  "RUN echo setup && \\\n# comment inside the continuation\n  bun install\n",
+  'RUN echo "<<EOF bun i"\nRUN bun install\n',
+  "RUN echo ok # <<EOF bun i\nRUN bun install\n",
+])("flags a literal install in this Docker RUN: %s", async (command) => {
+  const found = await findings("      - uses: ./.github/actions/install", "ci.yml", { Dockerfile: `FROM oven/bun\n${command}` });
+  expect(found).toHaveLength(1);
+  expect(found[0]).toContain("bypasses the image install bound");
+});
+
+test.each([
+  "RUN echo bun install\n",
+  'RUN echo "bun i; bun install"\n',
+  "RUN echo ready # bun install\n",
+  "RUN echo ready && \\\n# bun install is not a command\n  echo done\n",
+  "RUN cat <<EOF\nbun install\nEOF\n",
+  'RUN ["echo", "bun", "install"]\n',
+  "RUN $BUN install && npm install\n",
+])("ignores comments, data and out-of-scope commands: %s", async (command) => {
+  expect(await findings("      - uses: ./.github/actions/install", "ci.yml", { Dockerfile: `FROM oven/bun\n${command}` })).toEqual([]);
+});

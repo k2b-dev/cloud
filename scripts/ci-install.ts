@@ -7,7 +7,9 @@
  * Images use frozen-lockfile installs, preserving production and filter flags.
  * The helper needs only Bun and the workspace manifests, including outside CI.
  *
- * Each attempt gets two minutes. Only a stalled install is retried, once,
+ * The CI runner gets two minutes per attempt. Image mode has no deadline unless
+ * INSTALL_LIMIT_SECONDS is explicitly set (CI builds pass 120 as a build arg).
+ * Only a stalled CI install is retried, once,
  * after removing root and workspace node_modules. The Bun cache stays intact.
  *
  * This repeats dependency installation, never a test or consumer check.
@@ -22,12 +24,26 @@ import { join } from "node:path";
 const root = join(import.meta.dir, "..");
 
 // Warm-cache installs take ~2–5 s; healthy cold registry installs took at most
-// ~22 s across 480 recent CI installs. Two minutes is a stall, not a slow install.
+// ~22 s across 480 recent CI installs. These observations bound CI only:
+// operators on slower networks can legitimately take much longer.
 // 38 uncached image installs across eight green CI runs on 2026-12-02:
-// p50 7.8 s, p95 12.9 s, max 16.2 s, so images use the same bound.
+// p50 7.8 s, p95 12.9 s, max 16.2 s, so CI images use the same bound.
 // Eight packed-consumer installs: p50 1.50 s, p95/max 5.60 s (including
-// post-install isolation checks), so the external consumer also uses this bound.
+// post-install isolation checks), so the CI external consumer uses this bound.
 export const INSTALL_LIMIT_MS = 2 * 60 * 1000;
+
+export const imageInstallLimit = (seconds = process.env.INSTALL_LIMIT_SECONDS): number | null => {
+  if (seconds === undefined || seconds === "") return null;
+  if (!/^\d+$/.test(seconds) || !Number.isSafeInteger(Number(seconds) * 1000) || Number(seconds) <= 0) {
+    throw new Error("INSTALL_LIMIT_SECONDS must be empty or a positive integer");
+  }
+  return Number(seconds) * 1000;
+};
+
+const scheduleTimer = (callback: () => void, ms: number): (() => void) => {
+  const timer = setTimeout(callback, ms);
+  return () => clearTimeout(timer);
+};
 
 const cleanNodeModules = async (cwd: string) => {
   const manifest: { workspaces?: { packages: string[] } } = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8"));
@@ -39,27 +55,32 @@ const cleanNodeModules = async (cwd: string) => {
 export const install = async ({
   command = Bun.argv[2] === "--image" ? ["bun", "install", "--frozen-lockfile", ...Bun.argv.slice(3)] : ["bun", "ci", ...Bun.argv.slice(2)],
   limitMs = INSTALL_LIMIT_MS,
+  retryStall = true,
   killAfterMs = 10_000,
   cwd = root,
   env = process.env,
   captureOutput = false,
   clean = () => cleanNodeModules(cwd),
   log = console.log,
+  schedule = scheduleTimer,
 }: {
   command?: string[];
-  limitMs?: number;
+  limitMs?: number | null;
+  retryStall?: boolean;
   killAfterMs?: number;
   cwd?: string;
   env?: Record<string, string | undefined>;
   captureOutput?: boolean;
   clean?: () => Promise<void>;
   log?: (message: string) => void;
-} = {}): Promise<{ code: number; stdout: string; stderr: string }> => {
+  schedule?: typeof scheduleTimer;
+} = {}): Promise<{ code: number; stdout: string; stderr: string; stalled: boolean }> => {
   const label = command[1] === "install" ? "bun install" : "bun ci";
-  const bound = `${limitMs / 1000} seconds`;
+  const bound = `${(limitMs ?? 0) / 1000} seconds`;
+  const attempts = retryStall ? 2 : 1;
   let stdout = "";
   let stderr = "";
-  for (let attempt = 1; attempt <= 2; attempt++) {
+  for (let attempt = 1; attempt <= attempts; attempt++) {
     const started = performance.now();
     const child = Bun.spawn(command, {
       cwd,
@@ -69,15 +90,18 @@ export const install = async ({
       stderr: captureOutput ? "pipe" : "inherit",
     });
     let stalled = false;
-    let killTimer: ReturnType<typeof setTimeout> | undefined;
-    const limitTimer = setTimeout(() => {
-      if (child.exitCode !== null || child.signalCode !== null) return;
-      stalled = true;
-      child.kill("SIGTERM");
-      killTimer = setTimeout(() => {
-        if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
-      }, killAfterMs);
-    }, limitMs);
+    let cancelKill: (() => void) | undefined;
+    const cancelLimit =
+      limitMs === null
+        ? undefined
+        : schedule(() => {
+            if (child.exitCode !== null || child.signalCode !== null) return;
+            stalled = true;
+            child.kill("SIGTERM");
+            cancelKill = schedule(() => {
+              if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+            }, killAfterMs);
+          }, limitMs);
 
     let code: number;
     try {
@@ -90,24 +114,22 @@ export const install = async ({
       stdout += output;
       stderr += error;
     } finally {
-      clearTimeout(limitTimer);
-      clearTimeout(killTimer);
+      cancelLimit?.();
+      cancelKill?.();
     }
     log(`${label} attempt ${attempt} finished after ${((performance.now() - started) / 1000).toFixed(1)} seconds`);
     if (!stalled) {
       if (code !== 0) log(`::error title=${label} failed::${label} exited with ${code}`);
-      return { code, stdout, stderr };
+      return { code, stdout, stderr, stalled: false };
     }
-    if (attempt === 2) {
-      log(`::error title=${label} stalled::The second attempt did not finish within ${bound}: registry/network hang. No retries remain.`);
-      return { code: 1, stdout, stderr };
+    if (attempt === attempts) {
+      log(`::error title=${label} stalled::Attempt ${attempt} exceeded the ${bound} total-time limit. No retries remain.`);
+      return { code: 1, stdout, stderr, stalled: true };
     }
-    log(
-      `::warning title=${label} stalled::The attempt did not finish within ${bound}: registry/network hang. The install is retried once.`,
-    );
+    log(`::warning title=${label} stalled::The attempt exceeded the ${bound} CI total-time limit. The install is retried once.`);
     await clean();
   }
-  return { code: 1, stdout, stderr };
+  return { code: 1, stdout, stderr, stalled: true };
 };
 
 if (import.meta.main) {
@@ -120,6 +142,6 @@ if (import.meta.main) {
         .trim(),
     );
   } else {
-    process.exit((await install()).code);
+    process.exit((await install({ limitMs: Bun.argv[2] === "--image" ? imageInstallLimit() : INSTALL_LIMIT_MS })).code);
   }
 }
