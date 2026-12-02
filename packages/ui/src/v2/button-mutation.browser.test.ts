@@ -241,6 +241,31 @@ test("a settled mutation reports nothing at mount and a detached region leaves w
   }
 });
 
+test("a press before the failure watcher loaded still owns its failure: retry runs the button's action again", async () => {
+  const page = await open("early");
+  const errors = pageErrors(page);
+  try {
+    const button = page.getByRole("button", { name: "Speichern" });
+    await status(page, "pending");
+    expect(await page.evaluate(() => window.__buttonMutation.state().actions)).toBe(1);
+    await startWork(page);
+    await finish(page, "error");
+    const toast = page.locator(".k2-toast");
+    await toast.waitFor();
+    await toast.getByRole("button", { name: "Erneut versuchen" }).click();
+    // the action again (with its own follow-up after success), not mutation.retry()
+    await status(page, "pending");
+    expect(await page.evaluate(() => window.__buttonMutation.state().actions)).toBe(2);
+    expect(await button.getAttribute("aria-busy")).toBe("true");
+    await startWork(page);
+    await finish(page, "success");
+    await toast.waitFor({ state: "detached" });
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});
+
 test("buttons sharing a mutation: only the pressed one is busy, its failure reports once and retries that row", async () => {
   const page = await open("rows");
   const errors = pageErrors(page);

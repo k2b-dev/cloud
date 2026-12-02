@@ -132,5 +132,7 @@ const main = async () => {
     ),
     root,
   );
+  // A press in the same task as the render: the failure watcher is still loading, so the press must not get lost.
+  if (mode === "early") root.querySelector<HTMLElement>('[data-k2-part="Button"]')?.click();
 };
 void main();

@@ -32,6 +32,7 @@ export const watchButtonFailures = (
   seen: number | null,
   active: () => boolean,
   elsewhere: (other: boolean) => void,
+  early?: readonly [since: number | null],
 ) => {
   const me = Symbol();
   const owner = getOwner();
@@ -44,6 +45,8 @@ export const watchButtonFailures = (
     // a press while another button's call runs is dropped by the mutation and takes nothing over
     if (mutation && (always || !running(mutation))) presses.set(mutation, [me, mutation.settledAt()]);
   };
+  // a press the Button took before this loaded counts as this Button's, unless another Button claimed the same call
+  if (early && props.mutation && presses.get(props.mutation)?.[1] !== early[0]) presses.set(props.mutation, [me, early[0]]);
   onCleanup(() => {
     const mutation = props.mutation;
     // a Button that leaves gives its call to the others, which then report it

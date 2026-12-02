@@ -148,6 +148,8 @@ export const Button = (props: ButtonProps) => {
   // A bound button reports the failures of its mutation; the watcher loads after mount, so an island pays for it only
   // in the browser. It starts from the settle seen at mount and reports a failure that came while it loaded.
   let press: (() => void) | undefined;
+  // a press before the watcher has loaded (a quick first click): the settle it came after, handed over when it loads
+  let early: [since: number | null] | undefined;
   if (props.mutation) {
     const owner = getOwner();
     let active = true;
@@ -157,7 +159,7 @@ export const Button = (props: ButtonProps) => {
     onMount(() => {
       const seen = props.mutation?.settledAt() ?? null;
       void import("./button-failure").then(({ watchButtonFailures }) => {
-        if (active) press = runWithOwner(owner, () => watchButtonFailures(props, seen, () => active, setElsewhere));
+        if (active) press = runWithOwner(owner, () => watchButtonFailures(props, seen, () => active, setElsewhere, early));
       });
     });
   }
@@ -187,7 +189,8 @@ export const Button = (props: ButtonProps) => {
       onClick={(event: MouseEvent & { currentTarget: HTMLElement; target: Element }) => {
         if (off()) event.preventDefault();
         else {
-          press?.();
+          if (press) press();
+          else if (props.mutation) early = [props.mutation.settledAt()];
           props.action?.();
           props.onClick?.(event);
         }
