@@ -59,7 +59,7 @@ type MutationConcurrency = "drop" | "replace";
  */
 type MutationOutcome = "success" | "error" | "aborted" | "dropped" | "superseded";
 
-/** The call that failed, passed to `onError`. */
+/** The call that failed, passed to `onError` and held by `failure()`. */
 type MutationRun = {
   /**
    * Repeats exactly this call with its variables, also after other calls have run.
@@ -85,6 +85,11 @@ type MutationResult<T, V, C = unknown> = {
    * `cancel()` it may still hold the error of an earlier call.
    */
   error: Accessor<Error | null>;
+  /**
+   * Signal with the call that failed, while that failure is how the last call ended; null otherwise. Keep it to
+   * repeat exactly that call later, also after other calls have run.
+   */
+  failure: Accessor<MutationRun | null>;
   /** Signal indicating whether the mutation function is running */
   loading: Accessor<boolean>;
   /**
@@ -269,6 +274,7 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
   // Create signals for data, error, and loading state.
   const [data, setData] = createSignal<T | null>(options.initialData ?? null);
   const [error, setError] = createSignal<Error | null>(null);
+  const [failure, setFailure] = createSignal<MutationRun | null>(null);
   const [loading, setLoading] = createSignal<boolean>(false);
   // Calls whose onBefore is still running, and how the last call ended.
   const [pending, setPending] = createSignal(0);
@@ -325,6 +331,7 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
     const at = lastSettledAt === null ? now() : Math.max(now(), lastSettledAt + 1);
     lastSettledAt = at;
     batch(() => {
+      setFailure(null);
       update();
       setEnded(outcome);
       setSettledAt(at);
@@ -420,6 +427,7 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
         setPending(pendingCalls);
         setLoading(true);
         setError(null);
+        setFailure(null);
       });
       if (abortController.signal.aborted) {
         if (hookFailed) throw hookFailed.error;
@@ -452,11 +460,13 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
           return "aborted";
         }
         const error = normalizeError(err);
+        const run: MutationRun = { retry: () => (dropped() ? Promise.resolve("dropped") : runMutation(vars, baseCtx)) };
         abortRun = null;
-        finish("error", () => setError(error));
-        options.onError?.(error, combinedCtx, {
-          retry: () => (dropped() ? Promise.resolve("dropped") : runMutation(vars, baseCtx)),
+        finish("error", () => {
+          setError(error);
+          setFailure(run);
         });
+        options.onError?.(error, combinedCtx, run);
         return "error";
       }
 
@@ -587,10 +597,14 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
       }
       if (!before.ok) {
         const error = before.error;
+        const run: MutationRun = { retry: () => mutate(vars) };
         try {
-          settleBeforeRun("error", () => setError(error));
+          settleBeforeRun("error", () => {
+            setError(error);
+            setFailure(run);
+          });
           // Context is undefined because onBefore failed before producing a context.
-          options.onError?.(error, undefined, { retry: () => mutate(vars) });
+          options.onError?.(error, undefined, run);
           return "error";
         } finally {
           options.onFinally?.(undefined);
@@ -624,7 +638,7 @@ const create = <T, V, C = unknown>(options: MutationOptions<T, V, C>): MutationR
     return runMutation(lastInvocation.vars, lastInvocation.baseCtx);
   };
 
-  return { data, error, loading, status, settledAt, mutate, abort, retry };
+  return { data, error, failure, loading, status, settledAt, mutate, abort, retry };
 };
 
 export const mutation = {

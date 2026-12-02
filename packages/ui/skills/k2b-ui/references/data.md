@@ -82,6 +82,10 @@ hand-made busy signal beside a raw `fetch`/`$post`, and a query without
   - `failed={false}` keeps a fixable error at its place (a field error, a
     `Notice`).
   - Do not toast again in `onError`.
+  - Retry repeats the failed call with its variables. Bind the intent as
+    variables (`mutate({ id })`); never read the current selection inside
+    the mutation. Put what follows a success in `onSuccess`: code behind
+    `await mutate()` does not run after a retry.
 - Read the outcome of `mutate()`: only `"success"` closes an editor or
   clears a draft. `dropped`, `aborted` and `superseded` keep the input.
 - A row's deed that runs on its own (delete, revoke, download) gets one

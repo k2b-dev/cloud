@@ -121,7 +121,15 @@ second argument's `signal.aborted` after every `await` before optimistic changes
 `retry()` resolves `"dropped"` instead of repeating an older call. `onError`
 receives the failed call as its third argument;
 `run.retry()` repeats exactly that call, also after other calls ran, which
-suits a "Try again" action in a toast.
+suits a "Try again" action in a toast. `failure()` holds the same call while
+it is how the last call ended.
+
+Pass what a deed is about as variables. The toast of a bound v2 `Button` repeats
+the failed call with its variables; it never runs `action` again, so a
+selection that changed meanwhile cannot change the target. Read the current
+selection in `action` only to build the variables, never inside the mutation
+function. What must happen after a success, also after a retry, belongs in
+the mutation function or `onSuccess`, not behind `await mutate()`.
 
 A second call while one is `pending` or `loading` is dropped: it runs nothing,
 changes no state, runs no hook (also not `onFinally`), and its Promise resolves

@@ -17,15 +17,18 @@ import { Icon } from "./marks";
 import { ActionMenu } from "./menu";
 import type { Action, OnNavigate } from "./types";
 
-export type ButtonMutation = Pick<MutationResult<unknown, never>, "status" | "settledAt" | "retry" | "error">;
+export type ButtonMutation = Pick<MutationResult<unknown, never>, "status" | "settledAt" | "failure" | "error">;
 
 type ButtonBase = {
   /**
-   * The mutation this button reflects, including calls from a form or hotkey. Several buttons may share one, such as the
-   * delete of every row: only the pressed one turns busy and reports. Cancel calls its abort() itself.
+   * The mutation this button reflects, including calls from a form or hotkey. Several buttons may share one, such as a
+   * reorder: only the pressed one turns busy and reports. Cancel calls its abort() itself.
    */
   mutation?: ButtonMutation;
-  /** The press, usually () => save.mutate(vars). Runs alongside onClick unless disabled or busy. */
+  /**
+   * The press, usually () => save.mutate(vars). Runs alongside onClick unless disabled or busy. Pass what the deed is
+   * about as `vars`: the toast's Retry repeats the failed call with them and does not run `action` again.
+   */
   action?: () => unknown;
   /**
    * The final failure sentence, or one made from the error (`(error) => error.message` for the server's words); false
