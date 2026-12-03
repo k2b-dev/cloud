@@ -6801,6 +6801,11 @@
 .k2-ui .k2-canvas[data-height] {
   height: var(--k2-canvas-h);
 }
+/* A drawing in its pane's flow (no height) cuts what leaves it without being a scroll box of its own: what sticks inside
+   it, such as a ported list's head, sticks to the pane's column as it scrolls (a head that scrolls away, `headScrolls`). */
+.k2-ui .k2-canvas:not([data-height]) {
+  overflow: clip;
+}
 /* A drawing that is the whole pane takes what the pane's column has left, by layout alone: nothing is measured, so the
    first render already has its final height. Below 240 px the pane scrolls instead of squeezing the drawing. */
 .k2-ui .k2-canvas[data-fill] {

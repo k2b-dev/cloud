@@ -14,7 +14,8 @@ export type CanvasProps = {
    * it scrolls itself, and below 240 px the pane scrolls instead. It asks its pane for those 240 px only, never for
    * what the drawing holds: one drawing that asks for no height of its own takes the whole height, and what is taller
    * scrolls inside it. Give it one child, the drawing: a second child stands in a row of its own under the first and
-   * is cut away.
+   * is cut away. Without a height the drawing stands in its pane's flow and scrolls with the pane: what sticks inside
+   * it (a ported list's head) sticks to the pane's column, under the line of a head that scrolls away.
    */
   height?: number | "fill";
   /** The drawing: an SVG, a map, a chart of `@k2b/ui`; inside it, CSS is free. */

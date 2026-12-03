@@ -90,6 +90,7 @@ export default function GroupRecordPane(props: {
         return (
           <Pane
             detail
+            headScrolls
             label={name()}
             back={{ label: t().groups, href: back() }}
             head={
@@ -188,7 +189,7 @@ export default function GroupRecordPane(props: {
               />
             }
           >
-            <Canvas label={name()} height="fill">
+            <Canvas label={name()}>
               <GroupBody
                 open={props.open}
                 record={record()}

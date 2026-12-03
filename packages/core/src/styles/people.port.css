@@ -415,16 +415,8 @@ div.pl-line .pl-words > b {
   font-weight: 400;
 }
 
-/* ── an open account: its facts beside its groups and devices where there is much room ── */
-.pl-record-page {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  overflow: auto;
-}
-.pl-dcols {
-  flex: 1 0 auto;
-}
+/* ── an open account: its facts beside its groups and devices where there is much room; it scrolls with its pane, under
+   the head (`Pane headScrolls`) ── */
 .pl-kv {
   display: grid;
   gap: 8px 16px;
@@ -495,16 +487,17 @@ div.pl-line .pl-words > b {
   }
 }
 
-/* ── an open group: everyone in it, and its details beside them where there is room, as a part of their own where not ── */
-.pl-record {
-  height: 100%;
-}
+/* ── an open group: everyone in it, and its details beside them where there is room, as a part of their own where not;
+   it scrolls with its pane, under the head (`Pane headScrolls`), and what sticks stands under the head's line ── */
 .pl-grp {
-  height: 100%;
   display: grid;
-  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
 }
 .pl-gtabs {
+  position: sticky;
+  top: var(--k2-head-stick, 0px);
+  z-index: 3;
+  background: var(--k2-surface);
   display: flex;
   gap: 20px;
   height: 44px;
@@ -526,21 +519,18 @@ div.pl-line .pl-words > b {
   border-color: var(--k2-app-text);
   font-weight: 500;
 }
-.pl-grp > :is(.pl-gmem, .pl-ctx) {
-  overflow: auto;
-  min-height: 0;
-}
 .pl-grp:not([data-details]) > .pl-ctx,
 .pl-grp[data-details] > .pl-gmem {
   display: none;
 }
-/* the head stays while the members scroll under it; its name stands in the tab beside the details */
+/* the head stays while the members scroll under it, under the parts' tabs; its name stands in the tab beside the
+   details */
 .pl-sec[data-kind="members"] {
   padding: 0 0 24px;
 }
 .pl-sec[data-kind="members"] > header {
   position: sticky;
-  top: 0;
+  top: calc(var(--k2-head-stick, 0px) + 44px);
   z-index: 3;
   min-height: 48px;
   padding: 8px var(--k2-edge);
@@ -558,7 +548,7 @@ div.pl-line .pl-words > b {
 }
 @container pl (min-width: 680px) {
   .pl-grp {
-    grid-template: minmax(0, 1fr) / minmax(0, 1fr) 300px;
+    grid-template-columns: minmax(0, 1fr) 300px;
   }
   .pl-gtabs {
     display: none;
@@ -587,6 +577,9 @@ div.pl-line .pl-words > b {
   }
   .pl-sec[data-kind="members"] h2 {
     display: flex;
+  }
+  .pl-sec[data-kind="members"] > header {
+    top: var(--k2-head-stick, 0px);
   }
 }
 @container pl (min-width: 1000px) {

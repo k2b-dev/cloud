@@ -442,6 +442,9 @@ asks for no height of its own (a chat column) takes the whole height, and
 what is taller (its history) scrolls inside it, the composer stays in sight.
 No absolute positioning is needed. A fill `Canvas` holds one child, the
 drawing: a second child stands in a row of its own under it and is cut away.
+Without a `height` it stands in its pane's flow and scrolls with the pane:
+what sticks inside it (a ported list's head) sticks to the pane's column,
+under the line of a head that scrolls away (`Pane headScrolls`).
 
 ### Cover
 
