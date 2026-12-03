@@ -320,26 +320,8 @@
   color: var(--k2-subtle);
   font-variant-numeric: tabular-nums;
 }
-.spd-term {
-  margin: 0;
-  height: 200px;
-  overflow: auto;
-  padding: 14px 16px;
-  border-radius: 10px;
-  background: #0f1115;
-  color: #d4d4d8;
-  font: 12px/19px var(--k2-font-mono);
-}
-/* a line breaks only between its words; a longer word (an address) scrolls sideways instead of breaking */
-.spd-term pre {
-  margin: 0;
-  font: inherit;
-  white-space: pre-wrap;
-  overflow-wrap: normal;
-  word-break: normal;
-}
-/* under the terminal, quiet: the runtime and the copy of the command, as text in one row (the mockup draws the
-   terminal as the end of the column) */
+/* under the terminal, quiet: the runtime of the command, as text in one row (the mockup draws the terminal as the end
+   of the column; the terminal is @k2b/ui's `Code terminal`, whose button copies the command) */
 .spd-run {
   display: flex;
   flex-wrap: wrap;
@@ -347,9 +329,6 @@
   gap: 4px 12px;
   margin-top: 8px;
   margin-left: -8px;
-}
-.spd-w {
-  white-space: nowrap;
 }
 
 /* ── the phone (mockup container 600 px): one column, the measurement with its start first ── */

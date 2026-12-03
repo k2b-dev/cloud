@@ -1214,6 +1214,23 @@ screens. Compact buttons keep 28 px.
 
 ## Components
 
+- `Code`: `label`, `children` (the text, one line or several), `copy?`
+  (`{ text, label }` for another text than the code, such as a command
+  beside its output, or `false`), `terminal?: { rows }` (a program's output:
+  dark, `rows` lines high, scrolling), `onCopy?: (copied) => void` (for the
+  app's own state: `true` when the clipboard took the text, `false` when it
+  refused it; once per press, when the clipboard has answered; a copy that a
+  later press overtook, or that answers after the block went away, calls
+  nothing). A command or a line of code in
+  monospace with its copy button at the top right. Words break between
+  words only: a path, an address or a flag stays whole, a word wider than
+  the line scrolls the block sideways; a wrapped line goes on 2ch further
+  in. Where the text goes on beyond an edge (right, below), that edge
+  fades. After a copy the button shows a tick (a warning when it failed)
+  for two seconds and is named "Kopiert"/"Nicht kopiert" as its hint;
+  assistive technology hears it; nothing floats, nothing moves. Its text
+  takes the keys (a ring on the block). Not a code to compare at a glance
+  (`CodeFigure`), not a token in a list of values (`Facts mono copy`).
 - `CodeFigure`: `value`, `label`, `group?` (signs per group, 3 by default).
   A code a person compares with another screen or types elsewhere, such as
   the code a sign-in by app shows on both devices: large, monospaced, in
