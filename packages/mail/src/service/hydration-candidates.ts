@@ -11,6 +11,7 @@ export type HydrationCandidate = {
   cursor_date: string;
   folder_id: string | null;
   remote_resource_id: string | null;
+  jmap: boolean | null;
 };
 
 export const HYDRATION_BATCH_SIZE = 20;
@@ -52,10 +53,10 @@ export const hydrationCandidatesQuery = (db: typeof sql, mailboxId: string, prob
       ORDER BY candidate.internal_date DESC, candidate.id LIMIT ${HYDRATION_PROBE_SIZE}
     )
     SELECT pending.id, pending.mailbox_id, pending.hydration_attempt, pending.internal_date::text AS cursor_date,
-      source.folder_id, source.remote_resource_id
+      source.folder_id, source.remote_resource_id, source.jmap
     FROM pending
     LEFT JOIN LATERAL (
-      SELECT ref.folder_id, folder.remote_resource_id
+      SELECT ref.folder_id, folder.remote_resource_id, ref.remote_id IS NOT NULL AS jmap
       FROM mail.remote_message_refs ref
       JOIN mail.folders folder ON folder.id = ref.folder_id AND folder.selected_for_sync
         AND folder.discovery_state = 'active' AND folder.sync_status <> 'excluded'
@@ -64,10 +65,12 @@ export const hydrationCandidatesQuery = (db: typeof sql, mailboxId: string, prob
         AND EXISTS (
           SELECT 1 FROM mail.binding_folder_refs bfr
           JOIN mail.provider_bindings binding ON binding.id = bfr.binding_id AND binding.state IN ('active', 'degraded')
-          WHERE bfr.folder_id = ref.folder_id AND bfr.uid_validity = ref.uid_validity
+          WHERE bfr.folder_id = ref.folder_id
+            AND CASE WHEN ref.remote_id IS NULL THEN bfr.uid_validity = ref.uid_validity
+              ELSE bfr.remote_folder_id IS NOT NULL AND binding.state = 'active' END
             AND 'read' = ANY(bfr.effective_rights)
         )
-      ORDER BY folder.role = 'inbox' DESC, ref.last_seen_at DESC, ref.folder_id, ref.id
+      ORDER BY (ref.uid_validity IS NOT NULL) DESC, folder.role = 'inbox' DESC, ref.last_seen_at DESC, ref.folder_id, ref.id
       LIMIT 1
     ) source ON true
     WHERE EXISTS (SELECT 1 FROM mail.mailboxes mailbox WHERE mailbox.id = ${mailboxId}::uuid
