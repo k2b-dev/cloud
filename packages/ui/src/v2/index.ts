@@ -243,5 +243,5 @@ export { type ShowToast, type ToastOptions, useToast } from "./toast";
 export { fontWeights, gripTolerance, hairline, heights, radii, type TypeRole, textEdge, typeRoles } from "./tokens";
 export type { Action, OnNavigate, Person, State, Status, TwoActions, Width } from "./types";
 export { UnsavedBar, type UnsavedBarProps, type UnsavedChanges } from "./unsaved-bar";
-export { VirtualList, type VirtualListProps } from "./virtual-list";
+export { VirtualList, type VirtualListProps, type VirtualListRender } from "./virtual-list";
 export { readWidthCookie, type WidthPersistence } from "./width-cookie";

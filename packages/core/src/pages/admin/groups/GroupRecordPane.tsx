@@ -450,28 +450,27 @@ const GroupBody = (props: {
                   marked
                   lines={1}
                   paging={list}
-                >
-                  {(entry, _index, position) => (
-                    <div class="pl-line" data-port="" data-last={position() === entries().length - 1 && !list.hasMore() ? "" : undefined}>
+                  row={(entry, index) => (
+                    <div class="pl-line" data-port="" data-last={index() === entries().length - 1 && !list.hasMore() ? "" : undefined}>
                       <LineWords
-                        lead={<Sign entry={entry} />}
-                        name={entry.name}
-                        href={person(entry.id)}
-                        meta={[kind(entry), core() ? standing(entry, t(), locale()) : "FreeIPA", entry.manages ? t().manages : ""]
+                        lead={<Sign entry={entry()} />}
+                        name={entry().name}
+                        href={person(entry().id)}
+                        meta={[kind(entry()), core() ? standing(entry(), t(), locale()) : "FreeIPA", entry().manages ? t().manages : ""]
                           .filter(Boolean)
                           .join(" · ")}
                         deed={
-                          core() && entry.direct
+                          core() && entry().direct
                             ? removeButton(
-                                entry.name,
+                                entry().name,
                                 removal(
                                   {
-                                    title: t().removeQuestion({ name: entry.name, group: name() }),
+                                    title: t().removeQuestion({ name: entry().name, group: name() }),
                                     description: t().removeText,
                                     confirm: t().remove,
                                     cancel: t().cancel,
                                   },
-                                  () => removeEntry(props.record.id, "members", { type: kindOf(entry), id: entry.id }),
+                                  () => removeEntry(props.record.id, "members", { type: kindOf(entry()), id: entry().id }),
                                   refused,
                                   props.changed,
                                 ),
@@ -481,7 +480,7 @@ const GroupBody = (props: {
                       />
                     </div>
                   )}
-                </VirtualList>
+                />
               </Show>
             </Show>
           </Sec>
