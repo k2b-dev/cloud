@@ -579,7 +579,7 @@ export const purgeBase = async (id: string, input: { deletionId: string }, calle
     wakeChanges();
     return finished;
   } catch (error) {
-    if (error instanceof GridsDbError)
+    if (error instanceof GridsDbError || (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")))
       return fail(err.unavailable("Permanent deletion could not finish. The base remains in the trash; retry to finish it."));
     throw error;
   }
@@ -608,11 +608,14 @@ const CLEANUP_MS = 5_000;
  * would otherwise lose it. A base someone else holds is left alone, and a cleanup ends after `CLEANUP_MS`, so it never
  * keeps a change, grant or rename waiting for long. `paused` lets a test hold a cleanup after it read what to keep.
  */
-export const cleanBaseBackups = (id: string, paused?: () => Promise<void>) =>
+export const cleanBaseBackups = (id: string, paused?: () => Promise<void>, caller?: BaseCaller) =>
   sql
     .begin(async (tx) => {
       const [row] = await tx`SELECT id FROM grids.v2_bases WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE SKIP LOCKED`;
-      if (row) await host.cleanBackups(id, () => placementOf(id, true), { signal: AbortSignal.timeout(CLEANUP_MS), paused });
+      if (row) {
+        const allowed = await checkPurge({ kind: "base", baseId: id, operation: "backup_cleanup" }, tx, caller);
+        if (allowed.ok) await host.cleanBackups(id, () => placementOf(id, true), { signal: AbortSignal.timeout(CLEANUP_MS), paused });
+      }
     })
     .catch(() => undefined);
 
@@ -672,6 +675,8 @@ export const restoreBackup = async (
       const permission = row ? await basePermission(id, caller, tx) : "none";
       if (!row || permission === "none") return fail(err.notFound("Base"));
       if (!hasPermission(permission, "admin")) return fail(err.forbidden("This needs Manage."));
+      const allowed = await checkPurge({ kind: "base", baseId: id, operation: "backup_restore" }, tx, caller);
+      if (!allowed.ok) return allowed;
       const generation = row.generation;
       const current = await host.open(row.object ?? id);
       // A restore that stopped before its switch left its mark; holding the lock, this one lets the base go again.
@@ -736,7 +741,7 @@ export const restoreBackup = async (
     throw error;
   } finally {
     // The next generation a stopped restore built, and the backup a finished one replaced, go best effort.
-    if (attempt) await cleanBaseBackups(id);
+    if (attempt) await cleanBaseBackups(id, undefined, caller);
   }
 };
 

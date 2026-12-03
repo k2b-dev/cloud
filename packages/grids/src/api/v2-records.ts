@@ -49,7 +49,7 @@ const RecordSchema = z.record(z.string(), z.unknown());
 const PersonSchema = z.object({
   id: z.string(),
   name: z.string(),
-  kind: z.enum(["user", "code", "service_account"]),
+  kind: z.enum(["user", "group", "code", "service_account"]),
   avatarHash: z.string().optional(),
 });
 const RecordAnswer = z.object({ record: RecordSchema, people: z.record(z.string(), PersonSchema) });

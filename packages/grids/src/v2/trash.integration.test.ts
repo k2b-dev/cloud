@@ -30,6 +30,7 @@ import {
   updateBase,
 } from "./bases";
 import { deliverChanges } from "./changes";
+import { people } from "./people";
 import { PlatformHost } from "./platform-store";
 import {
   createRecord,
@@ -87,6 +88,7 @@ describe("Grids v2 trash services", () => {
     if (!testInfra.database || !testInfra.rsql) return;
     setSystemTime(new Date("2026-12-03T12:00:00Z"));
     database = await useMigratedDatabase("grids_v2_trash");
+    installPurgeGuard();
     clearProcessApplicationId();
     bindProcessApplicationId("grids");
     createAppEventTestHarness("grids", gridsCapabilities);
@@ -239,6 +241,9 @@ describe("Grids v2 trash services", () => {
     expect(code(await purgeRecord(id, "entries", record, { revision: 3 }, manager))).toBe("PURGE_GUARD_UNAVAILABLE");
     installPurgeGuard(async () => ok());
     must(await purgeRecord(id, "entries", record, { revision: 3 }, manager));
+    const [purged] = await sql<{ metadata: { table: string; record: string; deletionId: string } }[]>`
+      SELECT metadata FROM audit.events WHERE action='grids.v2_record.purge' AND target_id=${id}`;
+    expect(purged!.metadata).toMatchObject({ table: "entries", record, deletionId: again.deletion.deletionId });
     expect(status(await getTrashedRecord(id, "entries", record, manager))).toBe(404);
     expect(must(await recordHistory(id, "entries", record, {}, manager)).entries.at(-1)?.action).toBe("purge");
     expect(Number(must(await createRecord(id, "entries", { title: "Next" }, manager)).record.id)).toBeGreaterThan(Number(record));
@@ -315,6 +320,74 @@ describe("Grids v2 trash services", () => {
       { action: string }[]
     >`SELECT action FROM audit.events WHERE target_id=${id} AND action LIKE 'grids.v2_base.purge%' ORDER BY action`;
     expect(audit.map((entry) => entry.action)).toEqual(["grids.v2_base.purge", "grids.v2_base.purge_started"]);
+  });
+
+  trashTest("backup restore and cleanup consult Holds under the directory lock", async () => {
+    const { id, engine } = await fresh();
+    await applySchema(
+      engine,
+      { id: "account:fixture" },
+      { ...engine.schema, tables: [] },
+      {
+        expectVersion: engine.schema.version,
+        backupName: "held_backup",
+      },
+    );
+    await engine.store.duplicate("unreferenced");
+    const before = await host.copies(id);
+    installPurgeGuard(async () => fail({ code: "PURGE_HELD", status: 409, message: "A hold prevents restoring this backup." }));
+    const result = await restoreBackup(id, { version: engine.schema.version, before: engine.schema.version }, manager);
+    expect(code(result)).toBe("PURGE_HELD");
+    expect(!result.ok && result.error.message).toContain("hold");
+    await cleanBaseBackups(id);
+    expect(await host.copies(id)).toEqual(before);
+    installPurgeGuard();
+    expect(code(await restoreBackup(id, { version: engine.schema.version, before: engine.schema.version }, manager))).toBe(
+      "PURGE_GUARD_UNAVAILABLE",
+    );
+    await cleanBaseBackups(id);
+    expect(await host.copies(id)).toEqual(before);
+  });
+
+  trashTest(
+    "a slow storage removal returns 503 and keeps its retryable purge intent",
+    async () => {
+      const { id } = await fresh();
+      must(await deleteBase(id, manager));
+      const { deletion } = must(await getTrashedBase(id, manager));
+      installPurgeGuard(async () => ok());
+      const remove = spyOn(PlatformHost.prototype, "remove").mockImplementation(async (_name, options) => {
+        const signal = options?.signal;
+        if (!signal) throw new Error("Missing purge timeout");
+        await new Promise<void>((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+          signal.throwIfAborted();
+        });
+      });
+      try {
+        expect(status(await purgeBase(id, { deletionId: deletion.deletionId }, manager))).toBe(503);
+        expect(must(await getTrashedBase(id, manager)).purgeStartedAt).not.toBeNull();
+      } finally {
+        remove.mockRestore();
+      }
+      must(await purgeBase(id, { deletionId: deletion.deletionId }, manager));
+    },
+    15_000,
+  );
+
+  trashTest("group references resolve in the same statement as request identities", async () => {
+    const id = testUuid();
+    await sql`INSERT INTO auth.groups (id, cn, name, provider) VALUES (${id}::uuid, ${id}, 'Review team', 'local')`;
+    const meter = await meterSql();
+    try {
+      const statements = await meter.during(async () => {
+        const named = await people([`group:${id}`, `account:${manager.actor.kind === "user" ? manager.actor.user.id : ""}`]);
+        expect(named.get(`group:${id}`)).toEqual({ id: `group:${id}`, name: "Review team", kind: "group" });
+      });
+      expect(statements).toHaveLength(1);
+    } finally {
+      await meter.close();
+    }
   });
 
   trashTest("purge serializes with a Hold mutation on the same base lock", async () => {
