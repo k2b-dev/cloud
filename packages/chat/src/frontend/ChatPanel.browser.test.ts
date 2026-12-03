@@ -444,7 +444,28 @@ for (const width of [1440, 390]) {
       expect(await panel.getByRole("link", { name: "For you", exact: true }).count()).toBe(1);
       const back = panel.locator(`a[href="/app/chat/panel/c/${shelf}"]:visible`);
       await back.waitFor();
-      expect(await panel.locator('[data-k2-part="Row"]', { hasText: "This page" }).count()).toBe(1);
+      // "This page" is the list's first row, in the chats' form (the list's slot, its lead's size)
+      expect(
+        await panel
+          .locator('[data-k2-part="VirtualList"] > .k2-virtual-item:first-of-type [data-k2-part="Row"]', { hasText: "This page" })
+          .filter({ visible: true })
+          .count(),
+      ).toBe(1);
+      // the list's rows part as in the full page: a subtle line from their text on, none under the last
+      const parted = await panel.locator('[data-k2-part="VirtualList"] > .k2-virtual-item').evaluateAll((items) =>
+        items.map((item) => {
+          const row = item.querySelector<HTMLElement>(".k2-row")!;
+          const line = getComputedStyle(row, "::after");
+          return [
+            item.hasAttribute("data-last"),
+            getComputedStyle(row).borderBottomWidth,
+            line.content === "none" ? "none" : line.borderBottomWidth,
+          ];
+        }),
+      );
+      expect(parted.map(([last, row, line]) => (last ? line : `${row}/${line}`))).toEqual(
+        parted.map(([last]) => (last ? "none" : "0px/1px")),
+      );
       if (process.env.PANEL_SCREENSHOTS)
         await page.screenshot({
           path: resolve(process.env.PANEL_SCREENSHOTS, `chat-resource-list-light-${width}.png`),
@@ -485,11 +506,22 @@ for (const width of [1440, 390]) {
       await header.getByRole("link", { name: "All chats", exact: true }).click();
       await otherRow.click();
       await shows(header, "Project planning").waitFor();
+      // The panel looks the place up first; only its answer decides whether the panel follows, so the check waits for
+      // that answer and what it started, not merely for a quiet page.
+      const located = page.waitForResponse(
+        (response) =>
+          response.request().method() === "GET" &&
+          response.url().includes("/system-chats/for-resource?") &&
+          new URL(response.url()).searchParams.get("id") === "Shelf-7",
+      );
       await move("Shelf-7", shared.seq + 2);
+      await located;
       await settled(page);
       expect(new URL(chatFrame().url()).pathname).toBe(`/app/chat/panel/c/${other}`);
       await header.getByRole("link", { name: "All chats", exact: true }).click();
-      await panel.locator(`a[href="/app/chat/panel/c/${shelf}"]:visible`).waitFor();
+      // "This page" now leads to the new place's discussion
+      await panel.locator('[data-k2-part="Row"]', { hasText: "This page" }).locator(`a[href="/app/chat/panel/c/${shelf}"]`).waitFor();
+      expect(new URL(chatFrame().url()).pathname).not.toBe(`/app/chat/panel/c/${shelf}`);
       // A place without a discussion leaves no way back to a stale one.
       await move("Unknown-1", shared.seq + 3);
       await panel.locator('[data-k2-part="Row"]', { hasText: "This page" }).waitFor({ state: "detached" });
@@ -614,7 +646,10 @@ for (const known of [true, false]) {
         new MutationObserver((records) => {
           for (const record of records)
             for (const node of record.addedNodes)
-              if (node instanceof Element && (node.matches('[data-k2-part="List"]') || node.querySelector('[data-k2-part="List"]')))
+              if (
+                node instanceof Element &&
+                (node.matches('[data-k2-part="VirtualList"]') || node.querySelector('[data-k2-part="VirtualList"]'))
+              )
                 seen.lists++;
         }).observe(document.body, { childList: true, subtree: true });
       });

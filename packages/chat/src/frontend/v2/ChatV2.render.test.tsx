@@ -96,7 +96,8 @@ describe("Chat v2 server render", () => {
       // the pin is a badge on the pinned chat's face (Valentin, v8), not a mark beside its name
       expect(html).toMatch(new RegExp(`class="k2-row-badge"[^>]*><i[^>]*aria-label="${t.pinnedChats}"`));
       expect(html.match(new RegExp(`aria-label="${t.pinnedChats}"`, "g"))?.length).toBe(1);
-      expect(html.match(/data-k2-part="List"/g)?.length).toBe(1);
+      // one list, virtual: only the rows in sight are drawn, on the server the first ones
+      expect(html.match(/data-k2-part="VirtualList"/g)?.length).toBe(1);
       expect(html).not.toContain('data-k2-part="Section"');
       // The first render has its data: no loading placeholder and no busy region.
       expect(html).not.toContain('data-k2-part="Loading"');
@@ -165,9 +166,11 @@ describe("Chat v2 server render", () => {
       expect(html).toContain("Besichtigung");
       expect(html).toContain('href="/app/chat/c/Place01/t/Thread01"');
     });
-    test(`an empty list says there are no chats yet in ${locale}`, () => {
+    // The discussions about places load in the browser: until they answered, nobody knows there are none.
+    test(`an empty list waits for the discussions before it says there are none in ${locale}`, () => {
       const html = render(locale, props({ sidebar: { items: [], nextCursor: null } }));
-      expect(html).toContain(t.noneYet);
+      expect(html).not.toContain(t.noneYet);
+      expect(html).not.toContain('data-k2-part="Loading"');
       // The list has no heading: the nav names it.
       expect(html).not.toContain('data-k2-part="Section"');
     });

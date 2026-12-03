@@ -443,8 +443,17 @@ text. Pass `after=42` for the next page. `limit` defaults to 100 and permits
 1–1000; `next: null` marks the end. A full final page may supply a cursor whose
 following page is empty. A request exceeding the base's response-size budget
 returns HTTP 413; retry with a smaller limit.
-Record IDs are not reused after deletion or after removing and recreating a
-table with the same name; retained history stays attached to its original ID.
+Record IDs are not reused after deletion, after removing and recreating a
+table with the same name, or after a backup restore. A restore keeps the IDs of
+records it brings back and reserves every ID issued by the generation it
+replaces, including records deleted there and tables absent from the backup.
+New records may therefore skip numbers; these IDs are independent of the
+gapless numbers assigned on finalization. Retained history stays attached to
+its original ID, and an old record link cannot identify a different new record.
+Removing a v2 table also removes its saved views and display settings. A new
+table with that name starts without those settings.
+SQL inserts that duplicate a live ID return `unique`; attempting to reuse a
+historical ID returns `record_id`, including after a preview file is reopened.
 
 ### Control record changes
 

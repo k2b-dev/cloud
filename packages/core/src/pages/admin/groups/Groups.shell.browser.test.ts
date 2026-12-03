@@ -225,12 +225,12 @@ describe("Gruppen in the Cloud shell", () => {
       const members = tab.getByRole("list", { name: "Mitglieder" });
       await members.getByText("Person 001").waitFor();
       expect(await members.locator(".pl-line:visible").count()).toBeLessThan(60);
-      await tab.locator(".pl-gmem").evaluate((column) => column.scrollTo(0, column.scrollHeight));
+      await tab.locator(".k2-pane[data-detail] > .k2-scroll").evaluate((column) => column.scrollTo(0, column.scrollHeight));
       await members
         .getByText(/^Person 10\d$/)
         .first()
         .waitFor();
-      await tab.locator(".pl-gmem").evaluate((column) => column.scrollTo(0, column.scrollHeight));
+      await tab.locator(".k2-pane[data-detail] > .k2-scroll").evaluate((column) => column.scrollTo(0, column.scrollHeight));
       await members.getByText("Person 312").waitFor();
 
       const search = tab.getByRole("searchbox", { name: "Mitglied suchen" });
@@ -242,6 +242,80 @@ describe("Gruppen in the Cloud shell", () => {
       expect(errors).toEqual([]);
     } finally {
       await context.close();
+    }
+  }, 60_000);
+
+  test("a group's head scrolls away: wide its line stays, what sticks stands under it, and the members are drawn where they show", async () => {
+    for (const width of [1440, 390]) {
+      const { context, tab, errors } = await openGroups("", { ...all, open: house }, width, page([]), houseRest);
+      try {
+        const pane = tab.locator(".k2-pane[data-detail]");
+        const members = tab.getByRole("list", { name: "Mitglieder" });
+        await members.getByText("Person 001").waitFor();
+        if (shots) await tab.screenshot({ path: join(shots, `kopf-gruppe-${width}.png`) });
+        await pane.locator(":scope > .k2-scroll").evaluate((column) => column.scrollTo(0, 900));
+        await tab.locator(".k2-pane[data-detail][data-head-rolled]").waitFor();
+        await settled(tab);
+        const where = await pane.evaluate((element) => {
+          const box = (selector: string) => element.querySelector(selector)!.getBoundingClientRect();
+          const column = box(":scope > .k2-scroll");
+          const tabs = box(".pl-gtabs");
+          const head = box('.pl-sec[data-kind="members"] > header');
+          // what stands just under the members' head, in the middle of the list
+          const list = box(".pl-gmem");
+          const under = document.elementFromPoint(list.left + list.width / 2, head.bottom + 30);
+          const name = box(".k2-ohead-line-name");
+          const details = box(".pl-ctx");
+          const first = element.querySelector(".pl-ctx h2")!.getBoundingClientRect();
+          return {
+            // wide, the details stay beside the members, right under the line, their first heading on top there
+            details: details.height > 0 ? Math.round(details.top) : null,
+            detailsSeen:
+              details.height > 0 &&
+              Boolean(document.elementFromPoint(first.left + first.width / 2, first.top + first.height / 2)?.closest(".pl-ctx")),
+            column: Math.round(column.top),
+            line: Math.round(box(".k2-ohead-line").bottom),
+            tabs: tabs.height > 0 ? Math.round(tabs.top) : null,
+            tabsEnd: Math.round(tabs.bottom),
+            head: Math.round(head.top),
+            gone: box(".k2-ohead").bottom <= column.top + 1,
+            row: Boolean(under?.closest(".pl-line")),
+            // the line is what stands on top at its name
+            shown: Boolean(document.elementFromPoint(name.left + name.width / 2, name.top + name.height / 2)?.closest(".k2-ohead-line")),
+          };
+        });
+        // wide, the members' head sticks right under the line; on the phone the parts' tabs stick at the column's top
+        // (whether a line comes there belongs to @k2b/ui) and the members' head under them
+        if (width === 390)
+          expect({ tabs: where.tabs, head: where.head, gone: where.gone, row: where.row }).toEqual({
+            tabs: where.column,
+            head: where.tabsEnd,
+            gone: true,
+            row: true,
+          });
+        else
+          expect({
+            head: where.head,
+            details: where.details,
+            detailsSeen: where.detailsSeen,
+            gone: where.gone,
+            row: where.row,
+            shown: where.shown,
+          }).toEqual({
+            head: where.line,
+            details: where.line,
+            detailsSeen: true,
+            gone: true,
+            row: true,
+            shown: true,
+          });
+        expect(await members.locator(".pl-line:visible").count()).toBeLessThan(60);
+        if (shots) await tab.screenshot({ path: join(shots, `gerollt-gruppe-${width}.png`) });
+        expect(await tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
     }
   }, 60_000);
 
@@ -412,6 +486,54 @@ describe("Gruppen in the Cloud shell", () => {
       await parts.getByRole("link", { name: "Mitglieder" }).click();
       await tab.getByRole("list", { name: "Mitglieder" }).waitFor();
       expect(new URL(tab.url()).search).toBe("");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a narrow record's members keep their place across the details, a reload and back", async () => {
+    const { context, tab, errors } = await openGroups("", { ...all, open: house }, 1024, page([]), houseRest);
+    try {
+      const column = tab.locator(".k2-pane[data-detail] > .k2-scroll");
+      const parts = tab.getByRole("navigation", { name: "Bereiche der Gruppe" });
+      const members = tab.getByRole("list", { name: "Mitglieder" });
+      await members.getByText("Person 001").waitFor();
+      await column.evaluate((element) => element.scrollTo(0, 1500));
+      await members
+        .getByText(/^Person 03\d$/)
+        .first()
+        .waitFor();
+      await settled(tab);
+      const place = await column.evaluate((element) => element.scrollTop);
+      expect(place).toBeGreaterThan(1000);
+      // the column comes back to the members' place, within a few px (the list restores after its rows are measured)
+      const back = (offset: number) =>
+        tab
+          .waitForFunction(
+            (offset) => Math.abs((document.querySelector(".k2-pane[data-detail] > .k2-scroll")?.scrollTop ?? -1) - offset) <= 4,
+            offset,
+          )
+          .catch(async (error: unknown) => {
+            throw new Error(`the members' place is ${await column.evaluate((element) => element.scrollTop)}, not ${offset}`, {
+              cause: error,
+            });
+          });
+      // the details are shorter than the members: the column takes their height, and the members' place stays theirs
+      await parts.getByRole("link", { name: "Details" }).click();
+      await tab.getByRole("heading", { name: "Enthaltene Gruppen" }).waitFor();
+      await settled(tab);
+      await parts.getByRole("link", { name: "Mitglieder" }).click();
+      await members.waitFor();
+      await settled(tab);
+      await back(place);
+      await tab.reload();
+      await members
+        .getByText(/^Person 03\d$/)
+        .first()
+        .waitFor();
+      await settled(tab);
+      await back(place);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
