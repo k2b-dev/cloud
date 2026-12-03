@@ -721,11 +721,13 @@ describe(`MessageRow in ${browserName}`, () => {
           const wrap = text.querySelector(".k2b-content-markdown__table")!.getBoundingClientRect();
           const first = text.querySelector("p")!.getBoundingClientRect();
           const left = text.getBoundingClientRect().left + text.clientLeft;
+          // Inside the row: a short feed stands at its end, so a message that opens moves up as a whole.
+          const top = row.getBoundingClientRect().top;
           return {
             collapsed: text.hasAttribute("data-collapsed"),
             // The clamp clips: the table's lines reach past the text inside it.
             inside: wrap.left >= left - 0.5 && wrap.right <= left + text.clientWidth + 0.5,
-            boxes: [first, wrap].map((box) => [box.left, box.top, box.width].map((value) => value.toFixed(2))),
+            boxes: [first, wrap].map((box) => [box.left, box.top - top, box.width].map((value) => value.toFixed(2))),
           };
         });
       const collapsed = await measure();
@@ -733,7 +735,7 @@ describe(`MessageRow in ${browserName}`, () => {
       await row.getByRole("button", { name: "Show more" }).click();
       const opened = await measure();
       expect(opened.collapsed).toBe(false);
-      // The text and the table keep their place and width.
+      // The text and the table keep their place in the message and their width.
       expect(opened.boxes).toEqual(collapsed.boxes);
     } finally {
       await page.close();
@@ -1192,6 +1194,8 @@ describe(`MessageRow in ${browserName}`, () => {
         { id: "t2", author: "tobias", text: "Looks good.", minute: 3, reactions: [{ key: "👍", emoji: "👍", count: 2 }] },
         { id: "t3", author: "tobias", text: "Which one?", minute: 4, quote: { author: "Nora Brandt", text: "The plan:" } },
         { id: "t4", author: "me", own: true, text: "Sending this one failed.", minute: 5, status: "failed" },
+        // a short feed stands at its end: a row after the failed one keeps that row off the feed's lower edge
+        { id: "t5", author: "nora", text: "Try again later.", minute: 6 },
       ],
     });
     try {

@@ -11,9 +11,10 @@ import { transform } from "../../../ssr/src/transform";
 // (entry 486,732). Keep a small margin, plus a separate static-import guard.
 const ENTRY_BUDGET = 500 * 1024;
 const STATIC_BUDGET = 1280 * 1024;
-// The full page's v2 island: v1's closure without v1's frame, plus @k2b/ui v2 and its behaviour layer (measured
-// 1,621,741 bytes on 27.11.2026 with Info, Shared and the discussions on demand; a small margin as above).
-const V2_STATIC_BUDGET = 1600 * 1024;
+// The v2 island of the full page and the side panel: v1's closure without v1's frame, plus @k2b/ui v2 and its
+// behaviour layer (measured 1,621,741 bytes on 27.11.2026 with Info, Shared and the discussions on demand; 1,638,646
+// on 03.12.2026 with the panel's own v2 frame; a small margin as above).
+const V2_STATIC_BUDGET = 1616 * 1024;
 
 for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx"])
   test(`Chat keeps dialogs, subpages, YAML and dictation outside the initial JS of ${island}`, async () => {
