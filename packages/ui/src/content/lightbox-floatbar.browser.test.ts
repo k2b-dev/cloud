@@ -63,10 +63,10 @@ afterAll(async () => {
 });
 
 const files = { "light-photo": 0, "dark-photo": 1, pdf: 2 } as const;
-type Options = { file: keyof typeof files; width: number; v2?: boolean; dark?: boolean };
+type Options = { file: keyof typeof files; width: number; v2?: boolean; dark?: boolean; inside?: boolean };
 
 /** Opens the Lightbox at `file`, on a v2 page in Files' blue (`.k2-ui`) or on a v1 page. */
-const withLightbox = async ({ file, width, v2 = true, dark = false }: Options, run: (page: Page) => Promise<void>) => {
+const withLightbox = async ({ file, width, v2 = true, dark = false, inside = false }: Options, run: (page: Page) => Promise<void>) => {
   const phone = width < 768;
   const context = await browser.newContext({
     viewport: { width, height: phone ? 844 : 900 },
@@ -87,7 +87,7 @@ const withLightbox = async ({ file, width, v2 = true, dark = false }: Options, r
       contentType: "text/html",
       body:
         `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${icons}</style><style>body{margin:0;padding:2rem}</style></head>` +
-        `<body class="k2b-ui${dark ? " k2b-dark" : ""}" data-theme="${theme}"><main id="app"${v2 ? ` class="k2-ui" data-theme="${theme}" style="--k2-app: #1d4ed8"` : ""}></main><script type="module" src="/entry.js"></script></body></html>`,
+        `<body class="k2b-ui${dark ? " k2b-dark" : ""}" data-theme="${theme}"><main id="app"${v2 ? ` class="k2-ui" data-theme="${theme}" style="--k2-app: #1d4ed8${inside ? "; --k2b-focus-offset: -2px; --k2b-focus-on-fill: currentColor" : ""}"` : ""}></main><script type="module" src="/entry.js"></script></body></html>`,
     });
   });
   const errors = pageErrors(page);
@@ -220,3 +220,50 @@ test("1440 px, a v1 page: the floating controls keep their glass", async () => {
     expect(rest.name).toContain("blur");
   });
 });
+
+/** The keyboard's ring on the filled "Öffnen": its colour against the fill and against the bar beside it. */
+const openRing = async (page: Page) => {
+  // a key first, so the focus that follows shows its ring as the keyboard's would
+  await page.keyboard.press("Shift");
+  await page.locator(".k2b-lightbox__open").focus();
+  await settled(page);
+  return page.locator(".k2b-lightbox__open").evaluate((button) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const context = canvas.getContext("2d", { willReadFrequently: true })!;
+    const rgb = (color: string) => {
+      context.clearRect(0, 0, 1, 1);
+      context.fillStyle = color;
+      context.fillRect(0, 0, 1, 1);
+      return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+    };
+    const luminance = (channels: number[]) => {
+      const [r, g, b] = channels.map((value) => {
+        const c = value / 255;
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    };
+    const contrast = (one: string, two: string) => {
+      const [a, b] = [luminance(rgb(one)), luminance(rgb(two))].sort((x, y) => y - x);
+      return Math.round(((a! + 0.05) / (b! + 0.05)) * 100) / 100;
+    };
+    const style = getComputedStyle(button);
+    const bar = getComputedStyle(button.closest(".k2-floatbar")!);
+    const offset = Number.parseFloat(style.outlineOffset);
+    // a ring inside lies on the fill, one outside on the bar
+    return {
+      shown: style.outlineStyle !== "none" && Number.parseFloat(style.outlineWidth) > 0,
+      contrast: contrast(style.outlineColor, offset < 0 ? style.backgroundColor : bar.backgroundColor),
+    };
+  });
+};
+
+for (const inside of [false, true])
+  test(`1440 px${inside ? ", in a container that moves rings inside" : ""}: the keyboard's ring on the filled "Öffnen" reads`, async () => {
+    await withLightbox({ file: "light-photo", width: 1440, inside }, async (page) => {
+      const ring = await openRing(page);
+      expect(ring.shown).toBe(true);
+      expect(ring.contrast).toBeGreaterThanOrEqual(3);
+    });
+  });
