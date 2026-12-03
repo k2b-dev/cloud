@@ -105,6 +105,13 @@ suite("Files listing facts in one batched page read", () => {
     expect((await fixture().reader(call, page)).get("new")?.author).toEqual({ userId: otherId, name: "Live Bob" });
   });
 
+  test("a copy from another root names who made it, also where only the path finds it", async () => {
+    // a copy from FreeIPA into this Cloud storage keeps its source root in root and its destination in root_after
+    await seed(1, { action: "item.copy", root: "freeipa", root_after: historyBinding.root, item_id: null, item_after_id: null });
+    const withoutIds = { ...page, items: [{ ...page.items[0]!, itemId: null }] };
+    expect((await fixture().reader(call, withoutIds)).get("new")?.author).toEqual({ userId: otherId, name: "Live Bob" });
+  });
+
   test("a move does not reset the author of a stable item", async () => {
     await seed(1, { path_after: `${home}/old` });
     await seed(2, { action: "item.move", actor_user_id: actorId, finished_at: new Date("2030-05-15T12:01:00Z") });
