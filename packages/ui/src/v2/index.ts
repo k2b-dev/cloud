@@ -177,6 +177,8 @@ export {
   type ChipProps,
   Cover,
   type CoverProps,
+  Dot,
+  type DotProps,
   Icon,
   type IconProps,
   Mark,
