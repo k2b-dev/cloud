@@ -91,6 +91,21 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 
 const host = new PlatformHost(async () => Number(await app.settings.get("grids.v2_base_bytes")));
 
+/** Current objects for file maintenance, using the directory's ordinary page budget and a stable keyset. */
+export const fileSweepBasePage = async (after?: string, signal?: AbortSignal) => {
+  signal?.throwIfAborted();
+  const query = sql<{ id: string; object: string }[]>`
+    SELECT id::text, coalesce(object, id::text) AS object FROM grids.v2_bases
+    WHERE id > ${after ?? "00000000-0000-0000-0000-000000000000"}::uuid ORDER BY id LIMIT ${PAGE}`;
+  const cancel = () => void Promise.resolve(query.cancel()).catch(() => {});
+  signal?.addEventListener("abort", cancel, { once: true });
+  try {
+    return await query;
+  } finally {
+    signal?.removeEventListener("abort", cancel);
+  }
+};
+
 /**
  * The directory's current generation, for a caller already checked or internal delivery.
  * A supplied transaction locks the directory row so delivery finishes before a restore can fence and switch.
