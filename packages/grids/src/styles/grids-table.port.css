@@ -133,32 +133,13 @@
   color: var(--k2-subtle);
 }
 
-/* a box to select (.cb), the browser's own control in the mockup's look */
-.gv-cb {
-  appearance: none;
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  border-radius: 4px;
-  border: 1.5px solid var(--k2-n400);
-  background: var(--k2-surface);
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-  vertical-align: middle;
+/* the box column of the @k2b/ui table (Table select): 44 px from the edge, the v2 box (Check), no column line after it */
+.gv-tbl :is(th, td).gv-sel {
+  width: 44px;
+  padding: 0 0 0 var(--k2-edge);
 }
-.gv-cb:checked {
-  background: var(--k2-blue);
-  border-color: var(--k2-blue);
-}
-.gv-cb:checked::after {
-  content: "";
-  width: 8px;
-  height: 4px;
-  border: 2px solid var(--k2-white);
-  border-top: 0;
-  border-right: 0;
-  transform: translateY(-1px) rotate(-45deg);
+.gv-tbl .gv-sel + :is(th, td) {
+  box-shadow: none;
 }
 
 /* group rows (tr.grp) */
