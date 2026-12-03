@@ -117,13 +117,13 @@ export class GridsBase {
       ]);
       for (const sql of fileTables.filter((sql) => sql.startsWith("CREATE TABLE")))
         await store.transaction([{ sql: sql.replace("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ") }]);
-      const columns = await store.query(
-        "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name IN ('grids_files', 'grids_file_uploads')",
+      const installed = await store.query(
+        "SELECT name, sql FROM sqlite_master WHERE name IN ('grids_files', 'grids_file_uploads', 'grids_file_uploads_age')",
       );
       // These definitions are engine-generated. Keep the cold read on rsql's supported SELECT surface.
-      if (!columns.some((c) => c.name === "grids_files" && /\bclaimed_at\b/.test(String(c.sql))))
+      if (!installed.some((c) => c.name === "grids_files" && /\bclaimed_at\b/.test(String(c.sql))))
         await store.transaction([{ sql: "ALTER TABLE grids_files ADD COLUMN claimed_at TEXT" }]);
-      if (!columns.some((c) => c.name === "grids_file_uploads" && /\bupload_id\b/.test(String(c.sql))))
+      if (!installed.some((c) => c.name === "grids_file_uploads" && /\bupload_id\b/.test(String(c.sql))))
         await store.transaction([{ sql: "ALTER TABLE grids_file_uploads ADD COLUMN upload_id TEXT" }]);
       const definitions = [
         ...fileTables.filter((sql) => !sql.startsWith("CREATE TABLE")),
@@ -131,11 +131,8 @@ export class GridsBase {
       ];
       for (const sql of definitions) {
         const name = /^CREATE TRIGGER (\S+)/.exec(sql)?.[1];
-        await store.transaction(
-          name
-            ? [{ sql: `DROP TRIGGER IF EXISTS ${name}` }, { sql }]
-            : [{ sql: sql.replace("CREATE INDEX ", "CREATE INDEX IF NOT EXISTS ") }],
-        );
+        if (name) await store.transaction([{ sql: `DROP TRIGGER IF EXISTS ${name}` }, { sql }]);
+        else if (!installed.some((entry) => entry.name === /^CREATE INDEX (\S+)/.exec(sql)?.[1])) await store.transaction([{ sql }]);
       }
       // Rebuild expression indexes from the previous preview; their filename and coverage rules changed.
       for (const t of schema.tables)

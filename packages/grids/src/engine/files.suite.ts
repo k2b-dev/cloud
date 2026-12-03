@@ -424,6 +424,31 @@ export function filesSuite(host: Host) {
       expect(await opened.store.query("SELECT value FROM grids_meta WHERE key = 'file_install'")).toEqual([]);
     });
 
+    test("a previous file preview gains claim and nonce columns before accepting uploads", async () => {
+      const base = await fresh();
+      const sha256 = "a".repeat(64);
+      const input = { sha256, n: 0, bytes: new Uint8Array([1]), maxBytes: 1 };
+      await base.stageFileChunk(anna, input);
+      const db = Database.deserialize(await base.store.exportFile());
+      let file: Uint8Array;
+      try {
+        db.run("DROP TRIGGER grids_files_insert");
+        db.run("DROP TRIGGER grids_files_update");
+        db.run("ALTER TABLE grids_files DROP COLUMN claimed_at");
+        db.run("ALTER TABLE grids_file_uploads DROP COLUMN upload_id");
+        db.run("UPDATE grids_meta SET value = '2' WHERE key = 'files'");
+        file = db.serialize();
+      } finally {
+        db.close();
+      }
+      const opened = await GridsBase.open(await host.importFile(`files${n++}`, file), frozenClock());
+      expect(await opened.readFileUpload(sha256)).toBeNull();
+      await opened.stageFileChunk(anna, input);
+      expect((await opened.readFileUpload(sha256))?.uploadId).toMatch(/^[a-f0-9]{32}$/);
+      expect(await opened.store.query("SELECT value FROM grids_meta WHERE key = 'files'")).toEqual([{ value: "3" }]);
+      await upload(opened, new Uint8Array([2]));
+    });
+
     test("unpublished chunks stay unreadable and cleanup is bounded, retryable and publication-safe", async () => {
       const base = await fresh();
       const orphan = "a".repeat(64);
