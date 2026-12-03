@@ -201,13 +201,6 @@ export class GridsBase {
     return this.write(GRIDS, actor, operations.map(ownStatement));
   }
 
-  /** The permission-aware base service holds its directory lock and records the deletion in Postgres. */
-  async markTrashed(actor: Actor, deletionId: string): Promise<void> {
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(deletionId))
-      throw new GridsDbError("invalid base deletion identity", "trash");
-    await this.write(GRIDS, actor, [{ sql: "INSERT INTO grids_meta (key, value) VALUES ('trashed', ?)", params: [deletionId] }]);
-  }
-
   /**
    * Every write runs in one transaction that opens and closes the actor context. Grids' own statements only. It
    * names the schema version its statements were built from: after a schema change in between, the base refuses it
