@@ -56,8 +56,6 @@ export type MailComposeWindowsProps = {
   returnHref: string;
   /** Where the reply box stands in the reader; the large composer's conversation reads in the same order (F4). */
   replyPosition: () => MailReplyPosition;
-  /** The one-time hint that the large composer's panes can be arranged; the mailbox stores that it was seen. */
-  arrangeHint?: { open: () => boolean; dismiss: () => void };
   /** A draft was sent, discarded, or saved: Drafts, the list, and the outbox show it. */
   onDraftsChanged: () => void;
   /** Whether a minimized bar lies over the bottom of the area, so the list keeps its last row reachable. */
@@ -144,10 +142,12 @@ export default function MailComposeWindows(props: MailComposeWindowsProps) {
 
   /**
    * Making a large window smaller: a draft the reply box handed over goes back into that box, with its caret; any
-   * other window, or one whose box is gone, becomes a normal window.
+   * other window, one whose box is gone, or one whose composer never loaded (the box could not recall it) does not.
    */
-  const shrink = (entry: ComposeWindow): boolean =>
-    entry.origin === "reply-box" && returnDraftToReplyBox(entry.draftId, controls.get(entry.key)?.selection());
+  const shrink = (entry: ComposeWindow): boolean => {
+    const own = controls.get(entry.key);
+    return entry.origin === "reply-box" && own !== undefined && returnDraftToReplyBox(entry.draftId, own.selection());
+  };
   const changeState = (entry: ComposeWindow, next: FloatingWindowState) => {
     if (entry.state() === "maximized" && next === "normal" && shrink(entry)) return;
     entry.setState(next);
@@ -159,7 +159,6 @@ export default function MailComposeWindows(props: MailComposeWindowsProps) {
     toggleFullscreen: () => changeState(entry, entry.state() === "maximized" ? "normal" : "maximized"),
     initialSelection: entry.selection,
     replyPosition: props.replyPosition,
-    arrangeHint: props.arrangeHint,
     register: (next) => controls.set(entry.key, next),
     messageSource: () => null,
     summary: (value) => title(value.subject),
@@ -191,8 +190,13 @@ export default function MailComposeWindows(props: MailComposeWindowsProps) {
     },
   });
 
-  /** Close: the composer saves and releases the draft; a window that never loaded has nothing to keep. */
+  /**
+   * Close: the composer saves and releases the draft; a window that never loaded has nothing to keep. On a phone's
+   * sheet, a draft the reply box handed over goes back into that box instead.
+   */
   const close = (entry: ComposeWindow) => {
+    // A phone's sheet has no "Verkleinern": its close is the way back, so a reply written large returns to its box.
+    if (sheet() && shrink(entry)) return;
     const own = controls.get(entry.key);
     if (own) void own.collapse();
     else remove(entry, { returnFocus: true });

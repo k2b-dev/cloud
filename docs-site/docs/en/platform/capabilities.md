@@ -278,8 +278,9 @@ export const inventoryCapabilities = defineCapabilities({
 ```
 
 Translation maps use stable local IDs, stable search-tag tokens, and dotted
-schema field paths such as `filters.tags[]`. Startup rejects unknown IDs and
-paths. A locale may override only the human presentation it owns; operation
+schema field paths such as `filters.tags[]`. Paths continue through shared
+`$defs` schemas, and each path keeps its own translation. Startup rejects
+unknown IDs and paths. A locale may override only the human presentation it owns; operation
 IDs, tag tokens and aliases, schemas, schema hashes, safety flags, and result
 data remain unchanged. Catalog requests resolve exact locale, ancestor, and
 base fallback (`de-CH` → `de` → `en`) and return final localized strings, so
@@ -580,8 +581,15 @@ reader; the reader supplies `codeResourceTitle(tx, id)` for the read-only owner
 existence check. `pages` maps those owner Types to their shared Code page:
 a path on this Cloud that contains `{id}`; a pattern starting with `//` is
 refused.
-The manifest publishes only `owners` and optional `pages`. See
-[Code lifecycle](/en/docs/platform/code-lifecycle).
+The manifest publishes only `owners`, optional `pages` and optional
+`publicRoutes`. See [Code lifecycle](/en/docs/platform/code-lifecycle).
+
+`code: { publicRoutes: false }` keeps the app's data off public Code routes: a
+public route never calls one of its Queries, not even with
+`audience: "owner-data"`. The checker refuses such a version and Core refuses
+such an answer. An app without Code owners may declare it alone; `owners` then
+stays empty. See
+[Who may see what a page read](/en/docs/platform/code-sdk#who-may-see-what-a-page-read).
 
 Activation creates a version entry and switches versions. It never grants
 permissions, chooses a permission level from source, or restores access. The
@@ -1011,6 +1019,19 @@ personal Code retains its person's authority. Code consumers enforce this
 marker when offering operations. It does not change ordinary person calls or
 replace the Action's service authorization.
 
+A Query may declare `code: false` too: the Code SDK leaves it out and the bridge
+refuses it for every Code.
+
+An app-wide Query that takes the resource it reads in its input declares
+`inputRefs: { baseId: "base" }`: each named top-level string field holds the ID
+of a resource of that local Type. Code page hosting checks those resources for
+each visitor like a target
+([Who may see what a page read](/en/docs/platform/code-sdk#who-may-see-what-a-page-read)).
+The declaration grants nothing; the Query still authorizes its caller. Pulse
+declares it on `sql.run`, `source.list`, `alert.list`, `alert.read` and
+`saved_query.list`, and offers target forms such as
+`base.sql.run` as well.
+
 Call the public client with explicit coordinates:
 
 ```ts
@@ -1134,7 +1155,7 @@ input, and resolves that claim once the outcome is known:
 | Situation | Result |
 | --- | --- |
 | First call | Forwarded once; a definitive success is stored |
-| Retry of a stored success | The stored status and body are replayed without forwarding |
+| Retry of a stored success | The stored status and body are replayed without forwarding, its view for the [level](/en/docs/platform/capability-views#view-levels) of the caller who retries |
 | Same key, different input | `409 IDEMPOTENCY_CONFLICT` |
 | A concurrent attempt is still running | `409 IDEMPOTENCY_IN_PROGRESS` |
 | An earlier attempt lost its answer | `409 IDEMPOTENCY_UNCERTAIN` |
@@ -1718,6 +1739,11 @@ The capability registry separately caps each complete record at 512 KiB. The
 and JSON envelope. That reserve does not exempt large translation catalogs
 from the complete-record limit.
 
+Projection inlines a repeated subschema at every use. Give an object that
+repeats across fields or operations `.meta({ id: "UniqueName" })`: its schema
+then appears once under `$defs`, and each use refers to it and keeps its own
+description. Choose an ID that is unique in the process.
+
 Each operation publishes input and data JSON Schema plus a stable schema hash.
 JSON Schema `pattern` and `patternProperties` use Unicode regular-expression
 semantics, including `\p{…}` property escapes and supplementary code points.
@@ -1915,8 +1941,11 @@ type CapabilityResult<T> = {
     href: string;
     title?: string;
   }>;
+  widget?: { title?: string; icon?: string; note?: string };
 };
 ```
+
+`widget` is for a [dashboard tile](/en/docs/platform/dashboard-widgets) alone.
 
 Every result reference contains the stable identity fields `type` and `id`.
 When the provider already knows a useful current label, it may add `title`, a
@@ -2427,9 +2456,9 @@ cld capabilities action inventory item.rename \
   --input '{"name":"Dock"}'
 ```
 
-The Capabilities playground at `/app/capabilities` lists the live catalog,
-renders schema-driven inputs, invokes operations, and builds matching cURL
-requests. It is a discovery and debugging surface, not the app's normal UI.
+Use `cld capabilities catalog` to inspect the live catalog and the CLI commands
+above to invoke operations. Administrators can also inspect registered
+capabilities in **Administration → Observability → Capabilities**.
 
 ### Cloud MCP
 
@@ -2461,9 +2490,9 @@ contract.
 ### Execution history
 
 Every capability invocation is recorded once, by the dispatcher, in the
-platform-owned `capabilities.executions` table. The assistant, MCP, the
-Capabilities workspace app, and app-to-app mandate calls all produce the same
-row, so operators read one history instead of one per surface. An Action review
+platform-owned `capabilities.executions` table. Assistant, MCP, CLI and
+app-to-app mandate calls all produce the same row, so operators read one history
+instead of one per surface. An Action review
 is a read-only preview and is not an execution, so it is not recorded.
 
 A row holds correlation and shape, never payloads: `request_id`, `origin`,

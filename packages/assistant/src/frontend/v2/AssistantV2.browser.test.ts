@@ -1,0 +1,2636 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdirSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { appAccentStyle, appV2InkStyle } from "@k2b/cloud/ssr/app-appearance";
+import { type CodePageFixtureState, codePageFixture } from "@k2b/cloud/ssr/code-page/code-page.fixture";
+import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
+import type { Browser, Locator, Page, Route } from "playwright";
+import { launchBrowser, launchHookMs, pageErrors, settled, storedCookie } from "../../../../ui/test/browser";
+import { FIXTURE_NOW as APPS_NOW, myAppsFixture } from "../code-overview.fixture";
+import {
+  type AssistantV2FixtureState,
+  FIXTURE_APPROVAL,
+  FIXTURE_AUTOMATIONS,
+  FIXTURE_MESSAGES,
+  FIXTURE_NOW,
+  FIXTURE_OPEN_ID,
+  FIXTURE_PLACE_CHATS,
+  FIXTURE_QUESTIONS,
+  FIXTURE_WORST_MESSAGES,
+  fixtureConversations,
+  fixtureProjects,
+} from "./assistant-v2.fixture";
+
+// The Assistant's page on v2, inside Cloud's shell: the sidebar, the head, a chat with its answers and the composer.
+// The test stands in for the server: the page gets the props the server renders, the API answers from the same
+// invented data. Set ASSISTANT_V2_SHOTS=<dir> to keep the pictures for the design review.
+
+const ui = resolve(import.meta.dir, "../../../../ui");
+const cloud = resolve(import.meta.dir, "../../../../cloud");
+const entry = resolve(import.meta.dir, "AssistantV2.browser-harness.tsx");
+const fakeLive = resolve(import.meta.dir, "AssistantV2.browser-live.ts");
+const fakeLiveSource = "export const liveConnection = () => ({ subscribe: () => ({ close() {} }) });\n";
+const shots = process.env.ASSISTANT_V2_SHOTS?.trim();
+const ORIGIN = "https://cloud.example.test";
+const plum = "#8e1b6f";
+
+type View = { name: string; width: number; height: number; touch: boolean };
+const wide: View = { name: "1440", width: 1440, height: 900, touch: false };
+const narrow: View = { name: "1024", width: 1024, height: 768, touch: false };
+const phone: View = { name: "390", width: 390, height: 844, touch: true };
+const large: View = { name: "1920", width: 1920, height: 1080, touch: false };
+/** The side panel beside an app: its page is a document of the panel's own width. */
+const panelViews: View[] = [
+  { name: "panel-352", width: 352, height: 844, touch: false },
+  { name: "panel-390", width: 390, height: 844, touch: false },
+];
+
+const pinPageClock = (instant: number) => {
+  const RealDate = Date;
+  const offset = instant - RealDate.now(); // real clock: the page's distance to the pinned instant
+  class PinnedDate extends RealDate {
+    constructor(...args: ConstructorParameters<DateConstructor> | []) {
+      if (args.length === 0)
+        super(RealDate.now() + offset); // real clock: flows from the pinned instant
+      else super(...(args as ConstructorParameters<DateConstructor>));
+    }
+    static override now() {
+      return RealDate.now() + offset; // real clock: flows from the pinned instant
+    }
+  }
+  globalThis.Date = PinnedDate as DateConstructor;
+};
+
+const MODELS = [
+  {
+    id: "standard",
+    label: "Standard",
+    description: "Für den Alltag",
+    icon: { kind: "mark", text: "AI", color: "0" },
+    classes: ["balanced"],
+  },
+];
+/** The person's settings and the models a Project can default to, as the server reads them (and its API answers). */
+const PREFS = {
+  userId: "user-mira",
+  memoryEnabled: true,
+  memoryLearningEnabled: true,
+  suggestNextMessage: true,
+  selection: { class: "balanced" as const },
+  about: { name: "Mira", role: "Ich leite die Werkstatt Solberg, Küchen und Treppen nach Maß, 6 Leute.", answerStyle: "short" as const },
+  updatedAt: FIXTURE_NOW,
+};
+const PEOPLE_MODELS = {
+  status: "ok" as const,
+  selection: null,
+  effectiveDefault: { class: "balanced" as const },
+  classes: [{ class: "balanced" as const, variantId: "standard" }],
+  options: MODELS,
+};
+/**
+ * The chat of the side panel mockup's "Normal" state: the draft's turn (`turn4`) reads the invoice and stores the
+ * draft, so its work line, and the head of its result under Now, say what it did.
+ */
+const draftTurn = FIXTURE_MESSAGES[3]!;
+const stepMessage = (seq: number, message: unknown): (typeof FIXTURE_MESSAGES)[number] => ({
+  ...draftTurn,
+  id: `m${seq}`,
+  shortId: `m${seq}`,
+  seq,
+  message: message as (typeof FIXTURE_MESSAGES)[number]["message"],
+  stopReason: null,
+  loopDoneReason: null,
+});
+const RESULT_MESSAGES = [
+  ...FIXTURE_MESSAGES.slice(0, 3),
+  stepMessage(4, {
+    role: "assistant",
+    content: [
+      { type: "tool_call", id: "read-1", name: "read_file", args: { path: "/Rechnung-2026-118.pdf" } },
+      { type: "tool_call", id: "write-1", name: "write_file", args: { path: "/Rueckfrage-Berger-Kuechen.eml" } },
+    ],
+  }),
+  stepMessage(5, { role: "tool_result", callId: "read-1", name: "read_file", result: "Rechnung 2026-118 …" }),
+  stepMessage(6, {
+    role: "tool_result",
+    callId: "write-1",
+    name: "write_file",
+    result: { path: "/Rueckfrage-Berger-Kuechen.eml", mediaType: "message/rfc822" },
+  }),
+  { ...draftTurn, id: "m7", shortId: "m7", seq: 7 },
+];
+/** The alarm of the side panel mockup's "Normal" state: Monday 09:00, once. */
+const ALARM_NEXT = {
+  id: "0b5d6c7e-0000-4000-8000-000000000001",
+  at: "2026-11-30T08:00:00.000Z",
+  cron: null,
+  timezone: "Europe/Berlin",
+  endsAt: null,
+  note: "Antwort von Berger prüfen",
+  noteSource: { kind: "person" as const, userId: "user-mira" },
+  snoozes: 0,
+  status: "active" as const,
+  missedReason: null,
+  revision: 1,
+  rhythm: "einmalig",
+};
+const ALARM_MISSED = {
+  ...ALARM_NEXT,
+  id: "0b5d6c7e-0000-4000-8000-000000000002",
+  at: "2026-11-21T11:00:00.000Z",
+  note: "Skontofrist Berger nachhaken",
+  status: "missed" as const,
+  missedReason: "delivery" as const,
+};
+/** The three sources of the mockup's "Normal" state: a mail, a contact and a folder of the person's Cloud. */
+const SOURCES = [
+  ["Angebot 2026-031 · Berger Küchen", "Mail · 03.11.", "mail"],
+  ["Berger Küchen GmbH", "Kontakt", "address-book"],
+  ["Buchhaltung 2026 / Belege November", "Ordner in Dateien", "folder"],
+].map(([title, context, icon], index) => ({
+  kind: "resource" as const,
+  key: `source-${index}`,
+  title: title!,
+  context: context!,
+  preview: null,
+  icon: icon!,
+  href: `/app/open/item/~src${index}`,
+  path: null,
+  mediaType: null,
+  size: null,
+  ref: null,
+  occurrences: 1,
+  firstSeenAt: "2026-11-26T09:21:00.000Z",
+  lastSeenAt: "2026-11-26T09:21:00.000Z",
+  sourceTurnId: "turn-2",
+  sourceCallId: "call-2",
+  sourceMessageSeq: 2,
+}));
+/** Gustav's two working files of the mockup's "Normal" state, in the chat folder `temp/`. */
+const WORKING = [
+  ["/temp/vergleich-positionen.csv", 2_048, "text/csv"],
+  ["/temp/rechnung-text.md", 6_144, "text/markdown"],
+].map(([path, size, mediaType]) => ({
+  path: path as string,
+  size: size as number,
+  mediaType: mediaType as string,
+  origin: "assistant" as const,
+  updatedAt: "2026-11-26T09:24:00.000Z",
+  version: 1,
+}));
+/**
+ * What a chat holds beside its timeline. `results` is the side panel mockup's "Normal" state (cloud-dev/v2-assistant-
+ * panel-tabs v24): the mail draft, the two PDFs, Gustav's two working files, Monday's alarm and three sources.
+ * `alarms` gives a chat that holds only alarms, one of them missed.
+ */
+/** The mail draft Gustav delivered in the fixture's chat, as its file reads. */
+const FIXTURE_DRAFT_TEXT = [
+  "To: einkauf@berger-kuechen.example",
+  "Subject: Rückfrage zu Rechnung 2026-118",
+  "Content-Type: text/plain; charset=utf-8",
+  "",
+  "Guten Tag Frau Berger,",
+  "",
+  "vielen Dank für Ihre Rechnung 2026-118. Im Angebot vom 3. November waren 5 Montagestunden und keine Anfahrt vorgesehen. Können Sie uns die Abweichung von 123,00 € kurz erläutern?",
+  "",
+  "Viele Grüße",
+  "Mira Solberg",
+  "",
+].join("\n");
+
+const contextOf = (chatId: string, results = false, alarms = false) => ({
+  ...(alarms || results ? { wakeups: { limit: 20, paused: false, items: alarms ? [ALARM_NEXT, ALARM_MISSED] : [ALARM_NEXT] } } : {}),
+  chatId,
+  viewerUserId: "user-mira",
+  now: FIXTURE_NOW,
+  timeZone: "Europe/Berlin",
+  results: results
+    ? [
+        {
+          key: "file:/Rueckfrage-Berger-Kuechen.eml",
+          kind: "file" as const,
+          title: "Rückfrage an Berger Küchen",
+          description: "Mail-Entwurf, noch nicht gesendet",
+          icon: "mail",
+          deliveredAt: "2026-11-26T09:28:00.000Z",
+          turnId: "turn4",
+          callId: "call-4",
+          messageSeq: 4,
+          file: { path: "/Rueckfrage-Berger-Kuechen.eml", mediaType: "message/rfc822", size: 2_140 },
+        },
+      ]
+    : [],
+  resultsTruncated: false,
+  files: results
+    ? [
+        {
+          path: "/Rechnung-2026-118.pdf",
+          size: 188_416,
+          mediaType: "application/pdf",
+          origin: "user" as const,
+          updatedAt: "2026-11-26T09:20:00.000Z",
+          version: 1,
+        },
+        {
+          path: "/Angebot-2026-031.pdf",
+          size: 98_304,
+          mediaType: "application/pdf",
+          origin: "user" as const,
+          updatedAt: "2026-11-03T10:00:00.000Z",
+          version: 1,
+        },
+      ]
+    : [],
+  fileCount: results ? 2 : 0,
+  working: results
+    ? { groups: [], groupCount: 0, looseFiles: WORKING, count: WORKING.length, bytes: 8_192 }
+    : { groups: [], groupCount: 0, looseFiles: [], count: 0, bytes: 0 },
+  storage: { usedBytes: results ? 1_363_149 : 0, maxBytes: 104_857_600 },
+  sources: results ? SOURCES : [],
+  sourceCount: results ? SOURCES.length : 0,
+  sourceCursor: null,
+  skills: [],
+  memories: [
+    { id: "mem-1", content: "Rechnungen von Steinwerk Nord immer gegen das Angebot prüfen." },
+    {
+      id: "mem-2",
+      content:
+        "Bei Abweichungen zwischen Rechnung und Angebot zuerst die Montagestunden, dann die Anfahrt und zuletzt Materialpreise vergleichen; Rückfragen an Lieferanten freundlich und kurz formulieren, mit Rechnungsnummer, Datum des Angebots, genauer Position und dem Betrag der Abweichung, und nie ohne Rücksprache mit Mira einen Abzug ankündigen, auch wenn die Abweichung eindeutig ist und der Lieferant schon öfter falsch abgerechnet hat.",
+    },
+  ],
+  runCount: 0,
+  runs: [],
+});
+
+type Scene = {
+  state?: AssistantV2FixtureState;
+  open?: boolean;
+  waiting?: boolean;
+  tabs?: true | "file";
+  archived?: boolean;
+  /** The chats at places could not be listed (null), until the test lets them come back. */
+  placesFailed?: boolean;
+  /** The page's clock, when the scene's data has its own day (My apps & automations). */
+  now?: string;
+  /** The open chat delivered a result and holds files, so its context stands beside the timeline. */
+  results?: boolean;
+  /** The open chat has an alarm set and one it missed. */
+  alarms?: boolean;
+  /** How the person left the side panel (its cookie, read on the server). */
+  panel?: { width: number; collapsed: boolean };
+  /** Gustav works on a plan of five tasks, and two messages wait in the queue (mockup v2-assistant-panel-tabs, busy). */
+  busy?: boolean;
+  /** The page's colour scheme; light by default. */
+  theme?: "light" | "dark";
+  /** The Code list's fixture state, such as a Code that writes to its own chat. */
+  apps?: import("../code-overview.fixture").AppsState;
+};
+
+/** The plan Gustav works on in the busy scene: two tasks done, one running, two open (mockup "Aufgaben 2 von 5"). */
+const FIXTURE_TODO_PLAN = {
+  seq: 999,
+  todos: [
+    { id: "t1", content: "Belege November finden", status: "completed" as const },
+    { id: "t2", content: "Doppelte Belege aussortieren", status: "completed" as const },
+    { id: "t3", content: "Belege zählen", status: "in_progress" as const },
+    { id: "t4", content: "Summe je Kostenstelle", status: "pending" as const },
+    { id: "t5", content: "Tabelle ablegen", status: "pending" as const },
+  ],
+};
+/** Gustav's answer that runs in the busy scene: it works through the plan, so the current task turns and the bar fills. */
+const FIXTURE_RUNNING_TURN = {
+  turnId: "turn9",
+  attempt: 1,
+  seq: 99,
+  status: "running" as const,
+  blocks: [],
+  modelId: null,
+  createdAt: FIXTURE_NOW,
+};
+/** The two messages that wait while Gustav works: the person's own, and one an alarm sent. */
+const FIXTURE_QUEUE = [
+  {
+    id: "5b0c1c52-4a0f-4f3e-9a51-6f1d2c3b4a01",
+    text: "Und schick mir die Summe je Kostenstelle als Tabelle.",
+    content: [{ type: "text", text: "Und schick mir die Summe je Kostenstelle als Tabelle." }],
+    origin: { kind: "person" as const, id: "user-mira", name: "Mira Solberg" },
+    state: "pending" as const,
+    createdAt: "2026-11-26T09:29:00.000Z",
+    authorIsViewer: true,
+    error: null,
+    retrying: false,
+  },
+  {
+    id: "5b0c1c52-4a0f-4f3e-9a51-6f1d2c3b4a02",
+    text: "Belege der Woche zählen",
+    content: [{ type: "text", text: "Belege der Woche zählen" }],
+    origin: { kind: "wakeup" as const, id: "w9", name: "Belege der Woche zählen", scheduledAt: "2026-11-26T09:30:00.000Z" },
+    state: "pending" as const,
+    createdAt: "2026-11-26T09:30:00.000Z",
+    authorIsViewer: false,
+    error: null,
+    retrying: false,
+  },
+];
+/** The person's Skills, as the settings list them. */
+const FIXTURE_SKILLS = ["angebote-pruefen", "rechnung-ablegen", "wochenplan", "lieferanten-rueckfrage"].map((name, index) => ({
+  source: null,
+  id: `skill-${index}`,
+  shortId: `sk${index}`,
+  name,
+  description: name,
+  permission: "admin",
+  enabled: true,
+  manualOnly: false,
+  revision: 1,
+  referenceCount: 0,
+  createdAt: FIXTURE_NOW,
+  updatedAt: FIXTURE_NOW,
+}));
+/** What the person left open beside the chat, as the server stores the chat's tabs: a web page, or a file. */
+const storedTabs = (chatId: string, tabs: true | "file") => ({
+  chatId,
+  snapshot: {
+    revision: 1,
+    state: {
+      tabs: [
+        tabs === "file"
+          ? { id: "file-1", key: JSON.stringify(["file", chatId, "/notiz.txt"]), title: "notiz.txt" }
+          : { id: "web-1", key: JSON.stringify(["web", chatId, "https://lieferant.example.org/katalog"]), title: "Lieferant" },
+      ],
+      layout: null,
+      front: tabs === "file" ? "file-1" : "web-1",
+    },
+  },
+});
+/** A Project the person opened: its chats and what Gustav knows there, as the server reads them. */
+const projectOf = (projectId: string, conversations: AiConversationLike[], state: AssistantV2FixtureState = "usual") => {
+  const project = fixtureProjects(state === "empty" ? "usual" : state).find((entry) => entry.id === projectId);
+  if (!project) return null;
+  const items = conversations.filter((conversation) => conversation.projectId === projectId);
+  const stamp = "2026-11-20T08:00:00.000Z";
+  return {
+    project,
+    // The worst Project has the 500 chats a busy year brings; the empty one has none yet.
+    chats:
+      state === "worst"
+        ? { items: conversations.slice(0, 20).map((chat) => ({ ...chat, projectId })), total: 500, page: 1, perPage: 20, hasNext: true }
+        : state === "empty"
+          ? { items: [], total: 0, page: 1, perPage: 20, hasNext: false }
+          : { items, total: items.length, page: 1, perPage: 20, hasNext: false },
+    context: {
+      projectId,
+      skills: { items: [], page: 1, hasNext: false },
+      knowledge: [
+        {
+          id: "kn1",
+          shortId: "kn1",
+          projectId,
+          title: "Mahnstufen und Fristen",
+          content: "# Mahnstufen",
+          createdAt: stamp,
+          updatedAt: stamp,
+        },
+        { id: "kn2", shortId: "kn2", projectId, title: "Kontenrahmen SKR03", content: "# SKR03", createdAt: stamp, updatedAt: stamp },
+      ],
+      files: [
+        { id: "fi1", shortId: "fi1", projectId, path: "Belege/Oktober.pdf", mediaType: "application/pdf", size: 48_000, updatedAt: stamp },
+        {
+          id: "fi2",
+          shortId: "fi2",
+          projectId,
+          path: "Monatsabschluss.xlsx",
+          mediaType: "application/vnd.ms-excel",
+          size: 12_000,
+          updatedAt: stamp,
+        },
+      ],
+      references: [],
+      ...(state === "worst"
+        ? {
+            knowledge: [
+              {
+                id: "kn9",
+                shortId: "kn9",
+                projectId,
+                title: "Auflagen der unteren Denkmalschutzbehörde für Fenster, Dachgauben und Fassadenfarbe (Bescheid vom 3. März)",
+                content: "# Auflagen",
+                createdAt: stamp,
+                updatedAt: stamp,
+              },
+              { id: "kn8", shortId: "kn8", projectId, title: "🏛️ Förderung KfW 261", content: "# KfW", createdAt: stamp, updatedAt: stamp },
+              { id: "kn7", shortId: "kn7", projectId, title: "見積もり条件", content: "# 条件", createdAt: stamp, updatedAt: stamp },
+              { id: "kn6", shortId: "kn6", projectId, title: "Ö", content: "# Ö", createdAt: stamp, updatedAt: stamp },
+            ],
+            files: [
+              {
+                id: "fi9",
+                shortId: "fi9",
+                projectId,
+                path: "Pläne/Bestand/Grundriss_Erdgeschoss_Hauptstrasse_12_Stand_2026-11-03_final_v7_freigegeben.pdf",
+                mediaType: "application/pdf",
+                size: 48_000_000,
+                updatedAt: stamp,
+              },
+            ],
+          }
+        : {}),
+    },
+  };
+};
+type AiConversationLike = ReturnType<typeof fixtureConversations>[number];
+
+/**
+ * One personal Code at /app/assistant/code/<id>, as the server's `loadCodePage` reads it: the shared Code page fixtures
+ * of `@k2b/cloud`, each with the personal owner and this address. `?tab=` picks the view, `?state=` a fixture.
+ */
+const codeProjectOf = (url: URL) => {
+  const tab = url.searchParams.get("tab");
+  const chosen = url.searchParams.get("state") as CodePageFixtureState | null;
+  const data = codePageFixture(chosen ?? (tab === "runs" ? "run-failed" : tab === "code" ? "code" : "personal"));
+  const personal = codePageFixture("personal");
+  // As the server says it: a run named in the address is the phone's second step.
+  const state =
+    data.state.kind === "ready"
+      ? { ...data.state, code: { ...data.state.code, title: personal.owner.title }, runSelected: url.searchParams.has("run") }
+      : data.state;
+  return { ...data, owner: personal.owner, href: url.pathname, state };
+};
+
+const propsOf = (scene: Scene, url: URL) => {
+  const state = scene.state ?? "usual";
+  const conversations = fixtureConversations(state);
+  const openId =
+    // As the server does: a view or a Project in the address has no chat beside it.
+    scene.open === false || url.searchParams.has("approvals") || url.searchParams.has("project") || url.searchParams.has("code")
+      ? null
+      : (url.searchParams.get("conversation") ?? (state === "usual" ? FIXTURE_OPEN_ID : state === "worst" ? "Wst001" : null));
+  const open = openId ? conversations.find((conversation) => conversation.id === openId) : undefined;
+  return {
+    embedded: false,
+    userId: "user-mira",
+    cloudUrl: ORIGIN,
+    status: {
+      ok: true,
+      enabled: true,
+      status: "ok",
+      selection: null,
+      effectiveDefault: { class: "balanced" },
+      classes: [{ class: "balanced", variantId: "standard" }],
+      visionModelConfigured: false,
+      error: null,
+      options: MODELS,
+    },
+    models: MODELS,
+    timeZone: "Europe/Berlin",
+    renderedAt: FIXTURE_NOW,
+    initialLiveCursor: "s6t.cloud-live-core.0",
+    initialConversations: conversations,
+    initialCounts: {
+      unread: 0,
+      needsAttention: 0,
+      places: { total: state === "empty" ? 0 : FIXTURE_PLACE_CHATS.length, unread: 0, needsAttention: 0 },
+      hasArchived: Boolean(scene.archived),
+    },
+    initialDoneCount: conversations.filter((conversation) => conversation.isDone).length,
+    // The server lists at most 40 open chats and says when more exist (ASSISTANT_SIDEBAR_CHATS).
+    initialMoreConversations: state === "huge",
+    initialPlaceChats: scene.placesFailed
+      ? null
+      : state === "empty"
+        ? { total: 0, items: [] }
+        : { total: FIXTURE_PLACE_CHATS.length, items: FIXTURE_PLACE_CHATS },
+    initialQuestions: scene.waiting ? FIXTURE_QUESTIONS : { items: [], count: 0 },
+    initialConversationId: open?.id ?? null,
+    initialArtifactPath: null,
+    initialWorkspaceHref: `${url.pathname}${url.search}`,
+    initialDetail: open
+      ? {
+          conversation: scene.busy ? { ...open, runStatus: "running", todoPlan: FIXTURE_TODO_PLAN } : open,
+          messages: (state === "worst" ? FIXTURE_WORST_MESSAGES : scene.results ? RESULT_MESSAGES : FIXTURE_MESSAGES).map((entry) => ({
+            ...entry,
+            conversationId: open.id,
+          })),
+          hasMoreMessages: false,
+          activeTurn: scene.busy ? FIXTURE_RUNNING_TURN : null,
+          timeline: [],
+        }
+      : null,
+    initialContext: open ? contextOf(open.id, scene.results, scene.alarms) : null,
+    ...(scene.panel ? { initialChatPanel: scene.panel } : {}),
+    initialTabs: open && scene.tabs ? storedTabs(open.id, scene.tabs) : null,
+    // As the server does: the opened Project stands in the list even where the sidebar has none yet.
+    projects: ((opened) => [
+      ...fixtureProjects(state),
+      ...(opened && !fixtureProjects(state).some((entry) => entry.id === opened.id) ? [opened] : []),
+    ])(url.searchParams.get("project") ? projectOf(url.searchParams.get("project")!, conversations, state)?.project : undefined),
+    ...(() => {
+      const opened = url.searchParams.get("project");
+      const project = opened ? projectOf(opened, conversations, state) : null;
+      return {
+        initialProject: project?.project ?? null,
+        initialProjectChats: project?.chats ?? null,
+        initialProjectContext: project?.context ?? null,
+      };
+    })(),
+    // The settings pages, as the server reads them from the address.
+    initialPrefsTab: url.searchParams.get("prefs")
+      ? (url.searchParams.get("prefs") as "personalization")
+      : url.searchParams.get("skill")
+        ? "skills"
+        : null,
+    initialPrefsSkill: url.searchParams.get("skill"),
+    initialProjectSettings: url.searchParams.get("settings") === "1",
+    // What the settings pages show first, read on the server (no OpenAI-compatible API here).
+    initialPrefs:
+      url.searchParams.get("prefs") || url.searchParams.get("skill")
+        ? { prefs: PREFS, access: { baseUrl: `${ORIGIN}/api/ai/openai/v1`, models: [] } }
+        : null,
+    initialProjectSettingsSeed: url.searchParams.get("settings") === "1" ? { models: PEOPLE_MODELS, access: [] } : null,
+    approvals:
+      url.searchParams.get("approvals") === "1"
+        ? {
+            page: { items: scene.waiting ? [FIXTURE_APPROVAL] : [], nextCursor: null, count: scene.waiting ? 1 : 0, elsewhere: 0 },
+            open: true,
+          }
+        : { page: { items: [], nextCursor: null, count: 0, elsewhere: 0 }, open: false },
+    ...(url.searchParams.get("approvals") === "1" ? { initialAutomations: scene.waiting ? FIXTURE_AUTOMATIONS : [] } : {}),
+    code:
+      url.pathname === "/app/assistant/code" || url.searchParams.get("code") === "1"
+        ? {
+            has: true,
+            open: true,
+            page: myAppsFixture(scene.apps ?? (state === "worst" ? "schlimm" : state === "empty" ? "leer" : "normal")).initial,
+          }
+        : url.pathname.startsWith("/app/assistant/code/")
+          ? { has: true, open: true, detail: codeProjectOf(url) }
+          : { has: true, open: false },
+    initialCodeBlock: null,
+  };
+};
+
+let browser: Browser;
+let css: string;
+let script: string;
+beforeAll(async () => {
+  const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
+  const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
+  const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
+  const build = await Bun.build({
+    entrypoints: [entry],
+    files: { [fakeLive]: fakeLiveSource },
+    target: "browser",
+    format: "esm",
+    conditions: ["browser"],
+    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    plugins: [
+      {
+        name: "assistant-v2",
+        setup(builder) {
+          builder.onResolve({ filter: /^@k2b\/cloud\/browser\/live$/ }, () => ({ path: fakeLive }));
+          builder.onLoad({ filter: /\.tsx$/ }, async ({ path }) => {
+            const result = await transformAsync(await Bun.file(path).text(), {
+              filename: path,
+              babelrc: false,
+              configFile: false,
+              presets: [typescript, [solid, { generate: "dom", hydratable: false }]],
+            });
+            return { contents: result.code, loader: "js" };
+          });
+        },
+      },
+    ],
+  });
+  if (!build.success) throw new AggregateError(build.logs, "Could not bundle the Assistant v2 harness.");
+  script = await build.outputs.find((output) => output.kind === "entry-point")!.text();
+  const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", cloud))).default;
+  const stylesheets = [resolve(import.meta.dir, "../../styles/app.css"), resolve(import.meta.dir, "../../../../../styles.css")];
+  const outputs = await Promise.all(
+    stylesheets.map(async (path) => {
+      const output = await Bun.build({ entrypoints: [path], plugins: [tailwind] });
+      if (!output.success) throw new AggregateError(output.logs, `Could not compile ${path}.`);
+      return output.outputs[0]!.text();
+    }),
+  );
+  const fonts = ["onest.css", "tabler.css"]
+    .map((file) => readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, "url($1/ui/"))
+    .join("\n");
+  const v2Css = readFileSync(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css")), "utf8");
+  css = [fonts, "@layer properties, theme, base, components, utilities;", ...outputs, v2Css].join("\n");
+  if (shots) mkdirSync(shots, { recursive: true });
+  browser = await launchBrowser();
+}, launchHookMs);
+afterAll(async () => {
+  await browser?.close();
+});
+
+/** Query completion belongs to the result total and idle feed, not its virtualized DOM row count. */
+const waitForHistoryResults = async (dialog: Locator, total: number) => {
+  await dialog.getByText(total === 1 ? "1 Chat" : `${total.toLocaleString("de")} Chats`, { exact: true }).waitFor();
+  await dialog.getByRole("feed", { name: "Alle Chats" }).and(dialog.locator('[aria-busy="false"]')).waitFor();
+};
+
+const open = async (view: View, address: string, scene: Scene = {}) => {
+  const context = await browser.newContext({
+    viewport: { width: view.width, height: view.height },
+    deviceScaleFactor: 1,
+    isMobile: view.touch,
+    hasTouch: view.touch,
+    reducedMotion: "reduce",
+    colorScheme: scene.theme ?? "light",
+    locale: "de",
+    timezoneId: "Europe/Berlin",
+  });
+  await context.addInitScript(pinPageClock, Date.parse(scene.now ?? FIXTURE_NOW));
+  const page = await context.newPage();
+  page.setDefaultTimeout(10_000);
+  const errors = pageErrors(page);
+  const unanswered: string[] = [];
+  const calls: string[] = [];
+  const posted: { path: string; body: unknown }[] = [];
+  let created = 0;
+  const sent: string[] = [];
+  let placesFail = Boolean(scene.placesFailed);
+  await page.route(`${ORIGIN}/**`, async (route: Route) => {
+    const url = new URL(route.request().url());
+    const method = route.request().method();
+    if (
+      ["/app/assistant", "/app/assistant/panel", "/app/assistant/code"].includes(url.pathname) ||
+      url.pathname.startsWith("/app/assistant/code/")
+    ) {
+      const harness = { locale: "de", props: propsOf(scene, url) };
+      const colors = [appAccentStyle(plum), appV2InkStyle(plum)].filter(Boolean).join(";");
+      return route.fulfill({
+        contentType: "text/html; charset=utf-8",
+        body:
+          `<!doctype html><html lang="de" class="${scene.theme ?? "light"}"><head><meta charset="utf-8">` +
+          `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/harness.css"></head>` +
+          `<body class="k2b-ui app-accent-scope" data-k2b-primary="ai" style="margin:0;${colors}"><div id="root"></div>` +
+          `<script>window.assistantV2Harness = ${JSON.stringify(harness).replace(/</g, "\\u003c")};</script>` +
+          `<script type="module" src="/harness.js"></script></body></html>`,
+      });
+    }
+    if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: script });
+    if (url.pathname === "/harness.css") return route.fulfill({ contentType: "text/css; charset=utf-8", body: css });
+    if (url.pathname.startsWith("/ui/")) return route.fulfill({ path: resolve(ui, "dist", url.pathname.slice(4)) });
+    calls.push(`${method} ${url.pathname}${url.search}`);
+    const conversations = fixtureConversations(scene.state ?? "usual");
+    if (method !== "GET") posted.push({ path: url.pathname, body: route.request().postDataJSON() });
+    // Gustav's settings: the person's preferences and their personalization, as the server keeps them.
+    if (url.pathname === "/api/ai/prefs" && method === "GET") return route.fulfill({ json: PREFS });
+    if (url.pathname === "/api/ai/prefs" && method === "PUT") {
+      const { about, ...rest } = route.request().postDataJSON() as { about?: Partial<typeof PREFS.about> };
+      return route.fulfill({ json: { ...PREFS, ...rest, about: { ...PREFS.about, ...about } } });
+    }
+    if (url.pathname === "/api/ai/memories" && method === "GET")
+      return route.fulfill({
+        json:
+          scene.state === "worst"
+            ? [
+                "Rechnungen von Steinwerk Nord immer gegen das Angebot prüfen, zuerst die Montagestunden, dann die Anfahrt und zuletzt die Materialpreise, und nie ohne Rücksprache einen Abzug ankündigen.",
+                "🪚 Werkstatt schließt freitags um 14 Uhr",
+                "日本の取引先には丁寧語で書く",
+                "Ö",
+              ].map((content, index) => ({
+                id: `mem${index}`,
+                shortId: `mem${index}`,
+                userId: "user-mira",
+                kind: index === 1 ? "fact" : "preference",
+                content,
+                priority: index === 0 ? "pinned" : "normal",
+                source: "user",
+                sourceConversationId: null,
+                sourceMessageId: null,
+                resourceRef: null,
+                createdAt: FIXTURE_NOW,
+                updatedAt: FIXTURE_NOW,
+              }))
+            : scene.state === "empty"
+              ? []
+              : [
+                  ["Angebote immer mit 14 Tagen Gültigkeit", "agent", "normal"],
+                  ["Lieferant für Granit ist Berger Küchen", "agent", "normal"],
+                  ["Montags keine Außentermine", "user", "pinned"],
+                ].map(([content, source, priority], index) => ({
+                  id: `mem-usual-${index}`,
+                  shortId: `memu${index}`,
+                  userId: "user-mira",
+                  kind: "preference",
+                  content,
+                  priority,
+                  source,
+                  sourceConversationId: null,
+                  sourceMessageId: null,
+                  resourceRef: null,
+                  createdAt: FIXTURE_NOW,
+                  updatedAt: FIXTURE_NOW,
+                })),
+      });
+    if (url.pathname === "/api/ai/prefs/system-prompt" && method === "GET")
+      return route.fulfill({ json: { prompt: "Du bist Gustav, der Assistent von Mira.", renderedAt: FIXTURE_NOW } });
+    if (url.pathname === "/api/ai/approval-preferences" && method === "GET") return route.fulfill({ json: { approvals: [] } });
+    if (url.pathname === "/api/ai/skills" && method === "GET")
+      return route.fulfill({ json: { skills: scene.state === "empty" ? [] : FIXTURE_SKILLS } });
+    // One Skill, as its editor reads it.
+    if (url.pathname === `/api/ai/skills/${FIXTURE_SKILLS[0]!.id}` && method === "GET")
+      return route.fulfill({
+        json: { skill: { ...FIXTURE_SKILLS[0], instructions: "Prüfe jedes Angebot.", extraFrontmatter: {}, references: [] } },
+      });
+    if (/^\/api\/ai\/skills\/[^/]+\/access$/.test(url.pathname) && method === "GET") return route.fulfill({ json: { access: [] } });
+    if (/^\/api\/ai\/skills\/[^/]+\/projects$/.test(url.pathname) && method === "GET") return route.fulfill({ json: { projects: [] } });
+    if (url.pathname.endsWith("/skills") && method === "GET") return route.fulfill({ json: { skills: [] } });
+    // A Project's settings: the models to choose from, who has access, and the save.
+    if (url.pathname === "/api/ai/models" && method === "GET") return route.fulfill({ json: PEOPLE_MODELS });
+    if (/^\/api\/ai\/projects\/[^/]+\/access$/.test(url.pathname) && method === "GET") return route.fulfill({ json: { access: [] } });
+    if (/^\/api\/ai\/projects\/[^/]+$/.test(url.pathname) && method === "PATCH") {
+      const project = fixtureProjects("usual").find((entry) => url.pathname.endsWith(`/${entry.id}`));
+      return route.fulfill({ json: { ...project, ...(route.request().postDataJSON() as object) } });
+    }
+    // Cloud's OpenAI-compatible access is on, so the settings show their tab "API-Zugang" (mockup screen 4).
+    if (url.pathname === "/api/ai/status" && method === "GET")
+      return route.fulfill({ json: { openaiApi: { enabled: true }, options: [] } });
+    // All chats: one page of the person's history, searched and filtered as the server does it.
+    if (url.pathname.endsWith("/conversations/page") && method === "GET") {
+      const q = url.searchParams.get("q")?.toLocaleLowerCase();
+      const archivedView = url.searchParams.get("archived") === "true";
+      const history =
+        scene.state === "huge"
+          ? Array.from({ length: 1000 }, (_, index) => ({
+              ...conversations[index % conversations.length]!,
+              id: `Big${index}`,
+              shortId: `Big${index}`,
+            }))
+          : conversations;
+      const items = (archivedView ? history.slice(0, 2).map((chat) => ({ ...chat, archivedAt: FIXTURE_NOW })) : history).filter(
+        (chat) => !q || chat.title.toLocaleLowerCase().includes(q),
+      );
+      const total = scene.state === "worst" && !q ? 500 : items.length;
+      const page = Number(url.searchParams.get("page") ?? "1");
+      const slice = items.slice((page - 1) * 20, page * 20);
+      return route.fulfill({ json: { items: slice, total, page, perPage: 20, hasNext: page * 20 < items.length } });
+    }
+    if (url.pathname.endsWith("/restore") && method === "POST") {
+      const id = url.pathname.split("/").at(-2);
+      return route.fulfill({ json: conversations.find((chat) => chat.id === id) ?? conversations[0] });
+    }
+    if (url.pathname === "/api/ai/conversations" && method === "POST") {
+      created++;
+      return route.fulfill({
+        status: 201,
+        json: {
+          ...conversations[0],
+          id: "New001",
+          shortId: "New001",
+          title: "Neuer Chat",
+          titleSource: "default",
+          pinnedAt: null,
+          runStatus: "idle",
+          unreadCompletion: false,
+          projectId: null,
+        },
+      });
+    }
+    if (url.pathname.startsWith("/api/approvals/") && method === "POST")
+      return route.fulfill({ json: { id: FIXTURE_APPROVAL.id, status: "approved", outcome: "approved" } });
+    const done = /^\/api\/assistant\/workspace\/conversations\/([^/]+)\/done$/.exec(url.pathname);
+    if (done && method !== "GET") {
+      const found = conversations.find((conversation) => conversation.id === done[1]);
+      return route.fulfill({ json: { ...found, isDone: true } });
+    }
+    const preview = /^\/api\/assistant\/workspace\/conversations\/([^/]+)\/preview$/.exec(url.pathname);
+    if (preview) return route.fulfill({ json: { model: "Standard", files: [{ path: "/Rechnung 2026-118.pdf" }], hasMoreSources: false } });
+    const chat = /^\/api\/ai\/conversations\/(\w+)(\/.*)?$/.exec(url.pathname);
+    if (chat) {
+      const [, , suffix = ""] = chat;
+      if (suffix === "/stream") return; // stays open like a quiet stream
+      if (suffix === "/viewed") return route.fulfill({ json: {} });
+      if (suffix === "/dictations") return route.fulfill({ json: { items: [], nextCursor: null } });
+      if (suffix === "/queue") return route.fulfill({ json: scene.busy ? FIXTURE_QUEUE : [] });
+      if (suffix === "/timeline") return route.fulfill({ json: [] });
+      const openChat = conversations.find((conversation) => conversation.id === chat[1]) ?? null;
+      if (suffix === "/draft" && method === "PUT") {
+        const body = route.request().postDataJSON() as { content: unknown; expectedRevision?: number };
+        return route.fulfill({ json: { content: body.content, revision: (body.expectedRevision ?? 0) + 1, updatedAt: FIXTURE_NOW } });
+      }
+      if (suffix === "/turns" && method === "POST") {
+        const body = route.request().postDataJSON() as { message?: string; content?: unknown };
+        sent.push(JSON.stringify(body));
+        return route.fulfill({ status: 201, json: { turn: { id: "turn9", status: "completed" }, message: FIXTURE_MESSAGES[0] } });
+      }
+      if (suffix === "/archive" && method === "POST") return route.fulfill({ status: 204 });
+      if (suffix === "" && method === "GET" && openChat) {
+        // After a message went out, the chat holds it and Gustav's finished answer: the stream has ended.
+        const answered = sent.length > 0;
+        return route.fulfill({
+          json: {
+            conversation: {
+              ...openChat,
+              ...(scene.busy ? { runStatus: "running", todoPlan: FIXTURE_TODO_PLAN } : {}),
+              draft: { content: [], revision: answered ? 9 : 0, updatedAt: FIXTURE_NOW },
+            },
+            messages: [
+              ...FIXTURE_MESSAGES.map((entry) => ({ ...entry, conversationId: openChat.id })),
+              ...(answered
+                ? [
+                    {
+                      ...FIXTURE_MESSAGES[2]!,
+                      id: "m5",
+                      shortId: "m5",
+                      seq: 5,
+                      conversationId: openChat.id,
+                      message: { role: "user", content: [{ type: "text", text: "Und die Anfahrt?" }] },
+                    },
+                    {
+                      ...FIXTURE_MESSAGES[3]!,
+                      id: "m6",
+                      shortId: "m6",
+                      seq: 6,
+                      conversationId: openChat.id,
+                      message: { role: "assistant", content: [{ type: "text", text: "Die Anfahrt war nicht vereinbart." }] },
+                    },
+                  ]
+                : []),
+            ],
+            hasMoreMessages: false,
+            activeTurn: scene.busy && !answered ? FIXTURE_RUNNING_TURN : null,
+            timeline: [],
+          },
+        });
+      }
+    }
+    const chatContext = /^\/api\/assistant\/workspace\/conversations\/(\w+)\/context$/.exec(url.pathname);
+    if (chatContext) return route.fulfill({ json: contextOf(chatContext[1]!, scene.results, scene.alarms) });
+    // A missed alarm caught up from the side panel.
+    if (method === "POST" && /\/wakeups\/[\w-]+\/catch-up$/.test(url.pathname)) return route.fulfill({ json: { ok: true } });
+    if (/^\/api\/assistant\/workspace\/projects\/\w+\/context$/.test(url.pathname))
+      return route.fulfill({
+        json: { projectId: url.pathname.split("/")[5], knowledge: [], files: [], references: [], skills: { items: [] } },
+      });
+    if (url.pathname === "/api/assistant/workspace/sidebar") {
+      const state = scene.state ?? "usual";
+      return route.fulfill({
+        json: {
+          conversations,
+          counts: {
+            unread: 0,
+            needsAttention: 0,
+            places: { total: FIXTURE_PLACE_CHATS.length, unread: 0, needsAttention: 0 },
+            hasArchived: false,
+          },
+          placeChats: placesFail
+            ? null
+            : state === "empty"
+              ? { total: 0, items: [] }
+              : { total: FIXTURE_PLACE_CHATS.length, items: FIXTURE_PLACE_CHATS },
+          projects: fixtureProjects(state),
+          doneCount: conversations.filter((conversation) => conversation.isDone).length,
+          moreConversations: state === "huge",
+          questions: scene.waiting ? FIXTURE_QUESTIONS : { items: [], count: 0 },
+        },
+      });
+    }
+    const quiet: Record<string, unknown> = {
+      "/api/ai/resources/recent": { resources: [] },
+      "/api/ai/quotas": { enabled: false, balances: [] },
+      "/api/approvals/counts": { total: 0, apps: {} },
+      "/api/assistant/workspace/web-reader": { available: false },
+      "/api/apps/badges": { total: 0, apps: {} },
+    };
+    if (url.pathname in quiet) return route.fulfill({ json: quiet[url.pathname] });
+    // A chat file's content, for a row of the side panel unfolded under Now: the mail draft Gustav wrote.
+    if (method === "GET" && /^\/api\/ai\/conversations\/\w+\/files\/content$/.test(url.pathname))
+      return route.fulfill({ contentType: "text/plain; charset=utf-8", body: FIXTURE_DRAFT_TEXT });
+    // A chat's stored tabs: a new chat (or one without a stored arrangement) has none; a change is taken.
+    if (/^\/api\/assistant\/workspace\/conversations\/\w+\/tabs$/.test(url.pathname))
+      return route.fulfill({
+        json: method === "GET" ? { state: { tabs: [], layout: null, front: null }, revision: 0 } : { conflict: false, revision: 1 },
+      });
+    // The operator's logo as the mockup draws it (a dark square with "C"), so pictures of the shell show a logo, not a
+    // blank square.
+    if (url.pathname === "/branding/logo")
+      return route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#0b0b0c"/><text x="16" y="21" text-anchor="middle" font-family="Onest, system-ui, sans-serif" font-size="14" font-weight="600" fill="#ffffff">C</text></svg>',
+      });
+    unanswered.push(`${method} ${url.pathname}`);
+    return route.fulfill({ status: 404, json: { message: "Not found" } });
+  });
+  await page.goto(`${ORIGIN}${address}`);
+  await page.waitForSelector('body[data-ready="true"]');
+  await page.evaluate(() => document.fonts.ready);
+  await settled(page);
+  return {
+    context,
+    page,
+    errors,
+    unanswered,
+    calls,
+    posted,
+    sent,
+    created: () => created,
+    recoverPlaces: () => {
+      placesFail = false;
+    },
+  };
+};
+
+/** A tab of the side panel's v2 `Tabs` by its name (its count follows the name). */
+const tab = (panel: Locator, name: string) => panel.locator(".k2-tab", { hasText: new RegExp(`^${name}\\d*$`) });
+
+/** The rules of v2 on the resting page: no outline problem and no layout finding outside the chat's own drawing. */
+const layoutProblems = async (page: Page): Promise<string[]> => {
+  await page.mouse.move(0, 0);
+  const outline = await describeV2Page(page, "[data-k2-workspace]");
+  const layout = await measureV2Layout(page, { root: "[data-k2-workspace]", skip: "[data-k2-canvas]" });
+  return [...(outline.includes("Problems (") ? [outline] : []), ...layout.problems];
+};
+
+/** Waits for something the test's routes saw; the test's own timeout bounds it. */
+const until = async (seen: () => boolean) => {
+  while (!seen()) await Bun.sleep(100);
+};
+
+/** Opens the open chat's "…" in the sidebar: its row's menu, which holds the chat's deeds now that no head does. */
+const openChatMenu = async (page: Page) => {
+  const label = await page.evaluate(() => {
+    const current = document.querySelector('[data-k2-part="Nav"] [aria-current="page"]');
+    let node = current?.parentElement ?? null;
+    while (node && !node.querySelector('button[aria-label^="Aktionen für "]')) node = node.parentElement;
+    return node?.querySelector('button[aria-label^="Aktionen für "]')?.getAttribute("aria-label") ?? null;
+  });
+  expect(label).not.toBeNull();
+  await page.locator('[data-k2-part="Nav"]').getByRole("button", { name: label!, exact: true }).click();
+  await settled(page);
+};
+
+/** The search controls a person can see: fields and buttons whose name says "search" (a folded field is 1 px). */
+const visibleSearchControls = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>("input, button, a")]
+      .filter((element) => {
+        const name = `${element.getAttribute("aria-label") ?? ""} ${element.getAttribute("placeholder") ?? ""} ${element.textContent ?? ""}`;
+        const rect = element.getBoundingClientRect();
+        return /such/i.test(name) && rect.width > 1 && rect.height > 1 && element.checkVisibility({ visibilityProperty: true });
+      })
+      .map((element) => element.getAttribute("aria-label") ?? element.textContent?.trim() ?? ""),
+  );
+
+const shoot = async (page: Page, name: string) => {
+  if (!shots) return;
+  // A font that a part uses first (Plex Mono in code) swaps in after the first paint; the picture waits for it.
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  await page.screenshot({ path: resolve(shots, `${name}.png`) });
+};
+
+describe("Assistant on v2", () => {
+  for (const view of [wide, narrow, phone])
+    for (const state of ["usual", "worst", "empty"] as const)
+      test(`${view.name} ${state}: the page keeps the v2 rules and shows no loading on its first picture`, async () => {
+        const { context, page, errors, unanswered } = await open(view, "/app/assistant", { state });
+        try {
+          await shoot(page, `${view.name}-${state}`);
+          expect(await page.locator('[data-k2-part="Loading"]').count()).toBe(0);
+          // At 1024 an open chat's path and the head's actions share the head, and v2's path does not give way
+          // before a button yet, so "Neuer Chat" is cut; #4392 lets a bar's start give way. Its own case below.
+          if (view !== narrow || state === "empty") expect(await layoutProblems(page)).toEqual([]);
+          expect(errors).toEqual([]);
+          expect(unanswered).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
+  // Mockup v2-assistant v2: a chat that delivered something holds it beside the timeline, its result and its files.
+  for (const view of [wide, phone])
+    test(`${view.name}: a chat with a result and files keeps the v2 rules, and its result is named`, async () => {
+      const { context, page, errors, unanswered } = await open(view, "/app/assistant", { results: true });
+      try {
+        await shoot(page, `${view.name}-chat-results`);
+        expect(await page.locator('[data-k2-part="Loading"]').count()).toBe(0);
+        if (view === wide) {
+          await page.getByText("Rückfrage an Berger Küchen").first().waitFor();
+          // The ported panel (mockup v2-assistant-panel-tabs, variant B): tabs as its one head, a tab only with
+          // content, 384 px at the chat's full height behind one line, and the timeline ends where it begins.
+          const panel = page.getByRole("complementary", { name: "Seitenpanel" });
+          expect(await panel.locator(".k2-tab").allTextContents()).toEqual(["Aktuell", "Dateien2", "Wecker1", "Quellen3"]);
+          expect(await panel.locator(".gv-feedgrp").allTextContents()).toEqual([
+            "10:28 · 1 Datei abgelegt, Dateien gelesen",
+            "10:20 · von dir geteilt",
+            "Als Nächstes",
+            "Projekt",
+          ]);
+          const frame = await panel.evaluate((element) => {
+            const place = element.getBoundingClientRect();
+            const timeline = element.closest(".assistant-chat-layout")!.querySelector(".assistant-chat-messages")!.getBoundingClientRect();
+            return {
+              width: place.width,
+              height: place.height,
+              layout: element.closest(".assistant-chat-layout")!.getBoundingClientRect().height,
+              timelineEnd: timeline.right,
+              start: place.left,
+            };
+          });
+          // 384 px, or the tab row's natural width where its four names need more: every tab stays whole, none in "Mehr".
+          expect(frame.width).toBeGreaterThanOrEqual(384);
+          expect(frame.width).toBeLessThanOrEqual(420);
+          expect(await panel.locator(".k2-tab[data-overflow], .k2-tab[data-k2-more]").count()).toBe(0);
+          expect(frame.height).toBe(frame.layout);
+          // The alarm stands once: under "Als Nächstes" in the panel, not again in a row above the field (QA 29).
+          await page.locator(".assistant-wakeups").waitFor({ state: "attached" });
+          await page.locator(".assistant-wakeups").waitFor({ state: "hidden" });
+          expect(frame.timelineEnd).toBeLessThanOrEqual(frame.start);
+          // Files shows the chat's files as pages, its way to add more, and Gustav's working files with the room used.
+          await tab(panel, "Dateien").click();
+          await panel.locator('.k2-tab[aria-current="page"]', { hasText: "Dateien" }).waitFor();
+          expect(await panel.locator(".gv-tile .gv-nm").allTextContents()).toEqual(["Rechnung-2026-118.pdf", "Angebot-2026-031.pdf"]);
+          await panel.getByRole("button", { name: "Dateien zur nächsten Nachricht hinzufügen" }).waitFor({ state: "visible" });
+          expect(await panel.locator(".gv-working h3").textContent()).toBe("Arbeitsdateien2");
+          await shoot(page, `${view.name}-chat-panel-files`);
+          // Alarms and Sources, as in the mockup's "Normal" state.
+          await tab(panel, "Wecker").click();
+          expect(await panel.locator(".gv-pbody .gv-nm").allTextContents()).toEqual(["Antwort von Berger prüfen"]);
+          await shoot(page, `${view.name}-chat-panel-alarms-normal`);
+          await tab(panel, "Quellen").click();
+          expect(await panel.locator(".gv-feedgrp").allTextContents()).toEqual(["Aus deiner Cloud"]);
+          expect(await panel.locator(".gv-pbody .gv-nm").allTextContents()).toEqual([
+            "Angebot 2026-031 · Berger Küchen",
+            "Berger Küchen GmbH",
+            "Buchhaltung 2026 / Belege November",
+          ]);
+          await shoot(page, `${view.name}-chat-panel-sources`);
+          // A click leaves no focus ring on the tab: v2's ring shows on keyboard focus only.
+          await settled(page);
+          expect(await tab(panel, "Quellen").evaluate((element) => getComputedStyle(element).outlineStyle)).toBe("none");
+        } else {
+          // The chat's way back leads to its Project and stands alone: the chat's own row names the chat, once.
+          expect(await page.locator('[data-k2-part="Back"]').textContent()).toContain("Buchhaltung 2026");
+          expect(await page.getByText("Rechnung 2026-118 prüfen", { exact: true }).filter({ visible: true }).count()).toBe(1);
+          // No room beside the chat: its row names it and opens the same tabs as a sheet.
+          // On the phone no panel names the alarm, so its row above the field stays.
+          await page.locator(".assistant-wakeups").waitFor({ state: "visible" });
+          const open = page.getByRole("button", { name: "Inhalte dieses Chats" });
+          expect(await open.textContent()).toBe("4");
+          await open.click();
+          const sheet = page.locator(".gv-sheet");
+          await sheet.locator('.k2-tab[aria-current="page"]', { hasText: "Aktuell" }).waitFor();
+          // All four tabs stand in the sheet at 390, as in the mockup, in every engine: none hides in "Mehr". (The
+          // sheet's tabs measure once it opens; measured while closed, WebKit kept three of them folded.)
+          expect(await sheet.locator(".k2-tab").allTextContents()).toEqual(["Aktuell", "Dateien2", "Wecker1", "Quellen3"]);
+          expect(await sheet.locator(".k2-tab[data-overflow], .k2-tab[data-k2-more]").count()).toBe(0);
+          await shoot(page, `${view.name}-chat-panel-sheet`);
+          // In the sheet a result unfolds as in the column.
+          const draft = sheet.locator(".gv-r__main", { hasText: "Rückfrage an Berger Küchen" });
+          await draft.click();
+          await sheet
+            .getByRole("listitem", { name: "Vorschau von Rückfrage an Berger Küchen" })
+            .getByText("Abweichung von 123,00 €", { exact: false })
+            .waitFor();
+          await shoot(page, `${view.name}-chat-panel-sheet-unfold`);
+          await draft.click();
+          expect(await draft.getAttribute("aria-expanded")).toBe("false");
+          await sheet.getByRole("button", { name: "Schließen" }).click();
+          await sheet.waitFor({ state: "detached" });
+        }
+        expect(await layoutProblems(page)).toEqual([]);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  test("1440: the side panel keeps the width the person left it at, folds away and comes back, and remembers both", async () => {
+    const { context, page, errors, unanswered } = await open(wide, "/app/assistant", {
+      results: true,
+      panel: { width: 460, collapsed: false },
+    });
+    try {
+      const panel = page.getByRole("complementary", { name: "Seitenpanel" });
+      expect(await panel.evaluate((element) => element.getBoundingClientRect().width)).toBe(460);
+      // The grip says its width and moves it with the keys; Enter puts it back to 384 (or the tabs' natural width).
+      const grip = panel.getByRole("separator", { name: "Breite des Seitenpanels" });
+      await grip.focus();
+      await page.keyboard.press("ArrowLeft");
+      await page.waitForFunction(() => document.querySelector(".gv-pnl")?.getBoundingClientRect().width === 468);
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => {
+        const width = document.querySelector(".gv-pnl")?.getBoundingClientRect().width ?? 0;
+        return width >= 384 && width < 468 && document.cookie.includes("assistant_chat_panel=384");
+      });
+      // The grip says the width the panel has, once it measured it again.
+      await page.waitForFunction(() => {
+        const element = document.querySelector(".gv-pnl");
+        return (
+          element !== null &&
+          element.querySelector('[role="separator"]')?.getAttribute("aria-valuenow") === String(element.getBoundingClientRect().width)
+        );
+      });
+      // Hide folds it into a button at the chat's top end, which counts what it holds; Ctrl+Alt+B brings it back.
+      await panel.getByRole("button", { name: "Seitenpanel ausblenden (Strg+Alt+B)" }).click();
+      const show = page.getByRole("button", { name: "Seitenpanel einblenden (Strg+Alt+B)" });
+      expect(await show.textContent()).toBe("4");
+      // Folded away, the panel names no alarm: the row above the field says it again.
+      await page.locator(".assistant-wakeups").waitFor({ state: "visible" });
+      const cookie = async () => (await storedCookie(page, "assistant_chat_panel"))?.value;
+      expect(await cookie()).toBe("384.c");
+      await page.keyboard.press("Control+Alt+KeyB");
+      await panel.waitFor();
+      expect(await cookie()).toBe("384");
+      // Beside the chat the panel names the alarm under "Als Nächstes": the row above the field gives way (QA 29).
+      await page.locator(".assistant-wakeups").waitFor({ state: "hidden" });
+      expect(errors).toEqual([]);
+      expect(unanswered).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+  test("1440: a missed alarm needs the person under Now and catches up from there; Alarms lists every one", async () => {
+    const { context, page, errors, unanswered, posted } = await open(wide, "/app/assistant", { alarms: true });
+    try {
+      const panel = page.getByRole("complementary", { name: "Seitenpanel" });
+      expect(await panel.locator(".k2-tab").allTextContents()).toEqual(["Aktuell", "Wecker2"]);
+      const needs = panel.getByRole("region", { name: "Braucht dich" });
+      expect(await needs.locator(".gv-nm").allTextContents()).toEqual(["Skontofrist Berger nachhaken"]);
+      expect(await panel.getByRole("region", { name: "Als Nächstes" }).locator(".gv-nm").allTextContents()).toEqual([
+        "Antwort von Berger prüfen",
+      ]);
+      await shoot(page, "1440-chat-panel-alarms");
+      const caughtUp = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/catch-up"));
+      await needs.getByRole("button", { name: "Nachholen" }).click();
+      await caughtUp;
+      expect(posted.filter((entry) => entry.path.endsWith("/catch-up"))).toHaveLength(1);
+      await tab(panel, "Wecker").click();
+      expect(await panel.locator(".gv-pbody .gv-nm").allTextContents()).toEqual([
+        "Antwort von Berger prüfen",
+        "Skontofrist Berger nachhaken",
+      ]);
+      expect(errors).toEqual([]);
+      expect(unanswered).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+  test("1440: a result under Now unfolds in place with its preview, opens large and downloads from there, and folds again", async () => {
+    const { context, page, errors, unanswered } = await open(wide, "/app/assistant", { results: true });
+    try {
+      const panel = page.getByRole("complementary", { name: "Seitenpanel" });
+      const row = panel.locator(".gv-r__main", { hasText: "Rückfrage an Berger Küchen" });
+      expect(await row.getAttribute("aria-expanded")).toBe("false");
+      await row.click();
+      expect(await row.getAttribute("aria-expanded")).toBe("true");
+      const unfolded = panel.getByRole("listitem", { name: "Vorschau von Rückfrage an Berger Küchen" });
+      expect(await row.getAttribute("aria-controls")).toBe(await unfolded.getAttribute("id"));
+      // The preview is the file itself, loaded once the row unfolds: a mail draft reads as a mail.
+      await unfolded.getByText("Abweichung von 123,00 €", { exact: false }).waitFor();
+      // The whole draft stands there, greeting and closing included: what would go out, without opening it large.
+      expect(await unfolded.locator(".gv-mailv__bd").textContent()).toBe(FIXTURE_DRAFT_TEXT.split("\n\n").slice(1).join("\n\n").trim());
+      expect(await unfolded.locator(".gv-mailv__f").allTextContents()).toEqual([
+        "Aneinkauf@berger-kuechen.example",
+        "BetreffRückfrage zu Rechnung 2026-118",
+      ]);
+      const download = unfolded.getByRole("link", { name: "Herunterladen" });
+      expect(await download.getAttribute("download")).toBe("Rueckfrage-Berger-Kuechen.eml");
+      expect(await download.getAttribute("href")).toContain("Rueckfrage-Berger-Kuechen.eml");
+      await settled(page);
+      await shoot(page, "1440-chat-panel-unfold");
+      expect(await layoutProblems(page)).toEqual([]);
+      // A second click folds it again; unfolded again, "Groß öffnen" is the way a click on the row went before: the file
+      // opens as a tab beside the chat.
+      await row.click();
+      expect(await row.getAttribute("aria-expanded")).toBe("false");
+      expect(await unfolded.count()).toBe(0);
+      await row.click();
+      await unfolded.getByRole("button", { name: "Groß öffnen" }).click();
+      await until(() => (new URL(page.url()).searchParams.get("workspace") ?? "").includes("Rueckfrage-Berger-Kuechen.eml"));
+      expect(errors).toEqual([]);
+      expect(unanswered).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+  for (const view of [wide, phone])
+    test(`${view.name}: Gustav's plan and the waiting messages stand above the field`, async () => {
+      const { context, page, errors, unanswered } = await open(view, "/app/assistant", { busy: true });
+      try {
+        await page.locator(".k2b-chat-task").getByText("Belege zählen", { exact: true }).waitFor();
+        const queue = page.getByRole("region", { name: "Vorgemerkte Nachrichten" });
+        await queue.getByText("Und schick mir die Summe je Kostenstelle als Tabelle.").waitFor();
+        // As in the mockup: the plan, then the queue, then the field, one under the other in the field's column.
+        const tops = await page.evaluate(() =>
+          [
+            ".k2b-chat-tasks",
+            ".gq",
+            ".assistant-chat-composer__column [data-k2b-chat-composer], .assistant-chat-composer__column textarea",
+          ].map((selector) => document.querySelector(selector)?.getBoundingClientRect().top ?? -1),
+        );
+        expect(tops.every((top) => top >= 0)).toBe(true);
+        expect(tops[0]! < tops[1]! && tops[1]! < tops[2]!).toBe(true);
+        expect(await page.locator(".k2b-chat-tasks__count").textContent()).toBe("2 von 5");
+        // While Gustav works the current task turns and stands out, and the bar fills in Gustav's colour (mockup).
+        const current = page.locator('.k2b-chat-task[data-status="in_progress"]');
+        expect(await current.textContent()).toContain("Belege zählen");
+        expect(Number(await current.evaluate((element) => getComputedStyle(element).fontWeight))).toBeGreaterThanOrEqual(500);
+        expect(await page.locator(".k2b-chat-tasks").getAttribute("data-paused")).toBeNull();
+        await settled(page);
+        await shoot(page, `${view.name}-chat-busy`);
+        // "Alle 2 zeigen" opens every waiting message with its ways out, in order.
+        await queue.getByRole("button", { name: "Alle 2 zeigen" }).click();
+        expect(await queue.locator(".gq-item__text > span").allTextContents()).toEqual([
+          "Und schick mir die Summe je Kostenstelle als Tabelle.",
+          "Belege der Woche zählen",
+        ]);
+        expect(await queue.getByRole("button", { name: "Entfernen" }).count()).toBe(2);
+        // The head keeps sending the next one, as in the mockup; every entry has its own.
+        expect(await queue.locator(".gq-list").getByRole("button", { name: "Jetzt senden" }).count()).toBe(2);
+        expect(await queue.locator(".gq-item__text > small").allTextContents()).toEqual(["Wecker „Belege der Woche zählen“"]);
+        expect(await queue.getByRole("button", { name: "Bearbeiten" }).count()).toBe(1);
+        await queue.getByText("Der Reihe nach.").waitFor();
+        await shoot(page, `${view.name}-chat-busy-queue`);
+        expect(await layoutProblems(page)).toEqual([]);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  for (const view of panelViews)
+    test(`${view.name}: Gustav's side panel draws the chat as the phone's page: its row, the sheet, the plan and the queue`, async () => {
+      const { context, page, errors, unanswered } = await open(view, "/app/assistant/panel", { results: true, busy: true });
+      try {
+        // No sidebar and no shell: the panel is one column beside the app.
+        expect(await page.locator('[data-k2-part="Nav"]').count()).toBe(0);
+        const queue = page.getByRole("region", { name: "Vorgemerkte Nachrichten" });
+        await queue.waitFor();
+        // The chat's own row names it and opens what it holds, once (mockup v2-assistant-panel-tabs, the phone's `.chead`).
+        expect(await page.locator(".gv-phead__title").textContent()).toBe("Rechnung 2026-118 prüfen");
+        expect(await page.locator(".assistant-context-head").count()).toBe(0);
+        const tops = await page.evaluate(() =>
+          [".k2b-chat-tasks", ".gq", ".assistant-chat-composer__column textarea", ".assistant-panel-row"].map(
+            (selector) => document.querySelector(selector)?.getBoundingClientRect().top ?? -1,
+          ),
+        );
+        expect(tops.every((top, index) => top >= 0 && (index === 0 || top > tops[index - 1]!))).toBe(true);
+        await settled(page);
+        await shoot(page, `${view.name}-chat`);
+        expect(await layoutProblems(page)).toEqual([]);
+        await page.getByRole("button", { name: "Inhalte dieses Chats" }).click();
+        const sheet = page.locator(".gv-sheet");
+        await sheet.locator('.k2-tab[aria-current="page"]', { hasText: "Aktuell" }).waitFor();
+        await settled(page);
+        await shoot(page, `${view.name}-sheet`);
+        await sheet.getByRole("button", { name: "Schließen" }).click();
+        await sheet.waitFor({ state: "detached" });
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  test("panel-390: a new chat in the side panel has no layout problem", async () => {
+    const { context, page, errors, unanswered } = await open(panelViews[1]!, "/app/assistant/panel", { open: false });
+    try {
+      await page.locator(".assistant-panel-row-end").waitFor();
+      await settled(page);
+      await shoot(page, "panel-390-new");
+      expect(await layoutProblems(page)).toEqual([]);
+      expect(errors).toEqual([]);
+      expect(unanswered).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+  for (const view of panelViews)
+    test(`${view.name}: "Waiting for you" takes the chat's place in the side panel and leads back to a chat`, async () => {
+      const { context, page, errors, unanswered } = await open(view, "/app/assistant/panel?approvals=1", { waiting: true });
+      try {
+        const pane = page.locator('[data-k2-part="Pane"][aria-label="Wartet auf dich"]');
+        await pane.getByText("Secrets", { exact: true }).waitFor();
+        await settled(page);
+        await shoot(page, `${view.name}-waiting`);
+        expect(await layoutProblems(page)).toEqual([]);
+        // The approval keeps its whole height: nothing after it starts above its end.
+        await settled(page);
+        const [card, secrets] = await Promise.all([
+          pane.locator("article.cloud-approval").first().boundingBox(),
+          pane.getByText("Secrets", { exact: true }).boundingBox(),
+        ]);
+        expect(card).not.toBeNull();
+        expect(secrets!.y).toBeGreaterThanOrEqual(card!.y + card!.height);
+        // "New chat" and "All chats" end the view, as they stand under the chat.
+        await pane.getByRole("link", { name: "Alle Chats" }).scrollIntoViewIfNeeded();
+        await settled(page);
+        await shoot(page, `${view.name}-waiting-end`);
+        expect(await pane.getByRole("link", { name: "Alle Chats" }).getAttribute("href")).toBe("/app/assistant?approvals=1");
+        expect(await pane.getByRole("button", { name: "Neuer Chat" }).count()).toBe(1);
+        const back = page.locator('[data-k2-part="Back"]');
+        await back.waitFor({ state: "visible" });
+        await back.getByRole("link").click();
+        await page.locator(".k2b-chat-composer").waitFor();
+        expect(await pane.count()).toBe(0);
+        expect(new URL(page.url()).searchParams.has("approvals")).toBe(false);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  // The views take the chat's place beside the tabs, and leave the panel's history as the page's: Back and forward and
+  // a reload show the same. A file edited in a tab keeps its draft through all of it.
+  for (const [view, path] of [...panelViews.map((each) => [each, "/app/assistant/panel"] as const), [wide, "/app/assistant"] as const])
+    test(`${view.name}: an edited file keeps its draft while Waiting for you and Code are open, and the way back shows it`, async () => {
+      const { context, page, errors } = await open(view, path, { tabs: "file", waiting: true });
+      try {
+        const tabs = page.locator('[data-k2-part="Pane"][aria-label="Offene Tabs des Chats"]');
+        const editor = tabs.locator(".k2b-content-file-view__editor textarea");
+        await editor.waitFor({ state: "attached" });
+        await editor.evaluate((field: HTMLTextAreaElement) => {
+          field.value = "Noch nicht gespeichert";
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        const draft = async () => editor.inputValue();
+        expect(await draft()).toBe("Noch nicht gespeichert");
+        const toView = async (search: string, pane: string) => {
+          await page.evaluate((href) => {
+            history.pushState(null, "", href);
+            dispatchEvent(new PopStateEvent("popstate"));
+          }, `${path}${search}`);
+          await page.locator(`[data-k2-part="Pane"][aria-label="${pane}"]`).waitFor();
+          // The view is in front; the tabs give way. In the panel they stay in the page, where the draft can be read.
+          if (path.endsWith("/panel")) expect(await draft()).toBe("Noch nicht gespeichert");
+          await tabs.waitFor({ state: path.endsWith("/panel") ? "hidden" : "detached" });
+        };
+        await toView("?approvals=1", "Wartet auf dich");
+        await page.goBack();
+        await page.locator(".k2b-chat-composer").waitFor();
+        expect(await draft()).toBe("Noch nicht gespeichert");
+        await toView("?code=1", "Code");
+        if (path.endsWith("/panel")) await page.locator('[data-k2-part="Back"]').getByRole("link").click();
+        else await page.goBack();
+        await page.locator(".k2b-chat-composer").waitFor();
+        expect(await draft()).toBe("Noch nicht gespeichert");
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  for (const view of panelViews)
+    test(`${view.name}: the panel's views stand on a reload, and Back and forward move between them and the chat`, async () => {
+      const { context, page, errors } = await open(view, "/app/assistant/panel", { waiting: true });
+      try {
+        const chat = page.locator(".k2b-chat-composer");
+        const pane = (name: string) => page.locator(`[data-k2-part="Pane"][aria-label="${name}"]`);
+        await chat.waitFor();
+        await page.goto(`${ORIGIN}/app/assistant/panel?code=1`);
+        await pane("Code").waitFor();
+        await page.goto(`${ORIGIN}/app/assistant/panel?approvals=1`);
+        await pane("Wartet auf dich").waitFor();
+        await page.reload();
+        await pane("Wartet auf dich").waitFor();
+        await page.goBack();
+        await pane("Code").waitFor();
+        await page.reload();
+        await pane("Code").waitFor();
+        await page.goForward();
+        await pane("Wartet auf dich").waitFor();
+        await page.goBack();
+        await page.goBack();
+        await chat.waitFor();
+        expect(await pane("Code").count()).toBe(0);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  // A Skill's Cloud link opens that Skill's editor in Gustav's settings: on the page as a view of the Skills tab, named
+  // in the address; the side panel, which has no settings, opens it on the page.
+  for (const [view, path] of [
+    [wide, "/app/assistant"],
+    [panelViews[1]!, "/app/assistant/panel"],
+  ] as const)
+    test(`${view.name}: a Skill's link opens that Skill's editor in the settings, named in the address`, async () => {
+      const { context, page, errors } = await open(view, `${path}?skill=skill-0`, {});
+      try {
+        await page.waitForURL(
+          (url) =>
+            url.pathname === "/app/assistant" && url.searchParams.get("prefs") === "skills" && url.searchParams.get("skill") === "skill-0",
+        );
+        await page.getByRole("heading", { level: 1, name: "Gustav-Einstellungen" }).waitFor();
+        await page.waitForFunction(() =>
+          [...document.querySelectorAll<HTMLInputElement>("input")].some((field) => field.value === "angebote-pruefen"),
+        );
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  // The editor is a view of the Skills tab: a change counts in the bar, the tab leads back to the list after asking, and
+  // Back returns to the editor.
+  for (const view of [wide, phone])
+    test(`${view.name}: a Skill's editor saves with the bar, and the Skills tab leads back to the list`, async () => {
+      const { context, page, errors } = await open(view, "/app/assistant?prefs=skills&skill=skill-0", {});
+      try {
+        let saves = 0;
+        await page.route(`${ORIGIN}/api/ai/skills/skill-0`, (route) => {
+          if (route.request().method() !== "PUT") return route.fallback();
+          saves++;
+          const body = route.request().postDataJSON() as { name: string; description: string; instructions: string };
+          return route.fulfill({ json: { skill: { ...FIXTURE_SKILLS[0], ...body, revision: 2, extraFrontmatter: {}, references: [] } } });
+        });
+        const description = page.locator("textarea").first();
+        await page.waitForFunction(() =>
+          [...document.querySelectorAll<HTMLInputElement>("input")].some((field) => field.value === "angebote-pruefen"),
+        );
+        await settled(page);
+        await shoot(page, `${view.name}-skill-editor`);
+        await description.fill("Prüft jedes Angebot vor dem Versand.");
+        const bar = page.locator('[data-k2-part="UnsavedBar"]');
+        await bar.getByRole("button", { name: "Speichern" }).click();
+        await page.getByText("Skill gespeichert").first().waitFor();
+        expect(saves).toBe(1);
+        // The tab is the way back to the list.
+        await page
+          .locator(".gp-tabs")
+          .getByRole("link", { name: /^Skills/ })
+          .click();
+        await page.waitForURL((url) => url.searchParams.get("prefs") === "skills" && !url.searchParams.has("skill"));
+        await page.getByText("rechnung-ablegen").first().waitFor();
+        await page.goBack();
+        await page.waitForURL((url) => url.searchParams.get("skill") === "skill-0");
+        await page.waitForFunction(() =>
+          [...document.querySelectorAll<HTMLInputElement>("input")].some((field) => field.value === "angebote-pruefen"),
+        );
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  // The way back leads to a chat that still loads; the person goes elsewhere before it is there.
+  for (const outcome of ["loads", "fails"] as const)
+    test(`the panel stays where the person went when the chat behind the way back ${outcome} late`, async () => {
+      const { context, page, errors } = await open(panelViews[0]!, "/app/assistant/panel", { waiting: true });
+      try {
+        await page.locator(".k2b-chat-composer").waitFor();
+        const slow = fixtureConversations("usual").find((chat) => chat.id !== FIXTURE_OPEN_ID)!.id;
+        let complete!: () => void;
+        const gate = new Promise<void>((resolve) => {
+          complete = resolve;
+        });
+        let asked = 0;
+        await page.route(`**/api/ai/conversations/${slow}`, async (route) => {
+          asked++;
+          await gate;
+          return outcome === "fails" ? route.fulfill({ status: 500, json: { error: "offline" } }) : route.fallback();
+        });
+        const go = (search: string) =>
+          page.evaluate((href) => {
+            history.pushState(null, "", href);
+            dispatchEvent(new PopStateEvent("popstate"));
+          }, `/app/assistant/panel${search}`);
+        const pane = (name: string) => page.locator(`[data-k2-part="Pane"][aria-label="${name}"]`);
+        await go(`?conversation=${slow}`);
+        await go("?code=1");
+        await pane("Code").waitFor();
+        await page.locator('[data-k2-part="Back"]').getByRole("link").click();
+        await pane("Code").waitFor({ state: "detached" });
+        await go("?approvals=1");
+        await pane("Wartet auf dich").waitFor();
+        await page.evaluate(() => document.body.setAttribute("data-same-page", ""));
+        expect(asked).toBe(2);
+        const answered = page.waitForResponse((response) => response.url().endsWith(`/api/ai/conversations/${slow}`));
+        complete();
+        await answered;
+        // Long enough for a page load that should not come.
+        await page.waitForTimeout(500);
+        expect(await page.locator("body[data-same-page]").count()).toBe(1);
+        expect(new URL(page.url()).search).toBe("?approvals=1");
+        await pane("Wartet auf dich").waitFor();
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  // A link to a Skill that is gone, or that the person may not see: the editor says it could not load, with its retry.
+  test("a Skill's link that cannot load says so in the editor's place and offers to read again", async () => {
+    const { context, page, errors } = await open(wide, "/app/assistant?skill=gone01", {});
+    try {
+      await page.getByText("Skill konnte nicht geladen werden").first().waitFor();
+      await page.getByRole("button", { name: "Erneut versuchen" }).first().waitFor();
+      await page
+        .locator(".gp-tabs")
+        .getByRole("link", { name: /^Skills/ })
+        .click();
+      await page.getByText("angebote-pruefen").first().waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+  for (const view of panelViews)
+    for (const state of ["usual", "empty"] as const)
+      test(`${view.name} ${state}: Code takes the chat's place in the side panel and leads back to a chat`, async () => {
+        const { context, page, errors, unanswered } = await open(view, "/app/assistant/panel?code=1", { state, now: APPS_NOW });
+        try {
+          const pane = page.locator('[data-k2-part="Pane"][aria-label="Code"]');
+          await pane.getByRole("button", { name: "Mit Gustav anlegen" }).waitFor();
+          await settled(page);
+          await shoot(page, `${view.name}-code-${state}`);
+          expect(await layoutProblems(page)).toEqual([]);
+          const links = pane.getByRole("link", { name: "Alle Chats" });
+          await links.scrollIntoViewIfNeeded();
+          await settled(page);
+          await shoot(page, `${view.name}-code-${state}-end`);
+          expect(await links.getAttribute("href")).toBe("/app/assistant?code=1");
+          // With an open chat the way back is that chat, without one the panel's start.
+          await page.locator('[data-k2-part="Back"]').getByRole("link").click();
+          await page.locator(".k2b-chat-composer").waitFor();
+          expect(await pane.count()).toBe(0);
+          // The address follows the chat: a reload opens it, not Code.
+          await page.waitForURL((url) => !url.searchParams.has("code"));
+          expect(errors).toEqual([]);
+          expect(unanswered).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
+  // Automationen als Code v5, a-apps: a Code that writes to its own chat names it in its row, inside the row at every
+  // width; a missing chat says it needs the person. (Held by the v1 list's surface test until that list went.)
+  for (const view of [wide, phone])
+    for (const apps of ["chat", "chat-fehlt"] as const)
+      for (const theme of ["light", "dark"] as const)
+        test(`${view.name} ${theme}: a Code's row names its chat (${apps}) inside the row`, async () => {
+          const { context, page, errors } = await open(view, "/app/assistant/code", { open: false, now: APPS_NOW, apps, theme });
+          try {
+            const row = page.locator('a[href="/app/assistant/code/c_brief1"]:visible').first();
+            await row.waitFor();
+            await settled(page);
+            // The link stands over its row (a table row on wide screens, two lines on the phone); the row carries the words.
+            const line = await row.evaluate((link) => {
+              const element = link.closest("tr, [role=row], li") ?? link.parentElement!;
+              const words = [...element.querySelectorAll("*")].find(
+                (node) => node.children.length === 0 && /in\u00a0„Morgenbriefing“|Chat fehlt/.test(node.textContent ?? ""),
+              );
+              const rect = words?.getBoundingClientRect();
+              return rect ? { right: rect.right, row: element.getBoundingClientRect().right } : null;
+            });
+            expect(line).not.toBeNull();
+            expect(line!.right).toBeLessThanOrEqual(line!.row + 0.5);
+            // The state says it needs the person, visible at every width: the phone's row shows it under the name.
+            if (apps === "chat-fehlt") await page.locator(".cp-state:visible", { hasText: "Braucht dich" }).first().waitFor();
+            expect(await layoutProblems(page)).toEqual([]);
+            await shoot(page, `${view.name}-${theme}-code-list-${apps}`);
+            expect(errors).toEqual([]);
+          } finally {
+            await context.close();
+          }
+        }, 60_000);
+  // An automation that needs a chat offers its way out in its row: reachable by keyboard, named by its action and its
+  // automation, and inside the row at every width. (Held by the v1 page's surface test until that page went.)
+  for (const view of [wide, phone])
+    test(`${view.name}: Choose a chat is a keyboard stop named by its automation, inside its row`, async () => {
+      const { context, page, errors } = await open(view, "/app/assistant?approvals=1", { waiting: true });
+      try {
+        const choose = page.getByRole("link", { name: "Chat wählen … Wochenbericht Vertrieb" });
+        await choose.waitFor();
+        await choose.focus();
+        expect(await choose.evaluate((element) => document.activeElement === element)).toBe(true);
+        await settled(page);
+        const fits = await choose.evaluate((link) => {
+          const row = link.closest('[data-k2-part="Row"]')!.getBoundingClientRect();
+          const own = link.getBoundingClientRect();
+          return own.left >= row.left - 0.5 && own.right <= row.right + 0.5 && own.top >= row.top - 0.5 && own.bottom <= row.bottom + 0.5;
+        });
+        expect(fits).toBe(true);
+        // An archived chat is restored right in its row; choosing another is the row's own link to the Code.
+        const restore = page.getByRole("button", { name: "Chat wiederherstellen Mahnungen vorbereiten" });
+        await restore.waitFor();
+        expect(await page.locator('a[href="/app/assistant/code/c_mahn01"]').count()).toBeGreaterThan(0);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  // The dialogs of a message's actions are Cloud's v2 dialogs on Gustav's v2 frames; the phone app keeps the v1 ones.
+  for (const view of [wide, phone])
+    test(`${view.name}: a message's dialogs are v2, keep a failed send open with a way to try again, and give the focus back`, async () => {
+      const { context, page, errors } = await open(view, "/app/assistant", {});
+      try {
+        let feedbackCalls = 0;
+        await page.route(`${ORIGIN}/api/ai/conversations/*/messages/*/feedback`, (route) =>
+          ++feedbackCalls === 1
+            ? route.fulfill({ status: 503, json: { code: "BUSY", message: "busy" } })
+            : route.fulfill({ json: { feedback: { rating: "down", reasons: ["incomplete"], comment: null, updatedAt: FIXTURE_NOW } } }),
+        );
+        let forkCalls = 0;
+        await page.route(`${ORIGIN}/api/ai/conversations/*/messages/*/fork`, (route) => {
+          forkCalls++;
+          return route.fulfill({ status: 503, json: { code: "BUSY", message: "busy" } });
+        });
+        // Sending a message again answers with the new message, which replaces the one that opened the dialog.
+        await page.route(`${ORIGIN}/api/ai/conversations/*/messages/*/retry`, (route) =>
+          route.fulfill({
+            json: {
+              turn: { id: "turn-again", status: "running" },
+              message: {
+                ...FIXTURE_MESSAGES[0]!,
+                id: "again1",
+                shortId: "again1",
+                seq: 1,
+                message: { role: "user", content: [{ type: "text", text: "Bitte prüfe die Rechnung 2026-118 noch einmal." }] },
+              },
+            },
+          }),
+        );
+        // The server's words and codes ("busy", "BUSY") never stand as text; the dialog says the failure once.
+        const rawCode = () => page.getByText(/^busy$/i).count();
+        const dialog = page.locator('[data-k2-part="Dialog"]');
+        const shownAndFocused = async (title: string) => {
+          await dialog.getByRole("heading", { name: title }).waitFor();
+          expect(await dialog.count()).toBe(1);
+          expect(await dialog.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+          expect(await page.locator(".k2b-panel-dialog, [data-panel-dialog]").count()).toBe(0);
+        };
+        const answer = page.locator(".k2b-chat-message").filter({ hasText: "Rechnung und Angebot verglichen" }).first();
+        await answer.hover();
+
+        // "Verbesserungswürdig": the send fails first, the dialog stays with the reason and tries again with its primary.
+        const improve = answer.getByRole("button", { name: "Verbesserungswürdig", exact: true });
+        await improve.focus();
+        await page.keyboard.press("Enter");
+        await shownAndFocused("Hilf, diese Antwort zu verbessern");
+        const send = dialog.getByRole("button", { name: "Feedback senden" });
+        expect(await send.isDisabled()).toBe(true);
+        await dialog.getByText("Unvollständig", { exact: true }).click();
+        await send.click();
+        await dialog.locator('[data-k2-part="Notice"]').waitFor();
+        await settled(page);
+        expect(await rawCode()).toBe(0);
+        await shoot(page, `${view.name}-message-feedback-failed`);
+        await dialog.getByRole("button", { name: "Noch einmal versuchen" }).click();
+        await dialog.waitFor({ state: "detached" });
+        expect(feedbackCalls).toBe(2);
+        await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label")?.startsWith("Negative Bewertung") ?? false);
+
+        // "Details zur Antwort" from the menu "Mehr": its facts in sections; Escape gives the focus back to the menu.
+        const more = answer.getByRole("button", { name: "Mehr", exact: true });
+        await more.click();
+        await page.getByRole("menuitem", { name: "Details zur Antwort" }).click();
+        await shownAndFocused("Details zur Antwort");
+        expect(await dialog.locator('[data-k2-part="Facts"]').count()).toBeGreaterThan(1);
+        await settled(page);
+        await shoot(page, `${view.name}-message-info`);
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "detached" });
+        await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Mehr");
+
+        // "In neuem Chat fortsetzen": a proposed name; a failed start says so at the field and keeps it.
+        await more.click();
+        await page.getByRole("menuitem", { name: "In neuem Chat fortsetzen" }).click();
+        await shownAndFocused("In neuem Chat fortsetzen");
+        const name = dialog.getByRole("textbox", { name: "Name des Chats" });
+        expect(await name.inputValue()).not.toBe("");
+        await dialog.getByRole("button", { name: "Chat erstellen" }).click();
+        await dialog.locator('[data-k2-part="Notice"]').getByText("Der neue Chat konnte nicht erstellt werden.").waitFor();
+        await settled(page);
+        expect(await rawCode()).toBe(0);
+        // The server failed, not the name: the field stays as it was.
+        expect(await name.getAttribute("aria-invalid")).not.toBe("true");
+        await shoot(page, `${view.name}-message-fork-failed`);
+        // Enter with an emptied name sends nothing, as the disabled button does.
+        const before = forkCalls;
+        await name.fill("");
+        await name.press("Enter");
+        await page.waitForTimeout(200);
+        expect(forkCalls).toBe(before);
+        expect(
+          await dialog
+            .getByRole("button", { name: "Noch einmal versuchen" })
+            .or(dialog.getByRole("button", { name: "Chat erstellen" }))
+            .isDisabled(),
+        ).toBe(true);
+        await dialog.getByRole("button", { name: "Abbrechen" }).click();
+        await dialog.waitFor({ state: "detached" });
+
+        // "Bearbeiten und neu senden" on the person's message: its words to change.
+        const own = page.locator(".k2b-chat-message").filter({ hasText: "Bitte prüfe die Rechnung 2026-118" }).first();
+        await own.hover();
+        await own.getByRole("button", { name: "Bearbeiten und neu senden", exact: true }).click();
+        await shownAndFocused("Bearbeiten und neu senden");
+        expect(await dialog.getByRole("textbox", { name: "Nachricht" }).inputValue()).toContain("Rechnung 2026-118");
+        await settled(page);
+        await shoot(page, `${view.name}-message-edit`);
+        // Sent again: the old message gives way, and the focus goes to the new message's action, never to the page.
+        await dialog.getByRole("textbox", { name: "Nachricht" }).fill("Bitte prüfe die Rechnung 2026-118 noch einmal.");
+        await dialog.getByRole("button", { name: "Neu senden" }).click();
+        await dialog.waitFor({ state: "detached" });
+        await page.getByText("Bitte prüfe die Rechnung 2026-118 noch einmal.").waitFor();
+        await page.waitForFunction(() => {
+          const now = document.activeElement;
+          return (
+            now !== document.body &&
+            (now?.getAttribute("aria-label") === "Bearbeiten und neu senden" || now?.closest(".k2b-chat-composer") !== null)
+          );
+        });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  test("1440 and 390: a chat with nothing to show has no panel and no row above it", async () => {
+    for (const view of [wide, phone]) {
+      const { context, page } = await open(view, "/app/assistant", {});
+      try {
+        expect(await page.locator(".gv-pnl, .gv-edgebtn, .gv-phead").count()).toBe(0);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+  for (const state of ["usual", "worst"] as const)
+    test.todo(`1024 ${state}: an open chat's head keeps "Neuer Chat" whole beside its path (#4392)`, async () => {
+      const { context, page } = await open(narrow, "/app/assistant", { state });
+      try {
+        expect(await layoutProblems(page)).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
+
+  for (const view of [phone, narrow, wide, large])
+    test(`${view.name}: Code lists the person's Code projects with state, last run and pages, each opening its project`, async () => {
+      const { context, page, errors, unanswered, created } = await open(view, "/app/assistant/code", { open: false, now: APPS_NOW });
+      try {
+        // Ported from mockup code-projekte v21 `#list`: the count and "Mit Gustav anlegen" in one bar, then the table.
+        const pane = page.locator('[data-k2-part="Pane"][aria-label="Code"]');
+        await pane.locator('a[href^="/app/assistant/code/c_"]:visible').first().waitFor();
+        await settled(page);
+        await shoot(page, `${view.name}-code-list`);
+        expect((await pane.locator(".cp-stmt").textContent())?.trim()).toBe("4 Code-Projekte");
+        // One row per Code, in the server's order, each a link to its project (the phone's rows of two lines too).
+        const rows = await pane.evaluate((root) =>
+          [...root.querySelectorAll<HTMLAnchorElement>('a[href^="/app/assistant/code/c_"]')]
+            .filter((link) => link.getClientRects().length > 0)
+            .map((link) => link.textContent?.trim() ?? ""),
+        );
+        const titles = ["Wochenbericht Vertrieb", "Rückfragen sammeln", "Stoffpreise prüfen", "Angebote nachfassen"];
+        expect(rows).toHaveLength(titles.length);
+        for (const [index, title] of titles.entries()) expect(rows[index]).toContain(title);
+        // State in words: a dot alone when all is well, colour only for what needs the person.
+        expect(await pane.locator('.cp-state[data-tone="bad"]:visible').count()).toBeGreaterThan(0);
+        if (view === phone) {
+          // On the phone the shell's bar holds the one search; "Mit Gustav anlegen" is the list's one main action.
+          expect(await page.locator(".k2-fab:visible").count()).toBe(0);
+          expect(await visibleSearchControls(page)).toHaveLength(1);
+        } else {
+          expect(await pane.locator("th:visible").allTextContents()).toEqual(["Projekt", "Zustand", "Letzter Lauf", "Seiten"]);
+        }
+        expect(await layoutProblems(page)).toEqual([]);
+        // HEAD RULE: no head row; "Mit Gustav anlegen" stands in the list's own bar, in Gustav's plum.
+        expect(await page.locator('.k2-ws-main > [data-slot="head"]:not([data-toggle-only])').count()).toBe(0);
+        const create = pane.getByRole("button", { name: "Mit Gustav anlegen" });
+        await settled(page);
+        expect(await create.evaluate((button) => getComputedStyle(button).backgroundColor)).toBe("rgb(142, 27, 111)");
+        await create.click();
+        await until(() => created() === 1);
+        await pane.waitFor({ state: "detached" });
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  for (const view of [phone, wide])
+    test(`${view.name}: without Code, two example sentences start a chat with Gustav`, async () => {
+      const { context, page, errors } = await open(view, "/app/assistant/code", { open: false, now: APPS_NOW, state: "empty" });
+      try {
+        const pane = page.locator('[data-k2-part="Pane"][aria-label="Code"]');
+        await pane.getByText("Noch kein Code.").waitFor();
+        await settled(page);
+        await shoot(page, `${view.name}-code-empty`);
+        await pane.getByRole("button", { name: /Fasse mir jeden Montag/ }).click();
+        await pane.waitFor({ state: "detached" });
+        await until(() => true);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  test("390: a chosen run is the phone's second step, with a way back to the runs", async () => {
+    const { context, page, errors } = await open(phone, "/app/assistant/code/c_woche1?tab=runs&run=00000000-0000-4000-8000-000000000001", {
+      open: false,
+    });
+    try {
+      const pane = page.locator('[data-k2-part="Pane"][aria-label="Wochenbericht Vertrieb"]');
+      await pane.getByRole("link", { name: "Läufe" }).first().waitFor();
+      await settled(page);
+      await shoot(page, "390-code-run");
+      await pane.locator(".cp-head").waitFor({ state: "hidden" });
+      await pane.locator(".cp-rleft").waitFor({ state: "hidden" });
+      await pane.getByRole("heading", { level: 3, name: /Lauf vom/ }).waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  for (const view of [phone, narrow, wide, large])
+    for (const tab of ["overview", "runs", "code"] as const)
+      test(`${view.name}: a personal Code opens as a project with its head, facts and the ${tab} view`, async () => {
+        const address = tab === "overview" ? "/app/assistant/code/c_woche1" : `/app/assistant/code/c_woche1?tab=${tab}`;
+        const { context, page, errors, unanswered } = await open(view, address, { open: false });
+        try {
+          // Ported from mockup code-projekte v21 `#detail`, `#runs`, `#files`: the tinted head with four facts and the tabs.
+          const pane = page.locator('[data-k2-part="Pane"][aria-label="Wochenbericht Vertrieb"]');
+          await pane.locator(".cp").waitFor();
+          await settled(page);
+          await shoot(page, `${view.name}-code-${tab}`);
+          const head = pane.locator(".cp-head");
+          if (!(tab === "runs" && view === phone)) {
+            await head.getByRole("heading", { level: 1, name: "Wochenbericht Vertrieb" }).waitFor();
+            expect(await head.locator(".cp-facts dt").allTextContents()).toEqual(["Automationen", "Version", "Läuft als", "Letzter Lauf"]);
+            const tabs = head.getByRole("navigation", { name: "Ansichten des Codes" });
+            expect(await tabs.locator("a").allTextContents()).toEqual(["Übersicht", "Läufe", "Dateien"]);
+            expect(await tabs.locator('a[aria-current="page"]').textContent()).toBe(
+              { overview: "Übersicht", runs: "Läufe", code: "Dateien" }[tab],
+            );
+            // Gustav's deed is plum in every app.
+            const edit = head.getByRole("button", { name: "Mit Gustav bearbeiten" });
+            if (view !== phone) expect(await edit.evaluate((button) => getComputedStyle(button).backgroundColor)).toBe("rgb(142, 27, 111)");
+          }
+          if (tab === "overview") {
+            await pane.getByRole("heading", { level: 2, name: /Letzte Läufe/ }).waitFor();
+            expect(await pane.locator(".cp-cmd").textContent()).toContain("cld code pull");
+          }
+          if (tab === "runs") {
+            // The list and the chosen run each scroll in themselves; the page itself does not scroll.
+            const scrolls = await pane.locator(".cp").evaluate((root) => root.scrollHeight <= root.clientHeight + 1);
+            expect(scrolls).toBe(true);
+            expect(await pane.locator(".cp-rrow:visible").count()).toBeGreaterThan(0);
+            // The chart above the list: one bar per day of the last 30 days; a day says its numbers on keyboard focus.
+            expect(await pane.locator(".cp-day").count()).toBe(30);
+            await pane.locator(".cp-day").last().focus();
+            await pane.locator(".cp-day").last().locator(".cp-ctip").waitFor({ state: "visible" });
+            expect(await pane.locator(".cp-day").last().getAttribute("aria-label")).toBe("heute: 2 erfolgreich, 0 fehlgeschlagen");
+          }
+          if (tab === "code") {
+            await pane.locator('[data-code-source-region="code-tab"]').waitFor();
+            expect(await pane.locator(".cp-code > div").count()).toBeGreaterThan(0);
+          }
+          expect(await layoutProblems(page)).toEqual([]);
+          expect(errors).toEqual([]);
+          expect(unanswered).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
+
+  for (const view of [phone, narrow, wide, large])
+    test(`${view.name}: a Project shows its object head and views, its chats under the composer, and its instructions and files`, async () => {
+      const { context, page, errors, unanswered } = await open(view, "/app/assistant?project=Prj03", { open: false });
+      try {
+        // Ported from mockup v2-assistant v2, screen 3: the Project's own head stands where the path bar stood.
+        const pane = page.locator('[data-k2-part="Pane"][aria-label="Buchhaltung 2026"]');
+        await pane.getByRole("heading", { level: 1, name: "Buchhaltung 2026" }).waitFor();
+        await settled(page);
+        await shoot(page, `${view.name}-project`);
+        // No path bar: the workspace keeps only its slot for the sidebar's toggle.
+        expect(await page.locator('.k2-ws-main > [data-slot="head"]:not([data-toggle-only])').count()).toBe(0);
+        // Its views, with what each holds from the server's read: three chats; two pieces of knowledge and two files.
+        const views = pane.getByRole("navigation", { name: "Ansichten des Projekts" });
+        expect((await views.getByRole("button").allTextContents()).map((label) => label.replace(/\s+/g, " ").trim())).toEqual([
+          "Chats 3",
+          "Kontext 4",
+          "Einstellungen",
+          ...(view === phone ? [] : ["Neuer Chat"]),
+        ]);
+        for (const title of ["Rechnung 2026-118 prüfen", "Mahnung an Kunde Berger formulieren", "Steuerberater: Fragen zur Umsatzsteuer"]) {
+          expect(await pane.getByRole("link", { name: title }).count()).toBe(1);
+          // Each chat's settings in its row's menu, as the mockup's ⋯.
+          expect(await pane.getByRole("button", { name: `Aktionen für „${title}“` }).count()).toBe(1);
+        }
+        expect(await page.getByPlaceholder("Neuen Chat in Buchhaltung 2026 beginnen").count()).toBe(1);
+        const side = pane.getByRole("complementary", { name: "Projektkontext" });
+        await side.waitFor({ state: view === phone ? "hidden" : "visible" });
+        if (view !== phone) {
+          expect(await side.locator(".gp-shead h2").allTextContents()).toEqual(["Anweisungen", "Dateien2"]);
+          expect(await side.getByRole("button", { name: "Oktober.pdf" }).count()).toBe(1);
+          // "Neuer Chat" starts the Project's chat where it is written: in its composer.
+          await views.getByRole("button", { name: "Neuer Chat" }).click();
+          await page.waitForFunction(() => Boolean(document.activeElement?.closest(".gp-composer")));
+        }
+        // Context holds everything else of the Project (v1's column), so no way of it is lost.
+        await views.getByRole("button", { name: /^Kontext/ }).click();
+        await pane.getByRole("button", { name: "Mahnstufen und Fristen", exact: true }).waitFor();
+        expect(await page.locator(".k2-fab:visible").count()).toBe(0);
+        expect(await layoutProblems(page)).toEqual([]);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  /** break-ui: every screen with the worst realistic data and with none; each break is named, by screen and width. */
+  const SCREENS = [
+    { name: "apps", address: "/app/assistant/code", pane: "Code", states: ["worst", "empty"] },
+    {
+      name: "project",
+      address: "/app/assistant?project=Prj09",
+      pane: "Sanierung Altbau Hauptstraße 12 mit Denkmalschutzauflagen und Fördermitteln",
+      states: ["worst"],
+    },
+    { name: "project-empty", address: "/app/assistant?project=Prj01", pane: "Werkstatt Angebote", states: ["empty"] },
+    { name: "prefs", address: "/app/assistant?prefs=personalization", pane: "Personalisieren", states: ["worst", "empty"] },
+    { name: "project-settings", address: "/app/assistant?project=Prj09&settings=1", pane: "Projekt-Einstellungen", states: ["worst"] },
+  ] as const;
+  for (const view of [phone, wide])
+    test(`${view.name} break-ui: every Assistant screen holds its worst and its empty data`, async () => {
+      const breaks: Record<string, string[]> = {};
+      for (const screen of SCREENS)
+        for (const state of screen.states) {
+          // My apps & automations reads its own day; the page clock follows it, as in the apps test.
+          const { context, page, errors, unanswered } = await open(view, screen.address, {
+            state,
+            open: false,
+            ...(screen.name === "apps" ? { now: APPS_NOW } : {}),
+          });
+          try {
+            const pane = page.locator(`[data-k2-part="Pane"][aria-label="${screen.pane}"]`).first();
+            await pane.waitFor({ timeout: 10_000 }).catch(() => undefined);
+            await settled(page);
+            await shoot(page, `${view.name}-break-${screen.name}-${state}`);
+            const found = [
+              ...((await pane.count()) === 0 ? [`no pane "${screen.pane}"`] : []),
+              ...(await layoutProblems(page)),
+              ...errors,
+              ...unanswered.map((entry) => `unanswered ${entry}`),
+            ];
+            if (found.length) breaks[`${screen.name} ${state}`] = found;
+          } finally {
+            await context.close();
+          }
+        }
+      if (view === wide) {
+        // All chats: the worst history of 500 chats, opened from the sidebar.
+        const { context, page, errors, unanswered } = await open(view, "/app/assistant", { state: "worst" });
+        try {
+          await page.locator('[data-k2-part="Nav"]').getByText("Alle Chats", { exact: true }).click();
+          await page.getByRole("dialog", { name: "Alle Chats" }).locator(".gc-r").first().waitFor();
+          await settled(page);
+          await shoot(page, `${view.name}-break-all-chats-worst`);
+          const found = [...(await layoutProblems(page)), ...errors, ...unanswered.map((entry) => `unanswered ${entry}`)];
+          if (found.length) breaks["all-chats worst"] = found;
+        } finally {
+          await context.close();
+        }
+      }
+      expect(breaks).toEqual({});
+    }, 240_000);
+
+  test("on the phone the chat fills the screen and its composer stands in view", async () => {
+    const { context, page, errors } = await open(phone, "/app/assistant");
+    try {
+      // A chat's main action is its composer: nothing floats over it.
+      expect(await page.locator(".k2-fab:visible").count()).toBe(0);
+      // One search on the phone: the shell's bar; the head's field folds into it.
+      expect(await visibleSearchControls(page)).toHaveLength(1);
+      const composer = page.locator(".assistant-chat-composer");
+      const rect = await composer.boundingBox();
+      expect(rect && rect.y + rect.height <= phone.height).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("New chat at the top of the sidebar starts a chat", async () => {
+    const { context, page, errors, created } = await open(wide, "/app/assistant");
+    try {
+      // HEAD RULE: no head row; search and New chat are the two symbols at the top of the sidebar.
+      expect(await page.locator('.k2-ws-main > [data-slot="head"]:not([data-toggle-only])').count()).toBe(0);
+      const nav = page.locator('[data-k2-part="Nav"]');
+      await nav.getByRole("button", { name: "Alle Chats durchsuchen" }).waitFor({ state: "visible" });
+      await nav.getByRole("button", { name: "Neuer Chat" }).click();
+      await page.waitForURL(/conversation=New001/);
+      expect(created()).toBe(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a message goes out from the composer in the v2 pane", async () => {
+    const { context, page, errors, sent, posted } = await open(wide, "/app/assistant");
+    try {
+      const field = page.locator(".assistant-chat-composer textarea").first();
+      await field.fill("Und die Anfahrt?");
+      await field.press("Enter");
+      await until(() => sent.length > 0);
+      // The answer streams through Cloud's shared chat parts (tested with them); here the turn goes out with its text.
+      expect(posted.some((entry) => entry.path.endsWith("/draft") && JSON.stringify(entry.body).includes("Und die Anfahrt?"))).toBe(true);
+      expect(sent).toHaveLength(1);
+      expect(await field.inputValue()).toBe("");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("Waiting for you keeps the v2 rules, and an approval is decided in place", async () => {
+    for (const view of [wide, phone]) {
+      const { context, page, errors, posted } = await open(view, "/app/assistant?approvals=1", { waiting: true });
+      try {
+        await shoot(page, `${view.name}-waiting`);
+        expect(await layoutProblems(page)).toEqual([]);
+        expect(await page.getByText("Version 2 von „Lagerliste exportieren“ einschalten").count()).toBe(1);
+        expect(await page.getByRole("button", { name: "Chat wiederherstellen" }).count()).toBe(1);
+        // One count of what waits: the sidebar's badge and the page's statement say the same, the server's count (5),
+        // although the page's first lists hold fewer questions than that.
+        if (view === wide) {
+          expect(await page.locator('[data-k2-part="Nav"] a[href="/app/assistant?approvals=1"] .k2-ni-count').textContent()).toBe("5");
+          expect(await page.locator('[data-k2-part="StatusRow"]').textContent()).toContain("5 offen");
+        }
+        if (view === wide) {
+          await page.getByRole("button", { name: "Rückfrage zu Rechnung 2026-118 an Frau Berger senden" }).click();
+          await until(() => posted.some((entry) => entry.path.startsWith("/api/approvals/")));
+          expect(posted.some((entry) => entry.path.startsWith("/api/approvals/"))).toBe(true);
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 90_000);
+
+  // The chat's settings are a v2 dialog: its name, description and pin, how search finds it. A failed save keeps the
+  // dialog with the reason; the saved chat says so, and the focus goes back to the chat's menu.
+  test("a chat is renamed in its v2 settings from its row's menu, a failed save stays with its reason", async () => {
+    const { context, page, errors } = await open(wide, "/app/assistant");
+    try {
+      let saves = 0;
+      await page.route(`${ORIGIN}/api/ai/conversations/*/enrichment`, (route) =>
+        route.fulfill({
+          json: {
+            status: { enrichedAt: FIXTURE_NOW, dirty: false, keywords: ["Rechnung", "Angebot", "Montage"] },
+            runs: [
+              {
+                id: "run1",
+                status: "ok",
+                trigger: "auto",
+                modelId: "m",
+                durationMs: 1840,
+                keywordsCount: 3,
+                titleUpdated: false,
+                error: null,
+                createdAt: FIXTURE_NOW,
+              },
+            ],
+          },
+        }),
+      );
+      await page.route(`${ORIGIN}/api/ai/conversations/${FIXTURE_OPEN_ID}`, (route) => {
+        if (route.request().method() !== "PATCH") return route.fallback();
+        saves++;
+        // An unknown code first, then a chat that is gone: the server's words are English and stay out.
+        if (saves === 1) return route.fulfill({ status: 503, json: { code: "BUSY", message: "busy" } });
+        if (saves === 2) return route.fulfill({ status: 404, json: { code: "NOT_FOUND", message: "Conversation not found" } });
+        const body = route.request().postDataJSON() as { title: string };
+        const chat = fixtureConversations("usual").find((each) => each.id === FIXTURE_OPEN_ID)!;
+        return route.fulfill({ json: { ...chat, title: body.title } });
+      });
+      await openChatMenu(page);
+      await page.getByRole("menuitem", { name: "Chat bearbeiten …" }).click();
+      const dialog = page.locator('[data-k2-part="Dialog"]');
+      await dialog.getByRole("heading", { name: "Chat-Einstellungen" }).waitFor();
+      // The chat's menu closed as the settings opened; it does not wait open behind them.
+      await page.getByRole("menu").waitFor({ state: "detached" });
+      const name = dialog.getByRole("textbox", { name: "Name" });
+      await dialog.getByText("Rechnung", { exact: true }).waitFor();
+      await settled(page);
+      await shoot(page, "1440-chat-settings");
+      expect(await dialog.getByRole("button", { name: "Speichern" }).isDisabled()).toBe(true);
+      await name.fill("Rechnung 2026-118 geprüft");
+      await dialog.getByRole("button", { name: "Speichern" }).click();
+      // The notice says the failure in the page's words: alone for a code it does not know, with the reason for one it does.
+      const notice = dialog.locator('[data-k2-part="Notice"]');
+      await notice.getByText("Der Chat konnte nicht gespeichert werden.", { exact: false }).waitFor();
+      expect((await notice.textContent())?.trim()).toBe("Der Chat konnte nicht gespeichert werden. Deine Änderungen sind noch da.");
+      await dialog.getByRole("button", { name: "Speichern" }).click();
+      await notice.getByText("Diesen Chat gibt es nicht mehr.", { exact: false }).waitFor();
+      expect(await notice.textContent()).not.toContain("not found");
+      expect(await name.inputValue()).toBe("Rechnung 2026-118 geprüft");
+      await settled(page);
+      await shoot(page, "1440-chat-settings-failed");
+      await dialog.getByRole("button", { name: "Speichern" }).click();
+      await dialog.waitFor({ state: "detached" });
+      expect(saves).toBe(3);
+      await page.getByText("Chat gespeichert").first().waitFor();
+      await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label")?.startsWith("Aktionen für ") ?? false);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a Project's chat is archived from its settings after a red question that names the discarded queue", async () => {
+    const { context, page, errors, posted } = await open(wide, "/app/assistant?project=Prj03", { open: false });
+    try {
+      const pane = page.locator('[data-k2-part="Pane"][aria-label="Buchhaltung 2026"]');
+      await pane.getByRole("button", { name: "Aktionen für „Rechnung 2026-118 prüfen“" }).click();
+      await page.getByRole("menuitem", { name: "Rechnung 2026-118 prüfen bearbeiten" }).click();
+      const dialog = page.locator('[data-k2-part="Dialog"]');
+      await dialog.getByRole("heading", { name: "Chat-Einstellungen" }).waitFor();
+      await dialog.getByRole("button", { name: "Weitere Aktionen" }).click();
+      await page.getByRole("menuitem", { name: "Chat archivieren" }).click();
+      // Its queue is not known here, so the question says waiting messages go, and its button is red.
+      const question = page.getByRole("alertdialog");
+      await question.getByText("Wartende Nachrichten werden verworfen.", { exact: false }).waitFor();
+      const yes = question.getByRole("button", { name: "Chat archivieren" });
+      expect(await yes.getAttribute("data-danger")).toBe("");
+      await yes.click();
+      await question.waitFor({ state: "detached" });
+      await page.getByText("Chat archiviert").first().waitFor();
+      expect(posted.filter((entry) => /^\/api\/ai\/conversations\/[^/]+\/archive$/.test(entry.path))).toHaveLength(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a chat is archived after the question and the page leaves it", async () => {
+    const { context, page, errors, posted } = await open(wide, "/app/assistant");
+    try {
+      await openChatMenu(page);
+      await page.getByRole("menuitem", { name: "Archivieren …" }).click();
+      await page.getByRole("alertdialog").getByRole("button", { name: "Chat archivieren" }).click();
+      await page.waitForURL((url) => !url.search.includes("conversation="));
+      expect(posted.some((entry) => entry.path === "/api/ai/conversations/Tod003/archive")).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("the sidebar's search symbol opens Cloud's search with the Assistant's chats as its scope, no field of its own", async () => {
+    const { context, page, errors } = await open(wide, "/app/assistant");
+    try {
+      expect(await page.getByRole("searchbox").count()).toBe(0);
+      await page.locator('[data-k2-part="Nav"]').getByRole("button", { name: "Alle Chats durchsuchen" }).click();
+      const searches = await page.waitForFunction(
+        () =>
+          (window as unknown as { assistantV2Searches: unknown[] }).assistantV2Searches.length > 0 &&
+          (window as unknown as { assistantV2Searches: unknown[] }).assistantV2Searches,
+      );
+      expect(JSON.stringify(await searches.jsonValue())).toContain('"appId":"assistant"');
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("on the phone the shell's menu gets the sidebar's entries, chats with their deeds", async () => {
+    const { context, page, errors } = await open(phone, "/app/assistant");
+    try {
+      await shoot(page, "390-chat");
+      // The shell's phone menu reads what the page provides; its own rendering is the shell's and tested there.
+      const items = await page.evaluate(() => {
+        type Item = { label: string; href?: string; actions?: { label: string }[]; children?: Item[] };
+        const state = (window as unknown as { __cloudWorkspaceNavigation?: { label: string; navigation: { items: () => Item[] } } })
+          .__cloudWorkspaceNavigation;
+        const flat = (list: Item[]): Item[] => list.flatMap((item) => [item, ...flat(item.children ?? [])]);
+        return state ? { label: state.label, items: flat(state.navigation.items()) } : null;
+      });
+      expect(items?.label).toBe("Gustav");
+      const chat = items?.items.find((item) => item.label === "Urlaubsplanung Dezember");
+      expect(chat?.href).toBe("/app/assistant?conversation=Yes001");
+      expect(chat?.actions?.map((action) => action.label)).toContain("Chat bearbeiten …");
+      expect(items?.items.some((item) => item.label === "Werkstatt Angebote")).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("measure: elements on the first picture, usual and the most open chats the sidebar lists", async () => {
+    for (const state of ["usual", "huge"] as const) {
+      const started = performance.now();
+      const { context, page, errors } = await open(wide, "/app/assistant", { state });
+      try {
+        const ready = Math.round(performance.now() - started);
+        // The end of the bounded list: "Weitere Chats …" in the picture.
+        if (state === "huge") await page.getByRole("button", { name: "Weitere Chats …" }).scrollIntoViewIfNeeded();
+        await shoot(page, `1440-measure-${state}`);
+        const counts = await page.evaluate(() => ({
+          all: document.querySelectorAll("*").length,
+          nav: document.querySelectorAll('[data-k2-part="Nav"] *').length,
+          loading: document.querySelectorAll('[data-k2-part="Loading"]').length,
+        }));
+        console.log(`measure ${state}: ready ${ready} ms, elements ${counts.all}, in the sidebar ${counts.nav}, loading ${counts.loading}`);
+        expect(counts.loading).toBe(0);
+        if (state === "huge") {
+          expect(await page.getByRole("button", { name: "Weitere Chats …" }).count()).toBe(1);
+          // The sidebar's bound keeps the page small: its 40 chats stay under 1,200 elements.
+          expect(counts.all).toBeLessThan(1_200);
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 90_000);
+
+  // One pane at a time on the phone, as in v1: the one in front is the detail, and the other one gives way.
+  test("on the phone a stored tab stays behind the chat on the first picture, and the composer stands in view", async () => {
+    const { context, page, errors } = await open(phone, "/app/assistant", { tabs: true });
+    try {
+      expect(await page.locator('[data-k2-part="Pane"][aria-label="Chat"]').getAttribute("data-detail")).toBe("");
+      await page.locator('[data-k2-part="Pane"][aria-label="Offene Tabs des Chats"]').waitFor({ state: "hidden" });
+      const composer = await page.locator(".assistant-chat-composer").boundingBox();
+      expect(composer && composer.y + composer.height <= phone.height).toBe(true);
+      await shoot(page, "390-chat-with-tabs");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  const openInThisChat = async (page: Page, phoneMenu = false) => {
+    if (phoneMenu) {
+      // The phone has no sidebar: the shell's menu holds the open chat's row with its deeds (tested in the shell); the
+      // deed runs as a tap there would run it.
+      const ran = await page.evaluate(async () => {
+        type Item = { id: string; label: string; active?: boolean; actions?: Item[]; children?: Item[] };
+        const state = (
+          window as unknown as {
+            __cloudWorkspaceNavigation?: { navigation: { items: () => Item[]; activate: (id: string) => Promise<void> } };
+          }
+        ).__cloudWorkspaceNavigation;
+        const flat = (list: Item[]): Item[] => list.flatMap((item) => [item, ...flat(item.children ?? [])]);
+        const open = flat(state?.navigation.items() ?? []).find((item) => item.active && item.actions?.length);
+        const deed = open?.actions?.find((action) => action.label === "In diesem Chat");
+        if (!state || !deed) return false;
+        await state.navigation.activate(deed.id);
+        return true;
+      });
+      expect(ran).toBe(true);
+      return;
+    }
+    await openChatMenu(page);
+    await page.getByRole("menuitem", { name: "In diesem Chat" }).click();
+  };
+
+  test("wide: In diesem Chat opens the chat's context as a tab beside the chat, and the chat stays", async () => {
+    const { context, page, errors } = await open(wide, "/app/assistant");
+    try {
+      await openInThisChat(page);
+      const tabs = page.locator('[data-k2-part="Pane"][aria-label="Offene Tabs des Chats"]');
+      await tabs.waitFor();
+      await tabs.getByText("Kontext").first().waitFor();
+      expect(await page.locator('[data-k2-part="Pane"][aria-label="Chat"]').count()).toBe(1);
+      await page.locator(".assistant-chat-composer").waitFor({ state: "visible" });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("phone: In diesem Chat is the page with exactly one way back, which returns to the chat with the focus", async () => {
+    const { context, page, errors } = await open(phone, "/app/assistant");
+    try {
+      await openInThisChat(page, true);
+      const detail = page.locator('[data-k2-part="Pane"][aria-label="Offene Tabs des Chats"][data-detail]');
+      await detail.waitFor();
+      await page.locator('[data-k2-part="Pane"][aria-label="Chat"]').waitFor({ state: "hidden" });
+      // One way back: the pane's own; v1's "back to the chat" above the tabs stays away.
+      const back = page.locator('[data-k2-part="Back"]').filter({ visible: true });
+      expect(await back.count()).toBe(1);
+      expect(await page.locator(".artifact-mobile-toggle").filter({ visible: true }).count()).toBe(0);
+      // Said once: the tab chip names "Kontext"; its content is v2's sections of rows (the chat's Project first).
+      await detail.locator('[data-k2-part="Section"]').first().waitFor();
+      // The pane's own heading stays for assistive technology only (1 px), so the eye reads "Kontext" once.
+      const seen = await detail.evaluate(
+        (pane) =>
+          [...pane.querySelectorAll("*")].filter(
+            (element) =>
+              element.childElementCount === 0 && element.textContent?.trim() === "Kontext" && element.getBoundingClientRect().width > 2,
+          ).length,
+      );
+      expect(seen).toBe(1);
+      expect(await detail.locator('[data-k2-part="Row"]', { hasText: "Projektanweisungen" }).count()).toBe(1);
+      // A long memory keeps its row short, as v1 clamped it: at most three lines of text.
+      const longMemory = detail.locator('[data-k2-part="Row"]', { hasText: "Bei Abweichungen" });
+      await longMemory.waitFor();
+      expect((await longMemory.boundingBox())?.height ?? 0).toBeLessThanOrEqual(80);
+      await shoot(page, "390-in-this-chat");
+      await back.getByRole("button").or(back.getByRole("link")).first().click();
+      // Back in the chat, the tabs give way: one pane at a time.
+      await page.locator('[data-k2-part="Pane"][aria-label="Offene Tabs des Chats"]').waitFor({ state: "hidden" });
+      await page.locator(".assistant-chat-composer").waitFor({ state: "visible" });
+      await page.waitForFunction(() => document.activeElement !== document.body);
+      expect(await page.evaluate(() => document.activeElement?.closest(".assistant-chat-composer") !== null)).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("All chats holds a thousand chats in one list: scrolling asks for the next pages, and the rendered rows stay bounded", async () => {
+    const { context, page, errors, unanswered, calls } = await open(wide, "/app/assistant", { state: "huge" });
+    try {
+      // A long history: the sidebar's "Weitere Chats …" opens All chats.
+      await page.locator('[data-k2-part="Nav"]').getByText("Weitere Chats …", { exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "Alle Chats" });
+      await dialog.locator(".gc-r").first().waitFor();
+      const pages = () => calls.filter((call) => call.includes("/conversations/page?") && call.includes("perPage=20"));
+      const highest = () => Math.max(0, ...pages().map((call) => Number(/[?&]page=(\d+)/.exec(call)?.[1] ?? 0)));
+      // The feed fills its window (520 px and 600 px overscan each side) by itself; every scroll to the end asks for the
+      // next page of twenty, never all of them.
+      for (let round = 0; round < 3; round++) {
+        const next = highest() + 1;
+        const loaded = page.waitForResponse(
+          (response) => response.url().includes("/conversations/page") && new RegExp(`[?&]page=${next}(&|$)`).test(response.url()),
+        );
+        await dialog.evaluate((root) => {
+          const scroller = [...root.querySelectorAll<HTMLElement>("*")].find((element) => element.scrollHeight > element.clientHeight + 4);
+          scroller?.scrollTo({ top: scroller.scrollHeight });
+        });
+        await loaded;
+      }
+      expect(highest()).toBeLessThan(10);
+      expect(await dialog.locator(".gc-r").count()).toBeLessThanOrEqual(45);
+      await dialog.getByText("1.000 Chats", { exact: true }).waitFor();
+      expect(errors).toEqual([]);
+      expect(unanswered).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  for (const view of [wide, narrow])
+    test(`${view.name}: All chats opens as a v2 dialog, searches, and restores an archived chat`, async () => {
+      const { context, page, errors, unanswered, posted } = await open(view, "/app/assistant");
+      try {
+        await page.locator('[data-k2-part="Nav"]').getByText("Alle Chats", { exact: true }).click();
+        const dialog = page.getByRole("dialog", { name: "Alle Chats" });
+        // Ported from mockup screen 6: the views Offen · Erledigt · Archiv, the search and one filter, chats by day.
+        await dialog.locator(".gc-r").first().waitFor();
+        await settled(page);
+        await shoot(page, `${view.name}-all-chats`);
+        const views = dialog.getByRole("navigation", { name: "Welche Chats" });
+        expect((await views.getByRole("button").allTextContents()).map((label) => label.replace(/\d+/g, "").trim())).toEqual([
+          "Offen",
+          "Erledigt",
+          "Archiv",
+        ]);
+        expect(await views.getByRole("button", { name: /^Offen/ }).getAttribute("aria-current")).toBe("page");
+        // Every view says how many chats it holds, as the mockup does.
+        await views.getByRole("button", { name: /^Archiv\s*\d/ }).waitFor();
+        await views.getByRole("button", { name: /^Erledigt\s*\d/ }).waitFor();
+        // One list without pages: Cloud's VirtualFeed renders the rows in view, the days head their first chat, and the
+        // foot says how many chats the view holds.
+        expect(await dialog.locator(".gc-r").count()).toBeGreaterThan(4);
+        expect(await dialog.locator(".gc-day").count()).toBeGreaterThan(0);
+        expect(await dialog.getByRole("button", { name: "Weiter" }).count()).toBe(0);
+        // The search narrows the page as the server does.
+        await dialog.getByRole("searchbox").fill("Rechnung");
+        await waitForHistoryResults(dialog, 1);
+        expect(await dialog.locator(".gc-r").first().textContent()).toContain("Rechnung 2026-118 prüfen");
+        // Archived chats are restored from their row.
+        await dialog.getByRole("searchbox").fill("");
+        // Clearing is debounced; the feed may already have loaded more than one page when it completes.
+        await waitForHistoryResults(dialog, fixtureConversations("usual").length);
+        const archive = views.getByRole("button", { name: /^Archiv/ });
+        await archive.click();
+        await views
+          .locator('button[aria-current="page"]')
+          .filter({ hasText: /^Archiv/ })
+          .waitFor();
+        await dialog.getByRole("button", { name: "Chat wiederherstellen" }).first().waitFor({ state: "attached" });
+        await settled(page);
+        await shoot(page, `${view.name}-all-chats-archived`);
+        await dialog.getByRole("button", { name: "Chat wiederherstellen" }).first().click();
+        await until(() => posted.some((entry) => entry.path.endsWith("/restore")));
+        expect(posted.some((entry) => entry.path.endsWith("/restore"))).toBe(true);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  for (const view of [wide, narrow])
+    test(`${view.name}: Personalize opens Gustav's settings as a page whose tabs live in the address`, async () => {
+      const { context, page, errors, unanswered, posted } = await open(view, "/app/assistant");
+      try {
+        await page.locator('[data-k2-part="Nav"]').getByText("Personalisieren", { exact: true }).click();
+        const pane = page.locator('[data-k2-part="Pane"][aria-label="Personalisieren"]');
+        // Ported from mockup screen 4: the object head names the page; its tabs are links in the address.
+        await pane.getByRole("heading", { level: 1, name: "Gustav-Einstellungen" }).waitFor();
+        await until(() => page.url().includes("?prefs=personalization"));
+        expect(new URL(page.url()).search).toBe("?prefs=personalization");
+        await settled(page);
+        await shoot(page, `${view.name}-prefs`);
+        // Counts only where the mockup has one (Skills); three memories need no search, and the learning activity waits
+        // behind the learning switch's ⋯.
+        await pane.getByRole("link", { name: "Skills 4" }).waitFor();
+        expect(await pane.getByRole("searchbox", { name: "Erinnerungen durchsuchen" }).count()).toBe(0);
+        expect(await pane.getByRole("button", { name: "Lernaktivität" }).count()).toBe(1);
+        // Mockup screen 4 leads with "Über dich": a changed name brings Cloud's bar, and Speichern sends the field alone.
+        const callName = pane.getByRole("textbox", { name: "So nennt dich Gustav" });
+        expect(await callName.inputValue()).toBe("Mira");
+        await callName.fill("Mira Solberg");
+        await pane.locator('[data-k2-part="UnsavedBar"]').getByRole("button", { name: "Speichern" }).click();
+        await until(() => posted.some((entry) => entry.path === "/api/ai/prefs"));
+        expect(posted.find((entry) => entry.path === "/api/ai/prefs")?.body).toEqual({
+          about: {
+            name: "Mira Solberg",
+            role: "Ich leite die Werkstatt Solberg, Küchen und Treppen nach Maß, 6 Leute.",
+            answerStyle: "short",
+          },
+        });
+        await pane.locator('[data-k2-part="UnsavedBar"]').waitFor({ state: "detached" });
+        // v2's Select shows the chosen style in its button.
+        expect(await pane.getByRole("combobox", { name: "So soll Gustav antworten" }).textContent()).toContain("Kurz und direkt");
+        // Personalization's switches save with Cloud's bar: a change brings it, Verwerfen takes it back.
+        const use = pane.getByRole("switch", { name: "In Gustav-Chats verwenden" });
+        expect(await use.getAttribute("aria-checked")).toBe("true");
+        await use.click();
+        const bar = pane.locator('[data-k2-part="UnsavedBar"]');
+        await bar.waitFor();
+        await shoot(page, `${view.name}-prefs-unsaved`);
+        await bar.getByRole("button", { name: "Verwerfen" }).click();
+        await bar.waitFor({ state: "detached" });
+        expect(await use.getAttribute("aria-checked")).toBe("true");
+        await pane.getByRole("link", { name: "Chat" }).click();
+        await until(() => page.url().includes("?prefs=chat"));
+        expect(new URL(page.url()).search).toBe("?prefs=chat");
+        await pane.getByText("Nächste Nachricht vorschlagen").waitFor();
+        // Every tab draws its parts on the page, none of them only a dialog could hold.
+        for (const tab of ["Skills", "System-Prompt", "Freigaben", "API-Zugang", "Personalisierung"]) {
+          await pane.getByRole("link", { name: tab }).click();
+          await settled(page);
+          await shoot(page, `${view.name}-prefs-${tab.toLowerCase()}`);
+          expect(await pane.textContent()).not.toContain("[object Object]");
+        }
+        await pane.getByRole("link", { name: "Chat" }).click();
+        await until(() => page.url().includes("?prefs=chat"));
+        await pane.getByRole("link", { name: "Personalisierung" }).click();
+        await until(() => page.url().includes("?prefs=personalization"));
+        // Back returns to the tab before.
+        await page.goBack();
+        await until(() => page.url().includes("?prefs=chat"));
+        expect(new URL(page.url()).search).toBe("?prefs=chat");
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  test("phone: Gustav's settings and a Project's settings keep the v2 rules: one column, the words above the fields", async () => {
+    for (const [name, address, heading] of [
+      ["prefs", "/app/assistant?prefs=personalization", "Gustav-Einstellungen"],
+      ["project-settings", "/app/assistant?project=Prj03&settings=1", "Buchhaltung 2026"],
+    ] as const) {
+      const { context, page, errors, unanswered } = await open(phone, address, { open: false });
+      try {
+        await page.getByRole("heading", { level: 1, name: heading }).waitFor();
+        await settled(page);
+        await shoot(page, `390-${name}`);
+        if (name === "project-settings") {
+          await page.locator('[data-k2-part="Select"]').first().scrollIntoViewIfNeeded();
+          await shoot(page, "390-project-settings-model");
+        }
+        // One column on the phone: a section's words stand above its fields, never beside them.
+        const columns = await page
+          .locator(".gs-sec")
+          .first()
+          .evaluate((section) => getComputedStyle(section).gridTemplateColumns.split(" ").length);
+        expect(columns).toBe(1);
+        expect(await layoutProblems(page)).toEqual([]);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("a Project's settings open as a page from its head, save, and return to the Project", async () => {
+    const { context, page, errors, unanswered, posted } = await open(wide, "/app/assistant?project=Prj03", { open: false });
+    try {
+      await page.getByRole("button", { name: "Einstellungen", exact: true }).click();
+      const pane = page.locator('[data-k2-part="Pane"][aria-label="Projekt-Einstellungen"]');
+      const name = pane.getByRole("textbox", { name: "Name" });
+      await name.waitFor();
+      expect(new URL(page.url()).search).toBe("?project=Prj03&settings=1");
+      expect(await name.inputValue()).toBe("Buchhaltung 2026");
+      await settled(page);
+      await shoot(page, "1440-project-settings");
+      // The default model is v2's Select, as wide as the name above it: one field width on the page.
+      const width = (locator: Locator) => locator.evaluate((element) => Math.round(element.getBoundingClientRect().width));
+      expect(await width(pane.locator('[data-k2-part="Select"]'))).toBe(await width(pane.locator('[data-k2-part="Input"]').first()));
+      expect(await layoutProblems(page)).toEqual([]);
+      await name.fill("Buchhaltung 2027");
+      await pane.getByRole("button", { name: "Speichern" }).click();
+      await until(() => posted.some((entry) => entry.path === "/api/ai/projects/Prj03"));
+      expect(posted.find((entry) => entry.path === "/api/ai/projects/Prj03")?.body).toMatchObject({ name: "Buchhaltung 2027" });
+      await until(() => !page.url().includes("settings=1"));
+      expect(new URL(page.url()).search).toBe("?project=Prj03");
+      expect(errors).toEqual([]);
+      expect(unanswered).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("from one Project's settings page another Project opens as itself, and its settings read its own access", async () => {
+    const { context, page, errors, unanswered, calls } = await open(wide, "/app/assistant?project=Prj03&settings=1", { open: false });
+    try {
+      const settings = page.locator('[data-k2-part="Pane"][aria-label="Projekt-Einstellungen"]');
+      await settings.getByRole("textbox", { name: "Name" }).waitFor();
+      // The server's seed served this page: no read of its access.
+      expect(calls.filter((call) => call.startsWith("GET /api/ai/projects/Prj03/access"))).toEqual([]);
+      await page.locator('[data-k2-part="Nav"]').getByRole("link", { name: "Werkstatt Angebote" }).click();
+      await until(() => new URL(page.url()).search === "?project=Prj01");
+      await page.getByRole("button", { name: "Einstellungen", exact: true }).waitFor();
+      expect(await settings.count()).toBe(0);
+      await page.getByRole("button", { name: "Einstellungen", exact: true }).click();
+      expect(await settings.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Werkstatt Angebote");
+      await until(() => calls.some((call) => call.startsWith("GET /api/ai/projects/Prj01/access")));
+      expect(errors).toEqual([]);
+      expect(unanswered).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("Back from another Project to a Project's settings shows only that Project's settings, and reads no other access", async () => {
+    const { context, page, errors, unanswered, calls } = await open(wide, "/app/assistant?project=Prj03&settings=1", { open: false });
+    try {
+      const settings = page.locator('[data-k2-part="Pane"][aria-label="Projekt-Einstellungen"]');
+      const name = settings.getByRole("textbox", { name: "Name" });
+      await name.waitFor();
+      await page.locator('[data-k2-part="Nav"]').getByRole("link", { name: "Werkstatt Angebote" }).click();
+      await until(() => new URL(page.url()).search === "?project=Prj01");
+      await page.getByRole("button", { name: "Einstellungen", exact: true }).waitFor();
+      // Every name the settings page shows on its way back, picture by picture.
+      await page.evaluate(() => {
+        const seen: string[] = [];
+        (window as unknown as { assistantV2SettingsNames: string[] }).assistantV2SettingsNames = seen;
+        const look = () => {
+          const field = document.querySelector<HTMLInputElement>('[data-k2-part="Pane"][aria-label="Projekt-Einstellungen"] input');
+          if (field) seen.push(field.value);
+          requestAnimationFrame(look);
+        };
+        look();
+      });
+      await page.goBack();
+      await until(() => new URL(page.url()).search === "?project=Prj03&settings=1");
+      await name.waitFor();
+      expect(await name.inputValue()).toBe("Buchhaltung 2026");
+      await settled(page);
+      const seen = await page.evaluate(() => (window as unknown as { assistantV2SettingsNames: string[] }).assistantV2SettingsNames);
+      expect(seen.length).toBeGreaterThan(0);
+      expect(seen.filter((value) => value !== "Buchhaltung 2026")).toEqual([]);
+      expect(calls.filter((call) => call.startsWith("GET /api/ai/projects/Prj01/access"))).toEqual([]);
+      expect(errors).toEqual([]);
+      expect(unanswered).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("chats at places that could not be listed keep their folder with a failure line, and Try again lists them", async () => {
+    const { context, page, errors, unanswered, calls, recoverPlaces } = await open(wide, "/app/assistant", { placesFailed: true });
+    try {
+      const sidebar = page.locator('[data-k2-workspace] [data-k2-part="Nav"]');
+      await sidebar.getByRole("button", { name: /An Orten/ }).click();
+      const failed = sidebar.getByRole("button", { name: "Chats an Orten konnten nicht geladen werden." });
+      await failed.waitFor();
+      recoverPlaces();
+      const reads = calls.filter((call) => call.startsWith("GET /api/assistant/workspace/sidebar")).length;
+      await failed.click();
+      await until(() => calls.filter((call) => call.startsWith("GET /api/assistant/workspace/sidebar")).length > reads);
+      await sidebar.getByText(FIXTURE_PLACE_CHATS[0]!.title).waitFor();
+      expect(await failed.count()).toBe(0);
+      expect(errors).toEqual([]);
+      expect(unanswered).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a person with only archived chats keeps All chats in the sidebar; a person without any chat does not get it", async () => {
+    for (const archived of [true, false]) {
+      const { context, page, errors } = await open(wide, "/app/assistant", { state: "empty", archived });
+      try {
+        const entry = page.locator('[data-k2-part="Nav"]').getByText("Alle Chats", { exact: true });
+        expect(await entry.count()).toBe(archived ? 1 : 0);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+});

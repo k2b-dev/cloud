@@ -11,7 +11,9 @@ import { runnerOutputLimits } from "./output";
 /** Only bridge calls can leave a sandbox. No run token or app key crosses this interface. */
 export type SandboxCall = (operation: string, input: RunnerJsonValue) => Promise<RunnerJsonValue>;
 /** Execution seam for C14 attacks and C17 simulations. load does not execute user code. */
-export type RunnerExecutionResult = RunnerOutcome | { outcome: RunnerOutcome; response: CodeRouteResponse };
+export type RunnerExecutionResult =
+  | RunnerOutcome
+  | { outcome: RunnerOutcome; response: CodeRouteResponse; file?: ReadableStream<Uint8Array> };
 export interface RunnerEngine {
   load(
     lease: RunnerLease,
@@ -320,9 +322,18 @@ const config :Workerd.Config = (
           outputLimits: runnerOutputLimits(lease),
         }),
         signal,
+        // The run's abort signal owns execution time, including SDK calls and the file body.
+        // The supervisor separately bounds each file read and acknowledgement after these headers.
         timeout: false,
       });
       if (response.ok && lease.kind === "request") {
+        const file = response.headers.get("X-Code-File");
+        if (file) {
+          if (Buffer.byteLength(file) > CODE_REQUEST_LIMITS.responseBytes || !response.body) throw new Error("runner_invalid_file");
+          const head = CodeRouteResponseSchema.parse(JSON.parse(file));
+          if (head.kind !== "file" || head.body !== "") throw new Error("runner_invalid_file");
+          return { outcome: "succeeded", response: head, file: response.body };
+        }
         const bytes = await readBytes(response, CODE_REQUEST_LIMITS.responseBytes, signal);
         return { outcome: "succeeded", response: CodeRouteResponseSchema.parse(JSON.parse(new TextDecoder().decode(bytes))) };
       }

@@ -5,7 +5,7 @@ section: Work
 order: 140
 description: Structured data with bases, Views, Forms, Custom Apps, documents, and workflows.
 tags: [grids, tables, workflows]
-updated: 2026-11-15
+updated: 2026-12-01
 ---
 
 # Grids
@@ -23,6 +23,10 @@ template. **All apps** lists every usable App.
 Open the base name in the sidebar or phone menu to switch bases. Signed-in
 users can choose **New base** to create and open a blank base; **All bases**
 opens the overview. Use the overview to start from a template.
+
+A base can have its own sign: an icon and a colour, chosen in the base's
+settings the same way as a table's. Without one, the base shows the Grids sign
+in the app's colour.
 
 ## Discuss a base or record
 
@@ -54,12 +58,6 @@ invoices, referenced credit notes, and self-billing), SEPA SCT
 including UBL, XRechnung, SEPA direct debit, and instant payments, are not
 provided by these profiles. Unsupported SEPA characters are input errors;
 they are not silently replaced.
-
-The in-app Help overview links every Grids topic in English and German.
-Use **Field configuration reference** for field types and ID strategies,
-**Financial formats** for exact inputs and limits, and **Workflows** for the
-workflow, CLI, and API contracts. Agents should discover and read those Help
-pages rather than infer options from a UI label.
 
 The **Cloud resource** field (`resource`) links one resource from another Cloud
 application, for example a Files entry. Its config is `{}`. Values contain
@@ -314,6 +312,140 @@ plus its share in donut charts.
   other Relations, calculated fields, and Documents are not copied. A
   cancellation is named clearly, but Grids does not calculate amounts, taxes,
   or counter-bookings or generate a Document for it.
+### Bring back a backup (Grids v2 preview)
+
+While the operator has switched on the Grids v2 preview, a change of a table's
+fields that removes values keeps a backup of the base from before it. In the
+table's Versionen, **Zurückholen** brings that backup back; so does Undo in the
+message that confirms the change. Both ask first, because a restore resets the
+whole base, not one table: every table goes back to that state, and records
+changed since then go back too. What the base held until then stays as the new
+backup, so a restore can itself be undone. Records can be changed while the
+backup is copied; at the final switch there is a brief pause in which changes
+are refused with a request to try again in a moment.
+
+Before a restore switches the base, it delivers every pending record change of
+the generation it replaces. The restore event follows those changes; writes
+in the new generation follow it. If delivery cannot finish, the restore asks
+you to try again and keeps the current base. Open screens refetch their data
+after a restore, preserving their current view and unsaved edits. Settings and
+configuration screens also refetch after a schema change. Record events do
+not refetch these screens or dismiss an open schema-change preview. The event's
+`change` number increases across restores as well as within a generation. A
+retired generation can be removed once its drain committed with the switch
+and it is no longer the current backup; a lost cursor acknowledgement does
+not retain it indefinitely.
+
+### Configure Grids v2 table rules
+
+While `grids.v2_preview` is enabled, the table API exposes its rules at
+`/api/grids/v2/bases/:id/tables/:table/rules`. Read returns
+`{ "id": "entries", "schemaVersion": 3, "rules": {} }` and requires Read
+on the base. Rules refer to stable field identifiers.
+
+Send `{ "version": 3, "rules": { ... } }` to `POST …/rules/preview` to see
+the proposed schema version and any records that would fail the new rules.
+Preview changes nothing. `PUT …/rules` saves the whole rule configuration
+as one schema version and returns the saved rules. Both operations require
+Manage. A manager using read-only OAuth can preview; saving also requires
+the OAuth write or admin scope. A stale schema version returns HTTP 409.
+
+Rules use the same typed condition trees as the base schema, never SQL:
+
+```json
+{
+  "version": 3,
+  "rules": {
+    "checks": [{
+      "name": "positive",
+      "message": "Amount must be positive.",
+      "when": { "op": "gt", "args": [{ "ref": "amount" }, { "const": "0" }] }
+    }]
+  }
+}
+```
+
+Each condition tree has at most eight levels and 64 nodes, including numeric
+expressions inside comparisons. Unknown fields and invalid rule shapes
+return HTTP 400. Conditions support comparisons, `empty`, `and`, `or`, `not`
+and `draft`; `draft` requires finalization to be configured. A condition must
+hold on every write path. As in SQLite CHECK constraints, an empty comparison
+result passes; use required fields or an explicit emptiness check to reject it.
+
+The same configuration contains `finalise` (`sequenceField`, optional
+`requires`), `reversal` (`negate`, `invert.list`, `invert.column`) and `search`
+(field identifiers). Reversal requires finalization and at least one numeric
+field to negate. A table that can finalize keeps that mode and its number
+field. When finalization is first enabled, existing records become drafts and
+their sequence field must be empty; the preview identifies records that already
+hold a number. Existing records must satisfy new checks; finalized records
+must also satisfy new `requires` and reversal rules. Otherwise saving returns
+`SCHEMA_SCHEMA_ROWS` (HTTP 409) and preserves the previous schema and records;
+the preview lists the affected record IDs.
+The engine repeats these checks under its writer lock; an open
+preview grants no exception. Open screens receive the existing schema-change
+invalidation after a successful save.
+Rule changes appear as `edit_rules` in schema history.
+
+A record write refused by a table rule returns HTTP 400 with `code: "CHECK"`,
+the rule's configured `message`, and, for example,
+`details: { "rule": "positive", "fields": ["amount"] }`. `fields` lists the
+distinct fields referenced by the rule, in expression order; it is omitted
+when a rule references no fields. For compound conditions, these are all
+referenced fields, rather than a diagnosis of which branch failed.
+A rule with an empty message returns the default refusal text.
+Other validation errors keep their stable code and include available
+`details.field` and `details.row` values. Field and rule values are stable schema
+identifiers; `row` is a one-based position in a list field. An invalid list
+shape or a list exceeding its maximum length has no row position. Failed writes
+leave the record, history and number sequence unchanged.
+
+### Finalize a record through the v2 API (preview)
+
+With `grids.v2_preview` enabled, a table that has a finalization rule accepts
+`PATCH /api/grids/v2/bases/:id/tables/:table/records/:record` with:
+
+```json
+{
+  "revision": 0,
+  "values": { "document": "file:document.pdf" },
+  "options": { "finalize": true, "expectNumber": "N-0001" }
+}
+```
+
+The fields and finalization commit together. Required fields and table rules
+must pass; a refusal changes nothing and consumes no number. A final record
+cannot be changed or deleted. Changing records and finalizing require Write
+on the base. The request's identity supplies the audit attribution; its access
+subject supplies grants.
+
+`GET …/records/next-number` returns `{ "number": "N-0001" }` and requires
+Write. It does not reserve the number. If another record takes it first, the
+update returns HTTP 409 with `NUMBER_CHANGED`. Read the next number, regenerate
+any document that includes it, then retry. `expectNumber` is optional and is
+accepted only with `finalize: true`. A stale record revision returns HTTP 409
+with `RECORD_CHANGED` and the current record.
+
+For a table with a reversal rule, `POST …/records/:record/reversal` accepts
+`{ "revision": 1, "values": {} }` and requires Write. It creates a draft that
+negates the configured amounts and points to the immutable original. Values
+may supply a title or a replacement document; they cannot change that link or
+break the reversal rule. Finalize the draft separately to assign its own
+number. A draft cannot be reversed, and an original can have only one reversal.
+Deleting a reversal draft frees the original for a new reversal.
+
+`GET …/records/:record/history` requires Read and remains available after
+deletion. It returns `{ "entries": [...], "next": 42 }`, oldest first, with
+each entry's ID, timestamp, actor (`by`), operation and stored `before`/`after`
+snapshots. Snapshots retain the column values as stored at that time, including
+removed fields; list and multiple-person columns contain their stored JSON
+text. Pass `after=42` for the next page. `limit` defaults to 100 and permits
+1–1000; `next: null` marks the end. A full final page may supply a cursor whose
+following page is empty. A request exceeding the base's response-size budget
+returns HTTP 413; retry with a smaller limit.
+Record IDs are not reused after deletion or after removing and recreating a
+table with the same name; retained history stays attached to its original ID.
+
 ### Control record changes
 
 For Assistant discovery, `grids.gql.context` keeps the `fields` catalog compact. Request `kind: "list-columns"` with the parent `tableId` and `fieldId` to read an object list's column IDs, scalar settings, required flags and calculations. Follow the returned cursor; `data.list` contains its effective minimum and maximum row counts. Results use the same table permissions and byte budget as other context pages. An individual column that exceeds the result budget returns `BAD_INPUT`, not a silently truncated configuration. An optional `fieldId` also filters `kind: "fields"` to one field.
@@ -326,6 +458,7 @@ For Assistant discovery, `grids.gql.context` keeps the `fields` catalog compact.
   block in a Custom App.
 - Keep relationships between compatible Form inputs, such as a start date that
   must not follow its due date, in server-enforced cross-field validation.
+- Tick required checkboxes before sending a Form, including checkboxes whose default is unticked.
 ### Generate documents and evidence
 
 - Generate documents or PDFs from reviewed templates and record data.
@@ -630,13 +763,10 @@ checks still apply. Start pages remain unparameterized.
 Grids owns its bases, schema, records, queries, views, forms, dashboards,
 documents, and workflows. Cloud supplies identity, resource access,
 notifications, background execution, audit and observability primitives, PDF
-rendering, application discovery, and shared Help and administration surfaces.
+rendering, application discovery, and shared administration surfaces.
 
-## Find detailed product help
+## Related developer documentation
 
-Open **Help** inside Grids for the core model, schema, formulas, Views, Forms,
-Custom Apps, public publishing, documents, evidence exports, permissions, GQL,
-workflows, and troubleshooting.
 Developers can read [Resource authorization](/en/docs/identity/authorization),
 [Workflow overview](/en/docs/automation/workflow-overview), and
 [PDF and templates](/en/docs/platform/pdf-and-templates) for shared contracts
@@ -668,7 +798,6 @@ recursive filter tree and operand formats.
 Custom App authors can fetch `grids apps reference --json` for the generated
 input `definitionSchema`, including every option, enum, default and limit.
 Run `apps validate` for additional query, resource and permission checks.
-In-App Help's **Custom App API reference** explains the same contract for people.
 Forms may opt into `mode: edit` on a matching Record page, with versioned,
 all-or-nothing parent and related-row edits. Shared relation targets stay links,
 not inline editors. Base writers use `forms submit --record <id>`; App readers
@@ -682,6 +811,33 @@ values. They keep their controls mounted, including unsaved values. Later input
 changes do not override the user’s choice to open or close a section. Invalid inputs open their section before receiving
 focus; sections do not change required fields, validation, or submission rules.
 The form field editor configures this on the first field in a section.
+
+Public forms show the installation's name above the questions. Fields that may
+stay empty say **optional**; required fields have no asterisk. After a failed
+send, a note counts the fields that still need an answer, and each field keeps
+its own error. Single choices with up to four options appear as radio buttons
+when required or given an initial choice. Optional choices without an initial
+choice and longer option lists use a dropdown. Optional dropdowns can be cleared.
+When the server refuses a first send, its reason stands beside the send button and
+the fields stay open; when it refuses a retry, the first send may still have
+arrived, so the answers stay locked and **Discard** starts over. When the server fails or the connection is lost, the form
+says that sending is not confirmed, locks the fields, and **Try again** sends the
+same answers once more. They are recorded only once. A reload of the same tab shows
+the locked form again. The unconfirmed answers are removed when sending is
+confirmed, when the server refuses a first send, with **Discard**, after a sign-out in any tab of this browser (also answers sent without signing in), when the
+form is opened any other way (also with the browser's Back), when its author
+changes it, and when the tab is closed. **Discard** starts the form over; **Undo** brings the same answers back.
+Two people who are not signed in cannot be told apart in one tab: a reload of the
+page shows the answers to whoever reloads it. If the browser cannot keep the
+answers, the form says that a reload would lose them.
+
+After a successful send, the confirmation shows **Your answers**, including the
+choice labels, formatted dates and amounts, and linked record titles. Empty
+answers, required checkboxes and values applied by the form author are omitted.
+Linked records whose title the visitor may not see appear as **Linked record**. This receipt lasts
+only until the visitor reloads the page or starts another answer. A configured
+success message replaces the sent-time line; a configured redirect still opens
+its destination.
 
 Object-list columns marked `detailsOnly` appear under additional details.
 This includes optional inputs as well as calculated helper values. Required

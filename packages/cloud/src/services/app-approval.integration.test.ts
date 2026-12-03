@@ -469,90 +469,95 @@ suite("isolated app approval protocol", () => {
     expect((await service.listDevices(owner.actor)).items.find((item) => item.id === target.id)?.revokedAt).toBeNull();
   });
 
-  test("device changes allow a device lock holder to acquire the account key-share lock without deadlocking", async () => {
-    const owner = await account(),
-      approver = await enroll(owner),
-      target = await enroll(owner);
-    const whileDeviceLocked = async (deviceId: string, run: () => Promise<unknown>) => {
-      const held = Promise.withResolvers<{ pid: number; lockAccount: () => Promise<void> }>(),
-        release = Promise.withResolvers<void>();
-      const holding = sql.begin(async (tx) => {
-        try {
-          const [row] = await tx<{ id: string; pid: number }[]>`SELECT id,pg_backend_pid() AS pid FROM auth.app_devices
+  test.each([false, true])(
+    "device changes allow a device lock holder to acquire the account key-share lock without deadlocking (admin=%s)",
+    async (isAdmin) => {
+      const owner = await account(),
+        approver = await enroll(owner),
+        target = await enroll(owner);
+      await sql`UPDATE auth.users SET is_admin=${isAdmin} WHERE id=${owner.id}::uuid`;
+      const whileDeviceLocked = async (deviceId: string, run: () => Promise<unknown>) => {
+        const held = Promise.withResolvers<{ pid: number; lockAccount: () => Promise<void> }>(),
+          release = Promise.withResolvers<void>();
+        const holding = sql.begin(async (tx) => {
+          try {
+            const [row] = await tx<{ id: string; pid: number }[]>`SELECT id,pg_backend_pid() AS pid FROM auth.app_devices
             WHERE id=${deviceId}::uuid AND revoked_at IS NULL FOR UPDATE`;
-          if (!row) throw new Error("Missing active device");
-          held.resolve({
-            pid: row.pid,
-            lockAccount: async () => {
-              // A terminal sign-in's foreign-key write takes this lock while holding its device row.
-              expect(await tx`SELECT id FROM auth.users WHERE id=${owner.id}::uuid FOR KEY SHARE`).toHaveLength(1);
-            },
-          });
-          await release.promise;
-        } catch (error) {
-          held.reject(error);
-          throw error;
-        }
-      });
-      let pending: Promise<unknown> | undefined;
-      try {
-        const { pid, lockAccount } = await held.promise;
-        pending = run().then(
-          (result) => result,
-          (error: unknown) => error,
-        );
-        let waiting = false;
-        for (let attempt = 0; attempt < 300; attempt++) {
-          const [row] = await sql<{ waiting: boolean }[]>`SELECT EXISTS (
+            if (!row) throw new Error("Missing active device");
+            held.resolve({
+              pid: row.pid,
+              lockAccount: async () => {
+                // A terminal sign-in's foreign-key write takes this lock while holding its device row.
+                expect(await tx`SELECT id FROM auth.users WHERE id=${owner.id}::uuid FOR KEY SHARE`).toHaveLength(1);
+              },
+            });
+            await release.promise;
+          } catch (error) {
+            held.reject(error);
+            throw error;
+          }
+        });
+        let pending: Promise<unknown> | undefined;
+        try {
+          const { pid, lockAccount } = await held.promise;
+          pending = run().then(
+            (result) => result,
+            (error: unknown) => error,
+          );
+          let waiting = false;
+          for (let attempt = 0; attempt < 300; attempt++) {
+            const [row] = await sql<{ waiting: boolean }[]>`SELECT EXISTS (
             SELECT 1 FROM pg_stat_activity WHERE ${pid}::int=ANY(pg_blocking_pids(pid))
           ) AS waiting`;
-          if (row!.waiting) {
-            waiting = true;
-            break;
+            if (row!.waiting) {
+              waiting = true;
+              break;
+            }
+            await Bun.sleep(10);
           }
-          await Bun.sleep(10);
+          expect(waiting).toBe(true);
+          // FOR UPDATE on the account would deadlock here against the path waiting for our device.
+          await lockAccount();
+          release.resolve();
+          await holding;
+          return await pending;
+        } finally {
+          release.resolve();
+          await Promise.all([holding, pending]);
         }
-        expect(waiting).toBe(true);
-        // FOR UPDATE on the account would deadlock here against the path waiting for our device.
-        await lockAccount();
-        release.resolve();
-        await holding;
-        return await pending;
-      } finally {
-        release.resolve();
-        await Promise.all([holding, pending]);
-      }
-    };
+      };
 
-    const removal = AppDeviceRevokeResultSchema.parse(
-      await whileDeviceLocked(target.id, () => service.mutateDevice(owner.actor, target.id)),
-    );
-    expect(removal.state).toBe("pending");
+      const removal = AppDeviceRevokeResultSchema.parse(
+        await whileDeviceLocked(target.id, () => service.mutateDevice(owner.actor, target.id)),
+      );
+      expect(removal.state).toBe("pending");
 
-    const key = await keys();
-    const pairing = AppPairingPayloadSchema.parse(await service.startPairing(owner.actor));
-    const claim = { pairingId: pairing.pairingId, secret: pairing.secret, name: "Further phone", publicKey: key.publicKey };
-    const claimed = AppPairingClaimResultSchema.parse(
-      await service.claimPairing({ ...claim, signature: await sign(key.privateKey, appPairingProofMessage(cfg.issuer, claim)) }),
-    );
-    const confirmed = AppPairingConfirmResultSchema.parse(
-      await whileDeviceLocked(approver.id, () => service.confirmPairing(owner.actor, pairing.pairingId, claimed.comparison)),
-    );
-    expect(confirmed).toMatchObject({ deviceId: claimed.deviceId, approval: { state: "pending" } });
+      const key = await keys();
+      const pairing = AppPairingPayloadSchema.parse(await service.startPairing(owner.actor));
+      const claim = { pairingId: pairing.pairingId, secret: pairing.secret, name: "Further phone", publicKey: key.publicKey };
+      const claimed = AppPairingClaimResultSchema.parse(
+        await service.claimPairing({ ...claim, signature: await sign(key.privateKey, appPairingProofMessage(cfg.issuer, claim)) }),
+      );
+      const confirmed = AppPairingConfirmResultSchema.parse(
+        await whileDeviceLocked(approver.id, () => service.confirmPairing(owner.actor, pairing.pairingId, claimed.comparison)),
+      );
+      expect(confirmed).toMatchObject({ deviceId: claimed.deviceId, approval: { state: "pending" } });
 
-    // A browser session linked to the device that approved it: its foreign key needs a key-share lock on the device.
-    const issue = new Hono().post("/issue", async (c) =>
-      c.json({ token: await session.create(c, owner.id, { method: "cloud_login", notify: null, appDeviceId: approver.id }) }),
-    );
-    const issued = await whileDeviceLocked(approver.id, async () => issue.request("/issue", { method: "POST" }));
-    expect(issued instanceof Response ? issued.status : issued).toBe(200);
+      // A browser session linked to the device that approved it: its foreign key needs a key-share lock on the device.
+      const issue = new Hono().post("/issue", async (c) =>
+        c.json({ token: await session.create(c, owner.id, { method: "cloud_login", notify: null, appDeviceId: approver.id }) }),
+      );
+      const issued = await whileDeviceLocked(approver.id, async () => issue.request("/issue", { method: "POST" }));
+      expect(issued instanceof Response ? issued.status : issued).toBe(200);
 
-    const change = (await changesFor(approver)).find((item) => item.kind === "revoke" && item.device.id === target.id);
-    if (!change) throw new Error("Missing removal change");
-    const request = await proof(approver, changeCommand(change));
-    expect(await whileDeviceLocked(target.id, () => service.deviceCommand(request, deviceActions))).toEqual({ state: "approved" });
-    expect((await service.listDevices(owner.actor)).items.find((item) => item.id === target.id)?.revokedAt).not.toBeNull();
-  }, 15_000);
+      const change = (await changesFor(approver)).find((item) => item.kind === "revoke" && item.device.id === target.id);
+      if (!change) throw new Error("Missing removal change");
+      const request = await proof(approver, changeCommand(change));
+      expect(await whileDeviceLocked(target.id, () => service.deviceCommand(request, deviceActions))).toEqual({ state: "approved" });
+      expect((await service.listDevices(owner.actor)).items.find((item) => item.id === target.id)?.revokedAt).not.toBeNull();
+    },
+    15_000,
+  );
 
   test("removal approval returns 409 when the change expires while waiting for its requesting session family", async () => {
     const owner = await account(),
@@ -891,7 +896,9 @@ suite("isolated app approval protocol", () => {
       port: 0,
       fetch: new Hono().route("/", createIdentityPublicRoutes()).route(APP_APPROVAL_PATH, routes).fetch,
     });
-    cfg = { issuer: `http://127.0.0.1:${server.port}`, appOrigin: "http://127.0.0.1:43119", enabled: true, adminPairing: false };
+    cfg = { issuer: `http://127.0.0.1:${server.port}`, appOrigin: "https://approval-app.example.test", enabled: true, adminPairing: false };
+    // The stand-in endpoint must stay distinct from every port the local server can receive.
+    expect(new URL(cfg.appOrigin).origin).not.toBe(new URL(cfg.issuer).origin);
     await settings.set("app.url", cfg.issuer);
     await settings.set("security.rate_limit_per_second", 10000);
     invalidateIdentityRuntimeConfig();

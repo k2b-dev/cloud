@@ -5,7 +5,7 @@ section: Contributing
 order: 1304
 description: Run unit, render, and integration tests locally, and understand what the pull request gate and nightly run check.
 tags: [contributing, testing, ci]
-updated: 2026-11-19
+updated: 2026-11-28
 ---
 
 # Testing
@@ -13,6 +13,19 @@ updated: 2026-11-19
 Cloud has two kinds of tests. Unit, render, and behavior tests run anywhere.
 Integration tests need real infrastructure and run only when you point them at
 it explicitly.
+
+Unit tests must also pass with no `CLOUD_TEST_*` targets. CI supplies Valkey,
+so its infrastructure preload initializes the platform clients; without a
+target, it deliberately leaves them uninitialized. Tests that construct SQL
+fragments or spy on native client methods can use `useUnitClients()` from
+`scripts/fixtures/unit-clients.ts`. It binds fresh native clients to a closed
+loopback port for each test, then restores the previous handles and lifecycle
+state without replacing the runtime module. Tests that need platform startup
+use `initializeTestPlatform()` from `scripts/fixtures/platform.ts` and close
+their clients in teardown. Database executions still need a stub or a gated
+integration suite. Isolated partial module mocks must preserve the real
+module's other exports instead of relying on the preload having loaded them. `scripts/fixtures/platform-offline.test.ts` checks these
+fixtures with all infrastructure targets removed, including in CI.
 
 ## Run every check
 
@@ -104,7 +117,7 @@ To run one file directly:
 ```bash
 bun --no-env-file test --isolate --conditions=browser \
   --preload ./packages/ui/test/solid-dom-preload.ts \
-  ./packages/core/src/pages/admin/CacheNotice.behavior.test.ts
+  ./packages/core/test/consent.behavior.test.tsx
 ```
 
 Guard browser-only tests with `isServer` from `solid-js/web`, so a plain
@@ -141,6 +154,17 @@ its own document.
 `packages/grids/src/frontend/_components/records-view/RecordsView.behavior.test.tsx`
 loads its component after module mocks and registers delegated events in each
 test.
+
+## Build shared fixtures outside test deadlines
+
+Bun gives each test 5 s unless the test sets its own timeout. A fixture that
+several tests share and that starts its own process, such as a packed CLI
+plugin or a bundle, is built once at module scope. Its cost then stays
+outside every test's deadline, and the deadline covers only the steps the
+test checks. `packages/cloud-cli/src/served-plugins.test.ts` and
+`plugins.test.ts` pack the echo plugin once at the top of the file. Installing
+a plugin from a directory reads the directory in place, so every test can use
+the same build.
 
 ## Pin the clock
 
@@ -199,7 +223,13 @@ scroll-restore test does, because a check after a real-time wait that the delay
 has not fired yet fails on a slow runner. Wait for the state you assert, not
 for a step before it: the continuous month test waits until the grid rests at
 the week and the header names the month, because the view names the month in
-an animation frame after the scroll event.
+an animation frame after the scroll event. A wait after an action names
+something only the action changes: a condition that already held before it
+returns at once, and the next step races the action. When an action loads the
+same address again, mark the old document first and wait for a new document
+without the mark, as the Storage and outgoing mail admin tests do. The
+`test-waits` check cannot see this: whether a condition already holds depends
+on the page's state before the action, not on the test's text.
 
 A live region that a component fills after a timer is read with a bounded
 wait, such as `waitForFunction` on its text, never once after `settled()`.
@@ -225,6 +255,32 @@ whose duration is the subject of the test. The reason must be non-empty.
 Known findings live in `scripts/checks/test-waits.baseline`. Its counts can
 only decrease; `bun scripts/check.ts test-waits --fix` lowers counts and
 removes entries when findings are gone.
+
+Visibility is a state to wait for, not a value to read once. `isVisible()`
+and `isHidden()` return the page's state at that moment and do not wait, so
+`expect(await locator.isVisible()).toBe(true)` right after an action depends on
+how fast the browser renders. WebKit in CI is slower than a laptop
+([#4606](https://github.com/k2b-dev/cloud/issues/4606)). Write
+`await locator.waitFor({ state: "visible" })` or `{ state: "hidden" }`
+instead. The `one-shot-visibility` check rejects new one-shot visibility
+assertions in browser tests, suites, and harnesses. Known findings live in
+`scripts/checks/one-shot-visibility.baseline`. Its counts can only decrease;
+`bun scripts/check.ts one-shot-visibility --fix` lowers them.
+
+Count what a person sees, not what the DOM holds. A component can keep parts it
+does not draw at the current size: a table keeps its phone rows beside its
+table, and a month cell keeps rows for other heights. A raw `count()` or
+`querySelectorAll(…).length` counts those too, so the test passes or fails for
+the wrong reason. Count with `visibleCount(locator)` and read with
+`visibleTexts(locator)` from `@k2b/ui/v2/testing`, or use a `:visible` selector
+or `locator.filter({ visible: true })`. The `visible-counts` check rejects new
+raw counts of rows, items, and segments (`.k2-row`, `__row`, `__item`,
+`__segment`, `__more`, `-item` classes, and the `row`, `listitem`, and `option`
+roles) in browser tests, suites, and harnesses. A line comment
+`// all-forms: <reason>` on the statement or directly above allows a count of
+every form on purpose, such as the size of the DOM. Known findings live in
+`scripts/checks/visible-counts.baseline`. Its counts can only decrease;
+`bun scripts/check.ts visible-counts --fix` lowers them.
 
 Scroll-driven animations, such as the navigation label fade in `@k2b/ui`,
 keep running and never finish. Before waiting for page animations to stop or
@@ -361,6 +417,14 @@ own, and fails when it finds none. Files that also need `CLOUD_TEST_*`
 targets, such as the OAuth consent test, run with `--integration` instead.
 `--filter` narrows the run to a package or a file name.
 
+In CI, WebKit runs in the Playwright container, and the tests connect to it
+through `TEST_BROWSER_ENDPOINT`. That browser sees none of the files of the
+machine that runs the test. Give it a page with `page.setContent()`, or serve
+pages, stylesheets, and fonts through `page.route()` from the test process;
+never open a `file://` address or another path of the test machine. A change
+to a package, a PWA, or `docs-site/src` with browser tests starts the WebKit
+job.
+
 When a test times out, `bun test` stops every process the test file started,
 including the shared browser. `launchBrowser()` starts a new browser for the
 next `newPage()` or `newContext()`, so one hung test fails alone. Closing a page
@@ -369,6 +433,16 @@ reports after the timeout names what it waited for, not the cleanup in
 `finally`. Open pages and contexts in each test, not in `beforeAll`: a page
 kept across tests closes with its browser.
 `packages/ui/test/browser.browser.test.ts` guards this recovery.
+
+Opening a page or context uses the existing 20 s launch budget too. If an
+opening never answers, a page reports a crash, or a replacement reaches its
+own launch timeout or cannot connect to its remote endpoint,
+the shared helper keeps that failure and rejects later opens in the file
+immediately. It retires the affected browser through the bounded close below.
+A disconnected browser after a test timeout still gets its normal replacement;
+successful recovery does not fail later tests. A local replacement killed by
+Bun while launching or opening a page also remains retryable. The browser
+helper tests guard terminal failures and both kinds of timeout recovery.
 
 `browser.close()` from `launchBrowser()` is bounded. It asks the browser to
 exit and waits up to 2 s, then kills its process group and waits up to 2 s until
@@ -380,12 +454,29 @@ starts beside a browser still shutting down
 ([#1473](https://github.com/k2b-dev/cloud/issues/1473)). A
 browser from `TEST_BROWSER_ENDPOINT` runs elsewhere and only gets the 2 s
 graceful close.
+A launch has its own budget of 20 s (`launchBudgetMs`), which
+`launchBrowser()` passes to Playwright's launch or connect unless the test
+sets `timeout`. In CI from 6 to 20 November 2026, a launch took at most
+0.4 s in Chromium and 1.2 s in WebKit for files whose only setup is the
+launch; the slowest launch of about 25,000 took 4.9 s on a stalled runner.
+The budget is four times that. Bun's 5 s hook default is the close budget
+above, so a hook that calls `launchBrowser()` passes at least `launchHookMs`
+(30 s) as its timeout: `}, 30_000);`. The launch's own error then reports
+before the hook times out. Code at the top level of a test file has no
+timeout. `bun run check` (`browser-launch`) fails such a hook in a test file
+or browser suite that keeps a shorter or an unreadable timeout. It checks
+calls lexically inside the hook, including its nested callbacks, not a helper
+that the hook calls
+([#3874](https://github.com/k2b-dev/cloud/pull/3874)).
 A close that needed the kill and a launch still pending after 4 s print a
 `launchBrowser:` line with their durations next to the failure. A failed
-launch carries its duration in the error. A process group still alive after
-the kill fails the hook with those timings.
-`packages/ui/test/browser.browser.test.ts` guards a hung close and the next
-launch. `packages/ui/scripts/browser-process.test.ts` guards zombie-only groups
+launch carries its duration and budget in the error. After a launch timeout,
+Playwright can wait 30 s before it kills the browser, so a failed local
+launch kills its own process group first, within the 2 s kill wait; the next
+launch names the failed one. A process group still alive after the kill
+fails the hook with those timings.
+`packages/ui/test/browser.browser.test.ts` guards a hung close, a hung
+launch, and the next launch. `packages/ui/scripts/browser-process.test.ts` guards zombie-only groups
 and living orphans with real Linux processes.
 
 `bun run test --browser` first runs `packages/ui/test/browser-warmup.ts`. It
@@ -393,7 +484,14 @@ draws real `@k2b/ui` surfaces once, so a fresh engine's one-time costs, such as
 WebKit's shader compile in a new Playwright container
 ([#2149](https://github.com/k2b-dev/cloud/issues/2149)), do not fall inside the
 first test's 5 s. It starts its own browser, shares only on-disk caches with the
-suites, and has its own bounded budget. When it fails, no suite runs. It also
+suites, and has its own bounded budget. The scenes include a real MapView tile
+and dialog on local GeoJSON: ordinary dialogs do not exercise WebGL, so warming
+them alone left the first map test paying the cold render cost (#5276). The map
+scene waits for both maps to be ready and for a list selection to complete.
+It uses the existing `packages/ui/dist` build, including the map worker, and
+requires WebGL 2, as the live-map browser tests do.
+Its cold duration is excluded from the ordinary scenes' runner-speed check.
+When the warm-up fails, no suite runs. It also
 fails when even its fastest scene after the first takes half of a test's 5 s,
 against about 1 s on a normal runner: such a runner makes the tests fail one by
 one at their limit, and they read as hangs in the code they cover
@@ -433,6 +531,10 @@ cleanup error; the probe reports that the page or browser is closed. Do not
 call Playwright between catching an error and reporting it: after the browser
 closed, Playwright rejects every call with one shared error object and
 rewrites its message, so the reported error names the later call.
+The probe also lists what the page itself fetched (its last ten resource
+timing entries) and the scripts the document holds, so a module script whose
+imports the page never asked for shows apart from a network event the test
+missed.
 No commit with an open document request points to the server or network.
 A commit with an open subresource points to that request. A silent main
 thread after a commit points to a blocked page; see
@@ -503,6 +605,16 @@ check enforces this rule. Await promises directly and assert on their values;
 for an expected rejection, capture the reason and assert on it.
 See the tray Undo test in
 `packages/spaces/src/frontend/[id]/_components/calendar/calendar-tray.browser-suite.ts`.
+
+When a Playwright test catches an error and throws its own, it keeps the
+caught one: pass it as `{ cause }`, put it in the message, or rethrow it.
+Otherwise a red run loses Playwright's own reason, such as a closed page or a
+destroyed context
+([#4121](https://github.com/k2b-dev/cloud/issues/4121)). To wait for a
+condition in the page, use `waitInPage(page, what, condition, reported)` from
+`packages/ui/test/browser.ts`. A miss then fails with `what`, Playwright's
+reason, and what `reported()` returns, such as the page's errors. The
+`test-error-causes` check enforces this rule.
 
 Every page from `launchBrowser()` answers Cloud's own capability catalog read
 (`GET /api/capabilities/v1/catalog`) with an empty catalog, in the page and
@@ -760,6 +872,24 @@ branch:
   `pdf-document` instead, because pdf.js needs a real browser.
 - Fonts differ between machines and engines. A test that expects text to wrap
   or fit uses text that is clearly too long or clearly short enough.
+- Core's `fonts.css` serves every face with `font-display: optional`: a face
+  that misses the first frame never replaces the fallback on that page. A
+  fixture that builds it (`buildFontAssets`) uses `plexPreloads(fonts)` from
+  `packages/ui/test/plex-preloads.ts`, with `fonts` the address it serves the
+  font files at. It puts `links` in its head before the stylesheet, as Cloud's
+  page head does, answers its routes with `fulfill`, which holds `fonts.css`
+  until the preloaded faces are served, and brings the page with `show`, by
+  navigation. A fixture with its own server awaits `ready` before it answers
+  `fonts.css` and reports each served face to `served`. After `setContent`,
+  some runs set the page in the fallback font. Without the preloads, a late
+  face stays out of the server's page, but WebKit draws text laid out later
+  with it, such as an island's first render. A test of a slow first visit
+  puts Cloud's own font head in its page (`FONT_PRELOAD_LINKS` and
+  `FONT_FALLBACK_HEAD` from `scripts/fixtures/cloud-font-head.ts`) and delays
+  the font files in its server: a route held in Playwright stays a failed face
+  in WebKit, so it never shows what a late download does. The `core-font-preloads` rule
+  reports a test or fixture that builds `fonts.css` without `plexPreloads`;
+  its baseline lists the older ones and only shrinks.
 - Playwright's WebKit on Linux can stop a video for good when `play()` arrives
   during a seek or right as it ends. The video reports `playing`, often then
   `waiting` and `stalled`, and its time no longer advances, although the whole
@@ -812,12 +942,19 @@ frames a second. The links test keeps the full click checks.
 `mock.module` replaces a module for the whole Bun process. Without
 `--isolate`, `bun test` runs all files of a suite in one process in
 file-system order, so a module mock leaks into every file loaded after it and
-the result depends on the machine. A test file that calls `mock.module` at the
-top level therefore needs a package `test` script with `--isolate`, or it runs
-the mocked part in a child process, as
+the result depends on the machine. A test or an imported helper that calls
+`mock.module`, including inside a hook or function, therefore needs a package
+`test` script with `--isolate`, or it runs the mocked part in a child process, as
 `packages/notebooks/src/ws-lifecycle.test.ts` does. Prefer the child process
 when `--isolate` would make the package suite much slower. `bun run check`
-fails on a top-level `mock.module` in a suite that shares one process.
+fails on `mock.module` in shared test files and their relative imports,
+including `.test-fixture` helpers. It recognizes explicit `*_CHILD === "1"`
+branches (and the `else` of `*_CHILD !== "1"`) as child-only code. A standalone
+child fixture and helpers imported only by isolated behavior tests are outside
+the shared suite. The rule resolves named and namespace `bun:test` mock imports.
+Files configured as bunfig preloads and their relative imports intentionally
+own process-wide setup. The helper graph follows relative imports only;
+package specifiers such as `@k2b/cloud/...` are not followed.
 
 The same isolation rule applies when a test installs a top-level `spyOn`,
 imports a module, and restores the spy before running its tests. The imported
@@ -836,6 +973,14 @@ helper preserves the framework's island wrappers. Use the runner's
 the SSR helper or SSR preload. For server fragments without framework islands
 whose browser assets are built separately, pass `componentRoots: []`; other
 fixtures discover only their own island roots.
+
+A budget on island props reads them from the rendered HTML with
+`islandProps()` from `scripts/fixtures/island-props.ts`. It parses each
+wrapper's `<!--ssr-props:…-->` comment as `mount()` does and returns the bytes
+per island and in total. It fails on HTML without islands, on a wrapper
+without its comment, and on 0 bytes, so a format change fails the budget
+instead of passing it. The `island-props-reads` check rejects test code that
+reads the former `data-props` attribute.
 
 The `test-solid-plugins` check rejects direct process-wide plugin registration
 in tests and test helpers. A different compiler can silently change components
@@ -1012,6 +1157,14 @@ the oldest candidates of a background job, runs in a private database from
 `useMigratedDatabase()` in `scripts/fixtures/test-infra`. Call `drop()` in
 `afterAll` or `finally`.
 
+Bun runs a top-level `afterAll` or `beforeAll` hook even when every test in
+the file is skipped. Without `CLOUD_TEST_*` the platform `sql` is not started,
+so a top-level hook that closes or queries it fails with "sql used before
+platform start", and the run shows a failure that names no test. Guard such
+a hook on the gated database (`if (!database) return;`) or put it inside a
+gated suite. The `test-hook-sql` check rejects a top-level hook that uses the
+platform `sql` before a guard.
+
 Suites whose fixtures leave outbox work after cleanup use a private migrated database.
 Deleting fixture records can enqueue more rows through triggers, even after
 the suite has cleaned its application outbox. Those rows otherwise remain for
@@ -1105,7 +1258,11 @@ stack's cached settings to the tests and the tests' values to the stack. The dev
 stack therefore runs a second Valkey only for tests on port `6380`; the one on
 `6379` belongs to the applications. A database index is no way out, because
 the fixture refuses one. In CI, the gate's Valkey serves only the tests, so it
-stays on `6379`.
+stays on `6379`. Within the test Valkey, `scripts/fixtures/test-valkey.ts` leases
+each test process a numbered database of its own for as long as it lives and
+empties it only right after the lease; when all are leased, the process shares
+database 0 without emptying it. The platform's clients and `requireInfraUrl("valkey")` use it, and a
+process a test starts inherits it, so test files never share cache keys (#4629).
 
 ```bash
 CLOUD_TEST_DATABASE_URL='postgres://postgres:postgres@127.0.0.1:5432/cloud_{checkout}_test' \
@@ -1155,10 +1312,12 @@ variables, so the test would only ever be skipped there.
 
 When a package has a `test:integration` script, `bun run test --integration`
 runs that script instead of the package's integration files, so the script
-must run every one of them. Assistant's runner, for example, gives its
-artifact service suite disposable PostgreSQL and rsql containers and runs
-every other Assistant integration file, such as the Code Mode PDF test against
-Gotenberg, against the `CLOUD_TEST_*` targets.
+must run every one of them through discovery rather than a hand-written file
+list. The `integration-discovery` check rejects package scripts that name
+individual `*.integration.test.*` files and substring filters such as
+`health.integration` or `health.integration.test`. Packages that need no
+special setup, including Gateway Ops, use the root runner directly with
+`bun run test --integration --filter packages/gateway-ops`.
 
 A package whose script also accepts one of its files can add a
 `test:integration:list` script that prints the files without starting
@@ -1259,8 +1418,10 @@ deterministic per process; the `o` mark never appears in `readableId()` output,
 so fixture IDs stay apart from service-generated IDs.
 
 Never cut a random UUID or `Math.random()` to short-ID length: the small space
-repeats and fails a unique index at random. `bun run check` flags this with the
-`test-short-ids` rule.
+repeats and fails a unique index at random. Truncated SQL hashes such as
+`substr(md5(seed || row_id), 1, 6)` have the same collision risk, even with
+distinct inputs. The `test-short-ids` rule flags both forms, including SQL
+hash inputs split across template interpolations.
 
 ### Statement budgets for hot paths
 
@@ -1281,8 +1442,17 @@ try {
 }
 ```
 
+A test file can open and close any number of meters, also overlapping ones.
+The proxy stays for the whole process, and the last `close()` binds the
+handle to the database directly again. A pool that a module creates while a
+meter is open keeps the proxy and still works after `close()`.
+
 Warm the caches with one event before the measured window. Keep the window to
-the events under test, because timers that fire inside it count too. Pin the
+the events under test, because timers that fire inside it count too. Settings
+and other cache-aside reads live in the Valkey that every integration file of a
+run shares, so another file's write can empty the cache inside your window:
+count such cache fills separately (or leave them out of the pin) and prove in
+their own test that a cold cache adds only those reads. Pin the
 number you measured, and name the issue when it is above the target. A fix
 lowers the number in the same pull request. Current budgets:
 `packages/cloud/src/server/middleware/request-budget.integration.test.ts`
@@ -1316,7 +1486,37 @@ through their own runner with disposable containers. See
 
 ## What CI runs
 
-The pull request `gate` runs `bun run check`, `bun run test`, and the
+Draft pull requests run only `changes`, the shared UI build in `setup`,
+`check` (`bun run check` and PR metadata checks), and `gate`. They skip all
+test shards and path-filtered jobs, including browser tests, integration,
+Grids certification, documentation builds, production bundles, images, and
+the image mirror. The `check` job reports the light checks. The required
+`gate` deliberately fails with "Draft: light checks only - the full gate
+runs after ready for review", even when all light checks pass. Run focused
+tests locally while the PR is a draft.
+
+Marking a PR ready for review (`ready_for_review`) starts the full gate,
+even without a new commit. Wait for the **new full gate run** to pass before
+merging or enabling auto-merge: its `gate` job appears only after its
+dependencies finish, and the previous draft gate remains red until then.
+Opening, reopening, or pushing to a non-draft PR
+also runs the full gate. Every `merge_group` and manual workflow run uses
+the full gate, regardless of draft state. New PR runs cancel older runs of
+the same PR; merge queue runs each have a unique concurrency group and are
+never cancelled by this concurrency policy.
+This reduces draft runner demand but does not give merge queue jobs a
+scheduler priority over other jobs already queued.
+
+A failed merge queue run cancels itself when `check` or `docs` fails. These
+jobs fail early, while the test shards still run or wait for runners. The
+jobs `stop-after-check` and `stop-after-docs` then cancel the rest of the
+run, and the `gate` reports the failure and the cancelled jobs. They are the
+only jobs whose token may write actions; they check out nothing and run one
+command. Pull requests keep running every job, because their run shows every
+failure. A job that runs into its `timeout-minutes` ends as cancelled and
+does not start a stop job. The `ci-gate` check enforces these rules.
+
+The full `gate` runs `bun run check`, `bun run test`, and the
 integration suites against PostgreSQL 17, NATS JetStream, Valkey,
 Gotenberg, and Stalwart 1.0.0 for JMAP. Path-filtered jobs, such as the Grids
 certification, the WebKit browser tests, the documentation checks, and the image
@@ -1324,20 +1524,78 @@ boot smoke, run when
 their inputs changed. The gate runs on the pull request and again in the merge
 queue, and its result is authoritative.
 
-Unit tests run in twelve shards, WebKit tests in nineteen, and integration tests
-in six. Each mode uses its own measured seconds per suite in
+On a pull request, the unit, WebKit, and integration shards test only the
+affected workspaces: the changed ones, every workspace that depends on them
+through its `package.json`, and every workspace whose source names a path in
+them. A workspace whose tests walk every workspace (through `packageIds()`,
+`appIds()`, `workspacePackages()` or a `packages/*` glob), such as Cloud's
+capability catalog test, runs with every selection. A moved file counts at its old and
+its new path. WebKit also runs when the selection holds a workspace with
+browser tests. The workspace root suites under `tests/` and `scripts/` always run.
+The full set runs when a change touches a shared workspace (`packages/cloud`,
+`packages/core`, `packages/editor`, `packages/gateway`, `packages/ssr`,
+`packages/stdlib`, `packages/ui`) or any path outside a workspace, and always
+in the merge queue, on `workflow_dispatch` and in nightly runs. Rule files
+under `scripts/checks/` are the exception: the `check` job runs every rule,
+and their tests are in the `scripts` root suite, so a changed rule runs only
+the workspaces whose source imports it. `scripts/affected-workspaces.ts`
+prints the selection and the shard counts the matrices use:
+
+```bash
+git diff --name-only origin/main HEAD | bun scripts/affected-workspaces.ts
+bun run test --workspaces "packages/mail packages/chat"
+```
+
+`gate` runs with `always()` and rejects draft PR events before aggregation,
+so a light result for the same head SHA cannot authorize a PR after it becomes
+ready. Full runs aggregate every job and require `mirror`, `unit`, and
+`integration` to succeed. Existing path filters still control the other
+optional jobs; failed or cancelled jobs fail the full gate. The `ci-gate`
+rule and its tests check the job list, exact draft and path conditions,
+the red draft gate, skip allowances, event triggers, and concurrency policy.
+
+The full test set uses at least fifteen unit shards and thirty WebKit shards,
+and six integration shards. Unit and WebKit counts follow the total measured
+weight, reserving 15% of aggregate capacity for growth. The actual plan must
+still fit the existing 15-minute unit or 11-minute WebKit target on every shard.
+CI discovers the actual suites, so new files also contribute
+their table's median weight. The minimum counts preserve existing headroom;
+the 20-minute execution budgets stay unchanged. A suite that exceeds the
+target on its own still needs to split or have its measurement refreshed;
+adding shards cannot divide it. Each mode uses its measured seconds per suite in
 `scripts/test-weights.json`, assigning the longest suites first. An unknown
 suite counts as the median of its table. The browser table contains WebKit
 measurements; Chromium runs inside the unit suites. Equal weights use the suite
 name to order suites; the least-loaded shard wins, with suite count and shard
-index breaking load ties. Integration keeps the Grids exclusion;
-Grids certification runs in its own path-filtered job. Every integration shard
-gets fresh service containers, and `gate` requires the whole matrix to succeed.
-Stalwart starts on every integration shard because suite assignment changes with
-the weights and file set. Its startup overlaps installation; immediately before
-the tests, CI waits up to 90 seconds for `/jmap/session` to return `200` (the
-measured 60-second startup plus 30 seconds of reserve). Nightly uses the same
-server and readiness check in each Postgres matrix entry.
+index breaking load ties. No unit suite weighs more than nine tenths of the
+15-minute target; a larger one splits into `test:part:*` scripts of its package.
+The unit runner also checks this 810-second planning cap against each completed
+suite's observed time. An overrun emits a warning naming the suite, its elapsed
+time, the cap and the weight-refresh hint before the next suite starts. It does
+not change the exit code or stop the shard because runner speeds vary.
+Runner tests verify that UI, Spaces and Notebooks parts cover every test file exactly once,
+including behavior tests and files inside bracketed route directories.
+A shard names each suite that ran more than 1.2 times its weight, so the table
+is refreshed before the shard reaches its budget. Each suite runs in a session of
+its own. A process that is still running in that session after the suite
+exited is stopped, and the shard names the suite and the process in a
+"Test suite left processes running" warning. Such a process holds the job's
+output open, and GitHub then waits for it until the job timeout (#4748). Integration keeps the Grids
+exclusion; Grids certification runs in its own path-filtered job. Every
+integration shard gets fresh service containers, and `gate` requires the whole
+matrix to succeed. Stalwart starts on every integration shard because suite
+assignment changes with the weights and file set. Its startup overlaps
+installation; immediately before the tests, CI waits up to 90 seconds for
+`/jmap/session` to return `200` (the measured 60-second startup plus 30 seconds
+of reserve). Nightly uses the same server and readiness check in each Postgres
+matrix entry.
+
+The path-filtered `stdlib` job runs when `packages/stdlib` changed. It checks
+the finance generators of `@k2b/stdlib` against independent validators: the
+EN16931 Schematron with Saxon on the runner's Java, a Python cross-check,
+DATEV's pinned schemas, and original CII invoices. The scripts download their
+pinned inputs and verify their SHA-256. The unit tests of `@k2b/stdlib` run in
+the `unit` shards; its DATEV schema tests also fetch the pinned DATEV archives.
 
 The path-filtered `ui` job builds and typechecks `@k2b/ui` and its standalone
 fixture. UI tests run in the existing unfiltered `unit` shards, including the
@@ -1375,8 +1633,9 @@ Leave measured room below the target for new files. A recommendation that only
 just fits can fail the runner guard as soon as another browser file is added.
 If one suite alone exceeds that target, split the suite: `test:part:<name>`
 scripts in the package become the suites `<package> <name>` in place of its `test`
-script, and together they must run the same files. Cloud runs `src/ssr` and
-`src/ai` as separate `ssr` and `ai` parts; its `rest` part excludes both trees,
+script, and together they must run the same files. Cloud runs `src/ssr`,
+`src/ai`, and `src/code` as separate `ssr`, `ai`, and `code` parts; its `rest`
+part excludes these trees,
 and browser behavior tests keep their separate suite. When splitting a suite,
 the importer cannot divide its old aggregate measurement between new names.
 Derive initial weights from completed file-group timestamps, account for
@@ -1390,6 +1649,12 @@ refreshed weights and adjust the matrix together; keep the 20-minute execution
 budget unchanged. Refresh after browser suites grow or timings drift, even
 when the jobs still pass. An outdated table can balance predicted times while
 leaving actual times far apart.
+
+Each completed green suite immediately reports when it exceeds its planning
+weight by more than 20%, including the median estimate used for a new or
+renamed suite. The annotation remains available if a later suite exhausts the
+shard budget. Refresh those measurements before queueing the change; a new
+suite's median estimate is not evidence that a long browser flow fits it.
 
 The runner tests check that every unit, WebKit, and integration suite is
 assigned exactly once and each predicted shard fits its target. WebKit must
@@ -1424,18 +1689,15 @@ adding one file in [#2810](https://github.com/k2b-dev/cloud/pull/2810) tipped
 the runner guard to 660.45 seconds against its 660-second target.
 
 The current browser weights use maxima from the WebKit jobs of runs
-[43605465168](https://github.com/k2b-dev/cloud/actions/runs/43605465168),
-[43604064299](https://github.com/k2b-dev/cloud/actions/runs/43604064299),
-[43600763560](https://github.com/k2b-dev/cloud/actions/runs/43600763560),
-[43593953102](https://github.com/k2b-dev/cloud/actions/runs/43593953102),
-[43588358082](https://github.com/k2b-dev/cloud/actions/runs/43588358082), and
-[43563379904](https://github.com/k2b-dev/cloud/actions/runs/43563379904),
-two of them failed runs. The table covers all 443 current files. Seventeen
-shards predict 681.5 seconds, above the target, and eighteen predict 643.6
-seconds, only 16.4 seconds below it. Nineteen predict 609.5 seconds
-(10.16 minutes), leaving 50.5 seconds (7.7%) below the target. Replaying the
-plan with ten additional unmeasured files at the table's 11.9-second median
-gives 616.2 seconds, still 43.8 seconds below the target.
+[45486435794](https://github.com/k2b-dev/cloud/actions/runs/45486435794), a
+main merge queue run, and
+[45498231860](https://github.com/k2b-dev/cloud/actions/runs/45498231860), a
+failed pull request run. The table covers all 514 current files. Nineteen
+shards predict 724.8 seconds, above the target, and twenty-one predict 655.9
+seconds, only 4.1 seconds below it. Twenty-two predict 626.1 seconds
+(10.44 minutes), leaving 33.9 seconds (5.1%) below the target. Replaying the
+plan with ten additional unmeasured files at the table's 11.6-second median
+gives 631.3 seconds, still 28.7 seconds below the target.
 These are historical planning estimates, not new CI wall times or a guarantee
 for files of any size. Keep contexts isolated between tests, as required above.
 Refresh the weights and reconsider the matrix when the measured workload grows;
@@ -1448,7 +1710,7 @@ One third of the job limit stays in reserve because setup and GitHub's job
 finalization count against it. Finalization took up to about 5 minutes during
 a GitHub Actions incident.
 
-The `packed` job packs `@k2b/cloud`, `@k2b/ui`, `@k2b/ssr`, and `@k2b/editor` with
+The `packed` job packs `@k2b/cloud`, `@k2b/ui`, `@k2b/ssr`, `@k2b/editor`, and `@k2b/stdlib` with
 `npm pack`, using the same file list as `npm publish`. It installs them in a
 fresh project outside the workspace, typechecks the public source, builds a
 page with an island using the installed production build script, and starts
@@ -1473,15 +1735,61 @@ bun run --cwd packages/ui build
 bun --no-env-file scripts/heavy.ts bun scripts/check-cloud-packed-consumer.ts --release
 ```
 
-The `release-body` job parses the live release PR body with the release-please
-parser pinned in `main.yml`, including in the merge queue. It fails if a bumped
-component is missing, has another version, or swallowed another section. It
-also tests historical fixtures when the guard, its fixtures, or the parser pin
-changes. The `check` job runs `bun scripts/check-release-pr-body.ts --message`
-on pull requests and again in the merge queue. It reads the live PR title and
-body to refuse HTML-like markup in the parts that release-please copies into
-release notes. After fixing the text, re-run the failed `check` job to check
-it again. See
+Both the Cloud and UI packed-consumer installs inherit the repository's minimum
+release age. If Bun explicitly blocks dependency resolution on that policy, the
+check reports `PACKED_CONSUMER_RELEASE_AGE_BLOCKED` and retains Bun's original
+output with the package, required range, and age limit. Inspect that dependency:
+its required version must reach the configured age, or the upstream dependency
+range must be corrected. The check stays failed because consumer validation is
+incomplete. It does not retry, skip validation, or relax the age policy.
+
+Both packed-consumer installs use `scripts/ci-install.ts` with captured
+output. In CI (`CI=true`), each attempt gets two minutes and one retry only
+after exceeding that total-time limit. Local installs get 300 seconds and do
+not retry. A CI retry removes only that consumer's partial `node_modules`,
+retaining the tarballs, manifest, age policy and download cache. Ordinary
+failures, including age blocks, fail immediately. Eight recent green packed
+jobs measured p50 1.50 s and p95/max 5.60 s from the install label to the next
+step, including the intervening isolation checks. After exhausting the
+permitted attempts, `PACKED_CONSUMER_INSTALL_STALLED` names the install stall.
+The UI artifact stays outside `node_modules` until installation, including a
+retry, finishes. Before installation, `PACKED_CONSUMER_ARTIFACT_STAGED_EARLY`
+rejects a package staged where retry cleanup would delete it.
+On POSIX, stalled installs terminate the process group, including descendants
+holding captured output pipes open or using inherited output. Bounded commands
+forward SIGINT, SIGTERM and SIGHUP to the group, then remove the handlers.
+
+UI pack, extraction and runtime-smoke commands have a 120-second
+process deadline with forced termination. Recent green UI packed checks took
+about 12 seconds for the whole check, so this reuses the measured CI install
+bound with ample headroom. A timeout reports `PACKED_CONSUMER_COMMAND_TIMEOUT`,
+the command, working directory and the last 64 KiB of each output stream.
+This diagnostic limit applies per command, including an exhausted install;
+successful command output remains complete. POSIX timeout cleanup also kills
+the command's process group. The `packed-consumer-processes` check rejects raw
+`Bun.spawn` or `Bun.spawnSync` calls without an explicit timeout in consumer
+scripts (including `scripts/check-cloud-packed-consumer.ts`) and their command
+and disposable-infrastructure helpers. Cloud commands retain their existing
+five-minute limit while sharing
+the asynchronous runner, process-group cleanup and signal forwarding.
+
+The release checks parse with the `release-please` root devDependency, which
+`bun install` provides, so they need no download. The `release-please-version`
+check keeps it on the version that the comment of `main.yml`'s
+release-please-action pin names, as in `# v5.0.0, release-please 17.6.0`.
+When you bump that pin, update the comment and the devDependency together.
+
+The `release-body` job parses the live release PR body with that parser,
+including in the merge queue. It fails if a bumped component is missing, has
+another version, or swallowed another section. It also tests historical
+fixtures when the guard, its fixtures, or the parser pin changes. Its self-test
+then also reads the pinned action's `package-lock.json` and fails when the
+action bundles another release-please than the comment names. The `check` job
+runs `bun scripts/check-release-pr-body.ts --message` on pull requests and
+again in the merge queue. It reads the live PR title and body, refuses
+HTML-like markup in the parts that release-please copies into release notes,
+and parses the squash message that the merge will write. After fixing the
+text, re-run the failed `check` job to check it again. See
 [Release process](/en/docs/contributing/release-process#let-release-please-cut-the-release).
 
 Jobs of the CI and nightly workflows install workspace dependencies through
@@ -1496,6 +1804,36 @@ buffer to 8 MiB, so a slow browser cannot stall a test server's response; see
 `ci-install` check rejects direct dependency installs in workflows. Only the release workflow keeps a plain `bun ci`, because it can
 finish an older release from a commit without the install action.
 
+Dockerfiles copy the same standalone helper and run
+`bun scripts/ci-install.ts --image --ignore-scripts`, followed by their
+existing production or workspace filters. Image mode uses
+`bun install --frozen-lockfile`. Image installs have no total-time limit by
+default, preserving source and development builds on slow operator networks.
+The optional `INSTALL_LIMIT_SECONDS` build argument opts into a limit, with
+integer seconds from 1 to 2,147,483 to stay within the timer's supported range.
+CI image builds, including nightly browser smoke, explicitly pass `120`.
+The argument declared in the dependencies stage is inherited by `deps-dev`;
+independent build stages declare their own. CI measurements support that
+CI-only bound: 38 uncached layers across eight green runs took p50 7.8 s,
+p95 12.9 s and at most 16.2 s. They do not bound operator installs.
+Only an attempt exceeding the opted-in limit is retried once, after removing
+partial workspace installs while retaining the download cache. Other failures
+stop at once. Warning/error markers inside BuildKit are plain build-log text,
+not GitHub annotations, because BuildKit prefixes their output.
+The `ci-image-builds` rule requires the explicit CI build argument on build-push
+actions and literal `docker build` / `docker buildx build` commands at the start
+of a run-step command. The `ci-install` rule also requires an
+`ARG INSTALL_LIMIT_SECONDS` declaration in each Dockerfile using the image helper.
+Its install detection strips leading Docker RUN `--flag` words, then checks
+literal first command words: `bun` (or a path ending in `/bun`) followed by `ci`,
+`install` or `i`, optionally after assignment words. It checks JSON exec forms,
+plain `sh -c` / `bash -c` command strings, and shell heredocs with no command or
+an explicit `sh` / `bash` prefix. Commands after shell separators are checked;
+comments and echo/data arguments are ignored. Continuations require a backslash
+at the end of the line, with no trailing whitespace. This is not a full shell
+interpreter: control words such as `if`, `env` / `exec` prefixes, other `sh -c`
+forms, variable-expanded commands and npm can remain outside detection.
+
 The standalone `cld` test compiles the release target. On Linux x64, Bun
 downloads that target's runtime into its install cache on first use. The
 `unit` job and the nightly `ubuntu-next` job fetch it in a named step before
@@ -1503,6 +1841,22 @@ the tests, so the download runs outside the test's 60 s budget. When the test
 fails or comes within five seconds of its timeout, it prints a trace of every
 step and child process: pid, duration, exit status, output sizes, whether each
 stream ended, and the last output. This shows which step stalled.
+
+The Assistant CLI recovery and local-tool unit suites run in private child
+processes so their filesystem module instrumentation cannot leak into other
+package tests. Their parents have a 60-second bound; each real child test keeps
+its existing budget. These suites print
+`[assistant-cli-trace]` only when a test or its setup/cleanup fails or times
+out. The trace keeps the last 128 phase events, elapsed times and a dropped
+count. It includes filesystem calls, numbered handle operations (including
+each real `sync()`), stream reads and tool/download phases; it records no
+paths, file contents or request credentials. A cleanup timeout may print its
+trace before the next test or at the end of the file, because Bun can skip
+`onTestFinished` in that case. These diagnostics preserve the existing real
+filesystem operations. The added Promise boundaries can shift microtask
+ordering, so green runs with tracing cannot disprove an ordering race in
+#5354. The filesystem instrumentation is guarded against activation outside the
+private child process.
 
 Locally, run the typecheck and the focused tests of each package you touched,
 for example:
@@ -1521,9 +1875,18 @@ change runs the checks in
 Run the full `bun run check` and `bun run test` only when you change the
 repository checks, the build or test system, or many packages.
 
-The Grids jobs run Gotenberg at debug log level, so the service log at the end
-of a failed job contains LibreOffice's own error message for a failed PDF/A
-conversion.
+The integration and Grids jobs run Gotenberg at debug log level, so the
+service log at the end of a failed job contains LibreOffice's own error
+message for a failed PDF/A conversion. GitHub Actions prints that raw debug
+log under **Stop containers**, including after successful jobs; it is not
+filtered or redacted. Each service retains one to two MiB in two rotating
+one-MiB log files.
+
+After a failure, a best-effort step also prints only that job's Gotenberg
+container status, OOM flag, exit code and restart count. The step has a
+one-minute limit and cannot replace the original job failure. No conversion
+is repeated, restarted or given more time. The diagnostics gather evidence
+for #926; its exit-1 PDF/A failure remains unexplained.
 
 An integration suite that starts its own container needs only Docker and its
 `CLOUD_TEST_*` targets, so it runs in the gate as well; the Files
@@ -1698,7 +2061,7 @@ step from `ci.yml` against these results. Like the runner, it needs `jq` on
 
 The gate also builds the production bundle of every application whose package
 changed, and of every application when `packages/cloud`, `packages/ssr`,
-`packages/ui`, or another shared input changed. The production build rejects code that
+`packages/stdlib`, `packages/ui`, or another shared input changed. The production build rejects code that
 development and the tests accept, such as a Bun builtin imported into browser
 code. Build one application the same way with:
 
@@ -1707,7 +2070,7 @@ NODE_ENV=production APP_ID=grids bun run packages/cloud/scripts/build.ts
 ```
 
 `bun run test` runs the browser tests in Chromium. The gate's `webkit` job runs
-them again in WebKit in nineteen shards with `bun run test --browser`, against
+them again in WebKit in at least thirty full-set shards with `bun run test --browser`, against
 the Playwright image as in [Run WebKit locally](#run-webkit-locally). It runs
 when a workspace with browser tests or a shared input such as `packages/cloud`
 or `scripts/` changed. At its end, it lists every process that crashed on the
@@ -1724,7 +2087,8 @@ The standalone CLI test's Bun runtime prefetch also gets three attempts before
 the tests start. Each download attempt is limited to 120 seconds.
 
 The nightly workflow repeats the integration suites against PostgreSQL 15, the
-oldest supported version, and runs the longer acceptance checks that are too
+oldest supported version, 17, and 18, which production runs but the supported
+range does not include yet. It also runs the longer acceptance checks that are too
 slow for every pull request. Its `browser-smoke` job builds the Core, gateway,
 Accounts, Grids, Mail, and Chat images, boots them against fresh infrastructure,
 and runs the Grids, Mail, and Chat browser smokes against that stack. It runs

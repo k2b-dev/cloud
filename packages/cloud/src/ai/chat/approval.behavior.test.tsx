@@ -159,6 +159,38 @@ domTest("an answer collapses the question at once to its outcome line, which tak
   }
 });
 
+domTest("a question asked again because the app changed its Action shows that sentence on the card", async () => {
+  // The Assistant's chat-code card text for an Action that changed after the person was first asked (an app update).
+  const changed =
+    "Weather changed this action after you were asked, so nothing has run yet. Check the current version and approve it again.";
+  const view = await mountTurn([
+    { ...runCode, approval: { message: `${changed}\nWeather: Add location\nname: Berlin`, allowAlways: false } },
+  ]);
+  try {
+    await settle();
+    // The person sees why the code asks again on the card itself, in place of the generic reason, and approves again.
+    expect(view.question()?.textContent).toContain(`Run code?${changed}`);
+    expect(view.question()?.textContent).not.toContain("Cloud always asks for this");
+    expect(view.button("Run code")).toBeDefined();
+    await view.openDetails();
+    const details = view.dom.document.querySelector(".cloud-approval-details")?.textContent ?? "";
+    expect(details).toContain("Add location");
+    expect(details).toContain("Berlin");
+  } finally {
+    view.cleanup();
+  }
+});
+
+domTest("a code question whose text starts with its usual line keeps the generic reason", async () => {
+  const view = await mountTurn([{ ...runCode, approval: { message: "Weather: Add location\nname: Berlin", allowAlways: false } }]);
+  try {
+    await settle();
+    expect(view.question()?.textContent).toContain("Run code?I'm asking because Cloud always asks for this.");
+  } finally {
+    view.cleanup();
+  }
+});
+
 domTest("an answer that did not arrive says so and asks again with the focus on the sentence", async () => {
   let attempts = 0;
   const view = await mountTurn([runCode], {
@@ -205,6 +237,55 @@ domTest("an answer whose response was lost still shows the outcome the server re
     view.setBlocks([{ ...runCode, status: "completed", approved: true, approval: undefined, result: { status: "ok" } }]);
     await settle();
     expect(view.line()).toBe("Ran code");
+  } finally {
+    view.cleanup();
+  }
+});
+
+const holds = (view: { place: () => HTMLElement }) => view.place().querySelector(".cloud-approval-frame")!.hasAttribute("data-reserve");
+const finished = { ...runCode, status: "completed" as const, approved: true, result: "ok" };
+
+domTest(
+  "only an accepted answer is this person's: a refused one keeps the card's height when someone else's decision ends it",
+  async () => {
+    for (const accepted of [true, false]) {
+      const view = await mountTurn([runCode], {
+        approve: async () => {
+          if (!accepted) throw new Error("409");
+        },
+      });
+      try {
+        view.button("Run code").click();
+        await settle();
+        view.setBlocks([{ ...runCode, status: "running", approved: true }]);
+        await settle();
+        expect([accepted, holds(view)]).toEqual([accepted, true]);
+        view.setBlocks([finished]);
+        await settle();
+        expect([accepted, holds(view)]).toEqual([accepted, !accepted]);
+      } finally {
+        view.cleanup();
+      }
+    }
+  },
+);
+
+domTest("the next website's question in the same card starts anew: ended elsewhere, it keeps the height", async () => {
+  const view = await mountTurn([runCode]);
+  try {
+    view.button("Run code").click();
+    await settle();
+    view.setBlocks([finished]);
+    await settle();
+    expect(holds(view)).toBe(false);
+    const next = { ...runCode, callId: "run:website", approval: { message: "Open example.org", allowAlways: false } };
+    view.setBlocks([next]);
+    await settle();
+    expect(view.question()).not.toBeNull();
+    expect(holds(view)).toBe(true);
+    view.setBlocks([{ ...next, status: "completed", approved: true, result: "ok" }]);
+    await settle();
+    expect(holds(view)).toBe(true);
   } finally {
     view.cleanup();
   }

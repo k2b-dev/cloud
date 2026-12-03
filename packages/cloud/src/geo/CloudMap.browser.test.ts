@@ -57,7 +57,7 @@ beforeAll(async () => {
     import { LocaleProvider } from "@k2b/ui";
     import { CloudMap } from "./CloudMap";
     const root = document.querySelector('#map');
-    const props = JSON.parse(root.dataset.props);
+    const props = JSON.parse(root.dataset.mapProps);
     window.serverHeight = root.getBoundingClientRect().height;
     root.innerHTML = '';
     render(() => createComponent(LocaleProvider, { locale: root.dataset.locale, get children() { return createComponent(CloudMap, { ...props, ref: handle => { window.cloudMapHandle = handle; } }); } }), root);
@@ -103,7 +103,7 @@ beforeAll(async () => {
           notice: configured ? undefined : "Saved places remain available",
         });
         return new Response(
-          `<!doctype html><html lang="de"><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/styles.css"></head><body class="k2b-ui"><main style="padding:16px"><div id="map" data-locale="${locale}" data-props='${props}'>${html(configured, locale)}</div></main><script type="module" src="/entry.js"></script></body></html>`,
+          `<!doctype html><html lang="de"><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/styles.css"></head><body class="k2b-ui"><main style="padding:16px"><div id="map" data-locale="${locale}" data-map-props='${props}'>${html(configured, locale)}</div></main><script type="module" src="/entry.js"></script></body></html>`,
           { headers: { "Content-Type": "text/html" } },
         );
       }

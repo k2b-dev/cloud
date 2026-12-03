@@ -63,19 +63,6 @@ describe("buildRuntimeFromRegistry", () => {
     expect(projected?.translations).not.toBe(app.presentation.translations);
   });
 
-  it("projects the registered Help manifest", () => {
-    const app = entry();
-    app.help = {
-      manifestHash: "sha256",
-      pageBase: "/app/example/help",
-      baseLocale: "en",
-    };
-
-    const projected = buildRuntimeFromRegistry([app]).apps[0]?.help;
-    expect(projected).toEqual(app.help);
-    expect(projected).not.toBe(app.help);
-  });
-
   it("projects Universal Search tags and aliases from the live capability manifest", () => {
     const app = entry();
     const manifest = compileCapabilities(

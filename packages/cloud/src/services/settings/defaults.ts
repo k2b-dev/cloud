@@ -13,6 +13,7 @@ import type { AppSettingPresentationTranslation } from "../../contracts/settings
 import type { SettingKind, SettingOption } from "../../contracts/shared";
 import { DEFAULT_STORAGE_BUCKET_ID, parseStorageBucketId, type StorageBucketId } from "../../contracts/storage-buckets";
 import { ACCOUNT_ACTION_NOTICE_SAMPLE, renderAccountActionNotice } from "../../shared/account-action-notice";
+import { normalizeCronSchedule } from "../../shared/cron-schedule";
 import { canonicalLocale, localeFallbackChain, normalizeLocale } from "../../shared/locale";
 import { migrateLegacyMustacheTemplate, validateLiquidTemplate } from "../../shared/template-rendering";
 import { CORE_SETTINGS } from "./core-settings";
@@ -214,12 +215,6 @@ const parseNumberList = (value: unknown): number[] | null => {
   return [...new Set(parsed)].sort((a, b) => b - a);
 };
 
-const isValidCron = (value: string): boolean => {
-  const trimmed = value.trim();
-  if (!trimmed) return false;
-  return trimmed.split(/\s+/).length === 5;
-};
-
 const isValidTimezone = (value: string): boolean => {
   try {
     new Intl.DateTimeFormat(undefined, { timeZone: value });
@@ -346,10 +341,14 @@ export const validateSettingValue = (def: SettingDef, raw: unknown): SettingVali
       } catch {
         return { ok: false, error: `${getSettingLabel(def)} must be a valid URL` };
       }
-    case "cron":
-      return typeof value === "string" && isValidCron(value)
-        ? { ok: true, value }
-        : { ok: false, error: `${getSettingLabel(def)} must be a valid five-field cron expression` };
+    case "cron": {
+      if (typeof value !== "string") return { ok: false, error: `${getSettingLabel(def)} must be a valid five-field cron expression` };
+      try {
+        return { ok: true, value: normalizeCronSchedule({ cron: value, timezone: "UTC" }).cron };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    }
     case "timezone":
       if (typeof value !== "string") return { ok: false, error: `${getSettingLabel(def)} must be a valid IANA timezone` };
       return value.length === 0 || isValidTimezone(value)

@@ -58,9 +58,8 @@ selection fills.
 Use row-height loading placeholders and distinguish empty, no results, and
 no access without adding a box. Every load error offers **Try again** through
 [empty-state recovery](/en/ui/surfaces/empty-states) with `state="error"` and `onRetry`;
-keep the person's selection. A moved familiar path gets a one-time
-[MovedHint](/en/ui/feedback/moved-hint) at the old place, only for people who may
-use the new path. Mail is the agreed exception and shows no hint there.
+keep the person's selection. A moved familiar path keeps working: its old URL
+redirects to the new place. Do not open a hint that says where something moved.
 
 ## Group content without decorative lines
 
@@ -142,7 +141,7 @@ with a reason.
 Import `@k2b/ui/global.css` once through the application build and render shared
 components below a `.k2b-ui` scope. It includes the component styles and the
 supported font and icon presets. Applications with their own assets may use the
-granular `styles.css`, `fonts/plex.css`, and `icons/tabler.css` exports instead.
+granular `styles.css`, `fonts/onest.css`, and `icons/tabler.css` exports instead.
 Do this in the third-party application's own browser bundle; do not depend on
 styles or source files from a built-in app.
 
@@ -221,6 +220,16 @@ borders. They break dark mode, focus treatment, or application theming. Do not
 override a shared component to make one screen look different; fix a recurring
 gap in the owning primitive and update its UI context and showcase.
 
+An application page links the application's `app.css` first and the shared
+stylesheet after it. Both put their Tailwind utilities in the `utilities`
+layer, so where both set the same property on one element at equal
+specificity, the shared utility wins: a shared `m-0` beats the application's
+own `-mt-1` (#3921). Set such a value with utilities that do not compete, such
+as `mx-0 mb-0 -mt-1`. Shared UI scopes both sides of a value that a
+breakpoint, container, `dark:` or motion variant changes, such as
+`max-sm:grid-cols-1 sm:grid-cols-2` or `not-dark:bg-white dark:bg-zinc-900`,
+so it looks the same in either stylesheet order (UI-28).
+
 ### Mix semantic colors
 
 Applications built with the `@k2b/cloud` build or preload scripts can keep
@@ -272,6 +281,9 @@ On Safari, diagrams need Safari 17.4 or later.
   columns, panels, and controls are flat, and the inside of an island is flat
   too. Shared components choose their layer themselves; app code never adds a
   shadow of its own (UI-30, `bun scripts/check.ts shadow-tokens`).
+- Set a box off by its tint, a dot, or a symbol, never by a coloured stripe
+  of 2 px or more at its start. A quote keeps its thin neutral rule of
+  exactly 2 px (UI-31, `bun scripts/check.ts accent-stripes`).
 - Keep one visible dialog frame. With `PanelDialog`, the header and footer stay
   fixed while `PanelDialog.Body` owns scrolling.
 - Inputs are quiet wells with a clear focus state, not permanently emphasized

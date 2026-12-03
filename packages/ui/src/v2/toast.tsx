@@ -1,0 +1,186 @@
+import { onCleanup, Show } from "solid-js";
+import { isServer, render } from "solid-js/web";
+import { type ToasterParts, type ToastKind, useToaster } from "./behavior/toast";
+import { Icon } from "./marks";
+import { type OverlayMessages, useOverlayMessages } from "./overlay-messages";
+import { hostKey, pageToaster } from "./toast-host";
+
+export type ToastOptions = {
+  /** Takes the deed back: the toast offers "Undo" and runs this when pressed. */
+  undo?: () => unknown;
+  /** `ok` for a deed that worked, `bad` for one that failed (announced at once). Without it the toast only reports. */
+  status?: "ok" | "bad";
+  /** Runs a failed deed again: the toast offers "Erneut versuchen" instead of "Undo". Give it with `status: "bad"`. */
+  retry?: () => unknown;
+  /**
+   * Another deed the toast offers under its own words: `onClick` runs it, such as "Anzeigen"; `href` makes it a link
+   * that leads to what the deed made, such as "Zum Ziel" after a move to another space. Pressing either closes the
+   * toast. A toast has one button: `retry` comes first, then `undo`, then this.
+   */
+  action?: { label: string; onClick: () => unknown; href?: never } | { label: string; href: string; onClick?: never };
+};
+
+/** Shows a toast; returns its id. */
+export type ShowToast = {
+  (message: string, options?: ToastOptions): string;
+  /** Closes this toast without running its action; a gone or unknown id does nothing. */
+  dismiss: (id: string) => void;
+};
+
+/** The sign of a toast that reports a deed that worked or failed. */
+const statusIcon = (type: ToastKind) =>
+  type === "success"
+    ? ({ name: "circle-check", tone: "ok" } as const)
+    : type === "error"
+      ? ({ name: "alert-triangle", tone: "bad" } as const)
+      : undefined;
+
+/**
+ * Core keeps the region in the top layer as an open popover all the time, so toasts stand above any dialog. An empty
+ * open popover would take Escape from the page, though: a page that lets an open popover answer Escape first (Mail
+ * closing its reader) would never get it. So the region is open only while it shows a toast: opening an empty region
+ * is cancelled, the first toast opens it, the last one leaving closes it. Core's own raising re-opens only regions that
+ * are open, so it never opens an empty one.
+ */
+const openWhileShowing = (region: HTMLElement) => {
+  if (typeof MutationObserver === "undefined") return;
+  const showing = () => region.querySelector('[data-slot="toast"]') !== null;
+  region.addEventListener("beforetoggle", (event) => {
+    if ("newState" in event && event.newState === "open" && !showing()) event.preventDefault();
+  });
+  const sync = () => {
+    if (!region.isConnected || !region.hasAttribute("popover")) return;
+    const open = region.matches(":popover-open");
+    try {
+      if (showing() && !open) region.showPopover();
+      else if (!showing() && open) region.hidePopover();
+    } catch {
+      // a region that left the page in between has nothing to show
+    }
+  };
+  new MutationObserver(sync).observe(region, { childList: true, subtree: true, attributes: true, attributeFilter: ["popover"] });
+};
+
+/** An action's address as something `Show` holds: an empty address is one too (this page), so it never becomes a button. */
+const linkOf = (href: string | undefined) => (href === undefined ? undefined : { href });
+
+/** The toasts of one owner at the bottom in the middle, newest on top, at most three; nothing moves when one comes. */
+const ToastRegion = (props: { parts: ToasterParts; host?: (element: HTMLElement) => void }) => {
+  const { Region, Toast, Title, Action } = props.parts;
+  return (
+    <Region
+      class="k2-toasts"
+      data-k2-part="Toast"
+      data-k2-toaster={props.host ? "" : undefined}
+      ref={(element: HTMLElement) => {
+        props.host?.(element);
+        openWhileShowing(element);
+      }}
+      side="bottom"
+      align="center"
+      maxVisible={3}
+      toast={(view) => (
+        <Toast id={view().id} class="k2-toast" data-type={view().type}>
+          <Show when={statusIcon(view().type)}>{(icon) => <Icon name={icon().name} tone={icon().tone} />}</Show>
+          <Title id={view().id} class="k2-toast-text">
+            {view().title}
+          </Title>
+          <Show when={view().actionLabel}>
+            {(label) => (
+              <Show
+                when={linkOf(view().actionHref)}
+                fallback={
+                  <Action id={view().id} class="k2-btn" data-variant="text">
+                    <span class="k2-btn-label">{label()}</span>
+                  </Action>
+                }
+              >
+                {/* a way somewhere is a link (opens in a new tab, shows its address); it closes the toast it leaves */}
+                {(link) => (
+                  <a class="k2-btn" data-variant="text" href={link().href} onClick={() => props.parts.toaster.dismiss(view().id)}>
+                    <span class="k2-btn-label">{label()}</span>
+                  </a>
+                )}
+              </Show>
+            )}
+          </Show>
+        </Toast>
+      )}
+    />
+  );
+};
+
+/** `id` (internal): the id a toast shown before the toaster loaded was promised (see `attachWorkspace`). */
+const showOf =
+  (parts: ToasterParts, t: () => OverlayMessages) =>
+  (message: string, options: ToastOptions = {}, id?: string): string => {
+    const undo = options.undo;
+    const retry = options.retry;
+    const other = options.action;
+    return parts.toaster.show({
+      id,
+      title: message,
+      type: options.status === "bad" ? "error" : options.status === "ok" ? "success" : "default",
+      action: retry
+        ? { label: t().retry, onAction: retry }
+        : undo
+          ? { label: t().undo, onAction: undo }
+          : other && ("href" in other ? { label: other.label, href: other.href } : { label: other.label, onAction: other.onClick }),
+    });
+  };
+
+/**
+ * The one toaster of a Workspace and its region (internal; `Workspace` renders it once): every `useToast` on the
+ * page shows its toasts here, also one called above the Workspace in the screen that renders it.
+ */
+export const Toasts = () => {
+  const t = useOverlayMessages();
+  const parts = useToaster();
+  const show = Object.assign(showOf(parts, t), { dismiss: (id: string) => parts.toaster.dismiss(id) });
+  return <ToastRegion parts={parts} host={(element) => Reflect.set(element, hostKey, show)} />;
+};
+
+/**
+ * The toast of the page: one sentence at the bottom for five seconds; hovering or focusing it pauses the time, a swipe
+ * or Escape closes it. `undo` adds "Undo", `retry` "Try again", `action` a deed or a link of its own. A toast reports
+ * a deed; it never replaces an error at its place (something that failed to load is `Failed`, something to fix is a
+ * `Notice`).
+ *
+ * It shows in the region of the page's `Workspace`. Without one, the caller owns a toaster of its own, and its
+ * region goes to the end of the page with the first toast, in a v2 scope of its own, until the caller goes.
+ */
+export const useToast = (): ShowToast => {
+  const t = useOverlayMessages();
+  const parts = useToaster();
+  const own = showOf(parts, t);
+  let dispose: (() => void) | undefined;
+  onCleanup(() => dispose?.());
+  const show = (message: string, options?: ToastOptions) => {
+    const page = isServer ? undefined : pageToaster();
+    if (page) return page(message, options);
+    if (!isServer && !dispose) {
+      const host = document.createElement("div");
+      host.className = "k2-ui";
+      host.style.display = "contents";
+      document.body.append(host);
+      const stop = render(() => <ToastRegion parts={parts} />, host);
+      dispose = () => {
+        stop();
+        host.remove();
+      };
+    }
+    return own(message, options);
+  };
+  return Object.assign(show, {
+    dismiss: (id: string) => {
+      if (!isServer) pageToaster()?.dismiss(id);
+      parts.toaster.dismiss(id);
+    },
+  });
+};
+
+/** Shows through an owner-scoped detached region for a lazy caller, cleaned up with that owner. Internal to v2. */
+export const showDetachedToast = (message: string, options: ToastOptions, state: { show?: ShowToast }): string => {
+  state.show ??= useToast();
+  return state.show(message, options);
+};

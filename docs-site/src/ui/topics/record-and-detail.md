@@ -1,0 +1,140 @@
+---
+thumbnail: record
+---
+
+# Record and detail
+
+One thing with everything about it: a customer, a contract, a delivery. The record's name stands in the head, its areas are tabs, and what needs a person comes before its history.
+
+## A record, first tab
+
+A customer file: `RecordHead` in the head, the areas as `Tabs` over the pane, a pinned note and the key statements in `Cells` across both columns, then the main column beside an info column. "Anstehend" comes first, the history after. Switch the state: the history loads on its own, so its state stands in its section and the rest of the record stays.
+
+<Example recipe="record" height="640" default="Customer" />
+
+## A tab with groups
+
+The deliveries of the same customer. A `Band` in a tone carries the one statement of the tab; each delivery is a `Group` with its way as `Steps`, a small table and its facts. A finished delivery is folded to its head.
+
+<Example recipe="record-groups" height="640" default="Deliveries" />
+
+## A head that scrolls away
+
+A record with a tall head, its facts and its problem: with `Pane headScrolls` the head stands first in the column and scrolls with it. Once it has gone, its line stays over the pane's top: the sign, the name, the problem's sign, the facts that fit and the same deeds, and the tabs stick under it. Nothing jumps, because the head never changes its height. On the phone the line takes the place of the way back. Scroll the example.
+
+<Example recipe="record-scroll" height="640" default="Delivery" />
+
+## Section or group?
+
+### Section
+
+- A titled part of the page: "Anstehend", "Vorgänge", "Kontakt". A long title, such as a question, wraps.
+- `meta` adds a quiet note after the count, such as the day of a day list ("Today 5 Mon 30 Nov"). Where the line has no room it is cut with "…" before the deeds, which keep their place.
+- Rows, `Facts`, a `Digest` or groups stand directly in it.
+- One line at its end, none under its head or between its entries.
+
+### Group
+
+- What belongs together inside a part: one delivery, one thread.
+- A frame with a tinted head, no line inside, `folded` when it is done.
+- Never in another group and never in a `Band`.
+
+## Parts
+
+Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so this list cannot fall behind the code. The record's areas are [Tabs](/en/ui/v2/frame).
+
+### RecordHead
+
+As the `head` of a record's pane, `RecordHead` is the record's own head: on the app's tint, its sign of 40 px, the name in 18/600 with one quiet line under it, its deeds at the end, up to four facts with their label over their value (no box, no line between them), the record's one problem, or a `note` (a problem or a fact to know first: what it is over what follows from it, with its one deed at the end), and its tabs as the last line of the head, standing on its bottom edge. What follows the name starts where the name starts. On the phone the facts stand two by two, deeds with a symbol keep only the symbol, and beside the pane's way back a `Button closes` leaves the head. This is the default for a record's page; put no strip of figures under it.
+
+In the head `Bar start`, such as a record opened beside a list, it is the identity in the bar's line: picture, name, kinds and identifiers that give way when room is short. A person leads with a round `avatar`; a place or thing, such as a venue, with a square `mark`: its symbol on its colour, or its logo. On the phone, picture, name and the head's actions stay in one row and the name is cut with "…". With `wrap`, a page whose name is its whole identity shows the full name on desktop and phone. The name breaks between words; a token breaks only when it cannot fit on a line. The head grows with the name, including in the server markup, so mounting does not move the content below. Renaming to a longer name can increase the head height. Kinds sum up; whatever a kind says also stands in the facts, because on the phone kinds give way to the name: a kind that finds no room beside the name leaves the head. In a narrow place such as a side panel, `compact` sets the name in a row's strong words (14/600). `switcher` chooses what the record shows right beside its name, such as a chat's thread: a `Menu variant="text"` whose words may end with a `Dot` for news in another choice. Where the row is short, the name is cut with "…" first, down to 6ch so it stays known; then the switcher cuts its words with "…", while its dot and chevron stay whole and its whole words remain its name and its hint on hover.
+
+<Props of="RecordHead RecordFact RecordNote RecordId" />
+
+### PaneName
+
+The name of an open object in its pane's head: while the object's own head (the first part of the pane) is in sight, the place shows what it holds, such as "4 von 12"; once that head scrolled away, the object's name stands there, cut with "…". Both share one place, so the head never moves. Put it in the head `Bar`'s `start` of a `Pane detail`.
+
+<Props of="PaneName" />
+
+### Cells
+
+Two to four key statements side by side, with the area's colour; one under the other on the phone.
+
+`Cells.Cell current` marks the current view with app tint and `aria-current`, with or without `href`. A short `count` shares the label row and reserves its room before the link chevron. Keep two to four key statements in `Cells`; put further figures in a named `Section` with `Facts` so the strip stays readable.
+
+<Props of="Cells Cells.Cell" />
+
+### Figures
+
+`href` and `onNavigate` on `Figures` or a side figure link the number itself with a quiet “›”. A side figure with `status` keeps its state look and stays plain; `href` takes precedence over its separate `link`. Leave out `href` for a target already visible on this page, and link each target only once.
+
+The head of a page whose question is a number: how many server errors in the last 24 hours, how many accounts. One figure in the figure step (600 30px/34px) with its label and a quiet line under it, optionally its short history as bars beside it with what they count between their first and last time (`trend`: `label` "Serverfehler je Stunde", `from`, `to`; on the phone only the times), and up to three figures at the end with a line between them. A figure with a `status` takes the state's colour after its dot, and `link` adds a quiet way to what it counts ("prüfen ›"). The figures stand 24 px on each side of the line between them, their label 12/20 above their value 18/24, as the approved statements draw them. A figure marked `wide` leaves in a pane narrower than 1180 px, where the figures move to 16 px and the lines stay between the figures shown. In a pane narrower than 600 px (the phone, or a narrow column beside a sidebar) the others stand under the main figure in equal columns, and a unit that does not fit beside its value goes under it.
+
+`Figures.List` is the same figures on their own, for a statement that a screen ported from its mockup draws itself in a `Canvas` (its own main figure and words): place it at the end of the statement's row.
+
+Use it only where the figure answers the question the page is for, once per screen, at its top. It is never decoration: a page without such a question starts with its `Section`s, and the key statements of a record are `Cells`.
+
+<Props of="Figures" />
+
+### Section
+
+A titled part with a count, at most two text buttons, a summary and one link to all of it at the end.
+
+<Props of="Section" />
+
+### Group
+
+What belongs together, framed: a head with a state, deeds and `meta`; `folded` when done.
+
+<Props of="Group" />
+
+### Band
+
+One statement that stands out in a column, in a tone; free height and one line below.
+
+<Props of="Band" />
+
+### Facts
+
+Labels with their values; `copy` for what people paste elsewhere, `mono` for keys and IDs, `inline` for one line. The sections of one record give their `Facts` `fixedLabels`, so all values stand on one edge; `quote` shows a person's own words, such as a customer's wish.
+
+`total` closes a calculation, such as net, VAT and gross: the sum stands strong under a line, and the amounts end on one edge.
+
+<Props of="Facts Fact" />
+
+### Steps
+
+The way of a thing in a few steps: done, the one running now, and those still to come. A late or overdue step uses `state: "late"` with a required `reason`, such as “14 days overdue”. It shows an amber warning instead of a completion tick. The reason is visible text, also read by assistive technology. Only `now` marks the current step.
+
+<Props of="Steps Step" />
+
+### Digest
+
+The newest few on a first page, without lines: date, number with state, and one sentence.
+
+<Props of="Digest DigestEntry" />
+
+## Not in v2 yet
+
+Nothing is known to be missing for records. If a record needs something these parts cannot show, use the nearest part and write `// k2b-ui gap: …` at that place.
+
+## Do and don't
+
+### Do
+
+- Give a record's page `RecordHead` as its pane's `head`, with its facts and its areas in `tabs`; in a list's detail, put it in the head `Bar start`.
+- Show what needs this person first (`Row yours`, `Chip yours`) and the history after.
+- Mark one area with one colour, the same in cells, sections and groups.
+- Let a part that loads on its own show its state in its own section.
+
+### Don't
+
+- Put a `Group` in a `Group` or in a `Band`, or draw a line inside one.
+- Mark "you are next" with a red badge; use `Chip yours`.
+- Use a `Band` for a message with a title and deeds; that is a `Notice`.
+- Add a second primary for the record; its deeds are section and group actions.
+
+## Next
+
+[Forms and input](/en/ui/v2/forms-and-input)

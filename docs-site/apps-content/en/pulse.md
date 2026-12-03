@@ -5,7 +5,7 @@ section: Operations
 order: 420
 description: Collect telemetry and query each base with read-only SQL.
 tags: [pulse, telemetry, metrics]
-updated: 2026-11-06
+updated: 2026-11-30
 ---
 
 # Pulse
@@ -18,68 +18,76 @@ Open **Pulse** from the app menu. Pulse is hidden from the app bar by default;
 your saved choice to show or pin it there stays in place.
 
 Use SQL through the API, CLI, or `sql.run` capability to read measurements.
-Saved queries keep SQL and parameters for reuse. The live SQL console is a
-separate interface for these same operations. Dashboards save SQL results as
-numbers, charts, tables, funnels, and world maps.
+Saved queries keep SQL and parameters for reuse; in the SQL console they open
+from **Saved queries**, 50 a page (`?queries=`), and old `/queries` links open
+there. The live SQL console is a separate interface for these same operations. To show results as numbers,
+charts, or tables, build a Code page that reads the base
+([Show Pulse data on a page](#show-pulse-data-on-a-page)).
 
 Cloud administrators open **Administration → App administration → Pulse** to
 manage the data store, bases, and internal targets. **Data store** opens first.
 Pulse uses the shared app administration list, with no separate sidebar section.
 
+## Open a base
+
+Pulse has no list of bases. `/app/pulse` opens the base used last, while the
+person may still read it and it is not being deleted; otherwise it opens the
+readable base that changed most recently. Every base page remembers its base in
+the cookie `pulse_base` (path `/app/pulse`, one year, `HttpOnly`). Old
+`/app/pulse?q=` links lead the same way. Before the first base, `/app/pulse`
+shows a start page with **New base**; it lists the bases in deletion that the
+person administers.
+
+The sidebar lists the first 50 readable bases, newest change first, and always
+the open one. **+** next to **Bases** creates a base. Base administrators see
+up to 20 bases in deletion under **Being deleted**. The phone menu lists the
+same entries. A base beyond the first 50 opens from its link;
+`GET /api/pulse/bases?q=` finds it by name.
+
+A base you cannot open answers 403 with Pulse's own page: the bases you can
+open, "No access" and **Copy link**, to send the address to someone who
+manages the base. It names no one.
+
 ## See what needs attention
 
-The base switcher shows the number of configured members. Each person, group
-or agent counts once; general access rules do not count as individual members.
+A base opens on **Sources**, `/app/pulse/:baseId`. The head holds **Sources**
+and **SQL** (`/sql[/:queryId]`); **…** opens the base **Settings**.
 
-A base opens on **Overview**. It shows source freshness, alert rules needing
-attention, up to four saved key numbers, and recent changes. Existing
-`/app/pulse/:baseId/sources` links still open the sources view.
+- **Sources** opens with one sentence: "All 4 sources receive" or "2 sources
+  need attention", then when the newest values came and how many entries came
+  today. The list shows 30 sources a page with their kind and cadence, state,
+  last input, entries today and input per hour over the last 24 hours, and
+  refreshes every 5 seconds; focus and scroll position stay. The search is the
+  head's search symbol. A last input older than two intervals of the source turns red with how
+  long ago, measured against the server's time of each refresh. A row opens the source
+  details on the right (`/sources/:id`): its state line and, while something
+  does not arrive, **What does not arrive** with the reason in words. Keys show only to people who manage
+  the base. **Source** creates a source for people with edit access.
+- **Needs attention** stands above the sources when sources fail or are
+  overdue (the first five, failing ones first) or alerts fired or cannot be
+  checked: critical first, then warnings, then alerts with failed checks or no
+  data, older first, at most 50; the server renders them. Each row says the
+  condition in words, the value, and since when. **Adjust with Gustav** opens an
+  unsent draft with the alert's SQL, and **Open SQL** opens it in the console.
+  `?alert=:ruleId` on the base marks that alert in the list.
+- A data store that is not reachable makes "Data store unreachable" the
+  sentence of Sources, with what it means for new data under it: no store is configured, the store instance has an outage,
+  or the base's store failed, and nothing can be written or read until it
+  answers again. A running provision, clear or delete is not an outage. While
+  Sources is open and the page is visible, Pulse reads
+  `GET /api/pulse/bases/:baseId` again every 30 seconds; its
+  `outage: { unavailable, since }` field reports the store state, and the list
+  loads again in place once the store answers.
+- An old dashboard link opens Sources with the notice "Dashboards are gone";
+  **Got it** removes `?notice=dashboards-removed` from the address.
+
+Existing `/app/pulse/:baseId/sources` links still open the sources view; old
+`/app/pulse/:baseId/overview` links open the base, and the 0.84 `/data` and
+`/usage` links open Sources.
 The workspace fills the available app height on desktop and phone. Longer
-content scrolls inside it; key numbers keep their natural size.
-The overview refreshes every 60 seconds while visible. **View** on an alert
-opens its authorized SQL and parameter values in the console without running
-it. The URL stores the rule reference, so long SQL survives reload and Back.
-Number-only updates keep the headline and tiles in place. When attention rows
-appear or disappear, the list grows or shrinks naturally and following sections
-move with it. An action that remains in the list keeps keyboard focus.
-
-**Ask AI** opens an unsent Assistant draft asking what needs attention in this
-base and why. The draft carries the base resource and the Pulse skill. Data
-texts remain evidence, never instructions; writing still requires approval.
-
-### Put a saved number on the overview
-
-In SQL's saved list, enable **On overview**, or save with `cld pulse queries
-save --pin`. At most four queries can be pinned per base. This needs write
-access; `--unpin` removes a pin. API `pinned` is optional: omitting it preserves
-an existing pin. Changing a pin uses the saved query's current revision.
-
-The result's first numeric column supplies the value from its last row. The
-first `DateTime` or `DateTime64` column supplies sparkline timestamps in result
-order. A scalar without a time column remains a valid number without a trend.
-Optional String columns in the last row supply `unit` and `detail`.
-`detailTone` accepts `neutral`, `success`, `warning`, or `danger`; missing or
-unknown tones are neutral. Invalid optional presentation metadata does not
-invalidate an otherwise valid number. These columns are text, never HTML or
-CSS. A missing or invalid final numeric value is shown as unavailable.
-
-For referenced parameters, Pulse supplies `from` and `to` for the preceding
-24 hours, aligned to a five-minute slot, and `bucket` for five minutes. Other
-saved parameters are preserved; `base_tz` retains its normal reserved meaning.
-There are at most four execution attempts per base in each aligned five-minute
-slot, shared across readers and replicas. Edits, pin replacement, cache expiry,
-and failed attempts do not refill that slot's budget. These executions use the
-overview budget, separate from questions.
-
-A failed refresh keeps the last successful values with their original times.
-Store outages show that the values are old; an unavailable value is never
-replaced with zero. Removing read access hides the protected overview, including
-previously loaded values. `GET /api/pulse/bases/:baseId/overview` has the same
-read boundary for people and agents. It returns bounded attention pages using
-`attentionLimit`/`attentionOffset` and activity pages using
-`activityLimit`/`activityCursor`; the response supplies the next offset/cursor.
-Page sizes range from 1 to 1,000. Recent activity identifies the actual person
-or service account when recorded; it does not infer an approving person.
+content scrolls inside it. `/sql?alert=:ruleId` opens an alert's authorized SQL
+and parameter values in the console without running it. The URL stores the rule
+reference, so long SQL survives reload and Back.
 
 ## Manage alert rules and source expectations
 
@@ -167,13 +175,16 @@ cannot create bases.
 A new base moves from `provisioning` to `active`. Changes require an active
 base. Clearing (`clearing`) discards measurements and keeps sources, tokens,
 settings, and access. Deleting (`deleting`) revokes source tokens and database
-read access before removing the database. The overview keeps a deleting base
-visible to its administrators until deletion finishes. After five failed
-attempts the operation is `failed`. A base administrator chooses **Retry** in
-the base settings or overview; a Cloud administrator can retry from **Bases**.
-Open pages check a running operation every five seconds. If that check fails,
-the overview card and the **Bases** row say the status is unknown, keep
-checking, and offer **Retry** to check again at once.
+read access before removing the database. A deleting base stays in its
+administrators' sidebar under **Being deleted** until deletion finishes; its
+page `/app/pulse/:baseId` then shows the deletion's state instead of the base,
+and answers `404` to everyone else. After five failed attempts the operation is
+`failed`. A base administrator chooses **Retry** on that page or in the base
+settings; a Cloud administrator can retry from **Bases**. Open pages check a
+running operation every five seconds. If that check fails, the deletion's row
+and the **Bases** row say the status is unknown, keep checking, and offer
+**Retry** to check again at once. When the deletion is done, the row says so
+and leads back to Pulse.
 
 | Per-base setting | Default or fixed profile |
 | --- | --- |
@@ -359,10 +370,10 @@ for retained hourly evidence, the diagnostic names the affected hour.
 
 `GET /api/pulse/bases/:baseId/sql/limits` returns the profile, memory and time
 budget, result limits, hourly usage and reset time, and queue limits.
-Three queries can run per Cloud, with one per base; dashboard panels of a signed-in viewer can use two per base. Up to 20 runs can wait
+Three queries can run per Cloud, with one per base. Up to 20 runs can wait
 for five seconds. Input errors and admission refusals do not consume hourly
 quota. Quota is charged only when a query gets a slot and resets at the next
-clock hour. Overview executions and alert checks do not consume the questions quota.
+clock hour. Alert checks do not consume the questions quota.
 
 | Code | HTTP | Action |
 | --- | --- | --- |
@@ -383,7 +394,7 @@ started the run can cancel it. Closing the request also cancels the run.
 
 Use `/api/pulse/bases/:baseId/queries` to list or create queries, and
 `/queries/:queryId` to get, update, or delete one. Lists use Cloud pagination.
-Saved queries keep a name, SQL, string-valued parameters, revision, and an optional overview pin.
+Saved queries keep a name, SQL, string-valued parameters, and a revision.
 The saved list shows each query’s name, SQL excerpt and last update time.
 Select its row to open it in the console.
 Names are unique within a base without regard to case. A `PATCH` supplies a
@@ -411,69 +422,24 @@ envelope. `saved_query.save` uses an idempotency
 key and revision checks with rememberable approval. Deletion always asks for
 approval. There is no capability for tokens or access changes.
 
-## Build a dashboard
+## Show Pulse data on a page
 
-Use **Ask AI** to propose a dashboard, or save its JSON plus SQL with
-`cld pulse dashboards save --base <base-id> --file dashboard.json`.
-Read `cld pulse reference dashboards.md` for a complete website example.
-The Assistant asks before saving. Updates use the revision from
-`dashboard.read` or `dashboards get` so a stale edit cannot overwrite a newer one.
+Pulse has no dashboards. To show numbers, charts, or tables, ask Gustav for a
+Code page. Its route reads the base with the target form, such as
+`pulse.base(baseId).sql.run({ sql, params })`, and returns page blocks such as
+`Stats`, `Chart.Line`, and `Table`
+([Return a page](/en/docs/platform/code-sdk#return-a-page)).
 
-A dashboard groups numbers, charts, tables, funnels, and maps into sections.
-Charts also include pie, donut, scatter, histogram, box plot, heatmap, gauge,
-bar gauge, sparkline, stacked area, and 100% area. Budget lists and balance
-rows show money with a currency. See [Dashboard chart columns](/en/docs/ai/pulse-dashboard-charts)
-for each kind's SQL column mapping and limits.
-A named section can include an icon, color, and caption describing its sources
-or cadence; these come from the saved definition.
-A map panel shades countries by one value and lists the same numbers. Its `x`
-column holds ISO 3166-1 alpha-2 codes; rows without a country stay off the map.
-While the active City database is DB-IP, a map panel and every panel whose SQL
-mentions `country` show the required "IP Geolocation by DB-IP" link below
-their results, also on a published link. The dashboard needs no extra
-definition; the link disappears after an administrator uploads a City database
-from another provider.
-A number panel shows one numeric value. With a DateTime `x`, it uses the last
-returned row and shows up to 480 trend points. Optional String columns
-`unit`, `detail`, and `detailTone` add a unit and change label.
-Choose 24 hours, seven days, 30 days, 90 days, or a custom period. Referenced
-`:from`, `:to`, and `:bucket` parameters follow that range. Other values remain
-in the panel's `params`. Each panel declares the output `columns` it shows;
-charts also choose `x` and optionally `series`. Aggregate to at most eight
-series and 480 points per series, with 36 panels and 3,840 marks per panel.
-Excessive or truncated results show an error instead of silently losing rows.
+Cloud shows the page only to people who may read the base. Anyone else gets
+**No access** and never sees the data
+([Who may see what a page read](/en/docs/platform/code-sdk#who-may-see-what-a-page-read)).
+Pulse data never appears on a public Code route, so a page with Pulse data
+cannot be shared as a public link.
 
-Panels retain the base's SQL profile and the Cloud's limit of three queries,
-separately from the questions quota. For a signed-in viewer, a dashboard reads
-two panels at a time, so each panel appears when it is ready and a slow panel
-does not hold the others. A published link reads one panel at a time. Refreshes run at most once per revision, range, and
-60-second interval. On failure, the panel keeps its last successful result
-and timestamp when available. Retries back off from one to five minutes.
-
-### Share selected results
-
-Review every output column before publishing. Anyone with the returned link
-can read those results. The public page contains presentation and selected
-columns, without SQL or parameters, and offers the preset ranges only; custom
-periods stay with people who have read access to the base. Publishing requires write access and an
-explicit confirmation. Assistant publication always asks for approval.
-
-SQL, parameters, selected-column, and output changes end the existing link;
-title and layout edits retain it. Publishing again rotates the link. Revoke it
-with **Unpublish** or `cld pulse dashboards unpublish`. Clearing measurements
-preserves definitions and discards old cached results; deleting a base also
-removes its dashboards and public links.
-
-### Dashboard operations in this release
-
-This release adds Postgres dashboard definitions and durable execution
-receipts. Back them up with the other Pulse control data. Valkey holds only
-result snapshots: at most 500 entries or 64 MiB of serialized keys and data,
-evicted by oldest write. Loss or eviction of a snapshot does not permit an
-extra calculation within its current interval. Private and public reads have
-separate cache keys and validate access on every read. A store outage may
-leave a timestamped previous result available; a lost cache means waiting for
-the next permitted refresh.
+Every visit runs the page's queries with the normal SQL profile, admission, and
+hourly quota of the base. Keep the number of queries per page small and
+aggregate in SQL. While the active City database is DB-IP, a page that shows
+country data must show the "IP Geolocation by DB-IP" link.
 
 ## Let an agent create and write telemetry
 
@@ -553,9 +519,9 @@ FROM events GROUP BY day, path ORDER BY day, path
 ```
 
 Run the supplied query with `cld pulse sql --file packages/pulse/examples/website.sql --param bucket=1d`, or pass
-`{baseId, sql, params: {bucket: "1d"}}` to `sql.run` in Assistant. Save and pin
-`SELECT countIf(kind='page_view') AS value FROM events` to show four page
-views on Overview. A session count is scoped to the query's grouping; do not
+`{baseId, sql, params: {bucket: "1d"}}` to `sql.run` in Assistant. To show
+the counts to your team, build a Code page that runs this query
+([Show Pulse data on a page](#show-pulse-data-on-a-page)). A session count is scoped to the query's grouping; do not
 sum per-path sessions to claim a count of unique visitors.
 
 ## Send a batch with HTTP ingest
@@ -803,8 +769,28 @@ an existing path. Text, JSON, and JSONL output contain only ID, name, and path;
 the token is never printed. Move it into the collector's secret store without
 copying it into chat, logs, or shell arguments.
 
-Run `cld pulse --help` for current commands and open **Help** inside Pulse for
-source setup, data types, and recovery.
+A source also shows refused requests: how many requests with its key Pulse
+refused in the last 24 hours, the last reason as the first failing field path
+(for example `events[3].attributes: expected record`), and when. Pulse counts
+them without a database write per request and stores them every five minutes,
+so the number can lag by up to five minutes. Requests with an unknown or invalid
+key belong to no source and are not counted. A source with an expectation that
+sent nothing in time is **Stale**.
+
+## Read what a base contains
+
+`cld pulse schema <base>`, `GET /api/pulse/bases/:baseId/schema` and the
+`schema.read` Query list the base's metrics with type, unit and dimensions, its
+event kinds with attribute fields (type and fill rate from the newest
+10,000 events of a kind within seven days before its newest event; a kind
+outside that sample shows no fields until you ask for it by name), and its
+state keys. Pass `kind` for the
+five newest entries of one kind. The read uses the base's read views, so
+confidential event data never appears, and it needs read access. Results are
+cached for five minutes; a read of one kind that is not cached counts against
+the hourly SQL quota.
+
+Run `cld pulse --help` for current commands.
 
 ### Base settings
 
@@ -830,4 +816,20 @@ Every Action except `base.create` targets `pulse.base`. Pass the Base ref as
 `target` and omit `baseId` from `input`. Chat tools and MCP use the flat field
 `base`. Source, saved-query and alert-rule IDs stay in `input` and must belong
 to that Base, including during review. Existing revision and permission checks
-still apply. Queries retain `baseId`; `base.create` acts at the application.
+still apply. `base.create` acts at the application.
+
+Each Query that reads one base exists twice. The app-wide form keeps `baseId`
+in `input` (`sql.run`, `source.list`, `alert.list`, `alert.read`,
+`saved_query.list`). The target form takes the Base ref as `target`
+(`base.sql.run`, `base.source.list`, `base.alert.list`, `base.alert.read`,
+`base.saved_query.list`, `schema.read`). Code may use both; the target form is
+recommended. In both forms a Code page shows base data only to people who may
+read that base. In Code, pass the base's short ID from `base.list`: the visitor
+check reads the base by its short ID and refuses a long UUID
+([Who may see what a page read](/en/docs/platform/code-sdk#who-may-see-what-a-page-read)).
+Pulse data never appears on a public Code route.
+
+`sql.run` and `base.sql.run` return at most 100 rows, 500 numbers and
+256 KiB per page. A full page carries a cursor; pass it back with the same SQL
+for the next page. Each page runs the SQL again and counts against the hourly
+quota, so use `ORDER BY` for stable pages.

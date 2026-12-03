@@ -5,7 +5,6 @@ export const codeCheckerMessages = i18n.define({
   baseLocale: "en",
   messages: {
     en: {
-      field_parts: "Field blocks",
       linux: "The Code checker requires Linux.",
       cancelled: "Check canceled.",
       request_limit: "The check request exceeds the configured limit.",
@@ -22,14 +21,10 @@ export const codeCheckerMessages = i18n.define({
       http_allow_literal: 'Declare origins as a literal list with http.allow(["https://api.example.com"]).',
       http_origin_invalid: "Use exact HTTPS origins without wildcards, credentials or paths.",
       http_origin_invalid2: "http.fetch requires an exact HTTPS origin without wildcards or credentials.",
-      page_child: ({ parent, allowed, child }: { parent: string; allowed: string; child: string }) =>
-        `Only ${allowed} belong in <${parent}>, not <${child}>.`,
-      page_child2: ({ child, parent }: { child: string; parent: string }) => `<${child}> belongs in <${parent}>.`,
-      page_child3: ({ tag }: { tag: string }) => `<${tag}> accepts its building blocks, not text.`,
       removed_api: "This member is not part of the Code SDK.",
       reserved_sdk: "__codeSdk is reserved for the runner.",
       import_forbidden: "Only @sdk and source files in this Code project may be imported.",
-      db_temporary: "db belongs to persistent Code. code_run has no Code-owned database.",
+      db_temporary: "db and kv belong to persistent Code. code_run has no Code-owned database.",
       reserved_sdk2: "Do not re-export the SDK.",
       reserved_sdk3: "Import named SDK exports.",
       detached_sdk_method: "Do not detach SDK methods by destructuring.",
@@ -47,10 +42,13 @@ export const codeCheckerMessages = i18n.define({
       static_event: "Declare events at module level.",
       duplicate_on: "A second app.on for the same event at the same place is not allowed.",
       duplicate_on2: "This event name is already in use.",
-      static_route: 'Declare routes at module level with a constant path and optional { public: true | false, layout: "plain" }.',
+      static_route:
+        'Declare routes at module level with a constant path and optional { public: true | false, layout: "plain", audience: "owner-data" }.',
       duplicate_route: "This route is already registered.",
       static_title: "The title must be constant plain text of 1–200 characters, without markup, control or formatting characters.",
       static_schedule: "Declare schedules at module level as { cron | at, timeZone?, name, title? } with constant values.",
+      descending_weekday_range: ({ range }: { range: string }) =>
+        `Replace the descending weekday range ${range} with a comma-separated list across Sunday, for example 5,6,0,1.`,
       invalid_cron: "The schedule needs a valid five-field cron expression and an IANA time zone.",
       duplicate_schedule: "This schedule name is already in use.",
       import_forbidden4: "Reference directives are not allowed.",
@@ -59,7 +57,7 @@ export const codeCheckerMessages = i18n.define({
         "This page is open to all signed-in members except guests and runs with its owner’s permissions. Check c.user in the handler or an earlier app.use if access should be restricted.",
       http_origin_dynamic: 'The origin is dynamic. Declare it with http.allow(["https://api.example.com"]).',
       http_grant_limit: ({ limit }: { limit: number }) =>
-        `Internet origins and operation grants exceed the mandate budget of ${limit} grants. Split the Code.`,
+        `Internet origins and operation grants exceed the limit of ${limit} grants per Code version. Split the Code.`,
       run_entrypoint: "code_run requires a function as its default export.",
       no_entrypoint: "Declare at least one schedule or route at module level.",
       stream: "This write stream has no file metadata input for Code.",
@@ -68,7 +66,6 @@ export const codeCheckerMessages = i18n.define({
       exists_under: ({ path }: { path: string }) => `exists under \`${path}\``,
     },
     de: {
-      field_parts: "Field-Bausteine",
       linux: "Der Code-Prüfer benötigt Linux.",
       cancelled: "Prüfung abgebrochen.",
       request_limit: "Der Prüfauftrag überschreitet die eingestellte Grenze.",
@@ -85,9 +82,6 @@ export const codeCheckerMessages = i18n.define({
       http_allow_literal: 'Deklariere Ursprünge mit http.allow(["https://api.example.com"]) als wörtliche Liste.',
       http_origin_invalid: "Erlaubt sind genaue HTTPS-Ursprünge ohne Platzhalter, Zugangsdaten oder Pfad.",
       http_origin_invalid2: "http.fetch benötigt einen genauen HTTPS-Ursprung ohne Platzhalter oder Zugangsdaten.",
-      page_child: ({ parent, allowed, child }) => `In <${parent}> stehen nur ${allowed}, nicht <${child}>.`,
-      page_child2: ({ child, parent }) => `<${child}> gehört in <${parent}>.`,
-      page_child3: ({ tag }) => `In <${tag}> steht kein Text, nur seine Bausteine.`,
       removed_api: "Dieses Mitglied gehört nicht zum Code SDK.",
       reserved_sdk: "__codeSdk ist für den Runner reserviert.",
       import_forbidden: "Erlaubt sind nur @sdk und eigene Quelldateien im Code-Projekt.",
@@ -109,10 +103,13 @@ export const codeCheckerMessages = i18n.define({
       static_event: "Deklariere Ereignisse auf Modulebene.",
       duplicate_on: "Ein zweites app.on für dasselbe Ereignis am selben Ort ist nicht erlaubt.",
       duplicate_on2: "Der Ereignis-Name ist bereits vergeben.",
-      static_route: 'Deklariere Routen auf Modulebene mit konstantem Pfad und optional { public: true | false, layout: "plain" }.',
+      static_route:
+        'Deklariere Routen auf Modulebene mit konstantem Pfad und optional { public: true | false, layout: "plain", audience: "owner-data" }.',
       duplicate_route: "Diese Route ist bereits registriert.",
       static_title: "Der Titel muss konstanter Klartext mit 1 bis 200 Zeichen sein, ohne Markup, Steuer- oder Formatzeichen.",
       static_schedule: "Deklariere Zeitpläne auf Modulebene als { cron | at, timeZone?, name, title? } mit konstanten Werten.",
+      descending_weekday_range: ({ range }: { range: string }) =>
+        `Ersetze den absteigenden Wochentagsbereich ${range} durch eine Liste über Sonntag, zum Beispiel 5,6,0,1.`,
       invalid_cron: "Der Zeitplan benötigt einen gültigen Cron-Ausdruck mit fünf Feldern und eine IANA-Zeitzone.",
       duplicate_schedule: "Der Name des Zeitplans ist bereits vergeben.",
       import_forbidden4: "Referenz-Direktiven sind nicht erlaubt.",
@@ -121,7 +118,7 @@ export const codeCheckerMessages = i18n.define({
         "Diese Seite öffnet sich für alle Angemeldeten ohne Gäste und läuft mit den Rechten des Besitzers. Prüfe c.user im Handler oder in app.use davor, wenn nicht alle sie sehen sollen.",
       http_origin_dynamic: 'Der Ursprung ist dynamisch. Deklariere ihn mit http.allow(["https://api.example.com"]).',
       http_grant_limit: ({ limit }) =>
-        `Die Internet-Ursprünge und Operationsfreigaben überschreiten das Mandatsbudget von ${limit} Freigaben. Teile den Code auf.`,
+        `Die Internet-Ursprünge und Operationsfreigaben überschreiten die Grenze von ${limit} Freigaben je Code-Version. Teile den Code auf.`,
       run_entrypoint: "code_run benötigt eine Funktion als default-Export.",
       no_entrypoint: "Lege mindestens einen Zeitplan oder eine Route auf Modulebene an.",
       stream: "Dieser Schreib-Stream deklariert keinen file-Metadateneingang für Code.",

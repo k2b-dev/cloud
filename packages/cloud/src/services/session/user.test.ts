@@ -1,6 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { sql } from "bun";
+import { initializeTestPlatform } from "../../../../../scripts/fixtures/platform";
+import { closePlatformClients } from "../../runtime/clients";
 import { loadJwtSessionUser } from "./user";
+
+beforeAll(() => initializeTestPlatform());
+afterAll(() => closePlatformClients());
 
 describe("JWT session actor query", () => {
   test("uses exactly one database execution for the family and complete actor", async () => {
@@ -35,7 +40,6 @@ describe("JWT session actor query", () => {
         userId: "7bd9706e-6c70-4dd5-946f-0caac02bfc2a",
         sid: "1e9e8ee1-8295-4820-b46f-7655fea86c9f",
         authEpoch: 2,
-        groupsAdmin: ["admins"],
       },
       query,
     );

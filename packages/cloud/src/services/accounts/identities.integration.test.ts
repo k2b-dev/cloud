@@ -20,7 +20,7 @@ suite("public account identity reads against isolated Postgres", () => {
   const user = async (uid: string, provider: UserProvider = "local", admin = false): Promise<RequestActor & { kind: "user" }> => {
     const [row] = await db<
       { id: string }[]
-    >`INSERT INTO auth.users(uid,provider,profile,admin) VALUES(${uid},${provider},'user',${admin}) RETURNING id`;
+    >`INSERT INTO auth.users(uid,provider,profile,is_admin) VALUES(${uid},${provider},'user',${admin}) RETURNING id`;
     return { kind: "user", user: buildProjectedUser({ id: row!.id, uid, provider, profile: "user", effective_admin: admin }) };
   };
   const group = async (name: string, provider: UserProvider = "local", gid: number | null = null) => {
@@ -34,7 +34,7 @@ suite("public account identity reads against isolated Postgres", () => {
     db = new SQL(disposable.url);
     await db`CREATE SCHEMA IF NOT EXISTS auth`.simple();
     await db`CREATE SCHEMA IF NOT EXISTS settings`.simple();
-    await db`CREATE TABLE IF NOT EXISTS auth.users(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), uid text UNIQUE NOT NULL, provider text NOT NULL, profile text NOT NULL, admin boolean NOT NULL DEFAULT false, account_expires timestamptz)`.simple();
+    await db`CREATE TABLE IF NOT EXISTS auth.users(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), uid text UNIQUE NOT NULL, provider text NOT NULL, profile text NOT NULL, is_admin boolean NOT NULL DEFAULT false, account_expires timestamptz, status text NOT NULL DEFAULT 'active')`.simple();
     await db`CREATE TABLE IF NOT EXISTS auth.groups(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text NOT NULL, provider text NOT NULL, gid_number integer)`.simple();
     await migratePosix(db);
     await db`CREATE TABLE IF NOT EXISTS auth.user_groups_v2(user_id uuid REFERENCES auth.users(id),group_id uuid REFERENCES auth.groups(id),PRIMARY KEY(user_id,group_id))`.simple();
@@ -134,6 +134,30 @@ suite("public account identity reads against isolated Postgres", () => {
     await db`DELETE FROM auth.user_groups_v2 WHERE group_id=${direct}::uuid`;
     expect((await service.groups(actor)).items.map((item) => item.id)).toEqual([external]);
   });
+  test("member counts cover nested groups once and only groups the reader belongs to, in bounded batches", async () => {
+    const actor = await user("reader");
+    const colleague = await user("colleague");
+    const helper = await user("helper");
+    const workshop = await group("werkstatt");
+    const apprentices = await group("azubis");
+    const foreign = await group("privat");
+    await db`INSERT INTO auth.user_groups_v2 VALUES
+      (${actor.user.id}::uuid,${workshop}::uuid),(${colleague.user.id}::uuid,${workshop}::uuid),
+      (${colleague.user.id}::uuid,${apprentices}::uuid),(${helper.user.id}::uuid,${apprentices}::uuid),
+      (${colleague.user.id}::uuid,${foreign}::uuid),(${helper.user.id}::uuid,${foreign}::uuid)`;
+    // the apprentices belong to the workshop; a cycle back must not count anyone twice
+    await db`INSERT INTO auth.group_groups_v2 VALUES(${workshop}::uuid,${apprentices}::uuid),(${apprentices}::uuid,${workshop}::uuid)`;
+    expect(await service.groupMemberCounts(actor, [workshop, foreign])).toEqual([{ groupId: workshop, members: 3 }]);
+    // an expired account no longer counts
+    await db`UPDATE auth.users SET account_expires=now() - interval '1 day' WHERE id=${helper.user.id}::uuid`;
+    expect(await service.groupMemberCounts(actor, [workshop])).toEqual([{ groupId: workshop, members: 2 }]);
+    await expect(service.groupMemberCounts(actor, ["not-a-group"])).rejects.toMatchObject({ code: "invalid_group_id" });
+    // a group the reader is not in says nothing, not even that it is empty
+    expect(await service.groupMemberCounts(await user("outsider"), [workshop, foreign])).toEqual([]);
+    expect(await service.groupMemberCounts(actor, [])).toEqual([]);
+    const many = Array.from({ length: 51 }, () => crypto.randomUUID());
+    await expect(service.groupMemberCounts(actor, many)).rejects.toMatchObject({ code: "too_many_groups" });
+  });
   test("effective groups flag the personal Linux group stored as a user's primary group", async () => {
     const actor = await user("owner");
     const personal = await group("owner", "local", 200007);
@@ -183,7 +207,7 @@ suite("public account identity reads against isolated Postgres", () => {
     const actor = await user("admin", "local", true);
     await user("ipa", "ipa");
     expect((await service.inventory(actor, { kind: "users", provider: "local" })).items.map((item) => item.id)).toEqual([actor.user.id]);
-    await db`UPDATE auth.users SET admin=false WHERE id=${actor.user.id}::uuid`;
+    await db`UPDATE auth.users SET is_admin=false WHERE id=${actor.user.id}::uuid`;
     await expect(service.inventory(actor, { kind: "users", provider: "ipa" })).rejects.toMatchObject({ code: "admin_required" });
   });
   test("exact inventory filters match canonical names and stable IDs without scanning all pages", async () => {
@@ -201,12 +225,11 @@ suite("public account identity reads against isolated Postgres", () => {
     expect((await service.inventory(actor, { kind: "groups", provider: "ipa", id: localGroup })).items).toEqual([]);
     expect((await service.inventory(actor, { kind: "users", provider: "local", id: alice.user.id, name: "wrong" })).items).toEqual([]);
   });
-  test("IPA administrator rights follow current effective membership and durable admin group settings", async () => {
+  test("IPA administrator rights follow the stored field independently of directory memberships", async () => {
     const actor = await user("ipa", "ipa", true);
-    await expect(service.inventory(actor, { kind: "groups", provider: "ipa" })).rejects.toMatchObject({ code: "admin_required" });
-    await db`INSERT INTO auth.ipa_user_effective_groups VALUES(${actor.user.id}::uuid,'admins')`;
     expect((await service.inventory(actor, { kind: "groups", provider: "ipa" })).items).toEqual([]);
-    await setting("freeipa.groups.admin", ["different-admins"]);
+    await db`UPDATE auth.users SET is_admin=false WHERE id=${actor.user.id}::uuid`;
+    await db`INSERT INTO auth.ipa_user_effective_groups VALUES(${actor.user.id}::uuid,'admins')`;
     await expect(service.inventory(actor, { kind: "groups", provider: "ipa" })).rejects.toMatchObject({ code: "admin_required" });
   });
   test("reconciliation requires current admin authority and bypasses the Cloud mirror for IPA", async () => {

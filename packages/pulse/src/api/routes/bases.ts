@@ -1,8 +1,11 @@
 import { AccessEntrySchema, hasRole } from "@k2b/cloud/contracts";
 import {
   type AuthContext,
+  err,
+  fail,
   getLocale,
   jsonResponse,
+  ok,
   REQUEST_IDLE_TIMEOUT_SECONDS,
   respond,
   respondMessage,
@@ -12,12 +15,32 @@ import {
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
+import { BASE_PAGE_MAX } from "../../contracts";
+import { BaseSchemaReadSchema, SchemaReadInputSchema } from "../../schema-contracts";
 import { pulseService } from "../../service";
 import { retryBase } from "../../service/base-admin";
+import { readStoreOutage } from "../../service/base-attention";
+import { readBaseSchema } from "../../service/base-schema-read";
 import { projectBases } from "../../service/public-resources";
 import { RetentionStoreUnavailable } from "../../store/retention";
-import { BaseSchema, CreateBaseSchema, GrantBaseAccessSchema, MessageSchema, UpdateBaseAccessSchema, UpdateBaseSchema } from "../schemas";
+import {
+  BasePageQuerySchema,
+  BaseReadSchema,
+  BaseSchema,
+  CreateBaseSchema,
+  GrantBaseAccessSchema,
+  MessageSchema,
+  UpdateBaseAccessSchema,
+  UpdateBaseSchema,
+} from "../schemas";
 import { projectResult, requestAccessScope, requirePublicIdParam, requireUuidParam } from "../shared";
+
+const SchemaErrorBody = z.object({
+  code: z.string(),
+  message: z.string(),
+  retryAfter: z.number().optional(),
+  resetAt: z.string().optional(),
+});
 
 const routes = new Hono<AuthContext>()
   .onError((error, c) => {
@@ -30,13 +53,24 @@ const routes = new Hono<AuthContext>()
     describeRoute({
       tags: ["Pulse"],
       summary: "List accessible Pulse bases",
-      responses: { 200: jsonResponse(z.array(BaseSchema), "Pulse bases") },
+      description:
+        "One page of the bases the caller can read, newest change first: `limit` (100 at most and by default) and `offset` page through them, `q` searches names and descriptions. A page shorter than `limit` is the last.",
+      responses: {
+        200: jsonResponse(z.array(BaseSchema).max(BASE_PAGE_MAX), "One page of Pulse bases"),
+        400: jsonResponse(z.object({ code: z.string(), message: z.string() }), "A limit above 100 or an invalid offset"),
+      },
     }),
-    async (c) =>
-      respond(
+    v("query", BasePageQuerySchema),
+    async (c) => {
+      const page = c.req.valid("query");
+      return respond(
         c,
-        projectResult(pulseService.base.list(requestAccessScope(c)), (items) => projectBases(items)),
-      ),
+        projectResult(
+          pulseService.base.list(requestAccessScope(c), { limit: page.limit ?? BASE_PAGE_MAX, offset: page.offset, query: page.q }),
+          (items) => projectBases(items),
+        ),
+      );
+    },
   )
   .post(
     "/bases",
@@ -82,14 +116,26 @@ const routes = new Hono<AuthContext>()
       );
     },
   )
-  .get("/bases/:baseId", async (c) => {
-    const baseId = await requirePublicIdParam(c.req.param("baseId"), "base ID", "bases");
-    if (!baseId.ok) return respond(c, baseId.result);
-    return respond(
-      c,
-      projectResult(pulseService.base.get(baseId.value, requestAccessScope(c)), (item) => projectBases([item]).then(([value]) => value!)),
-    );
-  })
+  .get(
+    "/bases/:baseId",
+    describeRoute({
+      tags: ["Pulse"],
+      summary: "Read a Pulse base",
+      description:
+        "Returns the base with `outage`: whether its data store can take and answer data right now (no store configured, an instance outage or a failed base store), and since when.",
+      responses: { 200: jsonResponse(BaseReadSchema, "Pulse base with its store outage") },
+    }),
+    async (c) => {
+      const baseId = await requirePublicIdParam(c.req.param("baseId"), "base ID", "bases");
+      if (!baseId.ok) return respond(c, baseId.result);
+      const base = await pulseService.base.get(baseId.value, requestAccessScope(c));
+      if (!base.ok) return respond(c, base);
+      const [[item], outage] = await Promise.all([projectBases([base.data]), readStoreOutage(baseId.value)]);
+      if (!item) return respond(c, fail(err.notFound("Pulse base")));
+      // A base whose deletion started has no outage to report: its running delete is not one.
+      return respond(c, ok({ ...item, outage: outage?.store ?? { unavailable: false, since: null } }));
+    },
+  )
   .patch(
     "/bases/:baseId",
     describeRoute({
@@ -145,6 +191,46 @@ const routes = new Hono<AuthContext>()
       "Pulse data clear started",
     );
   })
+  .get(
+    "/bases/:baseId/schema",
+    describeRoute({
+      tags: ["Pulse"],
+      summary: "Read the data kinds and event fields of a Pulse base",
+      description:
+        "Metric names, event kinds with attribute fields inferred from the newest events, and state keys. Pass kind for the newest entries of one kind. Confidential event data is never read. Cached for 5 minutes.",
+      responses: {
+        200: jsonResponse(BaseSchemaReadSchema, "Pulse data catalog"),
+        400: jsonResponse(SchemaErrorBody, "Invalid kind"),
+        403: jsonResponse(SchemaErrorBody, "Read access required"),
+        422: jsonResponse(SchemaErrorBody, "Query time, memory or result limit reached"),
+        429: jsonResponse(SchemaErrorBody, "Hourly quota reached; Retry-After indicates reset"),
+        503: jsonResponse(SchemaErrorBody, "Pulse busy or store unavailable"),
+      },
+    }),
+    v("query", SchemaReadInputSchema),
+    async (c) => {
+      // 5 s admission wait, then one 40 s lease shared by every statement.
+      setRequestTimeout(c, 50);
+      try {
+        const result = await readBaseSchema({
+          actor: c.get("actor"),
+          accessSubject: c.get("accessSubject"),
+          baseId: c.req.param("baseId") ?? "",
+          kind: c.req.valid("query").kind,
+          signal: c.req.raw.signal,
+        });
+        if (result.ok) return c.json(result.data);
+        const { code, message, retryAfter, resetAt } = result.error;
+        if (retryAfter !== undefined) c.header("Retry-After", String(retryAfter));
+        return c.json(
+          { code, message, ...(retryAfter === undefined ? {} : { retryAfter }), ...(resetAt === undefined ? {} : { resetAt }) },
+          result.error.status,
+        );
+      } finally {
+        setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_SECONDS);
+      }
+    },
+  )
   .get(
     "/bases/:baseId/access",
     describeRoute({

@@ -57,9 +57,10 @@ Guest self-registration remains separate. Allowing Guests does not enable
 registration. Login never creates a full account from an unknown email. The
 signup control is hidden while Guest accounts are disabled.
 
-Before disabling your own category, keep another allowed administrator or the
-deployment's emergency admin token available. Your next request can be denied,
-including the settings-page reload after saving.
+Cloud refuses a voluntary change that would remove the last usable
+administrator or leave only administrators with expiry dates. Before disabling
+your own category, keep another active administrator with a configured sign-in
+method and no expiry date. The emergency account does not count for this check.
 
 ## Configure common scenarios
 

@@ -5,7 +5,7 @@ section: Frontend
 order: 860
 description: Keep durable view state in the URL and navigate without losing server authority.
 tags: [url, navigation, filters]
-updated: 2026-11-15
+updated: 2026-11-25
 ---
 
 # URL state and navigation
@@ -45,6 +45,80 @@ Query state still needs service validation before it reaches SQL.
 
 See [Pagination and filtering](/en/docs/server/pagination-and-filtering) for
 the server-side query.
+
+## Declare a v2 list query
+
+A list built with `@k2b/ui/v2` declares its filters, sorts, and groups with
+`defineListQuery` from `@k2b/ui/v2/list-query`. This entry is pure TypeScript
+without DOM access or Solid, so the page loader and the island import the same
+declaration. Every field, value, sort, and group is declared. Labels are the
+application's final strings; keys and values are stable codes in the URL.
+
+```ts
+import { defineListQuery, field } from "@k2b/ui/v2/list-query";
+
+export const articleQuery = defineListQuery({
+  key: "articles",
+  fields: {
+    status: field.choice({ label: t("Status"), options: STATUS_OPTIONS, common: true }),
+    price: field.numberRange({ label: t("Price"), unit: "€" }),
+    consignor: field.lookup({ label: t("Consignor"), load: searchConsignors, resolve: consignorNames }),
+    received: field.dateRange({
+      label: t("Received"),
+      presets: [{ value: "last-30d", label: t("Last 30 days") }],
+    }),
+  },
+  search: { label: t("Number or title") },
+  sort: {
+    options: { received: { label: t("Received") }, price: { label: t("Price") } },
+    default: { field: "received", direction: "desc" },
+  },
+  group: { status: { label: t("Status") } },
+  pageParams: ["selected"],
+});
+
+const { state, issues } = articleQuery.parse(new URL(c.req.url).searchParams);
+// state.filters.status: readonly ("consigned" | "sold" | …)[] | undefined
+// undefined when the URL cannot hold the follow-up state: show no link then.
+const next = articleQuery.set(state, "price", { min: 500 });
+const href = next && `?${articleQuery.serialize(next)}`;
+```
+
+The field kinds are `choice` (declared values, many or with `multiple: false`
+one), `lookup` (values loaded with `load(query, { signal, limit })`, named
+with `resolve(ids, { signal })` during server rendering), `numberRange`,
+`dateRange` (calendar days), `timeRange` (UTC minutes), `bool`, and `text`.
+Both date kinds take presets, and every range may leave one end open:
+`price=500..`, `received=..2026-11-30`. `required: <value>` makes a field
+mandatory, such as the time range of a log: it is always active and returns
+to that value when cleared. A list with one fixed order declares
+`sort: { fixed: { field, direction, label } }` and has no `sort` parameter.
+
+- `parse` never throws for URL input. It drops invalid, unknown, duplicate,
+  and too long parts and lists them in `issues` with a stable `code`
+  (`invalid`, `unknown`, `duplicate`, `too_long`); the page words them.
+  Parameters named in `pageParams` and those starting with `_` are not
+  reported.
+- `serialize` writes `view`, the fields in declaration order, `q`, `sort`,
+  and `group`, and omits defaults, so equal states give equal URLs. Pass the
+  current parameters as `base` to keep the page's own ones. Whatever it
+  writes, `parse` reads back to the same state. Commas, colons, slashes, and
+  `@` stay readable (`level=warn,error`); everything else is encoded.
+- `set` is the one way to a follow-up state: it changes one filter, the
+  search (`"q"`), the `"sort"`, or the `"group"`. It never throws and
+  returns `undefined` when the value is not valid or the URL cannot hold the
+  result, such as a query longer than `LIST_QUERY_MAX_LENGTH` (2,000
+  characters). Offer no link or action then. `clear` and `reset` always fit.
+- `serialize` throws a `RangeError` only for a state built by hand that the
+  URL cannot hold; states from `parse`, `set`, `clear`, and `reset` always fit.
+
+**The application filters and stores views itself.** `@k2b/ui` neither
+filters nor stores. The page loader turns the parsed state into its own SQL
+with its own access checks, counts what it shows, and resolves lookup names.
+Saved views are `{ key, label, query }`, where `query` is the serialized
+state. The `ViewStore` type describes a store; the application implements it
+in a cookie, in its own table per person or for everyone, or not at all, and
+its server checks every write.
 
 ## Search server-rendered lists
 
@@ -175,6 +249,61 @@ replace })` starts a swap from code. To show the current page again after a
 change, pass `{ replace: true, scroll: "preserve" }`: the window and keyed
 regions keep their scroll position instead of starting at the top.
 
+`refreshCurrentPath()` shows the current page again in place. With an
+installed swap and the page in its scope, it is a soft refresh: nav fetches
+the page and updates the shown column node by node, without a history entry.
+It keeps the following:
+
+- the window and region scroll, and the focus;
+- text typed into fields, within the record it was typed for;
+- an open dialog, unless its own island renders again;
+- the state of every island whose props did not change: that island stays as
+  it is.
+
+Give each element that shows one record, such as a row or a card,
+`data-key` with the record's id. Siblings with `data-key` are matched by key:
+a record that moved keeps its nodes, typed text, and focus. Other nodes are
+matched by their place among unkeyed siblings.
+
+An island whose props changed renders the new props in its wrapper, and the
+focus moves to the same place. An island that holds work (typed text, a dirty
+`protectUnsavedInput()` editor, or an input method composition) never renders
+again, because its new markup could drop, rename, or disable the field. Inside
+a keyed record it keeps its older data while the rest of the page updates.
+
+Unsaved work never moves into another record. Before nav changes anything, it
+checks every node it would remove, replace, move, or render again, and defers
+the whole soft refresh when:
+
+- a node with work would leave;
+- an island with work and new props sits outside a keyed record;
+- work outside a keyed record would move, or the server text around it
+  changed, also when the field sits deeper in the row;
+- siblings share a `data-key` and work sits among them: duplicate keys cannot
+  tell records apart, so such siblings match only by place.
+
+A deferred refresh leaves the column as it is. `window` receives
+`ssr:nav-refresh-deferred` with `detail: { root }`, also when keyed islands kept
+their older data. Nav then refreshes again by itself once the work no longer
+stands in the way: it checks the fetched page once a second and right after the
+person leaves a field, changes a value, or finishes a composition. It never
+starts while a swap is pending. Any navigation the person starts ends the
+wait: a swap, another refresh, a history push or a replace to another address,
+a hash jump, or Back and Forward within the page. A navigation a leave check
+vetoes keeps it waiting. The soft refresh asks nobody.
+
+Inside an island with `protectUnsavedInput()`, its `dirty()` decides what is
+unsaved: a saved draft that stays in its field is no work. Elsewhere a field
+counts as work while its text differs from the server's markup, so guard every
+editor whose saved text stays in place.
+
+`refreshCurrentPath()` resolves with how it ended: `"refreshed"`,
+`"deferred"`, or `"loaded"` (a document load, a swap after a redirect, or a
+newer navigation that took over). A soft refresh drops the early request of a
+pressed link. When the page redirects elsewhere, it swaps to that page; a
+failure loads the document once. Without a swap, or outside its scope,
+`refreshCurrentPath()` loads the document as before.
+
 The swap fetches the page and loads its island modules before it changes the
 old column. Then it disposes the old islands, pushes history, replaces the
 column, sets the title, mounts the new islands, focuses the first visible heading of
@@ -197,10 +326,64 @@ milliseconds. Past it, the swap gives up and loads the document, so a hanging
 request never leaves the old page pending. Without `timeout` there is no
 limit.
 
+`installPageSwap({ generationCookie, prefetch: true })` starts a link's request when a mouse,
+pen, or finger presses it, instead of at the click that follows. The press
+lasts about 100 ms with a mouse and longer with a finger, and the server works
+during that time. Only the click of that press uses the answer, at most 2
+seconds later. A newer press, a cancelled touch (a scroll), or a drag drops
+it. The swap runs every check above on the answer.
+
+Hover and keyboard focus fetch nothing. A page fetched on intent would show
+what the server allowed seconds earlier, under the session that was current
+then, without a check at the click.
+
+Nav starts an early request only for links that it would swap: same-origin
+pages inside the declared scope. Only the activation of the pressed link takes
+the request: another link to the same page, or `swapPage()` from code, fetches
+again. An unused request ends when its 2 seconds are up. Nav never starts an
+early request:
+
+- for a press with Ctrl, Cmd, Shift, or Alt, or with another button than the
+  primary one, because a new tab or window follows, not a swap;
+- for the page that is already shown;
+- for links inside an element with `data-nav-prefetch="off"`, and `Link`s
+  with an `onNavigate` handler, because the island owns their click;
+- on data saver or 2G connections.
+
+The server anchors the session. Each answer names the session generation it
+was rendered under in its `Nav-Generation` header. The server gives the cookie
+`generationCookie` a new value whenever the browser's session changes: sign-in,
+sign-out, renewal, or an account switch. That covers every way to change the
+session, form posts and other tabs included, because the cookie changes
+together with the session cookie. With `generationCookie` set, every swap reads
+the cookie from `document.cookie` right before it commits: a first try, a
+retry, Back and Forward, and a soft refresh. A page whose header differs from
+the cookie loads as a document instead, once, with the fallback reason
+`session`. A missing header and a missing cookie count as equal: without the
+cookie no session has changed since that page was rendered. An early answer
+needs both; without them the swap fetches the page again.
+
+A state change in this tab also drops the early request, even when the click
+has already taken it and it is still loading:
+
+- a `fetch()` or `XMLHttpRequest` with a method other than GET, HEAD, or
+  OPTIONS, when it starts and when it ends;
+- a form submission;
+- a page restored from the back-forward cache.
+
+Whenever an early answer is not shown, the swap fetches the page again. An
+access right revoked between the press and the click, about 100 ms, races the
+early request exactly as it races any navigation already on its way: the
+server answered while the right still held. An early request sends the header
+`Purpose: prefetch`, so servers can count early requests. A route that must
+not do work before the click answers it with an error status; the click then
+loads the document. Give an in-scope link whose GET request changes something
+`data-nav-prefetch="off"`, or better make that change a POST.
+
 Right before such a document load, `window` receives `ssr:nav-fallback` with
 `detail: { reason, url, status? }`. `reason` is a stable code: `network`,
 `timeout`, `status`, `content-type`, `redirect`, `shell`, `assets`, `head`,
-`module`, `commit`, `history`, `history-limit`, or `error`; `status` names a non-200 response.
+`module`, `commit`, `history`, `history-limit`, `session`, or `error`; `status` names a non-200 response.
 Hosts count it to find pages that keep falling back. `url` is the requested URL;
 strip it before reporting. Links outside the scope are not failures and emit
 nothing.
@@ -261,8 +444,20 @@ browser tests described in [Swap stability](#swap-stability).
 Cloud keeps the rail, panel slot, and provider document. Links in the app menu
 behind the page title on phones swap like links in the column.
 It replaces the header, banners, warnings, page trail, main content, footer,
-and the page's shell data and Help ids. Regular and full-page layouts can
+and the page's shell data. Regular and full-page layouts can
 swap between each other.
+
+Cloud starts the request of a swapping link when it is pressed, as described
+for [`installPageSwap({ generationCookie, prefetch: true })`](#swap-server-rendered-pages), with the
+[session generation cookie](/en/docs/identity/authentication#browser-sessions)
+`cloud_sg`. Every SSR page sends the generation it was rendered under as
+`Nav-Generation`, and the browser session is also part of the shell signature.
+A press without a click, such as a touch that becomes a scroll, costs the
+server one page render.
+In these apps `refreshCurrentPath()` is the
+[soft refresh](#swap-server-rendered-pages): show a change with it instead of a
+page swap of the current URL. While unsaved work defers it, the shell shows
+"Newer data available" with a Refresh action until the page refreshed.
 
 Back and Forward restore the page scroller; a link opens the next page at the
 top, or at its hash target. When a swap takes longer than 200 ms, a thin bar at the top of
@@ -276,7 +471,7 @@ tab bar follow its rail preferences.
 document. So does a page whose kept shell would differ from a reload: another
 user, session kind, locale, theme preference, page theme, or build, other panel providers,
 navigation entries, legal or search links, or profile, a new announcement, or
-other Help. Every swap fetch passes through the same server route policies as a
+other shell state. Every swap fetch passes through the same server route policies as a
 reload.
 
 Column islands use `listenPopState()` and `navigate()` for their own URL state.
@@ -427,7 +622,8 @@ checks.
 
 Document loads never ask: native links, `data-nav-document`, out-of-scope
 URLs, missing shells, `navigateTo()`, `documentNavigate()`, and
-`refreshCurrentPath()`. Island-owned `Link` navigation with `onNavigate`,
+`refreshCurrentPath()` outside a swap scope. A soft refresh does not ask
+either: it keeps unsaved input. Island-owned `Link` navigation with `onNavigate`,
 `navigate()`, raw history writes, and same-page popstates are not swaps.
 bfcache `pageshow` swaps, further traversals during a pending cross-page
 traversal, and fragment claims that continue one do not ask again.

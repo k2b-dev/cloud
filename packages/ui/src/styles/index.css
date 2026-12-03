@@ -207,6 +207,16 @@
   --k2b-reading-column: 47.5rem;
   /* One measure for label–value rows (budgets, sums): the value stays within reach of its label on a wide screen. */
   --k2b-row-measure: 40rem;
+  /* Layout tokens that drag and drop reads (DropOverlay, drop line, drag badge, sortable menus). They keep the
+     values drag and drop was built with; no other component reads them. */
+  --k2b-space-2: 8px;
+  --k2b-space-3: 12px;
+  --k2b-space-4: 16px;
+  /* The text edge of a column; 16 px below 768 px. */
+  --k2b-gutter: 20px;
+  --k2b-h-control: 36px;
+  --k2b-radius-overlay: 8px;
+  --k2b-radius-round: 9999px;
   --k2b-radius-surface: 0.75rem;
   --k2b-radius-dialog: 0.875rem;
   /* One motion vocabulary: every time and curve comes from these tokens. */
@@ -254,6 +264,12 @@
   --k2b-type-13: 0.8125rem;
   --k2b-type-14: 0.875rem;
   --k2b-type-18: 1.125rem;
+  /* Type sizes that drag and drop reads: meta 12, rows 13, reading text 14. */
+  --k2b-font-size-meta: var(--k2b-type-12);
+  --k2b-font-size-row: var(--k2b-type-13);
+  --k2b-font-size-body: var(--k2b-type-14);
+  /* The small shadow of a drop overlay and a drag badge, which float above the page. */
+  --k2b-shadow-overlay-sm: 0 1px 2px rgb(9 9 11 / 0.06), 0 12px 32px -12px rgb(9 9 11 / 0.28);
   /* Cloud pins `--ui-shadow-surface: none` in both themes: flat surfaces carry
      a border, not a drop shadow, and an outer shadow is clipped anyway by the
      `overflow: hidden` parents these surfaces sit in. Only genuinely floating,
@@ -311,6 +327,13 @@
   color-scheme: light;
 }
 
+/* On a phone the text edge is 16 px. */
+@media (max-width: 767px) {
+  .k2b-ui {
+    --k2b-gutter: 16px;
+  }
+}
+
 /* Reduced motion means instant: color may change, movement does not.
    The OS setting and data-k2b-motion="reduced" on html are the two sources.
    Like every rule here it stays inside .k2b-ui; view transitions belong to
@@ -362,7 +385,9 @@
   .k2b-ui *::backdrop {
     transition-duration: 0s !important;
     transition-delay: 0s !important;
+    /* auto: 0s for a timed animation; one on a scroll timeline (a sticky column's edge) keeps following the scroll */
     animation-duration: 0s !important;
+    animation-duration: auto !important;
     animation-delay: 0s !important;
     scroll-behavior: auto !important;
   }
@@ -410,6 +435,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   transition-duration: 0s !important;
   transition-delay: 0s !important;
   animation-duration: 0s !important;
+  animation-duration: auto !important;
   animation-delay: 0s !important;
   scroll-behavior: auto !important;
 }
@@ -505,6 +531,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   /* shadow-tokens: allow the approved glow outside the assistant composer (Composer v3), the one control exception. */
   --k2b-ai-glow: 0 0 0 4px rgb(240 171 220 / 0.16), 0 6px 22px rgb(240 171 220 / 0.1);
   --k2b-ai-suggestion: #c99abb;
+  --k2b-shadow-overlay-sm: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px -12px rgb(0 0 0 / 0.6);
   --k2b-shadow-surface: none;
   --k2b-shadow-frame:
     0 -3px 10px -8px rgb(0 0 0 / 0.32), 0 0 16px -9px rgb(0 0 0 / 0.56), 0 16px 40px -30px rgb(0 0 0 / 0.48), 0 1px 7px rgb(0 0 0 / 0.14);
@@ -622,6 +649,19 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 /* What a chart holds, such as its table view, stays flat. */
 .k2b-ui [data-k2b-layer="quiet"] .k2b-chart-explorer > * {
   --k2b-island-shadow: 0 0 #0000;
+}
+
+/* The container draws the divider between its children, as drag and drop's
+   lists and boards do: `k2b-divided` puts a hairline above every shown child
+   after the first; `k2b-divided-inline` does the same for a row, at the start
+   of each child. A hidden child (`[hidden]`) neither draws a line nor counts
+   as the first. */
+.k2b-ui :where(.k2b-divided) > :not([hidden]) ~ :not([hidden]) {
+  border-block-start: 1px solid var(--k2b-border);
+}
+
+.k2b-ui :where(.k2b-divided-inline) > :not([hidden]) ~ :not([hidden]) {
+  border-inline-start: 1px solid var(--k2b-border);
 }
 
 .k2b-ui::selection,
@@ -2064,287 +2104,6 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   margin-inline: auto;
 }
 
-/* ----------------------------------------------------------------- charts
- * Cloud's <Chart> wrapper is `relative block` plus the caller's own sizing;
- * everything else here mirrors the utilities Cloud puts on the same nodes. */
-
-.k2b-ui .k2b-chart {
-  @apply relative block min-w-0;
-}
-
-/* Top legends share the caller's height with the plot. Geometry remains SVG-owned:
- * inspection uses real SVG transforms and axis bounds, including this vertical offset. */
-.k2b-ui .k2b-chart[data-legend-placement="top-start"] {
-  display: flex;
-  flex-direction: column;
-}
-.k2b-ui .k2b-chart[data-legend-placement="top-start"] > .k2b-chart__svg {
-  flex: 1 1 auto;
-  min-height: 0;
-  height: auto;
-}
-.k2b-ui .k2b-chart__legend {
-  display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  align-content: flex-start;
-  /* Bound wrapping while retaining at least 60% of small fixed viewports for data. */
-  box-sizing: border-box;
-  max-height: min(44px, 40%);
-  overflow-y: auto;
-  gap: 4px 14px;
-  padding: 6px 0 2px;
-  font-size: 12px;
-  line-height: 18px;
-}
-.k2b-ui .k2b-chart__legend-item {
-  display: inline-flex;
-  min-height: 22px;
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-}
-.k2b-ui .k2b-chart__legend-swatch {
-  flex: none;
-  width: 10px;
-  height: 10px;
-}
-
-/* `:where()` keeps this a fallback: a caller class that sets `color` still
- * wins, exactly like Cloud where the wrapper has no colour of its own. */
-.k2b-ui :where(.k2b-chart) {
-  color: var(--k2b-text-muted);
-}
-
-.k2b-ui .k2b-chart[data-drag="idle"] {
-  @apply cursor-grab;
-}
-
-.k2b-ui .k2b-chart[data-drag="active"] {
-  @apply cursor-grabbing select-none;
-}
-
-.k2b-ui .k2b-chart[data-crosshair="true"] {
-  @apply cursor-crosshair;
-}
-
-/* Only pan/zoom charts claim the touch gesture; hover-only line charts keep
- * the page scrollable, matching Cloud. */
-.k2b-ui .k2b-chart[data-drag] {
-  touch-action: none;
-}
-
-.k2b-ui .k2b-chart[data-interactive="true"]:focus-visible {
-  border-radius: var(--k2b-radius-control);
-  outline: var(--k2b-focus-width) solid var(--k2b-focus-ring);
-  outline-offset: min(var(--k2b-focus-offset), 0px);
-}
-
-.k2b-ui .k2b-chart__svg,
-.k2b-ui .k2b-chart__svg > svg {
-  @apply block h-full w-full;
-}
-
-/* CSS owns the responsive layout, including the first server-rendered frame.
- * atan2/tan expresses a length ratio without CSS typed division. Text and
- * markers retain their pixel size while Cartesian geometry fills the box. */
-.k2b-ui .k2b-chart__svg[data-stretch] {
-  container-type: size;
-  --k2b-chart-inverse-x: tan(atan2(var(--k2b-chart-width), 100cqw));
-  --k2b-chart-inverse-y: tan(atan2(var(--k2b-chart-height), 100cqh));
-}
-
-/* Preserve readable Y labels without imposing phone margins on wide line plots. */
-.k2b-ui .k2b-chart__svg[data-stretch] > svg[data-line-axis-room] {
-  --k2b-line-inset: max(0px, calc((var(--k2b-line-label-room) - var(--k2b-line-axis-fraction) * 100cqw) * var(--k2b-line-axis-expand)));
-  --k2b-chart-inverse-x: tan(atan2(var(--k2b-chart-width), calc(100cqw - var(--k2b-line-inset))));
-  margin-left: var(--k2b-line-inset);
-  width: calc(100% - var(--k2b-line-inset));
-  overflow: visible;
-}
-
-.k2b-ui .k2b-chart__svg[data-stretch] text {
-  scale: var(--k2b-chart-inverse-x) var(--k2b-chart-inverse-y);
-}
-
-/* A date label gives way in a box narrower than it needs (`--k2b-tick-room`, see chart-tick-room.ts): every second
- * label first, then every fourth, so dates never draw over each other on a phone. The ratio of the free room to one
- * pixel, clamped, is 1 when the label fits and 0 when it does not. */
-.k2b-ui .k2b-chart__svg[data-stretch] [data-time-tick] {
-  opacity: clamp(0, tan(atan2(calc(100cqw - var(--k2b-tick-room, 0px)), 1px)), 1);
-}
-
-/* The bottom Y label must clear the first centred date label in small cards. */
-@container (max-width: 400px) {
-  .k2b-ui .k2b-chart[data-chart-kind="line"] .k2b-chart__svg[data-stretch] > svg[data-line-details="true"] > .stdlib-chart-grid:nth-child(1 of .stdlib-chart-grid) + .stdlib-chart-tick-label {
-    translate: 0 calc(-6px * var(--k2b-chart-inverse-y));
-  }
-}
-
-.k2b-ui .k2b-chart__svg[data-stretch] :is(circle, .stdlib-chart-point, .stdlib-chart-legend) {
-  transform-box: fill-box;
-  transform-origin: center;
-  scale: var(--k2b-chart-inverse-x) var(--k2b-chart-inverse-y);
-}
-
-/* Keep each legend together: shrinking the gaps while retaining full-size
- * text would make labels overlap in narrow containers. */
-.k2b-ui .k2b-chart__svg[data-stretch] .stdlib-chart-legend text {
-  scale: none;
-}
-
-/* Scatter marks need enough visible fill around their separating outline.
- * Keep the increase in CSS pixels, independent of the responsive plot size. */
-.k2b-ui .k2b-chart[data-chart-kind="scatter"] .k2b-chart__svg[data-stretch] .stdlib-chart-point {
-  scale: calc(var(--k2b-chart-inverse-x) * 1.75) calc(var(--k2b-chart-inverse-y) * 1.75);
-}
-
-.k2b-ui .k2b-chart__svg[data-stretch] :is(path, line, rect, circle) {
-  vector-effect: non-scaling-stroke;
-}
-
-/* Reserve four CSS pixels for sparkline inspection markers and their stroke so
- * a short sparkline cannot clip them when its logical padding is scaled. */
-.k2b-ui .k2b-chart[data-chart-kind="sparkline"] .k2b-chart__svg {
-  padding: 4px;
-}
-
-.k2b-ui .k2b-chart[data-chart-kind="sparkline"] .k2b-chart__svg > svg {
-  overflow: visible;
-}
-
-/* Labels below columns keep their pixel distance from the axis; in a box shorter
- * than the drawing they hang below it instead of crossing the axis. */
-.k2b-ui .k2b-chart__svg > svg[data-bar-layout="columns"] {
-  overflow: visible;
-}
-
-/* Horizontal bar rows keep their own height: one row per category never shrinks
- * below its text. A shorter box scrolls; a taller one leaves room below. */
-.k2b-ui .k2b-chart:has(> .k2b-chart__svg > svg[data-bar-layout="rows"]) {
-  overflow-y: auto;
-}
-.k2b-ui .k2b-chart__svg:has(> svg[data-bar-layout="rows"]) {
-  flex: none;
-  height: var(--k2b-chart-height);
-  max-width: var(--k2b-row-measure, 40rem);
-}
-
-/* Labels and guide strokes leave hit testing to the data geometry below. */
-.k2b-ui .k2b-chart[data-interactive] .k2b-chart__svg :is(.stdlib-chart-heatmap-label, .stdlib-chart-box-median, .stdlib-chart-box-whisker, .stdlib-chart-box-cap) {
-  pointer-events: none;
-}
-
-/* Inspection changes only paint and the out-of-flow tooltip. */
-.k2b-ui .k2b-chart [data-chart-datum] {
-  cursor: crosshair;
-}
-/* Calm hover: nothing else dims. A single mark gets a thin outline; a column or row
- * of a category chart gets a light band behind it instead (data-inspecting="category"). */
-.k2b-ui .k2b-chart:not([data-chart-kind="bar"], [data-chart-kind="histogram"], [data-chart-kind="boxplot"]) [data-inspected]:not([data-chart-role="value"]) > :is(rect, path, circle):not(.k2b-chart-category-band) {
-  stroke: var(--k2b-chart-inspection-color) !important;
-  vector-effect: non-scaling-stroke;
-}
-.k2b-ui .k2b-chart:not([data-chart-kind="bar"], [data-chart-kind="histogram"], [data-chart-kind="boxplot"]) [data-inspected]:not([data-chart-role="value"]) > :is(rect, path) {
-  stroke-width: 1.5px;
-}
-/* Points keep a 2 px ring: a tiny point is hit through its stroke, so a thinner ring would let the drawing take the pointer. */
-.k2b-ui .k2b-chart:not([data-chart-kind="bar"], [data-chart-kind="histogram"], [data-chart-kind="boxplot"]) [data-inspected]:not([data-chart-role="value"]) > circle {
-  stroke-width: 2px;
-}
-/* Keyboard inspection outlines category marks; pointer hover keeps their resting paint. */
-.k2b-ui .k2b-chart:focus-visible:is([data-chart-kind="bar"], [data-chart-kind="hbar"], [data-chart-kind="histogram"], [data-chart-kind="boxplot"]) [data-inspected] > :is(rect, path, circle):not(.k2b-chart-category-band) {
-  stroke: var(--k2b-chart-inspection-color) !important;
-  stroke-width: 1.5px;
-  vector-effect: non-scaling-stroke;
-}
-/* The band sits behind the marks without positioning the drawing, which would change what lies on top. */
-.k2b-ui .k2b-chart[data-inspecting="category"] {
-  isolation: isolate;
-}
-.k2b-ui .k2b-chart[data-inspecting="category"]::before {
-  content: "";
-  position: absolute;
-  left: var(--k2b-chart-band-left);
-  top: var(--k2b-chart-band-top);
-  width: var(--k2b-chart-band-width);
-  height: var(--k2b-chart-band-height);
-  z-index: -1;
-  border-radius: 3px;
-  background: color-mix(in srgb, currentColor 7%, transparent);
-  pointer-events: none;
-}
-.k2b-ui .k2b-chart [data-inspected] > .stdlib-chart-inspection-point {
-  fill: var(--k2b-chart-inspection-color);
-}
-.k2b-ui .k2b-chart [data-inspected][data-chart-role="value"] > :is(.stdlib-chart-gauge-value, .stdlib-chart-stat-value) {
-  text-decoration: underline;
-}
-
-.k2b-ui .k2b-chart[data-inspecting="series"]::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: var(--k2b-chart-inspection-x);
-  border-left: 1px dashed currentColor;
-  opacity: 0.3;
-  pointer-events: none;
-}
-
-/* stdlib embeds `color: #1f2937` in the SVG's own <style>; three classes beat
- * its single-class rule so the chart follows the wrapper in both schemes. */
-.k2b-ui .k2b-chart .stdlib-chart {
-  color: inherit;
-}
-
-/* Axis and value text uses the UI font; tabular figures keep numbers aligned. */
-.k2b-ui .k2b-chart .stdlib-chart-tick-label,
-.k2b-ui .k2b-chart .stdlib-chart-bar-value,
-.k2b-ui .k2b-chart .stdlib-chart-axis-label {
-  font-family: var(--k2b-font-sans);
-  font-variant-numeric: tabular-nums;
-}
-
-/* Category labels and printed values read like text, not like recessive ticks. */
-.k2b-ui .k2b-chart .stdlib-chart-category-label {
-  font-size: 11px;
-  opacity: 0.8;
-}
-.k2b-ui .k2b-chart .stdlib-chart-bar-value {
-  font-size: 11px;
-  opacity: 0.9;
-}
-.k2b-ui .k2b-chart .stdlib-chart-axis-label {
-  font-weight: 500;
-}
-
-.k2b-ui .k2b-chart .stdlib-chart a {
-  @apply cursor-pointer;
-}
-
-.k2b-ui .k2b-chart .stdlib-chart a:hover .stdlib-chart-state-region,
-.k2b-ui .k2b-chart .stdlib-chart a:focus .stdlib-chart-state-region {
-  outline: none;
-  opacity: 0.8;
-}
-
-.k2b-ui .k2b-chart__empty {
-  @apply flex items-center justify-center text-xs;
-  color: var(--k2b-text-muted);
-}
-
-/* Measurement anchor for the tooltip; never visible. */
-.k2b-ui .k2b-chart__anchor {
-  @apply pointer-events-none absolute top-0 left-0 size-px;
-}
-
-.k2b-ui .k2b-chart__controls {
-  @apply absolute top-2 right-2 z-10 flex items-center gap-1;
-}
 
 /* Zoom-pan viewport: the stage fills the viewport and centers its content at
  * fit; zoom and pan are one transform from the viewport origin. Without an
@@ -2913,9 +2672,14 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
    selected one is the thumb: a 1 px edge and fill in the app's ink. Options
    have no edge until selected; focus turns the edge blue and adds the focus
    ring. Every option keeps its box in every state, and nothing casts a
-   shadow. With the track the control is as tall as a field. */
+   shadow. With the track the control is as tall as a field.
+   The control is as wide as its options, and each option as wide as its
+   label and padding, so a long label is never squeezed against its edge
+   (#4165). `stretch` fills the place and gives every option the same share. */
 .k2b-ui .k2b-segmented-control {
-  @apply inline-flex w-full items-stretch;
+  @apply inline-flex max-w-full items-stretch;
+  /* as wide as its options in every parent: a flex column or a grid would stretch it otherwise */
+  width: fit-content;
   gap: 2px;
   padding: 3px;
   border: 0;
@@ -2923,13 +2687,18 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   background: var(--k2b-tray);
 }
 
+.k2b-ui .k2b-segmented-control[data-stretch] {
+  width: 100%;
+}
+
 .k2b-ui .k2b-segmented-control__option {
-  @apply relative inline-flex min-w-0 flex-1 items-center justify-center;
+  @apply relative inline-flex min-w-0 items-center justify-center;
+  flex: 0 1 auto;
   --k2b-edge-color: transparent;
   --k2b-edge-ring: transparent;
   min-height: 1.875rem;
   gap: 0.25rem;
-  padding: 0.25rem 0.5rem;
+  padding: 0.25rem 0.75rem;
   border: 0;
   border-radius: var(--k2b-radius-control);
   color: var(--k2b-text-secondary);
@@ -2948,9 +2717,13 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 
 .k2b-ui .k2b-segmented-control[data-size="sm"] .k2b-segmented-control__option {
   min-height: 1.75rem;
-  padding: 0.1875rem 0.5rem;
+  padding: 0.1875rem 0.625rem;
   font-size: 0.75rem;
   line-height: 1rem;
+}
+
+.k2b-ui .k2b-segmented-control[data-stretch] > .k2b-segmented-control__option {
+  flex: 1 1 0%;
 }
 
 .k2b-ui .k2b-segmented-control__option:not(:disabled, [aria-checked="true"], [data-selected="true"]):hover {
@@ -4883,8 +4656,8 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   opacity: 1;
 }
 
-/* Discussion.Thread: a compact thread without a surface. One 1 px line runs at its start and turns 2 px in the focus
-   colour while writing; the padding gives back the extra pixel, so no text moves. Every entry is flush on one edge
+/* Discussion.Thread: a compact thread without a surface. One 1 px line runs at its start and takes the focus colour
+   while writing, as wide as before, so no text moves and no stripe appears. Every entry is flush on one edge
    11 px after the line: an 18 px avatar, name, role, and time in one line, the text below; replies are not indented.
    Text lines are 19 px, so a short comment with the reply line is exactly as high as the writing field. */
 .k2b-ui .k2b-discussion-thread {
@@ -4901,11 +4674,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   line-height: 1.1875rem;
   outline: none;
 }
-.k2b-ui .k2b-discussion-thread[data-writing] {
-  padding-inline-start: 0.625rem;
-  /* field-edges: allow a rail beside the text being written, not a field edge */
-  border-inline-start: 2px solid var(--k2b-edge-focus);
-}
+.k2b-ui .k2b-discussion-thread[data-writing] { border-inline-start-color: var(--k2b-edge-focus); }
 .k2b-ui .k2b-discussion-thread:focus-visible { outline: var(--k2b-focus-width) solid var(--k2b-focus-ring); outline-offset: var(--k2b-focus-width); }
 .k2b-ui .k2b-discussion-thread__list { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
 .k2b-ui .k2b-discussion-thread__list:empty { display: none; }
@@ -10946,7 +10715,6 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   overflow: hidden;
   color: var(--k2b-text-secondary);
   font-size: 0.75rem;
-  font-variant-numeric: tabular-nums;
   line-height: 0.9625rem;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -10960,18 +10728,18 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   color: var(--k2b-danger-text);
 }
 
-/* Days on the phone sheet are full touch targets. */
+/* Days on the phone sheet are full touch targets: 44 px in px, so no rem or token math lands a hair below (#3917). */
 .k2b-ui .k2b-date-sheet .k2b-date-calendar__header {
-  grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
 }
 
 .k2b-ui .k2b-date-sheet .k2b-date-calendar__nav {
-  min-width: 2.75rem;
-  min-height: 2.75rem;
+  min-inline-size: 44px;
+  min-block-size: 44px;
 }
 
 .k2b-ui .k2b-date-sheet .k2b-date-grid button {
-  min-height: 2.75rem;
+  min-block-size: 44px;
   font-size: 0.9375rem;
 }
 
@@ -13543,6 +13311,18 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   width: 100%;
 }
 
+/* A feed read from its end (a conversation) stands at its end while it is shorter than its viewport: a short history
+   sits right above what follows it, as in any chat. A longer one fills the viewport as before. */
+.k2b-ui .k2b-virtual-feed:not([data-anchor="start"]) > .k2b-virtual-feed__viewport {
+  display: flex;
+  flex-direction: column;
+}
+
+.k2b-ui .k2b-virtual-feed:not([data-anchor="start"]) > .k2b-virtual-feed__viewport > .k2b-virtual-feed__feed {
+  flex: none;
+  margin-top: auto;
+}
+
 /* Every item, its separator, and the marker share one reading column, centered in the feed; the scrollbar and the
    empty sides still scroll the whole feed. */
 .k2b-ui .k2b-virtual-feed__item {
@@ -13590,6 +13370,35 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   color: var(--k2b-action);
   background: var(--k2b-selected);
   font-weight: 600;
+}
+
+/* In a conversation a day and "New" are a quiet line with their word in the middle, not a pill in the history. The
+   floating day label at the top keeps its pill, as it stands over the messages. */
+.k2b-ui .k2b-virtual-feed:not([data-anchor="start"]) .k2b-virtual-feed__item > :is(.k2b-virtual-feed__separator, .k2b-virtual-feed__marker) {
+  align-items: center;
+  gap: 0.625rem;
+  padding-inline: 0.75rem;
+}
+
+.k2b-ui .k2b-virtual-feed:not([data-anchor="start"]) .k2b-virtual-feed__item > :is(.k2b-virtual-feed__separator, .k2b-virtual-feed__marker)::before,
+.k2b-ui .k2b-virtual-feed:not([data-anchor="start"]) .k2b-virtual-feed__item > :is(.k2b-virtual-feed__separator, .k2b-virtual-feed__marker)::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid color-mix(in srgb, var(--k2b-border) 60%, transparent);
+}
+
+.k2b-ui .k2b-virtual-feed:not([data-anchor="start"]) .k2b-virtual-feed__item > .k2b-virtual-feed__marker::before,
+.k2b-ui .k2b-virtual-feed:not([data-anchor="start"]) .k2b-virtual-feed__item > .k2b-virtual-feed__marker::after {
+  border-top-color: color-mix(in srgb, var(--k2b-action) 35%, transparent);
+}
+
+.k2b-ui .k2b-virtual-feed:not([data-anchor="start"]) .k2b-virtual-feed__item > :is(.k2b-virtual-feed__separator, .k2b-virtual-feed__marker) > span {
+  padding: 0;
+  background: none;
+}
+
+.k2b-ui .k2b-virtual-feed:not([data-anchor="start"]) .k2b-virtual-feed__item > .k2b-virtual-feed__marker > span {
+  font-weight: 500;
 }
 
 .k2b-ui .k2b-virtual-feed__status {
@@ -13717,10 +13526,6 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   flex-direction: column-reverse;
 }
 
-.k2b-ui .k2b-virtual-feed[data-server="end"] .k2b-virtual-feed__feed {
-  margin-bottom: auto;
-}
-
 .k2b-ui .k2b-virtual-feed__item[data-server] {
   position: relative;
 }
@@ -13804,13 +13609,16 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   justify-content: flex-end;
 }
 
-.k2b-ui .k2b-message-row__gutter {
-  width: 2rem;
+/* A small face before the name where a group starts; the bubbles below keep the full width of the row. */
+.k2b-ui .k2b-message-row__avatar {
+  display: flex;
   flex: none;
 }
 
-.k2b-ui .k2b-message-row__avatar {
-  display: flex;
+.k2b-ui .k2b-message-row__avatar > .k2b-avatar[data-size] {
+  width: 1.25rem;
+  height: 1.25rem;
+  font-size: 0.5rem;
 }
 
 .k2b-ui .k2b-message-row__body {
@@ -14076,7 +13884,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 /* Others' bubbles leave room for "…" beside them, so a long message never pushes it out of the row; "…" may use the
    row's own inline padding. */
 .k2b-ui .k2b-message-row:not([data-own]) .k2b-message-row__body {
-  max-width: min(40rem, 100% - 3.75rem);
+  max-width: min(40rem, 100% - 2.25rem);
 }
 
 
@@ -14390,6 +14198,47 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   font-size: 0.75rem;
 }
 
+/* In a meta line the place is quiet text after the time ("11:51 · Rechnung 4471"), no chip. */
+.k2b-ui .k2b-message-row__origin[data-inline] {
+  /* a block, so a long place ends in "…" instead of a cut letter */
+  display: block;
+  min-width: 0;
+  flex: 0 1 auto;
+  /* clipped across only: a letter's descender keeps its last pixels */
+  overflow: clip visible;
+  padding: 0;
+  color: var(--k2b-text-muted);
+  background: none;
+  text-overflow: ellipsis;
+}
+
+.k2b-ui .k2b-message-row__origin[data-inline]::before {
+  content: "·";
+  margin-inline-end: 0.125rem;
+}
+
+.k2b-ui .k2b-message-row__origin[data-inline] > i {
+  display: none;
+}
+
+.k2b-ui button.k2b-message-row__origin[data-inline]:hover {
+  color: var(--k2b-text);
+  background: none;
+  text-decoration: underline;
+}
+
+/* The own message's time and place, on its last line under the bubble. */
+.k2b-ui .k2b-message-row__own-meta {
+  display: inline-flex;
+  min-width: 0;
+  height: 1.25rem;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--k2b-text-muted);
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+}
+
 .k2b-ui button.k2b-message-row__origin {
   cursor: pointer;
 }
@@ -14521,26 +14370,29 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   font-weight: 600;
 }
 
-/* Files are chips of one fixed height. */
+/* Files are small one-line chips beside each other: the file's sign and its name, cut with "…"; they wrap. */
 .k2b-ui .k2b-message-row__files {
   display: flex;
   max-width: 100%;
   min-width: 0;
-  flex-direction: column;
-  align-items: inherit;
+  flex-wrap: wrap;
   gap: 0.25rem;
+}
+
+.k2b-ui .k2b-message-row[data-own] .k2b-message-row__files {
+  justify-content: flex-end;
 }
 
 .k2b-ui .k2b-message-row__file {
   display: inline-flex;
-  max-width: min(100%, 22rem);
+  max-width: min(100%, 16rem);
   min-width: 0;
-  height: 2.75rem;
+  height: 1.75rem;
   align-items: center;
-  gap: 0.625rem;
-  padding: 0 0.75rem 0 0.375rem;
+  gap: 0.375rem;
+  padding: 0 0.625rem 0 0.5rem;
   border: 0;
-  border-radius: var(--k2b-radius-control);
+  border-radius: 999px;
   color: var(--k2b-text);
   background: var(--k2b-surface-muted);
   font: inherit;
@@ -14557,35 +14409,18 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 }
 
 .k2b-ui .k2b-message-row__file-icon {
-  display: grid;
-  width: 2rem;
-  height: 2rem;
+  display: flex;
   flex: none;
-  place-items: center;
-  border-radius: var(--k2b-radius-control);
   color: var(--k2b-text-secondary);
-  background: var(--k2b-surface);
-  font-size: 1.125rem;
-}
-
-.k2b-ui .k2b-message-row__file-copy {
-  display: grid;
-  min-width: 0;
-  font-size: 0.8125rem;
-  line-height: 1.125rem;
+  font-size: 0.9375rem;
 }
 
 .k2b-ui .k2b-message-row__file-name {
+  min-width: 0;
   overflow: hidden;
+  font-size: 0.8125rem;
   font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.k2b-ui .k2b-message-row__file-detail {
-  overflow: hidden;
-  color: var(--k2b-text-muted);
-  font-size: 0.75rem;
+  line-height: 1.125rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -14930,8 +14765,8 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   outline-offset: calc(-1 * var(--k2b-focus-width));
 }
 
-/* Touch targets: on a coarse pointer the row's compact controls take taps in the shared 2.75rem area, as buttons do.
-   Controls are positioned, so a later one paints over an earlier one's area, and an area never reaches back over the
+/* Touch targets: on a coarse pointer the row's compact controls (copy, quote, thread bar, file chips) take taps in the
+   shared 2.75rem area, as buttons do. Controls are positioned, so a later one paints over an earlier one's area, and an area never reaches back over the
    control above it: the thread bar and the footer keep 0.625rem below media, files, and previews, a quote that opens a
    continuation keeps it below the row before, and a row that ends in them keeps it below. Reaction chips scroll in a
    clipping list, so the list reaches into that room above and below without taking layout. */
@@ -14940,10 +14775,18 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
     position: relative;
   }
 
-  .k2b-ui :is(.k2b-message-row__copy, button.k2b-message-row__quote, .k2b-message-row__thread)::after {
+  .k2b-ui
+    :is(.k2b-message-row__copy, button.k2b-message-row__quote, .k2b-message-row__thread, :is(button, a).k2b-message-row__file)::after {
     position: absolute;
     content: "";
     inset: min(0px, calc((100% - 2.75rem) / 2));
+  }
+
+  /* File chips are 1.75rem high, so their areas reach 0.5rem above and below: the chips keep that room above them
+     (the body's gap and this margin) and 1rem between wrapped lines, where the areas of two lines meet. */
+  .k2b-ui .k2b-message-row__files {
+    margin-top: 0.25rem;
+    row-gap: 1rem;
   }
 
   .k2b-ui
@@ -14957,8 +14800,13 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
     margin-top: 0.625rem;
   }
 
-  .k2b-ui .k2b-message-row:has(> .k2b-message-row__body > :is(.k2b-message-row__thread, .k2b-message-row__footer):last-child) {
-    padding-bottom: 0.625rem;
+  /* the line's 22 px retry takes 11 px below itself, a file chip 8 px: the row holds that room, so the next row never
+     takes their taps */
+  .k2b-ui
+    .k2b-message-row:has(
+      > .k2b-message-row__body > :is(.k2b-message-row__thread, .k2b-message-row__footer, .k2b-message-row__files):last-child
+    ) {
+    padding-bottom: 0.75rem;
   }
 }
 
@@ -17872,6 +17720,27 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   color: var(--k2b-action);
 }
 
+/* The conversation's Send is the field's one key at its end: a quiet arrow while it cannot send, filled once it can. */
+/* It stands over the pill's border, as the field's other tools do, so the pill keeps its height; its outer box is the
+   microphone's (2rem wide), so the text keeps its width when the key changes. */
+.k2b-ui .k2b-chat-composer__field :is(.k2b-chat-composer__send, .k2b-chat-composer__stop) {
+  width: 2rem;
+  height: 2rem;
+  margin: calc(0.125rem - var(--k2b-edge-width)) calc(0.125rem - var(--k2b-edge-width)) calc(0.125rem - var(--k2b-edge-width))
+    calc(var(--k2b-edge-width) - 0.125rem);
+  border-radius: 999px;
+}
+
+.k2b-ui .k2b-chat-composer__field .k2b-chat-composer__send:not(:disabled),
+.k2b-ui .k2b-chat-composer__field .k2b-chat-composer__send:hover:not(:disabled) {
+  color: #ffffff;
+  background: var(--k2b-action-solid);
+}
+
+.k2b-ui .k2b-chat-composer__field .k2b-chat-composer__send:hover:not(:disabled) {
+  background: var(--k2b-action-solid-hover);
+}
+
 .k2b-ui .k2b-chat-composer__row > :is(.k2b-chat-composer__attach, .k2b-chat-composer__send, .k2b-chat-composer__stop),
 .k2b-ui .k2b-chat-composer__row .k2b-dropdown .k2b-chat-composer__attach {
   width: var(--k2b-chat-composer-control);
@@ -18007,6 +17876,14 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 
   .k2b-ui .k2b-chat-composer__field .k2b-chat-composer__icon-action.k2b-chat-composer__microphone-menu {
     width: 1.75rem;
+  }
+
+  /* the microphone's outer box here too: 2.75rem wide */
+  .k2b-ui .k2b-chat-composer__field :is(.k2b-chat-composer__send, .k2b-chat-composer__stop) {
+    width: 2.25rem;
+    height: 2.25rem;
+    margin: calc(0.25rem - var(--k2b-edge-width)) calc(0.25rem - var(--k2b-edge-width)) calc(0.25rem - var(--k2b-edge-width))
+      calc(0.25rem + var(--k2b-edge-width));
   }
 
   .k2b-ui .k2b-chat-composer__format .k2b-chat-composer__icon-action {
@@ -18945,7 +18822,6 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   .k2b-ui .k2b-button[data-variant="input"]:focus-visible,
   .k2b-ui .k2b-number-input__step:focus-visible,
   .k2b-ui .k2b-panes__separator:focus-visible > span,
-  .k2b-ui .k2b-chart[data-interactive="true"]:focus-visible,
   .k2b-ui .k2b-input-shell:focus-within,
   .k2b-ui .k2b-text-input[data-variant="compact"]:focus-within,
   .k2b-ui .k2b-text-input[data-variant="compact"][data-invalid="true"]:focus-within,
@@ -19198,32 +19074,33 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 }
 
 .k2b-ui .k2b-drag-source[data-dragging] {
-  opacity: 0.45;
+  opacity: 0.4;
 }
 
-/* Targets change colour only, never size: "ok" while a drag they take is
-   active, "over" under the pointer. "refused" keeps the calm look; the
-   announcement says why. */
+/* Targets change colour only, never size. "over" is the target under the
+   pointer: the platform fill with a 2 px ring inside, "this is where it goes".
+   Other targets that would take the drag stay calm; the announcement
+   and the status line say where it can go. */
 .k2b-ui .k2b-drop-target {
   border-radius: var(--k2b-radius-control);
 }
 
-.k2b-ui .k2b-drop-target[data-drop="ok"] {
-  background: var(--k2b-selected);
-}
-
 .k2b-ui .k2b-drop-target[data-drop="over"] {
-  background: var(--k2b-action-solid);
-  color: #ffffff;
+  background: var(--k2b-selected);
+  box-shadow: inset 0 0 0 2px var(--k2b-action-solid);
 }
 
-/* SortableList: rows keep their own look while a row moves. The dragged row
-   dims in place; the row under the pointer shows a line on the side the row
-   would land on. Nothing changes size. */
+/* SortableList: the moved row stays dimmed in its place until it is
+   dropped; a 2 px blue line in the gap shows where it lands. The line lies
+   over the gap and takes no space, so no row moves before the drop.
+   --k2b-sortable-gap, set on the list or any ancestor, is the space between
+   rows, such as 0px for the cards of a board column that a hairline
+   separates. */
 .k2b-ui .k2b-sortable-list {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 0.125rem;
+  gap: var(--k2b-sortable-gap, 0.125rem);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -19233,19 +19110,32 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   position: relative;
 }
 
-.k2b-ui .k2b-sortable-list__item[data-sortable-dragging] {
-  opacity: 0.45;
+/* The moved row dims, but not its grip and not the boxes around the grip,
+   which the list marks with data-sortable-path: the focus ring of a row
+   lifted by keyboard keeps its contrast, and the row's hairline keeps its
+   colour. */
+.k2b-ui .k2b-sortable-list__item[data-sortable-dragging] > :not([data-sortable-path], .k2b-sortable-list__handle),
+.k2b-ui .k2b-sortable-list__item[data-sortable-dragging] [data-sortable-path] > :not([data-sortable-path], .k2b-sortable-list__handle) {
+  opacity: 0.4;
 }
 
-.k2b-ui .k2b-sortable-list__target:is([data-drop="ok"], [data-drop="over"]) {
-  background: transparent;
-  color: inherit;
+/* The row dims once, not again through its drag source. */
+.k2b-ui .k2b-sortable-list__item .k2b-drag-source[data-dragging] {
+  opacity: 1;
 }
 
-.k2b-ui .k2b-sortable-list__item[data-sortable-side]:has(> .k2b-sortable-list__target[data-drop="over"])::before {
+/* On a phone, rows of a group do not drag; their menu moves them. */
+@media (max-width: 47.999rem) {
+  .k2b-ui .k2b-sortable-list[data-sortable-grouped] .k2b-sortable-list__handle {
+    visibility: hidden;
+  }
+}
+
+.k2b-ui .k2b-sortable-list__item[data-sortable-line]::before,
+.k2b-ui .k2b-sortable-list[data-sortable-line="empty"]::before {
   position: absolute;
-  z-index: 1;
-  inset-inline: 0.5rem;
+  z-index: 2;
+  inset-inline: var(--k2b-sortable-line-inset, var(--k2b-space-2));
   height: 2px;
   border-radius: 1px;
   background: var(--k2b-action-solid);
@@ -19253,17 +19143,64 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   pointer-events: none;
 }
 
-.k2b-ui .k2b-sortable-list__item[data-sortable-side="before"]::before {
-  top: -0.125rem;
+/* A dot at its start tells the line from a hairline. */
+.k2b-ui .k2b-sortable-list__item[data-sortable-line]::after,
+.k2b-ui .k2b-sortable-list[data-sortable-line="empty"]::after {
+  position: absolute;
+  z-index: 2;
+  inset-inline-start: calc(var(--k2b-sortable-line-inset, var(--k2b-space-2)) - 4px);
+  width: 8px;
+  height: 8px;
+  border-radius: var(--k2b-radius-round);
+  background: var(--k2b-action-solid);
+  content: "";
+  pointer-events: none;
 }
 
-.k2b-ui .k2b-sortable-list__item[data-sortable-side="after"]::before {
-  bottom: -0.125rem;
+.k2b-ui .k2b-sortable-list__item[data-sortable-line="before"]::before {
+  top: calc(var(--k2b-sortable-gap, 0.125rem) / -2 - 1px);
+}
+
+.k2b-ui .k2b-sortable-list__item[data-sortable-line="before"]::after {
+  top: calc(var(--k2b-sortable-gap, 0.125rem) / -2 - 4px);
+}
+
+.k2b-ui .k2b-sortable-list__item[data-sortable-line="after"]::before {
+  bottom: calc(var(--k2b-sortable-gap, 0.125rem) / -2 - 1px);
+}
+
+.k2b-ui .k2b-sortable-list__item[data-sortable-line="after"]::after {
+  bottom: calc(var(--k2b-sortable-gap, 0.125rem) / -2 - 4px);
+}
+
+.k2b-ui .k2b-sortable-list[data-sortable-line="empty"]::before {
+  top: 0;
+}
+
+.k2b-ui .k2b-sortable-list[data-sortable-line="empty"]::after {
+  top: -3px;
+}
+
+/* The head of the column a row would land in is tinted. A host marks the
+   column with data-sortable-column and its head with
+   data-sortable-column-head; the list marks the column while it is the
+   target. */
+.k2b-ui [data-sortable-column][data-sortable-target] [data-sortable-column-head] {
+  background: var(--k2b-selected);
+  color: var(--k2b-action);
+}
+
+.k2b-ui [data-sortable-column][data-sortable-target] [data-sortable-column-head] * {
+  color: inherit;
 }
 
 .k2b-ui .k2b-sortable-list__grip {
   display: flex;
   flex: none;
+}
+
+.k2b-ui .k2b-sortable-list__row {
+  min-width: 0;
 }
 
 .k2b-ui .k2b-sortable-list__handle {
@@ -19295,8 +19232,8 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   opacity: 0.5;
 }
 
-/* The preview rides above the pointer, so neither a finger nor the preview
-   hides the target and its "over" state. */
+/* The preview floats with a small shadow and hangs below the pointer, so it
+   never covers the line that shows the target. */
 :is(.k2b-ui .k2b-drag-preview, .k2b-ui.k2b-drag-preview) {
   position: fixed;
   z-index: 2147483000;
@@ -19309,14 +19246,292 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   align-items: center;
   gap: 0.5rem;
   padding: 0.55rem 0.8rem;
-  border-radius: 0.75rem;
+  border-radius: var(--k2b-radius-overlay);
   background: var(--k2b-surface-elevated);
-  box-shadow: var(--k2b-shadow-float);
+  box-shadow: var(--k2b-shadow-overlay-sm);
   color: var(--k2b-text);
   font-size: 0.8125rem;
   font-weight: 500;
   pointer-events: none;
-  translate: -20px calc(-100% - 0.75rem);
+  translate: -1rem 1rem;
+}
+
+/* Over a drop overlay, which names the item, the preview shrinks to a
+   24 px badge with its icon and count, close to the pointer's tip like a
+   cursor badge, so it never covers a tile's words. */
+:is(.k2b-ui .k2b-drag-preview, .k2b-ui.k2b-drag-preview)[data-compact]:not([data-preview="row"]) {
+  width: 1.5rem;
+  height: 1.5rem;
+  justify-content: center;
+  padding: 0;
+  border-radius: var(--k2b-radius-round);
+  translate: 0.375rem 0.5rem;
+}
+
+:is(.k2b-ui .k2b-drag-preview, .k2b-ui.k2b-drag-preview)[data-compact] > i {
+  font-size: 0.875rem;
+}
+
+:is(.k2b-ui .k2b-drag-preview, .k2b-ui.k2b-drag-preview)[data-compact] > .k2b-drag-preview__label {
+  display: none;
+}
+
+/* A sortable row floats as itself, at its own width. */
+:is(.k2b-ui .k2b-drag-preview, .k2b-ui.k2b-drag-preview)[data-preview="row"] {
+  display: block;
+  max-width: calc(100vw - 2rem);
+  padding: 0;
+  overflow: hidden;
+  background: var(--k2b-surface);
+  cursor: grabbing;
+}
+
+:is(.k2b-ui .k2b-drag-preview, .k2b-ui.k2b-drag-preview)[data-preview="row"] .k2b-sortable-list__item {
+  list-style: none;
+}
+
+/* The preview shows the row's content; its controls keep their place but
+   are not drawn, as nothing on it can be pressed. */
+:is(.k2b-ui .k2b-drag-preview, .k2b-ui.k2b-drag-preview)[data-preview="row"] :is(button, [role="button"], a[href]) {
+  visibility: hidden;
+}
+
+/* DropOverlay (S7): drop targets cover the host's main area while an item
+   is dragged. The overlay lies over the list and takes no space, so nothing
+   moves. Tiles are framed targets; the one under the pointer takes the
+   platform fill. Resting on a tile with a level fills its ring. */
+.k2b-ui .k2b-drop-overlay-anchor {
+  display: none;
+}
+
+.k2b-ui .k2b-drop-overlay {
+  position: absolute;
+  z-index: 20;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--k2b-space-3);
+  padding: var(--k2b-space-4) var(--k2b-gutter);
+  overflow: hidden;
+  border: 0;
+  background: var(--k2b-surface);
+  contain: layout paint;
+  animation: k2b-drop-overlay-in var(--k2b-motion-fast) var(--k2b-ease-out);
+}
+
+@keyframes k2b-drop-overlay-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.k2b-ui .k2b-drop-overlay__top {
+  display: flex;
+  min-height: var(--k2b-h-control);
+  align-items: center;
+  gap: var(--k2b-space-3);
+  color: var(--k2b-text-muted);
+  font-size: var(--k2b-font-size-row);
+}
+
+.k2b-ui .k2b-drop-overlay__top > i {
+  font-size: 1.25rem;
+}
+
+.k2b-ui .k2b-drop-overlay__what {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--k2b-text);
+  font-size: var(--k2b-font-size-body);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.k2b-ui .k2b-drop-overlay__help {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.k2b-ui .k2b-drop-overlay__title {
+  color: var(--k2b-text-muted);
+  font-size: var(--k2b-font-size-meta);
+  font-weight: 600;
+}
+
+/* Only the tiles scroll; the area that changes nothing stays in view (S7). */
+.k2b-ui .k2b-drop-overlay__grid {
+  display: grid;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  align-content: start;
+  gap: var(--k2b-space-3);
+  grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));
+}
+
+.k2b-ui .k2b-drop-overlay[data-level="root"] .k2b-drop-overlay__grid {
+  grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr));
+}
+
+/* At least 72 px to hit, 112 px on the first level (S7). */
+.k2b-ui .k2b-drop-overlay__tile {
+  position: relative;
+  display: flex;
+  min-height: 72px;
+  align-items: center;
+  gap: var(--k2b-space-3);
+  padding: var(--k2b-space-3) var(--k2b-space-4);
+  border: 1px solid var(--k2b-border-strong);
+  border-radius: var(--k2b-radius-control);
+  background: var(--k2b-surface);
+  color: var(--k2b-text);
+  font-size: var(--k2b-font-size-body);
+  font-weight: 600;
+  user-select: none;
+}
+
+/* On the first level the icon, the title (two lines at most), and the
+   description sit on fixed rows, so the icons of a row stay on one line. */
+.k2b-ui .k2b-drop-overlay[data-level="root"] .k2b-drop-overlay__tile:not([data-back]) {
+  min-height: 112px;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: var(--k2b-space-2);
+  text-align: center;
+}
+
+.k2b-ui .k2b-drop-overlay[data-level="root"] .k2b-drop-overlay__tile:not([data-back]) .k2b-drop-overlay__label {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.k2b-ui .k2b-drop-overlay__icon {
+  flex: none;
+  color: var(--k2b-text-muted);
+  font-size: 1.375rem;
+}
+
+.k2b-ui .k2b-drop-overlay__text {
+  display: grid;
+  min-width: 0;
+}
+
+.k2b-ui .k2b-drop-overlay__label,
+.k2b-ui .k2b-drop-overlay__description {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.k2b-ui .k2b-drop-overlay__description {
+  color: var(--k2b-text-muted);
+  font-size: var(--k2b-font-size-meta);
+  font-weight: 500;
+}
+
+.k2b-ui .k2b-drop-overlay__tile[data-drop="over"] {
+  border-color: var(--k2b-action-solid);
+  background: var(--k2b-selected);
+  box-shadow: inset 0 0 0 1px var(--k2b-action-solid);
+}
+
+.k2b-ui .k2b-drop-overlay__tile[data-drop="over"] .k2b-drop-overlay__icon {
+  color: var(--k2b-action);
+}
+
+.k2b-ui .k2b-drop-overlay__tile[aria-disabled="true"] {
+  border-color: var(--k2b-border);
+  background: var(--k2b-surface-muted);
+  color: var(--k2b-text-muted);
+}
+
+/* Under the pointer, a disabled tile states its reason plainly. */
+.k2b-ui .k2b-drop-overlay__tile[data-drop="refused"] .k2b-drop-overlay__description {
+  color: var(--k2b-text);
+}
+
+.k2b-ui .k2b-drop-overlay__chevron {
+  position: absolute;
+  top: var(--k2b-space-2);
+  right: var(--k2b-space-2);
+  color: var(--k2b-text-muted);
+  font-size: 1rem;
+}
+
+.k2b-ui .k2b-drop-overlay__tile[data-dwell] .k2b-drop-overlay__chevron {
+  visibility: hidden;
+}
+
+@property --k2b-drop-ring {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+.k2b-ui .k2b-drop-overlay__ring {
+  position: absolute;
+  top: var(--k2b-space-2);
+  right: var(--k2b-space-2);
+  width: 1.125rem;
+  height: 1.125rem;
+  border-radius: var(--k2b-radius-round);
+  background: conic-gradient(var(--k2b-action-solid) calc(var(--k2b-drop-ring) * 1turn), var(--k2b-border-strong) 0);
+  /* A 2 px ring, not a pie: its track shows from the first moment of resting. */
+  -webkit-mask: radial-gradient(circle closest-side, transparent calc(100% - 2px), #000 calc(100% - 2px));
+  mask: radial-gradient(circle closest-side, transparent calc(100% - 2px), #000 calc(100% - 2px));
+  opacity: 0;
+}
+
+.k2b-ui .k2b-drop-overlay__tile[data-dwell] .k2b-drop-overlay__ring {
+  opacity: 1;
+  animation: k2b-drop-dwell var(--k2b-drop-dwell) linear forwards;
+}
+
+@keyframes k2b-drop-dwell {
+  to {
+    --k2b-drop-ring: 1;
+  }
+}
+
+.k2b-ui .k2b-drop-overlay__cancel {
+  display: flex;
+  min-height: 72px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--k2b-space-2);
+  border: 1px dashed var(--k2b-border-strong);
+  border-radius: var(--k2b-radius-control);
+  background: var(--k2b-surface);
+  color: var(--k2b-text-muted);
+  font-size: var(--k2b-font-size-body);
+  font-weight: 600;
+}
+
+/* Over the area, or anywhere around the tiles: letting go changes nothing,
+   in grey, so it never looks like a target. */
+.k2b-ui .k2b-drop-overlay__cancel[data-drop="over"],
+.k2b-ui .k2b-drop-overlay[data-drop="over"] .k2b-drop-overlay__cancel {
+  border-color: var(--k2b-text-muted);
+  background: var(--k2b-surface-muted);
+  color: var(--k2b-text);
+}
+
+/* Reduced motion: the ring shows that resting opens the level, full and
+   still; the timer runs as before. */
+@media (prefers-reduced-motion: reduce) {
+  .k2b-ui .k2b-drop-overlay__tile[data-dwell] .k2b-drop-overlay__ring {
+    --k2b-drop-ring: 1;
+    animation: none;
+  }
+}
+
+:where(html[data-k2b-motion="reduced"]) .k2b-ui .k2b-drop-overlay__tile[data-dwell] .k2b-drop-overlay__ring {
+  --k2b-drop-ring: 1;
+  animation: none;
 }
 
 :is(.k2b-ui .k2b-drag-preview, .k2b-ui.k2b-drag-preview) > i {
@@ -20063,6 +20278,85 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 .k2b-ui .k2b-pill .k2b-toolbar__text {
   font-size: inherit;
 }
+/* A pill or a control of v1 that floats over what it serves, such as a viewer's actions, its zoom and pages or its
+   paging arrows, marks itself `k2-floatbar`. On a v2 page (`.k2-ui`) it wears the one look of the floating bars, whose
+   colours v2.css sets on it: solid in the bar's colour with its edge and the float shadow, never glass. Its controls take
+   the bar's ink, quiet symbols and hover; a primary button and a pressed one stand in the ink with the bar's colour as
+   their words. Concentric: its controls have the control radius and the pill that radius, its room and its edge. Off a
+   v2 page, and in a browser without `@scope`, it keeps its own look. Popovers and menus from it keep theirs. Like all of v1, it holds only below `.k2b-ui`. */
+@scope (.k2-ui .k2-floatbar) to (:is([popover], [role="menu"], [role="listbox"], [role="dialog"])) {
+  /* v1's glass gives way to the bar's surface (v2.css draws the rest, also where the bar docks); the class three times:
+     over a document v1 makes the glass solid with a rule of that weight */
+  :where(.k2b-ui) :scope.k2b-overlay-surface.k2-floatbar.k2-floatbar.k2-floatbar {
+    border-color: transparent;
+    background: var(--k2-bar-bg);
+    color: var(--k2-bar-ink);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow:
+      0 0 0 1px var(--k2-bar-edge),
+      var(--k2-float);
+  }
+  :where(.k2b-ui) :scope.k2b-pill.k2b-pill {
+    border-color: transparent;
+    border-radius: calc(var(--k2-r-control) + var(--k2b-pill-inset) + 1px);
+  }
+  :where(.k2b-ui) :scope.k2-floatbar.k2-floatbar.k2-floatbar.k2-floatbar:is(button, a) i,
+  :where(.k2b-ui) :scope .k2b-button.k2b-button.k2b-button:not([data-variant="primary"], [aria-pressed="true"]) {
+    border-color: transparent;
+    background: transparent;
+    color: var(--k2-bar-ink);
+  }
+  /* the control radius over the pill's round controls, whose rule weighs 0,6,0 with its `:not()` */
+  :where(.k2b-ui) :scope .k2b-button.k2b-button.k2b-button.k2b-button.k2b-button.k2b-button {
+    border-radius: var(--k2-r-control);
+  }
+  :where(.k2b-ui) :scope .k2b-button.k2b-button.k2b-button:not([data-variant="primary"], [aria-pressed="true"]) i {
+    color: var(--k2-bar-quiet);
+  }
+  :where(.k2b-ui) :scope.k2-floatbar.k2-floatbar.k2-floatbar.k2-floatbar:is(button, a):hover,
+  :where(.k2b-ui) :scope .k2b-button.k2b-button.k2b-button:not([data-variant="primary"], [aria-pressed="true"], :disabled):hover {
+    background: var(--k2-bar-hover);
+  }
+  :where(.k2b-ui) :scope .k2b-button.k2b-button.k2b-button:is([data-variant="primary"], [aria-pressed="true"]),
+  :where(.k2b-ui) :scope .k2b-button.k2b-button.k2b-button:is([data-variant="primary"], [aria-pressed="true"]) i {
+    border-color: var(--k2-bar-ink);
+    background: var(--k2-bar-ink);
+    color: var(--k2-bar-bg);
+  }
+  :where(.k2b-ui) :scope :is(.k2b-toolbar__label, .k2b-toolbar__text) {
+    color: var(--k2-bar-ink);
+  }
+  /* a 1 px line in the ink, as on v2's bars, in place of v1's wider mark */
+  :where(.k2b-ui) :scope :is(.k2b-toolbar__separator, .k2b-lightbox__separator) {
+    width: 1px;
+    min-width: 1px;
+    height: 16px;
+    margin-inline: 6px;
+    border: 0;
+    background: color-mix(in srgb, var(--k2-bar-ink) 30%, transparent);
+  }
+  :where(.k2b-ui) :scope.k2-floatbar.k2-floatbar.k2-floatbar.k2-floatbar:is(button, a):focus-visible,
+  :where(.k2b-ui) :scope .k2b-button.k2b-button.k2b-button:focus-visible {
+    outline: var(--k2b-focus-width) solid var(--k2-bar-ink);
+    outline-offset: var(--k2b-focus-offset);
+  }
+  /* a filled control draws its ring on its fill where a container moves rings inside (`--k2b-focus-on-fill`) */
+  :where(.k2b-ui) :scope .k2b-button.k2b-button.k2b-button:is([data-variant="primary"], [aria-pressed="true"]):focus-visible {
+    outline-color: var(--k2b-focus-on-fill, var(--k2-bar-ink));
+  }
+}
+/* dark: the primary button keeps the page's primary, as on v2's floating bars */
+@scope (.dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-floatbar, .k2-ui.dark .k2-floatbar, .k2-ui[data-theme="dark"] .k2-floatbar) to (:is([popover], [role="menu"], [role="listbox"], [role="dialog"])) {
+  @media screen {
+    :where(.k2b-ui) :scope .k2b-button.k2b-button.k2b-button[data-variant="primary"],
+    :where(.k2b-ui) :scope .k2b-button.k2b-button.k2b-button[data-variant="primary"] i {
+      border-color: var(--k2-primary);
+      background: var(--k2-primary);
+      color: var(--k2-primary-ink);
+    }
+  }
+}
 /* A toolbar at a text selection (SelectionToolbar): in the top layer, so no scroll container clips it. */
 .k2b-ui .k2b-selection-toolbar {
   position: fixed;
@@ -20646,23 +20940,6 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 .k2b-ui .k2b-chart-explorer__details:empty { display: none; }
 .k2b-ui .k2b-chart-explorer__detail-paper { padding: .75rem 1rem; }
 .k2b-ui .k2b-chart-explorer__detail-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: .5rem; color: var(--k2b-text-muted); font-size: .75rem; }
-.k2b-ui .k2b-chart [data-selected] > :is(rect, path, circle):not(.k2b-chart-category-band) {
-  stroke: var(--k2b-chart-selection-color, var(--k2b-chart-selection-fallback-color)) !important;
-  stroke-width: 3px;
-  vector-effect: non-scaling-stroke;
-}
-.k2b-ui .k2b-chart [data-selected] > .stdlib-chart-inspection-point { fill: var(--k2b-chart-selection-color, var(--k2b-chart-selection-fallback-color)); opacity: 1; }
-.k2b-ui .k2b-chart [data-selected][data-chart-role="value"] { text-decoration: underline; }
-
-/* Initial SSR selection uses the same palette before computed browser paint is available. */
-.k2b-ui .k2b-chart [data-selected] > .stdlib-chart-series-0 { --k2b-chart-selection-fallback-color: color-mix(in srgb, var(--stdlib-chart-c1) 72%, var(--k2b-chart-highlight-mix)); }
-.k2b-ui .k2b-chart [data-selected] > .stdlib-chart-series-1 { --k2b-chart-selection-fallback-color: color-mix(in srgb, var(--stdlib-chart-c2) 72%, var(--k2b-chart-highlight-mix)); }
-.k2b-ui .k2b-chart [data-selected] > .stdlib-chart-series-2 { --k2b-chart-selection-fallback-color: color-mix(in srgb, var(--stdlib-chart-c3) 72%, var(--k2b-chart-highlight-mix)); }
-.k2b-ui .k2b-chart [data-selected] > .stdlib-chart-series-3 { --k2b-chart-selection-fallback-color: color-mix(in srgb, var(--stdlib-chart-c4) 72%, var(--k2b-chart-highlight-mix)); }
-.k2b-ui .k2b-chart [data-selected] > .stdlib-chart-series-4 { --k2b-chart-selection-fallback-color: color-mix(in srgb, var(--stdlib-chart-c5) 72%, var(--k2b-chart-highlight-mix)); }
-.k2b-ui .k2b-chart [data-selected] > .stdlib-chart-series-5 { --k2b-chart-selection-fallback-color: color-mix(in srgb, var(--stdlib-chart-c6) 72%, var(--k2b-chart-highlight-mix)); }
-.k2b-ui .k2b-chart [data-selected] > .stdlib-chart-series-6 { --k2b-chart-selection-fallback-color: color-mix(in srgb, var(--stdlib-chart-c7) 72%, var(--k2b-chart-highlight-mix)); }
-.k2b-ui .k2b-chart [data-selected] > .stdlib-chart-series-7 { --k2b-chart-selection-fallback-color: color-mix(in srgb, var(--stdlib-chart-c8) 72%, var(--k2b-chart-highlight-mix)); }
 
 /* Reveal the full dimension scale without moving the chart or filter controls. */
 /* Step names and the step label come from data: each keeps one line and truncates, so neither changes the row's
@@ -20684,7 +20961,6 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 }
 
 .k2b-ui .k2b-chart-group-controls { display: grid; gap: .75rem; padding: 1rem; }
-.k2b-ui .k2b-chart [data-chart-reference="true"] > :is(rect, circle, path) { fill: none !important; pointer-events: all; stroke: var(--k2b-chart-reference-color); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
 
 /* Reserve the loader slot; brief chart requests never flash a visible indicator.
    The delay is a debounce, not motion: !important on this more specific
@@ -20711,19 +20987,6 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 .k2b-ui .k2b-country-map__name { min-width: 0; overflow-wrap: anywhere; }
 .k2b-ui .k2b-country-map__value { flex: none; color: var(--k2b-text-muted); }
 .k2b-ui .k2b-country-map__more { padding: 0.25rem 0.375rem; color: var(--k2b-text-muted); }
-.k2b-ui .k2b-chart[data-chart-kind="map"] .k2b-chart__svg { container-type: size; }
-.k2b-ui .k2b-chart[data-chart-kind="map"] .k2b-chart__svg > svg { overflow: hidden; }
-.k2b-ui .k2b-chart[data-chart-kind="map"] .stdlib-chart-legend { translate: calc((100cqw - var(--k2b-chart-width)) / 2) calc(100cqh - var(--k2b-chart-height)); }
-
-.k2b-ui .k2b-chart[data-chart-kind="map"] .stdlib-chart-map-point { transform-box: fill-box; transform-origin: center; scale: var(--k2b-map-inverse-scale); vector-effect: non-scaling-stroke; }
-
-.k2b-ui .k2b-chart[data-inspecting="series"]::after { top: var(--k2b-chart-plot-top, 0); bottom: var(--k2b-chart-plot-bottom, 0); }
-.k2b-ui .k2b-chart[data-cursor-source="true"][data-inspecting="series"]::before { content: ""; position: absolute; left: var(--k2b-chart-plot-left, 0); right: var(--k2b-chart-plot-right, 0); top: var(--k2b-chart-inspection-y); border-top: 1px dashed currentColor; opacity: .3; pointer-events: none; }
-.k2b-ui .k2b-chart__tooltip-title { display: block; margin-bottom: .375rem; font-weight: 600; }
-.k2b-ui .k2b-chart__tooltip-row { display: flex; align-items: center; gap: .5rem; line-height: 1.6; }
-.k2b-ui .k2b-chart__tooltip-row > i { width: .625rem; height: .625rem; border-radius: .125rem; flex: none; }
-.k2b-ui .k2b-chart__tooltip-row > span { flex: 1; opacity: .75; }
-.k2b-ui .k2b-chart__tooltip-row > b { margin-left: .75rem; font-variant-numeric: tabular-nums; font-weight: 500; }
 
 .k2b-ui .k2b-content-file-view__settings { display: grid; gap: 1rem; }
 @media (prefers-reduced-motion: reduce), (forced-colors: active) {
@@ -21425,7 +21688,23 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 .k2b-ui .k2b-navigation__control[aria-disabled=true] { opacity: .5; cursor: default; }
 .k2b-ui .k2b-navigation__copy { display: flex; flex: 1; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .k2b-ui .k2b-navigation__copy small { color: var(--k2b-text-muted); font-weight: 400; }
+/* The description spans beneath counts, status and the fold's chevron. */
+.k2b-ui .k2b-navigation__row[data-description] > .k2b-navigation__control { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto auto; gap: 0; }
+.k2b-ui .k2b-navigation__row[data-description] > .k2b-navigation__control > :first-child { grid-area: 1 / 1; }
+.k2b-ui .k2b-navigation__row[data-description] > .k2b-navigation__control > .k2b-navigation__copy { display: contents; }
+.k2b-ui .k2b-navigation__row[data-description] > .k2b-navigation__control > .k2b-navigation__copy > span { grid-area: 1 / 2; margin-inline-start: .75rem; }
+.k2b-ui .k2b-navigation__row[data-description] > .k2b-navigation__control > .k2b-navigation__copy > small { grid-area: 2 / 2 / auto / -1; margin-inline-start: .75rem; }
+.k2b-ui .k2b-navigation__row[data-description] > .k2b-navigation__control > .k2b-navigation__copy:first-child > :is(span, small) { margin-inline-start: 0; }
+.k2b-ui .k2b-navigation__row[data-description] > .k2b-navigation__control > .k2b-navigation__color { grid-area: 1 / 3; width: .5rem; margin-inline-start: .75rem; }
+.k2b-ui .k2b-navigation__row[data-description] > .k2b-navigation__control > .k2b-navigation__badge { grid-area: 1 / 4; margin-inline-start: .75rem; }
+.k2b-ui .k2b-navigation__row[data-description] > .k2b-navigation__control > .k2b-navigation__status { grid-area: 1 / 5; width: 1.25rem; margin-inline-start: .75rem; }
+.k2b-ui .k2b-navigation__row[data-description] > .k2b-navigation__control > i:not(:first-child) { grid-area: 1 / 6; margin-inline-start: .75rem; }
+.k2b-ui .k2b-navigation__row[data-description] > .k2b-navigation__control > :is(i, .k2b-navigation__badge, .k2b-navigation__status),
+.k2b-ui .k2b-navigation__row[data-description] > .k2b-navigation__control > .k2b-navigation__copy > span { line-height: 1.5rem; }
+.k2b-ui .k2b-navigation__row[data-description] > .k2b-navigation__control > :is(i, .k2b-navigation__status) { height: 1.5rem; }
 .k2b-ui .k2b-navigation__control > i, .k2b-ui .k2b-navigation__badge { flex-shrink: 0; }
+/* the place of a symbol in a row without one, beside rows with one: as wide as a symbol */
+.k2b-ui .k2b-navigation__icon-space { flex: 0 0 1em; width: 1em; }
 .k2b-ui .k2b-navigation__badge { color: var(--k2b-text-muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
 .k2b-ui .k2b-navigation__color { flex: 0 0 .5rem; height: .5rem; border-radius: 50%; }
 .k2b-ui .k2b-navigation__disclosure { flex: 0 0 44px; height: 44px; border: 0; background: transparent; color: var(--k2b-text-muted); }
@@ -21728,116 +22007,6 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   }
 }
 
-.k2b-ui .k2b-chart[data-chart-kind="treemap"] [data-inspected]:not([data-chart-role="value"]) > rect,
-.k2b-ui .k2b-chart[data-chart-kind="treemap"] [data-selected] > rect { stroke-width:1.5px; }
-.k2b-ui .k2b-chart[data-chart-kind="pareto"] :is([data-inspected],[data-selected]) > :is(.k2b-chart-pareto-current,.k2b-chart-category-band) { stroke: none !important; }
-.k2b-ui .k2b-chart[data-chart-kind="pareto"] :is([data-inspected],[data-selected]) > .k2b-chart-category-band { fill:color-mix(in srgb,var(--stdlib-chart-c1,#3b82f6) 7%,transparent); }
-
-.k2b-ui .k2b-chart[data-chart-kind="pareto"] :is([data-inspected],[data-selected]) > .k2b-chart-pareto-previous { stroke: var(--stdlib-chart-c1,#3b82f6) !important; stroke-width: .8px; }
-.k2b-ui .k2b-chart[data-chart-kind="pareto"] :is([data-inspected],[data-selected]) > .k2b-chart-pareto-hatch { stroke: var(--stdlib-chart-c1,#3b82f6) !important; stroke-width: 1px; }
-
-/* Flow geometry keeps readable stage labels on a narrow host; sources are visible first. */
-.k2b-ui .k2b-chart[data-chart-kind="sankey"] { overflow-x: auto; }
-.k2b-ui .k2b-chart[data-chart-kind="sankey"] > .k2b-chart__svg { min-width: 620px; }
-.k2b-ui .k2b-chart[data-chart-kind="sankey"] [data-inspected] > .k2b-chart-sankey-link,
-.k2b-ui .k2b-chart[data-chart-kind="sankey"] [data-selected] > .k2b-chart-sankey-link { fill-opacity: 0.6; stroke: none !important; }
-/* New distribution marks keep the selected state stronger than calm hover. */
-.k2b-ui .k2b-chart:is([data-chart-kind="bubble"],[data-chart-kind="radar"]) [data-selected] > circle { stroke-width: 3px !important; }
-.k2b-ui .k2b-chart[data-chart-kind="radar"] [data-inspected] > .k2b-chart-radar-axis { stroke: var(--k2b-chart-inspection-color); stroke-width: 1.5px !important; }
-.k2b-ui .k2b-chart[data-chart-kind="radar"] [data-selected] > .k2b-chart-radar-axis { stroke-width: 2.5px !important; }
-
-
-/* Pointer hover paints only the band; keyboard inspection and selection outline the marks. */
-.k2b-ui .k2b-chart-category-band { stroke: none; }
-.k2b-ui .k2b-chart [data-inspected] > .k2b-chart-category-band[fill="none"] { fill: color-mix(in srgb, currentColor 5%, transparent); }
-.k2b-ui .k2b-chart:not(:focus-visible):has(svg[data-bar-layout] .k2b-chart-category-band) [data-inspected]:not([data-selected]) > :is(rect,path,circle):not(.k2b-chart-category-band),
-.k2b-ui .k2b-chart:not(:focus-visible):has(svg[data-bar-layout] .k2b-chart-category-band) [data-inspected]:not([data-selected]) > .k2b-chart-previous > rect { stroke: none !important; }
-.k2b-ui .k2b-chart-funnel :is(.stdlib-chart-tick-label, .stdlib-chart-bar-value) { font-size: 12.5px; }
-.k2b-ui .k2b-chart-ranked :is(.stdlib-chart-tick-label, .stdlib-chart-bar-value) { font-size: 13px; }
-.k2b-ui .stdlib-chart .k2b-chart-group-heading { font-size: 11.5px; font-weight: 600; opacity: 1; }
-.k2b-ui .stdlib-chart .k2b-chart-segment-value { font-size: 11px; font-weight: 500; fill: currentColor; opacity: 1; }
-/* Category hover paints only the band; keyboard and selection outline marks. */
-.k2b-ui .k2b-chart[data-chart-kind="waterfall"] :is([data-inspected], [data-selected]) > .k2b-chart-category-band { fill-opacity: .05; stroke: none !important; }
-.k2b-ui .k2b-chart[data-chart-kind="waterfall"] [data-inspected="hover"]:not([data-selected]) > .k2b-waterfall-bar { stroke: none !important; }
-
-.k2b-ui .k2b-chart[data-chart-kind="waterfall"] .k2b-waterfall-value { font-weight: 600; fill: var(--k2b-text-secondary, #52525b); }
-/* Reserve from the viewport's own width, including 16px for a classic scrollbar.
-   Keeping size containment here preserves the explorer's intrinsic header width. */
-.k2b-ui .k2b-chart-explorer__viewport[data-calendar] { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); }
-.k2b-ui .k2b-chart-explorer__viewport[data-calendar]::before { content: ""; grid-area: 1 / 1; height: var(--k2b-calendar-height); }
-.k2b-ui .k2b-chart-explorer[data-inset] .k2b-chart-explorer__viewport[data-calendar][data-view="table"] { --k2b-calendar-available: calc(100cqw - 2 * var(--k2b-chart-explorer-inset)); }
-.k2b-ui .k2b-chart-explorer__viewport[data-calendar] > * { grid-area: 1 / 1; min-height: 0; contain: size; }
-/* An optional external legend keeps its own row inside the same reserve. */
-.k2b-ui .k2b-chart-explorer__viewport[data-calendar][data-legend] { grid-template-rows: minmax(0, 1fr) auto; }
-.k2b-ui .k2b-chart-explorer__viewport[data-calendar][data-legend]::before { grid-row: 1 / 3; }
-.k2b-ui .k2b-chart-explorer__viewport[data-calendar][data-legend] > .k2b-chart-legend { grid-area: 2 / 1; height: auto; contain: none; }
-/* The calendar viewport alone owns size queries. Reversed flex starts at the
-   newest week even before JavaScript, without changing tooltip text direction. */
-.k2b-ui .k2b-chart[data-chart-kind="heatmap"]:has(svg[data-calendar]) {
-  display: flex;
-  flex-direction: row-reverse;
-  align-items: flex-start;
-  overflow-x: auto;
-  container-type: inline-size;
-}
-.k2b-ui .k2b-chart__svg:has(> svg[data-calendar]) {
-  flex: 0 0 100%;
-  margin-right: auto;
-  width: 100%;
-  height: auto;
-}
-.k2b-ui .k2b-chart__svg:has(> svg[data-calendar]) rect { vector-effect: non-scaling-stroke; }
-/* Geometry stays numeric in the core; these calculations also run in the server frame. */
-.k2b-ui svg[data-calendar] {
-  --k2b-calendar-width: clamp(var(--k2b-calendar-min), 100cqw, var(--k2b-calendar-max));
-  --k2b-calendar-inverse: tan(atan2(var(--k2b-calendar-base), var(--k2b-calendar-width)));
-  /* CSS owns the server frame; after mount use the scrollport's actual range. */
-  --k2b-calendar-overflow: var(--k2b-calendar-measured-overflow, max(0px, calc(var(--k2b-calendar-width) - 100cqw)));
-  --k2b-calendar-rail: mod(calc(-1 * (var(--k2b-calendar-overflow) + var(--k2b-calendar-scroll, 0px))), calc(var(--k2b-calendar-step) * var(--k2b-calendar-width)));
-}
-/* Pin headers and the rail in SVG coordinates, before or after mounting. */
-.k2b-ui svg[data-calendar] [data-calendar-pinned] {
-  transform: translateX(calc((var(--k2b-calendar-overflow) + var(--k2b-calendar-scroll, 0px)) * var(--k2b-calendar-inverse)));
-}
-.k2b-ui [data-calendar-weekdays] { transform: translateX(calc(var(--k2b-calendar-rail) * var(--k2b-calendar-inverse))); }
-/* Text blocks keep fixed pixel spacing around their grid/legend anchor. */
-.k2b-ui svg[data-calendar] [data-calendar-fixed] {
-  transform-origin: 0 0;
-  scale: var(--k2b-calendar-inverse);
-}
-.k2b-ui .k2b-chart[data-chart-kind="heatmap"]:has(svg[data-calendar]) [data-inspected]:not([data-selected]):not([data-chart-role="value"]) > rect { stroke-width: 1.5px; }
-.k2b-ui .k2b-chart[data-chart-kind="heatmap"]:has(svg[data-calendar]) [data-selected] > rect { stroke-width: 2.5px !important; }
-@media print {
-  .k2b-ui svg[data-calendar] { --k2b-calendar-overflow: 0px !important; --k2b-calendar-scroll: 0px !important; }
-  .k2b-ui .k2b-chart__svg:has(> svg[data-calendar]) { min-width: 0 !important; width: 100%; }
-}
-.k2b-ui .k2b-chart[data-chart-kind="area"] [data-selected] > .k2b-area-inspection-point { opacity: 1; stroke-width: 1.5px; }
-
-/* Bubble radii must shrink with a narrow or short drawing: their centers are
- * padded in SVG units, while the shared marker rule normally fixes pixel size. */
-.k2b-ui .k2b-chart[data-chart-kind="bubble"] .k2b-chart__svg[data-stretch] circle {
-  --k2b-bubble-shrink: max(1, var(--k2b-chart-inverse-x), var(--k2b-chart-inverse-y));
-  scale: calc(var(--k2b-chart-inverse-x) / var(--k2b-bubble-shrink)) calc(var(--k2b-chart-inverse-y) / var(--k2b-bubble-shrink));
-}
-
-/* Keep the two average lines in pixels, even when the SVG is short. The short
- * variant retains the average values in its accessible SVG title. */
-.k2b-ui .k2b-chart[data-chart-kind="bubble"] .k2b-chart__svg[data-stretch] .k2b-chart-bubble-average-label {
-  transform: translateY(calc(11px - 11px / var(--k2b-chart-inverse-y)));
-}
-.k2b-ui .k2b-chart[data-chart-kind="bubble"] .k2b-chart__svg[data-stretch] .k2b-chart-bubble-average-value {
-  transform: translateY(calc(29px - 29px / var(--k2b-chart-inverse-y)));
-}
-@container (max-height: 199px) {
-  .k2b-ui .k2b-chart[data-chart-kind="bubble"] .k2b-chart-bubble-average-value { display: none; }
-}
-
-.k2b-ui .k2b-chart[data-chart-kind="bubble"] .k2b-chart__svg[data-stretch] .k2b-chart-bubble-x-title {
-  transform: translateY(calc(14px - 14px / var(--k2b-chart-inverse-y)));
-}
-
-.k2b-ui .k2b-chart [data-selected] > .k2b-chart-previous > rect { stroke: var(--k2b-chart-selection-color) !important; stroke-width: 2.5px !important; }
-.k2b-ui .k2b-chart:focus-visible [data-inspected]:not([data-selected]) > .k2b-chart-previous > rect { stroke: var(--k2b-chart-inspection-color) !important; stroke-width: 1.5px; }
 
 /* Field suggestions. A value proposed for a field, such as one an assistant
    read from a document, shows inside the empty field as a strong placeholder

@@ -1,4 +1,3 @@
-import type { WidgetBlock, WidgetResponse } from "@k2b/cloud/contracts";
 import {
   AccessEntrySchema,
   ErrorResponseSchema,
@@ -14,7 +13,6 @@ import {
   err,
   fail,
   getLocale,
-  getWidgetRequest,
   jsonResponse,
   middleware,
   ok,
@@ -35,7 +33,13 @@ import {
   FeedbackEntrySchema,
   FeedbackInputSchema,
   FreeSignupInputSchema,
+  MAX_MENU_IMAGE_BYTES,
+  MAX_PUBLIC_MENU_ITEMS,
+  MAX_PUBLIC_SECTIONS,
+  MENU_IMAGE_INVALID,
+  MENU_ITEM_LIMIT,
   OpeningRuleInputSchema,
+  PUBLIC_SECTION_LIMIT,
   PublicSectionInputSchema,
   PublicSectionOrderSchema,
   PublicSectionPatchSchema,
@@ -47,9 +51,11 @@ import {
   ShiftTemplateSchema,
   TemplateSignupInputSchema,
   UpcomingSlotSchema,
+  VENUE_PAGE_MAX,
   VenueDashboardQuerySchema,
   VenueDashboardSchema,
   VenueInputSchema,
+  VenuePageQuerySchema,
   VenueResourceIdSchema,
   VenueSchema,
   VenueTemplateCreateInputSchema,
@@ -57,8 +63,12 @@ import {
 } from "../contracts";
 import { venueMessages } from "../messages";
 import { venueService } from "../service";
+import { listVenueApiKeys, loadVenueSettingsContext } from "../service/settings-context";
 import { notifyShiftCancelled } from "../shift-notices";
-import { formatVenueDateTime } from "../time-format";
+
+const MENU_IMAGE_DESCRIPTION = `A menu item's \`image\` is a WebP, PNG, JPEG, or GIF data URL of at most ${MAX_MENU_IMAGE_BYTES} bytes, which the save stores as a public file and replaces with the file's permanent address, or such an address of this venue. Anyone with that address can see the image. An item saved again unchanged keeps an image address it already had; an item the save adds or changes with any other web address, and any other image value, answers 422 with code \`${MENU_IMAGE_INVALID}\`. A new image without a configured object store answers 503 with code \`storage_not_configured\` and stores nothing.`;
+const STORAGE_MISSING_DESCRIPTION =
+  "A new menu image needs the object store, which this Cloud has not configured (`storage_not_configured`)";
 
 const VenueIdParamSchema = z.object({ id: VenueResourceIdSchema });
 const AccessParamSchema = z.object({ id: VenueResourceIdSchema, accessId: z.string().uuid() });
@@ -133,34 +143,6 @@ const readVenue = async (c: Context<AuthContext>, id: string) => requireVenue(c,
 const writeVenue = async (c: Context<AuthContext>, id: string) => requireVenue(c, id, "write");
 const adminVenue = async (c: Context<AuthContext>, id: string) => requireVenue(c, id, "admin");
 
-const listVenueApiKeys = async (venueId: string): Promise<VenueApiKey[]> => {
-  const [keys, accessEntries] = await Promise.all([
-    serviceAccountCredentials.listOverview({
-      pagination: { page: 1, perPage: 500 },
-      filter: {
-        serviceAccountKind: "resource_bound",
-        credentialStatus: "active",
-        appId: VENUE_APP_ID,
-        resourceType: VENUE_RESOURCE_TYPE,
-        resourceId: venueId,
-      },
-    }),
-    venueService.access.list(venueId),
-  ]);
-
-  const permissionByServiceAccountId = new Map(
-    accessEntries
-      .filter((entry) => entry.principal.type === "service_account")
-      .map((entry) => [(entry.principal as { type: "service_account"; serviceAccountId: string }).serviceAccountId, entry.permission]),
-  );
-
-  return keys.items.map((item) => {
-    const permission = permissionByServiceAccountId.get(item.serviceAccount.id) ?? "none";
-    const { serviceAccount: _serviceAccount, owner: _owner, ...credential } = item;
-    return { ...credential, permission };
-  });
-};
-
 const root = new Hono<AuthContext>().onError((error, c) => {
   if (error instanceof ImageMetadataError)
     return respond(c, { ok: false, error: venueMessages.resolve([getLocale(c)]).t.malformedImage, status: 422, code: error.code });
@@ -169,70 +151,6 @@ const root = new Hono<AuthContext>().onError((error, c) => {
 // biome-ignore format: check-service-api-contracts requires a leading `.use(...)` line before route handlers.
 root
   .use(rateLimit());
-
-export const venueTodayWidgetHandler = async (c: Context<AuthContext>) => {
-  const { locale, t } = venueMessages.resolve([getLocale(c)]);
-  const userResult = requireUserBackedActor(c);
-  if (!userResult.ok) return c.body(null, 403);
-  const user = userResult.data;
-  const venues = await venueService.venues.list(user);
-  const venue = venues[0];
-  if (!venue) return c.body(null, 204);
-
-  const dashboard = await venueService.dashboard(venue, user);
-  const [publicVenue] = await venueService.publicResources.projectVenues([venue]);
-  const status = venue.publicEnabled ? await venueService.status(venue, new Date(), false, getLocale(c)) : null;
-  const nextShift = dashboard.myUpcomingShifts[0];
-  const missing = dashboard.slots.reduce((sum, slot) => sum + slot.missingPeople, 0);
-
-  // Small shows whether the venue is open, medium adds the open shifts, large the person's next shift. Medium has
-  // room for the open shifts only beside the status line, so it leaves out today's hours.
-  const { size } = getWidgetRequest(c);
-  const blocks: WidgetBlock[] = [
-    {
-      kind: "status",
-      tone: status?.open ? "ok" : "info",
-      title: status?.statusLabel ?? t.widgetStatusUnavailable,
-      message: size === "medium" ? undefined : (status?.todayLabel ?? t.widgetNoStatus),
-      icon: status?.open ? "ti ti-door-gate-open" : "ti ti-door",
-      grow: size === "small",
-    },
-  ];
-  if (size !== "small")
-    blocks.push({
-      kind: "stat",
-      label: t.widgetOpenRegistrations,
-      value: missing,
-      sub: t.widgetRegistrationNeeded({ count: missing }),
-      accent: missing > 0 ? { tone: "amber", icon: "ti ti-user-plus" } : { tone: "emerald", icon: "ti ti-check" },
-    });
-  if (size === "large")
-    blocks.push(
-      nextShift
-        ? {
-            kind: "list",
-            items: [
-              {
-                icon: "ti ti-calendar-event",
-                label: t.widgetNextShift,
-                sub: formatVenueDateTime(nextShift.startsAt, venue.timezone, locale),
-                href: `/app/venue/${publicVenue!.id}`,
-              },
-            ],
-          }
-        : { kind: "placeholder", title: t.widgetNoUpcoming, icon: "ti ti-calendar-off" },
-    );
-  const response: WidgetResponse = {
-    title: venue.name,
-    icon: venue.icon || "ti ti-building-carousel",
-    href: `/app/venue/${publicVenue!.id}`,
-    meta: status?.statusLabel ?? t.widgetVenue,
-    blocks,
-  };
-  return respond(c, ok(response));
-};
-
-const widgetRoutes = new Hono<AuthContext>().get("/today", auth.requireRole("authenticated"), venueTodayWidgetHandler);
 
 const CalendarLinkSchema = z.object({ href: z.string() });
 
@@ -367,12 +285,20 @@ const venueRoutes = new Hono<AuthContext>()
     describeRoute({
       tags: ["Venues"],
       summary: "List accessible venues",
-      responses: { 200: jsonResponse(z.object({ venues: z.array(VenueSchema) }), "Accessible venues") },
+      description: `One page of the venues the caller can read, newest first: \`limit\` (${VENUE_PAGE_MAX} at most and by default) and \`offset\` page through them, \`q\` searches names and slugs. A page shorter than \`limit\` is the last.`,
+      responses: { 200: jsonResponse(z.object({ venues: z.array(VenueSchema).max(VENUE_PAGE_MAX) }), "One page of accessible venues") },
     }),
+    v("query", VenuePageQuerySchema),
     async (c) => {
       const subject = getVenueAccessSubject(c);
       if (!subject.ok) return respond(c, subject);
-      return respond(c, ok({ venues: await venueService.publicResources.projectVenues(await venueService.venues.list(subject.data)) }));
+      const page = c.req.valid("query");
+      const venues = await venueService.venues.list(subject.data, {
+        limit: page.limit ?? VENUE_PAGE_MAX,
+        offset: page.offset,
+        query: page.q,
+      });
+      return respond(c, ok({ venues: await venueService.publicResources.projectVenues(venues) }));
     },
   )
   .post(
@@ -422,25 +348,7 @@ const venueRoutes = new Hono<AuthContext>()
     async (c) => {
       const venue = await readVenue(c, c.req.valid("param").id);
       if (!venue.ok) return respond(c, venue);
-      const isAdmin = venue.data.permission === "admin";
-      const [openingRules, overrides, templates, accessEntries, apiKeys] = await Promise.all([
-        venueService.openingRules.list(venue.data.id),
-        venueService.overrides.list(venue.data.id),
-        venueService.templates.list(venue.data.id),
-        isAdmin ? venueService.access.list(venue.data.id, venue.data.permission) : Promise.resolve([]),
-        isAdmin ? listVenueApiKeys(venue.data.id) : Promise.resolve([]),
-      ]);
-      return respond(
-        c,
-        ok({
-          venue: (await venueService.publicResources.projectVenues([venue.data]))[0]!,
-          openingRules: await venueService.publicResources.projectOpeningRules(openingRules),
-          overrides: await venueService.publicResources.projectOverrides(overrides),
-          templates: await venueService.publicResources.projectTemplates(templates),
-          accessEntries,
-          apiKeys,
-        }),
-      );
+      return respond(c, ok(await loadVenueSettingsContext(venue.data)));
     },
   )
   .get(
@@ -842,9 +750,16 @@ const venueRoutes = new Hono<AuthContext>()
     describeRoute({
       tags: ["Venues"],
       summary: "Create public section",
+      description: `Requires admin permission. A venue stores at most ${MAX_PUBLIC_SECTIONS} sections and ${MAX_PUBLIC_MENU_ITEMS} menu items in all its menus together, drafts included; a section past either limit answers 422 with code \`${PUBLIC_SECTION_LIMIT}\` or \`${MENU_ITEM_LIMIT}\` and stores nothing. ${MENU_IMAGE_DESCRIPTION}`,
       responses: {
         201: jsonResponse(PublicSectionSchema, "Created public section"),
-        422: jsonResponse(ErrorResponseSchema, "Malformed image"),
+        400: jsonResponse(ErrorResponseSchema, "Invalid section"),
+        403: jsonResponse(ErrorResponseSchema, "Access denied"),
+        422: jsonResponse(
+          ErrorResponseSchema,
+          "Malformed image (`MALFORMED_IMAGE`), an image that is not allowed (`MENU_IMAGE_INVALID`), or the venue's section or menu item limit is reached",
+        ),
+        503: jsonResponse(ErrorResponseSchema, STORAGE_MISSING_DESCRIPTION),
       },
     }),
     v("param", VenueIdParamSchema),
@@ -852,7 +767,7 @@ const venueRoutes = new Hono<AuthContext>()
     async (c) => {
       const venue = await adminVenue(c, c.req.valid("param").id);
       if (!venue.ok) return respond(c, venue);
-      const created = await venueService.sections.create(venue.data.id, c.req.valid("json"));
+      const created = await venueService.sections.create(venue.data.id, c.req.valid("json"), getLocale(c));
       return respond(
         c,
         await projectResult(created, async (value) => (await venueService.publicResources.projectSections([value]))[0]!),
@@ -890,10 +805,13 @@ const venueRoutes = new Hono<AuthContext>()
     describeRoute({
       tags: ["Venues"],
       summary: "Update public section",
-      description:
-        "Change only the fields in the body. Omitted fields keep their stored value: an edit keeps a draft (`enabled: false`) off the public page and keeps its position. Requires admin permission.",
+      description: `Change only the fields in the body. Omitted fields keep their stored value: an edit keeps a draft (\`enabled: false\`) off the public page and keeps its position. Requires admin permission. A change that adds menu items past the venue's ${MAX_PUBLIC_MENU_ITEMS} in all menus together answers 422 with code \`${MENU_ITEM_LIMIT}\` and changes nothing; a change that adds none always saves. ${MENU_IMAGE_DESCRIPTION}`,
       responses: {
-        422: jsonResponse(ErrorResponseSchema, "Malformed image"),
+        422: jsonResponse(
+          ErrorResponseSchema,
+          "Malformed image (`MALFORMED_IMAGE`), an image that is not allowed (`MENU_IMAGE_INVALID`), or the venue's menu item limit is reached",
+        ),
+        503: jsonResponse(ErrorResponseSchema, STORAGE_MISSING_DESCRIPTION),
         200: jsonResponse(PublicSectionSchema, "Updated section"),
         400: jsonResponse(ErrorResponseSchema, "Invalid section"),
         403: jsonResponse(ErrorResponseSchema, "Access denied"),
@@ -908,7 +826,7 @@ const venueRoutes = new Hono<AuthContext>()
       if (!venue.ok) return respond(c, venue);
       const resource = await resolveOwned("sections", venue.data.id, param.resourceId);
       if (!resource.ok) return respond(c, resource);
-      const updated = await venueService.sections.update(venue.data.id, resource.data, c.req.valid("json"));
+      const updated = await venueService.sections.update(venue.data.id, resource.data, c.req.valid("json"), getLocale(c));
       return respond(c, await projectResult(updated, async (value) => (await venueService.publicResources.projectSections([value]))[0]!));
     },
   )
@@ -924,7 +842,6 @@ const venueRoutes = new Hono<AuthContext>()
 const hasAdminPermission = (permission: PermissionLevel | undefined): boolean => permission === "admin";
 
 const app = root
-  .route("/widget", widgetRoutes)
   .route("/calendar", calendarRoutes)
   .route("/templates", venueTemplateRoutes)
   .route("/public", publicRoutes)

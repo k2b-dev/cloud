@@ -1,11 +1,10 @@
-import { Dropdown, type DropdownItem, MovedHint, useLocale, ViewTabs } from "@k2b/ui";
+import { Dropdown, type DropdownItem, useLocale, ViewTabs } from "@k2b/ui";
 import { createMemo } from "solid-js";
 import type { MailSearchState } from "../../contracts";
 import { mailFolderNames } from "../../folder-names";
 import { DEFAULT_MAIL_QUICK_SEARCH_FIELDS, type ResolvedMailSearchRoute } from "../../search-url";
 import type { LocalTag } from "../../service/local-tags";
 import type { MailFolderView } from "../../service/messages";
-import { mailWorkspaceMessages } from "../mail-workspace-messages";
 import { mailConversationListMessages } from "./mail-conversation-list-messages";
 import {
   emptyMailHeadFilters,
@@ -63,20 +62,16 @@ type MailSearchFilterProps = {
   >;
   onOpenHref: (href: string) => void;
   onEditSearch: (state: MailSearchState, source: URL) => void;
-  /** The one-time note that the filters moved here from the head's chips. */
-  hint: { open: boolean; onDismiss: () => void };
 };
 
 /**
- * F9: one filter button at the search field holds what the head's chips did: Unread, Flagged, With attachment, the
- * date range and a tag, and while searching "Search in" and the place. A count on the button and Reset beside it show
- * an active filter. Arbitrary search trees stay in the search builder under "More filters".
+ * The filter menu's entries, its count of active filters and its button's name: one builder for v1's filter button
+ * and the v2's, so both offer the same.
  */
-export function MailSearchFilter(props: MailSearchFilterProps) {
+export function createMailSearchFilterMenu(props: MailSearchFilterProps) {
   const locale = useLocale();
   const messages = createMemo(() => mailSidebarMessages.resolve([locale()]).t);
   const listText = createMemo(() => mailConversationListMessages.resolve([locale()]).t);
-  const workspaceText = createMemo(() => mailWorkspaceMessages.resolve([locale()]).t);
   const folderName = createMemo(() => mailFolderNames(locale()));
   const url = () => mailRouteUrl(props.requestUrl);
   const quick = createMemo(() => readMailHeadFilters(url(), props.search, props.folderId));
@@ -248,10 +243,21 @@ export function MailSearchFilter(props: MailSearchFilterProps) {
     }
     props.onOpenHref(buildMailSearchClearHref(url()));
   };
-  let trigger: HTMLElement | undefined;
   const label = () => (activeCount() > 0 ? listText().filtersActive({ count: activeCount() }) : listText().filters);
+  return { items, activeCount, label };
+}
+
+/**
+ * F9: one filter button at the search field holds what the head's chips did: Unread, Flagged, With attachment, the
+ * date range and a tag, and while searching "Search in" and the place. A count on the button and Reset beside it show
+ * an active filter. Arbitrary search trees stay in the search builder under "More filters".
+ */
+export function MailSearchFilter(props: MailSearchFilterProps) {
+  const locale = useLocale();
+  const listText = createMemo(() => mailConversationListMessages.resolve([locale()]).t);
+  const { items, activeCount, label } = createMailSearchFilterMenu(props);
   return (
-    <span class="mail-search-filter" ref={(element) => (trigger = element)} data-mail-search-filter>
+    <span class="mail-search-filter" data-mail-search-filter>
       <Dropdown.Root position="bottom-right" width="18rem" items={items()} label={listText().filters} phone="sheet">
         <Dropdown.Trigger
           iconOnly
@@ -273,17 +279,6 @@ export function MailSearchFilter(props: MailSearchFilterProps) {
           </span>
         </Dropdown.Trigger>
       </Dropdown.Root>
-      <MovedHint
-        open={props.hint.open}
-        onDismiss={props.hint.onDismiss}
-        target={() => trigger?.querySelector<HTMLElement>("[data-mail-filter-button]") ?? undefined}
-        action={{
-          label: workspaceText().showFilters,
-          onClick: () => queueMicrotask(() => trigger?.querySelector<HTMLElement>("[data-mail-filter-button]")?.click()),
-        }}
-      >
-        {workspaceText().filtersHint}
-      </MovedHint>
     </span>
   );
 }

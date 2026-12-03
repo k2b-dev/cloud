@@ -27,6 +27,9 @@ const catalogs = {
   FileInput: (await import("../inputs/file-input-messages")).checkFileInputMessages,
   DragAndDrop: (await import("../actions/drag-and-drop-messages")).checkDragAndDropMessages,
   SortableList: (await import("../actions/sortable-list-messages")).checkSortableListMessages,
+  SortableKeyboard: (await import("../actions/sortable-keyboard")).checkSortableKeyboardMessages,
+  DragKeyboard: (await import("../actions/drag-and-drop-keyboard")).checkDragKeyboardMessages,
+  DropOverlay: (await import("../actions/drop-overlay-view")).checkDropOverlayMessages,
   FileDrop: (await import("../inputs/file-drop-messages")).checkFileDropMessages,
   Pdf: (await import("../content/pdf-messages")).checkPdfMessages,
   MarkdownInfoBlock: (await import("../content/markdown-info-block-messages")).checkMarkdownInfoBlockMessages,
@@ -81,7 +84,16 @@ const catalogs = {
   Feed: (await import("../content/feed-messages")).checkFeedMessages,
   Video: (await import("../content/video-messages")).checkVideoMessages,
   RangePicker: (await import("../content/range-picker-messages")).checkRangePickerMessages,
+  V2Date: (await import("../v2/date-messages")).checkDateMessages,
+  V2Workspace: (await import("../v2/workspace-messages")).checkWorkspaceMessages,
+  V2Rail: (await import("../v2/rail-messages")).checkRailMessages,
   Refresh: (await import("../layout/refresh-messages")).checkRefreshMessages,
+  Setting: (await import("../v2/setting-messages")).checkSettingMessages,
+  V2Tree: (await import("../v2/tree-messages")).checkTreeMessages,
+  V2Controls: (await import("../v2/control-messages")).checkControlMessages,
+  V2Now: (await import("../v2/now-line")).checkNowMessages,
+  V2Unsaved: (await import("../v2/unsaved-messages")).checkUnsavedMessages,
+  V2Selection: (await import("../v2/selection-messages")).checkSelectionMessages,
 };
 
 describe("@k2b/ui message catalogs", () => {

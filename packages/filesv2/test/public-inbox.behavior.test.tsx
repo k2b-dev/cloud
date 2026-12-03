@@ -21,6 +21,7 @@ let rateLimitAt = 0;
 let retryAfter = "1";
 let holdNames: Promise<void> | undefined;
 let namesFromCommits = false;
+let namesPaginated = false;
 const rateLimitResponse = () => Response.json({ message: "Rate limit exceeded" }, { status: 429, headers: { "Retry-After": retryAfter } });
 mock.module("../src/frontend/public-client", () => ({
   publicClient: {
@@ -28,7 +29,7 @@ mock.module("../src/frontend/public-client", () => ({
       ":token": {
         api: {
           // The page budget is 10 per minute; a refresh per file would run into it.
-          $get: async () => {
+          $get: async (input: { query: { after?: string } }) => {
             nameLoads++;
             if (nameLoads > 10) return rateLimitResponse();
             // The server answers with the names committed when the read started.
@@ -36,7 +37,7 @@ mock.module("../src/frontend/public-client", () => ({
             const hold = holdNames;
             holdNames = undefined;
             await hold;
-            return Response.json({ ...share, uploadedNames });
+            return Response.json({ ...share, uploadedNames, next: namesPaginated && !input.query.after ? "next" : null });
           },
           uploads: {
             $post: async (input: { json: { idempotencyKey: string } }) => {
@@ -90,6 +91,7 @@ mock.module("../src/frontend/public-client", () => ({
   },
 }));
 const share: PublicShare = {
+  sharedBy: "Jonas Kern",
   kind: "inbox",
   title: "Inbox",
   expiresAt: null,
@@ -132,6 +134,7 @@ afterEach(() => {
   retryAfter = "1";
   holdNames = undefined;
   namesFromCommits = false;
+  namesPaginated = false;
   if (storageDescriptor) Object.defineProperty(globalThis, "localStorage", storageDescriptor);
   else Reflect.deleteProperty(globalThis, "localStorage");
 });
@@ -146,8 +149,8 @@ const settle = async (condition: () => boolean) => {
 test("public inbox terminal replay requests its Cloud receipt without a direct lease", async () => {
   const dom = createDomTestHarness();
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: dom.window.localStorage });
-  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.island");
-  const dispose = render(() => <PublicInbox token="public-secret" share={share} />, dom.root);
+  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.port.island");
+  const dispose = render(() => <PublicInbox token="public-secret" share={share} facts={[]} />, dom.root);
   cleanup = () => {
     dispose();
     dom.cleanup();
@@ -167,8 +170,8 @@ test("public inbox terminal replay requests its Cloud receipt without a direct l
 test("public inbox keeps its durable start key after an ambiguous commit and never aborts it", async () => {
   const dom = createDomTestHarness();
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: dom.window.localStorage });
-  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.island");
-  const dispose = render(() => <PublicInbox token="public-secret" share={share} />, dom.root);
+  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.port.island");
+  const dispose = render(() => <PublicInbox token="public-secret" share={share} facts={[]} />, dom.root);
   cleanup = () => {
     dispose();
     dom.cleanup();
@@ -193,8 +196,8 @@ test("public inbox keeps its durable start key after an ambiguous commit and nev
 test("a file over the inbox limit is named once and never becomes a row that could be retried", async () => {
   const dom = createDomTestHarness();
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: dom.window.localStorage });
-  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.island");
-  const dispose = render(() => <PublicInbox token="public-secret" share={share} />, dom.root);
+  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.port.island");
+  const dispose = render(() => <PublicInbox token="public-secret" share={share} facts={[]} />, dom.root);
   cleanup = () => {
     dispose();
     dom.cleanup();
@@ -207,10 +210,11 @@ test("a file over the inbox limit is named once and never becomes a row that cou
   input.dispatchEvent(new Event("change", { bubbles: true }));
   await flush();
   expect(creates).toBe(1);
-  expect([...dom.document.querySelectorAll(".filesv2-upload-row__base")].map((node) => node.textContent)).toEqual(["file.txt"]);
+  expect([...dom.document.querySelectorAll(".fp-up-base")].map((node) => node.textContent)).toEqual(["file.txt"]);
   expect(
-    [...dom.document.querySelectorAll("[data-k2b-toast]:not([data-custom]) .k2b-toast__description")].map((node) => node.textContent),
-  ).toEqual(["“video.mp4” exceeds the inbox's per-file limit."]);
+    // named once where the files were chosen, never as a row to retry
+    [...dom.document.querySelectorAll('[data-k2-part="Notice"]')].map((node) => node.textContent),
+  ).toEqual(["“video.mp4” is larger than the limit per file and was not uploaded.Dismiss"]);
 });
 
 test("public inbox keeps an open session after transient commit failure and drops final start keys", async () => {
@@ -220,8 +224,8 @@ test("public inbox keeps an open session after transient commit failure and drop
     async () => Response.json({ id: "s1", root: "cloud", size: 0, chunkSize: 8 * 1024 * 1024, state: "open", received: 0 }),
     { preconnect: nativeFetch.preconnect },
   );
-  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.island");
-  const dispose = render(() => <PublicInbox token="public-secret" share={share} />, dom.root);
+  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.port.island");
+  const dispose = render(() => <PublicInbox token="public-secret" share={share} facts={[]} />, dom.root);
   cleanup = () => {
     dispose();
     dom.cleanup();
@@ -245,7 +249,7 @@ test("public inbox keeps an open session after transient commit failure and drop
   expect(startKey).toBe(original);
   expect(localStorage.length).toBe(0);
   expect(aborts).toBe(0);
-  expect(dom.document.querySelector(".filesv2-upload-row__reason")?.textContent).toBe("Upload rejected");
+  expect(dom.document.querySelector(".fp-up-reason")?.textContent).toBe("Upload rejected");
 });
 
 test("an unknown inbox receipt retries its reservation without publishing a duplicate", async () => {
@@ -255,8 +259,8 @@ test("an unknown inbox receipt retries its reservation without publishing a dupl
     async () => Response.json({ id: "s1", root: "cloud", size: 0, chunkSize: 8 * 1024 * 1024, state: "open", received: 0 }),
     { preconnect: nativeFetch.preconnect },
   );
-  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.island");
-  const dispose = render(() => <PublicInbox token="public-secret" share={share} />, dom.root);
+  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.port.island");
+  const dispose = render(() => <PublicInbox token="public-secret" share={share} facts={[]} />, dom.root);
   cleanup = () => {
     dispose();
     dom.cleanup();
@@ -293,8 +297,8 @@ test("an unknown inbox receipt retries its reservation without publishing a dupl
 test.each(["start", "commit"] as const)("public inbox waits for Retry-After midway through 15 files (%s)", async (phase) => {
   const dom = createDomTestHarness();
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: dom.window.localStorage });
-  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.island");
-  const dispose = render(() => <PublicInbox token="public-secret" share={share} />, dom.root);
+  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.port.island");
+  const dispose = render(() => <PublicInbox token="public-secret" share={share} facts={[]} />, dom.root);
   cleanup = () => {
     dispose();
     dom.cleanup();
@@ -309,15 +313,13 @@ test.each(["start", "commit"] as const)("public inbox waits for Retry-After midw
   });
   input.dispatchEvent(new Event("change", { bubbles: true }));
   await settle(() => !!dom.document.querySelector('[data-wait="rate_limited"]'));
-  expect(dom.document.querySelector('[data-wait="rate_limited"] .filesv2-upload-row__reason')?.textContent).toBe(
-    "Short pause after many uploads",
-  );
+  expect(dom.document.querySelector('[data-wait="rate_limited"] .fp-up-reason')?.textContent).toBe("Short pause after many uploads");
   jest.advanceTimersByTime(999);
   expect(dom.document.querySelector('[data-wait="rate_limited"]')).not.toBeNull();
   jest.advanceTimersByTime(1);
-  await settle(() => !!dom.document.querySelector('.filesv2-upload[data-phase="done"]'));
+  await settle(() => !!dom.document.querySelector('.fp-up[data-phase="done"]'));
   // The panel virtualizes its rows; the batch summary counts all 15 files.
-  expect(dom.document.querySelector(".filesv2-upload__count")?.textContent).toBe("15 of 15 files");
+  expect(dom.document.querySelector(".fp-up-count")?.textContent).toBe("15 of 15 files");
   expect(dom.document.querySelectorAll('[data-status="success"]').length).toBeGreaterThan(0);
   expect(dom.document.querySelectorAll('[data-status="failed"]')).toHaveLength(0);
   expect(creates).toBe(16);
@@ -329,8 +331,8 @@ test.each(["start", "commit"] as const)("public inbox waits for Retry-After midw
 test("public inbox shows its own rate-limit reason when Retry-After exceeds five minutes", async () => {
   const dom = createDomTestHarness();
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: dom.window.localStorage });
-  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.island");
-  const dispose = render(() => <PublicInbox token="public-secret" share={share} />, dom.root);
+  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.port.island");
+  const dispose = render(() => <PublicInbox token="public-secret" share={share} facts={[]} />, dom.root);
   cleanup = () => {
     dispose();
     dom.cleanup();
@@ -342,43 +344,55 @@ test("public inbox shows its own rate-limit reason when Retry-After exceeds five
   Object.defineProperty(input, "files", { configurable: true, value: [new File([], "file.txt", { lastModified: 123 })] });
   input.dispatchEvent(new Event("change", { bubbles: true }));
   await settle(() => !!dom.document.querySelector('[data-status="failed"]'));
-  expect(dom.document.querySelector('[data-status="failed"] .filesv2-upload-row__reason')?.textContent).toBe(
-    "Too many uploads in a short time",
-  );
+  expect(dom.document.querySelector('[data-status="failed"] .fp-up-reason')?.textContent).toBe("Too many uploads in a short time");
   expect(dom.document.querySelector('[data-wait="rate_limited"]')).toBeNull();
   expect(creates).toBe(1);
   expect(commits).toBe(0);
 });
 
-test("public inbox refreshes the received names once per batch instead of once per file", async () => {
+test("public inbox refreshes only the first page of received names once per batch after pagination", async () => {
   const dom = createDomTestHarness();
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: dom.window.localStorage });
-  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.island");
-  const dispose = render(() => <PublicInbox token="public-secret" share={{ ...share, showUploadNames: true }} />, dom.root);
+  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.port.island");
+  namesPaginated = true;
+  const dispose = render(
+    () => (
+      <PublicInbox
+        token="public-secret"
+        share={{ ...share, showUploadNames: true, uploadedNames: ["first.txt"], next: "next" }}
+        facts={[]}
+      />
+    ),
+    dom.root,
+  );
   cleanup = () => {
     dispose();
     dom.cleanup();
   };
+  [...dom.root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Load more")!.click();
+  await settle(() => nameLoads === 1);
+  await flush();
+  expect(dom.root.querySelectorAll('[aria-label="Received file names"] li')).toHaveLength(2);
   const input = dom.root.querySelector<HTMLInputElement>('input[type="file"]')!;
   Object.defineProperty(input, "files", {
     configurable: true,
     value: Array.from({ length: 15 }, (_, i) => new File([], `file-${i}.txt`, { lastModified: 123 })),
   });
   input.dispatchEvent(new Event("change", { bubbles: true }));
-  await settle(() => !!dom.document.querySelector('.filesv2-upload[data-phase="done"]') && nameLoads > 0);
+  await settle(() => !!dom.document.querySelector('.fp-up[data-phase="done"]') && nameLoads === 2);
   await flush();
-  expect(dom.document.querySelector(".filesv2-upload__count")?.textContent).toBe("15 of 15 files");
+  expect(dom.document.querySelector(".fp-up-count")?.textContent).toBe("15 of 15 files");
   expect(commits).toBe(15);
-  expect(nameLoads).toBe(1);
-  expect(dom.document.querySelectorAll("[data-k2b-toast]:not([data-custom])")).toHaveLength(0);
+  expect(nameLoads).toBe(2);
+  expect(dom.document.querySelectorAll('[data-k2-part="Toast"]')).toHaveLength(0);
   expect(dom.root.querySelector('[aria-label="Received file names"] li')?.textContent).toBe("file.txt");
 });
 
 test("public inbox refreshes the received names again when a batch settles during a refresh", async () => {
   const dom = createDomTestHarness();
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: dom.window.localStorage });
-  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.island");
-  const dispose = render(() => <PublicInbox token="public-secret" share={{ ...share, showUploadNames: true }} />, dom.root);
+  const { default: PublicInbox } = await import("../src/frontend/PublicInbox.port.island");
+  const dispose = render(() => <PublicInbox token="public-secret" share={{ ...share, showUploadNames: true }} facts={[]} />, dom.root);
   cleanup = () => {
     dispose();
     dom.cleanup();

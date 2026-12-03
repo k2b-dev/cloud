@@ -33,7 +33,36 @@ const routes = new Hono<AuthContext>()
 See [Request middleware](/en/docs/server/middleware) for the complete router
 order.
 
+## Read your current identity
+
+`GET /api/identity` returns the identity authenticated for that request. It
+requires a valid Cloud credential, without an administrator role or a directory
+grant. OAuth tokens need `read`, `write`, or `admin`. The response is private
+and is never cached:
+
+```json
+{"kind":"service_account","id":"22222222-2222-4222-8222-222222222222","name":"Build agent","serviceAccountKind":"agent"}
+```
+
+A person receives `kind: "user"`, `id`, and `name`, without
+`serviceAccountKind`. A personal API key reports `kind: "service_account"`
+and `serviceAccountKind: "user_delegated"`; it still acts with its person's
+grants. Use `isAgentServiceAccountKind` from `@k2b/cloud/contracts` to recognize
+`agent` and the older `standalone`. Resource-bound credentials report
+`resource_bound`. The response
+contains no token, credential metadata, roles, or group memberships, and
+grants no access. Models-only keys cannot use this endpoint.
+
+Clients can validate the response with `RequestIdentitySchema` from
+`@k2b/cloud/contracts`. A local profile name or a decoded, unverified token
+does not establish the account kind. Ignore extra fields and treat unknown
+account kinds as non-agent. Older servers can return `404`, or `403` with
+`code: "app_access_denied"` for credentials without Core access. Neither
+response establishes an agent identity.
+
 ## Accepted credentials
+
+### Credential selection
 
 An explicit `Authorization: Bearer` credential takes precedence over the
 browser cookie. A `cld_<prefix>_<secret>` bearer is resolved as an API key. Any
@@ -145,9 +174,9 @@ type AccessSubject =
 A delegated credential uses only its user's grants. Do not merge them with
 service-account grants.
 
-A standalone service account has no user and no resource binding. Read
-`serviceAccount.kind` before treating a userless actor as resource-bound; see
-[Standalone service accounts and agents](/en/docs/identity/service-accounts).
+An agent has no user and no resource binding. Read
+`serviceAccount.kind` before treating a userless actor as an API key at a resource; see
+[Agents](/en/docs/identity/service-accounts).
 
 ## Retain service-account authority
 
@@ -210,6 +239,19 @@ The cookie is:
 - `SameSite=Lax`;
 - secure outside development;
 - valid for the configured `user.session.expiry_hours`.
+
+Next to it, the `cloud_sg` cookie holds the browser's session generation: a
+random value that Cloud replaces whenever it sets or clears this browser's
+session cookie. That covers sign-in, renewal, rotation after a password change
+or a sign-out of other browsers, sign-out (also the OAuth sign-out), and
+account deletion. The cookie holds no secret and grants nothing, so it is
+readable by scripts and not bound to `Secure` (`SameSite=Lax`): a forged value
+only makes page swaps load documents. Pages
+compare it with the generation that an early-fetched page was rendered under
+(`Nav-Generation` header), so a page fetched under an earlier session is never
+shown. Every change of the session cookie goes through the two helpers of the
+session service that start a new generation; a test fails when code sets or
+clears `session_token` elsewhere.
 
 On a browser marked as a [shared workstation](/en/docs/operations/shared-workstations),
 the cookie has no expiry and the session also ends after the configured idle
@@ -322,10 +364,13 @@ its stale cookie is cleared. Failure before commit returns
 `500 SIGN_OUT_OTHERS_FAILED`.
 
 After credential verification, Core completes browser sign-in through
-`/auth/continue`. If the account has not accepted the terms yet, the new session
-cannot authorize application requests until the user confirms there. This
-applies to every browser sign-in method; applications do not collect consent
-themselves. See [First use](/en/docs/accounts#before-your-first-use).
+`/auth/continue`. If the account has not accepted the current terms and privacy
+policy yet (first use, or a change since its last acceptance), the new session
+cannot authorize application requests until the user confirms there. A pending
+session requires an acceptance made since its sign-in; the acceptance continues
+every pending session of the account. Sessions that already run are not held
+by a later change. This applies to every browser sign-in method; applications
+do not collect consent themselves. See [First use](/en/docs/accounts#before-your-first-use).
 
 Revocation takes effect without waiting for tokens to expire. API keys and
 background mandates keep their own lifecycles.
@@ -345,8 +390,8 @@ or passkey, so starting registration before the window ends is not enough.
 
 OAuth access tokens, personal API keys, background mandates, and Cloud app
 sessions cannot create these credentials. The account API answers `403` with
-`BROWSER_SIGN_IN_REQUIRED`. Create API keys in **Developer → API keys**
-(`/me/developer`) and passkeys in **Sign-in → Passkeys** using a browser.
+`BROWSER_SIGN_IN_REQUIRED`. Create API keys and passkeys in **Security & devices**
+(`/me/security`) using a browser.
 
 An older or no longer valid browser sign-in returns `403` with
 `REAUTHENTICATE`. Sign in again with the same account, then repeat the action.
@@ -370,7 +415,7 @@ refresh token does not require another browser sign-in.
 > change until it is, without counting as a breaking change.
 
 A device pairs with the [Cloud app](/en/docs/frontend/layout-and-navigation#use-the-responsive-profile-menu)
-through `/me/app`; it never sees a password. A paired device holds two
+through **Security & devices** (`/me/security`); it never sees a password. A paired device holds two
 credentials:
 
 - a **device key** in the HTTP-only `pwa_device` cookie with the path
@@ -424,7 +469,7 @@ creates such authority with `auth.rejectAppSession`, which answers the `403`
 above. In services and capabilities, check `isAppSessionActor(actor)` from
 `@k2b/cloud/server`.
 
-A device's sessions end when the person removes it in `/me/app` or signs out of
+A device's sessions end when the person removes it in `/me/security` or signs out of
 the app, when an administrator removes it, when a password changes or
 `revokeAllForUser` runs, when the account expires or is deleted, and after 150
 days without use. A disabled

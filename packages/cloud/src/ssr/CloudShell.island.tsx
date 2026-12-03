@@ -4,9 +4,9 @@ import { anyAppBadge } from "./app-badges";
 import { AppLaunchpadButton, setAppLaunchpadContext } from "./app-launchpad";
 import GlobalSearchTrigger from "./GlobalSearchTrigger";
 import LayoutBreadcrumbs from "./LayoutBreadcrumbs";
-import LayoutHelpTrigger from "./LayoutHelpTrigger";
 import LayoutPreferences from "./LayoutPreferences";
 import type { LayoutBreadcrumb } from "./layout-runtime";
+import PageMenuButton from "./PageMenuButton";
 import PanelTrigger from "./PanelTrigger";
 import PrivacyCountdown from "./PrivacyCountdown";
 import ProfilePreferences from "./ProfilePreferences";
@@ -17,7 +17,15 @@ import { useShellData } from "./shell-data";
 
 type CloudShellProps =
   | { slot: "rail"; currentPath: string; panelOpen?: boolean }
-  | { slot: "header"; authenticated: boolean; title?: string; launchpad: boolean; breadcrumbs?: LayoutBreadcrumb[]; panelOpen?: boolean };
+  | {
+      slot: "header";
+      authenticated: boolean;
+      pageSearch?: boolean;
+      title?: string;
+      launchpad: boolean;
+      breadcrumbs?: LayoutBreadcrumb[];
+      panelOpen?: boolean;
+    };
 
 /**
  * The interactive part of the shell chrome. `LayoutRail` and `LayoutHeader`
@@ -48,13 +56,8 @@ function RailNavigation(props: { currentPath: string; panelOpen?: boolean }) {
       <RailApps apps={data.apps} settings={data.rail} currentPath={props.currentPath} appearance={data.appearance} />
       <AppLaunchpadButton profile={profile} apps={data.apps} legalLinks={data.legalLinks} variant="rail" label={t().openApps} />
       <div class="layout-rail-actions mt-auto shrink-0 flex flex-col items-center gap-1">
-        {(data.panel?.providers.length ?? 0) > 1 && <PanelTrigger open={props.panelOpen} />}
+        {(data.panel?.providers.length ?? 0) > 0 && <PanelTrigger open={props.panelOpen} />}
         <GlobalSearchTrigger variant="rail" />
-        <LayoutHelpTrigger
-          variant="rail"
-          panel={data.panel?.providers.some((provider) => provider.id === "core")}
-          helpOpen={!!props.panelOpen && data.panel?.provider === "core"}
-        />
         <PrivacyCountdown timerSeconds={data.privacyTimerSeconds ?? 0} />
         <ProfilePreferences
           userId={data.profile.userId}
@@ -75,6 +78,7 @@ function RailNavigation(props: { currentPath: string; panelOpen?: boolean }) {
  */
 function HeaderControls(props: {
   authenticated: boolean;
+  pageSearch?: boolean;
   title?: string;
   launchpad: boolean;
   breadcrumbs?: LayoutBreadcrumb[];
@@ -121,12 +125,10 @@ function HeaderControls(props: {
       </div>
       <div class="flex shrink-0 items-center gap-1">
         <div class="flex items-center gap-1">
-          {props.authenticated && <GlobalSearchTrigger variant="header" />}
-          <LayoutHelpTrigger
-            variant="header"
-            panel={data.panel?.providers.some((provider) => provider.id === "core")}
-            helpOpen={!!props.panelOpen && data.panel?.provider === "core"}
-          />
+          {props.authenticated && <GlobalSearchTrigger variant="header" page={props.pageSearch} />}
+          {/* the page's menu "…", shown where the page has one (`data-k2-host-menu`, from the server's first frame on) */}
+          {props.authenticated && <PageMenuButton />}
+          {props.authenticated && !!data.panel?.providers.length && <PanelTrigger variant="header" open={props.panelOpen} />}
           {props.launchpad && (
             // Signed in, the header shows only where the rail is hidden; its apps' counts are then out of sight, so
             // one dot over the menu's corner says that something waits. Servers render no counts, so no dot either.

@@ -380,7 +380,7 @@ export const lockDraftDocumentInTransaction = async (
       if (docId !== draftId) throw new Error("Transaction-bound draft store cannot access another draft");
       const ready = await assertWritable(input.restoreRevision);
       if (!ready.ok) throw new Error(ready.error.message);
-      await refreshDraftAdoption({ db, draftId, signal: params.signal });
+      await refreshDraftAdoption({ db, mailboxId, draftId, signal: params.signal });
       const sequence = mailDraftDocumentLog.topic().cursorSequence(input.cursor);
       if (row.doc_cursor && mailDraftDocumentLog.topic().cursorSequence(row.doc_cursor) !== Number(row.doc_seq))
         throw new Error("Stored draft cursor and sequence disagree");
@@ -457,7 +457,7 @@ export const lockDraftDocumentInTransaction = async (
   const acceptUpdate = async (input: AcceptInput, revisionBase?: number): Promise<Result<DraftDocumentAdmission>> => {
     const ready = await assertWritable(input.generation);
     if (!ready.ok) return ready;
-    const writable = await requireDraftContentWrite({ db, context, draftId, signal: input.signal ?? params.signal });
+    const writable = await requireDraftContentWrite({ db, context, mailboxId, draftId, signal: input.signal ?? params.signal });
     if (!writable.ok) return writable;
     if (input.generation !== generation) return recovery("Draft generation changed; retain the submitted content for recovery");
     // Raw bytes larger than the entire event budget cannot possibly fit.
@@ -503,7 +503,7 @@ export const lockDraftDocumentInTransaction = async (
     if (admitted.status !== "accepted") return recovery(invalid ?? "Draft update requires recovery; retain the submitted content");
     publishedCursor = admitted.cursor;
     try {
-      await refreshDraftAdoption({ db, draftId, signal: input.signal ?? params.signal });
+      await refreshDraftAdoption({ db, mailboxId, draftId, signal: input.signal ?? params.signal });
       // Read all types, not only the body. The row lock prevents another Mail
       // admission/freeze from publishing before this snapshot is committed.
       const fresh = await bound.read(draftId, { signal: input.signal ?? params.signal });
@@ -601,7 +601,7 @@ export const lockDraftDocumentInTransaction = async (
     },
     accept: (input) => acceptUpdate(input),
     async writeRevision(input) {
-      const writable = await requireDraftContentWrite({ db, context, draftId, signal: input.signal ?? params.signal });
+      const writable = await requireDraftContentWrite({ db, context, mailboxId, draftId, signal: input.signal ?? params.signal });
       if (!writable.ok) return writable;
       const ready = await assertWritable(input.generation);
       if (!ready.ok) return ready;
@@ -612,6 +612,16 @@ export const lockDraftDocumentInTransaction = async (
         WHERE draft_id = ${draftId}::uuid AND generation = ${input.generation}::bigint AND revision = ${input.expectedRevision}
       `;
       if (!base) return recovery("Authenticated draft revision base is unavailable");
+      // Background coverage (snapshot reconcile, unchanged saves) moves the current revision's
+      // durable cursor without recording a new base. Pruning may then remove the prefix behind the
+      // recorded cursor; the durable cursor still replays and holds exactly this revision's state.
+      const anchor =
+        input.expectedRevision === Number(row.revision) &&
+        row.doc_state &&
+        row.doc_cursor &&
+        Buffer.from(row.doc_state).equals(Buffer.from(base.state))
+          ? { state: base.state, cursor: row.doc_cursor }
+          : base;
       const signal = input.signal ?? params.signal;
       const remaining = input.deadline - Date.now();
       if (!Number.isFinite(remaining) || remaining <= 0) return recovery("Draft revision edit exceeded its request budget");
@@ -632,7 +642,7 @@ export const lockDraftDocumentInTransaction = async (
           expectedRevision: input.expectedRevision,
           events: replayDraftDocument({
             draftId,
-            after: base.cursor,
+            after: anchor.cursor,
             docSeq: row.doc_seq,
             historyComplete: row.doc_history_complete,
             until,
@@ -667,7 +677,10 @@ export const lockDraftDocumentInTransaction = async (
       } catch {
         return recovery("Draft revision edit could not be merged within its request budget");
       }
-      return acceptUpdate({ update, baseCursor: base.cursor, generation: input.generation, signal: requestSignal }, input.expectedRevision);
+      return acceptUpdate(
+        { update, baseCursor: anchor.cursor, generation: input.generation, signal: requestSignal },
+        input.expectedRevision,
+      );
     },
     async freeze(input) {
       const ready = await assertWritable(input.generation);

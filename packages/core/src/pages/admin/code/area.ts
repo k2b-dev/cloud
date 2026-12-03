@@ -92,26 +92,29 @@ export const parseCodeAreaQuery = (query: Record<string, string | undefined>): C
   return { sec };
 };
 
-/** The deepest level the selection reaches; the workspace shows it and as many levels before it as fit. */
-export const codeAreaLevel = (query: CodeAreaQuery): "area" | "section" | "detail" =>
-  query.id ? "detail" : query.sec ? "section" : "area";
+/** The section the address opens; without one the area opens on the approvals, the work that waits. */
+export const codeAreaSection = (query: CodeAreaQuery): CodeAreaSection => query.sec ?? "approvals";
 
-/** Sections whose content fills the list and detail columns together. */
-export const isWideCodeSection = (section: CodeAreaSection | undefined): boolean =>
-  section === "approvals" ||
-  section === "databases" ||
-  section === "policy" ||
-  section === "history" ||
-  section === "cleanup" ||
-  section === "limits" ||
-  section === "runners";
+/** The sign of each section in the admin bar. */
+export const CODE_SECTION_ICON: Record<CodeAreaSection, string> = {
+  approvals: "inbox",
+  code: "code",
+  policy: "table-options",
+  groups: "users-group",
+  effective: "user-search",
+  history: "history",
+  cleanup: "recycle",
+  databases: "database",
+  limits: "gauge",
+  runners: "server-2",
+};
 
 /** Rows grouped as the policy table shows them. */
 export const CODE_POLICY_ROW_GROUPS: readonly { key: "grpRead" | "grpSilent" | "grpAsk" | "grpAiNet"; rows: CodePolicyRow[] }[] = [
   { key: "grpRead", rows: ["read"] },
   { key: "grpSilent", rows: CODE_POLICY_ROWS.filter((row) => row.startsWith("silent_")) },
   { key: "grpAsk", rows: CODE_POLICY_ROWS.filter((row) => row.startsWith("ask_")) },
-  { key: "grpAiNet", rows: ["ai", "ai_chat_you", "internet", "public_routes"] },
+  { key: "grpAiNet", rows: ["ai", "ai_chat_you", "internet", "public_routes", "owner_data", "page_scripts"] },
 ];
 
 /** The capability policy each row stands for, as application authors write it. */
@@ -126,19 +129,24 @@ export const codePolicyRowCode = (row: CodePolicyRow): string =>
           ? "http.fetch"
           : row === "public_routes"
             ? "{ public: true }"
-            : row.replace(/^(silent|ask)_/, "$1: ");
+            : row === "owner_data"
+              ? '{ audience: "owner-data" }'
+              : row === "page_scripts"
+                ? "{ scripts: true }"
+                : row.replace(/^(silent|ask)_/, "$1: ");
 
 /** Limits shown under Administration › Code › Limits, in this order. */
 export const CODE_LIMIT_KEYS = [
   "core.code.wall_clock_ms",
+  "core.code.file_bytes",
   "core.code.calls_per_run",
   "core.code.calls_per_second",
   "core.code.database_bytes",
   "core.code.database_owner_bytes",
   "core.code.database_unused_days",
-  "core.code.rsql_url",
-  "core.code.rsql_api_token",
-  "core.code.rsql_allowed_targets",
+  "rsql.url",
+  "rsql.api_token",
+  "rsql.allowed_targets",
   "core.code.ai_budget_usd",
   "core.code.ai_daily_budget_usd",
   "core.code.ai_owner_daily_budget_usd",

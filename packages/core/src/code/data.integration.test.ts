@@ -212,7 +212,8 @@ databaseSuite()("Core Code data and Query authorization", () => {
     // Match the exact current transaction timestamp, including sub-millisecond database precision.
     await sql`INSERT INTO audit.events(action,outcome,actor_user_id,target_type,target_id,created_at)
       SELECT 'core.code.paused','allowed',${ids.owner}::uuid,'code',id,paused_at FROM code.codes WHERE id=${automation.id}`;
-    expect((await readCode(automation.id, ctx(ids.reader))).code.pausedBy).toEqual({ name: "Visible activator" });
+    expect((await readCode(automation.id, ctx(ids.reader))).code.pausedBy).toEqual({ name: "Visible activator", isYou: false });
+    expect((await readCode(automation.id, ctx(ids.owner))).code.pausedBy).toEqual({ name: "Visible activator", isYou: true });
     expect((await readCode(automation.id, guest)).code.pausedBy).toBeNull();
     await sql`UPDATE code.codes SET pause_reason='policy_changed' WHERE id=${automation.id}`;
     expect((await readCode(automation.id, ctx(ids.reader))).code.pausedBy).toBeNull();
@@ -467,6 +468,36 @@ databaseSuite()("Core Code data and Query authorization", () => {
       expect(statements).toHaveLength(1);
     } finally {
       await meter.close();
+    }
+  });
+
+  test("activity skips legacy-invalid entrypoints while retaining valid planned marks", async () => {
+    const automation = await createCode({ owner: { kind: "person", userId: ids.owner }, title: "Legacy schedule" }, ctx(ids.owner));
+    const version = await createCodeVersion(
+      {
+        codeId: automation.id,
+        sourceFiles: { "code.ts": "export default 1" },
+        bundle: "1",
+        baseVersionId: null,
+        manifest: {
+          ...codeReadModelFixtureManifest,
+          entrypoints: [
+            { kind: "schedule", entrypoint: "legacy", cron: "0 9 * * 5-1", timeZone: "UTC", file: "code.ts", line: 1 },
+            { kind: "schedule", entrypoint: "valid", cron: "0 10 * * *", timeZone: "UTC", file: "code.ts", line: 2 },
+          ],
+        },
+      },
+      ctx(ids.owner),
+    );
+    const timeZone = spyOn(coreSettings, "get").mockResolvedValue("UTC");
+    try {
+      await sql`UPDATE code.codes SET state='active',active_version_id=${version.id}::uuid WHERE id=${automation.id}`;
+      const activity = await loadCodeActivityReadModel({ codeId: automation.id, day: "2026-11-01", timeZone: "UTC" }, ctx(ids.owner));
+      expect(activity.timeline.total).toBe(1);
+      expect(activity.timeline.marks).toEqual([{ at: "2026-11-01T10:00:00.000Z", state: "planned", count: 1 }]);
+    } finally {
+      timeZone.mockRestore();
+      await sql`DELETE FROM code.codes WHERE id=${automation.id}`;
     }
   });
 

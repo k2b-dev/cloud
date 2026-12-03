@@ -1,11 +1,28 @@
 import { redis, sql } from "@k2b/cloud";
 import { audit, requireConfirmedBrowserSignIn, toPgTextArray } from "@k2b/cloud/services";
+import { reservedEmergencyIdentitySql } from "@k2b/cloud/services/accounts/identity";
 import type { OAuthClient, OAuthScope } from "@/contracts";
 import { rejectBrowserSignIn } from "./sign-in";
 
 // ==========================
 // OAuth Device Authorization Grant (RFC 8628)
 // ==========================
+
+/**
+ * End the device sign-ins of a client that have not issued tokens yet: the decided ones of one person, or every one
+ * when no person is given, whether or not the device already collected them. A disconnect also stops the sign-ins on
+ * their way. Runs in the caller's transaction.
+ */
+export const expireUnissued = async (params: { db: typeof sql; clientId: string; userId: string | null }): Promise<void> => {
+  await params.db`
+    UPDATE oauth.device_authorizations
+    SET expires_at = LEAST(expires_at, 'epoch'::timestamptz)
+    WHERE client_id = ${params.clientId}
+      AND (${params.userId}::uuid IS NULL OR user_id = ${params.userId}::uuid)
+      AND status IN ('pending', 'approved', 'consumed')
+      AND authority_issued_at IS NULL
+  `;
+};
 
 /** RFC 8628 §6.1: short enough to type, long enough that brute force stays bounded by the failure limit. */
 export const DEVICE_CODE_LIFETIME_SECONDS = 600;
@@ -135,6 +152,22 @@ export const getPending = async (id: string): Promise<PendingDeviceAuthorization
   return row ? mapPending(row) : null;
 };
 
+/**
+ * The client of a device authorization this person approved within its lifetime, for the page that says what is now
+ * connected; anything else (another person's, a denied or an old one) names nothing.
+ */
+export const approvedClientId = async (params: { id: string; userId: string }): Promise<string | null> => {
+  const [row] = await sql<{ client_id: string }[]>`
+    SELECT client_id FROM oauth.device_authorizations
+    WHERE id = ${params.id}::uuid
+      AND user_id = ${params.userId}::uuid
+      AND status IN ('approved', 'consumed')
+      AND NOT app_approval
+      AND decided_at > now() - make_interval(secs => ${DEVICE_CODE_LIFETIME_SECONDS})
+  `;
+  return row?.client_id ?? null;
+};
+
 type AuditActor = { userId: string; uid: string; provider: string; roles: readonly string[] };
 
 /** Record the resource owner's decision exactly once, together with its audit entry. */
@@ -147,13 +180,15 @@ export const decide = async (params: {
   browserSignIn: { userId: string; sid: string };
 }): Promise<boolean> =>
   sql.begin(async (tx) => {
-    const [pending] = await tx<{ scopes: string[] }[]>`
-      SELECT scopes FROM oauth.device_authorizations
+    const [pending] = await tx<{ scopes: string[]; reserved_account: boolean }[]>`
+      SELECT scopes, EXISTS(SELECT 1 FROM auth.users u WHERE u.id=${params.actor.userId}::uuid
+        AND ${reservedEmergencyIdentitySql("u")}) AS reserved_account FROM oauth.device_authorizations
       WHERE id = ${params.id}::uuid AND client_id = ${params.client.clientId}
         AND status = 'pending' AND NOT app_approval AND expires_at > now()
       FOR UPDATE
     `;
     if (!pending) return false;
+    if (pending.reserved_account && params.decision === "approve") return rejectBrowserSignIn("FORBIDDEN");
     const lasting = params.decision === "approve" && pending.scopes.includes("offline_access");
     if (lasting) {
       if (params.browserSignIn.userId !== params.actor.userId) return rejectBrowserSignIn("FORBIDDEN");

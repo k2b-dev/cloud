@@ -6,7 +6,7 @@
 
 Use `Format` components wherever a value is displayed rather than edited: statistics, tables, timestamps, file sizes, and durations. They render semantic, unstyled elements, so the surrounding surface owns all styling.
 
-Use `LocaleProvider` once near the SSR root to set the render locale. Use `useLocale()` in application components that need the effective locale for their own `Intl` calls.
+Use `LocaleProvider` once near the SSR root to set the render locale. Use `useLocale()` in application components that need the effective locale for their own `Intl` calls. A v2 island imports `useLocale` from `@k2b/ui/v2`, so it carries no v1 code for it.
 
 Keep locale and timezone separate: the provider carries only the locale; date and time components take an explicit `timeZone` prop where it matters.
 
@@ -33,7 +33,7 @@ Every locale-aware component resolves its locale in the same order:
 
 On the server the provider is the only source, so SSR consumers wrap the page in `LocaleProvider` and emit a matching `<html lang>`. A browser island is an independent Solid root: an outer server-side provider does not survive the island's re-render, which falls back to `<html lang>` instead. Keeping both equal keeps server and browser text identical. Changing the language without a document reload is out of scope; update the preference and reload.
 
-`NumberInput`, `DatePicker`, and `Calendar` inherit the same locale: the pickers prefer an explicit `dateConfig.locale`, and `NumberInput` derives its decimal separator from the effective locale while keeping its numeric value contract unchanged.
+`NumberInput`, `DatePicker`, and `Calendar` inherit the same locale: the pickers prefer an explicit `dateConfig.locale`, and `NumberInput` derives its decimal and grouping separators from the effective locale while keeping its numeric value contract unchanged.
 
 ## Formatters
 

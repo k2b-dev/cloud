@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.24.0](https://github.com/k2b-dev/cloud/compare/npm-ssr-v0.23.2...npm-ssr-v0.24.0) (2026-12-02)
+
+
+### Features
+
+* **assistant:** the Assistant runs on UI v2 ([#4280](https://github.com/k2b-dev/cloud/issues/4280)) ([8e65cfc](https://github.com/k2b-dev/cloud/commit/8e65cfcacef4c6222cf14c2d611cdc7aec61605c))
+* **ssr:** a pressed link starts its page request before the click, without skipping the server's check ([#4806](https://github.com/k2b-dev/cloud/issues/4806)) ([1a28183](https://github.com/k2b-dev/cloud/commit/1a28183354bb844362675b59b5948ad600da4555))
+* **ssr:** island props travel in a comment instead of an escaped attribute ([#4510](https://github.com/k2b-dev/cloud/issues/4510)) ([8b24085](https://github.com/k2b-dev/cloud/commit/8b240854cfb5ab2d21175f753cb23768111dcba0))
+* **ssr:** refreshCurrentPath() updates a swappable page in place without losing work, and loaded islands swap a frame sooner ([#4813](https://github.com/k2b-dev/cloud/issues/4813)) ([a134771](https://github.com/k2b-dev/cloud/commit/a1347718d579b99b26b00cf7dc4bb50ba4747a80))
+
+## [0.23.2](https://github.com/k2b-dev/cloud/compare/npm-ssr-v0.23.1...npm-ssr-v0.23.2) (2026-11-24)
+
+
+### Bug Fixes
+
+* **deps:** raise seroval, the MCP SDK, body-parser and undici past their high advisories ([#4098](https://github.com/k2b-dev/cloud/issues/4098)) ([2fe5d7f](https://github.com/k2b-dev/cloud/commit/2fe5d7f07911ebd414c262c82a60485aa0320059))
+
+## [0.23.1](https://github.com/k2b-dev/cloud/compare/npm-ssr-v0.23.0...npm-ssr-v0.23.1) (2026-11-22)
+
+
+### Bug Fixes
+
+* **ssr:** keep unused barrel modules out of island static closures ([#3901](https://github.com/k2b-dev/cloud/issues/3901)) ([1257c4b](https://github.com/k2b-dev/cloud/commit/1257c4bf3f6f975d4f31bd890f909c1a91b5f35e))
+
 ## [0.23.0](https://github.com/k2b-dev/cloud/compare/npm-ssr-v0.22.0...npm-ssr-v0.23.0) (2026-11-21)
 
 

@@ -43,5 +43,5 @@ built-in template integration suite:
    immutable public `id`.
 6. Publish preflight derives the expected least-privilege capabilities.
 
-The end-user Help registry, CLI reference, fixtures, and compiler must describe
+The CLI reference, fixtures, and compiler must describe
 the same schema-v5 contract.

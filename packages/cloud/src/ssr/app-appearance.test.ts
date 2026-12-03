@@ -2,9 +2,9 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { httpAppIds } from "../../../../scripts/workspace";
-import type { AppAppearance, RuntimeAppMeta } from "../contracts/app";
-import { appAccentStyle, appAppearanceStyle, appBarGrounds, appBarIconStyle, resolveCurrentApp } from "./app-appearance";
-import { contrastRatio, mixHex } from "./app-color";
+import type { AppAppearance } from "../contracts/app";
+import { appAccentStyle, appAppearanceStyle, appBarGrounds, appBarIconStyle, appV2InkStyle } from "./app-appearance";
+import { appV2Ink, contrastRatio, mixHex } from "./app-color";
 import { appIconTone, appTileStyle, declaredIconColor } from "./app-icon-style";
 
 type HexColor = `#${string}`;
@@ -57,34 +57,24 @@ const read = (style: string | undefined, property: string): HexColor => {
 };
 const iconStyle = (style: string | undefined) => ({ light: read(style, "--app-bar-icon-light"), dark: read(style, "--app-bar-icon-dark") });
 
-const apps: RuntimeAppMeta[] = [
-  { id: "core", name: "Cloud", icon: "ti ti-cloud", description: "Core", routes: ["/", "/help"] },
-  ...["spaces", "timetrack"].map((id) => ({ id, name: id, icon: "ti ti-apps", description: id, routes: [`/app/${id}`] })),
-];
-
 test("accent scopes emit the six computed app color properties", () => {
   expect(appAccentStyle("#14b8a6")).toBe(
     "--app-accent:#14b8a6;--app-ink-light:#0d7b6f;--app-ink-dark:#14b8a6;--app-selected-light:#effaf9;--app-selected-dark:#112c2e;--app-selected-nav-light:#e8f8f6;--app-selected-nav-dark:#123133",
   );
 });
 
+test("a v2 page emits the app's v2 ink of each theme", () => {
+  const ink = appV2Ink("#f59e0b");
+  expect(appV2InkStyle("#f59e0b")).toBe(`--app-v2-ink-light:${ink.light};--app-v2-ink-dark:${ink.dark}`);
+});
+
 test("appearance helpers reject invalid accents before emitting any CSS", () => {
   for (const accent of [undefined, "red", "#fff", "#12345g", "#123456;color:red"]) {
     expect(appAccentStyle(accent)).toBeUndefined();
+    expect(appV2InkStyle(accent)).toBeUndefined();
     // @ts-expect-error Exercise unvalidated runtime input at the CSS emission boundary.
     expect(appAppearanceStyle(accent === undefined ? undefined : { accent })).toBeUndefined();
   }
-});
-
-test("only Core's exact full-page Help routes belong to the app named in the URL", () => {
-  for (const id of ["spaces", "timetrack"]) {
-    expect(resolveCurrentApp(apps, `/help/apps/${id}`)?.id).toBe(id);
-    expect(resolveCurrentApp(apps, `/help/apps/${id}/start/`)?.id).toBe(id);
-  }
-  for (const path of ["/help", "/help/apps", "/help/apps/spaces/a/b", "/helpx/apps/spaces", "/help/apps/missing"])
-    expect(resolveCurrentApp(apps, path)?.id).toBe("core");
-  expect(resolveCurrentApp(apps, "/app/timetrack")?.id).toBe("timetrack");
-  expect(resolveCurrentApp(apps, "/app/spaces/help/start")?.id).toBe("spaces");
 });
 
 test("built-in appearances are read from every app that declares one, Notebooks' yellow among them", () => {

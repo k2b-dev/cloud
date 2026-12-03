@@ -331,6 +331,44 @@ suite("JMAP body hydration", () => {
     expect(await stateOf(pairSecond), "IMAP pair: second copy removed").toBeNull();
   }, 30_000);
 
+  test("shared parser: HTML-only JMAP mail projects readable text and indexes its attachment", async () => {
+    const s = await setup("HTML and attachment");
+    const source = Buffer.from(
+      [
+        "From: Sender <sender@example.invalid>",
+        "To: Reader <reader@example.invalid>",
+        "Date: Sat, 21 Nov 2026 08:00:00 +0000",
+        `Message-ID: <html-attachment-${suffix}@example.invalid>`,
+        "Subject: HTML hydration fixture",
+        "MIME-Version: 1.0",
+        'Content-Type: multipart/mixed; boundary="jmap-html"',
+        "",
+        "--jmap-html",
+        "Content-Type: text/html; charset=utf-8",
+        "",
+        "<p>Fictional HTML body.</p>",
+        "--jmap-html",
+        "Content-Type: application/octet-stream",
+        'Content-Disposition: attachment; filename="fixture.bin"',
+        "Content-Transfer-Encoding: base64",
+        "",
+        Buffer.from("Fictional attachment.").toString("base64"),
+        "--jmap-html--",
+        "",
+      ].join("\r\n"),
+    );
+    await s.arrive([s.email("html-attachment", source)]);
+    const messageId = await s.messageOf("html-attachment");
+    expect(await s.hydrate({ messageId })).toEqual({ hydrated: true });
+    const state = await stateOf(messageId);
+    expect(state?.hydration_status).toBe("complete");
+    expect(state?.plain_text?.trim()).toBe("Fictional HTML body.");
+    const indexed = await sql<{ filename: string | null; mailbox_id: string; size_bytes: number }[]>`
+      SELECT filename, mailbox_id, size_bytes::int AS size_bytes
+      FROM mail.attachment_files WHERE message_id = ${messageId}::uuid`;
+    expect(indexed).toEqual([{ filename: "fixture.bin", mailbox_id: s.mailboxId, size_bytes: Buffer.byteLength("Fictional attachment.") }]);
+  }, 30_000);
+
   test("reader: a request for a JMAP body queues its job, which loads it", async () => {
     const s = await setup("reader");
     await s.arrive([s.email("opened", rfc822(`opened-${suffix}`, "Opened body."))]);

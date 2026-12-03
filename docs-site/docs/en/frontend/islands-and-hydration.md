@@ -5,7 +5,7 @@ section: Frontend
 order: 840
 description: Add browser interactivity to server-rendered pages without turning the whole page into a client application.
 tags: [islands, hydration, solidjs]
-updated: 2026-10-19
+updated: 2026-12-02
 ---
 
 # Islands
@@ -50,6 +50,37 @@ This has two consequences:
   browser's clock during the first render. Pass the server's value as a prop,
   for example the server's render time, or read the value in `onMount` and
   reserve its space in the server markup.
+
+Each island renders inside a `<solid-island>` element, and each client
+component inside a `<solid-client>` element, with `display: contents`. Boxes
+ignore the wrapper, but CSS selectors do not: `.list > .row`, `:last-child`,
+and `+` see the wrapper as the child or the sibling. `@k2b/ui/v2.css` ships
+each such rule also through one wrapper, so a v2 primitive in an island keeps
+the layout of its place, and `describeV2` outlines it as if there were no
+island. An island that renders nothing changes no layout either:
+`:first-child`, `:last-child` and `:only-child` skip any number of empty
+wrappers, and a `+` between two primitives steps over up to three in a row.
+Your own CSS must allow for the wrapper in the same way, or select by
+descendant.
+
+A v2 `Workspace` renders on the server as plain markup: its frame, columns,
+heads and bars load no script. On a `Layout ui="v2"` page, Cloud adds one
+frame entry that attaches every Workspace outside an island: the sidebar's
+drawer and its rail, the grips of its seams and of its tables' columns,
+the folds of the `Nav`, `Dialog.confirm` and `useToast`. The drawer, the alert
+dialog and the toaster load on their first use; a grip loads its behavior when
+the pointer or the focus reaches it, and a press or a key before that takes
+effect once it has loaded. Only a Workspace wakes a server-rendered `Table`'s
+column grips: render a `Table` with column widths inside one. A Workspace with
+`collapsible={navRail}` (off by default) narrows its sidebar to a rail of symbols by its
+seam: dragged below half the sidebar's minimum it snaps to the rail, dragged out
+again it opens, and Enter on the seam does both. Cloud keeps the rail in the
+app's workspace cookie, so the next page renders it from the server. When the
+rail's module fails to load, the state is still kept, and the page says so
+with "Retry". Make
+only the parts with browser behavior islands, such as a table whose rows open
+on a press or a sidebar entry with `onClick`; a Workspace inside an island
+still attaches itself, but its frame then loads with the island.
 
 Text a person typed into a text field (`<textarea>`, or `<input>` of type
 text, search, email, url, or tel) before the island mounted moves to the same
@@ -184,14 +215,92 @@ Keep content that the page renders on mount in static imports; a dynamic
 import there only delays it. Import types with `import type`; they never reach
 the browser.
 
+Never load a whole package entry such as `@k2b/ui` or `@k2b/stdlib/browser` on
+demand when other browser code imports it statically. For a static import, the
+bundler reads only the names you import from the package's re-exports. An
+`import()` needs every export. The package entry then keeps all its re-exports,
+and every island that imports the package statically keeps modules it never
+uses in its first load. Import a small module on demand that re-exports only
+the names it needs instead:
+
+```ts
+// pairing-toast.ts
+export { toast } from "@k2b/ui";
+```
+
+```ts
+void import("./pairing-toast").then(({ toast }) => toast(text));
+```
+
+The island build warns and names the file when code imports a package entry
+on demand that only re-exports other modules and that browser code also
+imports statically. The build still succeeds, so a dependency you cannot
+change does not stop it. An entry that re-exports a single module, such as
+`@k2b/ui/hover-card`, may load on demand. Inside the Cloud repository, the
+`no-barrel-dynamic-import` rule makes this an error.
+
+A static import narrows only when the entry holds nothing but re-exports and
+its package names, in `sideEffects`, the modules whose import does something.
+Otherwise the bundler keeps every module behind the entry for its possible
+effects. Code splitting then puts what other islands use into chunks this
+island loads too. `@k2b/cloud` lists its few such modules, so an island that
+takes `V2WorkspaceNavigation` from `@k2b/cloud/ssr/islands` weighs what the
+direct import weighs. Bundlers outside Cloud read the same field. A package of
+yours that offers a barrel needs both conditions too. Inside the Cloud
+repository, the `cloud-side-effects` rule keeps the list exact.
+
 ## Preserve the server result
 
-Render the initial answer on the server. The island starts from serialized
-state and enhances it.
+The server fills every initial table, list and record with authorized data.
+There is no client-side first load and no loading state on first paint. The
+island starts from that serialized snapshot and renders the same result.
 
 When the island must reload that answer, pass both the snapshot and its exact
 source through the query's `initial` option. A matching source avoids a
 second request for the same data when the island mounts. See
+[Server-backed state](/en/docs/frontend/server-backed-island-state).
+
+For later loads, choose from the request's purpose:
+
+- A quiet refetch after one's own save, a timer or a live invalidation keeps
+  the content visible, without placeholders.
+- When the displayed result no longer matches the request (filter, source
+  or page change, retry, explicit reload, opening a detail inside an island),
+  show placeholders in the exact shape of the result: the same row count,
+  row heights, columns, lead slots and reserved bands. Reserve the space
+  before starting the request; nothing moves on arrival. If the shape is
+  unknown, name that limitation rather than guessing a smaller skeleton.
+- **Load more** appends rows of placeholders after the visible loaded rows.
+  Existing rows keep their position and size.
+- **Empty stays empty** while loading again, including a filter change or
+  explicit reload. Keep the empty result; do not guess row placeholders.
+
+For v2 screens, `Loading` supplies list placeholders with the slots of the
+rows that will arrive (`rows` or `groups`, `lines`, `lead`, `action`, `time`,
+`marks`, `end`), and `Table loading={{ rows, lines }}` keeps the column head,
+the column layout and, in a grouped table, its group heads.
+`Facts loading` and `Cells.Cell loading` keep existing values unseen under
+bars so wrapping and value height stay reserved. Keep those values supplied
+when a replacement needs placeholders; leave their `loading` props off for
+quiet refetches. These primitives retain labels and heads; they do not
+blank an entire data area. Table placeholders have no per-cell lead shape
+prop. Compose reserved bands where needed; do not invent props to hide
+those gaps.
+`StatusRow loading` only reserves a busy indicator in chrome; it does not
+replace placeholders in the result area.
+
+`query.create()` and `query.createInfinite()` from `@k2b/stdlib/solid` accept
+the SSR snapshot through `initial` and retain previous data during later
+loads. `loading()` means no snapshot; `refreshing()` means retained data,
+including a source change or an explicit `refresh()`. Neither decides whether
+placeholders are appropriate: the screen tracks the request's purpose, since
+the query exposes no quiet-versus-replacement accessor. `loadingMore()` on
+infinite queries signals when to append placeholders after `pages()`, without
+replacing them. Preserve an empty snapshot as empty. Seed an infinite query's
+`initial.pages` with the empty first page; `[]` means no first page and starts
+a fetch. Retained data can preserve shape; it must not appear as fresh results
+for a different source. Queries do not reserve UI space or predict row counts.
+The supported query options and source guards are in
 [Server-backed state](/en/docs/frontend/server-backed-island-state).
 
 Do not make the entire page one island to avoid designing the boundary.
@@ -309,17 +418,18 @@ the child is mounted catches it.
 Each island and client component instance mounts inside its own error
 boundary. When it throws while it mounts, while its props are read, or during a
 later update, for example a list row that cannot render new query data, Cloud
-replaces only that instance with a short notice: "This section could not be
-displayed." and a **Try again** button, in the reader's language. Every other
+replaces only that instance with the v2 `Failed` state: "This section could not
+be displayed." and a **Retry** button, in the reader's language. Every other
 island on the page keeps working, including islands updated by the same signal
 write.
 
-**Try again** mounts the island again from its original props, as on page
-load. The error still appears in the browser console, reported through
+**Retry** mounts the island again from its original props, as on page load.
+The error still appears in the browser console, reported through
 `reportError()` like any uncaught error.
 
-The notice has the same compact size wherever it appears, so a failing small
-island, such as a control in the header, takes more room than the control did.
+The notice has the same size wherever it appears, so a failing small island,
+such as a control in the header, takes more room than the control did. It loads
+no v1 code, so a v2 island carries none for it.
 
 `defineApp` sets this for every application. Do not wrap an island's root in an
 `ErrorBoundary` for protection. Add one inside an island only when a part of it

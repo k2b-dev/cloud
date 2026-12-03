@@ -21,6 +21,10 @@ export const venueCapabilityPresentation: CapabilityPresentationCatalog = {
         },
       },
       queries: {
+        today: {
+          title: "Standort heute",
+          description: "Ob dein Standort geöffnet hat, offene Schichten und deine nächste.",
+        },
         "venue.managers": {
           title: "Verwaltende ermitteln",
           description: "Eine begrenzte Seite von Personen mit aktuellen Verwaltungsrechten ermitteln.",
@@ -107,6 +111,9 @@ export const venueCapabilityPresentation: CapabilityPresentationCatalog = {
             "scope.id": "Feste Ressourcen-ID des Suchkontexts.",
             query: "Eingegebener Suchtext. Er darf leer sein, wenn ein Filter die Suche eingrenzt.",
             tags: "Suchfilter, die diese Abfrage unterstützt.",
+            refs: "Nur bei einer Abfrage mit lookup: bis zu 20 Ressourcen dieser App, die statt einer Suche beschrieben werden; gelöschte oder nicht lesbare fallen weg.",
+            "refs[].type": "Ressourcentyp.",
+            "refs[].id": "Feste Ressourcen-ID.",
             limit: limitInput,
           },
           searchTags: {

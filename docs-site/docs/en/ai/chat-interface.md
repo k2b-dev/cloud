@@ -5,7 +5,7 @@ section: AI
 order: 1070
 description: Present conversation state, tools, approvals, and failures with the shared chat controller and components.
 tags: [ai, ui, solidjs]
-updated: 2026-11-17
+updated: 2026-12-01
 ---
 
 # Chat interface
@@ -179,6 +179,56 @@ helper lets SSR decide whether to render a microphone.
 Lists, Sources, files, dictations, and Project context refresh through
 [AI live updates](/en/docs/ai/chat-runtime-and-streaming#ai-live-updates)
 on `/api/ai/live`, not through the conversation stream.
+
+## Set a model outside the composer
+
+A model setting outside the chat, such as a Project's default model, uses
+`AiModelField`. A page built with `@k2b/ui/v2` imports it from
+`@k2b/cloud/ai/v2`. A v1 page imports the same name from `@k2b/cloud/ai/ui`.
+Both take the same props.
+
+```tsx
+import type { AiModelRequest, AiPeopleModels } from "@k2b/cloud/ai";
+import { AiModelField } from "@k2b/cloud/ai/v2";
+
+export function DefaultModel(props: {
+  models: AiPeopleModels | null;
+  failed: boolean;
+  retry: () => void;
+  value: AiModelRequest | null;
+  onChange: (next: AiModelRequest | null) => void;
+}) {
+  return (
+    <AiModelField
+      label="Default model"
+      noneLabel="No default"
+      state={props.models ? { status: "ready", models: props.models } : props.failed ? { status: "error" } : { status: "loading" }}
+      onRetry={props.retry}
+      value={props.value}
+      onChange={props.onChange}
+    />
+  );
+}
+```
+
+The field follows these rules:
+
+- **The value is controlled.** `value` is the saved `AiModelRequest`, or `null`
+  for no default. The field calls `onChange` with the new request and keeps
+  no state of its own. A saved value stays in the list even when it is not
+  available right now.
+- **The choices.** The list holds the empty choice (`noneLabel`), then the
+  model classes assigned by the administration, then the models outside them.
+- **The hint.** The v2 field shows the subtitle of the chosen class, or the
+  reason the chosen model is unavailable. Without either, it shows
+  `description`.
+- **Loading and errors.** With `{ status: "loading" }`, the field is disabled
+  and says that models load. With `{ status: "error" }`, it shows the field's
+  error line. If you pass `onRetry`, "Try again" appears in the label line.
+- **The first picture.** Read the models on the server with `peopleAiModels`
+  from `@k2b/cloud/ai`, then pass them as the initial data. The server's first
+  picture then shows the saved choice in a ready field. Use the loading state
+  only while the browser fetches models the server did not read.
 
 ## Suggest the next message
 
@@ -586,6 +636,14 @@ Under the final answer sit quiet icons: Copy, Answer again, Helpful, Needs
 improvement, and More with More detailed, More concise, Continue in a new chat,
 and Response details. Answering again and its variants retry the person's message
 the answer belongs to; the person's own message offers Copy and Edit and try again.
+
+Needs improvement, Response details, Continue in a new chat and Edit and try
+again open Cloud's dialogs. A host built with `@k2b/ui/v2` passes
+`messageDialogs: aiMessageDialogs` from `@k2b/cloud/ai/v2` in `AiChatActions`,
+and they open as v2 dialogs; their code loads with the first press. A dialog that
+sends keeps its words when sending fails, says why, and tries again with its main
+action; it closes once it sent and gives the focus back to the action that opened
+it. Without `messageDialogs`, Cloud's v1 dialogs open.
 
 ### Sources
 
@@ -1052,9 +1110,16 @@ wait for background work with `waitMs`.
 
 Assistant owns the chat host and persists call ownership, results and ordered
 approvals. One-off scripts execute on the Code runner. Closing the browser tab
-does not stop a run; a lost host is never replayed. `code_secret` opens trusted
-secret entry in the web interface. Native views and exported files remain chat
+does not stop a run; a lost host is never replayed. `code_secret` asks for a
+value with a Secret card in the web conversation. Native views and exported files remain chat
 files. For lasting Code, use the Code tools and [Code authoring](/en/docs/platform/gustav-code-tools).
+
+If a Capability Action or its reviewed consequence changes while the person is
+asked, for example because the app was updated, nothing runs and no refusal is
+recorded. The run asks once more. The new card gives as its reason that the app
+changed the Action, so the person approves the current version. If it changes
+again during that second question, the run ends with a sentence that nothing has
+run and the person can start it again. Remembered approvals stay valid.
 
 Studio apps, HTML checks and presentations, machine execution, and the direct
 `cld assistant code` commands are retired. See [Studio retirement](/en/docs/operations/studio-retirement).
@@ -1105,20 +1170,55 @@ routine tabs. Scheduled chat routines are retired; historical results remain rea
 
 
 
-A `code_secret` request occupies a decision-card position in the conversation.
-Its headless state exposes entry, replacement, validation, saving, locked-window
-and expired-lease states to the host. Successful creation and replacement share
-one saved receipt; declining records `configured: false`. Receipts and reloads
-contain only metadata, never the entered value. With an automation target,
-editor access and the destination are checked before the card opens. A lost
-right closes the request without guessing whether the Code was deleted.
+A `code_secret` request is a Secret card at its place in the conversation, not
+a dialog. The card names the secret in its question ("Enter API?", or
+"Replace API?" when the name already holds a value), lists its facts on the
+surface colour, and offers one password field with an eye, **Save securely** or
+**Replace**, and a quiet **Decline** or **Keep**. For a chat secret the facts
+say that it stays only for this person in this chat and which HTTPS host
+receives it. For an automation (`target`) they name the automation, the host
+and path it goes to from approved versions, and **Stored on … by …** when a
+value exists. A deleted value asks for entry again. Replacing an automation's
+secret changes only its value: when Gustav asks for another destination than
+the stored one, the card names the stored destination with **Goes to …, as
+before; set up another destination in the automation**, and Gustav's result
+says that the destination stayed.
 
-Open secret requests join **Waiting for you** with their tool-block anchor.
-Selecting the chip opens the conversation at its card; only the window holding
-the claim may accept input. Completion removes the waiting entry. The value
-stays only in that window's controller until completion, including when a
-recoverable write fails. **Retry** reads the current metadata before another
-write; a changed destination is shown before replacement.
+Every state changes words in fixed cells only: the line under the field, the
+labels of both answers, and the field's edge. Saving shows **Saving …** and
+locks the card; an empty field, characters the destination cannot take, or a
+value that is too long marks the field and returns the focus there; a failed
+save keeps the value in the field and offers **Try again**; no answer from Cloud
+says the value may be saved and **Try again** reads the metadata first; a
+name or destination that someone else changed meanwhile shows the current
+destination and the one shown before, then **Replace** or **Replace anyway**. A window that does not hold the request shows the card
+locked with **Open in another window**. The card loads on demand when a request
+arrives, so the first JavaScript of a chat stays small.
+
+When the request ends, the card becomes one line in the history: **Secret API
+saved** (also after a replacement), **declined**, **not saved** with the reason
+Cloud gave (an expired sign-in, or no longer allowed to edit the automation or
+write in the chat), **Secret API: Cloud did not answer, so it may be saved**
+when the window's lease ended while the save was on its way, or **Request for
+secret API no longer open** after the window's two-minute lease ran out. An answer given in the card moves the focus to that line. The
+line is rebuilt from the stored `{ configured, name }` or one fixed failure
+sentence (`CODE_SECRET_ERRORS`), so it reads the same after a reload and never
+contains the value. A line that names the automation gets its title from the
+page's request, read through `core.code.read` with the reader's rights, so the
+server and the first browser frame show the same title; a chat opened without a
+reload reads it once. The line says "the automation" only when Core answers that
+the automation is gone or no longer readable. A call that never showed a card, such as when the person
+may not edit the automation, shows no line; Gustav says why in his answer.
+
+Open secret requests join **Waiting for you** as **Enter secret: API** with
+their tool-block anchor, and **Waiting for you** lists them under **Secrets**.
+Selecting one opens the conversation at its card. Only the window that holds the
+request moves the focus into the field; any other window lands on the card's
+question, which says where to answer. Completion removes the waiting entry.
+
+A host draws the card through `renderSecretRequest` in `AiChatActions`; without
+it the request stays a waiting step and its outcome an ordinary receipt. The
+Assistant workspace and the Cloud app on a phone both show it.
 
 Secrets management uses a list with an empty-state action. Adding or replacing
 a secret from this management list opens a separate dialog. Validation errors appear at their fields;

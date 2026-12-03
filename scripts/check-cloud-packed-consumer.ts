@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { z } from "zod";
+import { installPackedConsumer, runPackedConsumerCommand } from "./fixtures/packed-consumer-command";
 import { checkPackedRuntime } from "./fixtures/packed-consumer-infrastructure";
 import { packedSiblings, resolvePackedConsumerPins } from "./fixtures/packed-consumer-pins";
 import { packedTypesMatch } from "./fixtures/packed-consumer-surface";
@@ -12,7 +13,7 @@ if (unknown.length) throw new Error(`Unknown argument(s): ${unknown.join(", ")}.
 if (args.includes("--help")) {
   console.log(`Usage: bun scripts/check-cloud-packed-consumer.ts [--release] [--help]
 
-Pack @k2b/cloud, @k2b/ui, @k2b/ssr and @k2b/editor with npm, then install, typecheck,
+Pack @k2b/cloud, @k2b/ui, @k2b/ssr, @k2b/editor and @k2b/stdlib with npm, then install, typecheck,
 build an island page and run it against disposable services outside the workspace.
 Build UI first: bun run --cwd packages/ui build. Requires npm and Docker.
 
@@ -58,6 +59,7 @@ const cloudRoot = join(root, "packages/cloud");
 const uiRoot = join(root, "packages/ui");
 const ssrRoot = join(root, "packages/ssr");
 const editorRoot = join(root, "packages/editor");
+const stdlibRoot = join(root, "packages/stdlib");
 const cleanEnv = {
   PATH: process.env.PATH,
   HOME: process.env.HOME,
@@ -83,22 +85,19 @@ const releaseAgePolicy = async (): Promise<string> => {
 
 const run = async (label: string, cmd: string[], cwd: string, env: Record<string, string | undefined> = cleanEnv): Promise<string> => {
   console.log(label);
-  const child = Bun.spawn(cmd, { cwd, env, stdout: "pipe", stderr: "pipe" });
-  const timer = setTimeout(() => child.kill(), 300_000);
-  try {
-    const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
-    if (code !== 0) throw new Error(`${label} failed (${code})\n${stdout}\n${stderr}`);
-    return stdout;
-  } finally {
-    clearTimeout(timer);
-  }
+  return runPackedConsumerCommand(cmd, cwd, env, 300_000);
 };
 
 try {
   const cloudManifest = z
     .object({
       version: exactVersion,
-      dependencies: z.object({ "@k2b/ui": exactVersion, "@k2b/ssr": exactVersion, "@k2b/editor": exactVersion }),
+      dependencies: z.object({
+        "@k2b/ui": exactVersion,
+        "@k2b/ssr": exactVersion,
+        "@k2b/editor": exactVersion,
+        "@k2b/stdlib": exactVersion,
+      }),
       peerDependencies: z.record(z.string(), z.string()),
       devDependencies: z.object({ "@types/bun": z.string(), typescript: z.string() }),
     })
@@ -106,6 +105,7 @@ try {
   const uiManifest = versionManifest.parse(await Bun.file(join(uiRoot, "package.json")).json());
   const ssrManifest = versionManifest.parse(await Bun.file(join(ssrRoot, "package.json")).json());
   const editorManifest = versionManifest.parse(await Bun.file(join(editorRoot, "package.json")).json());
+  const stdlibManifest = versionManifest.parse(await Bun.file(join(stdlibRoot, "package.json")).json());
   await mkdir(join(consumer, "src"), { recursive: true });
   // The caller builds UI first. Never silently rebuild a shared local dist tree.
   if (!(await Bun.file(join(uiRoot, "dist/.build-complete")).exists())) {
@@ -126,13 +126,19 @@ try {
   const uiArchive = await pack("UI", uiRoot);
   const ssrArchive = await pack("SSR", ssrRoot);
   const editorArchive = await pack("Editor", editorRoot);
+  const stdlibArchive = await pack("Stdlib", stdlibRoot);
   if ((await stat(join(uiRoot, "dist/.build-complete"))).mtimeMs !== uiBuildTime) {
     throw new Error("UI was rebuilt while packing; rerun after the build finishes");
   }
   const pins = await resolvePackedConsumerPins({
     pins: cloudManifest.dependencies,
-    workspaceVersions: { "@k2b/ui": uiManifest.version, "@k2b/ssr": ssrManifest.version, "@k2b/editor": editorManifest.version },
-    archives: { "@k2b/ui": uiArchive, "@k2b/ssr": ssrArchive, "@k2b/editor": editorArchive },
+    workspaceVersions: {
+      "@k2b/ui": uiManifest.version,
+      "@k2b/ssr": ssrManifest.version,
+      "@k2b/editor": editorManifest.version,
+      "@k2b/stdlib": stdlibManifest.version,
+    },
+    archives: { "@k2b/ui": uiArchive, "@k2b/ssr": ssrArchive, "@k2b/editor": editorArchive, "@k2b/stdlib": stdlibArchive },
     mode,
     isPublished,
     cloudPublished: mode === "release" && (await isPublished("@k2b/cloud", cloudManifest.version)),
@@ -169,7 +175,7 @@ try {
           : `packed tarball (${mode === "release" ? "published by this release" : "workspace"})`;
     console.log(`${name}@${pin.pin} from ${origin}`);
   }
-  const siblingSpecs = { "@k2b/ui": pins["@k2b/ui"].spec, "@k2b/ssr": pins["@k2b/ssr"].spec, "@k2b/editor": pins["@k2b/editor"].spec };
+  const siblingSpecs = Object.fromEntries(packedSiblings.map((name) => [name, pins[name].spec]));
   await Bun.write(
     join(consumer, "package.json"),
     JSON.stringify(
@@ -211,7 +217,9 @@ try {
           jsx: "preserve",
           jsxImportSource: "solid-js",
         },
-        include: ["src/**/*.ts", "src/**/*.tsx"],
+        // Apps include Cloud's shared ambient declarations; they must not replace a
+        // sibling's dependency types (a Babel 8 `@babel/core` stub broke @k2b/ssr, #3912).
+        include: ["src/**/*.ts", "src/**/*.tsx", "node_modules/@k2b/cloud/src/types/ambient.d.ts"],
       },
       null,
       2,
@@ -241,7 +249,6 @@ import counting from "./skills/inventory-counting/references/counting.md" with {
 export const SKILLS = [skill({ markdown, references: { "references/counting.md": counting } })];
 `,
   );
-  await Bun.write(join(consumer, "src/markdown.d.ts"), 'declare module "*.md" { const text: string; export default text; }\n');
   // A third-party part of the mobile app: declared with pwa, served with PwaLayout behind ssr.pwaAccess.
   await Bun.write(
     join(consumer, "src/config.ts"),
@@ -293,14 +300,17 @@ export default await app.start({ fetch: router.fetch, port: Number(process.env.P
 `,
   );
   await Bun.write(join(consumer, "bunfig.toml"), await releaseAgePolicy());
-  await run(
-    "Install in fresh external repository",
-    [process.execPath, "install", "--ignore-scripts", "--registry=https://registry.npmjs.org"],
-    consumer,
-  );
+  console.log("Install in fresh external repository");
+  await installPackedConsumer({
+    label: "Install in fresh external repository",
+    cmd: [process.execPath, "install", "--ignore-scripts", "--registry=https://registry.npmjs.org"],
+    cwd: consumer,
+    env: cleanEnv,
+  });
   for (const name of ["@k2b/cloud", ...packedSiblings]) {
     const installed = await realpath(join(consumer, "node_modules", name));
-    const pin = name === "@k2b/ui" || name === "@k2b/ssr" || name === "@k2b/editor" ? pins[name] : undefined;
+    const sibling = packedSiblings.find((candidate) => candidate === name);
+    const pin = sibling ? pins[sibling] : undefined;
     const isolatedRoot = pin?.source === "npm" ? join(consumer, "node_modules") : temporaryRoot;
     if (!installed.startsWith(`${await realpath(isolatedRoot)}${sep}`)) {
       throw new Error(`${name} resolved outside the isolated consumer: ${installed}`);
@@ -388,15 +398,20 @@ export default await app.start({ fetch: router.fetch, port: Number(process.env.P
   await Bun.write(join(consumer, "src/config.ts"), `export const plugin = () => ({ name: "no-transform", setup: () => undefined });\n`);
   await Bun.write(join(consumer, "src/no-transform.tsx"), "export const view = () => <div />;\n");
   await Bun.write(join(consumer, "src/index.ts"), `export { view } from "./no-transform.tsx";\n`);
-  const untransformed = Bun.spawnSync([process.execPath, "node_modules/@k2b/cloud/scripts/build.ts"], {
-    cwd: consumer,
-    env: cleanEnv,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const buildOutput = `${untransformed.stdout.toString()}${untransformed.stderr.toString()}`;
-  if (untransformed.exitCode === 0 || !/for import "(jsx|jsxs|jsxDEV|Fragment)"/.test(buildOutput)) {
-    throw new Error(`A build without the Solid transform must fail on the missing JSX runtime:\n${buildOutput}`);
+  const untransformed = await runPackedConsumerCommand(
+    [process.execPath, "node_modules/@k2b/cloud/scripts/build.ts"],
+    consumer,
+    cleanEnv,
+    300_000,
+  ).then(
+    () => ({ failed: false, output: "" }),
+    (cause: unknown) => {
+      if (!(cause instanceof Error) || cause.message.startsWith("PACKED_CONSUMER_COMMAND_TIMEOUT:")) throw cause;
+      return { failed: true, output: cause.message };
+    },
+  );
+  if (!untransformed.failed || !/for import "(jsx|jsxs|jsxDEV|Fragment)"/.test(untransformed.output)) {
+    throw new Error(`A build without the Solid transform must fail on the missing JSX runtime:\n${untransformed.output}`);
   }
   console.log(
     "Packed checkout installs, typechecks and builds without workspace aliases or extra transitive dependencies. Production runtime registration, HTTP and graceful shutdown pass against disposable services.",

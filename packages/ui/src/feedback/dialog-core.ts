@@ -1,4 +1,4 @@
-import { createComponent, type JSX } from "solid-js";
+import { createComponent, type JSX, onCleanup } from "solid-js";
 import { render } from "solid-js/web";
 import { returnFocus } from "../internal/focus-return";
 import { getK2bPortalRoot } from "../internal/portal";
@@ -57,6 +57,20 @@ export type DialogRender<T> = (
     setDismissHandler: (handler: () => void | Promise<void>) => void;
     /** Request dismissal through this entry's cancellation policy and guard. */
     requestDismiss: () => Promise<void>;
+    /**
+     * Content that is there only after opening (a list or a form behind a request) calls this once it is: the focus
+     * moves to `target`, or without one to the dialog's first focus (`initialFocus`). It never takes the focus from
+     * the person: it moves only while the focus rests on nothing, on the frame or on an element that went away, or
+     * while it is still in this dialog and the person did nothing in it since it opened (or since `focusPending`): no
+     * key, no press, no typed, dictated or composed text, also on the frame itself. That holds for every later call
+     * too. A dialog stacked on top keeps its focus.
+     */
+    focusReady: (target?: HTMLElement | null) => void;
+    /**
+     * A new view of the dialog begins to load, such as an editor opened from its list: what the person did before no
+     * longer holds the focus, so `focusReady` places it again once the view is there.
+     */
+    focusPending: () => void;
   },
 ) => JSX.Element;
 
@@ -86,6 +100,8 @@ type DialogStackEntry = {
   position?: { x: number; y: number } | null;
   /** The marker of this dialog's history entry, for dialogs opened with `history`. */
   historyId?: number;
+  /** The person acted while this dialog was on top, since it opened or since its last `focusPending`. */
+  acted?: boolean;
 };
 
 type DialogState = {
@@ -99,6 +115,12 @@ type DialogState = {
   previousHtmlOverflow?: string;
   mouseDownOnDialog?: boolean;
   connectionObserver?: MutationObserver;
+  /** The browser carried the last Escape to the frame, as a cancel event or a close of its own. */
+  escapeRouted?: boolean;
+  /** A cancel event came for the close request under way; a native close that follows it is that request's end. */
+  cancelRouted?: boolean;
+  /** The core closes and reopens the frame itself to switch between modal and modeless. */
+  switchingMode?: boolean;
 };
 
 const DEFAULT_PANEL_CLASS = "k2b-dialog";
@@ -423,13 +445,30 @@ export const createDialogCore = () => {
 
     const element = document.createElement("dialog");
     element.onclose = () => {
-      // Repeated Escape can force a non-cancelable native close. A retained
-      // entry (ignore, an async guard, or a parent) still owns the modal.
       const top = state.stack[state.stack.length - 1];
-      if (state.element !== element || element.open || !top) return;
-      if (top.modal) element.showModal();
+      if (state.element !== element || element.open || !top || state.switchingMode) return;
+      state.escapeRouted = true;
+      const afterCancel = state.cancelRouted;
+      state.cancelRouted = false;
+      if (afterCancel) {
+        // Repeated Escape can force a non-cancelable native close after its cancel event, which already dismissed
+        // what it could. A retained entry (ignore, an async guard, or a parent) still owns the modal.
+        if (top.modal) element.showModal();
+        else element.show();
+        resolveInitialFocusTarget(top, element)?.focus();
+        return;
+      }
+      // The browser closed the frame on a close request without a cancel event, as close watchers may without a
+      // recent user activation (#3916). That is still the person's Escape. A level that takes dismissal closes; only a
+      // level that must be answered, or whose guard decides, keeps the frame.
+      const keep = top.cancelBehavior === "ignore" || top.dismissPending || Boolean(top.dismissHandler);
+      if (!keep) popTop(undefined);
+      const shown = state.stack[state.stack.length - 1];
+      if (state.element !== element || element.open || !shown) return;
+      if (shown.modal) element.showModal();
       else element.show();
-      resolveInitialFocusTarget(top, element)?.focus();
+      resolveInitialFocusTarget(shown, element)?.focus();
+      if (keep && shown === top) void requestDismiss(top);
     };
     // Each stack level carries its own palette, independently of the first opener.
     getK2bPortalRoot(undefined, document.body).appendChild(element);
@@ -469,9 +508,12 @@ export const createDialogCore = () => {
     dialog.setAttribute("aria-modal", String(entry.modal));
     if (dialog.open && state.modal !== entry.modal) {
       const active = document.activeElement;
+      // The core's own close while it switches the mode is no close request.
+      state.switchingMode = true;
       dialog.close();
       if (entry.modal) dialog.showModal();
       else dialog.show();
+      state.switchingMode = false;
       if (active instanceof HTMLElement && active.isConnected && (!entry.modal || dialog.contains(active))) {
         active.focus({ preventScroll: true });
       } else resolveInitialFocusTarget(entry, dialog)?.focus({ preventScroll: true });
@@ -481,15 +523,35 @@ export const createDialogCore = () => {
     else unlockPageScroll();
   };
 
-  const modelessEscape = (event: KeyboardEvent) => {
+  const escapeKey = (event: KeyboardEvent) => {
     const top = state.stack[state.stack.length - 1];
-    if (!top || top.modal || event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
-    event.preventDefault();
-    void requestDismiss(top);
+    if (!top || event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+    if (!top.modal) {
+      event.preventDefault();
+      void requestDismiss(top);
+      return;
+    }
+    // A modal level takes Escape through its cancel event. Should the browser not route this Escape there, as
+    // WebKit was seen to right after a dialog opened (#3916), the level is dismissed once the key has been handled,
+    // unless something took it: a popover in front of the dialog, or a handler that prevented the key.
+    // Only a person's key can become the browser's cancel event; a script's key event is no close request.
+    if (!event.isTrusted || !event.cancelable || document.querySelector(":popover-open")) return;
+    const dialog = state.element;
+    state.escapeRouted = false;
+    state.cancelRouted = false;
+    // After the next frame the browser's own cancel task has run, so the fallback never asks a guard a second time.
+    schedule(() =>
+      setTimeout(() => {
+        if (typeof document === "undefined" || state.escapeRouted || event.defaultPrevented) return;
+        if (state.stack[state.stack.length - 1] !== top) return;
+        if (!dialog?.open || state.element !== dialog) return;
+        void requestDismiss(top);
+      }, 0),
+    );
   };
 
   const stopConnectionObserver = () => {
-    document.removeEventListener("keydown", modelessEscape);
+    document.removeEventListener("keydown", escapeKey);
     state.connectionObserver?.disconnect();
     state.connectionObserver = undefined;
   };
@@ -500,6 +562,8 @@ export const createDialogCore = () => {
     behavior: NonNullable<OpenDialogOptions["cancelBehavior"]>,
   ) => {
     dialog.oncancel = (event) => {
+      state.escapeRouted = true;
+      state.cancelRouted = true;
       if (behavior === "ignore") {
         event.preventDefault();
         return;
@@ -635,7 +699,7 @@ export const createDialogCore = () => {
 
   const observeConnection = () => {
     if (state.connectionObserver || typeof MutationObserver === "undefined") return;
-    document.addEventListener("keydown", modelessEscape);
+    document.addEventListener("keydown", escapeKey);
     state.connectionObserver = new MutationObserver(resetDisconnectedDialog);
     state.connectionObserver.observe(document.documentElement, { childList: true, subtree: true });
   };
@@ -752,36 +816,56 @@ export const createDialogCore = () => {
       state.stack.push(entry);
       try {
         applyPresentation(entry);
-        entry.dispose = render(
-          () =>
-            createComponent(RenderErrorBoundary, {
-              content: () =>
-                view(closeTyped, {
-                  dialog,
-                  setModal: (modal) => {
-                    entry.modal = modal;
-                    applyPresentation(entry);
-                  },
-                  setPosition: (position) => {
-                    if (position && (!Number.isFinite(position.x) || !Number.isFinite(position.y))) return;
-                    if (state.stack[state.stack.length - 1] === entry && state.motion?.position(entry.position, position) === false) return;
-                    entry.position = position ? { ...position } : null;
-                    applyPresentation(entry);
-                  },
-                  requestDismiss: () => requestDismiss(entry),
-                  setDismissHandler: (handler) => {
-                    entry.dismissHandler = handler;
-                  },
-                }),
-              onClose: () => closeTyped(undefined),
-              onError: () => {
-                entry.panelClassName = RENDER_ERROR_PANEL_CLASS;
-                container.className = DEFAULT_CONTENT_CLASS;
-                applyPresentation(entry);
-              },
-            }),
-          container,
-        );
+        entry.dispose = render(() => {
+          // Whether the person acts while this dialog is on top: a key (also a Tab on the frame of a sheet without a
+          // field), a press, text that a screen keyboard, dictation or an input method writes without a key. Only what
+          // the person does counts (`isTrusted`), never a value a script sets. Then `focusReady` leaves the focus.
+          const act = (event: Event) => {
+            if (event.isTrusted && state.stack[state.stack.length - 1] === entry) entry.acted = true;
+          };
+          const acts = ["keydown", "pointerdown", "beforeinput", "input", "compositionstart"] as const;
+          for (const type of acts) document.addEventListener(type, act, { capture: true });
+          onCleanup(() => {
+            for (const type of acts) document.removeEventListener(type, act, { capture: true });
+          });
+          return createComponent(RenderErrorBoundary, {
+            content: () =>
+              view(closeTyped, {
+                dialog,
+                setModal: (modal) => {
+                  entry.modal = modal;
+                  applyPresentation(entry);
+                },
+                setPosition: (position) => {
+                  if (position && (!Number.isFinite(position.x) || !Number.isFinite(position.y))) return;
+                  if (state.stack[state.stack.length - 1] === entry && state.motion?.position(entry.position, position) === false) return;
+                  entry.position = position ? { ...position } : null;
+                  applyPresentation(entry);
+                },
+                requestDismiss: () => requestDismiss(entry),
+                setDismissHandler: (handler) => {
+                  entry.dismissHandler = handler;
+                },
+                focusReady: (target) => {
+                  if (state.stack[state.stack.length - 1] !== entry || !container.isConnected) return;
+                  const active = document.activeElement;
+                  const free = focusUnclaimed(dialog) || !active?.isConnected;
+                  if (!free && (entry.acted || !container.contains(active))) return;
+                  const next = target ?? resolveInitialFocusTarget(entry, dialog);
+                  if (next?.isConnected && next !== active) next.focus();
+                },
+                focusPending: () => {
+                  entry.acted = false;
+                },
+              }),
+            onClose: () => closeTyped(undefined),
+            onError: () => {
+              entry.panelClassName = RENDER_ERROR_PANEL_CLASS;
+              container.className = DEFAULT_CONTENT_CLASS;
+              applyPresentation(entry);
+            },
+          });
+        }, container);
         applyPresentation(entry);
         applyAccessibleName(dialog, entry);
         applyCancelBehavior(dialog, () => void requestDismiss(entry), cancelBehavior);
@@ -808,6 +892,13 @@ export const createDialogCore = () => {
             if (entry.modal) dialog.showModal();
             else dialog.show();
           } else dialog.setAttribute("open", "");
+          // The level's own first focus at once, before any frame: the browser's pick, its first control, may show
+          // a hint on visible focus that would take the first Escape (#3916). An `autofocus` the content set stays.
+          const picked = document.activeElement;
+          if (!(picked instanceof HTMLElement && picked.hasAttribute("autofocus"))) {
+            const target = resolveInitialFocusTarget(entry, dialog);
+            if (target && target !== picked) target.focus();
+          }
           observeConnection();
           // Only opted-in levels follow content; the first open itself does not animate.
           loadFrameMotion(state);

@@ -17,7 +17,6 @@ const load = async () => {
       userPreferences: await import("./_components/mail-user-preferences"),
       workspacePreferences: await import("./_components/mail-workspace-preferences"),
       MailWorkspace: (await import("./MailWorkspace.island")).default,
-      MailComposeIntentPage: (await import("./_components/MailComposeIntentPage.island")).default,
       nav: await import("@k2b/ssr/nav"),
       commands: await import("@k2b/cloud/browser/testing"),
       ui: await import("@k2b/ui"),
@@ -134,6 +133,7 @@ const data: MailboxPageData = {
   workspacePreference: { listShare: null, seenHints: [] },
   viewPreference: { large: "auto", phone: "compact" },
   doneTodayCounts: { doneToday: 0, doneByAutomation: 0 },
+  dropAssignees: null,
   receivingAddress: null,
   mailbox: {
     id: MAILBOX_ID,
@@ -486,7 +486,7 @@ describe.skipIf(isServer)("mailbox compose opens one new message window", () => 
   }
 
   for (const unavailable of [[], [{ ...identity, status: "unverified" as const, statusReason: "verification_required" as const }]]) {
-    test(`b2 ${unavailable.length ? "unverified" : "absent"} sender falls back and the intent page explains why`, async () => {
+    test(`b2 ${unavailable.length ? "unverified" : "absent"} sender falls back to the compose route`, async () => {
       identities = unavailable;
       mount();
       composeLink().click();
@@ -497,29 +497,6 @@ describe.skipIf(isServer)("mailbox compose opens one new message window", () => 
       expect(navigation.navigateTo).toHaveBeenCalledTimes(1);
       expect(navigation.navigateTo).toHaveBeenCalledWith(intentHref);
       expect(posts()).toEqual([]);
-      dispose();
-      dom.window.history.replaceState(null, "", intentHref);
-      dispose = render(
-        () =>
-          createComponent(m.MailComposeIntentPage, {
-            mailboxes: [{ id: MAILBOX_ID, name: "Support", description: null, canManage: false }],
-            initialMailboxId: MAILBOX_ID,
-            autoStart: true,
-            mailto: null,
-            returnHref: null,
-            contactDirectory: m.contacts.DEFAULT_MAIL_CONTACT_DIRECTORY,
-            cloudUrl: "https://cloud.example",
-            currentUserEmail: null,
-          }),
-        dom.root,
-      );
-      await waitFor(() => dom.root.querySelector("[data-mail-sender-unavailable]") !== null);
-      const notice = dom.root.querySelector("[data-mail-sender-unavailable]")!;
-      expect(notice.textContent).toContain("This mailbox cannot send yet");
-      expect(notice.textContent).toContain(unavailable.length ? "Not verified" : "It has no sender identity. Add one and verify it.");
-      expect(requests.filter((request) => request.path.endsWith("/sender-identities"))).toHaveLength(1);
-      expect(posts()).toEqual([]);
-      expect(navigation.document).toHaveBeenCalledTimes(1);
     });
   }
 

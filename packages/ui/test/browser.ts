@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import {
   type Browser,
   type BrowserContext,
@@ -10,6 +11,8 @@ import {
   type Request,
   webkit,
 } from "playwright";
+import { settled } from "../src/v2/testing/settled";
+import { launchBudgetMs, launchHookMs } from "./browser-budget";
 
 /**
  * The engine that Playwright tests run in, chosen with `TEST_BROWSER`:
@@ -47,6 +50,8 @@ const profileWaitMs = 250;
 const slowLaunchMs = 4000;
 const processPollMs = 25;
 
+export { launchBudgetMs, launchHookMs };
+
 /** The process of a browser that this test process launched: the leader of its own process group. */
 type BrowserProcess = { pid: number; kill: () => Promise<unknown> };
 
@@ -77,11 +82,14 @@ const browserProcessOf = (browser: Browser): BrowserProcess => {
   return { pid, kill: async () => kill.call(browserProcess) };
 };
 
-let lastClose: { durationMs: number; killed: boolean } | undefined;
-const previousCloseSummary = () =>
-  lastClose
-    ? `previous close took ${lastClose.durationMs} ms, ${lastClose.killed ? "needed a kill" : "no kill needed"}`
-    : "no earlier browser";
+let lastClose: { durationMs: number; killed: boolean; failedLaunch?: boolean } | undefined;
+const previousCloseSummary = () => {
+  if (!lastClose) return "no earlier browser";
+  if (lastClose.failedLaunch) {
+    return `previous launch failed, its cleanup took ${lastClose.durationMs} ms, ${lastClose.killed ? "needed a kill" : "no process left"}`;
+  }
+  return `previous close took ${lastClose.durationMs} ms, ${lastClose.killed ? "needed a kill" : "no kill needed"}`;
+};
 
 /** Bounds a wait while keeping a handler on any late rejection (#1473). */
 const within = async (promise: Promise<unknown>, timeoutMs: number): Promise<boolean> => {
@@ -175,11 +183,60 @@ const closeStarted = (started: StartedBrowser, options: Parameters<Browser["clos
   return started.closing;
 };
 
+// Each local launch carries its own mark in the browser's environment, so a failed launch finds exactly its own processes.
+const launchMark = "CLOUD_TEST_BROWSER_LAUNCH";
+let launches = 0;
+
+/**
+ * The process groups that the launch `mark` left behind: children of this test process that lead their own group and carry
+ * the mark in their environment, read from `/proc`. Without `/proc`, nothing is found.
+ */
+const launchLeftovers = (mark: string): number[] => {
+  const result = Bun.spawnSync(["ps", "-eo", "pid=,ppid=,pgid=,stat="], { stdout: "pipe", stderr: "pipe" });
+  if (result.exitCode !== 0) throw new Error(`Cannot list the processes of the failed launch: ${result.stderr.toString()}`);
+  return result.stdout
+    .toString()
+    .trim()
+    .split("\n")
+    .flatMap((line) => {
+      const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s*$/.exec(line);
+      if (!match || Number(match[2]) !== process.pid || match[1] !== match[3] || /^[ZX]/.test(match[4]!)) return [];
+      try {
+        return readFileSync(`/proc/${match[1]}/environ`, "utf8").split("\0").includes(`${launchMark}=${mark}`) ? [Number(match[1])] : [];
+      } catch {
+        return [];
+      }
+    });
+};
+
+/**
+ * After a launch timeout, Playwright 1.65 closes the browser in the background and can wait 30 s before it kills it, beside the
+ * next launch. Kill the failed launch's own process groups now, within the kill budget, and note the failure for the next launch (#3874).
+ */
+const killFailedLaunch = async (mark: string): Promise<string> => {
+  const began = Date.now();
+  let killed = false;
+  try {
+    const groups = launchLeftovers(mark);
+    for (const pid of groups) {
+      killed = true;
+      await killProcessGroup({ pid, kill: async () => {} }, 0);
+    }
+    return groups.length ? `; killed its process group ${groups.join(", ")}, gone after ${Date.now() - began} ms` : "";
+  } catch (error) {
+    return `; ${error instanceof Error ? error.message : String(error)}`;
+  } finally {
+    lastClose = { durationMs: Date.now() - began, killed, failedLaunch: true };
+  }
+};
+
 const start = async (options: LaunchOptions): Promise<StartedBrowser> => {
   const type = browserName === "webkit" ? webkit : chromium;
   const endpoint = process.env.TEST_BROWSER_ENDPOINT?.trim();
   const began = Date.now();
   const previous = previousCloseSummary();
+  const timeout = options.timeout ?? launchBudgetMs;
+  const mark = `${process.pid}-${++launches}`;
   let slow = false;
   const timer = setTimeout(() => {
     slow = true;
@@ -190,12 +247,14 @@ const start = async (options: LaunchOptions): Promise<StartedBrowser> => {
     if (endpoint) {
       started = {
         browser: await type.connect(endpoint, {
-          timeout: options.timeout,
+          timeout,
           headers: { "x-playwright-launch-options": JSON.stringify(options) },
         }),
       };
     } else {
-      const browser = await type.launch(options);
+      const env =
+        options.env ?? Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
+      const browser = await type.launch({ ...options, timeout, env: { ...env, [launchMark]: mark } });
       try {
         started = { browser, process: browserProcessOf(browser) };
       } catch (error) {
@@ -206,7 +265,9 @@ const start = async (options: LaunchOptions): Promise<StartedBrowser> => {
     if (slow) console.error(`launchBrowser: ${browserName} launch completed after ${Date.now() - began} ms; ${previous}`);
     return started;
   } catch (error) {
-    const diagnosis = `launchBrowser: ${browserName} launch failed after ${Date.now() - began} ms; ${previous}`;
+    const failedMs = Date.now() - began;
+    const cleanup = endpoint ? "" : await killFailedLaunch(mark);
+    const diagnosis = `launchBrowser: ${browserName} launch failed after ${failedMs} ms of its ${timeout} ms budget; ${previous}${cleanup}`;
     if (!(error instanceof Error)) throw new Error(`${String(error)}\n\n${diagnosis}`, { cause: error });
     error.message += `\n\n${diagnosis}`;
     throw error;
@@ -245,6 +306,12 @@ const probeMainThread = async (page: Page): Promise<string> => {
           const entry = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
           const at = (time: number) => (time ? `${Math.round(time)} ms` : "not yet");
           const now = `now ${Math.round(performance.now())} ms`;
+          // What the page itself fetched and holds, apart from the test's view of the network: a module script whose
+          // imports the page never asked for stalls DOMContentLoaded with nothing open (#4707).
+          const fetched = (performance.getEntriesByType("resource") as PerformanceResourceTiming[])
+            .slice(-10)
+            .map((resource) => `${resource.name} ${at(resource.responseEnd)}`);
+          const scripts = Array.from(document.scripts).map((script) => `${script.src || "inline"} (${script.type || "classic"})`);
           return {
             state: document.readyState,
             // An enhanced link moves history only from inside its view transition's update.
@@ -252,11 +319,13 @@ const probeMainThread = async (page: Page): Promise<string> => {
             timing: entry
               ? `Page timing of ${entry.name}: response ${at(entry.responseEnd)}, DOMContentLoaded ${at(entry.domContentLoadedEventStart)}, load ${at(entry.loadEventStart)}, ${now}`
               : `Page timing of ${location.href}: no navigation entry, ${now}`,
+            resources: fetched.length ? `Page resources (its own timing):\n${fetched.join("\n")}` : "Page resources (its own timing): none",
+            scripts: scripts.length ? `Page scripts: ${scripts.join(", ")}` : "Page scripts: none",
           };
         })
         .then(
-          ({ state, transition, timing }) =>
-            `Main thread: answered in ${Date.now() - started} ms, readyState ${state}, view transition ${transition ? "active" : "none"}\n${timing}`,
+          ({ state, transition, timing, resources, scripts }) =>
+            `Main thread: answered in ${Date.now() - started} ms, readyState ${state}, view transition ${transition ? "active" : "none"}\n${timing}\n${resources}\n${scripts}`,
         ),
       new Promise<string>((resolve) => {
         // Before a commit, Chromium holds page.evaluate until the pending navigation ends, so silence alone does not prove a blocked page there.
@@ -292,6 +361,12 @@ type NavigationRecord = {
 };
 
 const explainedPages = new WeakSet<Page>();
+/**
+ * Per page, since it opened: its documents and scripts whose request failed or was answered with 400 and above, the
+ * last 20 of each. A page whose client never boots loses this evidence once its navigation has succeeded; waitInPage()
+ * names it (#4402). Fonts, images and data reads stay out: fixtures answer many of them with 404 on purpose.
+ */
+const bootEvidence = new WeakMap<Page, { failed: string[]; refused: string[] }>();
 /** Per page, the URL it showed when each of its running goto, reload, goBack, and goForward calls started. */
 const testNavigations = new WeakMap<Page, Set<{ from: string }>>();
 
@@ -345,6 +420,20 @@ const serverView = (line: string, since: number): string | undefined => {
 const explainNavigations = (page: Page): Page => {
   if (explainedPages.has(page)) return page;
   explainedPages.add(page);
+  const evidence = { failed: [] as string[], refused: [] as string[] };
+  bootEvidence.set(page, evidence);
+  const keep = (list: string[], line: string) => {
+    list.push(line);
+    if (list.length > 20) list.shift();
+  };
+  const code = (request: Request) => request.resourceType() === "script" || request.resourceType() === "document";
+  page.on("requestfailed", (request) => {
+    if (code(request)) keep(evidence.failed, `${request.method()} ${request.url()}: ${request.failure()?.errorText ?? "no error text"}`);
+  });
+  page.on("response", (response) => {
+    if (response.status() >= 400 && code(response.request()))
+      keep(evidence.refused, `${response.status()} ${response.request().method()} ${response.url()}`);
+  });
   const records = new Set<NavigationRecord>();
   const navigations = new Set<{ from: string }>();
   testNavigations.set(page, navigations);
@@ -470,12 +559,22 @@ const answerShellCatalog = () => {
   });
 };
 
-const wrapContext = async (context: BrowserContext, servesShellCatalog: boolean): Promise<BrowserContext> => {
+const wrapContext = async (
+  context: BrowserContext,
+  servesShellCatalog: boolean,
+  openPage: (call: () => Promise<Page>) => Promise<Page>,
+  crashed: (page: Page) => void,
+): Promise<BrowserContext> => {
   tolerateKilledBrowserOnClose(context);
   if (!servesShellCatalog) await context.addInitScript(answerShellCatalog);
-  context.on("page", explainNavigations);
+  const watch = (page: Page) => {
+    page.once("crash", () => crashed(page));
+    explainNavigations(page);
+  };
+  context.on("page", watch);
+  for (const page of context.pages()) watch(page);
   const newPage = context.newPage.bind(context);
-  context.newPage = async () => explainNavigations(await newPage());
+  context.newPage = async () => explainNavigations(await openPage(newPage));
   return context;
 };
 
@@ -492,6 +591,10 @@ const wrapContext = async (context: BrowserContext, servesShellCatalog: boolean)
  * Failed requests carry their error, and WebKit's internal error names a crashed network process as one cause (#1431).
  * Close waits at most 2 s gracefully and 2 s for a killed local process group; a surviving group fails cleanup.
  * A forced close, a launch pending after 4 s, and a failed launch carry timing evidence (#1473).
+ * A launch fails with its own error after `launchBudgetMs`, and a failed local launch kills its own process group first;
+ * a hook that launches keeps at least `launchHookMs` (#3874).
+ * Opening a page/context also has the existing 20 s launch budget. A crash, an unresponsive opening, or a replacement's own
+ * launch timeout/endpoint failure keeps one terminal reason for later opens. A local replacement killed by Bun stays retryable (#5233).
  */
 export const launchBrowser = async ({
   serveShellCatalog = false,
@@ -503,6 +606,7 @@ export const launchBrowser = async ({
   let current = await start(options);
   let closed = false;
   let replacement: Promise<StartedBrowser> | undefined;
+  let unavailable: Error | undefined;
   // Closes of replaced browsers run beside the tests; close() waits for them, so no browser outlives the file (#1473).
   const closes = new Set<Promise<void>>();
   // From close() on, waiting for a replacement and every graceful close share one budget.
@@ -513,6 +617,28 @@ export const launchBrowser = async ({
     if (closes.has(closing)) return;
     closes.add(closing);
     closing.catch(() => {});
+  };
+
+  const fail = (started: StartedBrowser, reason: string, cause?: unknown): Error => {
+    const error = new Error(`launchBrowser: ${browserName} unavailable: ${reason}; later opens in this file fail immediately`, { cause });
+    if (!closed && started === current) unavailable ??= error;
+    retire(started);
+    return unavailable ?? error;
+  };
+
+  const bounded = async <T>(started: StartedBrowser, step: string, call: () => Promise<T>): Promise<T> => {
+    if (unavailable) throw unavailable;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        call(),
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(() => reject(fail(started, `${step} did not answer within ${launchBudgetMs} ms`)), launchBudgetMs);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
   };
 
   const replace = (old: StartedBrowser): Promise<StartedBrowser> => {
@@ -526,6 +652,12 @@ export const launchBrowser = async ({
         if (closed) retire(started);
         return started;
       })
+      .catch((error: unknown) => {
+        // Bun can kill this local launch when its test times out. That rejects promptly and stays retryable, like a killed page.
+        if (error instanceof errors.TimeoutError || process.env.TEST_BROWSER_ENDPOINT?.trim())
+          throw fail(old, "replacement launch failed", error);
+        throw error;
+      })
       .finally(() => {
         replacement = undefined;
       });
@@ -537,25 +669,40 @@ export const launchBrowser = async ({
    * still killing can report itself connected and fail with a protocol error
    * first, so a failed call alone replaces it and tries once more.
    */
-  const open = async <T>(call: (browser: Browser) => Promise<T>): Promise<T> => {
+  const open = async <T>(step: string, call: (started: StartedBrowser) => Promise<T>): Promise<T> => {
+    if (unavailable) throw unavailable;
     let started = current;
     if (!closed && !started.browser.isConnected()) started = await replace(started);
     try {
-      return await call(started.browser);
+      return await bounded(started, step, () => call(started));
     } catch (error) {
+      if (unavailable) throw unavailable;
       if (closed) throw error;
-      return call((await replace(started)).browser);
+      const next = await replace(started);
+      // A test timeout can also kill the replacement during this call; a prompt closed-target rejection must remain retryable.
+      return bounded(next, `${step} after replacement`, () => call(next));
     }
   };
+  const contextReady = (started: StartedBrowser, context: BrowserContext): Promise<BrowserContext> =>
+    wrapContext(
+      context,
+      serveShellCatalog,
+      (call) => bounded(started, "context.newPage", call),
+      (page) => {
+        if (!closed && started === current) fail(started, `page crashed at ${page.url()}`);
+      },
+    );
   const newPage: Browser["newPage"] = async (pageOptions) => {
-    const page = await open((browser) => browser.newPage(pageOptions));
-    await wrapContext(page.context(), serveShellCatalog);
-    // The first document exists before the init script, so it gets the answer directly.
-    if (!serveShellCatalog) await page.evaluate(answerShellCatalog);
-    return explainNavigations(page);
+    return open("browser.newPage", async (started) => {
+      const page = await started.browser.newPage(pageOptions);
+      await contextReady(started, page.context());
+      // The first document exists before the init script, so it gets the answer directly.
+      if (!serveShellCatalog) await page.evaluate(answerShellCatalog);
+      return explainNavigations(page);
+    });
   };
   const newContext: Browser["newContext"] = async (contextOptions) =>
-    wrapContext(await open((browser) => browser.newContext(contextOptions)), serveShellCatalog);
+    open("browser.newContext", async (started) => contextReady(started, await started.browser.newContext(contextOptions)));
 
   const close: Browser["close"] = async (closeOptions) => {
     closed = true;
@@ -597,6 +744,14 @@ export const pressAcrossRebuild = async (page: Page, target: Locator, rebuild: (
     await page.mouse.up();
   }
 };
+
+/**
+ * The least size a touch target may measure: 44 px, less a hundredth of a pixel. Engines lay boxes out at sub-pixel
+ * precision (WebKit in 1/64 px units, and a box inside a scaled or animated layer reads back as a float), so a target
+ * that is 44 px by its CSS can measure 43.9999 px (#3917). The rule stays 44 px; the tolerance only absorbs that
+ * rounding and is far below one device pixel.
+ */
+export const touchTargetMin = 44 - 0.01;
 
 /**
  * Moves the pointer onto `position` inside `target` without scrolling, after checking that the target is the
@@ -646,77 +801,29 @@ export const hoverInPlace = async (target: Locator, position?: { x: number; y: n
   }
 };
 
+// `settled` ships with @k2b/ui/v2/testing, so apps measure their screens after the same wait; tests import it from here.
+export { settled };
+
 /**
- * Guards against state sampled before it settled (#1476, #1499).
- * Waits for fonts, the first resize delivery and its scheduled frame, running finite document-timeline animations, then two frames.
- * Infinite, scroll-driven, and paused animations are not waited for. A page that
- * keeps starting finite animations is not settled: this throws with their names,
- * and the test must wait for its own condition instead. Suites not about motion
- * pass `reducedMotion: "reduce"` to newPage/newContext themselves. Playwright's
- * pointer rests at the top left from the first page on, touch contexts included,
- * so content that arrives there later fades into hover; the error marks such
- * targets with `"hovered":true`.
+ * Waits until `condition` holds in the page. A miss fails with `what`, Playwright's own reason (a timeout, a closed
+ * page, a destroyed context; also kept as `cause`) and what the page reported by then, so a red run names its cause
+ * (#4121: a hydration wait failed after 362 ms with only empty page errors in its message). A page opened through
+ * launchBrowser() also names its scripts and documents that failed to load or were answered with 400 and above since
+ * it opened: a client module that never loaded is the usual reason a page never boots (#4402, #4393).
  */
-export const settled = async (page: Page): Promise<void> => {
-  const remaining = await page.evaluate(async () => {
-    await document.fonts.ready;
-    // MutationObserver can schedule the next frame; ResizeObserver reports after layout and schedules the frame
-    // after that. Include that first observation wave, once, before the snapshot. Later animation starts still fail.
-    await new Promise<void>((resolve) => {
-      const sizes = new ResizeObserver(() => {
-        sizes.disconnect();
-        requestAnimationFrame(() => resolve());
-      });
-      sizes.observe(document.documentElement);
-    });
-    const running = () =>
-      document
-        .getAnimations()
-        .filter(
-          (animation) =>
-            animation.timeline === document.timeline &&
-            animation.playState === "running" &&
-            Number.isFinite(animation.effect?.getComputedTiming().endTime),
-        );
-    const frames = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-    // A navigation the test triggered can start a document view transition a frame after it commits.
-    // Its user-agent animations belong to that navigation, not to a page that keeps animating, so they
-    // are awaited too, a bounded number of times. Any other animation that starts meanwhile still fails.
-    const viewTransition = (animation: Animation) =>
-      animation instanceof CSSAnimation &&
-      animation.animationName.startsWith("-ua-") &&
-      animation.effect instanceof KeyframeEffect &&
-      animation.effect.target === document.documentElement;
-    await Promise.allSettled(running().map((animation) => animation.finished));
-    await frames();
-    for (let round = 0; round < 3; round++) {
-      const pending = running();
-      if (!pending.length || !pending.every(viewTransition)) break;
-      await Promise.allSettled(pending.map((animation) => animation.finished));
-      await frames();
-    }
-    return running().map((animation) => {
-      const target = animation.effect instanceof KeyframeEffect ? animation.effect.target : null;
-      return {
-        target:
-          target instanceof Element
-            ? `${target.tagName.toLowerCase()}${target.id ? `#${target.id}` : ""}${Array.from(target.classList, (name) => `.${name}`).join("")}`
-            : null,
-        name:
-          animation instanceof CSSTransition
-            ? animation.transitionProperty
-            : animation instanceof CSSAnimation
-              ? animation.animationName
-              : animation.id,
-        currentTime: animation.currentTime,
-        hovered: target instanceof Element && target.matches(":hover"),
-      };
-    });
-  });
-  if (remaining.length) {
-    throw new Error(
-      `settled: the page kept animating; finite animations started while it settled: ${JSON.stringify(remaining)}. Wait for the test's own condition instead.`,
-    );
+export const waitInPage = async (page: Page, what: string, condition: () => unknown, reported: () => readonly string[] = () => []) => {
+  try {
+    await page.waitForFunction(condition);
+  } catch (cause) {
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    const evidence = bootEvidence.get(page);
+    const lines = [
+      ...(evidence?.failed.length ? [`scripts and documents that failed to load: ${evidence.failed.join(" | ")}`] : []),
+      ...(evidence?.refused.length ? [`scripts and documents answered with 400 and above: ${evidence.refused.join(" | ")}`] : []),
+    ];
+    const said = reported();
+    if (said.length > 0) lines.push(`the page reported: ${said.join(" | ")}`);
+    throw new Error([`${what}: ${reason}`, ...lines].join("\n"), { cause });
   }
 };
 
@@ -854,12 +961,18 @@ const originOf = (url: string): string | undefined => {
  * Ignores exactly one report: in WebKit, the refused load of a URL with the page's own origin while a goto, reload,
  * goBack, or goForward that the test started is running. A real CORS failure names another origin; it is reported,
  * as are unhandled rejections, refusals during navigations the page starts itself, and every other error.
- * The page must come from `launchBrowser()`, whose navigation calls this tracks.
+ * The page must come from `launchBrowser()`, whose navigation calls this tracks. One list per page: a harness that
+ * opens the page registers it at once (`openDemo`), and a later call returns that same list.
  */
+const errorsOf = new WeakMap<Page, string[]>();
+
 export const pageErrors = (page: Page): string[] => {
+  const known = errorsOf.get(page);
+  if (known) return known;
   const navigations = testNavigations.get(page);
   if (!navigations) throw new Error("pageErrors: open the page with launchBrowser(), whose goto, reload, goBack, and goForward it tracks.");
   const errors: string[] = [];
+  errorsOf.set(page, errors);
   page.on("pageerror", (error) => {
     // The split leaves the scheme in the name and drops one slash of the URL; joined again, it is WebKit's text.
     const joined = `${error.name}:/${error.message}`;

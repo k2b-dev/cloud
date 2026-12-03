@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
 import { redis, sql } from "../../runtime/clients";
 import { connections } from "../../runtime/connections";
@@ -7,6 +8,7 @@ import { MISSING_SETTING } from "../cache-fill";
 import { getIdentityRuntimeConfig, invalidateIdentityRuntimeConfig } from "../identity/runtime-config";
 import { requestCacheRedis } from "../request-cache-redis";
 import { buildProjectedUser } from "../session/user";
+import { coreSettings, createSettingsAPI } from "./api";
 import { decryptValue, encryptValue } from "./crypto";
 import { registerSettings } from "./defaults";
 import { get, loadCache, read, remove, set } from "./index";
@@ -36,6 +38,40 @@ suite("settings cache upgrade compatibility", () => {
   afterAll(async () => {
     await sql`DELETE FROM settings.entries WHERE key = ${key}`;
     await redis.del(cacheKey, `settings:${fallbackKey}`);
+  });
+  test("cached transaction reads use no SQL on a hit and never publish an uncommitted miss", async () => {
+    const probe = key + ".transaction";
+    const cache = `settings:${probe}`;
+    registerSettings([{ key: probe, kind: "string", default: "default", group: "test", description: "Cache transaction probe" }]);
+    const typed = createSettingsAPI<Record<string, { kind: "string"; default: string }>>();
+    const meter = await meterSql();
+    try {
+      await set(probe, "committed");
+      expect(await get<string>(probe)).toBe("committed");
+      await expect(
+        sql.begin(async (db) => {
+          await set(probe, "uncommitted", db);
+          const warm = await meter.during(async () => {
+            expect(await coreSettings.get<string>(probe, { cacheMissDb: db })).toBe("committed");
+            expect(await typed.get(probe, { cacheMissDb: db })).toBe("committed");
+          });
+          expect(warm).toEqual([]);
+          await redis.del(cache);
+          const cold = await meter.during(async () => {
+            expect(await coreSettings.get<string>(probe, { cacheMissDb: db })).toBe("uncommitted");
+            expect(await typed.get(probe, { cacheMissDb: db })).toBe("uncommitted");
+          });
+          expect(cold).toHaveLength(2);
+          expect(cold.every((statement) => statement.startsWith("SELECT key, value FROM settings.entries"))).toBeTrue();
+          expect(await redis.get(cache)).toBeNull();
+          throw new Error("Roll back the probe");
+        }),
+      ).rejects.toThrow("Roll back the probe");
+      expect(await get<string>(probe)).toBe("committed");
+    } finally {
+      await meter.close();
+      await remove(probe);
+    }
   });
   test("caches missing rows, invalidates after writes, and preserves false and null", async () => {
     expect(await readKey(key)).toBeUndefined();
@@ -74,6 +110,31 @@ suite("settings cache upgrade compatibility", () => {
       await redis.del(`settings:${appKey}`, unrelated);
     }
   });
+  test("startup migrates encrypted legacy cron values once and invalidates their cached value", async () => {
+    const cronKey = key + ".cron";
+    const stringKey = key + ".literal";
+    registerSettings([
+      { key: cronKey, kind: "cron", default: "0 12 * * *", group: "test", description: "Legacy cron probe" },
+      { key: stringKey, kind: "string", default: "", group: "test", description: "Literal probe" },
+    ]);
+    try {
+      const legacy = await encryptValue("0 9 * * 5-1");
+      await sql`INSERT INTO settings.entries(key,value) VALUES (${cronKey},${legacy}),(${stringKey},${legacy})`;
+      await redis.set(`settings:${cronKey}`, JSON.stringify("0 9 * * 5-1"));
+      await loadCache();
+      const [migrated] = await sql<{ value: string }[]>`SELECT value FROM settings.entries WHERE key=${cronKey}`;
+      expect(await decryptValue(migrated!.value)).toBe("0 9 * * 5,6,0,1");
+      expect(await get<string>(cronKey)).toBe("0 9 * * 5,6,0,1");
+      expect(await get<string>(stringKey)).toBe("0 9 * * 5-1");
+      await loadCache();
+      expect((await sql`SELECT value FROM settings.entries WHERE key=${cronKey}`)[0].value).toBe(migrated!.value);
+      await expect(set(cronKey, "0 9 * * 5-1")).rejects.toThrow("day-of-week ranges must ascend");
+    } finally {
+      await sql`DELETE FROM settings.entries WHERE key IN (${cronKey},${stringKey})`;
+      await invalidateSettingsCache([cronKey, stringKey]);
+    }
+  });
+
   test("reads existing JSON cache values and recovers corrupt values", async () => {
     await redis.set(cacheKey, JSON.stringify("existing deployment"));
     expect(await readKey(key)).toBe("existing deployment");

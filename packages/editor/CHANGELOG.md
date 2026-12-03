@@ -1,5 +1,75 @@
 # Changelog
 
+## [0.16.0](https://github.com/k2b-dev/cloud/compare/npm-editor-v0.15.1...npm-editor-v0.16.0) (2026-12-02)
+
+
+### Features
+
+* **ui:** a Markdown web link shows the host it leads to ([#4792](https://github.com/k2b-dev/cloud/issues/4792)) ([76176f2](https://github.com/k2b-dev/cloud/commit/76176f2f2d384b0e7d293fe8db262ac6d0917849))
+* **ui:** the Markdown editors' toolbars follow v2 inside a v2 screen ([#4243](https://github.com/k2b-dev/cloud/issues/4243)) ([1c7cdec](https://github.com/k2b-dev/cloud/commit/1c7cdec5fe997738fabc8a30c7abd32a5c96f187))
+
+
+### Bug Fixes
+
+* **editor:** the composer's head keeps the word before the recipient whole on a phone ([#4616](https://github.com/k2b-dev/cloud/issues/4616)) ([bf77f74](https://github.com/k2b-dev/cloud/commit/bf77f746b3fed6d3506d27ce49d7b1e4a49b4d00))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/stdlib bumped from 0.36.1 to 0.37.0
+    * @k2b/ui bumped from 0.66.0 to 0.67.0
+
+## [0.15.1](https://github.com/k2b-dev/cloud/compare/npm-editor-v0.15.0...npm-editor-v0.15.1) (2026-11-24)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/ui bumped from 0.65.0 to 0.66.0
+
+## [0.15.0](https://github.com/k2b-dev/cloud/compare/npm-editor-v0.14.0...npm-editor-v0.15.0) (2026-11-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* **ui:** @k2b/ui removes the flat build's Area, FactGroup, FieldGrid, FileName, FloatingPill, RowGroup and StatusRow components, the PlaceholderTone type and the flat options of DataTable, Placeholder, Section, AppWorkspace, Breadcrumbs, NoticeCard and StatusBadge; applications use the 0.63 building blocks again.
+
+### Bug Fixes
+
+* **apps:** Files, Grids, Weather, Contacts, Notebooks, FAQ and Gustav return to their look from before the flat build ([#4013](https://github.com/k2b-dev/cloud/issues/4013)) ([a51c840](https://github.com/k2b-dev/cloud/commit/a51c840ff17b05f27777ef3f374077523e292291))
+* **ui:** the app shell, tables and fields return to their look from before the flat build ([#4026](https://github.com/k2b-dev/cloud/issues/4026)) ([64d11cb](https://github.com/k2b-dev/cloud/commit/64d11cbd672de0713c4a03df4d60e86ac8942a93))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/stdlib bumped from 0.36.0 to 0.36.1
+    * @k2b/ui bumped from 0.64.0 to 0.65.0
+
+## [0.14.0](https://github.com/k2b-dev/cloud/compare/npm-editor-v0.13.0...npm-editor-v0.14.0) (2026-11-22)
+
+
+### Features
+
+* **notebooks:** notebooks is flat – a note is a reading column with pills, the overview a flat list ([#3947](https://github.com/k2b-dev/cloud/issues/3947)) ([9db30ba](https://github.com/k2b-dev/cloud/commit/9db30baade6f52b2d64c51edeed1efd37a058af3))
+* **ui:** flat tables, fields, sections, areas and alert cells ([#3902](https://github.com/k2b-dev/cloud/issues/3902)) ([7dcd200](https://github.com/k2b-dev/cloud/commit/7dcd200ec7f9bca06024daa01a45eb2ba3f3cca9))
+
+
+### Bug Fixes
+
+* **cloud:** a Cloud variant keeps its value when an app's own utility comes later ([#3970](https://github.com/k2b-dev/cloud/issues/3970)) ([8025e1e](https://github.com/k2b-dev/cloud/commit/8025e1ecea6e4001aad559294d294f598cabb513))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @k2b/ui bumped from 0.63.0 to 0.64.0
+
 ## [0.13.0](https://github.com/k2b-dev/cloud/compare/npm-editor-v0.12.2...npm-editor-v0.13.0) (2026-11-21)
 
 

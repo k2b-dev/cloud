@@ -2,14 +2,14 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContext, BrowserContextOptions, Page } from "playwright";
-import { browserName, hoverInPlace, launchBrowser } from "../../../test/browser";
+import { browserName, hoverInPlace, launchBrowser, touchTargetMin } from "../../../test/browser";
 
 // Keyboard use, focus, and whether anything moves are results of a real engine. The fixture is a conversation
 // composer whose emoji button opens EmojiPicker.Popover, as an application wires it, plus an inline picker.
 const ui = resolve(import.meta.dir, "../../..");
 const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8");
 const assets = "http://k2b-ui.test/";
-const fonts = ["plex.css", "tabler.css"]
+const fonts = ["onest.css", "tabler.css"]
   .map((file) => readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, `url($1${assets}`))
   .join("\n");
 
@@ -33,8 +33,9 @@ const unmount = render(
       get children() {
         if (options.inline) return createComponent(EmojiPicker, { onPick: (emoji) => window.state.picked.push(emoji) });
         return [
+          // The default composer keeps its emoji button beside the field; the conversation's waits behind "+".
           createComponent(Chat.Composer, {
-            variant: "conversation",
+            variant: "default",
             get value() {
               return draft();
             },
@@ -125,7 +126,7 @@ html, body { margin: 0; height: 100%; }
 </style></head><body class="k2b-ui" style="background:var(--k2b-surface)"><div id="app"></div></body></html>`,
   );
   await page.evaluate(async () => {
-    await Promise.all(["400 14px 'IBM Plex Sans'", "16px tabler-icons"].map((font) => document.fonts.load(font)));
+    await Promise.all(["400 14px 'Onest'", "16px tabler-icons"].map((font) => document.fonts.load(font)));
   });
   await page.addScriptTag({ content: `window.fixtureOptions = ${JSON.stringify(options)};` });
   // A phone's keyboard shrinks only the visual viewport; this one stands in for it, as no desktop engine has one.
@@ -397,7 +398,7 @@ describe(`EmojiPicker in ${browserName}`, () => {
     const picker = await page.locator(".k2b-emoji-picker").boundingBox();
     expect(picker!.width).toBeLessThanOrEqual(390 - 16);
     const cell = await page.locator(".k2b-emoji-picker__option").first().boundingBox();
-    expect(cell!.height).toBeGreaterThanOrEqual(44);
+    expect(cell!.height).toBeGreaterThanOrEqual(touchTargetMin);
     expect(cell!.width).toBeGreaterThanOrEqual(40);
     await page.locator(".k2b-emoji-picker__option", { hasText: "😂" }).first().tap();
     expect(await page.evaluate(() => state.picked)).toEqual(["😂"]);

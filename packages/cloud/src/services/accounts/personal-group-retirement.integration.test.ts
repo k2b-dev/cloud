@@ -126,7 +126,7 @@ suiteFor("database", "valkey")("personal group retirement", () => {
           for (const [key, value] of Object.entries(ipaConfig)) await set(key, value);
         }
         if (path === "self") {
-          const user = await loadCurrentUser({ userId: owner.id, groupsAdmin: [] });
+          const user = await loadCurrentUser({ userId: owner.id });
           if (!user) throw new Error("Missing fixture");
           expect((await accountsAppService.user.removeSelf({ user })).ok).toBe(true);
         } else if (path === "expired_guest") expect((await accountLifecycle.cleanupExpiredGuests()).failed).toBe(0);

@@ -1,11 +1,11 @@
 import { settingsService } from "@k2b/cloud/services";
-import type { SettingFieldDef } from "./_components/CoreSettingsForm.island";
+import type { SettingFieldDef } from "./_components/setting-field";
 
 /**
- * Pull the SettingFieldDef list for a given group from the global settings
- * registry. Returns entries with current values resolved (DB → env → default).
+ * Pull one group, or the whole global settings registry when group is undefined.
+ * Returns entries with current values resolved (DB → env → default).
  */
-export const buildEntries = async (group: string, locale: string): Promise<SettingFieldDef[]> => {
+export const buildEntries = async (group: string | undefined, locale: string): Promise<SettingFieldDef[]> => {
   const result = await settingsService.entry.list({ filter: { group }, locale });
   return result.items.map((item) => ({
     updatedAt: item.updatedAt,

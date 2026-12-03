@@ -14,6 +14,7 @@ import { shares, shareTokenHash } from "../data/shares";
 import { migrateSharing } from "../data/sharing-migration";
 import { sameUploadExecution, sameUploadOptions, uploads } from "../data/uploads";
 import { migrate } from "../migrate";
+import { sealCursor } from "./cursor-seal";
 import { FilesError } from "./errors";
 import { connectFilegate } from "./filegate-facade";
 import { createSharingService, type SharingAccess } from "./sharing";
@@ -267,10 +268,10 @@ suite("share authority, public privacy and durable inbox budgets", () => {
     await assertPrivateDatabase();
     await sql`CREATE SCHEMA IF NOT EXISTS auth`.simple();
     await sql`CREATE TABLE IF NOT EXISTS auth.access(id uuid PRIMARY KEY DEFAULT gen_random_uuid())`.simple();
-    await sql`CREATE TABLE IF NOT EXISTS auth.users(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),uid text,provider text,profile text,admin boolean,account_expires timestamptz)`.simple();
+    await sql`CREATE TABLE IF NOT EXISTS auth.users(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),uid text,provider text,profile text,status text NOT NULL DEFAULT 'active',is_admin boolean,account_expires timestamptz)`.simple();
     await migrate();
     await migrateAudit();
-    await sql`INSERT INTO auth.users(id,uid,provider,profile,admin) VALUES(${actor.user.id}::uuid,'alice','local','user',false) ON CONFLICT DO NOTHING`;
+    await sql`INSERT INTO auth.users(id,uid,provider,profile,is_admin) VALUES(${actor.user.id}::uuid,'alice','local','user',false) ON CONFLICT DO NOTHING`;
   });
   beforeEach(async () => {
     await sql`TRUNCATE filesv2.bases,filesv2.activity,filesv2.share_access,filesv2.share_access_daily,audit.events CASCADE`;
@@ -433,7 +434,7 @@ suite("share authority, public privacy and durable inbox budgets", () => {
   test("item administration is server-selected and every administrator revoke checks administration again", async () => {
     const link = await create({ kind: "download", paths: ["Docs/file.txt"], expiresIn: "unlimited" });
     const stranger: RequestActor = { ...actor, user: { ...actor.user, id: randomUUID() } };
-    await sql`INSERT INTO auth.users(id,uid,provider,profile,admin)
+    await sql`INSERT INTO auth.users(id,uid,provider,profile,is_admin)
       VALUES(${stranger.user.id}::uuid,'administrator','local','user',true)`;
     admin = true;
     const page = await service.listShares(testCall(stranger), { baseId: summary.id, path: "Docs/file.txt" });
@@ -527,14 +528,29 @@ suite("share authority, public privacy and durable inbox budgets", () => {
     await service.publicInboxCommit(token(first), opened.id);
     expect((await service.publicShare(token(first), "inbox")).uploadedNames).toEqual(["received.txt"]);
     expect((await service.publicShare(token(second), "inbox")).uploadedNames).toEqual([]);
+    // a continuation names no upload: it is sealed for its inbox, and an upload's ID or another inbox's cursor does not open
+    const own = sealCursor({ after: opened.id }, JSON.stringify(["inbox", first.id]));
+    expect((await service.publicShare(token(first), "inbox", { after: own })).uploadedNames).toEqual([]);
+    for (const after of [opened.id, sealCursor({ after: opened.id }, JSON.stringify(["inbox", second.id]))])
+      await expect(service.publicShare(token(first), "inbox", { after })).rejects.toMatchObject({ code: "cursor_invalid" });
   });
   test("shared folder pages filter unreadable children and reject paths outside the selection", async () => {
     const share = await create({ kind: "download", paths: ["Docs"] });
     deniedPaths.add("Docs/private.txt");
-    const page = await service.publicShare(token(share), "download", { path: "Docs", after: "old-page" });
+    const page = await service.publicShare(token(share), "download", { path: "Docs" });
     expect(page.items.map((item) => item.name)).toEqual(["public.txt"]);
-    expect(page.next).toBe("next-page");
-    expect(listCalls[0]).toEqual({ path: "home/alice/Docs", after: "old-page" });
+    // the continuation is sealed: it shows nothing of the storage's own, and continues only this share's folder
+    expect(page.next).toStartWith("c1.");
+    expect(page.next).not.toContain("next-page");
+    await service.publicShare(token(share), "download", { path: "Docs", after: page.next! });
+    expect(listCalls.at(-1)).toEqual({ path: "home/alice/Docs", after: "next-page" });
+    await expect(service.publicShare(token(share), "download", { path: "Docs", after: "old-page" })).rejects.toMatchObject({
+      code: "cursor_invalid",
+    });
+    const other = await create({ kind: "download", paths: ["Docs"] });
+    await expect(service.publicShare(token(other), "download", { path: "Docs", after: page.next! })).rejects.toMatchObject({
+      code: "cursor_invalid",
+    });
     expect((await service.publicShareDownload(token(share), "Docs/public.txt")).method).toBe("GET");
     await expect(service.publicShareDownload(token(share), "Docs/private.txt")).rejects.toMatchObject({ code: "forbidden" });
     await expect(service.publicShare(token(share), "download", { path: "Other" })).rejects.toMatchObject({ code: "not_found" });

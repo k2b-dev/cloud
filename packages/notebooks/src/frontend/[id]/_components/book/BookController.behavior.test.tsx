@@ -3,7 +3,15 @@ import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../../ui/test/dom";
 import { dispatchWorkspaceEvent } from "../sidebar/workspace-events";
-import { BOOK_SNAPSHOT_EVENT, type BookMetadata, type BookSnapshot } from "./book-state";
+import {
+  answerBookState,
+  BOOK_PAGER_EVENT,
+  BOOK_SNAPSHOT_EVENT,
+  type BookMetadata,
+  type BookPagerDetail,
+  type BookSnapshot,
+  requestBookState,
+} from "./book-state";
 
 const initial: BookMetadata = {
   href: "/app/notebooks/book01/notes/note01?mode=book",
@@ -44,7 +52,7 @@ describe("Book controller", () => {
     const globals = ["HTMLInputElement", "HTMLFormElement", "FormData", "CSS"] as const;
     const previous = globals.map((key) => Object.getOwnPropertyDescriptor(globalThis, key));
     globals.forEach((key) => Object.defineProperty(globalThis, key, { configurable: true, writable: true, value: dom.window[key] }));
-    dom.root.innerHTML = `<div class="notebook-book-shell"><div class="notebook-book-main"><span id="notebook-book-name">Handbook</span>
+    dom.root.innerHTML = `<div data-k2-workspace=""><div class="notebook-book-main"><span id="notebook-book-name">Handbook</span>
       <a id="second" href="/app/notebooks/book01/notes/note02?mode=book">Second</a>
       <a id="third" href="/app/notebooks/book01/notes/note03?mode=book">Third</a>
       <a id="toc" href="#heading">TOC</a>
@@ -66,7 +74,7 @@ describe("Book controller", () => {
       },
       { preconnect: originalFetch.preconnect },
     );
-    const { default: BookController } = await import("./BookController.island.tsx");
+    const { default: BookController } = await import("./BookController");
     const dispose = render(
       () => createComponent(BookController, { notebookId: "book01", initial: current }),
       dom.root.querySelector("#controller")!,
@@ -152,6 +160,44 @@ describe("Book controller", () => {
       await flush();
       expect(app.dom.root.querySelector<HTMLElement>("#notebook-book-history-warning")!.hidden).toBe(true);
     } finally {
+      app.cleanup();
+    }
+  });
+
+  test("an island that mounts after the reader moved on shows the page open now", async () => {
+    const app = await mount();
+    const sent: BookMetadata[] = [];
+    const onSnapshot = (event: Event) => sent.push((event as CustomEvent<BookMetadata>).detail);
+    const place = (id: string | null, next: string): BookPagerDetail => ({
+      selectedNoteId: id,
+      pager: { chapter: 1, chapters: 3, previous: null, next: { id: next, title: next } },
+    });
+    // the navigation answers with the place it reads from its levels
+    let navigation = place("note01", "note02");
+    const stop = answerBookState(() => window.dispatchEvent(new CustomEvent(BOOK_PAGER_EVENT, { detail: navigation })));
+    let dispose = () => {};
+    try {
+      // nothing happened yet, so nobody is told anything
+      window.addEventListener(BOOK_SNAPSHOT_EVENT, onSnapshot);
+      requestBookState();
+      expect(sent).toEqual([]);
+      app.click("second");
+      await flush();
+      app.requests.at(-1)!.resolve(Response.json(snapshot("note02", "Second")));
+      await flush();
+      navigation = place("note02", "note03");
+      // both events are gone before the pager's code arrives; it starts from what the page opened with
+      const { default: BookPager } = await import("./BookPager");
+      const host = document.createElement("div");
+      app.dom.root.append(host);
+      dispose = render(() => createComponent(BookPager, { notebookId: "book01", initial: place("note01", "note02"), part: "pager" }), host);
+      await flush();
+      expect(host.querySelector(".nb-book-pn-next")?.getAttribute("href")).toContain("/notes/note03");
+      expect(sent.at(-1)?.selectedNoteId).toBe("note02");
+    } finally {
+      dispose();
+      stop();
+      window.removeEventListener(BOOK_SNAPSHOT_EVENT, onSnapshot);
       app.cleanup();
     }
   });
@@ -269,28 +315,26 @@ describe("Book controller", () => {
     }
   });
 
-  test("loads GET tag filters without a document navigation and restores popstate", async () => {
+  test("loads GET forms of a note without a document navigation and restores popstate", async () => {
     const app = await mount();
     try {
       app.article.innerHTML =
-        '<form method="get" action="/app/notebooks/book01/tags/team"><input name="mode" value="book"><input name="search" value="a guide"></form>';
+        '<form method="get" action="/app/notebooks/book01/notes/note02"><input name="mode" value="book"><input name="blocks" value="3.2"></form>';
       const submit = new Event("submit", { bubbles: true, cancelable: true });
       app.article.querySelector("form")!.dispatchEvent(submit);
       expect(submit.defaultPrevented).toBe(true);
       await flush();
-      expect(app.requests[0]!.href).toBe("/app/notebooks/book01/tags/team?mode=book&search=a+guide");
+      expect(app.requests[0]!.href).toBe("/app/notebooks/book01/notes/note02?mode=book&blocks=3.2");
       app.requests[0]!.resolve(
         Response.json({
-          ...snapshot("note01"),
+          ...snapshot("note02"),
           href: app.requests[0]!.href,
-          selectedNoteId: null,
-          activeTag: "team",
-          html: "<h1>Tag results</h1>",
+          html: "<h1>Query page 2</h1>",
         }),
       );
       await flush();
-      expect(location.pathname).toEndWith("/tags/team");
-      expect(app.article.textContent).toBe("Tag results");
+      expect(location.pathname).toEndWith("/notes/note02");
+      expect(app.article.textContent).toBe("Query page 2");
       const state = { notebooksBookScroll: { top: 123, left: 0, windowX: 0, windowY: 0 } };
       history.replaceState(state, "", initial.href);
       const length = history.length;
@@ -406,39 +450,6 @@ describe("Book controller", () => {
         fallback.mockRestore();
         app.cleanup();
       }
-    }
-  });
-
-  test("keeps the text at the top of the article in place when the notebook navigation hides and shows", async () => {
-    const app = await mount();
-    const { NAVIGATION_VISIBILITY_EVENT, setNavigationHidden } = await import("../sidebar/navigation-visibility");
-    const main = app.article.closest<HTMLElement>(".notebook-book-main")!;
-    app.article.innerHTML = "<p>A long paragraph that the reader is halfway through.</p>";
-    const paragraph = app.article.querySelector("p")!;
-    // Layout stand-ins (the real rewrap runs in book-hidden-navigation.browser.test.ts): the port starts
-    // 100 px down, and the paragraph 800 px into the article takes 400 px, or 200 px while the article is wider.
-    let paragraphHeight = 400;
-    const rewrap = (event: Event) => {
-      paragraphHeight = (event as CustomEvent<{ hidden: boolean }>).detail.hidden ? 200 : 400;
-    };
-    const box = (top: number, height: number) => new app.dom.window.DOMRect(0, top, 600, height);
-    main.getBoundingClientRect = () => box(100, 600);
-    app.article.getBoundingClientRect = () => box(100 - main.scrollTop, 3000);
-    paragraph.getBoundingClientRect = () => box(900 - main.scrollTop, paragraphHeight);
-    window.addEventListener(NAVIGATION_VISIBILITY_EVENT, rewrap);
-    try {
-      // Half of the paragraph is scrolled out above the port.
-      main.scrollTo(0, 1000);
-      setNavigationHidden(true);
-      await Promise.resolve();
-      expect(main.scrollTop).toBe(900);
-      setNavigationHidden(false);
-      await Promise.resolve();
-      expect(main.scrollTop).toBe(1000);
-    } finally {
-      window.removeEventListener(NAVIGATION_VISIBILITY_EVENT, rewrap);
-      setNavigationHidden(false);
-      app.cleanup();
     }
   });
 });

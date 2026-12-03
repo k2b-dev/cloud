@@ -18,11 +18,16 @@ import { suiteFor, useMigratedDatabase } from "../../../../scripts/fixtures/test
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import { aiCapabilities } from "../capabilities";
 import { previewCodeActivation } from "./activation";
+import { listCodeAdminCodes } from "./admin";
 import { loadCodeChatPages, projectCodeChatPages } from "./chat-pages";
 import { chatPageManifest } from "./chat-pages.test-fixture";
+import { previewCodePolicy, readCodePolicySnapshot, updateCodePolicy } from "./policy";
+import { codePolicyPauseOutbox } from "./policy-outbox";
+import { codeRequestVersion } from "./requests";
 import { CODE_SETTINGS, codeSettings } from "./settings";
-import { readCodeVersion } from "./store";
+import { codeBundleHash, codeSourceHash, readCodeVersion } from "./store";
 import { readCodeVersionCards } from "./version-cards";
+import { setCodePaused } from "./versions";
 
 registerSsrTestPlugin({ dev: true, rootDir: mkdtempSync(join(tmpdir(), "cloud-gl-render-")) });
 const [{ loadCodePage }, { default: CodePage }, { LocaleProvider }] = await Promise.all([
@@ -76,21 +81,27 @@ suiteFor(
     const users = await Promise.all([accounts.users.get({ id: memberId }), accounts.users.get({ id: guestId })]);
     if (!users[0] || !users[1]) throw new Error("Missing viewer fixtures");
     [member, guest] = [users[0], users[1]];
-  });
+  }, 30_000);
   afterAll(async () => {
+    await codePolicyPauseOutbox.stop();
     setSystemTime();
     settings?.mockRestore();
     await database?.drop();
   });
-  async function fixture(person: User, grant: "owner" | "editor" | "reader") {
+  async function fixture(person: User, grant: "owner" | "editor" | "reader", policyRows: "read"[] = []) {
     const codeId = `c_viewer${++ordinal}`;
     const versionId = `ab000000-0000-4000-8001-${String(ordinal).padStart(12, "0")}`;
     const chat = await aiConversations.createConversation({ ownerUserId: person.id, title: "Fictional page chat" });
+    const hashes = {
+      ...chatPageManifest.hashes,
+      source: codeSourceHash({ "code.ts": "fixture" }, "code.ts"),
+      bundle: codeBundleHash("fixture"),
+    };
     await sql`INSERT INTO code.codes(id,owner_kind,owner_user_id,title,created_by,chat_conversation_id)
       VALUES(${codeId},'person',${grant === "owner" ? person.id : memberId}::uuid,'Fictional page',${memberId}::uuid,${chat.id}::uuid)`;
     await sql`INSERT INTO code.versions(id,code_id,number,source_files,bundle,source_hash,bundle_hash,manifest,source_bytes,bundle_bytes,created_by)
-      VALUES(${versionId}::uuid,${codeId},1,'{"code.ts":"fixture"}','fixture',${"a".repeat(64)},${"b".repeat(64)},
-        ${JSON.stringify(chatPageManifest)}::text::jsonb,7,7,${memberId}::uuid)`;
+      VALUES(${versionId}::uuid,${codeId},1,'{"code.ts":"fixture"}','fixture',${hashes.source},${hashes.bundle},
+        ${JSON.stringify({ ...chatPageManifest, policyRows, hashes })}::text::jsonb,7,7,${memberId}::uuid)`;
     await sql`UPDATE code.codes SET state='active',active_version_id=${versionId}::uuid WHERE id=${codeId}`;
     if (grant !== "owner") {
       await sql`WITH share AS (INSERT INTO auth.access(user_id,permission) VALUES(${person.id}::uuid,${grant === "editor" ? "write" : "read"}) RETURNING id)
@@ -164,6 +175,47 @@ suiteFor(
     }
   }
 
+  test("a manually paused page stays in chat handoffs", async () => {
+    const f = await fixture(member, "owner");
+    await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id=${f.codeId}`;
+    expect(
+      await loadCodeChatPages({ conversationId: f.conversationId, userId: memberId, signal: new AbortController().signal }),
+    ).toHaveLength(1);
+  });
+  test("a tighter policy replaces a manual pause, refuses the page and appears in admin", async () => {
+    const f = await fixture(member, "owner", ["read"]);
+    await sql`INSERT INTO code.version_submissions(version_id,code_id,binding) VALUES(${f.versionId}::uuid,${f.codeId},'{}')`;
+    await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id=${f.codeId}`;
+    const signal = new AbortController().signal;
+    const adminAuthority = authority(member);
+    if (adminAuthority.actor.kind !== "user") throw new Error("Expected member");
+    adminAuthority.actor.user = { ...adminAuthority.actor.user, roles: ["user", "admin"] };
+    const context = { authority: adminAuthority };
+    const current = await readCodePolicySnapshot();
+    const definition = {
+      ...current.definition,
+      preset: "custom" as const,
+      rules: current.definition.rules.map((rule) =>
+        rule.row === "read" && rule.groupId === null ? { ...rule, value: "admin" as const } : rule,
+      ),
+    };
+    const preview = await previewCodePolicy({ revision: current.revision, definition, limit: 50 }, context);
+    expect(preview.items.some((item) => item.codeId === f.codeId)).toBeTrue();
+    await updateCodePolicy({ revision: current.revision, definition }, context);
+    await codePolicyPauseOutbox.reconcile();
+    expect((await sql`SELECT state,pause_reason FROM code.codes WHERE id=${f.codeId}`)[0]).toMatchObject({
+      state: "paused",
+      pause_reason: "policy_changed",
+    });
+    await expect(codeRequestVersion(f.codeId)).rejects.toThrow();
+    await expect(setCodePaused(f.codeId, false, context)).rejects.toMatchObject({ code: "code_approval_required" });
+    expect(await loadCodeChatPages({ conversationId: f.conversationId, userId: memberId, signal })).toHaveLength(0);
+    expect((await listCodeAdminCodes({}, context)).items).toContainEqual(
+      expect.objectContaining({ id: f.codeId, status: "paused", pauseReason: "policy_changed" }),
+    );
+    await updateCodePolicy({ revision: (await readCodePolicySnapshot()).revision, definition: current.definition }, context);
+    await codePolicyPauseOutbox.reconcile();
+  });
   test("all page-producing read paths omit guest pages, including delegated reads and SSR", async () => {
     for (const grant of ["owner", "editor", "reader"] as const) {
       const f = await fixture(guest, grant);

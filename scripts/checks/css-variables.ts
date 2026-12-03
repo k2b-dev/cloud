@@ -4,13 +4,13 @@ import { isTestFile, listFiles } from "./files";
 import type { Finding, Rule } from "./rule";
 
 /**
- * A `var(--k2b-…)` or `var(--ui-…)` that nothing defines resolves to nothing: a removed token silently turns red text
+ * A `var(--k2b-…)`, `var(--k2-…)` (v2) or `var(--ui-…)` that nothing defines resolves to nothing: a removed token silently turns red text
  * black or drops a background. Every such use without a fallback names a custom property that some stylesheet
  * declares, or that code sets at runtime as a quoted name (a style object key or `setProperty`). Tests are skipped,
  * because they may name removed tokens on purpose.
  */
 const ROOTS = ["packages", "docs-site", "fixtures", "styles.css"];
-const NAME = String.raw`--(?:k2b|ui)-[\w-]*\w`;
+const NAME = String.raw`--(?:k2b|k2|ui)-[\w-]*\w`;
 const declaration = new RegExp(`(${NAME})\\s*:`, "g");
 // A style object key (`"--k2b-lane": value`) or `setProperty("--k2b-lane", …)`; a read such as `getPropertyValue` defines nothing.
 const runtime = new RegExp(String.raw`["'\`](${NAME})["'\`]\s*:|setProperty\(\s*["'\`](${NAME})["'\`]`, "g");
@@ -18,9 +18,16 @@ const use = new RegExp(`var\\(\\s*(${NAME})\\s*(,?)`, "g");
 
 const lineAt = (source: string, index: number) => source.slice(0, index).split("\n").length;
 
+/**
+ * Inputs that come from outside every stylesheet: the page or the platform sets the one colour of an app on the
+ * `@k2b/ui/v2` scope. v2.css reads it without a fallback on purpose: without it, the mixes made from it are invalid
+ * and their readers fall back to the blue of v2.
+ */
+const external = new Set(["--k2-app"]);
+
 export const rule: Rule = {
   name: "css-variables",
-  description: "Every var(--k2b-*) and var(--ui-*) without a fallback names a custom property that is defined",
+  description: "Every var(--k2b-*), var(--k2-*) and var(--ui-*) without a fallback names a custom property that is defined",
   run: async ({ workspaceRoot }) => {
     const files = ROOTS.flatMap((root) => {
       const path = join(workspaceRoot, root);
@@ -50,7 +57,7 @@ export const rule: Rule = {
         const name = match[1]!;
         // A fallback makes the property optional; a name built in a template, such as `--k2b-lane-${unit}`, is open.
         if (match[2] === "," || /[-$]/.test(source[(match.index ?? 0) + match[0].indexOf(name) + name.length] ?? "")) continue;
-        if (defined.has(name)) continue;
+        if (defined.has(name) || external.has(name)) continue;
         findings.push({
           file,
           line: lineAt(source, match.index ?? 0),

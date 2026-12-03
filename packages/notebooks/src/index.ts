@@ -3,11 +3,9 @@ import { type AuthContext, auth, middleware } from "@k2b/cloud/server";
 import { Hono } from "hono";
 import { websocket } from "hono/bun";
 import apiRoutes from "./api";
-import { recentNotesWidgetHandler } from "./api/widgets";
 import { notebooksCapabilities } from "./capabilities";
 import { app, ssr } from "./config";
 import pageRoutes, { adminPages as adminPageRoutes } from "./frontend";
-import { notebookHelp } from "./help";
 import { migrate } from "./migrate";
 import { notebooksService, reindexRuntime, snapshotRuntime, yjsSnapshotWorker } from "./service";
 import { snapshotAllowlist } from "./service/backup";
@@ -27,9 +25,7 @@ router.get("/admin/notebooks/*", auth.requireRole("*"), (c) => ssr.error(c, 404)
 const result = await app.start({
   capabilities: notebooksCapabilities,
   fetch: router.fetch,
-  help: notebookHelp,
   openapi: apiRoutes,
-  widgets: { recent: recentNotesWidgetHandler },
   lifecycle: {
     setup: async () => {
       await migrate();

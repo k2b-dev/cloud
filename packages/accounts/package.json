@@ -10,12 +10,12 @@
   },
   "scripts": {
     "typecheck": "tsc --checkers 2 -p tsconfig.json --noEmit --pretty false",
-    "test": "bun test --isolate --path-ignore-patterns '**/frontend/duplicate-emails/page.test.tsx' --path-ignore-patterns '**/test/**' ./src && bun test --isolate --preload ./test/solid-ssr-preload.ts ./src/frontend/duplicate-emails/page.test.tsx"
+    "test": "bun test --isolate --path-ignore-patterns '**/test/**' ./src"
   },
   "dependencies": {
     "@k2b/cloud": "workspace:*",
     "@k2b/ssr": "workspace:*",
-    "@k2b/stdlib": "catalog:",
+    "@k2b/stdlib": "workspace:*",
     "@k2b/ui": "workspace:*",
     "hono": "catalog:",
     "hono-openapi": "catalog:",

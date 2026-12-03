@@ -25,6 +25,7 @@ export const notebooksCapabilityPresentation: CapabilityPresentationCatalog = {
     "template.list": "Listed page templates",
     "tag.list": "Listed notebook tags",
     "tag.notes": "Listed notes by tag",
+    recent: "Listed recent notes",
   },
   sentences: {
     "annotation.create": {
@@ -117,6 +118,11 @@ export const notebooksCapabilityPresentation: CapabilityPresentationCatalog = {
         },
       },
       queries: {
+        recent: {
+          title: "Letzte Notizen",
+          doneTitle: "Letzte Notizen aufgelistet",
+          description: "Deine zuletzt geänderten Notizen.",
+        },
         "notebook.managers": {
           title: "Verwaltende ermitteln",
           description: "Eine begrenzte Seite von Personen mit aktuellen Verwaltungsrechten ermitteln.",
@@ -177,7 +183,7 @@ export const notebooksCapabilityPresentation: CapabilityPresentationCatalog = {
           input: {
             noteId: "Öffentliche notebooks.note-ID aus note.read, note.search oder dem Notizbuchbaum.",
             state: "Genauer Threadstatus; all umfasst jeden nicht gelöschten Thread.",
-            author: "UUID des Hauptautors (Benutzer oder Dienstkonto) oder me für den angemeldeten Akteur.",
+            author: "UUID des Hauptautors (Benutzer, Agent oder Dienstkonto) oder me für den angemeldeten Akteur.",
             cursor: "Undurchsichtiger nextCursor oder repliesNextCursor der vorherigen Seite.",
             limit: "Höchstzahl der Kommentare oder Antworten pro Seite, 1 bis 30; Bytegrenzen können die Seite kürzen.",
           },
@@ -314,6 +320,9 @@ export const notebooksCapabilityPresentation: CapabilityPresentationCatalog = {
             "scope.id": "Stabile Ressourcen-ID des Suchkontexts.",
             query: "Vom Benutzer eingegebener Suchtext. Leerer Text ist zulässig, wenn eine Facette die Abfrage einschränkt.",
             tags: "Von dieser Abfrage unterstützte kanonische Suchfacetten.",
+            refs: "Nur bei einer Abfrage mit lookup: bis zu 20 Ressourcen dieser App, die statt einer Suche beschrieben werden; gelöschte oder nicht lesbare fallen weg.",
+            "refs[].type": "Qualifizierter Ressourcentyp.",
+            "refs[].id": "Stabile Ressourcen-ID.",
             limit: "Maximale Anzahl der zurückzugebenden Ergebnisse.",
           },
           searchTags: {
@@ -366,6 +375,9 @@ export const notebooksCapabilityPresentation: CapabilityPresentationCatalog = {
             "scope.id": "Stabile Ressourcen-ID des Suchkontexts.",
             query: "Vom Benutzer eingegebener Suchtext. Leerer Text ist zulässig, wenn eine Facette die Abfrage einschränkt.",
             tags: "Von dieser Abfrage unterstützte kanonische Suchfacetten.",
+            refs: "Nur bei einer Abfrage mit lookup: bis zu 20 Ressourcen dieser App, die statt einer Suche beschrieben werden; gelöschte oder nicht lesbare fallen weg.",
+            "refs[].type": "Qualifizierter Ressourcentyp.",
+            "refs[].id": "Stabile Ressourcen-ID.",
             limit: "Maximale Anzahl der zurückzugebenden Ergebnisse.",
           },
           searchTags: {

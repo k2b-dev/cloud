@@ -1,19 +1,20 @@
-import type { DashboardRange } from "../../dashboard-contracts";
 import { SQL_MAX_BYTES, SQL_MAX_PARAMETERS, SQL_PARAMETER_MAX_BYTES } from "../../sql-params";
-import { dashboardRangeSearch } from "./dashboard-client";
-import { readDashboardRange } from "./dashboard-data";
 
-export type WorkspaceView = "overview" | "sources" | "sql" | "dashboards";
+/** A base opens on Sources. Old overview and dashboard paths are server redirects to the base, not views. */
+export type WorkspaceView = "sources" | "sql";
 export const PULSE_SIDEBAR_SQL_ID = "sql";
 export const PULSE_SETTINGS_TABS = ["general", "members", "retention", "usage", "danger"] as const;
 export type PulseSettingsTab = (typeof PULSE_SETTINGS_TABS)[number];
 export type WorkspaceRouteState = {
   view: WorkspaceView;
   sourceId: string;
-  dashboardId?: string;
-  dashboardRange?: DashboardRange;
   queryId?: string;
+  /** On `sources`: the fired alert the list marks. On `sql`: the alert whose SQL the console opens. */
   alertId?: string;
+  /** On `sources`: where the shown page of the list starts (`?offset=`), so reload and back show the same rows. */
+  offset?: number;
+  /** On `sql`: where the shown page of the saved queries beside the console starts (`?queries=`). */
+  queriesOffset?: number;
   sql?: string;
   params?: Record<string, string>;
   settings?: PulseSettingsTab;
@@ -46,16 +47,21 @@ export const readConsoleParams = (raw: unknown): Record<string, string> | null =
 export const readWorkspacePathState = (path: string, baseId: string): WorkspaceRouteState => {
   const url = new URL(path, "http://pulse.invalid");
   const basePath = `/app/pulse/${encodeURIComponent(baseId)}`;
-  let state: WorkspaceRouteState = { view: "overview", sourceId: "" };
+  let state: WorkspaceRouteState = { view: "sources", sourceId: "" };
   if (!baseId || (url.pathname !== basePath && !url.pathname.startsWith(`${basePath}/`))) return state;
   const [view, id] = url.pathname.slice(basePath.length).split("/").filter(Boolean);
-  if (view === "sources") state = { view: "sources", sourceId: decode(id ?? "") };
-  else if (view === "dashboards")
-    state = { view: "dashboards", sourceId: "", dashboardId: decode(id ?? ""), dashboardRange: readDashboardRange(path) };
-  else if (view === "sql") {
+  const alertId = url.searchParams.get("alert");
+  const validAlert = alertId && /^[A-Za-z0-9-]{6,36}$/.test(alertId) ? alertId : undefined;
+  if (!view || view === "sources") {
+    state = { view: "sources", sourceId: decode(id ?? "") };
+    if (!state.sourceId && validAlert) state.alertId = validAlert;
+    const offset = Number(url.searchParams.get("offset") ?? 0);
+    if (Number.isSafeInteger(offset) && offset > 0) state.offset = offset;
+  } else if (view === "sql") {
     state = { view: "sql", sourceId: "", queryId: decode(id ?? ""), sql: undefined, params: {} };
-    const alertId = url.searchParams.get("alert");
-    if (!state.queryId && alertId && /^[A-Za-z0-9-]{6,36}$/.test(alertId)) state.alertId = alertId;
+    const queriesOffset = Number(url.searchParams.get("queries") ?? 0);
+    if (Number.isSafeInteger(queriesOffset) && queriesOffset > 0) state.queriesOffset = queriesOffset;
+    if (!state.queryId && validAlert) state.alertId = validAlert;
     if (!state.queryId && !state.alertId) state.sql = "";
     if (`${url.pathname}${url.search}`.length <= MAX_PULSE_WORKSPACE_HREF_LENGTH) {
       const sql = url.searchParams.get("sql");
@@ -78,16 +84,16 @@ export const buildPulseWorkspaceHref = ({ baseId, state }: WorkspaceHrefOptions)
   if (!baseId) return "/app/pulse";
   const base = `/app/pulse/${encodeURIComponent(baseId)}`;
   const path =
-    state.view === "overview"
-      ? base
-      : state.view === "dashboards"
-        ? `${base}/dashboards${state.dashboardId ? `/${encodeURIComponent(state.dashboardId)}` : ""}`
-        : state.view === "sql"
-          ? `${base}/sql${state.queryId ? `/${encodeURIComponent(state.queryId)}` : ""}`
-          : `${base}/sources${state.sourceId ? `/${encodeURIComponent(state.sourceId)}` : ""}`;
-  const search = new URLSearchParams(state.view === "dashboards" ? dashboardRangeSearch(state.dashboardRange ?? {}) : undefined);
+    state.view === "sql"
+      ? `${base}/sql${state.queryId ? `/${encodeURIComponent(state.queryId)}` : ""}`
+      : state.sourceId
+        ? `${base}/sources/${encodeURIComponent(state.sourceId)}`
+        : base;
+  const search = new URLSearchParams();
   if (state.settings) search.set("settings", state.settings);
+  if (state.view === "sql" && state.queriesOffset) search.set("queries", String(state.queriesOffset));
   if (state.view === "sql" && state.alertId && !state.queryId) search.set("alert", state.alertId);
+  if (state.view === "sources" && state.alertId && !state.sourceId) search.set("alert", state.alertId);
   const fallback = `${path}${search.size ? `?${search}` : ""}`;
   if (state.view === "sql" && !state.alertId) {
     if (state.sql !== undefined && bytes(state.sql) <= SQL_MAX_BYTES) search.set("sql", state.sql);

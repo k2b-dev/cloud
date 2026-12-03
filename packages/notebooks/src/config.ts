@@ -18,7 +18,6 @@ export const app = defineApp({
       de: {
         name: "Notizbücher",
         description: "Gemeinsam bearbeitete Notizbücher mit strukturierten Notizen und Echtzeitsynchronisierung.",
-        widgets: { recent: { title: "Letzte Notizen", description: "Deine zuletzt geänderten Notizen." } },
       },
     },
   },
@@ -36,24 +35,11 @@ export const app = defineApp({
   skills: SKILLS,
   adminHref: "/admin/notebooks",
   nav: {
-    href: "/app/notebooks?recent=true",
+    href: "/app/notebooks",
     match: "/app/notebooks",
     section: "primary",
     requiresAuth: true,
   },
-  widgets: [
-    {
-      id: "recent",
-      path: "/api/notebooks/widget/recent",
-      title: "Recent notes",
-      description: "Your most recently changed notes.",
-      sizes: ["medium", "large"],
-      defaultSize: "medium",
-      suggest: true,
-      // Recommended before sizes existed; the dashboard reads it only to convert boards saved then.
-      presentation: { defaultSpan: "wide" },
-    },
-  ],
   openapi: "/api/notebooks/openapi.json",
   routes: ["/api/notebooks", "/app/notebooks", "/admin/notebooks", "/public/notebooks"],
   settings: {

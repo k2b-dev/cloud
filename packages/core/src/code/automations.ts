@@ -71,7 +71,7 @@ export const schedulerNextRun = async (codeId: string, entrypoint: string): Prom
     codeRunScheduler().get({ id: codeScheduleId(codeId, entrypoint) }),
     Bun.sleep(NEXT_RUN_BUDGET_MS).then(() => null),
   ]);
-  return info ? info.nextRunAt.toISOString() : null;
+  return info?.nextRunAt?.toISOString() ?? null;
 };
 
 /**

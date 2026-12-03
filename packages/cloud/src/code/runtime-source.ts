@@ -22,6 +22,71 @@ const db = Object.freeze({
   exec: (sql, params = []) => invoke("db.exec", { sql, params }),
   batch: statements => invoke("db.batch", { statements: statements.map(({ sql, params = [] }) => ({ sql, params })) }),
 });
+// Reads never issue a schema write: bridge Actions are automatic-retry boundaries.
+async function kvExists() {
+  return (await db.query("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='code_kv'")).length !== 0;
+}
+let kvReady;
+function prepareKv() {
+  return kvReady ??= db.exec("CREATE TABLE IF NOT EXISTS code_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    .catch(error => { kvReady = undefined; throw error; });
+}
+function kvKey(key, prefix = false) {
+  if (typeof key !== "string" || (!prefix && key.length === 0) || key.length > manifest.kvLimits.keyLength)
+    throw new CodeError("code_kv_key", 400, "Use a nonempty key of at most " + manifest.kvLimits.keyLength + " UTF-16 code units (a list prefix may be empty).");
+}
+function kvJson(value, ancestors = new Set()) {
+  if (value === null || typeof value === "string" || typeof value === "boolean" ||
+      (typeof value === "number" && Number.isFinite(value))) return;
+  if (typeof value !== "object" || ancestors.has(value)) throw new Error("Not JSON");
+  const prototype = Object.getPrototypeOf(value);
+  if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null) throw new Error("Not plain JSON");
+  ancestors.add(value);
+  for (const entry of Array.isArray(value) ? value : Object.values(value)) kvJson(entry, ancestors);
+  ancestors.delete(value);
+}
+const kv = Object.freeze({
+  async get(key) {
+    kvKey(key);
+    if (!await kvExists()) return undefined;
+    const rows = await db.query("SELECT value FROM code_kv WHERE key = ?", [key]);
+    if (!rows.length) return undefined;
+    try { return JSON.parse(rows[0].value); }
+    catch { throw new CodeError("code_kv_value", 400, "The stored kv value is not valid JSON. Repair or delete it."); }
+  },
+  async set(key, value) {
+    kvKey(key);
+    let json;
+    try {
+      kvJson(value);
+      json = JSON.stringify(value);
+    } catch { throw new CodeError("code_kv_value", 400, "Use plain JSON values without cycles, undefined, non-finite numbers or class instances."); }
+    if (new TextEncoder().encode(json).byteLength > manifest.kvLimits.valueBytes)
+      throw new CodeError("code_kv_value", 400, "The JSON kv value exceeds " + manifest.kvLimits.valueBytes + " UTF-8 bytes.");
+    await prepareKv();
+    await db.exec("INSERT INTO code_kv(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [key, json]);
+  },
+  async delete(key) {
+    kvKey(key);
+    if (!await kvExists()) return;
+    await db.exec("DELETE FROM code_kv WHERE key = ?", [key]);
+  },
+  async list(prefix = "", options = {}) {
+    kvKey(prefix, true);
+    const limit = options?.limit === undefined ? manifest.kvLimits.listLimit : options.limit;
+    if (!options || typeof options !== "object" || Array.isArray(options) ||
+        !Number.isInteger(limit) || limit < 1 || limit > manifest.kvLimits.listLimit)
+      throw new CodeError("code_kv_limit", 400, "Use a kv list limit from 1 to " + manifest.kvLimits.listLimit + ".");
+    const after = options.after;
+    if (after !== undefined) kvKey(after);
+    if (!await kvExists()) return [];
+    // 0xFF sorts after every valid UTF-8 suffix, including U+10FFFF.
+    const rows = await db.query("SELECT key FROM code_kv WHERE key >= max(?1, ?2) AND key <> ?2" +
+      " AND key < ?1 || CAST(x'FF' AS TEXT) AND instr(key, ?1) = 1 ORDER BY key COLLATE BINARY LIMIT ?3",
+      [prefix, after ?? "", limit]);
+    return rows.map(row => row.key);
+  },
+});
 // The loader binds the run-local output object, never a second bridge or credential.
 const logger = Object.freeze(Object.fromEntries(["info", "warn", "error", "step"].map(method => [method, (...args) => {
   if (!bridge?.logger) throw new CodeError("code_sdk_bridge_unbound");
@@ -188,7 +253,8 @@ app.on = (...args) => {
 for (const method of ["get", "post", "put", "delete", "all"]) app[method] = (path, second, third) => {
   const [handler, options] = typeof second === "function" ? [second, third] : [third, second];
   if (typeof path !== "string" || typeof handler !== "function") throw new CodeError("code_sdk_invalid_route");
-  const route = { method: method.toUpperCase(), path, public: options?.public === true, ...(options?.layout === "plain" ? { layout: "plain" } : {}) };
+  const route = { method: method.toUpperCase(), path, public: options?.public === true, ...(options?.layout === "plain" ? { layout: "plain" } : {}),
+    ...(options?.audience === "owner-data" ? { audience: "owner-data" } : {}) };
   const entrypoint = "route:" + route.method + ":" + path;
   if (routes.some(value => value.entrypoint === entrypoint)) throw new CodeError("code_sdk_duplicate_route");
   routes.push({ entrypoint, route, handler, middleware: [...middleware] });
@@ -213,11 +279,80 @@ const http = Object.freeze({
       text, json: async () => JSON.parse(await text()) });
   },
 });
-// Pages that the SDK's blocks built; c.page draws only these, never a hand-written description.
-const builtPages = new WeakSet();
+// A page is HTML that only the html tag makes; Cloud shows it in a sandboxed frame. A plain string never becomes a page.
+const htmlValues = new WeakSet();
+const htmlEscapes = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;", "\x60": "&#96;" };
+const htmlValue = text => { const value = Object.freeze({ text }); htmlValues.add(value); return value; };
+const htmlPart = value => {
+  if (value === null || value === undefined || value === false) return "";
+  if (htmlValues.has(value)) return value.text;
+  if (Array.isArray(value)) return value.map(htmlPart).join("");
+  if (typeof value === "string") return value.replace(/[&<>"'\x60]/g, char => htmlEscapes[char]);
+  if (typeof value === "number" || typeof value === "bigint" || value === true) return String(value);
+  throw new CodeError("code_html_value", 500, "A page value is text, a number, html or a list of them. Format objects and dates first, and await promises.");
+};
+function html(strings, ...values) {
+  if (!Array.isArray(strings) || !Array.isArray(strings.raw)) throw new CodeError("code_html_tag", 500, "Use html as a tag in front of a template literal.");
+  let text = strings[0] ?? strings.raw[0];
+  for (let index = 0; index < values.length; index++) text += htmlPart(values[index]) + (strings[index + 1] ?? strings.raw[index + 1]);
+  return htmlValue(text);
+}
+const raw = text => {
+  if (typeof text !== "string") throw new CodeError("code_html_value", 500, "raw() takes text.");
+  return htmlValue(text);
+};
+// JSON that stays data inside <script> and in text: no "<", ">", "&" or line separator can end the element.
+const inlineJson = value => {
+  const text = JSON.stringify(value);
+  if (text === undefined) throw new CodeError("code_html_value", 500, "inlineJson() takes a JSON value.");
+  return htmlValue(text.replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029"));
+};
+// One transport chunk, independent of file size. Pulling the next chunk advances the source.
+function fileStream(body) {
+  const encoder = new TextEncoder();
+  const reader = body instanceof ReadableStream ? body.getReader() : null;
+  let released = false;
+  const closeReader = async () => {
+    if (!reader || released) return;
+    released = true;
+    try { await reader.cancel(); } finally { reader.releaseLock(); }
+  };
+  const source = reader ? { async *[Symbol.asyncIterator]() {
+    try { while (true) { const part = await reader.read(); if (part.done) return; yield part.value; } }
+    finally { await closeReader(); }
+  } } : body;
+  const chunks = (async function* () {
+    let buffer = new Uint8Array(manifest.fileChunkBytes), used = 0;
+    for await (const value of source) {
+      if (typeof value !== "string" && !(value instanceof Uint8Array))
+        throw new CodeError("code_file_body", 500, "A file chunk must be text or a Uint8Array.");
+      // Encode strings in bounded pieces, preserving surrogate pairs across piece boundaries.
+      const parts = typeof value === "string" ? (function* () {
+        for (let start = 0; start < value.length;) {
+          let end = Math.min(start + 16384, value.length);
+          if (end < value.length && /[\uD800-\uDBFF]/.test(value[end - 1])) end--;
+          yield encoder.encode(value.slice(start, end)); start = end;
+        }
+      })() : [value];
+      for (const bytes of parts) for (let offset = 0; offset < bytes.length;) {
+        const size = Math.min(buffer.length - used, bytes.length - offset);
+        buffer.set(bytes.subarray(offset, offset + size), used); used += size; offset += size;
+        if (used === buffer.length) { yield buffer; buffer = new Uint8Array(manifest.fileChunkBytes); used = 0; }
+      }
+    }
+    if (used) yield buffer.subarray(0, used);
+  })();
+  return new ReadableStream({
+    async pull(controller) {
+      try { const part = await chunks.next(); if (part.done) controller.close(); else controller.enqueue(part.value); }
+      catch (error) { controller.error(error); }
+    },
+    async cancel() { await closeReader(); await chunks.return(); },
+  }, { highWaterMark: 0 });
+}
 const __codeSdk = Object.freeze({
-  markPage: page => { builtPages.add(page); return page; },
-  namespaces, chat, owner, app, secrets, http, db, logger, CodeError,
+  html, raw, inlineJson,
+  namespaces, chat, owner, app, secrets, http, db, kv, logger, CodeError,
   bind(cloud) {
     if (bridge || !cloud || typeof cloud.call !== "function") throw new CodeError("code_sdk_invalid_bridge");
     bridge = cloud;
@@ -246,34 +381,16 @@ const __codeSdk = Object.freeze({
           json: () => raw.json(), text: () => raw.text(), formData: () => raw.formData() },
         json: (value, code = 200) => output({ kind: "json", status: status(code), body: JSON.stringify(value) }),
         text: (value, code = 200) => output({ kind: "text", status: status(code), body: String(value) }),
-        page: tree => {
-          const ancestors = new Set(); let count = 0; let bytes = 0;
-          const visit = (value, depth) => {
-            if (++count > manifest.pageLimits.bytes || depth > manifest.pageLimits.depth * 3) throw new CodeError("code_page_limit");
-            if (typeof value === "string") { bytes += new TextEncoder().encode(value).byteLength; if (bytes > manifest.pageLimits.bytes) throw new CodeError("code_page_limit"); return; }
-            if (value === null || typeof value === "boolean" || (typeof value === "number" && Number.isFinite(value))) return;
-            if (typeof value !== "object" || ancestors.has(value)) throw new CodeError("code_page_data_only");
-            if (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null && !Array.isArray(value)) throw new CodeError("code_page_data_only");
-            ancestors.add(value);
-            for (const key of Reflect.ownKeys(value)) {
-              if (Array.isArray(value) && key === "length") continue;
-              const descriptor = Object.getOwnPropertyDescriptor(value, key);
-              if (typeof key !== "string" || !descriptor.enumerable || !Object.hasOwn(descriptor, "value")) throw new CodeError("code_page_data_only");
-              // An optional prop set to undefined is absent, as in JSON; a hole in a list stays an error.
-              if (descriptor.value === undefined && !Array.isArray(value)) continue;
-              bytes += new TextEncoder().encode(key).byteLength;
-              if (bytes > manifest.pageLimits.bytes) throw new CodeError("code_page_limit");
-              visit(descriptor.value, depth + 1);
-            }
-            ancestors.delete(value);
-          };
-          if (!builtPages.has(tree)) throw new CodeError("code_page_blocks");
-          visit(tree, 0);
-          if (tree.kind !== "Page" || tree.version !== 1) throw new CodeError("code_page_root");
-          if (new TextEncoder().encode(JSON.stringify(tree)).byteLength > manifest.pageLimits.bytes) throw new CodeError("code_page_limit");
-          return output({ kind: "page", status: 200, tree });
-        },
         redirect: (location, code = 303) => output({ kind: "redirect", status: code, location }),
+        file: (body, options = {}) => {
+          const name = typeof options.name === "string" && options.name.trim() ? options.name.trim().slice(0, 200) : "download";
+          const type = typeof options.type === "string" && options.type ? options.type.slice(0, 200) : "application/octet-stream";
+          const bytes = body instanceof Uint8Array ? body : body instanceof ArrayBuffer ? new Uint8Array(body) : null;
+          const source = bytes ? [bytes] : typeof body === "string" ? [body] : body;
+          if (!source || !(source instanceof ReadableStream) && typeof source[Symbol.asyncIterator] !== "function" && typeof source[Symbol.iterator] !== "function")
+            throw new CodeError("code_file_body", 500, "c.file takes text, bytes or a stream of text and bytes.");
+          return output({ kind: "file", status: 200, name, type, body: fileStream(source) });
+        },
       };
       const path = input.path.split("/").map(segment => decodeURIComponent(segment)).join("/");
       const chain = registered.middleware.filter(value => value.path === "/" || path === value.path || path.startsWith(value.path + "/"));
@@ -302,6 +419,10 @@ const __codeSdk = Object.freeze({
         }
       };
       const response = await dispatch(0);
+      if (htmlValues.has(response)) {
+        if (new TextEncoder().encode(response.text).byteLength > manifest.htmlBytes) throw new CodeError("code_page_limit");
+        return { kind: "html", status: 200, body: response.text };
+      }
       const result = routeResponses.get(response);
       if (!result) throw new CodeError("code_invalid_response");
       return result;

@@ -905,9 +905,9 @@ export async function measureBrowsers(setup: Setup, section: BrowserSection, sav
     };
     if (setup.pageChanges) {
       section.pageChanges = {
-        gates: { desktopMs: 203, phoneMs: 821, panelChanges: 20 },
+        gates: { desktopMs: 203, phoneMs: 821 },
         profiles: [],
-        sequence: { status: "skipped", reason: "Not measured yet", snapshots: [], first20PanelReloads: 0, first20DocumentLoads: 0 },
+        sequence: { status: "skipped", reason: "Not measured yet", snapshots: [], first20DocumentLoads: 0 },
       };
       await measurePageChanges(
         { signal: setup.signal, origin: setup.api.origin, cookie: setup.api.cookie, mailboxId: setup.mailbox.shortId },

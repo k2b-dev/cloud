@@ -1,0 +1,6 @@
+### Document to Markdown landed below its approved mockup
+
+- **What happened:** The Document to Markdown tool reached `main` with its file name twice (in the path and again in the head below it), an untinted file head, preview headings in the page's 18 px lead, a quote's table shown as a list, and a section line that ended in the middle of the Markdown column. Design QA rated it 8 of 12 against the mockup.
+- **Root cause:** The screen was rebuilt from @k2b/ui parts instead of the mockup's markup: Prose renders a document's `#` as its 18 px lead, sections draw their bottom line where their content ends, and the file head had no tinted form. The side-by-side fixture had a list where the mockup has a table, and the clearance looked at two of seven images.
+- **Error class:** A screen rebuilt from shared parts and cleared against its mockup with fixtures and images that do not show every part the mockup draws.
+- **Guard:** The screen is now ported from the mockup (`styles/document-markdown.port.css`, scoped to `.dm` in a Canvas). `document-markdown.render.test.tsx` checks that the file's name stands once and not in the path, and that the tinted head carries kind, sizes and "nothing stored"; `tools-v2.browser.test.ts` runs axe on the ported screen at 1440 and 390 px, and the harness quote carries a real Markdown table.

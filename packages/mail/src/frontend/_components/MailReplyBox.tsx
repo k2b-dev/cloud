@@ -36,6 +36,8 @@ import {
   writeMailReplyNote,
 } from "./mail-reply-box";
 import { mailReplyBoxMessages } from "./mail-reply-box-messages";
+import type { MailReplyFrame } from "./mail-reply-frame";
+import { forwardLeavesAttachmentsOut } from "./mail-security-finding";
 
 type ComposerModule = typeof import("./MailComposer");
 type ComposerParts = { Composer: ComposerModule["default"]; signatures: MailComposerSignatures };
@@ -91,6 +93,9 @@ type PendingAction = { kind: "append" | "quote"; text: string } | { kind: "sendA
 
 class NoVerifiedSender extends Error {}
 
+/** The modes a frame offers as one choice, in the order of the v1 menu. */
+const frameModes = ["reply", "reply_all", "forward", "note"] as const satisfies readonly MailReplyMode[];
+
 /** What the reader asks of the box: Reply, Reply all, Forward, a quote, or a draft that must stand in it. */
 export type MailReplyBoxApi = {
   open: (mode: MailReplyMode, options?: { message?: MailWorkspaceMessage; quote?: string }) => void;
@@ -129,6 +134,8 @@ export default function MailReplyBox(props: {
   onReconcile: () => Promise<void>;
   onExplainSenderUnavailable: () => void;
   register: (api: MailReplyBoxApi) => void;
+  /** Another presentation of the open draft and its loading place (the Mail v2); every rule of the box stays. */
+  frame?: MailReplyFrame;
 }) {
   const locale = useLocale();
   const t = createMemo(() => mailReplyBoxMessages.resolve([locale()]).t);
@@ -236,6 +243,7 @@ export default function MailReplyBox(props: {
   ): Promise<MailDraftSeed> => {
     const senderIdentityId = verifiedIdentity(message);
     if (!senderIdentityId) throw new NoVerifiedSender();
+    const leavesAttachmentsOut = forwardLeavesAttachmentsOut(intent, message);
     const response = await apiClient.mailboxes[":mailboxId"]["draft-seeds"].$post({
       param: { mailboxId: props.mailboxId },
       json: {
@@ -255,7 +263,7 @@ export default function MailReplyBox(props: {
             // with a quoted selection carries that instead.
             quoteSource: intent === "forward" || quoted ? null : { locale: locale(), timeZone: props.dateConfig.timeZone ?? "UTC" },
             sourceMessageId: message.id,
-            includeSourceAttachments: intent === "forward" && message.attachments.length > 0,
+            includeSourceAttachments: intent === "forward" && message.attachments.length > 0 && !leavesAttachmentsOut,
           },
         },
       },
@@ -783,8 +791,16 @@ export default function MailReplyBox(props: {
     </Dropdown.Root>
   );
 
+  // A forward of a message whose links a policy turns off goes without its attachments: one line in the box says so.
+  const attachmentsLeftOut = () => forwardLeavesAttachmentsOut(mailMode(), sourceMessage());
   const Banner = () => (
     <>
+      <Show when={attachmentsLeftOut()}>
+        <div class="mail-reply-box-line" role="status" data-mail-reply-attachments-left-out>
+          <i class="ti ti-paperclip" aria-hidden="true" />
+          <span class="min-w-0 flex-1">{t().attachmentsLeftOut}</span>
+        </div>
+      </Show>
       <Show when={consolidated() > 0}>
         <div class="mail-reply-box-line" role="status" data-mail-reply-consolidated>
           <i class="ti ti-info-circle" aria-hidden="true" />
@@ -886,6 +902,29 @@ export default function MailReplyBox(props: {
     box: {
       modeMenu: () => <ModeMenu />,
       banner: () => <Banner />,
+      frame: props.frame && {
+        ...props.frame,
+        mode: {
+          icon: () => modeIcon(mode()).replace(/^ti-/, ""),
+          label: () => t().changeMode({ mode: modeLabel(mode()) }),
+          value: mode,
+          // The same modes as the v1 menu: Reply all only when someone else was addressed, the note with its hint.
+          options: () =>
+            frameModes
+              .filter((value) => value !== "reply_all" || props.canReplyAll)
+              .map((value) => ({
+                label: modeLabel(value),
+                value,
+                icon: modeIcon(value).replace(/^ti-/, ""),
+                ...(value === "note" ? { meta: t().modeNoteHint } : {}),
+              })),
+          choose: (value) => {
+            const next = frameModes.find((candidate) => candidate === value);
+            if (next) chooseMode(next);
+          },
+          disabled: switching,
+        },
+      },
       suspended: () => mode() === "note",
       holdCreate: hold,
       autofocus: current.autofocus,
@@ -920,7 +959,13 @@ export default function MailReplyBox(props: {
   };
 
   return (
-    <div ref={frame} class="mail-reply-box-frame" data-mail-reply-box-frame data-mode={mode()}>
+    <div
+      ref={frame}
+      class="mail-reply-box-frame"
+      data-mail-reply-box-frame
+      data-mode={mode()}
+      data-presentation={props.frame ? "frame" : undefined}
+    >
       <Show when={scheduled() && detachedId() === null}>
         <section class="mail-reply-box mail-reply-box-state" data-mail-reply-box="scheduled" aria-label={t().boxLabel}>
           <i class="ti ti-clock" aria-hidden="true" />
@@ -952,32 +997,49 @@ export default function MailReplyBox(props: {
           keyed
           fallback={
             <Show when={mode() !== "note"}>
-              <section
-                class="mail-reply-box mail-reply-box-pending"
-                data-mail-reply-box="pending"
-                aria-label={t().boxLabel}
-                aria-busy={!loadError() && !noSender()}
+              <Show
+                // A frame keeps its resting composer while the draft loads, so the thread below never moves.
+                when={!props.frame?.pending || loadError() || noSender()}
+                fallback={
+                  <div data-mail-reply-box="pending" aria-busy="true">
+                    {props.frame?.pending?.()}
+                  </div>
+                }
               >
                 <Show
-                  when={loadError() || noSender()}
+                  when={noSender() && props.frame?.blocked}
                   fallback={
-                    <div class="mail-reply-box-skeleton" aria-hidden="true">
-                      <span />
-                      <span />
-                      <span />
-                    </div>
+                    <section
+                      class="mail-reply-box mail-reply-box-pending"
+                      data-mail-reply-box="pending"
+                      aria-label={t().boxLabel}
+                      aria-busy={!loadError() && !noSender()}
+                    >
+                      <Show
+                        when={loadError() || noSender()}
+                        fallback={
+                          <div class="mail-reply-box-skeleton" aria-hidden="true">
+                            <span />
+                            <span />
+                            <span />
+                          </div>
+                        }
+                      >
+                        <Placeholder
+                          state="error"
+                          variant="compact"
+                          align="left"
+                          title={noSender() ? t().noSender : t().loadFailed}
+                          description={loadError() ?? undefined}
+                          onRetry={noSender() ? props.onExplainSenderUnavailable : () => settle()}
+                        />
+                      </Show>
+                    </section>
                   }
                 >
-                  <Placeholder
-                    state="error"
-                    variant="compact"
-                    align="left"
-                    title={noSender() ? t().noSender : t().loadFailed}
-                    description={loadError() ?? undefined}
-                    onRetry={noSender() ? props.onExplainSenderUnavailable : () => settle()}
-                  />
+                  {(blocked) => <div data-mail-reply-box="blocked">{blocked()()}</div>}
                 </Show>
-              </section>
+              </Show>
             </Show>
           }
         >

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Browser, BrowserContextOptions, Locator, Page } from "playwright";
-import { hoverInPlace, launchBrowser, pageErrors, settled, viewTransitionEnded } from "../../../ui/test/browser";
+import { hoverInPlace, launchBrowser, pageErrors, settled, viewTransitionEnded, waitInPage } from "../../../ui/test/browser";
 import { chatMessages } from "../messages";
 import { CreateConversationSchema, CreateOutcomeSchema, ReadAllOutcomeSchema } from "../service/contracts";
 import { chatTestNow, nora, pinPageClock, startChatHarness, tobias, viewer } from "./ChatWorkspace.browser-fixture";
@@ -108,6 +108,13 @@ const load = async (
       expect(await page.locator("html").evaluate((element, theme) => element.classList.contains(theme), presentation.theme)).toBe(true);
     if (observe) await observeShifts(page);
     await prepare?.(page);
+    // The harness module defines mountChat as it runs. One that did not load names its request, not a TypeError (#4402).
+    await waitInPage(
+      page,
+      "the Chat harness module defines window.mountChat",
+      () => typeof window.mountChat === "function",
+      () => errors,
+    );
     await page.evaluate(({ props, locale }) => window.mountChat(props, locale), {
       props: { ...harness.props(address, { guest: presentation.guest }), embedded: address.embedded, app: address.app },
       locale: presentation.locale ?? "en",
@@ -458,10 +465,10 @@ describe("ChatWorkspace browser full view", () => {
 });
 
 // Bun's expect has no polling matcher; poll server-side observations while the browser runs.
-const until = async (condition: () => boolean) => {
+const until = async (condition: () => boolean, what = "test condition") => {
   const deadline = performance.now() + 5_000;
   while (!condition() && performance.now() < deadline) await Bun.sleep(10);
-  expect(condition()).toBe(true);
+  expect(condition(), what).toBe(true);
 };
 const rows = (page: Page, name: string) => page.locator(name === "phone" ? ".chat-list-page" : ".k2b-app-workspace__sidebar");
 const row = (page: Page, name: string, chat: string) => rows(page, name).locator(`a[href="/app/chat/c/${chat}"]`);
@@ -782,7 +789,8 @@ describe("ChatWorkspace browser read state", () => {
     test(`Escape resolves an unread gap after a delayed read on ${name}`, async () => {
       const chat = harness.addChat({ members: [viewer, nora], count: 8, end: harness.now() });
       const { page, errors } = await load(options, { chat });
-      const requested = Promise.withResolvers<void>();
+      const feed = page.locator(".k2b-virtual-feed__viewport");
+      let retryRequested = false;
       const release = Promise.withResolvers<void>();
       try {
         await until(() => harness.subscribed(chat));
@@ -804,7 +812,7 @@ describe("ChatWorkspace browser read state", () => {
         });
         await page.getByRole("button", { name: "New messages", exact: true }).waitFor();
         await page.route(`**/api/chat/conversations/${chat}/read`, async (route) => {
-          requested.resolve();
+          retryRequested = true;
           await release.promise;
           await route.continue();
         });
@@ -813,15 +821,19 @@ describe("ChatWorkspace browser read state", () => {
           (route) => route.fulfill({ status: 503, json: { message: "Read is temporarily unavailable." } }),
           { times: 1 },
         );
-        await page.locator(".k2b-virtual-feed__viewport").click();
+        // The failure notice changes the feed height: its centre can land on Message actions (#5307).
+        // Focus the keyboard target without activating the message underneath.
+        await feed.focus();
+        await focused(feed);
         await page.keyboard.press("Escape");
         await page.getByText(chatMessages.resolve(["en"]).t.readStateFailed, { exact: true }).waitFor();
         expect(await page.getByRole("button", { name: "New messages", exact: true }).isVisible()).toBe(true);
         expect(harness.props({ chat }).open!.conversation.unread).toBe(40);
         // Read failures stay inline beside the composer; Escape retries the same accepted-read action.
-        await page.locator(".k2b-virtual-feed__viewport").click();
+        await feed.focus();
+        await focused(feed);
         await page.keyboard.press("Escape");
-        await requested.promise;
+        await until(() => retryRequested, "Escape reaches the delayed read retry");
         // A focus event before the delayed write completes must not resurrect the old gap marker.
         await page.evaluate(() => window.dispatchEvent(new Event("focus")));
         release.resolve();

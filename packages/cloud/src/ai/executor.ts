@@ -3,12 +3,12 @@ import { compact, nessi } from "@k2b/nessi";
 import { z } from "zod";
 import { capabilityReviewRememberScope } from "../_internal/capability-reviews";
 import { getApp, getCapability, listCapabilities } from "../_internal/registry";
+import { BlockViewSchema } from "../blocks/schema";
 import { capabilityCallFromTool } from "../capabilities/calls";
 import type { CapabilityActionReviewData } from "../contracts/capabilities";
 import { CapabilityActionReviewDataSchema, capabilityActionPolicy, NormalizedCapabilityCallSchema } from "../contracts/capabilities";
 import type { AccessSubject, RequestActor } from "../server";
 import { approvalAssurance, approvalScopeFromToolName, approvals } from "../services/approvals";
-import { createHelpReader } from "../services/help";
 import { logger, trace } from "../services/logging";
 import { coreSettings } from "../services/settings/api";
 import type { AiModelRequest } from "../shared/ai-models";
@@ -56,7 +56,7 @@ import { createCloudCompactFn } from "./compaction";
 import { CLOUD_AI_CODE_AUTHORING_TOOL_NAMES, createAiTurnCodeAndClientTools, createConfiguredDefaultCloudAiTools } from "./default-tools";
 import { editedDraftArguments } from "./draft-edit";
 import { aiFileStore } from "./files-store";
-import { cardToolResult, chartToolResult } from "./gustav-views";
+import { cardToolResult, chartToolResult, gustavViewHeading } from "./gustav-views";
 import { readAiTurnCallUsage } from "./inference-calls";
 import { AI_LIVE_ARGS_INTERVAL_MS, createLiveArgsReader } from "./live-tool-args";
 import { AI_LOCAL_TOOL_NAMES } from "./local-tool-contracts";
@@ -258,13 +258,19 @@ const indexConversationToolSource = async (input: {
       const path = text(result.path);
       // A view records what it shows, so lists name it ("Chart") with its sign instead of a file size.
       const view = CloudAiViewSummarySchema.safeParse(result.view);
+      const blocks = BlockViewSchema.safeParse(result.view);
+      const heading = blocks.success ? gustavViewHeading(blocks.data) : undefined;
       source = {
         kind: "result",
         key: path,
-        title: text(args.title) || path.slice(path.lastIndexOf("/") + 1),
+        title: text(args.title) || heading?.title || path.slice(path.lastIndexOf("/") + 1),
         preview: text(args.description) || undefined,
-        icon: view.success ? CLOUD_AI_VIEW_ICONS[view.data.view] : "ti ti-file",
+        icon: heading?.icon ?? (view.success ? CLOUD_AI_VIEW_ICONS[view.data.view] : "ti ti-file"),
       };
+    } else if (input.name === "show" && result.view) {
+      const blocks = BlockViewSchema.safeParse(result.view);
+      const heading = blocks.success ? gustavViewHeading(blocks.data) : { icon: "ti ti-layout-cards" };
+      source = { kind: "result", key: `view:${input.callId}`, title: heading.title || "View", icon: heading.icon };
     } else if (["chart", "card", "cloud_card"].includes(input.name) && result.view) {
       // Gustav's own chart or key figure is a result of the chat like a presented file; the box jumps to it.
       source = {
@@ -379,7 +385,7 @@ const createChatSteering =
 
 const withResultView = (block: AiTurnBlock): AiTurnBlock => {
   if (block.kind !== "tool" || block.status !== "completed" || block.isError) return block;
-  const view = capabilityResultView(block.result) ?? undefined;
+  const view = capabilityResultView(block.result, block.name) ?? undefined;
   return { ...block, view, ...(viewChoice(view ?? null) ? { choice: block.choice ?? { state: "open" } } : {}) };
 };
 
@@ -618,7 +624,7 @@ const createEventMapper = (
       ...(receiptsOf(displayCallId) ? { receipts: receiptsOf(displayCallId) } : {}),
     };
     if (block.status === "completed" && !block.isError) {
-      block.view = capabilityResultView(block.result) ?? undefined;
+      block.view = capabilityResultView(block.result, block.name) ?? undefined;
       if (viewChoice(block.view ?? null)) block.choice = { state: "open" };
     }
     toolBlocks.set(callId, block);
@@ -1100,7 +1106,6 @@ export class AiTurnExecutor {
     const defaultToolSource = config.toolSource?.kind === "default" ? config.toolSource : null;
     const toolActor =
       defaultToolSource && resolved.profile.capabilities.includes("tools") && material.actor?.kind === "user" ? material.actor : null;
-    const helpEnabled = toolActor !== null;
     const toolDiscoveryEnabled = toolActor !== null;
     const appToolsEnabled = toolActor !== null && defaultToolSource?.appTools === true;
     let toolAuthority: Awaited<ReturnType<typeof resolveAiCapabilityActor>> | null = null;
@@ -1127,7 +1132,7 @@ export class AiTurnExecutor {
     if (toolAuthority) material.actor = toolAuthority.actor;
     if (aiActorUser(material.actor)?.profile === "guest")
       material.tools = material.tools.filter((tool) => !CLOUD_AI_CODE_AUTHORING_TOOL_NAMES.has(tool.def.name));
-    // Skills and Help need current authority even when application operations are disabled.
+    // Skills need current authority even when application operations are disabled.
     // Keep the appTools switch responsible for exposing and executing those operations.
     const capabilityAuthority = appToolsEnabled ? toolAuthority : null;
 
@@ -1440,7 +1445,6 @@ export class AiTurnExecutor {
             log.warn("AI Capability registry unavailable; continuing without app capabilities", {
               error: error instanceof Error ? error.message : String(error),
             }),
-          help: createHelpReader,
           locale: promptLocale,
           maxLoadedTools: resolved.profile.maxLoadedTools,
           ...(capabilityAuthority
@@ -1698,11 +1702,11 @@ export class AiTurnExecutor {
       user,
       memoryEnabled: memoryActive,
       memoryToolEnabled,
-      helpEnabled,
       toolDiscoveryEnabled,
       appToolsEnabled,
       toolHints: aiToolPromptHints(activeTools),
       memory: memory?.text,
+      about: prefs?.about,
       timeZone,
       locale: promptLocale,
       interactive: true,

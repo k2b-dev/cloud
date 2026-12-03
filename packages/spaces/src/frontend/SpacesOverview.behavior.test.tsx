@@ -2,8 +2,10 @@ import { expect, setSystemTime, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../ui/test/dom";
+import { installV2Globals } from "../../test/v2-dom";
 import type { OverviewView, OverviewWork } from "../overview-contracts";
 import { invalidateSpacesData } from "./[id]/_components/workspace/workspace-events";
+import { toWorkPage } from "./overview-rows";
 
 // Compile the island outside the first case's budget, with a document for @k2b/ui's browser entry.
 const loadOverview = async () => {
@@ -15,10 +17,14 @@ const loadOverview = async () => {
   }
 };
 const SpacesOverview = isServer ? undefined : await loadOverview();
+/** The work column and the activity column of the v2 page. */
+const work = () => document.querySelector(".xp-lpane");
+const activity = () => document.querySelector(".xp-aside");
 
 const snapshot = (view: OverviewView): OverviewWork => ({
   view,
   counts: { mine: 1, today: 1, upcoming: 1 },
+  nextOffset: null,
   items: [
     {
       shortId: "Item01",
@@ -38,6 +44,8 @@ const snapshot = (view: OverviewView): OverviewWork => ({
 
 test.skipIf(isServer)("view invalidation refreshes overview work, counts and activity without clearing visible data", async () => {
   const dom = createDomTestHarness();
+  // v2 controls (the head search) check their elements against the DOM classes.
+  installV2Globals(dom);
   delegateEvents(["click"], dom.document);
   setSystemTime(new Date("2026-08-20T12:00:00.000Z"));
   const originalFetch = globalThis.fetch;
@@ -74,8 +82,10 @@ test.skipIf(isServer)("view invalidation refreshes overview work, counts and act
       createComponent(SpacesOverview!, {
         spaces: [],
         initialView: "mine",
-        initialWork,
+        initialWork: toWorkPage(initialWork),
         initialPinnedSpaceIds: [],
+        recentSpaceIds: [],
+        unlistedSpaceCount: 0,
         initialActivity: { items: [initialEntry], nextCursor: null },
         initialActivityError: null,
         dateConfig: { locale: "en", timeZone: "UTC" },
@@ -86,8 +96,7 @@ test.skipIf(isServer)("view invalidation refreshes overview work, counts and act
   try {
     await Bun.sleep(30);
     expect(requests).toHaveLength(0);
-    expect(dom.root.querySelector(".k2b-activity__avatar .ti-settings")).not.toBeNull();
-    expect(dom.root.querySelector(".k2b-activity__avatar [data-tint]")).toBeNull();
+    expect(activity()?.querySelector('[data-k2-part="Row"] [data-k2-part="Avatar"]')).toBeNull();
     await invalidateSpacesData(["detail"]);
     expect(requests).toHaveLength(0);
 
@@ -98,18 +107,21 @@ test.skipIf(isServer)("view invalidation refreshes overview work, counts and act
     await Bun.sleep(30);
     expect(requests.map(({ url }) => url.pathname).sort()).toEqual(["/api/spaces/overview/activity", "/api/spaces/overview/work"]);
     expect(covered).toBe(false);
-    expect(dom.root.querySelector(".spaces-overview-work-list")?.textContent).toContain("mine task");
-    expect(dom.root.querySelector(".k2b-activity")?.textContent).toContain("Created “mine task” in Example");
-    expect(dom.root.textContent).not.toContain("Loading work");
+    expect(work()?.textContent).toContain("mine task");
+    // The sentence names who, then the item with its mark in place of the quotes.
+    expect(activity()?.textContent).toContain("System created mine task");
+    expect(work()?.querySelector('[data-k2-part="Loading"]')).toBeNull();
     expect(dom.root.textContent).not.toContain("No activity yet");
 
     const workRequest = requests.find(({ url }) => url.pathname.endsWith("/overview/work"));
     expect(workRequest?.url.searchParams.get("view")).toBe("mine");
+    // The web overview asks for the day with every view; the PWA, which shows no agenda, does not.
+    expect(workRequest?.url.searchParams.get("day")).toBe("true");
     workRequest?.resolve(Response.json(updatedWork));
     await Bun.sleep(30);
     expect(covered).toBe(false);
-    expect(dom.root.querySelector(".spaces-overview-work-list")?.textContent).toContain("Created task");
-    expect(Array.from(dom.root.querySelectorAll(".k2b-view-tabs__tab"), (tab) => tab.textContent?.trim())).toEqual([
+    expect(work()?.textContent).toContain("Created task");
+    expect(Array.from(dom.root.querySelectorAll('[data-k2-part="Tabs"] a'), (tab) => tab.textContent?.trim())).toEqual([
       "For me2",
       "Today2",
       "Upcoming2",
@@ -124,7 +136,7 @@ test.skipIf(isServer)("view invalidation refreshes overview work, counts and act
       );
     await refresh;
     expect(covered).toBe(true);
-    expect(dom.root.querySelector(".k2b-activity")?.textContent).toContain("Created “Created task” in Example");
+    expect(activity()?.textContent).toContain("created Created task");
   } finally {
     dispose();
     globalThis.fetch = originalFetch;
@@ -135,6 +147,8 @@ test.skipIf(isServer)("view invalidation refreshes overview work, counts and act
 
 test.skipIf(isServer)("overview keeps SSR work and ignores superseded tab requests, including history navigation", async () => {
   const dom = createDomTestHarness();
+  // v2 controls (the head search) check their elements against the DOM classes.
+  installV2Globals(dom);
   delegateEvents(["click"], dom.document);
   const originalCss = Object.getOwnPropertyDescriptor(globalThis, "CSS");
   Object.defineProperty(globalThis, "CSS", { configurable: true, value: dom.window.CSS });
@@ -156,8 +170,10 @@ test.skipIf(isServer)("overview keeps SSR work and ignores superseded tab reques
       createComponent(SpacesOverview!, {
         spaces: [],
         initialView: "mine",
-        initialWork: snapshot("mine"),
+        initialWork: toWorkPage(snapshot("mine")),
         initialPinnedSpaceIds: [],
+        recentSpaceIds: [],
+        unlistedSpaceCount: 0,
         initialActivity: { items: [], nextCursor: null },
         initialActivityError: null,
         dateConfig: { locale: "en", timeZone: "UTC" },
@@ -168,7 +184,7 @@ test.skipIf(isServer)("overview keeps SSR work and ignores superseded tab reques
   const settle = () => Bun.sleep(30);
   const labels: Record<string, string> = { today: "Today", upcoming: "Upcoming" };
   const select = (view: string) => {
-    const option = Array.from(dom.root.querySelectorAll<HTMLAnchorElement>(".k2b-view-tabs__tab")).find((link) =>
+    const option = Array.from(dom.root.querySelectorAll<HTMLAnchorElement>('[data-k2-part="Tabs"] a')).find((link) =>
       link.textContent?.startsWith(labels[view]!),
     );
     expect(option).toBeDefined();
@@ -182,7 +198,7 @@ test.skipIf(isServer)("overview keeps SSR work and ignores superseded tab reques
     await settle();
     expect(dom.window.location.search).toBe("?view=today");
     expect(dom.root.textContent).not.toContain("mine task");
-    expect(dom.root.textContent).toContain("Loading work");
+    expect(work()?.querySelector('[data-k2-part="Loading"]')).not.toBeNull();
     select("upcoming");
     await settle();
     expect(requests[0]!.signal?.aborted).toBe(true);
@@ -209,12 +225,15 @@ test.skipIf(isServer)("overview keeps SSR work and ignores superseded tab reques
   }
 });
 
-test.skipIf(isServer)("a failed older page keeps the rows and says so where Load more was; Try again loads it", async () => {
+test.skipIf(isServer)("a failed older page keeps its rows and pager and offers one retry beside them", async () => {
   const dom = createDomTestHarness();
+  // v2 controls (the head search) check their elements against the DOM classes.
+  installV2Globals(dom);
   delegateEvents(["click"], dom.document);
   setSystemTime(new Date("2026-08-20T12:00:00.000Z"));
   const originalFetch = globalThis.fetch;
   const pages: string[] = [];
+  const limits: string[] = [];
   let failNext = true;
   const entry = (id: string, title: string) => ({
     id,
@@ -232,6 +251,7 @@ test.skipIf(isServer)("a failed older page keeps the rows and says so where Load
       const url = new URL(String(input), "http://localhost");
       if (!url.pathname.endsWith("/overview/activity")) throw new Error(`Unexpected request: ${url.pathname}`);
       pages.push(url.searchParams.get("cursor") ?? "");
+      limits.push(url.searchParams.get("limit") ?? "");
       if (failNext) {
         failNext = false;
         return Response.json({ message: "Older activity is unavailable" }, { status: 503 });
@@ -245,8 +265,10 @@ test.skipIf(isServer)("a failed older page keeps the rows and says so where Load
       createComponent(SpacesOverview!, {
         spaces: [],
         initialView: "mine",
-        initialWork: snapshot("mine"),
+        initialWork: toWorkPage(snapshot("mine")),
         initialPinnedSpaceIds: [],
+        recentSpaceIds: [],
+        unlistedSpaceCount: 0,
         initialActivity: { items: [entry("01", "newer task")], nextCursor: "next" },
         initialActivityError: null,
         dateConfig: { locale: "en", timeZone: "UTC" },
@@ -255,23 +277,181 @@ test.skipIf(isServer)("a failed older page keeps the rows and says so where Load
     dom.root,
   );
   try {
-    const edge = () => dom.root.querySelector<HTMLElement>(".k2b-load-more")!;
-    // The edge waits for the reader instead of loading by itself.
+    const button = (label: string) =>
+      Array.from(activity()?.querySelectorAll("button") ?? []).find((entry) => entry.textContent?.trim() === label);
+    const failed = () => activity()?.querySelectorAll('[data-k2-part="Notice"][data-tone="bad"]') ?? [];
+    // The rows wait for the reader instead of loading by themselves.
     await Bun.sleep(30);
     expect(pages).toEqual([]);
-    edge().querySelector("button")!.click();
+    const pager = button("Show more")!;
+    pager.click();
     await Bun.sleep(30);
     expect(pages).toEqual(["next"]);
-    expect(edge().dataset.state).toBe("error");
-    expect(edge().textContent).toContain("Older activity is unavailable");
-    expect(dom.root.querySelector(".spaces-overview-activity-alert")).toBeNull();
-    expect(dom.root.querySelector(".k2b-activity")?.textContent).toContain("newer task");
+    // the next page is as long as the first one the frame shows (seven)
+    expect(limits).toEqual(["7"]);
+    // The failure stands beside the mounted pager, once; the loaded rows stay.
+    expect(failed()).toHaveLength(1);
+    expect(failed()[0]!.textContent).toContain("Could not load activity");
+    expect(button("Show more") === pager).toBe(true);
+    expect(activity()?.textContent).toContain("newer task");
 
-    edge().querySelector("button")!.click();
+    failed()[0]!.querySelector("button")!.click();
     await Bun.sleep(30);
     expect(pages).toEqual(["next", "next"]);
-    expect(dom.root.querySelector(".k2b-activity")?.textContent).toContain("older task");
-    expect(edge().dataset.state).toBe("done");
+    expect(activity()?.textContent).toContain("older task");
+    expect(failed()).toHaveLength(0);
+    expect(button("Show more")).toBeUndefined();
+  } finally {
+    dispose();
+    globalThis.fetch = originalFetch;
+    setSystemTime();
+    dom.cleanup();
+  }
+});
+
+// Mockup v6 (frame "home"): a task of My work leads with its round tick (#4656), as in a Space's list; ticking it off
+// completes it in its Space, and the row stays, struck through, until My work reads again (the mockup's "Done just
+// now"). A task the reader may not change shows the tick closed.
+test.skipIf(isServer)("My work's task rows lead with a tick that completes the task, closed where the reader may not", async () => {
+  const dom = createDomTestHarness();
+  installV2Globals(dom);
+  delegateEvents(["click"], dom.document);
+  setSystemTime(new Date("2026-08-20T12:00:00.000Z"));
+  const originalFetch = globalThis.fetch;
+  const calls: Array<{ path: string; body: unknown }> = [];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "http://localhost");
+      calls.push({ path: url.pathname, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.pathname.endsWith("/completed")) return Response.json({ id: "Item01" });
+      if (url.pathname.endsWith("/overview/work")) return Response.json({ ...snapshot("mine"), items: [] });
+      if (url.pathname.endsWith("/overview/activity")) return Response.json({ data: [], nextCursor: null });
+      throw new Error(`Unexpected request: ${url.pathname}`);
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const work = snapshot("mine");
+  const readOnly = { ...work.items[0]!, shortId: "Item02", title: "read-only task", canWrite: false };
+  const event = {
+    ...work.items[0]!,
+    shortId: "Item03",
+    title: "an event",
+    startsAt: "2026-08-20T14:00:00.000Z",
+    endsAt: "2026-08-20T15:00:00.000Z",
+  };
+  const dispose = render(
+    () =>
+      createComponent(SpacesOverview!, {
+        spaces: [],
+        initialView: "mine",
+        initialWork: toWorkPage({ ...work, items: [...work.items, readOnly, event] }),
+        initialPinnedSpaceIds: [],
+        recentSpaceIds: [],
+        unlistedSpaceCount: 0,
+        initialActivity: { items: [], nextCursor: null },
+        initialActivityError: null,
+        dateConfig: { locale: "en", timeZone: "UTC" },
+        now: "2026-08-20T12:00:00.000Z",
+      }),
+    dom.root,
+  );
+  try {
+    // the round tick before a task's title, named by the deed and the title (the port's markup)
+    const tick = (title: string) =>
+      [...dom.root.querySelectorAll<HTMLButtonElement>("button.xp-tick")].find(
+        (button) => button.getAttribute("aria-label") === `Complete “${title}”`,
+      );
+    expect(tick("mine task")?.disabled).toBe(false);
+    expect(tick("read-only task")?.disabled).toBe(true);
+    expect(tick("an event")).toBeUndefined();
+    tick("mine task")!.click();
+    await Bun.sleep(30);
+    expect(calls.filter((call) => call.path.endsWith("/completed"))).toEqual([
+      { path: "/api/spaces/Space1/items/Item01/completed", body: { completed: true } },
+    ]);
+    // the row stays, ticked and struck through, and a press of the tick waits while the change is on its way
+    expect(tick("mine task")?.getAttribute("aria-pressed")).toBe("true");
+    expect(tick("mine task")?.closest(".xp-it")?.classList.contains("xp-done")).toBe(true);
+  } finally {
+    dispose();
+    globalThis.fetch = originalFetch;
+    setSystemTime();
+    dom.cleanup();
+  }
+});
+
+// A claim guards completion: My work sends the reader's own claim, and asks before taking someone else's over, as the
+// list does ("Claimed by … – take over and complete?"); declining sends nothing.
+test.skipIf(isServer)("My work's tick sends the reader's own claim and asks before taking someone else's over", async () => {
+  const dom = createDomTestHarness();
+  installV2Globals(dom);
+  delegateEvents(["click"], dom.document);
+  setSystemTime(new Date("2026-08-20T12:00:00.000Z"));
+  const work = snapshot("mine");
+  const mine = { ...work.items[0]!, title: "my claimed task", claimed: { id: "00000000-0000-4000-8000-0000000000c1" } };
+  const theirs = {
+    ...work.items[0]!,
+    shortId: "Item02",
+    title: "their claimed task",
+    claimed: { id: "00000000-0000-4000-8000-0000000000c2", by: "Kim Example" },
+  };
+  const originalFetch = globalThis.fetch;
+  const sent: unknown[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname.endsWith("/completed")) {
+        sent.push(JSON.parse(String(init?.body)));
+        return Response.json({ id: "Item01" });
+      }
+      // My work reads again after each tick: the same two rows, so the second can still be ticked
+      if (url.pathname.endsWith("/overview/work")) return Response.json({ ...work, items: [mine, theirs] });
+      if (url.pathname.endsWith("/overview/activity")) return Response.json({ data: [], nextCursor: null });
+      throw new Error(`Unexpected request: ${url.pathname}`);
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+  const dispose = render(
+    () =>
+      createComponent(SpacesOverview!, {
+        spaces: [],
+        initialView: "mine",
+        initialWork: toWorkPage({ ...work, items: [mine, theirs] }),
+        initialPinnedSpaceIds: [],
+        recentSpaceIds: [],
+        unlistedSpaceCount: 0,
+        initialActivity: { items: [], nextCursor: null },
+        initialActivityError: null,
+        dateConfig: { locale: "en", timeZone: "UTC" },
+        now: "2026-08-20T12:00:00.000Z",
+      }),
+    dom.root,
+  );
+  try {
+    // the round tick before a task's title, named by the deed and the title (the port's markup)
+    const tick = (title: string) =>
+      [...dom.root.querySelectorAll<HTMLButtonElement>("button.xp-tick")].find(
+        (button) => button.getAttribute("aria-label") === `Complete “${title}”`,
+      )!;
+    tick("my claimed task").click();
+    await Bun.sleep(30);
+    expect(sent).toEqual([{ completed: true, claimId: "00000000-0000-4000-8000-0000000000c1" }]);
+    tick("their claimed task").click();
+    await Bun.sleep(30);
+    const question = () => document.querySelector<HTMLElement>('[role="alertdialog"], [role="dialog"]');
+    expect(question()?.textContent).toContain("Claimed by Kim Example – take over and complete?");
+    [...question()!.querySelectorAll<HTMLButtonElement>("button")]
+      .find((button) => button.textContent?.trim() === "Take over and complete")!
+      .click();
+    await Bun.sleep(30);
+    expect(sent).toEqual([
+      { completed: true, claimId: "00000000-0000-4000-8000-0000000000c1" },
+      { completed: true, claimId: "00000000-0000-4000-8000-0000000000c2", force: true },
+    ]);
+    // A completion ends the claim: reopening the task here names none, so the server does not answer "no longer active".
+    tick("my claimed task").click();
+    await Bun.sleep(30);
+    expect(sent.at(-1)).toEqual({ completed: false });
   } finally {
     dispose();
     globalThis.fetch = originalFetch;

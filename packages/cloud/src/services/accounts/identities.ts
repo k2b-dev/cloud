@@ -5,9 +5,9 @@ import type { RequestActor, UserProfile, UserProvider } from "../../contracts/sh
 import { sql } from "../../runtime/clients";
 import { userFromActor } from "../../server/actor";
 import { isAccountCategoryAllowed } from "../account-category-policy";
-import { toPgTextArray } from "../postgres";
 import { decryptValue } from "../settings/crypto";
 import { buildMemberGroupScopeCondition } from "./group-sql";
+import { adminSql } from "./identity";
 import { type AccountIdentityReconciliation, readUpstreamIdentity } from "./identity-reconciliation";
 
 export type AccountIdentityUser = {
@@ -41,7 +41,8 @@ type UserRow = {
   provider: UserProvider;
   uid: string;
   profile: UserProfile;
-  admin: boolean;
+  effective_admin: boolean;
+  status: string;
   expired: boolean;
   managed_by: UserProvider | null;
   uid_number: number | null;
@@ -61,6 +62,7 @@ const page = <T extends { id: string }>(rows: T[]): AccountIdentityPage<T> => ({
   items: rows.slice(0, PAGE_SIZE),
   nextCursor: rows.length > PAGE_SIZE ? rows[PAGE_SIZE - 1]!.id : null,
 });
+const groupIdSchema = z.uuid();
 const cursor = (after?: string): string | null => {
   if (after !== undefined && !cursorSchema.safeParse(after).success) throw new AccountIdentityError("invalid_cursor", 400);
   return after ?? null;
@@ -87,7 +89,7 @@ export const createAccountIdentityService = (injectedDb?: typeof sql, upstreamId
     }
   };
   const userRows = (filter: SQLQuery) => db()<UserRow[]>`
-    SELECT u.id, u.provider, u.uid, u.profile, u.admin,
+    SELECT u.id, u.provider, u.uid, u.profile, u.status, ${adminSql("u")} AS effective_admin,
       (u.account_expires IS NOT NULL AND u.account_expires <= now()) AS expired,
       p.managed_by, p.uid_number, p.primary_gid_number
     FROM auth.users u LEFT JOIN auth.user_posix p ON p.user_id = u.id
@@ -98,7 +100,14 @@ export const createAccountIdentityService = (injectedDb?: typeof sql, upstreamId
     const supplied = userFromActor(actor);
     if (!supplied) throw new AccountIdentityError("user_required", 401);
     const [row] = await userRows(sql`u.id = ${supplied.id}::uuid`);
-    if (!row || row.expired || row.provider !== supplied.provider || row.uid !== supplied.uid || row.profile !== supplied.profile)
+    if (
+      !row ||
+      row.status !== "active" ||
+      row.expired ||
+      row.provider !== supplied.provider ||
+      row.uid !== supplied.uid ||
+      row.profile !== supplied.profile
+    )
       throw new AccountIdentityError("identity_unavailable");
     if (!(await isAccountCategoryAllowed(row, db()))) throw new AccountIdentityError("identity_unavailable");
     const state = await availability();
@@ -108,17 +117,7 @@ export const createAccountIdentityService = (injectedDb?: typeof sql, upstreamId
   const requireAdmin = async (actor: RequestActor) => {
     const current = await requireUser(actor);
     if (!current.supplied.roles.includes("admin")) throw new AccountIdentityError("admin_required");
-    if (current.row.provider === "local") {
-      if (!current.row.admin || current.row.profile !== "user") throw new AccountIdentityError("admin_required");
-    } else {
-      const configured = await setting("freeipa.groups.admin", ["admins"]);
-      if (!Array.isArray(configured) || !configured.every((value): value is string => typeof value === "string"))
-        throw new AccountIdentityError("invalid_identity_configuration");
-      const names = configured.length > 0 ? configured : ["admins"];
-      const [membership] = await db()`SELECT 1 FROM auth.ipa_user_effective_groups
-        WHERE user_id = ${current.row.id}::uuid AND group_name = ANY(${toPgTextArray(names)}::text[]) LIMIT 1`;
-      if (!membership) throw new AccountIdentityError("admin_required");
-    }
+    if (!current.row.effective_admin) throw new AccountIdentityError("admin_required");
     return current;
   };
   const groupRows = async (filter: SQLQuery) => {
@@ -306,6 +305,39 @@ export const createAccountIdentityService = (injectedDb?: typeof sql, upstreamId
         AND ${buildMemberGroupScopeCondition({ userId: row.id, groupProvider: sql`g.provider` })}
       `),
       );
+    },
+    /**
+     * How many people belong to each of the given groups, members of nested groups of the same provider counted once;
+     * an expired account does not count.
+     * Only groups the actor belongs to themselves are counted; any other group is left out, so a count never tells
+     * about a group the actor is not in. Counts only, no names. At most `PAGE_SIZE` groups per call.
+     */
+    async groupMemberCounts(actor: RequestActor, groupIds: readonly string[]): Promise<{ groupId: string; members: number }[]> {
+      const { row, state } = await requireUser(actor);
+      if (groupIds.length > PAGE_SIZE) throw new AccountIdentityError("too_many_groups", 400);
+      if (!groupIds.every((id) => groupIdSchema.safeParse(id).success)) throw new AccountIdentityError("invalid_group_id", 400);
+      const ids = [...new Set(groupIds)];
+      if (!ids.length) return [];
+      const rows = await db()<{ group_id: string; members: number }[]>`
+        WITH RECURSIVE wanted AS (
+          SELECT g.id AS root_id, g.id AS group_id, g.provider
+          FROM auth.groups g
+          WHERE g.id = ANY(${ids}::uuid[])
+            AND (g.provider = 'local' OR ${state.freeipaEnabled})
+            AND ${buildMemberGroupScopeCondition({ userId: row.id, groupProvider: sql`g.provider` })}
+          UNION
+          SELECT w.root_id, gg.child_group_id, w.provider
+          FROM wanted w
+          JOIN auth.group_groups_v2 gg ON gg.parent_group_id = w.group_id
+          JOIN auth.groups child ON child.id = gg.child_group_id
+          WHERE child.provider = w.provider
+        )
+        SELECT w.root_id AS group_id, count(DISTINCT ug.user_id)::integer AS members
+        FROM wanted w JOIN auth.user_groups_v2 ug ON ug.group_id = w.group_id
+        JOIN auth.users u ON u.id = ug.user_id AND (u.account_expires IS NULL OR u.account_expires > now())
+        GROUP BY w.root_id
+      `;
+      return rows.map((value) => ({ groupId: value.group_id, members: value.members }));
     },
     inventory,
   };

@@ -32,6 +32,16 @@
       "component": "npm-ssr",
       "package-name": "@k2b/ssr"
     },
+    "packages/stdlib": {
+      "component": "npm-stdlib",
+      "package-name": "@k2b/stdlib",
+      "extra-files": [
+        {
+          "type": "generic",
+          "path": "/packages/grids/src/document-profiles/stdlib-version.ts"
+        }
+      ]
+    },
     "packages/editor": {
       "component": "npm-editor",
       "package-name": "@k2b/editor",

@@ -8,14 +8,23 @@ This library renders Solid components on the server and renders only interactive
 
 It uses file conventions:
 
-- `*.island.tsx`: SSR, then client re-rendered
+- `*.island.tsx`: SSR, then client re-rendered (use the imported island in JSX by its import name; a variable that
+  holds it, such as `const Island = flag ? A : B; <Island />`, renders without its island wrapper and never runs in
+  the browser: write each island out, `flag ? <A {...props} /> : <B {...props} />`)
 - `*.client.tsx`: client-only (no SSR HTML content)
 - `*.tsx`: server-only output
 
 Islands are not hydrated. When an island's code loads, the client clears the
 island's server HTML and renders the component again from its props, which the
-server writes as Seroval JSON data. Props are never evaluated, so pages work
-under a Content Security Policy without `'unsafe-eval'`. Two consequences of
+server writes as Seroval JSON data into a comment, the wrapper's first child
+(`<!--ssr-props:{…}-->`). CSS selectors and `textContent` do not see the
+comment, so the server markup looks to them as it does after mounting. Props
+are never evaluated, so pages work under a Content Security Policy without
+`'unsafe-eval'`. Serve pages with their HTML comments: a proxy or optimizer
+that strips them (for example mod_pagespeed `remove_comments`) leaves every
+island without props: it shows its error fallback, and the browser console
+reports `[@k2b/ssr] Island props comment missing (<!--ssr-props:…-->): does a
+proxy or optimizer strip HTML comments from the page?`. Two consequences of
 re-rendering follow:
 
 - state that exists only in the server HTML inside an island, such as a scroll
@@ -139,6 +148,20 @@ import { routes } from "@valentinkolb/ssr/hono";
 import { createConfig } from "@k2b/ssr";
 import { routes } from "@k2b/ssr/hono";
 ```
+
+### Upgrading from 0.23
+
+Island props moved from the wrapper's `data-props` attribute into its first
+child, the comment `<!--ssr-props:…-->`. Pages rendered through the transform
+need no change.
+
+- Code that reads `data-props` (tests, scrapers, measurement scripts) reads the
+  comment instead. The text after `ssr-props:` is Seroval JSON in which `<` is
+  written as `\u003c` and `>` as `\u003e`; parse it with `JSON.parse`, then
+  Seroval's `fromJSON`.
+- Code that writes wrappers by hand puts `<!--ssr-props:` + that JSON + `-->`
+  first in the wrapper, with `<` and `>` escaped the same way, so the text can
+  never end the comment.
 
 ## Required TypeScript settings
 
@@ -314,7 +337,7 @@ Navigation behavior:
 
 Available exports:
 
-- `Link`, `installPageSwap()`, `swapPage()`, `onBeforeLeave()`, `protectUnsavedInput()`
+- `Link`, `installPageSwap()`, `swapPage()`, `NAV_GENERATION_HEADER`, `onBeforeLeave()`, `protectUnsavedInput()`
 - `navigate()`, `navigateTo()`, `documentNavigate()`, `currentPathWithQuery()`, `refreshCurrentPath()`
 - `captureScroll()`, `restoreScroll()`, `listenPopState()`, `startViewTransition()`
 - `BeforeLeaveEvent`, `LinkNavigateEvent`, `LinkProps`, `EnhancedNavigateOptions`, `NavigationScrollMode`, `PopStateNavigationEvent`, `ScrollSnapshot`
@@ -365,11 +388,39 @@ links outside the scope, and hash links on the same page stay native.
 `swapPage(currentUrl, { replace: true, scroll: "preserve" })` shows the page
 again where it was: the window and keyed regions keep their scroll position.
 
+With `installPageSwap({ generationCookie })`, every swap commits only while the
+page's `Nav-Generation` header equals that cookie (both missing counts as
+equal); otherwise it loads the document once with the reason `session`.
+
+`installPageSwap({ generationCookie, prefetch: true })` starts a swappable link's
+request when it is pressed, so the click does not wait the press duration for
+the server. Only the activation of the pressed link uses the answer, within 2
+seconds and with every check. Hover, focus and presses with a modifier key or
+another button fetch nothing. The server names the session generation each page
+was rendered under in the `Nav-Generation` header (`NAV_GENERATION_HEADER`) and
+changes the cookie `generationCookie` with every session change; an early answer
+commits only while both match. A non-GET `fetch()` or `XMLHttpRequest`, a form
+submission or a bfcache return drops it too; the swap then fetches again. It
+skips the shown page, links inside `data-nav-prefetch="off"`, `Link`s with
+`onNavigate`, and data saver or 2G connections. Early requests send
+`Purpose: prefetch`.
+
+`refreshCurrentPath()` with an installed swap and the page in scope is a soft
+refresh: it updates the shown column in place, without a history entry, and
+keeps scroll, focus, open dialogs and every island whose props did not change.
+Elements with `data-key` are records: they match by key and move with their
+nodes. An island that holds work never renders again; in a keyed record it
+keeps its older data. When unsaved work would be lost or could move into
+another record, the refresh is deferred, `window` receives
+`ssr:nav-refresh-deferred`, and nav refreshes by itself once the work ends. It
+resolves with `"refreshed"`, `"deferred"`, or `"loaded"`, drops the early
+request of a pressed link, and a failure loads the document once.
+
 Any failure loads the requested URL once as a document and leaves the old
 column untouched until then. Right before, `window` receives `ssr:nav-fallback`
 with `detail: { reason, url, status? }`; `reason` is a stable code (`network`,
 `timeout`, `status`, `content-type`, `redirect`, `shell`, `assets`, `head`,
-`module`, `commit`, `history`, `history-limit`, `error`) for counting fallbacks. Strip `url`
+`module`, `commit`, `history`, `history-limit`, `session`, `error`) for counting fallbacks. Strip `url`
 before reporting it. `installPageSwap({ timeout })` bounds fetch and module
 loading in milliseconds; past it the document loads instead. The head stays:
 title and `<meta name="description">` follow the fetched page. Nav compares
@@ -546,7 +597,8 @@ checks.
 
 Document loads never ask: native links, `data-nav-document`, out-of-scope
 URLs, missing shells, `navigateTo()`, `documentNavigate()`, and
-`refreshCurrentPath()`. Island-owned `Link` navigation with `onNavigate`,
+`refreshCurrentPath()` outside a swap scope. A soft refresh does not ask
+either: it keeps unsaved input. Island-owned `Link` navigation with `onNavigate`,
 `navigate()`, raw history writes, and same-page popstates are not swaps.
 bfcache `pageshow` swaps, further traversals during a pending cross-page
 traversal, and fragment claims that continue one do not ask again.
@@ -563,8 +615,8 @@ Every island and client component instance is mounted inside its own error
 boundary. No setup is needed. If a component throws while it mounts, while its
 props are parsed, or later in a reactive update, only that instance is
 replaced with a fallback. Other instances and other islands keep working, also
-when they are updated by the same signal write. Malformed `data-props` also
-ends in the fallback.
+when they are updated by the same signal write. Missing or malformed props
+data also ends in the fallback.
 
 The default fallback is plain, unstyled markup:
 
@@ -574,8 +626,8 @@ The default fallback is plain, unstyled markup:
 </div>
 ```
 
-**Try again** remounts the component with fresh state from the same
-`data-props`. Style the fallback through `[data-ssr-error]`.
+**Try again** remounts the component with fresh state from the same props.
+Style the fallback through `[data-ssr-error]`.
 
 Each caught error dispatches a bubbling, cancelable `ssr:island-error` event on
 the `<solid-island>` or `<solid-client>` element. Its `detail` contains
@@ -795,6 +847,7 @@ per-tab connections as a compatibility fallback.
 - props must be serializable via `seroval`; do not pass functions, callbacks, event handlers, Solid signals/stores, DOM nodes, or class instances as island/client props
 - island/client modules must not import other island/client modules, directly, through plain modules, as named imports, or with a literal dynamic `import()`; an island must also not import itself back through plain modules. The build fails in dev and production. A computed `import()` path is not detected. Type-only imports are fine.
 - move shared components into plain `.tsx` modules and import them from both files; keep each island/client entry as a thin re-export, such as `export { default } from "./Inner";`
+- browser code should not load a package's re-export entry (a barrel such as `@k2b/ui`) with `import()` when other browser code imports it statically. A static import reads only the re-exports it names; an `import()` needs every export, so the barrel keeps all of them and code splitting puts unused modules into the static closure of every island that imports the barrel. Import a small module on demand that re-exports only the needed names, such as `export { toast } from "@k2b/ui";`. The build warns in dev and production, names the files, and still succeeds. An entry that re-exports a single module, such as `@k2b/ui/hover-card`, may load on demand.
 
 ## Development
 

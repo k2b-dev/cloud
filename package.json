@@ -1,7 +1,7 @@
 {
   "name": "@k2b/cloud-workspace",
   "private": true,
-  "version": "0.83.0",
+  "version": "0.87.0",
   "type": "module",
   "packageManager": "bun@1.4.4",
   "workspaces": {
@@ -12,7 +12,6 @@
       "packages/accounts",
       "packages/api-docs",
       "packages/assistant",
-      "packages/capabilities",
       "packages/chat",
       "packages/cloud",
       "packages/contacts",
@@ -20,7 +19,6 @@
       "packages/editor",
       "packages/cloud-cli",
       "packages/dashboard",
-      "packages/faq",
       "packages/filesv2",
       "packages/gateway",
       "packages/gateway-ops",
@@ -37,6 +35,7 @@
       "packages/spaces",
       "packages/speedtest",
       "packages/ssr",
+      "packages/stdlib",
       "packages/tools",
       "packages/ui",
       "packages/venue",
@@ -45,8 +44,9 @@
     ],
     "catalog": {
       "@firecrawl/anydoc": "0.2.4",
-      "@k2b/stdlib": "0.36.0",
-      "@k2b/sync": "7.1.1",
+      "@k2b/rsql": "1.2.1",
+      "@k2b/sync": "7.3.0",
+      "@modelcontextprotocol/sdk": "1.32.2",
       "@nats-io/jetstream": "3.4.0",
       "@nats-io/transport-node": "3.4.0",
       "@types/bun": "1.4.2",
@@ -63,6 +63,7 @@
       "katex": "0.19.1",
       "lean-qr": "2.7.4",
       "libheif-js": "1.23.5",
+      "libphonenumber-js": "1.13.17",
       "liquidjs": "10.30.1",
       "mermaid": "12.3.0",
       "mmdb-lib": "3.0.4",
@@ -70,7 +71,7 @@
       "playwright": "1.65.0",
       "postcss": "8.5.32",
       "sanitize-html": "2.18.1",
-      "seroval": "1.6.7",
+      "seroval": "1.6.12",
       "solid-js": "1.9.18",
       "tailwindcss": "4.3.5",
       "typescript": "7.0.2",
@@ -93,13 +94,15 @@
   },
   "overrides": {
     "zod": "4.6.7",
-    "@k2b/sync": "7.1.1",
+    "@k2b/sync": "7.3.0",
     "fast-uri": "3.1.8",
     "nanoid": "3.3.18",
     "nodemailer": "10.4.0",
     "@xmldom/xmldom": "0.9.12",
     "svgo": "3.3.5",
-    "lodash-es": "4.18.1"
+    "lodash-es": "4.18.1",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "body-parser": "2.4.0"
   },
   "scripts": {
     "dev": "bun scripts/dev-up.ts",
@@ -119,7 +122,7 @@
     "release:preflight": "bun scripts/prod-upgrade-preflight.ts"
   },
   "devDependencies": {
-    "@k2b/stdlib": "0.36.0",
+    "@k2b/stdlib": "workspace:*",
     "@nats-io/transport-node": "3.4.0",
     "hono": "4.13.17",
     "jose": "6.2.15",
@@ -128,7 +131,8 @@
     "@biomejs/biome": "2.5.14",
     "@types/bun": "1.4.2",
     "@types/node": "26.6.6",
-    "seroval": "1.6.7",
+    "release-please": "17.6.0",
+    "seroval": "1.6.12",
     "solid-js": "1.9.18",
     "tailwindcss": "4.3.5",
     "typescript": "7.0.2",

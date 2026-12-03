@@ -33,7 +33,6 @@ import {
 import type { AssistantChatContextSnapshot, AssistantChatResult } from "../chat-context";
 import { AssistantChatContextContent, type ContextView } from "../frontend/AssistantChatContext";
 import type { ChatSidebarJump } from "../frontend/AssistantChatSidebar";
-import { dismissAssistantPanesHint } from "../frontend/chat-sidebar-layout";
 import { chatSidebarMessages } from "../frontend/chat-sidebar-messages";
 import { GENERIC_VIEW_ICON, viewKindMessages } from "../frontend/view-kind-messages";
 import { artifactMessages } from "./messages";
@@ -92,11 +91,19 @@ const tabIcon = (tab: WorkspaceTab) =>
         : "ti ti-file-code";
 
 /** The head of every pane: title, one meta line, at most two actions, and "…" with what Cloud can do with the thing. */
-function PaneHead(props: { title: string; meta?: string | null; actions?: JSX.Element; menu: DropdownItem[]; menuLabel: string }) {
+function PaneHead(props: {
+  title: string;
+  /** The title shows; without, it stays for assistive technology only, since the tab chip above already says it. */
+  titleShown?: boolean;
+  meta?: string | null;
+  actions?: JSX.Element;
+  menu: DropdownItem[];
+  menuLabel: string;
+}) {
   return (
     <header class="artifact-pane__head">
       <div class="artifact-pane__heading">
-        <h2 class="artifact-pane__title k2b-truncate-fade" title={props.title}>
+        <h2 class={props.titleShown === false ? "sr-only" : "artifact-pane__title k2b-truncate-fade"} title={props.title}>
           {props.title}
         </h2>
         <p class="artifact-pane__meta k2b-truncate-fade">{props.meta ?? ""}</p>
@@ -129,16 +136,19 @@ export function ChatWorkspace(props: {
   onAsk?: (title: string) => void;
   /** "Add pane": the chat's whole list. */
   onAdd?: () => void;
-  /** The one-time hint that tabs can be arranged was dismissed on this browser, as the server read it. */
-  arrangeHintSeen?: boolean;
   /** The operator set up reading web pages: web links of the chat open as reading-view tabs. */
   webReader?: boolean;
+  /** v1's "back to the chat" on the phone; a frame with its own way back (the v2 page's pane) leaves it out. */
+  backToChat?: boolean;
+  /** Whether a pane's head shows its tab's title; the v2 page leaves it to the tab chip above (said once). */
+  paneTitles?: boolean;
+  /** The v2 page: a context tab ("Kontext") shows v2's sections of rows. */
+  contextV2?: boolean;
 }) {
   const locale = useLocale(),
     t = () => artifactMessages.resolve([locale()]).t,
     w = () => workspaceMessages.resolve([locale()]).t;
   const state = props.controller.state;
-  const [arrangeHintOpen, setArrangeHintOpen] = createSignal(props.arrangeHintSeen !== true);
   // The chat's whole list carries the name of the box it opens from.
   const title = (tab: WorkspaceTab) =>
     tab.kind === "context" ? (tab.category === "files" ? chatSidebarMessages.resolve([locale()]).t.title : t()[tab.category]) : tab.title;
@@ -201,6 +211,9 @@ export function ChatWorkspace(props: {
         .filter(Boolean)
         .join(" · ");
     }
+    // On the v2 page the context tab's sections say what it holds; a line listing all kinds would name things the chat
+    // does not have.
+    if (tab.kind === "context" && tab.category === "context" && props.contextV2) return null;
     if (tab.kind === "context") return w().metaContext({ category: tab.category });
     return null;
   };
@@ -328,6 +341,7 @@ export function ChatWorkspace(props: {
         onJump={tab.conversationId === props.conversationId ? props.onJump : undefined}
         onOpenSecrets={tab.conversationId === props.conversationId ? props.onOpenSecrets : undefined}
         onOpenWebPage={props.webReader ? (url, title) => props.controller.open(webTab(tab.conversationId, url, title)) : undefined}
+        v2={props.contextV2}
       />
     ) : tab.kind === "view" ? (
       tab.render()
@@ -359,6 +373,7 @@ export function ChatWorkspace(props: {
               {(current) => (
                 <PaneHead
                   title={title(current())}
+                  titleShown={props.paneTitles !== false}
                   meta={meta(current())}
                   actions={actions(current())}
                   menu={menu(current())}
@@ -366,7 +381,11 @@ export function ChatWorkspace(props: {
                 />
               )}
             </Show>
-            <div class="artifact-pane__body">
+            {/* The v2 page's context tab holds v2 sections, which keep their own text edge: the body adds none. */}
+            <div
+              class="artifact-pane__body"
+              data-flush={props.contextV2 && initial.kind === "context" && initial.category === "context" ? "" : undefined}
+            >
               <ErrorBoundary
                 fallback={(_error, reset) => (
                   <Placeholder
@@ -423,10 +442,12 @@ export function ChatWorkspace(props: {
   const layout = createMemo(() => state().layout ?? { version: 2 as const, root: null });
   return (
     <div class="artifact-workspace">
-      <Button class="artifact-mobile-toggle" size="sm" variant="ghost" onClick={() => props.controller.setMobile("chat")}>
-        <i class="ti ti-chevron-left" aria-hidden="true" />
-        {w().backToChat}
-      </Button>
+      <Show when={props.backToChat !== false}>
+        <Button class="artifact-mobile-toggle" size="sm" variant="ghost" onClick={() => props.controller.setMobile("chat")}>
+          <i class="ti ti-chevron-left" aria-hidden="true" />
+          {w().backToChat}
+        </Button>
+      </Show>
       <Panes
         class="artifact-workspace__panes"
         ariaLabel={t().workspace}
@@ -435,13 +456,6 @@ export function ChatWorkspace(props: {
         onLayoutChange={props.controller.setLayout}
         onActivate={props.controller.activateItem}
         onAddItem={props.onAdd ? () => props.onAdd!() : undefined}
-        arrangeHint={{
-          open: arrangeHintOpen(),
-          onDismiss: () => {
-            setArrangeHintOpen(false);
-            dismissAssistantPanesHint();
-          },
-        }}
       />
     </div>
   );

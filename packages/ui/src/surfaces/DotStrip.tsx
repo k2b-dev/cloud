@@ -1,4 +1,4 @@
-import { createSignal, For, type JSX, Show } from "solid-js";
+import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
 
 /**
  * `accent` = the app colour (it worked), `success` = it worked, in the success colour, `ai` = came from AI,
@@ -46,14 +46,19 @@ type DotState = DotStripTone | "pending" | "waiting";
 
 /** A fixed-size row of outcome marks: the last runs, checks or mails at a glance, each optionally a link. */
 export function DotStrip(props: DotStripProps): JSX.Element {
-  const length = () => Math.max(props.length ?? props.dots.length, props.dots.length);
+  // A JSX array prop can be a derived getter. Read it once per change, rather than rebuilding the whole array for
+  // each slot (and each keyboard tab-stop calculation).
+  const dots = createMemo(() => props.dots);
+  const links = createMemo(() => props.links);
+  const labels = createMemo(() => props.dotLabels);
+  const length = () => Math.max(props.length ?? dots().length, dots().length);
   const slots = () => Array.from({ length: length() }, (_, index) => index);
   const state = (index: number): DotState => {
     if (props.waiting) return "waiting";
-    return props.dots[index] ?? "pending";
+    return dots()[index] ?? "pending";
   };
-  const linked = () => Boolean(props.links?.length);
-  const linkIndexes = () => slots().filter((index) => props.links?.[index]);
+  const linked = () => Boolean(links()?.length);
+  const linkIndexes = () => slots().filter((index) => links()?.[index]);
   // One tab stop for the whole strip, on the newest run until the person moves it.
   const [current, setCurrent] = createSignal<number>();
   const stop = () => {
@@ -102,9 +107,9 @@ export function DotStrip(props: DotStripProps): JSX.Element {
           <Show when={linked()} fallback={mark(index)}>
             <span class="k2b-dot-strip__place" role="listitem">
               <Show
-                when={props.links?.[index]}
+                when={links()?.[index]}
                 fallback={
-                  <span class="k2b-dot-strip__target" role="img" aria-label={props.dotLabels?.[index]}>
+                  <span class="k2b-dot-strip__target" role="img" aria-label={labels()?.[index]}>
                     {mark(index)}
                   </span>
                 }
@@ -113,7 +118,7 @@ export function DotStrip(props: DotStripProps): JSX.Element {
                   <a
                     class="k2b-dot-strip__target"
                     href={href()}
-                    aria-label={props.dotLabels?.[index]}
+                    aria-label={labels()?.[index]}
                     data-dot-index={index}
                     tabIndex={stop() === index ? 0 : -1}
                     onFocus={() => setCurrent(index)}

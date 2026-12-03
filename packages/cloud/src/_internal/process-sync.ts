@@ -154,7 +154,22 @@ const connectReadySync = async (application: string): Promise<{ sync: Sync; conn
         namespace: connections().nats.namespace,
         application,
         defaults: { replicas: connections().nats.replicas },
-        observe: (event) => observeSyncEvent(event, application),
+        observe: (event) => {
+          const detail = event.detail;
+          if (event.type === "handler_error" && (detail?.code === "SubjectIndexOverflowError" || detail?.phase === "startup_reconcile")) {
+            logger("sync").error(event.error ?? "Sync startup reconciliation failed", {
+              application,
+              resource: event.resource,
+              kind: event.kind,
+              code: detail?.code,
+              phase: detail?.phase,
+              bucket: detail?.bucket,
+              total: detail?.total,
+              limit: detail?.limit,
+            });
+          }
+          observeSyncEvent(event, application);
+        },
       }),
       { connection, namespace: connections().nats.namespace },
     );
@@ -208,7 +223,8 @@ export const startProcessSync = async ({ application }: { application: string })
             readerController.abort();
             await Promise.all([...readerStops].map((stop) => stop()));
             readerStops.clear();
-            await active.drain();
+            const result = await active.drain();
+            if (result.timedOut) logger("sync").error("Sync drain exceeded its shutdown budget", { application, ...result });
           } finally {
             try {
               await flushSyncTraceEvents({ stopping: true });

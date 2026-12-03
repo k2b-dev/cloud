@@ -1,4 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
+import { ConflictError } from "@k2b/sync";
 import {
   createWorkflowScheduleRegistration,
   normalizeWorkflowSchedule,
@@ -18,6 +19,24 @@ const registration = (workflowId: string, revision: string, cron = "0 8 * * *") 
   });
 
 describe("workflow schedules", () => {
+  test("surfaces lifecycle conflicts so the owner can reconcile current intent again", async () => {
+    const desired = registration("wanted", "1");
+    const failure = new ConflictError("creation overtaken by deletion");
+    const current: (typeof desired)[] = [];
+    let fail = true;
+    const create = async (item: typeof desired) => {
+      if (fail) {
+        fail = false;
+        throw failure;
+      }
+      current.push(item);
+    };
+    const port = { create, update: async () => {}, register: async () => {}, remove: async () => {} };
+    await expect(reconcileWorkflowSchedules({ desired: [desired], current, port })).rejects.toBe(failure);
+    expect(current).toEqual([]);
+    await reconcileWorkflowSchedules({ desired: [desired], current, port });
+    expect(current).toEqual([desired]);
+  });
   test("normalizes strict five-field cron and IANA timezone", () => {
     expect(normalizeWorkflowSchedule({ cron: "  0\t8  * *   * ", timezone: " Europe/Berlin " })).toEqual({
       cron: "0 8 * * *",
@@ -49,7 +68,7 @@ describe("workflow schedules", () => {
     for (const cron of ["1,,2 8 * * *", "10-5 8 * * *", "*/0 8 * * *", "0 8 * JAN *", "0 8 * * MON", "0 8 L * *", "0 8 * * 1#2"]) {
       expect(() => normalizeWorkflowSchedule({ cron, timezone: "UTC" })).toThrow("cron");
     }
-    expect(normalizeWorkflowSchedule({ cron: "0 8 * * 6-1", timezone: "UTC" }).cron).toBe("0 8 * * 6-1");
+    expect(() => normalizeWorkflowSchedule({ cron: "0 8 * * 6-1", timezone: "UTC" })).toThrow("day-of-week ranges must ascend");
     expect(() => normalizeWorkflowSchedule({ cron: "0 0 31 2 *", timezone: "UTC" })).toThrow("no reachable calendar date");
   });
 

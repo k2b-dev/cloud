@@ -1,0 +1,219 @@
+/* MarkdownField (@k2b/editor/field): one frame of one height in every state, read, loading, editing or failed, so
+   nothing moves when the editor arrives. The bar keeps 40 px; the text area keeps its rows and scrolls inside. Tokens
+   come from @k2b/ui v2. */
+
+.k2-mdfield {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--k2-line-control);
+  border-radius: var(--k2-r-control);
+  background: var(--k2-surface);
+  overflow: hidden;
+}
+.k2-mdfield:focus-within {
+  border-color: var(--k2-blue);
+  box-shadow: 0 0 0 3px var(--k2-blue-ring);
+}
+
+/* ── the bar: dimmed formats while reading, the editor's toolbar while editing, the same height ── */
+.k2-mdfield-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--k2-line-control);
+  overflow: hidden;
+  box-sizing: border-box;
+}
+.k2-mdfield-formats {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 1 auto;
+  min-width: 0;
+  /* whole signs only: those that do not fit wrap onto a second line, which stays hidden */
+  flex-wrap: wrap;
+  height: 28px;
+  overflow: hidden;
+  color: var(--k2-n300);
+}
+.k2-mdfield-formats > .ti {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  font-size: 16px;
+}
+.k2-mdfield-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  flex: none;
+  font: var(--k2-t-meta);
+  color: var(--k2-n500);
+  white-space: nowrap;
+}
+/* The edit button: the bar's quiet words, a button for the keyboard and for assistive technology. */
+.k2-mdfield-start {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.k2-mdfield-start:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+.k2-mdfield-spin {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--k2-n200);
+  border-top-color: var(--k2-blue);
+  border-radius: 50%;
+  animation: k2-spin 0.8s linear infinite;
+}
+.k2-mdfield-failed {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--k2-bad);
+}
+.k2-mdfield-retry {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: var(--k2-bad);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.k2-mdfield-retry:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
+/* A failed load needs its words more than the dimmed formats: on a phone they leave the bar to them. */
+@media not all and (min-width: 768px) {
+  .k2-mdfield[data-state="failed"] .k2-mdfield-formats {
+    display: none;
+  }
+}
+
+/* ── the text: formatted to read, the editor to write, at the same place, height and type (body, 22 px lines, as Prose) ── */
+.k2-mdfield-read,
+.k2-mdfield-source,
+.k2-mdfield-edit {
+  height: calc(var(--k2-mdfield-rows, 8) * 22px + 20px);
+  overflow: auto;
+  padding: 10px 12px;
+  box-sizing: border-box;
+  font: var(--k2-t-body);
+  line-height: 22px;
+  color: var(--k2-n950);
+}
+/* While the editor loads: the Markdown in a plain textarea, in the same place, height and type; the frame's ring is
+   its focus. */
+.k2-mdfield .k2-mdfield-source {
+  display: block;
+  /* the read view's box and type, above any textarea rule of the page */
+  height: calc(var(--k2-mdfield-rows, 8) * 22px + 20px);
+  padding: 10px 12px;
+  font: var(--k2-t-body);
+  line-height: 22px;
+  letter-spacing: normal;
+  box-shadow: none;
+  overflow: auto;
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  resize: none;
+  outline: none;
+  color: var(--k2-text-2);
+}
+/* Prose stands on the frame's text edge here, not on a column's, so its first words are where the editor's will be. */
+.k2-mdfield .k2-mdfield-read > .k2-prose {
+  padding: 0;
+  max-width: none;
+}
+/* The editor brings a type of its own (15 px in text-editor.css, bold at 700); in the field it writes as Prose read. */
+.k2-mdfield .k2-mdfield-edit .k2b-ste-host .cm-editor,
+.k2-mdfield .k2-mdfield-edit .k2b-ste-host .cm-scroller {
+  font: var(--k2-t-body);
+  line-height: 22px;
+}
+.k2-mdfield .k2-mdfield-edit .k2-mdfield-strong {
+  font-weight: 600;
+}
+/* Its blocks stand where Prose puts them (field-editor.tsx marks the lines), so nothing moves when the editor comes:
+   an empty line is Prose's gap of 8 px, a list item has the list's indent of 20 px with its marker hanging before the
+   text, headings have Prose's type, and a quote reads as text, as in Prose. */
+.k2-mdfield .k2-mdfield-edit .cm-content {
+  color: var(--k2-text-2);
+}
+.k2-mdfield .k2-mdfield-edit .cm-line.k2-mdfield-gap {
+  line-height: 8px;
+}
+.k2-mdfield .k2-mdfield-edit .cm-line.k2-mdfield-li {
+  position: relative;
+  padding-left: 20px;
+}
+.k2-mdfield .k2-mdfield-edit .k2-mdfield-marker {
+  position: absolute;
+  transform: translateX(-100%);
+  color: inherit;
+  white-space: pre;
+}
+.k2-mdfield .k2-mdfield-edit .k2-mdfield-marker .k2b-ste-listmark {
+  color: inherit;
+}
+/* The bullet the editor draws for "-" away from the caret hangs as well, a space's width before the text. */
+.k2-mdfield .k2-mdfield-edit .k2-mdfield-li .k2b-ste-bullet {
+  position: absolute;
+  width: auto;
+  padding-right: 0.45em;
+  transform: translateX(-100%);
+  color: inherit;
+}
+.k2-mdfield .k2-mdfield-edit .cm-line:is(.k2b-ste-h1, .k2b-ste-h2) {
+  font: var(--k2-t-lead);
+  color: var(--k2-text);
+}
+.k2-mdfield .k2-mdfield-edit .cm-line:is(.k2b-ste-h3, .k2b-ste-h4) {
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
+  color: var(--k2-text);
+}
+.k2-mdfield .k2-mdfield-edit .cm-line.k2b-ste-quote {
+  padding-left: 0 !important;
+  box-shadow: none;
+  color: inherit;
+}
+.k2-mdfield-read {
+  cursor: text;
+}
+.k2-mdfield-read:focus-visible {
+  outline: none;
+}
+.k2-mdfield[data-state="loading"] .k2-mdfield-read {
+  opacity: 0.75;
+}
+.k2-mdfield-empty {
+  margin: 0;
+  color: var(--k2-n400);
+}
+@media (prefers-reduced-motion: reduce) {
+  .k2-mdfield-spin {
+    animation: none;
+  }
+}

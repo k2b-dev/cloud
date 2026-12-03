@@ -336,10 +336,7 @@ suiteFor(
           }),
           signInvocation: signInvocationToken,
           withActiveSigner: async (_purpose, use) =>
-            use(
-              { kid: "gustav", key: privateKey, issuer: "https://cloud.test", signUntil: new Date(Date.now() + 60_000), groupsAdmin: [] },
-              sql,
-            ),
+            use({ kid: "gustav", key: privateKey, issuer: "https://cloud.test", signUntil: new Date(Date.now() + 60_000) }, sql),
           // Core receives the signed invocation; its delegation names the token, and the action reads the stored lease.
           fetch: async (url, init) => {
             const token = new Request(url, init).headers.get("authorization")?.replace(/^Bearer /, "") ?? "";

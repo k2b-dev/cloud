@@ -16,9 +16,10 @@
     "@k2b/ui": "workspace:*",
     "@k2b/cloud": "workspace:*",
     "@k2b/ssr": "workspace:*",
-    "@k2b/stdlib": "catalog:",
+    "@k2b/stdlib": "workspace:*",
     "hono": "catalog:",
     "hono-openapi": "catalog:",
+    "libphonenumber-js": "catalog:",
     "solid-js": "catalog:",
     "zod": "catalog:"
   },

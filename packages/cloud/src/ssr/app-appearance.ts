@@ -1,7 +1,6 @@
 import type { AppAppearance } from "../contracts/app";
-import { appCanvasTone, appColorStyle, appColorSurfaces, mixHex } from "./app-color";
+import { appCanvasTone, appColorStyle, appColorSurfaces, appV2Ink, mixHex } from "./app-color";
 import { resolveRuntimeRoute } from "./app-navigation";
-import { helpPageAppId } from "./layout-help-url";
 import type { RuntimeContext } from "./runtime";
 
 type HexColor = `#${string}`;
@@ -87,11 +86,17 @@ export const appBarIconStyle = (tone: string | undefined, grounds: ReturnType<ty
   return `--app-bar-icon-light:${light};--app-bar-icon-dark:${dark}`;
 };
 
+/** The v2 app ink of each theme for a `Layout ui="v2"` page; `global.css` picks the theme's one as `--k2-app-ink`. */
+export const appV2InkStyle = (accent: string | undefined): string | undefined => {
+  if (!isHexColor(accent)) return undefined;
+  const { light, dark } = appV2Ink(accent);
+  return `--app-v2-ink-light:${light};--app-v2-ink-dark:${dark}`;
+};
+
 export const appAccentStyle = (accent: string | undefined): string | undefined =>
   isHexColor(accent) ? `--app-accent:${accent};${appColorStyle(accent)}` : undefined;
 
-/** Core's full-page Help of an app belongs to that app. */
+/** Resolve the application owning this route. */
 export const resolveCurrentApp = (apps: RuntimeContext["apps"], pathname: string) => {
-  const helpAppId = helpPageAppId(pathname);
-  return apps.find((app) => app.id === helpAppId) ?? resolveRuntimeRoute(apps, pathname)?.app;
+  return resolveRuntimeRoute(apps, pathname)?.app;
 };

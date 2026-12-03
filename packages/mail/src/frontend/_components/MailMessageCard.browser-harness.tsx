@@ -23,6 +23,7 @@ declare global {
   interface Window {
     mountReader: (locale: "en" | "de") => void;
     setHydration: (status: string) => void;
+    setTextFailure: () => void;
   }
 }
 
@@ -65,6 +66,13 @@ window.mountReader = (locale) => {
   if (!host) throw new Error("Missing harness root");
   const [message, setMessage] = createSignal(pending);
   window.setHydration = (status) => setMessage({ ...pending, hydrationStatus: status });
+  window.setTextFailure = () =>
+    setMessage({
+      ...pending,
+      hydrationStatus: "complete",
+      hydrationErrorCode: "MIME_TEXT_REPAIR_FAILED",
+      sanitizedHtml: "<p>Readable HTML body</p>",
+    });
   render(
     () => (
       <LocaleProvider locale={locale}>
@@ -106,9 +114,6 @@ window.mountReader = (locale) => {
             commentsCursor={null}
             detailErrors={NO_DETAIL_ERRORS}
             presence={[]}
-            hintSeen={(hint) => hint === "reader-head-moved"}
-            toolbarCustomized={false}
-            onHintSeen={noop}
             actionPending={false}
             structurePending={false}
             onAction={noop}

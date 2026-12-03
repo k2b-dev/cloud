@@ -6,7 +6,13 @@ import { z } from "zod";
 import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
 import { futureLibrary } from "../../test/future-capability-manifest";
 import { compileCapabilities } from "../_internal/capabilities";
-import { compileReviewFixture, outcomeCheckCases, receiptCases, reviewCases } from "../_internal/capability-review.test-fixture";
+import {
+  compileReviewFixture,
+  outcomeCheckCases,
+  receiptCases,
+  reviewCases,
+  reviewFixture,
+} from "../_internal/capability-review.test-fixture";
 import { CAPABILITY_DISCOVERY_TIMEOUT_MS, capabilityTimeoutMs } from "../_internal/capability-timeout";
 import { resolveLiveCapabilityRegistryEntry } from "../_internal/registry";
 import { CodeBridgeRefusal } from "../code/bridge-contract";
@@ -539,6 +545,33 @@ describe("capability API", () => {
     expect(forwarded?.get("x-cloud-capability-schema-hash")).toBe(compiled.manifest.queries[0]?.schemaHash);
   });
 
+  test("names the view level of the caller, and Core's own where Core draws the answer", async () => {
+    const sent = async (level: string | undefined) => {
+      let forwarded: Headers | undefined;
+      const routes = createCapabilityRoutes({
+        getCapability: async () => entry(),
+        authenticate,
+        fetch: async (_input, init) => {
+          forwarded = new Headers(init?.headers);
+          return Response.json({ data: { id: "one" } });
+        },
+      });
+      const response = await routes.request("/capabilities/v1/queries/demo/get", {
+        method: "POST",
+        headers: { "content-type": "application/json", ...(level === undefined ? {} : { "x-cloud-view-level": level }) },
+        body: JSON.stringify({ input: { id: "one" } }),
+      });
+      expect(response.status).toBe(200);
+      return forwarded?.get("x-cloud-view-level");
+    };
+    // a caller from a release without the header reads the blocks of level 1; nobody gets more than this Core knows
+    expect(await sent(undefined)).toBe("1");
+    expect(await sent("nonsense")).toBe("1");
+    expect(await sent("0")).toBe("1");
+    expect(await sent("2")).toBe("2");
+    expect(await sent("99")).toBe("2");
+  });
+
   test("exchanges the source credential for one exact target invocation in jwt mode", async () => {
     let forwarded: Headers | undefined;
     let signed: Parameters<typeof signInvocationToken>[0] | null = null;
@@ -712,6 +745,37 @@ describe("capability API", () => {
 
     expect((await invoke({})).status).toBe(200);
     expect(forwarded?.get("x-cloud-locale")).toBeNull();
+  });
+
+  test("transports widget size only from Core dispatch metadata, never a caller header", async () => {
+    let forwarded: Headers | undefined;
+    const dependencies: CapabilityRouteDependencies = {
+      getCapability: async () => entry(),
+      authenticate,
+      fetch: async (_input, init) => {
+        forwarded = new Headers(init?.headers);
+        return Response.json({ data: { id: "one" } });
+      },
+    };
+    const response = await dispatchCapability({
+      request: new Request("http://core/capabilities/v1", { headers: { "x-cloud-widget-size": "large" } }),
+      kind: "queries",
+      origin: "http",
+      appId: "demo",
+      capabilityId: "get",
+      input: { id: "one" },
+      widget: { size: "small" },
+      dependencies,
+    });
+    expect(response.status).toBe(200);
+    expect(forwarded?.get("x-cloud-widget-size")).toBe("small");
+    const publicResponse = await createCapabilityRoutes(dependencies).request("/capabilities/v1/queries/demo/get", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-cloud-widget-size": "large" },
+      body: JSON.stringify({ input: { id: "one" } }),
+    });
+    expect(publicResponse.status).toBe(200);
+    expect(forwarded?.get("x-cloud-widget-size")).toBeNull();
   });
 
   test("prefers an explicit bearer over a session cookie and enforces its OAuth scope", async () => {
@@ -1115,6 +1179,136 @@ describe("capability API", () => {
     }
   });
 
+  test("until 0.86, an older app's presentation table becomes a view or is dropped, with one warning per capability", async () => {
+    const link = z.object({ href: z.string(), title: z.string() }).strict();
+    const row = z.object({ name: z.string(), stock: z.string(), links: z.array(link).optional() }).strict();
+    const listing = compileCapabilities(
+      "stock",
+      defineCapabilities({
+        protocolVersion: 2,
+        types: { item: { title: "Item", description: "One stock item." } },
+        queries: {
+          list: {
+            title: "List stock",
+            description: "List stock items.",
+            input: z.object({}).strict(),
+            data: z.object({ items: z.array(row) }).strict(),
+            openWorld: false,
+            run: async () => ok({ data: { items: [] } }),
+          },
+        },
+      }),
+    );
+    const stock: CapabilityRegistryEntry = { ...entry("stock"), manifest: listing.manifest };
+    const data = { items: [{ name: "Cable", stock: "42.0000" }] };
+    const table = {
+      kind: "table",
+      rowsPath: ["items"],
+      columns: [
+        { path: ["name"], label: "Item" },
+        { path: ["stock"], label: "Stock", format: "number" },
+      ],
+    };
+    const columns = [
+      { path: ["c0"], label: "Item" },
+      { path: ["c1"], label: "Stock", type: "number" },
+    ];
+    const call = (
+      result: unknown,
+      getApp: CapabilityRouteDependencies["getApp"] = async () => ({ ...summary(stock), routes: ["/app/stock"] }),
+      origin: "assistant" | "http" = "assistant",
+    ) =>
+      dispatchCapability({
+        request: new Request("http://cloud.internal/api/capabilities/v1"),
+        kind: "queries",
+        origin,
+        appId: "stock",
+        capabilityId: "list",
+        input: {},
+        dependencies: { getCapability: async () => stock, getApp, fetch: async () => Response.json(result) },
+      });
+    const warn = spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      // The table Cloud shows for stored results, titled with the capability.
+      const mapped = await call({ data, summary: "1 item", presentation: table });
+      expect(mapped.status).toBe(200);
+      expect(await mapped.json()).toEqual({
+        data,
+        summary: "1 item",
+        view: { version: 1, blocks: [{ kind: "Table", title: "List stock", columns, rows: [{ c0: "Cable", c1: "42.0000" }] }] },
+      });
+      const linked = { items: [{ ...data.items[0], links: [{ href: "/app/stock/items/1", title: "Open" }] }] };
+      const withLinks = await call({ data: linked, presentation: { ...table, rowLinksPath: ["links"] } });
+      expect(withLinks.status).toBe(200);
+      expect(await withLinks.json()).toMatchObject({
+        view: { blocks: [{ rows: [{ c0: "Cable", c1: "42.0000", href: "/app/stock/items/1" }], rowHref: ["href"] }] },
+      });
+
+      // An existing view wins; a table without rows, an unknown kind, a foreign row link, or an app registration
+      // Core cannot read loses only the hint, never the result.
+      const view = { version: 1, blocks: [{ kind: "Text", text: "Stock" }] };
+      const foreign = { items: [{ ...data.items[0], links: [{ href: "/app/other/1", title: "Open" }] }] };
+      for (const [result, expected, getApp] of [
+        [{ data, view, presentation: table }, { data, view }, undefined],
+        [{ data, presentation: { ...table, rowsPath: ["missing"] } }, { data }, undefined],
+        [{ data, presentation: { kind: "chart" } }, { data }, undefined],
+        [{ data: foreign, presentation: { ...table, rowLinksPath: ["links"] } }, { data: foreign }, undefined],
+        [{ data, presentation: table }, { data }, async () => Promise.reject(new Error("registry down"))],
+      ] as const) {
+        const dropped = await call(result, getApp);
+        expect(dropped.status).toBe(200);
+        expect(await dropped.json()).toEqual(expected);
+      }
+      // A caller that reads results with its own SDK may predate `view`, so it gets the result without the table.
+      const sdkCaller = await call({ data, presentation: table }, undefined, "http");
+      expect(sdkCaller.status).toBe(200);
+      expect(await sdkCaller.json()).toEqual({ data });
+      // Every other unknown field still fails the strict result check.
+      const unknown = await call({ data, presentation: table, layout: "grid" });
+      expect(unknown.status).toBe(502);
+      expect(await unknown.json()).toMatchObject({ code: "INVALID_APP_RESPONSE" });
+
+      const warnings = warn.mock.calls.filter((args) => args[1] === "Capability result uses the deprecated presentation field");
+      expect(warnings).toEqual([
+        [
+          "[capabilities]",
+          "Capability result uses the deprecated presentation field",
+          { appId: "stock", kind: "queries", capabilityId: "list", outcome: "mapped", removedIn: "0.86" },
+        ],
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("an app names only its own objects: Cloud drops the titles it wrote for other apps' objects before anyone reads them", async () => {
+    const table = {
+      kind: "Table",
+      title: "Related",
+      columns: [{ path: ["ref"], label: "Object", type: "ref" }],
+      rows: [
+        { ref: { type: "demo.item", id: "1", title: "Own item" } },
+        { ref: { type: "mail.message", id: "m1", title: "Kündigung Müller" } },
+      ],
+    };
+    const routes = createCapabilityRoutes({
+      getCapability: async () => entry(),
+      getApp: async () => ({ ...summary(entry()), routes: ["/api/demo", "/app/demo"] }),
+      authenticate,
+      fetch: async () => Response.json({ data: { id: "one" }, view: { version: 1, blocks: [table] } }),
+    });
+    const response = await routes.request("/capabilities/v1/queries/demo/get", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ input: { id: "one" } }),
+    });
+    expect(response.status).toBe(200);
+    expect((await response.json()).view.blocks[0].rows).toEqual([
+      { ref: { type: "demo.item", id: "1", title: "Own item" } },
+      { ref: { type: "mail.message", id: "m1" } },
+    ]);
+  });
+
   test("preserves structured throttling errors from the owning app", async () => {
     const routes = createCapabilityRoutes({
       getCapability: async () => entry(),
@@ -1165,6 +1359,38 @@ describe("capability API", () => {
     expect(response.status).toBe(200);
     expect(requestedUrl).toBe("http://demo:3000/api/_internal/capabilities/v1/actions/rename/review");
     expect(await response.json()).toEqual({ message: "Rename one to Two.", approvalScope: "item:one" });
+  });
+
+  test("an approval shows only the app's own object titles: Cloud drops those it wrote for other apps' objects", async () => {
+    const compiled = compileReviewFixture();
+    const capability = { ...entry(), manifest: compiled.manifest, presentation: compiled.presentation };
+    const table = {
+      kind: "Table",
+      title: "Affected",
+      columns: [{ path: ["ref"], label: "Object", type: "ref" }],
+      rows: [
+        { ref: { type: "demo.item", id: "1", title: "Own item" } },
+        { ref: { type: "mail.message", id: "m1", title: "Kündigung Müller" } },
+      ],
+    };
+    const routes = createCapabilityRoutes({
+      getCapability: async () => capability,
+      getApp: async () => ({ ...summary(capability), routes: ["/api/demo", "/app/demo"] }),
+      authenticate,
+      fetch: async () => Response.json({ ...reviewFixture(), view: { version: 1, blocks: [table] } }),
+    });
+    const response = await routes.request("/capabilities/v1/actions/demo/send/review", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ input: {} }),
+    });
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(JSON.stringify(body)).not.toContain("Kündigung Müller");
+    expect(body.view.blocks[0].rows).toEqual([
+      { ref: { type: "demo.item", id: "1", title: "Own item" } },
+      { ref: { type: "mail.message", id: "m1" } },
+    ]);
   });
 
   test("rejects an Action review that is not advertised", async () => {
@@ -2733,6 +2959,48 @@ test("target HTTP statuses survive runner dispatch and Code page data without pa
     auth.mockRestore();
     token.mockRestore();
     setSystemTime();
+  }
+});
+
+test("a retained result of view level 2 reaches a caller of level 1 as words, without a second call or another key", async () => {
+  const stored = {
+    data: { id: "one", name: "Two" },
+    view: { version: 1, blocks: [{ kind: "Status", items: [{ tone: "ok", text: "Renamed" }] }] },
+  };
+  const scopes: Parameters<typeof claimIdempotency>[] = [];
+  claimIdempotency = async (...args) => {
+    scopes.push(args);
+    return { state: "replay", status: 200, body: structuredClone(stored) };
+  };
+  const capability = entry();
+  capability.manifest.actions[0] = { ...capability.manifest.actions[0]!, idempotency: "required" };
+  const replay = async (level?: string) => {
+    const response = await dispatchCapability({
+      origin: "http",
+      appId: "demo",
+      capabilityId: "rename",
+      kind: "actions",
+      request: new Request("https://cloud.example.test/action", {
+        method: "POST",
+        headers: { "idempotency-key": "result", ...(level === undefined ? {} : { "x-cloud-view-level": level }) },
+      }),
+      input: { id: "one", name: "Two" },
+      dependencies: {
+        getCapability: async () => capability,
+        fetch: async () => {
+          throw new Error("A retained result is not called again");
+        },
+      },
+    });
+    expect(response.status).toBe(200);
+    return response.json();
+  };
+  try {
+    expect(await replay("2")).toEqual(stored);
+    expect(await replay()).toEqual({ data: stored.data, view: { version: 1, blocks: [{ kind: "Text", text: "Renamed" }] } });
+    expect(scopes[1]).toEqual(scopes[0]!);
+  } finally {
+    claimIdempotency = async () => ({ state: "claimed" });
   }
 });
 

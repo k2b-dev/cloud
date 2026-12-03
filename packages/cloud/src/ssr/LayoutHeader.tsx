@@ -5,6 +5,8 @@ import { platformMessages } from "./platform-messages";
 
 type LayoutHeaderProps = {
   authenticated: boolean;
+  /** The page is built with `@k2b/ui/v2`: the search button opens the search of its head when it has one. */
+  pageSearch?: boolean;
   panelOpen?: boolean;
   title?: string;
   launchpad: boolean;
@@ -15,12 +17,12 @@ type LayoutHeaderProps = {
 
 /**
  * Phones (below `md`) always get this header. From `md` it remains only on
- * anonymous pages; signed-in people reach Home, search, help, the app grid,
+ * anonymous pages; signed-in people reach Home, search, the panel, the app grid,
  * and their profile through the rail, so the app area starts at the top edge.
  * On a signed-in phone it is the title row on the app gradient: it holds the
- * title, search, help, and the app menu, which leads with Start; help also
- * opens the panel there. Anonymous pages have no rail: their header is the
- * same floating card at every width with Home, help, the app grid when apps
+ * title, search, the panel control when available, and the app menu, which
+ * leads with Start. Anonymous pages have no rail: their header is the
+ * same floating card at every width with Home, the app grid when apps
  * are open to visitors, language, appearance, and Sign in. Between Home and
  * the controls it shows the app name from `md` and the breadcrumbs from `lg`.
  * Home and Sign in stay server markup, so focus on them survives the shell's
@@ -31,7 +33,7 @@ export default function LayoutHeader(props: LayoutHeaderProps) {
   const t = () => platformMessages.resolve([locale()]).t;
   return (
     <header
-      class={`layout-header paper flex min-h-[2.875rem] shrink-0 items-center px-2 py-1.5 md:px-3 md:py-2 ${props.authenticated ? "md:hidden" : ""}`}
+      class={`layout-header paper min-h-[2.875rem] shrink-0 items-center max-md:px-2 max-md:py-1.5 md:px-3 md:py-2 ${props.authenticated ? "max-md:flex md:hidden" : "flex"}`}
       style="box-shadow: var(--ui-shadow-surface)"
     >
       {/* A long title must not squeeze the button; `shrink-0` sits on a wrapper because the button's own
@@ -47,6 +49,8 @@ export default function LayoutHeader(props: LayoutHeaderProps) {
         slot="header"
         panelOpen={props.panelOpen}
         authenticated={props.authenticated}
+        // only a v2 page sends it, so the island's props of every other page stay as they were
+        {...(props.pageSearch ? { pageSearch: true } : {})}
         title={props.title}
         launchpad={props.launchpad}
         breadcrumbs={props.breadcrumbs}

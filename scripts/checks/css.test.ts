@@ -6,12 +6,12 @@ import { rule } from "./css";
 
 const root = resolve(import.meta.dir, "../..");
 
-const check = async (property: string, uiCss = "", appOverrides: Record<string, string> = {}, entryCss = "") => {
+const check = async (property: string, uiCss = "", appOverrides: Record<string, string> = {}, entryCss = "", portCss = "") => {
   const fixture = await mkdtemp(join(tmpdir(), "cloud-css-check-"));
   try {
     for (const directory of ["packages/cloud/src", "packages/cloud/scripts", "packages/ui/src", "packages/example/src/styles"])
       await mkdir(join(fixture, directory), { recursive: true });
-    for (const path of ["packages/cloud/src/styles", "packages/ui/src/styles", "packages/ui/src/fonts"])
+    for (const path of ["packages/cloud/src/styles", "packages/ui/src/styles", "packages/ui/src/fonts", "packages/ui/src/v2"])
       await cp(join(root, path), join(fixture, path), { recursive: true });
     await writeFile(
       join(fixture, "package.json"),
@@ -33,6 +33,11 @@ const check = async (property: string, uiCss = "", appOverrides: Record<string, 
 .example { color: var(${property}); }
 `,
     );
+    // a screen ported from its mockup keeps its CSS beside it (accounts) or under styles (tools)
+    if (portCss) {
+      await mkdir(join(fixture, "packages/example/src/frontend/overview"), { recursive: true });
+      await writeFile(join(fixture, "packages/example/src/frontend/overview/overview.port.css"), portCss);
+    }
     for (const [name, css] of Object.entries(appOverrides)) {
       const directory = join(fixture, "packages", name, "src/styles");
       await mkdir(directory, { recursive: true });
@@ -54,6 +59,29 @@ ${css}
 
 test("CSS check recognizes UI-owned semantic tokens used by applications", async () => {
   expect(await check("--k2b-surface-muted")).toEqual([]);
+});
+
+// Cloud's shared stylesheets read v2 tokens to hand a v2 page its app colour (the real global.css is in every fixture
+// here, so it passes in all of them); an app's stylesheet that reads one is a finding, owned by v2 or by Cloud.
+test("CSS check lets only Cloud's shared stylesheets read the tokens of @k2b/ui v2", async () => {
+  for (const property of ["--k2-surface", "--k2-app"])
+    expect(await check(property)).toEqual([
+      `${property} is a @k2b/ui v2 token; only Cloud's shared stylesheets and a ported screen's *.port.css read it, an app uses the v2 primitives`,
+    ]);
+});
+
+// The mockup-port standard maps a screen's values to the v2 tokens in its own `<screen>.port.css`: reading them there is
+// the point. An unknown token stays a finding, and the app's own app.css still reads none.
+test("CSS check lets a ported screen's *.port.css read the v2 tokens, and still names one that does not exist", async () => {
+  const port = ".ov { color: var(--k2-text); padding: 0 var(--k2-edge); border-top: var(--k2-hairline); }";
+  expect(await check("--k2b-surface-muted", "", {}, "", port)).toEqual([]);
+  expect(await check("--k2b-surface-muted", "", {}, "", ".ov { color: var(--k2-txet); }")).toEqual([
+    "--k2-txet is referenced but has no CSS or documented runtime owner",
+  ]);
+  // app.css is no port: its reader learns where the port's CSS goes
+  expect(await check("--k2-surface")).toEqual([
+    "--k2-surface is a @k2b/ui v2 token; only Cloud's shared stylesheets and a ported screen's *.port.css read it, an app uses the v2 primitives",
+  ]);
 });
 
 test("applications can each override a token owned by UI", async () => {
@@ -98,7 +126,7 @@ test("CSS check rejects removed detail utilities in application JSX", async () =
   try {
     for (const directory of ["packages/cloud/src/styles", "packages/cloud/scripts", "packages/ui/src", "packages/example/src"])
       await mkdir(join(fixture, directory), { recursive: true });
-    for (const path of ["packages/cloud/src/styles", "packages/ui/src/styles", "packages/ui/src/fonts"])
+    for (const path of ["packages/cloud/src/styles", "packages/ui/src/styles", "packages/ui/src/fonts", "packages/ui/src/v2"])
       await cp(join(root, path), join(fixture, path), { recursive: true });
     await writeFile(
       join(fixture, "package.json"),
@@ -119,7 +147,7 @@ test("CSS check accepts --ui-focus only as a box-shadow", async () => {
   try {
     for (const directory of ["packages/cloud/src/styles", "packages/cloud/scripts", "packages/ui/src", "packages/example/src"])
       await mkdir(join(fixture, directory), { recursive: true });
-    for (const path of ["packages/cloud/src/styles", "packages/ui/src/styles", "packages/ui/src/fonts"])
+    for (const path of ["packages/cloud/src/styles", "packages/ui/src/styles", "packages/ui/src/fonts", "packages/ui/src/v2"])
       await cp(join(root, path), join(fixture, path), { recursive: true });
     await writeFile(
       join(fixture, "package.json"),

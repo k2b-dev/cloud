@@ -4,7 +4,17 @@ import { resolve } from "node:path";
 import { parse } from "postcss";
 import { httpAppIds } from "../../../../scripts/workspace";
 import { appBarTokens } from "./app-appearance";
-import { appColorStyle, appColorSurfaces, appColors, contrastRatio, mixHex, relativeLuminance } from "./app-color";
+import {
+  appColorStyle,
+  appColorSurfaces,
+  appColors,
+  appV2Ink,
+  contrastOnMix,
+  contrastRatio,
+  mixHex,
+  relativeLuminance,
+  v2InkGrounds,
+} from "./app-color";
 
 type HexColor = `#${string}`;
 const workspaceRoot = resolve(import.meta.dir, "../../../..");
@@ -234,6 +244,59 @@ describe("app colors", () => {
       // The narrow bar's hover over a ground, here the plain canvas.
       expect(resolveColor(required(themeTokens[theme], "--ui-hover"), theme)).toBe(mixHex(tokens.hover, tokens.canvas, tokens.hoverShare));
     }
+  });
+
+  test("the v2 grounds are the surface and tint mix of @k2b/ui/v2.css in each theme", () => {
+    const v2 = parse(readFileSync(resolve(workspaceRoot, "packages/ui/src/v2/v2.css"), "utf8"));
+    // The surface stands in the token block of the theme, the tint mix in the one block that also serves another app's
+    // rows; both name the theme's root among their selectors.
+    const grounds = (root: string) => {
+      let surface: string | undefined;
+      let tint: number | undefined;
+      v2.walkRules((rule) => {
+        if (!rule.selectors.includes(root)) return;
+        rule.walkDecls((declaration) => {
+          if (declaration.prop === "--k2-surface") surface ??= declaration.value;
+          const mix =
+            declaration.prop === "--k2-app-tint-mix" &&
+            declaration.value.match(/^color-mix\(in srgb, var\(--k2-app\) ([\d.]+)%, var\(--k2-surface\)\)$/);
+          if (mix) tint ??= Number(mix[1]) / 100;
+        });
+      });
+      if (surface === undefined || tint === undefined) throw new Error(`v2.css names no surface and tint mix for ${root}`);
+      return { surface, tint };
+    };
+    expect({ light: grounds(".k2-ui"), dark: grounds('.k2-ui[data-theme="dark"]') }).toEqual(v2InkGrounds);
+  });
+
+  // 9 steps per channel (00, 22, … ee, ff) give 729 accents; the paint of the tint is unrounded, as in the browser.
+  test("every accent gets a v2 ink that keeps 4.5:1 on the v2 surface and the painted tint of each theme", () => {
+    const steps = ["00", "22", "44", "66", "88", "aa", "cc", "ee", "ff"];
+    const short: string[] = [];
+    for (const r of steps)
+      for (const g of steps)
+        for (const b of steps) {
+          const accent: HexColor = `#${r}${g}${b}`;
+          const ink = appV2Ink(accent);
+          for (const theme of themes) {
+            const { surface, tint } = v2InkGrounds[theme];
+            if (contrastRatio(ink[theme], surface) < 4.5 || contrastOnMix(ink[theme], accent, surface, tint) < 4.5)
+              short.push(`${accent} ${theme}`);
+          }
+        }
+    expect(short).toEqual([]);
+    // Two accents that passed against the rounded tint but fell to 4.49 on the painted one.
+    for (const [accent, theme] of [
+      ["#66eecc", "light"],
+      ["#cc88aa", "dark"],
+    ] as const) {
+      const { surface, tint } = v2InkGrounds[theme];
+      expect(contrastOnMix(appV2Ink(accent)[theme], accent, surface, tint)).toBeGreaterThanOrEqual(4.5);
+    }
+    // Amber is too light on white: its ink moves toward black, the mildest step that reads.
+    expect(appV2Ink("#f59e0b").light).not.toBe("#f59e0b");
+    // An accent that already reads stays itself.
+    expect(appV2Ink("#1d4ed8").light).toBe("#1d4ed8");
   });
 
   test("platform defaults match the colors computed for Tailwind's blue-500", () => {

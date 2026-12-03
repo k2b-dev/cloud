@@ -6,7 +6,7 @@ import { profilePreferencesMessages } from "./profile-preferences-messages";
 
 const THEME_PREFERENCE_EVENT = "cloud:theme-preference";
 export const THEME_CYCLE = ["system", "light", "dark"] as const satisfies readonly CloudThemePreference[];
-const THEME_ICONS: Record<CloudThemePreference, string> = { light: "ti ti-sun-high", dark: "ti ti-moon", system: "ti ti-device-laptop" };
+const THEME_ICONS: Record<CloudThemePreference, string> = { light: "ti ti-sun-high", dark: "ti ti-moon", system: "ti ti-device-desktop" };
 
 export const nextThemePreference = (current: CloudThemePreference): CloudThemePreference =>
   THEME_CYCLE[(THEME_CYCLE.indexOf(current) + 1) % THEME_CYCLE.length]!;
@@ -70,6 +70,7 @@ export const createPreferenceController = (initialTheme: CloudThemePreference, l
   const languageItem = (): DropdownAction => ({ action: toggleLanguage, icon: "ti ti-language", label: languageLabel() });
 
   return {
+    setTheme,
     appearanceItem,
     languageItem,
     themeOption,

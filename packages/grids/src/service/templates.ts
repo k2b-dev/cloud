@@ -578,6 +578,8 @@ export const instantiateDefinition = async (
     {
       name,
       description: template.baseDescription ?? template.description,
+      // a base made from a template carries the template's sign
+      icon: template.icon,
     },
     actorId,
   );

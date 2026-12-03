@@ -1,3 +1,4 @@
+import type { ConcurrentIndex } from "@k2b/cloud/services/concurrent-index";
 import type { TransactionSQL } from "bun";
 
 /** The disposable Pulse control-data baseline. Measurements live only in ClickHouse. */
@@ -207,6 +208,17 @@ export const installReceiptCheckpoints = async (sql: TransactionSQL): Promise<vo
     ADD COLUMN IF NOT EXISTS pending_checkpoint_id UUID`.simple();
 };
 
+/** Ingest refusals per source and minute, flushed from Valkey; the flush job keeps seven days. */
+export const installSourceRejections = async (sql: TransactionSQL): Promise<void> => {
+  await sql`CREATE TABLE IF NOT EXISTS pulse.source_rejections (
+    source_id UUID NOT NULL REFERENCES pulse.sources(id) ON DELETE CASCADE,
+    minute TIMESTAMPTZ NOT NULL, count INTEGER NOT NULL CHECK (count > 0),
+    last_reason TEXT NOT NULL, last_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY(source_id,minute)
+  )`.simple();
+  await sql`CREATE INDEX IF NOT EXISTS idx_pulse_source_rejections_minute ON pulse.source_rejections(minute)`.simple();
+};
+
 /** SQL console control data. migrate() holds the installation transaction lock. */
 export const installSqlConsole = async (sql: TransactionSQL, timezone: string): Promise<void> => {
   await sql`ALTER TABLE pulse.bases ADD COLUMN icon TEXT NOT NULL DEFAULT 'ti ti-chart-line',
@@ -238,6 +250,8 @@ export const installSqlConsole = async (sql: TransactionSQL, timezone: string): 
 /** Overview and alert state remain in Postgres when the measurement store is unavailable. */
 export const installOverviewAlerts = async (sql: TransactionSQL): Promise<void> => {
   await sql`ALTER TABLE pulse.base_stores ADD COLUMN max_alert_rules INTEGER NOT NULL DEFAULT 20 CHECK (max_alert_rules > 0)`.simple();
+  // `pinned` and `overview_state` are kept unused since the overview was removed in 0.84. A later release drops
+  // them only after a read-only review of production contents and an explicit maintainer decision.
   await sql`ALTER TABLE pulse.saved_queries ADD COLUMN pinned BOOLEAN NOT NULL DEFAULT false`.simple();
   // The base ledger survives query edits/deletion and store resets. A cache
   // miss must never replenish the four-attempt budget for a five-minute slot.
@@ -313,6 +327,8 @@ export const installOverviewAlerts = async (sql: TransactionSQL): Promise<void> 
   await sql`CREATE INDEX ON pulse.notification_outbox(dispatch_kind,base_id,seq) WHERE dispatch_kind='fanout'`.simple();
 };
 
+/** These tables are kept unused since dashboards were removed in 0.84. A later release drops them only after a
+ * read-only review of production contents and an explicit maintainer decision. */
 export const installDashboards = async (sql: TransactionSQL): Promise<void> => {
   await sql`CREATE TABLE pulse.dashboards (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(), short_id TEXT NOT NULL CHECK (short_id ~ '^[0-9A-Za-z]{6}$'),
@@ -348,3 +364,17 @@ export const installDashboards = async (sql: TransactionSQL): Promise<void> => {
 export const installAgentSourceOwnership = async (sql: TransactionSQL): Promise<void> => {
   await sql`ALTER TABLE pulse.sources ADD COLUMN created_by_subject TEXT`.simple();
 };
+
+/**
+ * The indexes of the bounded lists: a base's sources page in their stable order (newest first), and a source's history
+ * reads its own entries of the activity log, newest first, without walking the whole base's log. Both tables take live
+ * writes, so the indexes are built concurrently in the background after the migration; the lists work without them.
+ */
+export const LIST_INDEXES: readonly ConcurrentIndex[] = [
+  { name: "idx_pulse_sources_base_created", table: "pulse.sources", definition: "(base_id, created_at DESC, id) WHERE NOT deleted" },
+  {
+    name: "idx_pulse_base_activity_source",
+    table: "pulse.base_activity",
+    definition: "(base_id, (data->>'sourceId'), at DESC, id DESC) WHERE kind IN ('source.created', 'source.updated', 'source_freshness')",
+  },
+];

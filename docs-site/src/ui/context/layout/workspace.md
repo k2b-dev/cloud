@@ -1054,6 +1054,11 @@ shown; a chevron icon shows the same state. Link rows ignore `expanded`.
 </AppWorkspace.SidebarItem>
 ```
 
+A row without `href` that turns a quick filter on or off, such as
+"Favorites" above a list, passes `pressed` with the filter's state and
+`active` for the same look. The button then carries `aria-pressed`.
+Link rows ignore `pressed`; a row that opens a menu is not a toggle.
+
 ### Row metadata and actions
 
 Use `SidebarItemMeta` for passive trailing information such as counts and
@@ -1803,7 +1808,7 @@ one. A plain object-row icon sits in a soft chip of the accent ink
 `--k2b-app-workspace-active`, as far from the row's start as from its top and
 bottom; custom
 icon content, such as an avatar, keeps its own treatment in the same 2rem box.
-Entries inside one resource, such as the dashboards of a Pulse base, are not
+Entries inside one resource, such as the sections of an opened base, are not
 object rows: they use the default row with a plain glyph and no chip.
 Object rows keep their title on one line that fades out.
 
