@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { capabilityPage, DiscussionContainersDataSchema, DiscussionContainersInputSchema } from "@k2b/cloud/contracts";
 import { FilegateError } from "@k2b/filegate";
-import { err, fail, ok } from "@k2b/stdlib";
+import { ok } from "@k2b/stdlib";
 import { z } from "zod";
 import { apiError } from "./api/api-error";
 import { errorMessage } from "./api/messages";
@@ -19,6 +19,9 @@ const CursorSchema = z
   })
   .strict();
 
+/** A continuation that does not open, whatever the reason, answers as a listing's does: `cursor_invalid` (409). */
+const invalidCursor = (locale: string) => ({ code: "cursor_invalid", status: 409, message: errorMessage("cursor_invalid", locale) });
+
 export const discussionQueries = {
   "folder.containers": {
     title: "List discussion folders",
@@ -35,21 +38,21 @@ export const discussionQueries = {
       const listing = JSON.stringify(["discussion.containers", readerOf(call.accessSubject, null)]);
       if (input.cursor) {
         const opened = CursorSchema.safeParse(openCursor(input.cursor, listing));
-        if (!opened.success || opened.data.query !== queryKey) return fail(err.badInput(errorMessage("invalid_cursor", context.locale)));
+        if (!opened.success || opened.data.query !== queryKey) throw invalidCursor(context.locale);
         cursor = opened.data;
       }
       try {
         const bases = (await filesService.baseNames(call)).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
         const base = cursor ? bases.find((base) => base.id === cursor.base) : bases[0];
         if (!base) {
-          if (cursor) return fail(err.badInput(errorMessage("invalid_cursor", context.locale)));
+          if (cursor) throw invalidCursor(context.locale);
           return ok({ data: { items: [], next: null }, page: capabilityPage(null) });
         }
         context.signal?.throwIfAborted();
         const page = await filesService.discussionFolderPage(call, { baseId: base.id, after: cursor?.after, signal: context.signal });
         const items = [];
         let offset = cursor?.offset ?? 0;
-        if (offset > page.items.length) return fail(err.badInput(errorMessage("invalid_cursor", context.locale)));
+        if (offset > page.items.length) throw invalidCursor(context.locale);
         for (; offset < page.items.length; offset++) {
           const item = page.items[offset]!;
           if (!query || item.title.toLowerCase().includes(query)) items.push(item);

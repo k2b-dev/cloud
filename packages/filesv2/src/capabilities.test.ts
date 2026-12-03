@@ -1715,11 +1715,17 @@ describe("Files discussions contract", () => {
     expect(first.data.data.items).toEqual([]);
     expect(first.data.data.next).not.toBeNull();
     for (const cursor of ["invalid", Buffer.from(JSON.stringify({ v: 1, base: "a", offset: -1 })).toString("base64url")]) {
-      expect((await query.run(query.input.parse({ cursor }), context)).ok).toBe(false);
+      await expect(query.run(query.input.parse({ cursor }), context)).rejects.toMatchObject({ code: "cursor_invalid", status: 409 });
     }
-    expect((await query.run(query.input.parse({ cursor: first.data.data.next, query: "changed" }), context)).ok).toBe(false);
+    await expect(query.run(query.input.parse({ cursor: first.data.data.next, query: "changed" }), context)).rejects.toMatchObject({
+      code: "cursor_invalid",
+      status: 409,
+    });
     baseItems = [];
-    expect((await query.run(query.input.parse({ cursor: first.data.data.next, query: "absent" }), context)).ok).toBe(false);
+    await expect(query.run(query.input.parse({ cursor: first.data.data.next, query: "absent" }), context)).rejects.toMatchObject({
+      code: "cursor_invalid",
+      status: 409,
+    });
   });
 
   test("listing propagates access failures and storage outages with localized Files errors", async () => {

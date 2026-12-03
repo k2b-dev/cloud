@@ -70,7 +70,7 @@ test("container pagination preserves every row with changing limits, source page
   let pages = 0;
   do {
     const result = await query.run(DiscussionContainersInputSchema.parse({ limit: pages % 2 ? 3 : 1, cursor }), context);
-    if (!result.ok) throw new Error(result.error.message);
+    if (!result.ok) throw new Error("expected a page");
     expect(DiscussionContainersDataSchema.safeParse(result.data.data).success).toBe(true);
     assertDiscussionContainersPage(result.data);
     ids.push(...result.data.data.items.map((item) => item.ref.id));
@@ -84,12 +84,15 @@ test("container pagination preserves every row with changing limits, source page
 
 test("empty filtered pages retain continuation and changed query or invalid cursor fails", async () => {
   const result = await query.run(DiscussionContainersInputSchema.parse({ query: "absent" }), context);
-  if (!result.ok) throw new Error(result.error.message);
+  if (!result.ok) throw new Error("expected a page");
   expect(result.data.data.items).toEqual([]);
   expect(result.data.data.next).not.toBeNull();
   assertDiscussionContainersPage(result.data);
   for (const input of [{ cursor: "invalid" }, { cursor: result.data.data.next, query: "changed" }])
-    expect((await query.run(DiscussionContainersInputSchema.parse(input), context)).ok).toBe(false);
+    await expect(query.run(DiscussionContainersInputSchema.parse(input), context)).rejects.toMatchObject({
+      code: "cursor_invalid",
+      status: 409,
+    });
 });
 
 test("caller permission denial remains a visible failure under the incoming identity", async () => {
@@ -100,18 +103,27 @@ test("caller permission denial remains a visible failure under the incoming iden
 
 test("a continuation opens only for its reader, unchanged, while its storage is still theirs", async () => {
   const first = await query.run(DiscussionContainersInputSchema.parse({ limit: 1 }), context);
-  if (!first.ok) throw new Error(first.error.message);
+  if (!first.ok) throw new Error("expected a page");
   const next = first.data.data.next!;
   expect((await query.run(DiscussionContainersInputSchema.parse({ limit: 1, cursor: next }), context)).ok).toBe(true);
   // one bit of it changed
   const sealed = Buffer.from(next.slice("c1.".length), "base64url");
   sealed[sealed.length - 1]! ^= 1;
   const changed = `c1.${sealed.toString("base64url")}`;
-  expect((await query.run(DiscussionContainersInputSchema.parse({ limit: 1, cursor: changed }), context)).ok).toBe(false);
+  await expect(query.run(DiscussionContainersInputSchema.parse({ limit: 1, cursor: changed }), context)).rejects.toMatchObject({
+    code: "cursor_invalid",
+    status: 409,
+  });
   // another reader
   const other = { ...context, accessSubject: { type: "user" as const, userId: "someone-else" } };
-  expect((await query.run(DiscussionContainersInputSchema.parse({ limit: 1, cursor: next }), other)).ok).toBe(false);
+  await expect(query.run(DiscussionContainersInputSchema.parse({ limit: 1, cursor: next }), other)).rejects.toMatchObject({
+    code: "cursor_invalid",
+    status: 409,
+  });
   // the storage it continues is no longer the reader's
   bases = [{ id: "b" }];
-  expect((await query.run(DiscussionContainersInputSchema.parse({ limit: 1, cursor: next }), context)).ok).toBe(false);
+  await expect(query.run(DiscussionContainersInputSchema.parse({ limit: 1, cursor: next }), context)).rejects.toMatchObject({
+    code: "cursor_invalid",
+    status: 409,
+  });
 });

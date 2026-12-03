@@ -125,13 +125,14 @@ export function createTrashLifecycle(
     const targetAbsolute = joinPath(current.basePath, targetPath);
     try {
       let source = await stat(current.root, sourceAbsolute);
+      // whether the person may read it comes first, as everywhere once the way to it was passed: before the target, a
+      // conflict or the entry's state could tell that it is there
+      if (source) await readLeaf(current.check(sourceAbsolute, source.directory ? 5 : 4));
       let target = await stat(current.root, targetAbsolute);
       let confirmed = false;
       if (source && target) throw new FilesError("path_conflict", 409);
       if (!source && !target) throw new FilesError("operation_unresolved", 409);
       if (source) {
-        // whether the person may read it comes first, as everywhere once the way to it was passed; then its state
-        await readLeaf(current.check(sourceAbsolute, source.directory ? 5 : 4));
         if (!sameTrashNode(row.snapshot, source)) throw new FilesError("source_changed", 409);
         if (!execute) return null;
         await current.check(sourceAbsolute.split("/").slice(0, -1).join("/") || ".", 3);

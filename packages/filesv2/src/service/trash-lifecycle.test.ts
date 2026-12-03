@@ -372,6 +372,12 @@ describe("recoverable trash lifecycle", () => {
       code: "not_found",
       status: 404,
     });
+    // also where something stands at its target now: no conflict tells that the unreadable entry is there
+    f.nodes.set("home/alice/report.txt", node("home/alice/report.txt"));
+    await expect(f.service.restoreTrash(testCall(actor), { baseId: base.id, id })).rejects.toMatchObject({
+      code: "not_found",
+      status: 404,
+    });
     expect(f.calls.filter((call) => call === "move")).toHaveLength(1);
   });
   test("journal snapshots with a Filegate 6.1 node id still recover when Filegate 7 omits the id", async () => {
