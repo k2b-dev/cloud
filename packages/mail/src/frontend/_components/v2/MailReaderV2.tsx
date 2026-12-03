@@ -33,7 +33,7 @@ import type { MailSummaryDialogV2 as SummaryDialog } from "./MailSummaryDialogV2
 import MailSummaryV2 from "./MailSummaryV2";
 import { copyMailAsText } from "./mail-copy-text-action";
 import { mailV2FileIcon, mailV2FileSize } from "./mail-v2-files";
-import { mailV2MenuEntries } from "./mail-v2-menu";
+import { mailV2SectionEntries } from "./mail-v2-menu";
 import type { MailV2Text } from "./mail-v2-messages";
 import { createMailV2ReaderMenus } from "./mail-v2-reader-menus";
 import { mailV2MessageTime } from "./mail-v2-time";
@@ -239,7 +239,8 @@ function MessageV2(props: {
           <Show when={props.onReply}>
             {(reply) => <Button variant="ghost" icon="arrow-back-up" label={props.text.reply} onClick={() => reply()()} />}
           </Show>
-          <Menu label={menu.label()} items={mailV2MenuEntries(menu.items())} />
+          {/* its parts keep their headings ("Schreiben", "Darstellung"), in one column */}
+          <Menu label={menu.label()} items={mailV2SectionEntries(menu.items(), {})} />
         </>
       }
       notices={notices()}
@@ -560,7 +561,7 @@ export default function MailReaderV2(props: {
                   <Button variant="ghost" icon="trash" label={props.text.delete} onClick={() => run("trash")} />
                 </Show>
                 <Menu icon="clock" label={props.text.later} items={menus.later()} />
-                <Menu items={menus.more()} />
+                <Menu items={menus.more()} columns={3} />
               </>
             }
             // the phone's one head row: Erledigt as its sign, and "…", which holds archive, delete and Later there
@@ -575,7 +576,7 @@ export default function MailReaderV2(props: {
                     disabled={c().completion.loading()}
                   />
                 </Show>
-                <Menu items={menus.more()} />
+                <Menu items={menus.more()} columns={3} />
               </>
             }
             close={
