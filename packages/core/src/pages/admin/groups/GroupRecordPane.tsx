@@ -446,7 +446,7 @@ const GroupBody = (props: {
                   label={t().members}
                   items={entries()}
                   rowKey={(entry) => entry.id}
-                  restoreKey={`admin-group-members:${props.record.id}:${search()}`}
+                  restoreKey={`admin-group-members:${props.record.id}:${list.pages()[0]?.source ?? search()}`}
                   marked
                   lines={1}
                   paging={list}

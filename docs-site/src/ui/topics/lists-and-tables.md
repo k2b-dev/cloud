@@ -87,18 +87,20 @@ import { createMemo } from "solid-js";
 
 const q = query.createInfinite({
   source: () => props.filter,
-  initial: { source: props.filter, pages: [props.firstPage] },
-  loadPage: (filter, { cursor, abortSignal }) => readInvoices({ filter, cursor, signal: abortSignal }),
+  // each page says which filter it answers, so the list is named by what it shows
+  initial: { source: props.filter, pages: [{ ...props.firstPage, filter: props.filter }] },
+  loadPage: async (filter, { cursor, abortSignal }) => ({ ...(await readInvoices({ filter, cursor, signal: abortSignal })), filter }),
   getNextCursor: (page) => page.nextCursor,
 });
 const rows = createMemo(() => q.pages().flatMap((page) => page.items));
+const shown = () => q.pages()[0]?.filter ?? props.filter;
 
 <Table
   label="Invoices"
   rows={rows()}
   rowKey={(invoice) => invoice.id}
   columns={columns}
-  virtual={{ restoreKey: `invoices:${props.filter}` }}
+  virtual={{ restoreKey: `invoices:${shown()}` }}
   paging={q}
 />
 // A list uses the same query:
@@ -106,7 +108,7 @@ const rows = createMemo(() => q.pages().flatMap((page) => page.items));
   label="Invoices"
   items={rows()}
   rowKey={(invoice) => invoice.id}
-  restoreKey={`invoices:${props.filter}`}
+  restoreKey={`invoices:${shown()}`}
   paging={q}
   row={(invoice) => <Row lines={[invoice().name]} href={`/invoices/${invoice().id}`} />}
 />
@@ -118,7 +120,7 @@ Loading starts 600 px before the end and is checked again after every page, incl
 
 The server renders the complete first page and the same placeholders as the first client render. Hydration retains the existing visible row elements. After mounting, only the visible rows, four overscan rows on either side, one focused row and one current group head stay mounted. Native table/treegrid roles and row indices, or list positions and total size, describe the full loaded sequence; unknown totals are `-1`. Arrow keys, Home and End reach recycled rows, and scrolling keeps the focused row mounted.
 
-Reload and back store the scroll offset and loaded row count in session storage under `restoreKey`, and only under it: the key names what the list shows, so derive it from everything that changes the rows, such as the route, a folder's ID and the filter (`invoices:${filter}`). Two lists, or two states of one list, with the same key share one place; the address does not separate them. When the key changes while the list stands, the list keeps its last look under the old key and comes back to the place stored under the new one. A list that goes, after Back or a page swap that is still loading, keeps its place under its own key, whatever address is shown by then. They re-request pages sequentially up to the stored count, reserve the needed scroll space, and restore the offset. No row data or credentials are stored. If the dataset shrank, restoration stops at its new end. If a page fails, restoration stops at the loaded range with the retry row in view. Session storage keeps the latest 50 places, as far back as a browser's Back history reaches.
+Reload and back store the scroll offset and loaded row count in session storage under `restoreKey`, and only under it: the key names what the list shows, so derive it from everything that changes the rows, such as the route, a folder's ID and the filter. Take it from the pages the list shows, not from what the app asked for: while a new filter's first page loads, the query still shows the old pages, and the list keeps their name and their place until the new rows come (as in the example, where each page carries its filter). Two lists, or two states of one list, with the same key share one place; the address does not separate them. When the key changes while the list stands, the list keeps its last look under the old key and comes back to the place stored under the new one. A list that goes, after Back or a page swap that is still loading, keeps its place under its own key, whatever address is shown by then. They re-request pages sequentially up to the stored count, reserve the needed scroll space, and restore the offset. No row data or credentials are stored. If the dataset shrank, restoration stops at its new end. If a page fails, restoration stops at the loaded range with the retry row in view. Session storage keeps the latest 50 places, as far back as a browser's Back history reaches.
 
 Browser find-in-page searches only mounted rows. Offer server-side search or filtering for the whole dataset. Printing and exports must read the full dataset rather than the virtualized DOM. Fixed row shapes are required; do not use wrapping cells or content that grows beyond the declared lines. `Row` titles inside virtual slots stay on one line and end with “…”; their full text still names the row.
 
