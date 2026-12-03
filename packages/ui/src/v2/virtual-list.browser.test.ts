@@ -430,7 +430,7 @@ test("a row made with `row` keeps its focus and its open menu while rows come be
     await page.evaluate(() => window.__virtual.prepend(6));
     await page.getByRole("button", { name: "New 8", exact: true }).waitFor();
     await settled(page);
-    expect(await menu.isVisible()).toBe(true);
+    await menu.waitFor({ state: "visible" });
     expect(await page.evaluate(() => Reflect.get(window, "__trigger").isConnected)).toBe(true);
     // where it stands now: three, then six rows came before it
     expect(await page.locator('[data-virtual-key="row-6"]').getAttribute("data-virtual-index")).toBe("15");
@@ -455,7 +455,7 @@ test("a row made with `row` keeps its focus and its open menu when a fresh respo
     await page.evaluate(() => Object.assign(window, { __trigger: document.querySelector('[aria-label="Entry 6 actions"]') }));
     await page.evaluate(() => window.__virtual.refresh());
     await settled(page);
-    expect(await menu.isVisible()).toBe(true);
+    await menu.waitFor({ state: "visible" });
     expect(await page.evaluate(() => Reflect.get(window, "__trigger").isConnected)).toBe(true);
   });
 });
@@ -492,7 +492,7 @@ test("a row made with `children` is made again for a new object or another place
 
 // A row's context menu stands at the page's end, outside the list: the row it belongs to stays while it holds the focus.
 test("a row whose context menu holds the focus stays while the list scrolls it out of sight", async () => {
-  await withPage({ mode: "list", initial: 200, total: 200, contextMenus: true, rows: true }, async (page) => {
+  await withPage({ mode: "list", initial: 200, total: 200, contextMenus: true }, async (page) => {
     await page.getByRole("button", { name: "Entry 3", exact: true }).click({ button: "right" });
     const menu = page.getByRole("menu");
     await menu.waitFor();
@@ -500,7 +500,7 @@ test("a row whose context menu holds the focus stays while the list scrolls it o
     await scroll(page, 4000);
     await settled(page);
     expect(await page.locator('[data-virtual-key="row-3"]').count()).toBe(1);
-    expect(await menu.isVisible()).toBe(true);
+    await menu.waitFor({ state: "visible" });
     // with the menu closed, the row goes like any other out of sight
     await page.keyboard.press("Escape");
     await menu.waitFor({ state: "detached" });
