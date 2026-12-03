@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
 import { databaseSuite } from "../../../../../scripts/fixtures/test-infra";
 import { sql } from "../../runtime/clients";
-import { getFreeIpaConfig } from "../freeipa-config";
 import { accountsAppService } from "./app";
 import type { PeopleQuery } from "./people";
 
@@ -26,7 +25,7 @@ suite("the people of Administration › Sign-in (integration)", () => {
       } = {},
     ) => {
       const [row] = await sql<{ id: string }[]>`
-        INSERT INTO auth.users (uid, source, profile, display_name, mail, admin, last_login_local, created_at, account_expires, status)
+        INSERT INTO auth.users (uid, source, profile, display_name, mail, is_admin, last_login_local, created_at, account_expires, status)
         VALUES (${`ppl-${name.toLowerCase()}-${tag}`}, ${values.source ?? "core"}, ${values.profile ?? "user"}, ${`${name} ${tag}`},
           ${`${name.toLowerCase()}-${tag}@example.test`}, ${values.admin ?? false}, ${values.seen ?? null},
           ${values.created ?? day(-5)}, ${values.expires ?? null}, ${values.status ?? "active"})
@@ -122,7 +121,6 @@ suite("the people of Administration › Sign-in (integration)", () => {
         expect(refused.ok ? 200 : refused.error.status).toBe(403);
 
       // the page costs its figures and its rows, whatever the filters
-      await getFreeIpaConfig();
       const meter = await meterSql();
       try {
         expect(await meter.during(() => list({ kind: "guest", groupIds: [sales], statuses: ["active"] }))).toHaveLength(1);

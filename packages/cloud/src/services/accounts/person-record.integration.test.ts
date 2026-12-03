@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
 import { databaseSuite } from "../../../../../scripts/fixtures/test-infra";
 import { sql } from "../../runtime/clients";
-import { getFreeIpaConfig } from "../freeipa-config";
 import { accountsAppService } from "./app";
 
 const suite = databaseSuite();
@@ -79,7 +78,6 @@ suite("one person of Administration › Sign-in (integration)", () => {
         const refused = await read(person!.id, roles);
         expect(refused.ok ? 200 : refused.error.status).toBe(403);
       }
-      await getFreeIpaConfig();
       const meter = await meterSql();
       try {
         expect(await meter.during(() => read(person!.id))).toHaveLength(1);

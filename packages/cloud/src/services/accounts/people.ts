@@ -3,9 +3,8 @@ import { z } from "zod";
 import type { Administrators } from "../../contracts/group-directory";
 import type { PeopleEntry, PeopleKind, PeopleNeed, PeopleOverview, PeoplePage } from "../../contracts/people";
 import { sql } from "../../runtime/clients";
-import { getFreeIpaConfig } from "../freeipa-config";
-import { escapeLikePattern, toPgTextArray, toPgUuidArray } from "../postgres";
-import { emergencyIdentitySql } from "./identity";
+import { escapeLikePattern, toPgUuidArray } from "../postgres";
+import { adminSql, emergencyIdentitySql } from "./identity";
 
 type DbRow = Record<string, unknown>;
 
@@ -35,31 +34,22 @@ export type PeopleQuery = {
   source?: "core" | "freeipa";
 };
 
-/** The one place the list asks who administers this Cloud. */
-const accountAdminSql = (groupsAdmin: readonly string[]): SQLQuery => sql`(u.profile = 'user' AND CASE
-  WHEN u.source = 'core' THEN u.admin
-  ELSE EXISTS (
-    SELECT 1 FROM auth.ipa_user_effective_groups eg
-    WHERE eg.user_id = u.id AND eg.group_name = ANY(${toPgTextArray([...groupsAdmin])}::text[])
-  )
-END)`;
-
 /**
  * People and agents as one relation, each with why it needs an administrator. Personal keys, app keys and Code accounts
  * are no people and stay out. The emergency access never needs anyone: it is meant to lie unused.
  */
-export const peopleSql = (groupsAdmin: readonly string[], now: Date): SQLQuery => sql`
+export const peopleSql = (now: Date): SQLQuery => sql`
   SELECT a.*, CASE
       WHEN a.kind <> 'agent' AND a.source = 'core' AND NOT a.emergency AND a.expires <= ${now}::timestamptz + interval '14 days' THEN 'ends'
       WHEN a.kind = 'agent' AND NOT a.locked AND a.key_ends <= ${now}::timestamptz + interval '14 days' THEN 'key'
-      WHEN a.admin AND NOT a.locked AND NOT a.emergency AND COALESCE(a.last_seen, a.created_at) < ${now}::timestamptz - interval '90 days' THEN 'admin'
+      WHEN a.administers AND NOT a.locked AND NOT a.emergency AND COALESCE(a.last_seen, a.created_at) < ${now}::timestamptz - interval '90 days' THEN 'admin'
       WHEN a.kind <> 'agent' AND a.source = 'core' AND NOT a.locked AND NOT a.emergency AND a.last_seen IS NULL
         AND a.created_at < ${now}::timestamptz - interval '30 days' THEN 'invited'
     END AS need
   FROM (
     SELECT u.id, CASE WHEN u.profile = 'guest' THEN 'guest' ELSE 'person' END AS kind,
       COALESCE(NULLIF(u.display_name, ''), u.mail, u.uid) AS name, u.uid AS handle, u.mail, u.given_name, u.sn, u.avatar_hash,
-      u.source, ${accountAdminSql(groupsAdmin)} AS admin, u.status <> 'active' AS locked, ${emergencyIdentitySql("u")} AS emergency,
+      u.source, ${adminSql("u")} AS administers, u.status <> 'active' AS locked, ${emergencyIdentitySql("u")} AS emergency,
       u.account_expires AS expires, u.last_login_local AS last_seen, u.created_at, NULL::timestamptz AS key_ends
     FROM auth.users u
     UNION ALL
@@ -119,7 +109,7 @@ export const toPeopleEntry = (row: DbRow): PeopleEntry => ({
   mail: (row.mail as string | null) ?? null,
   avatarHash: (row.avatar_hash as string | null) ?? null,
   source: row.source as "core" | "freeipa",
-  admin: Boolean(row.admin),
+  admin: Boolean(row.administers),
   locked: Boolean(row.locked),
   expires: iso(row.expires),
   lastSeen: iso(row.last_seen),
@@ -149,7 +139,6 @@ export const listPeople = async (query: PeopleQuery, after?: string, now: Date =
   if (query.groupIds && query.groupIds.length > PEOPLE_GROUPS_MAX) throw new RangeError("too many groups");
   const cursor = after ? decodeCursor(after) : null;
   const moment = cursor ? new Date(cursor[0]) : now;
-  const groupsAdmin = (await getFreeIpaConfig()).groupsAdmin;
   const conditions: SQLQuery[] = [sql`TRUE`];
   if (query.kind) conditions.push(sql`p.kind = ${query.kind}`);
   if (query.search) {
@@ -166,7 +155,7 @@ export const listPeople = async (query: PeopleQuery, after?: string, now: Date =
       OR EXISTS (SELECT 1 FROM auth.service_account_groups sg WHERE sg.service_account_id = p.id AND sg.group_id = ANY(${ids}::uuid[]))
     )`);
   }
-  if (query.admin !== undefined) conditions.push(query.admin ? sql`p.admin` : sql`NOT p.admin`);
+  if (query.admin !== undefined) conditions.push(query.admin ? sql`p.administers` : sql`NOT p.administers`);
   if (query.statuses?.length) {
     const parts = {
       locked: sql`p.locked`,
@@ -198,7 +187,7 @@ export const listPeople = async (query: PeopleQuery, after?: string, now: Date =
       SELECT p.*, ${needAtSql()} AS need_at, ${rank} AS rank,
         CASE WHEN ${rank} = 9 THEN 'infinity'::timestamptz ELSE ${needAtSql()} END AS need_order,
         LEFT(LOWER(p.name), 200) AS sort_name
-      FROM (${peopleSql(groupsAdmin, moment)}) p
+      FROM (${peopleSql(moment)}) p
       WHERE ${where}
     )
     SELECT o.*, o.need_order::text AS need_order_text,
@@ -230,9 +219,8 @@ export const listPeople = async (query: PeopleQuery, after?: string, now: Date =
 
 /** The figures over the list in one statement; `today` is the reader's calendar day (`YYYY-MM-DD`). */
 export const peopleOverview = async (today: string, now: Date = new Date()): Promise<PeopleOverview> => {
-  const groupsAdmin = (await getFreeIpaConfig()).groupsAdmin;
   const rows = await sql<{ kind: PeopleKind; total: number; needs: number; ends: unknown }[]>`
-    WITH people AS MATERIALIZED (${peopleSql(groupsAdmin, now)})
+    WITH people AS MATERIALIZED (${peopleSql(now)})
     SELECT k.kind, COUNT(p.id)::int AS total, COUNT(p.need)::int AS needs,
       COALESCE((
         SELECT json_object_agg(d.day, d.count) FROM (
@@ -260,10 +248,9 @@ export const peopleOverview = async (today: string, now: Date = new Date()): Pro
 
 /** Who administers this Cloud, in one statement: how many, and the first four by name. */
 export const listAdministrators = async (now: Date = new Date()): Promise<Administrators> => {
-  const groupsAdmin = (await getFreeIpaConfig()).groupsAdmin;
   const rows = await sql<DbRow[]>`
     SELECT p.id, p.name, p.avatar_hash, COUNT(*) OVER ()::int AS total
-    FROM (${peopleSql(groupsAdmin, now)}) p WHERE p.admin
+    FROM (${peopleSql(now)}) p WHERE p.administers
     ORDER BY LOWER(p.name), p.id LIMIT 4`;
   return {
     total: Number(rows[0]?.total ?? 0),

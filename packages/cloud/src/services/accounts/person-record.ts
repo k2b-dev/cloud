@@ -1,6 +1,5 @@
 import type { PersonRecord } from "../../contracts/person-record";
 import { sql } from "../../runtime/clients";
-import { getFreeIpaConfig } from "../freeipa-config";
 import { needAtSql, peopleSql, toPeopleEntry } from "./people";
 
 type DbRow = Record<string, unknown>;
@@ -13,10 +12,9 @@ const iso = (value: unknown): string | null => (value ? (value as Date).toISOStr
  * people list: personal keys, app keys and Code accounts are no people.
  */
 export const loadPersonRecord = async (id: string, now: Date = new Date()): Promise<PersonRecord | null> => {
-  const groupsAdmin = (await getFreeIpaConfig()).groupsAdmin;
   const [row] = await sql<DbRow[]>`
     WITH RECURSIVE person AS (
-      SELECT p.*, ${needAtSql()} AS need_at FROM (${peopleSql(groupsAdmin, now)}) p WHERE p.id = ${id}::uuid
+      SELECT p.*, ${needAtSql()} AS need_at FROM (${peopleSql(now)}) p WHERE p.id = ${id}::uuid
     ), direct AS (
       SELECT ug.group_id AS id FROM auth.user_groups_v2 ug JOIN person p ON p.id = ug.user_id AND p.kind <> 'agent'
       UNION

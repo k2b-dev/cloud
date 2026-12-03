@@ -153,6 +153,8 @@ export function SigninFormScreen(props: SigninFormScreenProps) {
           </Notice>
         )}
       </Show>
+      {/* who determines administrators comes first: it decides whether the mapping in the form below can change */}
+      <Show when={props.adminSource}>{(state) => <AdminSource initial={state()} onChange={setSourceManaged} />}</Show>
       {/* the test uses the saved values: its button says so in its hint, not a box over the form */}
       <RegistryForm
         groups={props.groups}
@@ -164,7 +166,6 @@ export function SigninFormScreen(props: SigninFormScreenProps) {
           props.approvalState ? ["user.app_approval.enabled", "user.app_approval.origin", "user.app_approval.admin_pairing"] : undefined
         }
       />
-      <Show when={props.adminSource}>{(state) => <AdminSource initial={state()} onChange={setSourceManaged} />}</Show>
       <Show when={props.approvalState}>{(state) => <ApprovalState state={state()} />}</Show>
       <Show when={props.signInLocations}>
         {(locations) => <SignInLocations initial={locations().status} actorId={locations().actorId} />}

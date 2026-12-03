@@ -63,9 +63,11 @@ test("the source-owned mapping stays locked while other FreeIPA settings remain 
 test("turning on the FreeIPA administrator switch names who gains and loses the right, asks red, and asks again when the list changed", async () => {
   await goto("/admin/signin/freeipa");
   const toggle = page.getByRole("switch", { name: "FreeIPA may determine administrators" });
+  // A v2 switch is pressed at its label, as a person does.
+  const flip = () => page.locator("label").filter({ has: toggle }).click();
   expect(await toggle.isChecked()).toBe(false);
   fixture.changePreviewOnce();
-  await toggle.click();
+  await flip();
   const asked = page.getByRole("alertdialog").or(page.getByRole("dialog", { name: "Let FreeIPA determine administrators?" }));
   await asked.waitFor();
   expect(await asked.textContent()).toContain("Become administrators: Ada Admin. Lose the administrator right: Bert Basis.");
@@ -90,7 +92,7 @@ test("turning on the FreeIPA administrator switch names who gains and loses the 
   ]);
 
   // Turning off takes nobody's right away: a plain question, and the mapping is Cloud's again.
-  await toggle.click();
+  await flip();
   const off = page.getByRole("alertdialog").or(page.getByRole("dialog", { name: "Let Cloud determine administrators?" }));
   await off.waitFor();
   expect(await off.getByRole("button", { name: "Turn off" }).getAttribute("data-danger")).toBeNull();
@@ -121,7 +123,7 @@ test("the administrator switch shows the held administrators, the missing admini
       const toggle = page.getByRole("switch", { name: "FreeIPA darf Administratoren bestimmen" });
       await toggle.scrollIntoViewIfNeeded();
       await page.screenshot({ path: `${shots}/admin-source-${width}.png` });
-      await toggle.click();
+      await page.locator("label").filter({ has: toggle }).click();
       const asked = page.getByRole("alertdialog").or(page.getByRole("dialog", { name: "FreeIPA Administratoren bestimmen lassen?" }));
       await asked.waitFor();
       await settled(page);

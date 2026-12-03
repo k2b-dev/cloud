@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
 import { databaseSuite } from "../../../../../scripts/fixtures/test-infra";
 import { sql } from "../../runtime/clients";
-import { getFreeIpaConfig } from "../freeipa-config";
 import { accountsAppService } from "./app";
 
 const suite = databaseSuite();
@@ -136,7 +135,6 @@ suite("the groups of Administration › Sign-in (integration)", () => {
         expect(await statusOf(membersOf({ ...manager, roles }, shop))).toBe(403);
       }
 
-      await getFreeIpaConfig();
       const meter = await meterSql();
       try {
         expect(await meter.during(() => read(admin))).toHaveLength(1);

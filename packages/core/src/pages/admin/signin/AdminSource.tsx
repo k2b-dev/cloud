@@ -1,3 +1,4 @@
+import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Check, Dialog, Notice, Row, Section } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
@@ -49,14 +50,16 @@ export default function AdminSource(props: { initial: AdminSourceState; onChange
   const locale = useLocale();
   const t = () => signinAreaMessages.resolve([locale()]).t;
   const [state, setState] = createSignal(props.initial);
-  const [busy, setBusy] = createSignal(false);
   const [failure, setFailure] = createSignal<string | null>(null);
+  const fail = (text: string): void => {
+    setFailure(text);
+  };
   const on = () => state().sources.find((source) => source.id === "freeipa")?.maySetAdmin === true;
 
   const reread = async () => {
     const response = await fetch(BASE, { cache: "no-store" }).catch(() => null);
     const parsed = response?.ok ? StateSchema.safeParse(await response.json().catch(() => null)) : null;
-    if (!parsed?.success) return setFailure(t().adminSourceNotRead);
+    if (!parsed?.success) return fail(t().adminSourceNotRead);
     setState(parsed.data);
     props.onChange(on());
   };
@@ -77,9 +80,9 @@ export default function AdminSource(props: { initial: AdminSourceState; onChange
   /** Asks with the current list; a list that changed before the answer arrived is asked again, fresh. */
   const turnOn = async (changed = false): Promise<void> => {
     const previewed = await fetch(`${BASE}/freeipa/preview`, { cache: "no-store" }).catch(() => null);
-    if (!previewed?.ok) return setFailure(previewed ? (await refusal(previewed)).text : t().adminSourceNotDone);
+    if (!previewed?.ok) return fail(previewed ? (await refusal(previewed)).text : t().adminSourceNotDone);
     const read = PreviewSchema.safeParse(await previewed.json().catch(() => null));
-    if (!read.success) return setFailure(t().adminSourceNotDone);
+    if (!read.success) return fail(t().adminSourceNotDone);
     const preview = read.data;
     const names = await namesOf([...preview.granted.slice(0, NAMED), ...preview.revoked.slice(0, NAMED)]);
     const description = [
@@ -104,7 +107,7 @@ export default function AdminSource(props: { initial: AdminSourceState; onChange
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ enabled: true, confirmed: preview }),
     }).catch(() => null);
-    if (!response) return setFailure(t().adminSourceNotDone);
+    if (!response) return fail(t().adminSourceNotDone);
     if (response.ok) return reread();
     const refused = await refusal(response);
     if (refused.code === "ADMIN_PREVIEW_CHANGED") return turnOn(true);
@@ -124,21 +127,19 @@ export default function AdminSource(props: { initial: AdminSourceState; onChange
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ enabled: false }),
     }).catch(() => null);
-    if (!response) return setFailure(t().adminSourceNotDone);
+    if (!response) return fail(t().adminSourceNotDone);
     if (response.ok) return reread();
     setFailure((await refusal(response)).text);
   };
 
-  const change = async (next: boolean) => {
-    if (busy()) return;
-    setBusy(true);
-    setFailure(null);
-    try {
+  // One change at a time: a second click while a question or a request is open is dropped.
+  const change = mutation.create({
+    mutation: async (next: boolean) => {
+      setFailure(null);
       await (next ? turnOn() : turnOff());
-    } finally {
-      setBusy(false);
-    }
-  };
+    },
+    onError: () => setFailure(t().adminSourceNotDone),
+  });
 
   return (
     <Section title={t().adminSourceTitle} summary={t().adminSourceSummary}>
@@ -164,8 +165,8 @@ export default function AdminSource(props: { initial: AdminSourceState; onChange
         label={t().adminSourceSwitch}
         description={on() ? t().adminSourceOnHint : t().adminSourceOffHint}
         checked={on()}
-        disabled={busy() || state().upgradePending}
-        onChange={(next) => void change(next)}
+        disabled={change.loading() || state().upgradePending}
+        onChange={(next) => void change.mutate(next)}
       />
       <Show when={state().protectedReports.length}>
         <Notice tone="warn" icon="shield-lock" title={t().adminSourceHeld({ count: state().protectedReports.length })}>
