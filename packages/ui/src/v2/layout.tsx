@@ -903,6 +903,7 @@ export const Pane = (incoming: PaneProps) => {
       data-k2-width-key={entry.persistence?.["data-k2-width-key"]}
       data-k2-width-index={entry.persistence?.["data-k2-width-index"]}
       data-k2-width-max={entry.persistence?.["data-k2-width-max"]}
+      data-k2-width-default={draggable(props.width) ? props.width.default : undefined}
       data-detail={props.detail ? "" : undefined}
       data-phone={sheet() ? "sheet" : undefined}
       data-sheet-head={sheet() && head() ? "" : undefined}
@@ -1029,12 +1030,60 @@ const SplitBody = (props: {
     if (pane === undefined) return undefined;
     return props.entries.find((entry) => entry.element !== undefined && entry.element === pane) ?? props.entries[index];
   };
+  // A column with a width the grip may move, and no `narrow` of its own.
+  const pairable = (entry: SplitEntry): boolean => draggable(entry.width) && entry.width?.narrow === undefined;
+  // its width as it stands now, with the line before it where it has one (v2.css)
+  const rendered = (entry: SplitEntry) => {
+    const pane = entry.element;
+    const now = pane?.getBoundingClientRect().width;
+    return pane && now ? now + (pane.previousElementSibling?.classList.contains("k2-seam") ? 1 : 0) : undefined;
+  };
+  const pairGrip = (left: SplitEntry, right: SplitEntry): SeamGrip | undefined => {
+    const width = left.width;
+    const other = right.width;
+    if (!draggable(width) || !draggable(other)) return undefined;
+    const most = (entry: SplitEntry) => entry.persistence?.["data-k2-width-max"] ?? Number.POSITIVE_INFINITY;
+    // its minimum as the grip counts it: a column after a line stands at its `min` without the line (v2.css)
+    const least = (entry: SplitEntry, min: number) => min + (entry.element?.previousElementSibling?.classList.contains("k2-seam") ? 1 : 0);
+    return {
+      label: left.label ?? "Column",
+      width,
+      value: () => left.size?.() ?? width.default,
+      onChange: (px) => {
+        const was = rendered(left);
+        const beside = rendered(right);
+        if (was === undefined || beside === undefined) return;
+        // the two share what they have now; each stays within its own limits, on whole pixels
+        const both = Math.round(was + beside);
+        const next = Math.round(
+          Math.min(Math.max(px, least(left, width.min), both - most(right)), most(left), both - least(right, other.min)),
+        );
+        left.resize?.(next);
+        right.resize?.(both - next);
+      },
+      // back to both defaults; kept widths are forgotten (`persist`)
+      onReset: () => {
+        left.resize?.(undefined);
+        right.resize?.(undefined);
+      },
+      direction: () => 1,
+      measure: () => {
+        const now = rendered(left);
+        const beside = rendered(right);
+        if (now === undefined || beside === undefined) return undefined;
+        return { now, max: Math.min(now + beside - least(right, other.min), most(left)) };
+      },
+    };
+  };
   // The seam after pane `index`: the pane on its right moves it if it has a width, else the pane on its left. The place
   // of a detail that is not open counts as a pane without a width, so the grip stays where it is when it opens.
   const grip = (index: number): SeamGrip | undefined => {
     const left = entryOf(index);
     const right = entryOf(index + 1) ?? (props.empty && index === panes().length - 1 ? emptyDetail : undefined);
     if (!right) return undefined;
+    // Two columns with a width at the grip: the grip moves the line between them, one grows as the other gives way, and
+    // no other column changes (#5387).
+    if (left && pairable(left) && pairable(right)) return pairGrip(left, right);
     const moving = right.width ? right : left?.width ? left : undefined;
     const width = moving?.width;
     // a fixed width has no grip: it keeps its width
@@ -1043,7 +1092,8 @@ const SplitBody = (props: {
       label: moving.label ?? "Column",
       width,
       value: () => moving.size?.() ?? width.default,
-      onChange: (px) => moving.resize?.(px),
+      // whole pixels, so the line stands on one
+      onChange: (px) => moving.resize?.(Math.round(px)),
       // where the width is kept (`persist`): back to the default, and the kept width is forgotten; elsewhere Enter puts
       // the default back within the room there is
       onReset: moving.persistence ? () => moving.resize?.(undefined) : undefined,
