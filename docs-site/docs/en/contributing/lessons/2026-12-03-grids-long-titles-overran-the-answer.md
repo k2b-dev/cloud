@@ -1,0 +1,6 @@
+### A base with long record titles could not show its home, its tables or its records
+
+- **What happened:** A Grids v2 base whose records had a large text title (about 215 KiB each) failed on its home, its table pages and its record pages with "The base cannot be read right now". Each page reads the base through `getBase`, whose home lists the five latest writes by title; a table page also names the records its references point to by title.
+- **Root cause:** Both reads took the whole title from the base: the home through `json_extract(after, …)` on the audit's row images, the table page through `json_group_object(id, <title field>)` for every referenced record. A text field holds any length, and one answer from a base is at most 1 MiB (`GRIDS_QUERY_BYTES`), so five such titles were more than the answer may hold, and rsql refused it.
+- **Error class:** A list read that takes an unbounded value per entry into one bounded answer.
+- **Guard:** `titleSql` in `packages/grids/src/engine/page.ts` reads a text title cut to `TITLE_CHARS` (500, what a resource's title holds on the platform); the home and the table page use it. The integration test "records with long titles" in `packages/grids/src/v2/bases.integration.test.ts` writes five such titles and reads the home and a table page that points to them; it fails without the cut.
