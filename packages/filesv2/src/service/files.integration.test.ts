@@ -1645,6 +1645,41 @@ suite("Files service and durable bindings", () => {
       await body.cancel();
     }
   });
+  test("a folder lists no FreeIPA entry the person cannot read, on any page, and the v2 folder page names none", async () => {
+    const actor = await user("alice", "ipa");
+    directory("freeipa", "users/alice");
+    directory("freeipa", "users/alice/Projekte");
+    directory("freeipa", "users/alice/Fremd-Geheim", 999, 999, "0700");
+    for (let index = 0; index < 50; index++) directory("freeipa", `users/alice/Projekte/d-${String(index).padStart(2, "0")}`);
+    directory("freeipa", "users/alice/Projekte/zz-Fremd-Spaeter", 999, 999, "0700");
+    const baseId = (await service.bases(testCall(actor))).items[0]!.id;
+    expect((await service.list(testCall(actor), { baseId })).items.map((item) => item.name)).toEqual(["Projekte"]);
+    // the second page of the folders holds only the unreadable one: it stays empty and ends the folders
+    const first = await service.list(testCall(actor), { baseId, path: "Projekte", type: "directories" });
+    expect(first.items).toHaveLength(50);
+    const second = await service.list(testCall(actor), { baseId, path: "Projekte", type: "directories", after: first.next! });
+    expect(second).toMatchObject({ items: [], next: null });
+    // the v2 page reads the folder and the sidebar's way down through the same service: neither name reaches its props
+    // nor its markup
+    await import("../../test/solid-ssr-preload");
+    const { loadFolder } = await import("../frontend/folder/folder-page");
+    const { folderQuery } = await import("../frontend/folder/folder-query");
+    const { default: FilesFolder } = await import("../frontend/folder/FilesFolder.island");
+    const { createComponent } = await import("solid-js");
+    const { renderToString } = await import("solid-js/web");
+    const props = await loadFolder(
+      testCall(actor),
+      { baseId, path: "Projekte/d-01", state: folderQuery("de").reset(), now: new Date().toISOString(), timeZone: "Europe/Berlin" },
+      service,
+    );
+    expect(props?.tree.map(([key]) => key.split("\u0000")[1])).toEqual(["", "Projekte"]);
+    const html = renderToString(() => createComponent(FilesFolder, props!));
+    for (const shown of [JSON.stringify(props), html]) {
+      expect(shown).toContain("d-01");
+      expect(shown).not.toContain("Fremd-Geheim");
+      expect(shown).not.toContain("zz-Fremd-Spaeter");
+    }
+  });
   test("file chooser pages show readable children per base and path, and saves create once and conflict by name", async () => {
     const actor = await user("alice", "ipa");
     directory("freeipa", "users/alice");
