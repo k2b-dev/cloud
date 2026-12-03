@@ -129,6 +129,49 @@ test("390: a folder's head of path and search leaves only its quiet toolbar, at 
   });
 }, 30_000);
 
+/** Whether the menu "Ansicht" can be seen in the quiet toolbar's line: not covered at its middle, and what left. */
+const viewMenu = (page: Page) =>
+  page.evaluate(() => {
+    const more = document.querySelector<HTMLElement>(".k2-fbar-more")!;
+    const box = more.getBoundingClientRect();
+    const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    const tail = document.querySelector<HTMLElement>(".k2-fbar-tail")!.getBoundingClientRect();
+    const parts = [...document.querySelectorAll<HTMLElement>(".k2-fbar-tail > :is(.k2-fbar-results, .k2-fbar-display), .k2-fbar-tail .k2-order > *")];
+    return {
+      seen: top !== null && more.contains(top),
+      // a part that left stands on the line below, out of sight
+      left: parts.filter((part) => part.getBoundingClientRect().top > tail.top + tail.height / 2).map((part) => part.textContent?.trim()),
+    };
+  });
+
+for (const [width, left] of [
+  [440, false],
+  [340, true],
+] as const)
+  test(`${width}: a folder's toolbar shows "Ansicht" only ${left ? "once a part left its line" : "never while every part has room"}`, async () => {
+    await withPage("folder", width, async (page) => {
+      const view = await viewMenu(page);
+      expect({ left: view.left.length > 0, seen: view.seen, parts: view.left }).toEqual({ left, seen: left, parts: view.left });
+      if (left) return;
+      // the narrowest lines that still hold every part, with 0 to 3 px left: less than the end's gap between two parts
+      const at = async (narrow: number) => {
+        await page.setViewportSize({ width: narrow, height: 800 });
+        await settled(page);
+        return viewMenu(page);
+      };
+      let [lo, hi] = [300, width];
+      while (hi - lo > 1) {
+        const mid = Math.floor((lo + hi) / 2);
+        if ((await at(mid)).left.length === 0) hi = mid;
+        else lo = mid;
+      }
+      for (const narrow of [hi, hi + 1, hi + 2, hi + 3]) {
+        const tight = await at(narrow);
+        expect({ narrow, left: tight.left, seen: tight.seen }).toEqual({ narrow, left: [], seen: false });
+      }
+    });
+  }, 30_000);
+
 test("1440: a folder's head keeps its path beside its toolbar", async () => {
   await withPage("folder", 1440, async (page) => {
     await page.getByRole("link", { name: "Werkstatt" }).waitFor({ state: "visible" });

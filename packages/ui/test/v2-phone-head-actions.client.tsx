@@ -1,5 +1,5 @@
 import { render } from "solid-js/web";
-import { Bar, Button, FilterBar, Input, Menu, Pane, Path, Text, Workspace } from "../src/v2";
+import { Bar, Button, FilterBar, Input, ListOrder, Menu, Pane, Path, Text, Workspace } from "../src/v2";
 import { defineListQuery, field } from "../src/v2/list-query";
 
 // A head as the Assistant draws it, in the shapes a page has (src/v2/phone-head-actions.browser.test.ts): a chat, whose
@@ -9,7 +9,8 @@ import { defineListQuery, field } from "../src/v2/list-query";
 // main action floats over it); a list whose head marks its main action `floats` but whose workspace has no `primary` ("nofab");
 // a list whose head repeats the workspace's `primary` without `floats` ("twin"), the mistake the layout check names;
 // a list whose head says only how many there are, quietly, beside its search ("quiet"), and the same words as a link
-// ("linked"); a folder whose head holds its path and search, with a quiet toolbar of count and order ("folder", Files).
+// ("linked"); a folder whose head holds its path and search, with a quiet toolbar of count, order and layout ("folder",
+// as Files draws it).
 
 declare global {
   interface Window {
@@ -114,7 +115,24 @@ render(
           head={kind === "folder" ? head() : undefined}
           status={
             kind === "folder" ? (
-              <FilterBar query={folderQuery} state={folderQuery.reset()} onChange={() => {}} results="13 Einträge · 182 MB" />
+              <FilterBar
+                query={folderQuery}
+                state={folderQuery.reset()}
+                onChange={() => {}}
+                results="13 Einträge · 182 MB"
+                end={<ListOrder query={folderQuery} state={folderQuery.reset()} onChange={() => {}} />}
+                display={[
+                  {
+                    title: "Darstellung",
+                    items: [
+                      { label: "Liste", value: "list", icon: "list" },
+                      { label: "Raster", value: "grid", icon: "layout-grid" },
+                    ],
+                    choice: "list",
+                    onChoose: () => {},
+                  },
+                ]}
+              />
             ) : undefined
           }
         >
