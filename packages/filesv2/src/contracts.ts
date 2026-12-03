@@ -66,6 +66,11 @@ export type FileEntry = {
   size: number;
   modified: string;
   actions?: { write: boolean; move: boolean; share: boolean };
+  /**
+   * Listing facts, where a listing asks for them (`facts`): who last changed the content, where the history shows it to
+   * this reader, and how many of the reader's own active download links share the entry.
+   */
+  facts?: { author: { userId: string; name: string } | null; links: number };
 };
 /** Present when an administrator configured Collabora; the browser then offers editing and new documents. */
 export type EditorInfo = { documentFormat: DocumentFormat };
@@ -323,6 +328,8 @@ export const BrowseQuerySchema = BrowseOptionsSchema.extend({
   path: z.string().max(4096).default(""),
   after: z.string().max(16384).optional(),
 });
+/** The folder listing of the browser: `facts=1` gives each entry its listing facts (one more read per page). */
+export const FolderQuerySchema = BrowseQuerySchema.extend({ facts: z.enum(["1"]).optional() });
 export const DownloadInputSchema = z.object({ path: z.string().min(1).max(4096) });
 /**
  * A single-file lease. `intent` says why it is asked for: `open` to show the file (a preview, the browser's viewer,

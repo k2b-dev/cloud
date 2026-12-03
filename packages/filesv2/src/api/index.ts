@@ -42,6 +42,7 @@ import {
   ErrorSchema,
   FavoriteInputSchema,
   FolderBatchInputSchema,
+  FolderQuerySchema,
   HomeProvisioningQuerySchema,
   MoveInputSchema,
   PathsInputSchema,
@@ -129,7 +130,7 @@ const api = new Hono<AuthContext>()
   .get(
     "/bases/:baseId/entries",
     middleware.openapi({ summary: "List current filesystem entries", ...requiresAuth }),
-    v("query", BrowseQuerySchema),
+    v("query", FolderQuerySchema),
     async (c) => respond(c, ok(await filesService.list(requestCall(c), { baseId: c.req.param("baseId") ?? "", ...c.req.valid("query") }))),
   )
   .post(
@@ -179,7 +180,13 @@ const api = new Hono<AuthContext>()
     async (c) => {
       setRequestTimeout(c, SEARCH_REQUEST_SECONDS);
       try {
-        const input = { baseId: c.req.param("baseId") ?? "", ...c.req.valid("query"), signal: c.req.raw.signal };
+        // `facts=1`: each hit carries its listing facts, as the folder listing does
+        const input = {
+          baseId: c.req.param("baseId") ?? "",
+          ...c.req.valid("query"),
+          facts: c.req.query("facts") === "1",
+          signal: c.req.raw.signal,
+        };
         return respond(c, ok(await filesService.search(requestCall(c), input)));
       } finally {
         setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_SECONDS);
