@@ -1683,7 +1683,9 @@ status row above it never move.
   waits and cannot be retried there, such as an error page; data to load
   again is `Failed`). With `illustration` (an `Illustration`) in place of
   `icon` and `tone`, it stands in the middle of its place: the picture, a
-  `title` of a few words, the sentence and the way out.
+  `title` of a few words, the sentence and the way out. `action.floats`
+  marks the way out that `Workspace primary` repeats: on the phone it
+  leaves the state, as `Button floats` leaves a head.
 - `Loading`: `rows` (3 when not set; give as many as usually come),
   `lines` (1, 2 or 3 text slots, as `Row.lines`), `lead` (`icon`, `mark` or
   `avatar`), `action` (`icon` for a button with a symbol), `time`, `marks` (reserve the result's corresponding

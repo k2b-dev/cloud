@@ -12,8 +12,12 @@ import type { Action } from "./types";
 type EmptyCommon = {
   /** One sentence that says what is the matter: "Noch keine Einlieferung." is not "Keine Treffer mit diesem Filter." */
   text: string;
-  /** The way out, such as "Einlieferung erfassen" or "Filter zurücksetzen". */
-  action?: Action;
+  /**
+   * The way out, such as "Einlieferung erfassen" or "Filter zurücksetzen". With `floats` it is the page's main action
+   * that `Workspace`'s `primary` repeats: on the phone the floating button stands for it and it leaves here (one main
+   * action per screen), as `Button floats` leaves a head.
+   */
+  action?: Action & { floats?: boolean };
   /** A second, quieter way out after the first, such as "Ganzes Notizbuch zeigen"; a text button. */
   secondary?: Action;
 };
@@ -73,7 +77,7 @@ export const Empty = (props: EmptyProps) => (
     <span class="k2-state-text">{props.text}</span>
     <Show when={props.action || props.secondary}>
       <span class="k2-state-ways">
-        <Show when={props.action}>{(action) => <ActionButton action={action()} />}</Show>
+        <Show when={props.action}>{(action) => <ActionButton action={action()} floats={action().floats} />}</Show>
         <Show when={props.secondary}>{(secondary) => <ActionButton action={secondary()} variant="text" />}</Show>
       </span>
     </Show>

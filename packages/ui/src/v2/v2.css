@@ -11329,6 +11329,12 @@
   .k2-ui .k2-state:has(> .k2-ill) {
     padding-bottom: 80px;
   }
+  /* the main action the floating button repeats (`Empty action floats`) leaves the state, as it leaves a head: one main
+     action per screen; ways with nothing else leave with it */
+  .k2-ui .k2-state-ways > [data-floats],
+  .k2-ui .k2-state-ways:not(:has(> :not([data-floats]))) {
+    display: none;
+  }
 }
 /* Spot illustration: 160 × 120 at 1:1, never stretched. Five roles, each mixed from the app's colour (the blue of v2
    without one) in the theme's surface and line: tint (front shapes), back (back shapes and marks, stronger), paper

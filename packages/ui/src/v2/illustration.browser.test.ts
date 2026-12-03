@@ -30,6 +30,16 @@ const empty = renderToString(() =>
     action: { label: "Hochladen", icon: "upload", href: "#hochladen" },
   }),
 );
+// the same state whose main action the floating button repeats, and one beside it whose way out is its own
+const floating = renderToString(() =>
+  createComponent(Empty, {
+    illustration: createComponent(Illustration, { name: "folder" }),
+    title: "Dieser Ordner ist leer",
+    text: "Zieh Dateien hierher oder lade sie hoch.",
+    action: { label: "Hochladen", icon: "upload", href: "#hochladen", floats: true },
+    secondary: { label: "Ordner anlegen", href: "#neu" },
+  }),
+);
 
 let browser: Browser;
 beforeAll(async () => {
@@ -239,6 +249,20 @@ for (const width of [1440, 390])
         expect(heard).toContain('heading "Dieser Ordner ist leer" [level=2]');
         expect(heard).toContain('link "Hochladen"');
         expect(heard).not.toMatch(/img|graphics|svg/i);
+      },
+      width,
+    );
+  });
+
+for (const width of [1440, 390])
+  test(`the main action the floating button repeats stands in the state only where no floating button is, at ${width} px`, async () => {
+    await withPage(
+      `<div class="k2-ui" style="position: fixed; inset: 0; display: flex; flex-direction: column">${floating}</div>`,
+      async (page) => {
+        const main = page.getByRole("link", { name: "Hochladen", exact: true });
+        await main.waitFor({ state: width < 768 ? "hidden" : "visible" });
+        // a way out of its own stays at every width
+        await page.getByRole("link", { name: "Ordner anlegen", exact: true }).waitFor({ state: "visible" });
       },
       width,
     );
