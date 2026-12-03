@@ -1301,7 +1301,7 @@ export const Notice = (props: NoticeProps) => {
                 (previous) => deeds()[index()] ?? previous,
                 untrack(() => deeds()[index()]!),
               );
-              // a deed too long for its place ends in "…" and keeps its whole name as its title
+              // a long name wraps to two lines; one longer still ends in "…" and keeps its whole name as its title
               return <ActionButton action={deed()} variant={index() === 0 ? "secondary" : "text"} titled />;
             }}
           </For>

@@ -58,10 +58,12 @@ const read = (page: Page) =>
     const deeds = [...band.querySelectorAll<HTMLElement>(".k2-notice-deeds > .k2-btn")].map((deed) => {
       const box = deed.getBoundingClientRect();
       const look = getComputedStyle(deed);
+      const label = deed.querySelector<HTMLElement>(".k2-btn-label")!;
       return {
         left: Math.round(box.left),
         top: Math.round(box.top),
         height: Math.round(box.height),
+        lines: Math.round(label.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(label).lineHeight)),
         font: `${look.fontSize} ${look.fontWeight}`,
         framed: look.borderTopColor !== "rgba(0, 0, 0, 0)" && look.borderTopStyle !== "none",
       };
@@ -85,7 +87,8 @@ for (const width of [1440, 390])
       expect(found.roomBottom).toBe(found.roomSide);
       expect(found.gapToNext).toBeGreaterThanOrEqual(16);
       expect(found.deeds.map((deed) => deed.framed)).toEqual([true, false, false, false]);
-      expect(new Set(found.deeds.map((deed) => deed.height)).size).toBe(1);
+      // one size: the deeds of one line share one height (a name that wraps makes its deed taller, 320 px below)
+      expect(new Set(found.deeds.filter((deed) => deed.lines === 1).map((deed) => deed.height)).size).toBe(1);
       expect(new Set(found.deeds.map((deed) => deed.font)).size).toBe(1);
       // the framed deed starts on the words' edge, and the first deed of each line too
       const lines = [...new Set(found.deeds.map((deed) => deed.top))];
@@ -95,7 +98,8 @@ for (const width of [1440, 390])
         // two to a line, the lines one gap apart
         expect(lines.length).toBe(2);
         expect(found.deeds.filter((deed) => deed.top === lines[0]).length).toBe(2);
-        expect(lines[1]! - lines[0]!).toBe(found.deeds[0]!.height + 8);
+        const first = found.deeds.filter((deed) => deed.top === lines[0]);
+        expect(lines[1]! - lines[0]!).toBe(Math.max(...first.map((deed) => deed.height)) + 8);
       } else expect(lines.length).toBe(1);
       expect((await measureV2Layout(page, { root: ".k2-ws" })).problems).toEqual([]);
     });
@@ -134,7 +138,9 @@ const deedsIn = (page: Page) =>
           left: Math.round(at.left),
           right: Math.round(at.right),
           top: Math.round(at.top),
-          cut: label.scrollWidth > label.clientWidth,
+          height: Math.round(at.height),
+          lines: Math.round(label.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(label).lineHeight)),
+          cut: label.scrollHeight > label.clientHeight + 1 || label.scrollWidth > label.clientWidth + 1,
           title: deed.getAttribute("title"),
           name: label.textContent,
         };
@@ -142,7 +148,7 @@ const deedsIn = (page: Page) =>
     };
   });
 
-test("320 px: a deed's long name never runs past the band; it ends in \u2026 and its title says it whole", async () => {
+test("320 px: long names wrap to two lines and stay whole; the deed grows with them from its height, nothing runs past", async () => {
   await withPage(
     320,
     async (page) => {
@@ -153,11 +159,30 @@ test("320 px: a deed's long name never runs past the band; it ends in \u2026 and
           deed: deed.name,
           inside: true,
         });
-        expect(deed.title).toBe(deed.name);
+        // whole: never cut, at most two lines
+        expect({ deed: deed.name, cut: deed.cut, lines: deed.lines <= 2 }).toEqual({ deed: deed.name, cut: false, lines: true });
+        expect(deed.height).toBeGreaterThanOrEqual(28);
       }
-      expect(found.deeds.filter((deed) => deed.cut).map((deed) => deed.name)).toContain("Änderungen in diesem Browser wiederherstellen");
+      // a name of two lines makes its deed taller; one of one line keeps 28 px
+      expect(found.deeds.some((deed) => deed.lines === 2)).toBe(true);
+      for (const deed of found.deeds.filter((one) => one.lines === 1)) expect(deed.height).toBe(28);
     },
     "long",
+  );
+});
+
+test("320 px: a name longer than two lines ends in \u2026 on its second line, and its title and its name say it whole", async () => {
+  await withPage(
+    320,
+    async (page) => {
+      const found = await deedsIn(page);
+      expect(found.page).toBe(0);
+      const longest = "Änderungen in diesem Browser wiederherstellen";
+      const deed = found.deeds.find((one) => one.name === longest)!;
+      expect({ cut: deed.cut, lines: deed.lines, title: deed.title }).toEqual({ cut: true, lines: 2, title: longest });
+      await page.getByRole("button", { name: longest, exact: true }).waitFor();
+    },
+    "overlong",
   );
 });
 

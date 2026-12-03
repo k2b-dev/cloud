@@ -8022,16 +8022,25 @@
   height: var(--k2-h-control-small);
   font: var(--k2-t-row);
   font-weight: 500;
-  /* never wider than its line: a long name ends in "…", its title says it whole */
+  /* never wider than its line: a long name wraps to a second line, and the deed grows from its 28 px with it; only a
+     name longer than two lines ends in "…", its title says it whole */
   flex: 0 1 auto;
   min-width: 0;
   max-width: 100%;
+  height: auto;
+  min-height: var(--k2-h-control-small);
+  /* one line of 20 px in the 28 px of a framed deed, its 1 px edge included */
+  padding-block: 3px;
 }
 .k2-ui .k2-notice-deeds > .k2-btn > .k2-btn-label {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  text-align: start;
 }
 /* a notice without a sign: its deeds stand on a line of their own across it, from its inner edge */
 .k2-ui .k2-notice[data-bare] > .k2-notice-deeds {
@@ -8043,6 +8052,8 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     justify-items: start;
+    /* a deed of two lines makes its line taller; the deed beside it keeps its own height */
+    align-items: start;
   }
 }
 .k2-ui .k2-notice-deeds > .k2-btn:not([data-variant]) {
