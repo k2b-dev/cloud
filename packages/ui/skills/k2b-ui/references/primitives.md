@@ -1453,8 +1453,9 @@ screens. Compact buttons keep 28 px.
   row's strong words (14/600) instead of 18/600. `switcher` chooses what
   the record shows right beside the name, such as a chat's thread: a
   `Menu variant="text"` whose words may end with a `Dot` for news in
-  another choice. The switcher keeps its words; the name is cut first, also
-  on the phone.
+  another choice. Where the row is short the name is cut first, down to
+  6ch, then the switcher's words with "…"; its dot and chevron stay whole,
+  and its whole words stay its name and its hint on hover.
 
 ### SplitButton
 

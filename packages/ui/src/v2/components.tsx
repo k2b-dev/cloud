@@ -1500,8 +1500,9 @@ export type RecordHeadProps = {
   compact?: boolean;
   /**
    * What the record shows, chosen right beside its name, such as a chat's thread: a `Menu` with words and
-   * `variant="text"`; its words may end with a `Dot` for news in another choice. In the start of a head `Bar`. It keeps
-   * its width, and the name is cut first.
+   * `variant="text"`; its words may end with a `Dot` for news in another choice. In the start of a head `Bar`. Where the
+   * row is short the name is cut first, down to 6ch; then the switcher cuts its words with "…", while its dot and
+   * chevron stay whole and its whole words stay its name and its hint on hover.
    */
   switcher?: JSX.Element;
   /**
@@ -1630,7 +1631,19 @@ const RecordLine = (props: RecordHeadProps) => (
       )}
     </Show>
     <Show when={props.switcher}>
-      <span class="k2-record-switch">{props.switcher}</span>
+      {/* where its words are cut with "…", their whole stays as a hint on hover (its name has them whole) */}
+      <span
+        class="k2-record-switch"
+        onPointerEnter={(event) => {
+          const button = event.currentTarget.querySelector<HTMLElement>(":scope > .k2-btn");
+          const label = button?.querySelector<HTMLElement>(":scope > .k2-btn-label");
+          if (!button || !label) return;
+          if (label.scrollWidth > label.clientWidth + 0.5) button.title = label.textContent?.trim() ?? "";
+          else button.removeAttribute("title");
+        }}
+      >
+        {props.switcher}
+      </span>
     </Show>
     <For each={props.kinds}>{(kind) => <Chip>{kind}</Chip>}</For>
     <For each={props.ids}>

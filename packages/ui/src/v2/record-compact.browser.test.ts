@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
@@ -12,6 +12,12 @@ import { measureV2Layout } from "./testing";
 // switcher keeps its words while a long name is cut.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+// the symbols' font, so the chevron has its width as in an app
+const fonts = dirname(Bun.resolveSync("@tabler/icons-webfont/dist/tabler-icons.min.css", import.meta.dir));
+const iconCss = readFileSync(join(fonts, "tabler-icons.min.css"), "utf8").replace(
+  /src:url\("\.\/fonts\/tabler-icons\.woff2[^)]*\)/,
+  `src:url(data:font/woff2;base64,${readFileSync(join(fonts, "fonts/tabler-icons.woff2")).toString("base64")})`,
+);
 const testCss = "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; }";
 
 let browser: Browser;
@@ -31,12 +37,13 @@ const withPage = async (width: number, name: string | undefined, run: (page: Pag
   const errors = pageErrors(page);
   try {
     await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${iconCss}</style><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
     if (name) await page.evaluate((value) => Object.assign(window, { __k2Name: value }), name);
     if (thread) await page.evaluate((value) => Object.assign(window, { __k2Thread: value }), thread);
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
+    await page.evaluate(() => document.fonts.ready);
     await settled(page);
     await run(page);
     expect(errors).toEqual([]);
@@ -106,29 +113,67 @@ for (const width of [400, 390])
     });
   });
 
-for (const width of [400, 390])
-  test(`${width} px: a switcher with long words keeps them in sight beside a long name, which gives way below its 8ch`, async () => {
-    await withPage(
-      width,
-      "Nora Weber, Tobias Brandt, Lena Hoffmann, Jonas Keller und 38 weitere",
-      async (page) => {
-        const found = await page.evaluate(() => {
-          const switcher = document.querySelector<HTMLElement>(".k2-record-switch > .k2-btn")!;
-          // the nearest part that cuts what overflows it
-          let clip = switcher.parentElement;
-          while (clip && getComputedStyle(clip).overflowX === "visible") clip = clip.parentElement;
-          const own = switcher.getBoundingClientRect();
-          const room = clip!.getBoundingClientRect();
-          const label = switcher.querySelector<HTMLElement>(".k2-btn-label")!;
-          return {
-            inside: own.left >= room.left - 0.5 && own.right <= room.right + 0.5,
-            whole: label.scrollWidth <= label.clientWidth + 0.5,
-            words: switcher.textContent?.trim(),
-          };
-        });
-        expect(found).toEqual({ inside: true, whole: true, words: "Lieferung und Terminabstimmung" });
-        expect((await measureV2Layout(page, { root: ".k2-ws" })).problems).toEqual([]);
-      },
-      "Lieferung und Terminabstimmung",
-    );
-  });
+for (const [words, cut] of [
+  ["Termine und Lieferung", false],
+  ["Lieferung und Terminabstimmung mit dem Spediteur aus Hamburg", true],
+] as const)
+  for (const width of [400, 390])
+    test(`${width} px: beside a long name, the switcher "${words}" keeps its dot and chevron, the name at least 6ch${cut ? ", its words cut with a hint" : ""}`, async () => {
+      await withPage(
+        width,
+        "Nora Weber, Tobias Brandt, Lena Hoffmann, Jonas Keller und 38 weitere",
+        async (page) => {
+          const found = await page.evaluate(() => {
+            const name = document.querySelector<HTMLElement>(".k2-record-name")!;
+            const switcher = document.querySelector<HTMLElement>(".k2-record-switch > .k2-btn")!;
+            const label = switcher.querySelector<HTMLElement>(".k2-btn-label")!;
+            // the nearest part that cuts what overflows the switcher
+            let clip = switcher.parentElement;
+            while (clip && getComputedStyle(clip).overflowX === "visible") clip = clip.parentElement;
+            const room = clip!.getBoundingClientRect();
+            const inside = (element: Element) => {
+              const box = element.getBoundingClientRect();
+              return box.width > 0 && box.left >= room.left - 0.5 && box.right <= room.right + 0.5;
+            };
+            // 6ch of the name's own type
+            const probe = document.createElement("span");
+            probe.textContent = "000000";
+            probe.style.font = getComputedStyle(name).font;
+            probe.style.position = "absolute";
+            document.body.append(probe);
+            const sixCh = probe.getBoundingClientRect().width;
+            probe.remove();
+            const dot = label.querySelector(".k2-dot")!;
+            const chevron = switcher.querySelector(":scope > .k2-icon")!;
+            const between = (a: Element, b: Element) => b.getBoundingClientRect().left - a.getBoundingClientRect().right;
+            return {
+              nameAtLeast6ch: name.getBoundingClientRect().width >= sixCh - 0.5,
+              switcherInside: inside(switcher),
+              dotInside: inside(dot) && dot.getBoundingClientRect().right <= label.getBoundingClientRect().right + 0.5,
+              chevronInside: inside(chevron),
+              // the dot and the chevron stand after the words, nothing over another
+              order: between(dot, chevron) >= 0 && between(name, switcher) >= -10,
+              cut: label.scrollWidth > label.clientWidth + 0.5,
+              ellipsis: getComputedStyle(label).textOverflow,
+              words: label.textContent?.trim(),
+            };
+          });
+          expect(found).toEqual({
+            nameAtLeast6ch: true,
+            switcherInside: true,
+            dotInside: true,
+            chevronInside: true,
+            order: true,
+            cut,
+            ellipsis: "ellipsis",
+            words,
+          });
+          // its name has its whole words, and a cut one shows them on hover
+          expect(await page.getByRole("button", { name: `${words} Neues in einem anderen Thread`, exact: true }).count()).toBe(1);
+          await page.locator(".k2-record-switch > .k2-btn").hover();
+          expect(await page.locator(".k2-record-switch > .k2-btn").getAttribute("title")).toBe(cut ? words : null);
+          expect((await measureV2Layout(page, { root: ".k2-ws" })).problems).toEqual([]);
+        },
+        words,
+      );
+    });
