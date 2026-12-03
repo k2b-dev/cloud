@@ -213,7 +213,7 @@ describe("Grids v2 trash services", () => {
             must(await restoreRecord(id, "entries", record, { revision: 1 }, manager));
           })
         ).length,
-      ).toBe(1);
+      ).toBe(5);
     } finally {
       await meter.close();
     }
@@ -350,8 +350,8 @@ describe("Grids v2 trash services", () => {
     });
   });
 
-  trashTest("record purge audits first and rolls the audit transaction back when storage fails", async () => {
-    const { id } = await fresh();
+  trashTest("record purge commits intent and audit before storage and retries each crash window once", async () => {
+    const { id, engine } = await fresh();
     const row = must(await createRecord(id, "entries", { title: "Retained until audited" }, manager)).record;
     const record = String(row.id);
     must(await deleteRecord(id, "entries", record, { revision: 0 }, manager));
@@ -362,23 +362,86 @@ describe("Grids v2 trash services", () => {
     } finally {
       auditFailure.mockRestore();
     }
-    expect(must(await getTrashedRecord(id, "entries", record, manager)).record.title).toBe("Retained until audited");
-    const storageFailure = spyOn(GridsBase.prototype, "purge").mockRejectedValue(new GridsDbError("storage offline", "unavailable"));
+    expect(await sql`SELECT 1 FROM grids.v2_record_purges WHERE base_id=${id}::uuid`).toHaveLength(0);
+    const original = GridsBase.prototype.purge;
+    const storageFailure = spyOn(GridsBase.prototype, "purge").mockImplementation(async () => {
+      // A separate PG connection must see the intent and audit before SQLite is touched.
+      expect(await sql`SELECT 1 FROM grids.v2_record_purges WHERE base_id=${id}::uuid AND completed_at IS NULL`).toHaveLength(1);
+      expect(await sql`SELECT 1 FROM audit.events WHERE action='grids.v2_record.purge' AND target_id=${id}`).toHaveLength(1);
+      throw new GridsDbError("storage offline", "unavailable");
+    });
     try {
       expect(status(await purgeRecord(id, "entries", record, { revision: 1 }, manager))).toBe(503);
     } finally {
       storageFailure.mockRestore();
     }
-    const [afterFailure] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM audit.events
-      WHERE action='grids.v2_record.purge' AND target_id=${id}`;
-    expect(afterFailure!.count).toBe(0);
+    expect(code(await restoreRecord(id, "entries", record, { revision: 1 }, manager))).toBe("RECORD_PURGING");
+    const backup = await restoreBackup(id, { version: engine.schema.version, before: engine.schema.version }, manager);
+    expect(!backup.ok && backup.error.message).toContain("deletion is in progress");
     expect(must(await getTrashedRecord(id, "entries", record, manager)).record.title).toBe("Retained until audited");
-    must(await purgeRecord(id, "entries", record, { revision: 1 }, manager));
-    const [afterSuccess] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM audit.events
-      WHERE action='grids.v2_record.purge' AND target_id=${id}`;
-    expect(afterSuccess!.count).toBe(1);
+    // Accepted intents survive a later guard outage; a crash after the SQLite commit is also retryable.
+    installPurgeGuard(async () => {
+      throw new Error("must not recheck committed intent");
+    });
+    const afterCommit = spyOn(GridsBase.prototype, "purge").mockImplementation(async function (this: GridsBase, ...args) {
+      await original.apply(this, args);
+      throw new GridsDbError("lost completion", "unavailable");
+    });
+    try {
+      expect(status(await purgeRecord(id, "entries", record, { revision: 1 }, manager))).toBe(503);
+    } finally {
+      afterCommit.mockRestore();
+    }
     expect(status(await getTrashedRecord(id, "entries", record, manager))).toBe(404);
+    // Purge is not historical-image erasure; normal Read access to retained history remains.
+    expect(
+      must(await recordHistory(id, "entries", record, {}, reader)).entries.some(
+        (entry) => entry.before?.title === "Retained until audited",
+      ),
+    ).toBe(true);
+    await applySchema(
+      engine,
+      { id: "account:fixture" },
+      { version: engine.schema.version, tables: [] },
+      {
+        expectVersion: engine.schema.version,
+        backupName: "after_record_purge",
+      },
+    );
+    for (const result of await Promise.all([
+      purgeRecord(id, "entries", record, { revision: 1 }, manager),
+      purgeRecord(id, "entries", record, { revision: 1 }, manager),
+    ]))
+      must(result);
+    expect(await sql`SELECT 1 FROM audit.events WHERE action='grids.v2_record.purge' AND target_id=${id}`).toHaveLength(1);
+    expect(await sql`SELECT 1 FROM grids.v2_record_purges WHERE base_id=${id}::uuid AND completed_at IS NOT NULL`).toHaveLength(1);
   });
+
+  trashTest(
+    "base trash catches up a backlog larger than the fenced drain before placing its marker",
+    async () => {
+      const { id, engine } = await fresh();
+      const { CHANGE_BATCH, CHANGE_ROUNDS } = await import("./change-delivery");
+      const count = CHANGE_BATCH * CHANGE_ROUNDS + 1;
+      // One bounded fixture transaction generates a real audit/outbox backlog without N round trips.
+      await engine.tx({ id: "account:fixture" }, [
+        {
+          sql: `INSERT INTO entries (id,title,created_at,created_by,updated_at,updated_by)
+            SELECT CAST(key AS INTEGER)+1,value,(SELECT now FROM grids_context),(SELECT actor FROM grids_context),
+              (SELECT now FROM grids_context),(SELECT actor FROM grids_context) FROM json_each(?)`,
+          params: [JSON.stringify(Array.from({ length: count }, (_, i) => `Backlog ${i}`))],
+        },
+      ]);
+      must(await deleteBase(id, manager));
+      const [cursor] = await engine.store.query("SELECT CAST(value AS INTEGER) AS id FROM grids_meta WHERE key='events_sent'");
+      const [head] = await engine.store.query("SELECT max(id) AS id FROM grids_audit");
+      expect(cursor!.id).toBe(head!.id);
+      expect(must(await getTrashedBase(id, manager)).deletion.deletionId).toBeDefined();
+      must(await restoreTrashedBase(id, { deletionId: must(await getTrashedBase(id, manager)).deletion.deletionId }, manager));
+      expect(must(await recordPage(id, "entries", {}, manager)).total).toBe(count);
+    },
+    30_000,
+  );
 
   trashTest(
     "a slow storage removal returns 503 and keeps its retryable purge intent",
