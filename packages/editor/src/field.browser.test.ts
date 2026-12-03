@@ -532,23 +532,33 @@ test("a link in an editable field starts editing where it was clicked; a field t
   }
 }, 30_000);
 
-test("where the place of a click is not sure (an address in parentheses, a definition over two lines), the caret goes to the end of the block clicked", async () => {
-  for (const markdown of [
-    "Erster Absatz mit [Liste](https://x.test/liste_(2026)) darin.\n\nZweiter Absatz.",
-    "Erster Absatz mit [Liste][l] darin.\n\nZweiter Absatz.\n\n[l]:\n  https://x.test/liste",
-  ]) {
-    const { page } = await open({ hash: `#md=${encodeURIComponent(markdown)}` });
-    try {
-      await page
-        .getByText("darin.", { exact: false })
-        .first()
-        .click({ position: { x: 4, y: 8 } });
-      await page.locator(".k2-mdfield-source").waitFor();
-      const caret = await page.locator(".k2-mdfield-source").evaluate((field) => (field as HTMLTextAreaElement).selectionStart);
-      expect({ markdown, caret }).toEqual({ markdown, caret: markdown.indexOf("darin.") + "darin.".length });
-    } finally {
-      await page.close();
-    }
+test("a click puts the caret where it pointed only when its words stand once in the Markdown; else at the end of the text", async () => {
+  const markdown = "Erster Absatz mit [Liste](https://x.test/liste_(2026)) darin.\n\nfoofoo **foo** bar.";
+  const { page } = await open({ hash: `#md=${encodeURIComponent(markdown)}` });
+  try {
+    // "Erster Absatz mit " stands once: the caret goes where the click pointed, at its start
+    const first = await page.getByText("Erster Absatz mit", { exact: false }).first().boundingBox();
+    await page.mouse.click(first!.x + 1, first!.y + first!.height / 2);
+    await page.locator(".k2-mdfield-source, .cm-editor").first().waitFor();
+    const caret = async () =>
+      page.evaluate(() => {
+        const source = document.querySelector<HTMLTextAreaElement>(".k2-mdfield-source");
+        return source ? source.selectionStart : -1;
+      });
+    expect(await caret()).toBe(0);
+  } finally {
+    await page.close();
+  }
+  const again = await open({ hash: `#md=${encodeURIComponent(markdown)}` });
+  try {
+    // the bold "foo" stands three times in the Markdown ("foofoo", "**foo**"): the caret goes to the end
+    await again.page.locator(".k2-mdfield-read strong").click();
+    await again.page.locator(".k2-mdfield-source").waitFor();
+    expect(await again.page.locator(".k2-mdfield-source").evaluate((field) => (field as HTMLTextAreaElement).selectionStart)).toBe(
+      markdown.length,
+    );
+  } finally {
+    await again.page.close();
   }
 }, 30_000);
 
@@ -613,6 +623,92 @@ test("the pointer over the field loads the editor's code ahead: a click then ope
     await editing(page);
     expect(await page.evaluate(() => document.body.dataset.sawSource)).toBeUndefined();
     expect(await page.locator(".k2-mdfield-source").count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+/** A long text, scrolled down in the read view by `by` pixels. */
+const longText = Array.from({ length: 30 }, (_, line) => `Zeile ${line + 1} mit etwas Text.`).join("\n\n");
+const scrollRead = (page: Page, by: number) =>
+  page.evaluate((top) => {
+    document.querySelector(".k2-mdfield-read")!.scrollTop = top;
+  }, by);
+const editorScroll = (page: Page) => page.evaluate(() => document.querySelector(".k2-mdfield-edit")!.scrollTop);
+
+test("scrolled down, the text stays scrolled into the editor: through the textarea, and at once after loading ahead", async () => {
+  const slow = await open({ hash: `#md=${encodeURIComponent(longText)}` });
+  try {
+    await scrollRead(slow.page, 240);
+    await slow.page.keyboard.press("Tab");
+    await slow.page.keyboard.press("Enter");
+    await slow.page.getByRole("status").getByText("Editor wird geladen …").waitFor();
+    expect(Math.abs((await slow.page.locator(".k2-mdfield-source").evaluate((field) => field.scrollTop)) - 240)).toBeLessThanOrEqual(1);
+    slow.release();
+    await editing(slow.page);
+    await settled(slow.page);
+    expect(Math.abs((await editorScroll(slow.page)) - 240)).toBeLessThanOrEqual(1);
+  } finally {
+    await slow.page.close();
+  }
+  const ahead = await open({ hash: `#md=${encodeURIComponent(longText)}` });
+  try {
+    await ahead.page.locator(".k2-mdfield-read").hover();
+    const code = ahead.page.waitForResponse((response) => later.has(new URL(response.url()).pathname.slice(1)));
+    ahead.release();
+    await code;
+    await settled(ahead.page);
+    await scrollRead(ahead.page, 240);
+    await ahead.page.getByText("Zeile 12 mit", { exact: false }).click();
+    await editing(ahead.page);
+    await settled(ahead.page);
+    expect(Math.abs((await editorScroll(ahead.page)) - 240)).toBeLessThanOrEqual(1);
+  } finally {
+    await ahead.page.close();
+  }
+}, 30_000);
+
+test("a caret at the very start of the second field stays there", async () => {
+  const { page, errors, release } = await open({ hash: "#two" });
+  try {
+    const words = await page.getByText("Zweites Feld.").boundingBox();
+    await page.mouse.click(words!.x + 1, words!.y + words!.height / 2);
+    await page.locator(".k2-mdfield-source").waitFor();
+    await page.keyboard.type("X");
+    await page.waitForFunction(() => window.__k2Value2 === "XZweites Feld.");
+    release();
+    await page.waitForFunction(() => document.querySelectorAll(".cm-editor").length >= 1);
+    await settled(page);
+    await page.keyboard.type("Y");
+    await page.waitForFunction(() => window.__k2Value2 === "XYZweites Feld.");
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("the field reports each change once: nothing when it mounts, starts, swaps or follows the host", async () => {
+  const { page, errors, release } = await open();
+  try {
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await page.getByRole("status").getByText("Editor wird geladen …").waitFor();
+    expect(await page.evaluate(() => window.__k2Changes)).toBeUndefined();
+    await page.keyboard.type("a");
+    await page.waitForFunction(() => window.__k2Changes === 1);
+    release();
+    await editing(page);
+    await settled(page);
+    expect(await page.evaluate(() => window.__k2Changes)).toBe(1);
+    await page.keyboard.type("b");
+    await page.waitForFunction(() => window.__k2Value?.endsWith("ab") === true);
+    expect(await page.evaluate(() => window.__k2Changes)).toBe(2);
+    // the host sets its value: the editor follows and says nothing back
+    await page.evaluate(() => window.__k2SetValue!("Neu."));
+    await page.waitForFunction(() => document.querySelector(".cm-content")?.textContent === "Neu.");
+    await settled(page);
+    expect(await page.evaluate(() => window.__k2Changes)).toBe(2);
     expect(errors).toEqual([]);
   } finally {
     await page.close();

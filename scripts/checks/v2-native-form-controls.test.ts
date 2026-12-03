@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { rawFormControls, rule, v1FormControls } from "./v2-native-form-controls";
+import { rawFormControls, rule, v1FormControls, v2Screens } from "./v2-native-form-controls";
 
 test("finds raw textareas and selects, not inputs or v2 controls", () => {
   const source = ["<textarea value={x} />", "<Input multiline />", '<select value="a">', "<SelectMenu />", "<input />"].join("\n");
@@ -66,6 +66,8 @@ test("reports v2 screens of applications only (a v2 value import, also through a
       ["packages/notes/src/frontend/v2/part.tsx", 2],
       ["scripts/checks/v2-native-form-controls.baseline", undefined],
     ]);
+    // the editor library's field is still a v2 screen for the other v2 rules, only its controls are left out here
+    expect(v2Screens(root).some((screen) => screen.file === "packages/editor/src/field.tsx")).toBe(true);
     await rule.run({ workspaceRoot: root, fix: true, flags: new Set() });
     expect(await readFile(baseline, "utf8")).toContain("packages/notes/src/frontend/v2/known.tsx | 1\n");
     expect(await readFile(baseline, "utf8")).not.toContain("gone.tsx");

@@ -13,6 +13,8 @@ declare global {
     __k2Mounted?: boolean;
     __k2Value?: string;
     __k2Value2?: string;
+    /** How often the first field reported a change. */
+    __k2Changes?: number;
     __k2SetValue?: (value: string) => void;
     __k2SetDisabled?: (disabled: boolean) => void;
   }
@@ -43,6 +45,7 @@ render(
           onChange={(next) => {
             setValue(next);
             window.__k2Value = next;
+            window.__k2Changes = (window.__k2Changes ?? 0) + 1;
           }}
         />
         {hash.has("two") ? (

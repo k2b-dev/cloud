@@ -77,10 +77,13 @@ export function FieldEditor(props: {
   selection: { anchor: number; head: number };
   /** Whether it takes the focus: the textarea it replaces had it. */
   focus: boolean;
+  /** How far the text was scrolled before: the editor starts there. */
+  scrollTop: number;
 }) {
   const editor = createEditor();
   const actions = markdownActions(editor, props.locale);
   let view: EditorView | undefined;
+  let frame: HTMLDivElement | undefined;
   let following = false;
   /** Brings the host's value into the editor as the smallest change, so the caret and the rest of the text stay. */
   const follow = (next: string) => {
@@ -115,7 +118,7 @@ export function FieldEditor(props: {
         ]}
       />
       {/* Reading text while written: the type of Prose, so it keeps the lines it had while read. */}
-      <div class="k2-mdfield-edit" data-k2-prose="">
+      <div ref={frame} class="k2-mdfield-edit" data-k2-prose="">
         <Editor
           editor={editor}
           label={props.label}
@@ -135,6 +138,7 @@ export function FieldEditor(props: {
             follow(untrack(() => props.value));
             const ready = controller.view;
             const { anchor, head } = props.selection;
+            const top = props.scrollTop;
             const focus = props.focus;
             // The editor shows only once it stands (its host is hidden until then): place the selection and focus after.
             queueMicrotask(() => {
@@ -143,6 +147,7 @@ export function FieldEditor(props: {
               // the text stays where it stood: no scroll to the caret (typing brings it into view)
               ready.dispatch({ selection: EditorSelection.single(Math.min(anchor, length), Math.min(head, length)) });
               if (focus) ready.contentDOM.focus({ preventScroll: true });
+              if (frame) frame.scrollTop = top;
             });
           }}
         />

@@ -163,10 +163,9 @@ import "@k2b/editor/field.css";
   other: typing, composition, `maxLength`, and a new `value` from the host
   work as usual, and `onChange` reports each change, so a form counts it. The
   editor takes its place with its text and selection once its code is there
-  and no composition runs. A click puts the caret at the words clicked; where
-  that is not sure (a link address in parentheses, a reference definition over
-  more lines), at the end of the block clicked. The editor takes the focus only
-  if the textarea had it.
+  and no composition runs, scrolled as the text was. A click puts the caret
+  at the words clicked when they stand only once in the Markdown; otherwise at
+  the end of the text. The editor takes the focus only if the textarea had it.
 - **No jump.** The frame, the bar (40 px), and the text area (`rows` lines of
   22 px) keep their height in every state. The editor writes in the type of
   `Prose`, and every block stays where it was read.

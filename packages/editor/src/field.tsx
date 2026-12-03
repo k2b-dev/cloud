@@ -59,22 +59,12 @@ let loaded: EditorModule | undefined;
 /** The editor's code, loaded once for every field on the page. */
 const loadEditor = () => import("./field-editor").then((module) => (loaded = module));
 
-/** Where each block of the Markdown ends, in the order Prose draws them (blocks are apart by an empty line). */
-const blockEnds = (markdown: string) => {
-  const ends: number[] = [];
-  const pattern = /\n[ \t]*\n\s*/g;
-  for (let match = pattern.exec(markdown); match; match = pattern.exec(markdown)) ends.push(match.index);
-  ends.push(markdown.trimEnd().length);
-  return ends;
-};
-
 /**
- * Where a click in the text read stands in the Markdown: the words of the text node under the pointer, found in the
- * Markdown with the same count of equal text nodes before them, with link destinations and reference definitions taken
- * out of the search. Where that cannot be sure (a destination in parentheses, a reference definition over more lines),
- * or the words are not found, the caret goes to the end of the block clicked rather than guess.
+ * Where a click in the text read stands in the Markdown: only where the clicked text node's words stand exactly once in
+ * the Markdown is the place sure, and the caret goes there; otherwise (words that recur, or that the Markdown writes
+ * otherwise) it goes to the end of the text rather than guess.
  */
-const sourceIndexAt = (event: MouseEvent, read: HTMLElement, markdown: string): number | undefined => {
+const sourceIndexAt = (event: MouseEvent, read: HTMLElement, markdown: string): number => {
   const position =
     typeof document.caretPositionFromPoint === "function" ? document.caretPositionFromPoint(event.clientX, event.clientY) : null;
   const range = position
@@ -84,28 +74,9 @@ const sourceIndexAt = (event: MouseEvent, read: HTMLElement, markdown: string): 
       : null;
   const node = position?.offsetNode ?? range?.startContainer;
   const offset = position?.offset ?? range?.startOffset ?? 0;
-  if (!(node instanceof Text) || !read.contains(node) || !node.data.trim()) return;
-  const prose = read.querySelector(".k2-prose");
-  const block = prose ? [...prose.children].findIndex((child) => child.contains(node)) : -1;
-  const blockEnd = () => (block < 0 ? undefined : blockEnds(markdown)[block]);
-  const destinations = [...markdown.matchAll(/\]\(([^)\n]*)\)?/g)].map((match) => match[1] ?? "");
-  const unsure =
-    destinations.some((destination) => destination.includes("(")) ||
-    /^\s{0,3}\[[^\]]+\]:[ \t]*$/m.test(markdown) ||
-    /^\s{0,3}\[[^\]]+\]:.*\n[ \t]+["'(]/m.test(markdown);
-  if (unsure) return blockEnd();
-  let nth = 0;
-  const walker = document.createTreeWalker(read, NodeFilter.SHOW_TEXT);
-  for (let other = walker.nextNode(); other && other !== node; other = walker.nextNode()) if (other.textContent === node.data) nth++;
-  const hidden = (text: string) => "\0".repeat(text.length);
-  const visible = markdown
-    .replace(/(\]\()([^)]*)(\))/g, (_all, open: string, destination: string, close: string) => open + hidden(destination) + close)
-    .replace(/^(\s{0,3}\[[^\]]+\]:)(.*)$/gm, (_all, label: string, rest: string) => label + hidden(rest));
-  let index = -1;
-  for (let found = 0; found <= nth; found++) {
-    index = visible.indexOf(node.data, index + 1);
-    if (index < 0) return blockEnd();
-  }
+  if (!(node instanceof Text) || !read.contains(node) || !node.data.trim()) return markdown.length;
+  const index = markdown.indexOf(node.data);
+  if (index < 0 || markdown.indexOf(node.data, index + 1) >= 0) return markdown.length;
   return index + Math.min(offset, node.data.length);
 };
 
@@ -124,6 +95,8 @@ export function MarkdownField(props: MarkdownFieldProps) {
   // The textarea's text selection and focus when the editor takes its place.
   let selection = { anchor: 0, head: 0 };
   let focused = false;
+  // How far the text was scrolled, read or in the textarea: the editor starts there.
+  let scrollTop = 0;
   let composing = false;
   let codeHere = false;
   let alive = true;
@@ -136,6 +109,7 @@ export function MarkdownField(props: MarkdownFieldProps) {
     if (source) {
       selection = { anchor: source.selectionStart, head: source.selectionEnd };
       focused = document.activeElement === source;
+      scrollTop = source.scrollTop;
     }
     setState("edit");
   };
@@ -167,6 +141,7 @@ export function MarkdownField(props: MarkdownFieldProps) {
         const end = caret + (fits ? typed!.length : 0);
         selection = { anchor: end, head: end };
         focused = true;
+        scrollTop = read?.scrollTop ?? 0;
         codeHere = true;
         return setState("edit");
       }
@@ -335,6 +310,7 @@ export function MarkdownField(props: MarkdownFieldProps) {
           locale={locale()}
           selection={selection}
           focus={focused}
+          scrollTop={scrollTop}
         />
       </Show>
     </div>
