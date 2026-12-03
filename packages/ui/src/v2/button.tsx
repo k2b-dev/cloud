@@ -110,6 +110,11 @@ type ButtonBase = {
    */
   closes?: boolean;
   /**
+   * Drops away on the phone, as a table's column does (rule 7): a deed of a head that the app keeps elsewhere there,
+   * such as in its "…" or its foot. The app says which; nothing gives way on its own.
+   */
+  drop?: boolean;
+  /**
    * A hint under the pointer, for a button whose words give way to its symbol in a narrow place (the bar of a
    * selection). An icon button shows its label as the hint by itself.
    */
@@ -254,6 +259,7 @@ export const Button = (props: ButtonProps) => {
       data-keep={props.keep ? "" : undefined}
       data-floats={props.floats ? "" : undefined}
       data-closes={props.closes ? "" : undefined}
+      data-drop={props.drop ? "" : undefined}
     >
       <>
         <Show when={avatar()} fallback={<Show when={props.icon}>{(name) => <Icon name={name()} />}</Show>}>

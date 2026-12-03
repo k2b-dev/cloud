@@ -100,7 +100,8 @@ The working surface of an app: one per screen.
   view's mark meets the head's line. The location-to-view gap is 16 px on
   the phone, 12 px on the desktop, as in the starter's phone head.
   The sidebar column leaves, every head action stays; only the
-  `floats` twin of `primary` leaves the head. In a head narrower than
+  `floats` twin of `primary` leaves the head, and a deed marked `drop`
+  that the app keeps elsewhere there. In a head narrower than
   600 px, an action with a symbol and words keeps only its symbol (its
   words stay its name), a worded `Menu` with a symbol too, without its
   chevron.
@@ -186,11 +187,16 @@ A column that scrolls, with no padding: everything in it reaches both edges.
 - `headScrolls`: the head scrolls away with the column, for a record's
   page whose `RecordHead` is tall (its facts, its problem). The full head
   stands first in the column; once no more of it is in sight than its
-  line, that line fades in over the pane's top (56 px; 44 px on the phone
-  in the place of the way back): the sign, the name, the problem's sign,
-  the quiet line and the facts that fit (from the first; the rest goes
-  whole), and the same deeds (on the phone their symbols). The head's
-  `tabs` stick under the line. Nothing changes a height, so nothing jumps.
+  line, that line fades in over the pane's top (56 px): the sign, the
+  name, the problem's sign, the quiet line and the facts that fit (from
+  the first; the rest goes whole), and the same deeds. The head's `tabs`
+  stick under the line. On the phone the head scrolls away whole, its
+  tabs with it, and no line comes: the way back (`back`) stays and
+  carries the head's deeds at its end as their symbols, from the first
+  render on (the head itself shows none there), so each deed is there
+  once; room for two and "…". A deed the phone does without is marked
+  `Button drop`, and the app keeps it in its "…" or its foot. Without a
+  way back the deeds go with the head. Nothing changes a height, so nothing jumps.
   The server draws the full head and the line unseen and `inert` (no Tab
   stop before any script). While the line shows, its deeds are there to
   press and to reach with the Tab key; what repeats the head is hidden
@@ -1010,7 +1016,8 @@ screens. Compact buttons keep 28 px.
   `true` is on, its symbol and words in the one colour of pressed, `false`
   is off; not for links or the primary action), `type`, `keep`
   (deprecated: head actions stay on the phone by default), `floats` (the head's twin of `Workspace primary`:
-  it leaves the head on the phone, where the floating button stands for it), `title` (a hint under the pointer, for a button
+  it leaves the head on the phone, where the floating button stands for it), `drop` (drops away on the phone, as a
+  table's column does: a head's deed that the app keeps elsewhere there, such as in its "…" or its foot), `title` (a hint under the pointer, for a button
   whose words give way to its symbol in a narrow place). Without children
   it needs `label`. With children, `label` is its name only where the
   words alone do not say enough, and it begins with the words.
@@ -1489,8 +1496,8 @@ screens. Compact buttons keep 28 px.
 - `RecordHead` as a pane's `head` is the record's own head (the default for a
   record's page): on the app's tint, the sign of 40 px, `name` in 18/600 and
   `meta` (one quiet line), `actions` at the end, `facts: { label, value,
-  hint?, status? }[]` (at most four, label over value, 36 px apart, no box;
-  two by two on the phone), `problem` (one line in the waiting tone), `note: { tone, icon, title, text?, action? }`
+  hint?, status?, drop? }[]` (at most four, label over value, 36 px apart, no box;
+  two by two on the phone; `drop` leaves a fact out on the phone, where the app keeps it elsewhere), `problem` (one line in the waiting tone), `note: { tone, icon, title, text?, action? }`
   (a problem or a fact to know first: what it is over what follows from it, its one deed at the end, under the words on
   the phone; `RecordNote`) and
   `tabs` (a `Tabs`, or a `Bar` of tabs and an end) as the head's last line

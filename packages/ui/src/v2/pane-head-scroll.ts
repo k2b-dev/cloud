@@ -6,9 +6,15 @@
  * full head and the line unseen and `inert`; this module says which of the two shows (`data-head-rolled` on the pane)
  * and takes `inert` from the line while it shows, so its deeds are what they look like: there to press and to reach
  * with the Tab key. While it watches, the pane says so (`data-head-watched`).
+ *
+ * On the phone no line comes: the head scrolls away whole, and a pane with a way back keeps it, with the head's deeds
+ * at its end (the line's copy of them, v2.css). There the pane never says `data-head-rolled`, and those deeds and the
+ * way back stay within reach.
  */
 
 const watched = new WeakSet<HTMLElement>();
+/** The phone of v2: every width below 768 px (v2.css, `usePhone`). */
+const phoneQuery = "not all and (min-width: 768px)";
 const controls = "a[href], button, input, select, textarea, [tabindex]:not([tabindex='-1'])";
 /** What opens from a deed: its menu, popover, list or dialog. Their insides are never deeds of the head or the line. */
 const overlays = "[popover], [role='menu'], [role='listbox'], [role='dialog'], [role='alertdialog']";
@@ -49,6 +55,7 @@ export const watchHeadScroll = (pane: HTMLElement): (() => void) => {
   let head: HTMLElement | null = null;
   let line: HTMLElement | null = null;
   let covered = -1;
+  const phone = matchMedia(phoneQuery);
 
   /**
    * Puts the sides within reach as the head stands now: the line's deeds and the head's, and its way back and the
@@ -87,6 +94,18 @@ export const watchHeadScroll = (pane: HTMLElement): (() => void) => {
 
   const settle = () => {
     if (!head || !line) return;
+    if (phone.matches) {
+      // no line, and nothing that waits for one: the head's deeds (unseen there), the way back and the deeds at its end
+      // are all within reach
+      hold(null);
+      pane.removeAttribute("data-head-held");
+      const end = head.querySelector<HTMLElement>(":scope > .k2-ohead-top > .k2-ohead-end");
+      if (end) end.inert = false;
+      const back = pane.querySelector<HTMLElement>(":scope > .k2-pane-back");
+      if (back) back.inert = false;
+      line.inert = back === null;
+      return;
+    }
     // an open overlay keeps every side within reach until it gives the focus back, or closes
     const overlay = document.activeElement?.closest(overlays) ?? null;
     const waiting = overlay !== null;
@@ -126,7 +145,7 @@ export const watchHeadScroll = (pane: HTMLElement): (() => void) => {
       (entries) => {
         const entry = entries[entries.length - 1];
         if (!entry) return;
-        pane.toggleAttribute("data-head-rolled", !entry.isIntersecting);
+        pane.toggleAttribute("data-head-rolled", !phone.matches && !entry.isIntersecting);
         settle();
       },
       { root: scroll, rootMargin: `-${covered}px 0px 0px 0px` },
@@ -150,6 +169,14 @@ export const watchHeadScroll = (pane: HTMLElement): (() => void) => {
   };
   watchSlot();
   observe();
+  // between the phone and a wider window: the head is watched anew, so the line comes or goes as the head stands
+  const turned = () => {
+    covered = -1;
+    head = null;
+    observe();
+    settle();
+  };
+  phone.addEventListener("change", turned);
   const sizes = new ResizeObserver(observe);
   sizes.observe(pane);
   // What takes the focus never stands behind the line or the tabs under it, also a link in the head itself (a fact, the
@@ -177,6 +204,7 @@ export const watchHeadScroll = (pane: HTMLElement): (() => void) => {
   return () => {
     scroll.removeEventListener("focusin", reveal);
     document.removeEventListener("focusin", arrived);
+    phone.removeEventListener("change", turned);
     observer?.disconnect();
     changes.disconnect();
     sizes.disconnect();

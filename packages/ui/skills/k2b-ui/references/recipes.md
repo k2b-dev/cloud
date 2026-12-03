@@ -285,8 +285,10 @@ statements. Below them a `Pane.Split`: the main column with
 `Pane headScrolls detail back` with `RecordHead` (mark, name, `meta`, four
 `facts`, a `problem`, `actions`, `tabs`) as its `head`; `Section`s of rows
 and a `Section` with `Facts`. Scrolled down, the head goes with the column
-and its line stays over the pane's top with the tabs under it; on the
-phone the line takes the place of the way back.
+and its line stays over the pane's top with the tabs under it. On the
+phone the head scrolls away whole and no line comes: the way back stays
+with the head's deeds at its end. The contract's fact also stands under
+"Angaben", so the phone leaves it out of the head (`drop`).
 
 - For a tall head only: a head of one line stays a head `Bar`.
 - The head's facts in the order of their weight: the line keeps the first

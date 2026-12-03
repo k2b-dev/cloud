@@ -8392,7 +8392,7 @@
 }
 
 /* A head that scrolls away (`Pane headScrolls`; mockup warenfluss/waren-app-grob v46, approved as a v2 pattern on
-   03.12.): the record's head stands first in the column and scrolls with it; its line (56 px, 44 on the phone) stands
+   03.12.): the record's head stands first in the column and scrolls with it; on a wide screen its line (56 px) stands
    over the pane's top, unseen and out of reach until no more of the head is in sight than the line covers
    (`data-head-rolled`, pane-head-scroll.ts), and then fades in, 140 ms, without moving anything; the head's tabs stick
    under the line.
@@ -8549,13 +8549,24 @@
 .k2-ui .k2-pane[data-wide-back] .k2-ohead-line-back {
   display: contents;
 }
+/* On the phone the head scrolls away whole, its tabs with it, and no line comes (Valentin 03.12.: "am Handy muss der
+   Header beim Scrollen einfach ganz wegscrollen"). A pane with a way back keeps it standing, and the way back carries
+   the head's deeds at its end as their symbols, from the first render on: the line's own copy of them (pane-head-scroll.ts
+   keeps it within reach there), while the head's own give way, so each deed is there once and nothing moves while the
+   head scrolls. Without a way back the deeds go with the head. */
 @media not all and (min-width: 768px) {
   .k2-ui .k2-pane[data-head-scrolls] {
     --k2-head-line: var(--k2-h-tabs);
-  }
-  /* on the phone the line takes the place of the way back: one bar, never two */
-  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) {
     --k2-head-stick: 0px;
+    /* the deeds at the way back's end: two symbols and "…" */
+    --k2-back-deeds: calc(3 * var(--k2-h-control) + 2 * 6px);
+  }
+  .k2-ui .k2-pane[data-head-scrolls] > .k2-scroll,
+  .k2-ui .k2-pane[data-head-scrolls] > .k2-scroll:has(> [data-slot="head"] > .k2-ohead-tabs) {
+    scroll-padding-top: 0;
+  }
+  .k2-ui .k2-ohead-tabs[data-sticks] {
+    position: static;
   }
   .k2-ui .k2-ohead:has(+ .k2-ohead-tabs[data-sticks]) {
     padding-bottom: 12px;
@@ -8564,21 +8575,47 @@
     padding-left: var(--k2-edge);
   }
   .k2-ui .k2-ohead-line {
-    gap: 4px;
-    padding-left: 4px;
-    box-shadow: inset 0 -1px var(--k2-line);
-  }
-  .k2-ui .k2-ohead-line > :is(.k2-av, .k2-mk, .k2-ohead-line-facts) {
     display: none;
   }
-  .k2-ui .k2-ohead-line-name {
-    max-width: none;
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line {
+    display: flex;
+    inset: 0 0 auto auto;
+    padding: 0 var(--k2-edge) 0 0;
+    background: none;
+    box-shadow: none;
+    visibility: visible;
+    opacity: 1;
+    pointer-events: none;
+    transition: none;
   }
-  .k2-ui .k2-ohead-line-back {
-    display: contents;
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > :is(.k2-ohead-line-back, .k2-av, .k2-mk, .k2-ohead-line-name, .k2-ohead-line-sign, .k2-ohead-line-facts) {
+    display: none;
   }
-  /* one way back: the line's close × gives way to its way back, as the head's does */
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end {
+    pointer-events: auto;
+  }
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead > .k2-ohead-top > .k2-ohead-end {
+    display: none;
+  }
+  /* the way back's name ends before the deeds */
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end) > .k2-pane-back {
+    padding-right: calc(var(--k2-edge) + var(--k2-back-deeds));
+  }
+  /* a column's fade (a mask) cuts what it covers to the column's box, and Chromium cuts a scroll-driven one there even
+     with "no-clip": it would take the deeds away that stand above the column, at the way back's end */
+  .k2-ui .k2-split > .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  /* one way back: the close × among the deeds gives way to it, as the head's does */
   .k2-ui .k2-pane:has(> .k2-pane-back) .k2-ohead-line-end > [data-closes] {
+    display: none;
+  }
+}
+/* What drops away on the phone, as a table's column does (rule 7): a head's deed (`Button drop`) or a record's fact
+   (`RecordFact.drop`) that the app keeps elsewhere there, such as in its "…" or its foot. */
+@media not all and (min-width: 768px) {
+  .k2-ui :is(.k2-btn, .k2-ohead-fact)[data-drop] {
     display: none;
   }
 }

@@ -12,6 +12,8 @@ import type {} from "../../test/v2-head-scrolls.client";
 // the line shows over the pane's top and the tabs stick under it. Nothing jumps, the state changes once each way, the
 // line is hidden from assistive technology and the Tab key, and the focus never lands behind it.
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+// `HEAD_SCROLLS_SHOTS=<dir>` also saves pictures of the record at the top and scrolled, on the phone and wide
+const shots = process.env.HEAD_SCROLLS_SHOTS;
 const testCss = "html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}.ti{display:inline-block;width:1em;height:1em}";
 let browser: Browser;
 let client: string;
@@ -31,7 +33,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-type Live = "server" | "render" | "attach" | "sheet" | "dialog";
+type Live = "server" | "render" | "attach" | "sheet" | "dialog" | "split";
 const withPage = async (width: number, live: Live, run: (page: Page) => Promise<void>, motion: "reduce" | "no-preference" = "reduce") => {
   const page = await browser.newPage({ viewport: { width, height: 700 }, reducedMotion: motion });
   page.setDefaultTimeout(3000);
@@ -94,30 +96,31 @@ const look = (page: Page) =>
   }, pane);
 
 for (const width of [1440, 390]) {
-  test(`${width}: the server draws the full head and its line unseen, out of reach`, async () => {
-    await withPage(width, "server", async (page) => {
-      const found = await look(page);
-      expect(found.rolled).toBe(false);
-      expect(found.opacity).toBe(0);
-      expect(found.presses).toBe("none");
-      // unseen and out of reach without any script: inert and hidden, so no Tab stop lands in it
-      expect(
-        await page
-          .locator(`${pane} .k2-ohead-line`)
-          .evaluate((line) => ({ inert: line instanceof HTMLElement && line.inert, shown: getComputedStyle(line).visibility })),
-      ).toEqual({ inert: true, shown: "hidden" });
-      const stops: boolean[] = [];
-      for (let step = 0; step < 12; step++) {
-        await page.keyboard.press("Tab");
-        stops.push(
-          await page.evaluate(() => document.activeElement?.closest(".k2-ohead-line") !== null && document.activeElement !== null),
-        );
-      }
-      expect(stops.filter(Boolean)).toEqual([]);
-      // the head is the page's heading, once
-      expect(await page.getByRole("heading", { level: 1 }).allTextContents()).toEqual(["Einlieferung EL-2611-00038"]);
+  if (width >= 768)
+    test(`${width}: the server draws the full head and its line unseen, out of reach`, async () => {
+      await withPage(width, "server", async (page) => {
+        const found = await look(page);
+        expect(found.rolled).toBe(false);
+        expect(found.opacity).toBe(0);
+        expect(found.presses).toBe("none");
+        // unseen and out of reach without any script: inert and hidden, so no Tab stop lands in it
+        expect(
+          await page
+            .locator(`${pane} .k2-ohead-line`)
+            .evaluate((line) => ({ inert: line instanceof HTMLElement && line.inert, shown: getComputedStyle(line).visibility })),
+        ).toEqual({ inert: true, shown: "hidden" });
+        const stops: boolean[] = [];
+        for (let step = 0; step < 12; step++) {
+          await page.keyboard.press("Tab");
+          stops.push(
+            await page.evaluate(() => document.activeElement?.closest(".k2-ohead-line") !== null && document.activeElement !== null),
+          );
+        }
+        expect(stops.filter(Boolean)).toEqual([]);
+        // the head is the page's heading, once
+        expect(await page.getByRole("heading", { level: 1 }).allTextContents()).toEqual(["Einlieferung EL-2611-00038"]);
+      });
     });
-  });
 
   for (const live of ["render", "attach"] as const)
     test(`${width}, ${live}: scrolled down and up in 3 px steps, nothing jumps and the line changes once each way`, async () => {
@@ -150,103 +153,105 @@ for (const width of [1440, 390]) {
         console.info("head scrolls pass", width, live, JSON.stringify(found));
         expect(found.drift).toBe(1);
         expect(found.grew).toBe(0);
-        expect(found.marks).toEqual([true, false]);
+        // on the phone no line comes: the pane never turns
+        expect(found.marks).toEqual(width < 768 ? [] : [true, false]);
       });
     }, 30_000);
 
-  test(`${width}: scrolled away, the line shows over the pane's top and the tabs stick under it`, async () => {
-    await withPage(width, "render", async (page) => {
-      await scrollTo(page, 400);
-      const found = await look(page);
-      expect(found.rolled).toBe(true);
-      expect(found.opacity).toBe(1);
-      expect(found.presses).toBe("auto");
-      // 56 px over the column; on the phone 44 px in the place of the way back, the tabs right under it
-      expect(found.line).toBe(width < 768 ? 44 : 56);
-      expect(found.tabs).toBe(found.line);
-      expect(found.scroll).toBe(width < 768 ? 44 : 0);
-      const line = await page.evaluate((pane) => {
-        const line = document.querySelector<HTMLElement>(`${pane} .k2-ohead-line`)!;
-        const shown = (selector: string) =>
-          [...line.querySelectorAll<HTMLElement>(selector)].filter((part) => part.checkVisibility()).length;
-        return {
-          name: line.querySelector(".k2-ohead-line-name")!.textContent,
-          back: shown(".k2-ohead-line-back .k2-btn"),
-          sign: shown(".k2-ohead-line-sign"),
-          facts: [...line.querySelectorAll<HTMLElement>(".k2-ohead-line-fact")].filter((fact) => {
-            const box = fact.getBoundingClientRect();
-            const room = line.querySelector(".k2-ohead-line-facts")!.getBoundingClientRect();
-            return fact.checkVisibility() && box.top >= room.top && box.bottom <= room.bottom;
-          }).length,
-          // shown, its deeds are there to reach; what repeats the head is hidden from assistive technology
-          inert: line.inert,
-          repeats: [".k2-ohead-line-name", ".k2-ohead-line-facts"].map((part) => line.querySelector(part)?.getAttribute("aria-hidden")),
-          deeds: shown(".k2-ohead-line-end .k2-btn"),
-        };
-      }, pane);
-      expect(line.name).toBe("Einlieferung EL-2611-00038");
-      expect(line.sign).toBe(1);
-      expect(line.inert).toBe(false);
-      expect(line.repeats).toEqual(["true", "true"]);
-      expect(line.deeds).toBe(2);
-      // the line's first deed takes the focus and stands in sight
-      await page.locator(`${pane} .k2-ohead-line-end .k2-btn`).first().focus();
-      expect(await page.evaluate(() => document.activeElement?.closest(".k2-ohead-line") !== null)).toBe(true);
-      if (width < 768) {
-        expect(line.back).toBe(1);
-        expect(line.facts).toBe(0);
-      } else {
+  if (width >= 768)
+    test(`${width}: scrolled away, the line shows over the pane's top and the tabs stick under it`, async () => {
+      await withPage(width, "render", async (page) => {
+        await scrollTo(page, 400);
+        const found = await look(page);
+        if (shots) await page.screenshot({ path: resolve(shots, `${width}-gescrollt.png`) });
+        expect(found.rolled).toBe(true);
+        expect(found.opacity).toBe(1);
+        expect(found.presses).toBe("auto");
+        // 56 px over the column, the tabs right under it
+        expect(found.line).toBe(56);
+        expect(found.tabs).toBe(found.line);
+        expect(found.scroll).toBe(0);
+        const line = await page.evaluate((pane) => {
+          const line = document.querySelector<HTMLElement>(`${pane} .k2-ohead-line`)!;
+          const shown = (selector: string) =>
+            [...line.querySelectorAll<HTMLElement>(selector)].filter((part) => part.checkVisibility()).length;
+          return {
+            name: line.querySelector(".k2-ohead-line-name")!.textContent,
+            back: shown(".k2-ohead-line-back .k2-btn"),
+            sign: shown(".k2-ohead-line-sign"),
+            facts: [...line.querySelectorAll<HTMLElement>(".k2-ohead-line-fact")].filter((fact) => {
+              const box = fact.getBoundingClientRect();
+              const room = line.querySelector(".k2-ohead-line-facts")!.getBoundingClientRect();
+              return fact.checkVisibility() && box.top >= room.top && box.bottom <= room.bottom;
+            }).length,
+            // shown, its deeds are there to reach; what repeats the head is hidden from assistive technology
+            inert: line.inert,
+            repeats: [".k2-ohead-line-name", ".k2-ohead-line-facts"].map((part) => line.querySelector(part)?.getAttribute("aria-hidden")),
+            deeds: shown(".k2-ohead-line-end .k2-btn"),
+          };
+        }, pane);
+        expect(line.name).toBe("Einlieferung EL-2611-00038");
+        expect(line.sign).toBe(1);
+        expect(line.inert).toBe(false);
+        expect(line.repeats).toEqual(["true", "true"]);
+        expect(line.deeds).toBe(2);
+        // the line's first deed takes the focus and stands in sight
+        await page.locator(`${pane} .k2-ohead-line-end .k2-btn`).first().focus();
+        expect(await page.evaluate(() => document.activeElement?.closest(".k2-ohead-line") !== null)).toBe(true);
         expect(line.back).toBe(0);
         // the quiet line and the facts that fit, from the first; a fact with a link stays in the head alone
         expect(line.facts).toBeGreaterThanOrEqual(3);
         expect(await page.locator(`${pane} .k2-ohead-line`).getByText("VT-2610-00012").count()).toBe(0);
-      }
+      });
     });
-  });
 
-  test(`${width}: a row that takes the focus stands below the line and the tabs`, async () => {
-    await withPage(width, "render", async (page) => {
-      await scrollTo(page, 400);
-      // the row just under the tabs, half hidden behind them, takes the focus
-      const found = await page.evaluate((pane) => {
-        const root = document.querySelector<HTMLElement>(pane)!;
-        const tabs = root.querySelector(".k2-ohead-tabs")!.getBoundingClientRect();
-        const rows = [...root.querySelectorAll<HTMLElement>(".k2-sec .k2-row")];
-        const hidden = rows.find((row) => row.getBoundingClientRect().top < tabs.bottom && row.getBoundingClientRect().bottom > tabs.top)!;
-        hidden.querySelector<HTMLElement>("a")!.focus();
-        return { tabs: tabs.bottom, row: hidden.getBoundingClientRect().top };
-      }, pane);
-      expect(found.row).toBeGreaterThanOrEqual(found.tabs - 0.5);
+  if (width >= 768)
+    test(`${width}: a row that takes the focus stands below the line and the tabs`, async () => {
+      await withPage(width, "render", async (page) => {
+        await scrollTo(page, 400);
+        // the row just under the tabs, half hidden behind them, takes the focus
+        const found = await page.evaluate((pane) => {
+          const root = document.querySelector<HTMLElement>(pane)!;
+          const tabs = root.querySelector(".k2-ohead-tabs")!.getBoundingClientRect();
+          const rows = [...root.querySelectorAll<HTMLElement>(".k2-sec .k2-row")];
+          const hidden = rows.find(
+            (row) => row.getBoundingClientRect().top < tabs.bottom && row.getBoundingClientRect().bottom > tabs.top,
+          )!;
+          hidden.querySelector<HTMLElement>("a")!.focus();
+          return { tabs: tabs.bottom, row: hidden.getBoundingClientRect().top };
+        }, pane);
+        expect(found.row).toBeGreaterThanOrEqual(found.tabs - 0.5);
+      });
     });
-  });
 
-  test(`${width}: a link in the head under the line, such as in its problem, comes out from under it when it takes the focus`, async () => {
-    await withPage(width, "render", async (page) => {
-      // the head scrolled just past its turn: its last line (the problem) stands under the line
-      const found = await page.evaluate(async (pane) => {
-        const root = document.querySelector<HTMLElement>(pane)!;
-        const scroll = root.querySelector<HTMLElement>(":scope > .k2-scroll")!;
-        const head = scroll.querySelector<HTMLElement>(".k2-ohead")!;
-        const line = root.querySelector<HTMLElement>(".k2-ohead-line")!;
-        const link = head.querySelector<HTMLElement>(".k2-ohead-problem a")!;
-        const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-        // the line covers its height of the column, less what stands above the column (the way back on the phone)
-        scroll.scrollTop = head.offsetHeight - Math.max(0, line.offsetHeight - scroll.offsetTop) + 4;
-        await frame();
-        const before = {
-          rolled: root.hasAttribute("data-head-rolled"),
-          under: link.getBoundingClientRect().top < line.getBoundingClientRect().bottom,
-        };
-        link.focus();
-        await frame();
-        const edge = root.hasAttribute("data-head-rolled") ? line.getBoundingClientRect().bottom : scroll.getBoundingClientRect().top;
-        return { before, top: link.getBoundingClientRect().top, edge, focused: document.activeElement === link };
-      }, pane);
-      expect(found.before).toEqual({ rolled: true, under: true });
-      expect(found.focused).toBe(true);
-      expect(found.top).toBeGreaterThanOrEqual(found.edge - 0.5);
+  if (width >= 768)
+    test(`${width}: a link in the head under the line, such as in its problem, comes out from under it when it takes the focus`, async () => {
+      await withPage(width, "render", async (page) => {
+        // the head scrolled just past its turn: its last line (the problem) stands under the line
+        const found = await page.evaluate(async (pane) => {
+          const root = document.querySelector<HTMLElement>(pane)!;
+          const scroll = root.querySelector<HTMLElement>(":scope > .k2-scroll")!;
+          const head = scroll.querySelector<HTMLElement>(".k2-ohead")!;
+          const line = root.querySelector<HTMLElement>(".k2-ohead-line")!;
+          const link = head.querySelector<HTMLElement>(".k2-ohead-problem a")!;
+          const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+          // the line covers its height of the column, less what stands above the column (the way back on the phone)
+          scroll.scrollTop = head.offsetHeight - Math.max(0, line.offsetHeight - scroll.offsetTop) + 4;
+          await frame();
+          const before = {
+            rolled: root.hasAttribute("data-head-rolled"),
+            under: link.getBoundingClientRect().top < line.getBoundingClientRect().bottom,
+          };
+          link.focus();
+          await frame();
+          const edge = root.hasAttribute("data-head-rolled") ? line.getBoundingClientRect().bottom : scroll.getBoundingClientRect().top;
+          return { before, top: link.getBoundingClientRect().top, edge, focused: document.activeElement === link };
+        }, pane);
+        expect(found.before).toEqual({ rolled: true, under: true });
+        expect(found.focused).toBe(true);
+        expect(found.top).toBeGreaterThanOrEqual(found.edge - 0.5);
+      });
     });
-  });
 }
 
 test("the line fades in 140 ms; with reduced motion it is there at once", async () => {
@@ -282,7 +287,7 @@ for (const width of [1440, 390]) {
     await withPage(width, "render", async (page) => {
       for (const top of [0, 400]) {
         await scrollTo(page, top);
-        await rolledNow(page, top > 0);
+        await rolledNow(page, width >= 768 && top > 0);
         const names = await reachable(page);
         expect([once(names, "Laufzettel"), once(names, "Weitere Aktionen"), once(names, "Einlieferungen")]).toEqual([
           1,
@@ -293,41 +298,33 @@ for (const width of [1440, 390]) {
     });
   });
 
-  test(`${width}: a deed keeps the focus while the head scrolls away and back`, async () => {
-    await withPage(width, "render", async (page) => {
-      const where = () =>
-        page.evaluate(() => {
-          const focused = document.activeElement;
-          return {
-            name: (focused?.getAttribute("aria-label") ?? focused?.textContent ?? "").trim(),
-            place: focused?.closest(".k2-ohead-line")
-              ? "line"
-              : focused?.closest(".k2-ohead")
-                ? "head"
-                : focused?.closest(".k2-pane-back")
-                  ? "back"
-                  : "elsewhere",
-          };
-        });
-      await page.locator(`${pane} .k2-ohead .k2-ohead-end .k2-btn`).first().focus();
-      expect(await where()).toEqual({ name: "Laufzettel", place: "head" });
-      await scrollTo(page, 400);
-      await rolledNow(page, true);
-      expect(await where()).toEqual({ name: "Laufzettel", place: "line" });
-      await scrollTo(page, 0);
-      await rolledNow(page, false);
-      expect(await where()).toEqual({ name: "Laufzettel", place: "head" });
-      if (width < 768) {
-        // the line's way back hands the focus to the pane's way back it covered
+  if (width >= 768)
+    test(`${width}: a deed keeps the focus while the head scrolls away and back`, async () => {
+      await withPage(width, "render", async (page) => {
+        const where = () =>
+          page.evaluate(() => {
+            const focused = document.activeElement;
+            return {
+              name: (focused?.getAttribute("aria-label") ?? focused?.textContent ?? "").trim(),
+              place: focused?.closest(".k2-ohead-line")
+                ? "line"
+                : focused?.closest(".k2-ohead")
+                  ? "head"
+                  : focused?.closest(".k2-pane-back")
+                    ? "back"
+                    : "elsewhere",
+            };
+          });
+        await page.locator(`${pane} .k2-ohead .k2-ohead-end .k2-btn`).first().focus();
+        expect(await where()).toEqual({ name: "Laufzettel", place: "head" });
         await scrollTo(page, 400);
         await rolledNow(page, true);
-        await page.locator(`${pane} .k2-ohead-line-back .k2-btn`).focus();
+        expect(await where()).toEqual({ name: "Laufzettel", place: "line" });
         await scrollTo(page, 0);
         await rolledNow(page, false);
-        expect(await where()).toEqual({ name: "Einlieferungen", place: "back" });
-      }
+        expect(await where()).toEqual({ name: "Laufzettel", place: "head" });
+      });
     });
-  });
 }
 
 /** Where the focus stands: the deed's name and side, and the overlays open now. */
@@ -343,7 +340,8 @@ const focusNow = (page: Page) =>
     };
   });
 
-for (const width of [1440, 390])
+// on the phone no line comes, so the head never turns there
+for (const width of [1440])
   test(`${width}: a deed's open menu stays open while the head turns; closed, its deed's twin takes the focus`, async () => {
     await withPage(width, "render", async (page) => {
       for (const [side, top, rolled, twin] of [
@@ -366,7 +364,8 @@ for (const width of [1440, 390])
     });
   });
 
-for (const width of [1440, 390])
+// on the phone no line comes, so the head never turns there
+for (const width of [1440])
   test(`${width}: a deed's dialog closes after the head turned, and gives the focus to its deed's twin`, async () => {
     await withPage(
       width,
@@ -394,7 +393,8 @@ for (const width of [1440, 390])
     );
   });
 
-for (const width of [1440, 390])
+// on the phone no line comes, so the head never turns there
+for (const width of [1440])
   test(`${width}: an overlay that leaves without giving the focus back lets the waiting change follow`, async () => {
     await withPage(width, "render", async (page) => {
       // an overlay of the page, outside the pane, holds the focus while the head scrolls away
@@ -422,6 +422,159 @@ for (const width of [1440, 390])
       expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
     });
   });
+
+/** On the phone: the way back, the deeds at its end, the head and its parts, where they stand and what shows. */
+const phoneLook = (page: Page) =>
+  page.evaluate((pane) => {
+    const root = document.querySelector<HTMLElement>(pane)!;
+    const scroll = root.querySelector<HTMLElement>(":scope > .k2-scroll")!;
+    const box = (element: Element | null) => {
+      const rect = element?.getBoundingClientRect();
+      return rect ? [Math.round(rect.left), Math.round(rect.top), Math.round(rect.width), Math.round(rect.height)] : null;
+    };
+    const shown = (selector: string) =>
+      [...root.querySelectorAll<HTMLElement>(selector)].filter((part) => part.checkVisibility({ visibilityProperty: true })).length;
+    const deeds = [...root.querySelectorAll<HTMLElement>(".k2-ohead-line-end .k2-btn")].filter((deed) => deed.checkVisibility());
+    const back = root.querySelector(":scope > .k2-pane-back");
+    return {
+      rolled: root.hasAttribute("data-head-rolled"),
+      back: box(back),
+      deeds: deeds.map(box),
+      // each deed at the way back's end is what stands on top there, and within reach
+      onTop: deeds.every((deed) => {
+        const rect = deed.getBoundingClientRect();
+        return document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)?.closest(".k2-btn") === deed;
+      }),
+      inert: deeds.some((deed) => deed.closest("[inert]") !== null),
+      // nothing of a line: no name, no facts, no sign
+      line: shown(":is(.k2-ohead-line-name, .k2-ohead-line-facts, .k2-ohead-line-sign)"),
+      headDeeds: shown(".k2-ohead > .k2-ohead-top > .k2-ohead-end .k2-btn"),
+      // how far the head is gone: its bottom under the column's top while in sight
+      headGone: Math.round(scroll.getBoundingClientRect().top - root.querySelector(".k2-ohead")!.getBoundingClientRect().bottom),
+      tabsGone: Math.round(scroll.getBoundingClientRect().top - root.querySelector(".k2-ohead-tabs")!.getBoundingClientRect().bottom),
+      backName: back?.querySelector(".k2-btn")?.getBoundingClientRect().right ?? 0,
+    };
+  }, pane);
+
+test("390: the head scrolls away whole and no line comes; the way back stays, with the head's deeds at its end", async () => {
+  await withPage(390, "render", async (page) => {
+    const top = await phoneLook(page);
+    if (shots) await page.screenshot({ path: resolve(shots, "390-oben.png") });
+    expect(top.rolled).toBe(false);
+    expect(top.line).toBe(0);
+    // the deeds stand at the way back's end once (the head's own give way), as symbols, before its name ends
+    expect(top.headDeeds).toBe(0);
+    expect(top.deeds.length).toBe(2);
+    expect(
+      top.deeds.every((deed) => deed !== null && deed[1]! >= top.back![1]! && deed[1]! + deed[3]! <= top.back![1]! + top.back![3]!),
+    ).toBe(true);
+    expect(top.backName).toBeLessThanOrEqual(Math.min(...top.deeds.map((deed) => deed![0]!)));
+    expect(top.onTop).toBe(true);
+    expect(top.inert).toBe(false);
+    const names = await reachable(page);
+    expect([once(names, "Laufzettel"), once(names, "Weitere Aktionen"), once(names, "Einlieferungen")]).toEqual([1, 1, 1]);
+
+    await scrollTo(page, 600);
+    await settled(page);
+    if (shots) await page.screenshot({ path: resolve(shots, "390-gescrollt.png") });
+    const down = await phoneLook(page);
+    // the head and its tabs are gone, no line came, and the way back and its deeds stand where they stood
+    expect(down.headGone).toBeGreaterThan(0);
+    expect(down.tabsGone).toBeGreaterThan(0);
+    expect({ rolled: down.rolled, line: down.line, back: down.back, deeds: down.deeds, onTop: down.onTop, inert: down.inert }).toEqual({
+      rolled: false,
+      line: 0,
+      back: top.back,
+      deeds: top.deeds,
+      onTop: true,
+      inert: false,
+    });
+    expect(await reachable(page)).toEqual(names);
+  });
+});
+
+test("390: the server draws the way back with the head's deeds at its end, out of reach until the page is alive", async () => {
+  await withPage(390, "server", async (page) => {
+    const found = await phoneLook(page);
+    expect({ rolled: found.rolled, line: found.line, headDeeds: found.headDeeds, deeds: found.deeds.length, inert: found.inert }).toEqual({
+      rolled: false,
+      line: 0,
+      headDeeds: 0,
+      deeds: 2,
+      inert: true,
+    });
+  });
+});
+
+for (const width of [1440, 390])
+  test(`${width}: beside its list, the line or the deeds at the way back's end stand on top of the pane`, async () => {
+    await withPage(width, "split", async (page) => {
+      await scrollTo(page, 400);
+      if (width >= 768) await rolledNow(page, true);
+      await settled(page);
+      // neither the column's fade nor anything else covers them
+      const top = await page.evaluate(
+        ({ pane, wide }) => {
+          const parts = [
+            ...document.querySelectorAll<HTMLElement>(`${pane} ${wide ? ".k2-ohead-line-name" : ".k2-ohead-line-end .k2-btn"}`),
+          ].filter((part) => part.checkVisibility());
+          return (
+            parts.length > 0 &&
+            parts.every((part) => {
+              const rect = part.getBoundingClientRect();
+              return document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)?.closest(".k2-ohead-line") !== null;
+            })
+          );
+        },
+        { pane, wide: width >= 768 },
+      );
+      expect(top).toBe(true);
+    });
+  });
+
+for (const width of [1440, 390])
+  test(`${width}: a deed and a fact that drop away on the phone are there on a wide screen only`, async () => {
+    await withPage(width, "split", async (page) => {
+      const names = () =>
+        page.evaluate(
+          (pane) =>
+            [...document.querySelectorAll<HTMLElement>(`${pane} :is(.k2-ohead .k2-ohead-end, .k2-ohead-line-end) .k2-btn`)]
+              .filter((deed) => deed.checkVisibility({ visibilityProperty: true }))
+              .map((deed) => (deed.getAttribute("aria-label") ?? deed.textContent ?? "").trim()),
+          pane,
+        );
+      // at the top: the head's deeds; on the phone those at the way back's end, without the one that drops away
+      expect(await names()).toEqual(width < 768 ? ["Laufzettel", "Weitere Aktionen"] : ["Archivieren", "Laufzettel", "Weitere Aktionen"]);
+    });
+    await withPage(width, "render", async (page) => {
+      const facts = await page.evaluate(
+        (pane) =>
+          [...document.querySelectorAll<HTMLElement>(`${pane} .k2-ohead .k2-ohead-fact`)]
+            .filter((fact) => fact.checkVisibility())
+            .map((fact) => fact.querySelector("dt")!.textContent),
+        pane,
+      );
+      expect(facts).toEqual(width < 768 ? ["Stand", "Voraussichtlich", "Listen"] : ["Stand", "Voraussichtlich", "Listen", "Vertrag"]);
+    });
+  });
+
+test("between the phone and a wide window the line comes and goes as the head stands", async () => {
+  await withPage(1440, "render", async (page) => {
+    await scrollTo(page, 600);
+    await rolledNow(page, true);
+    await page.setViewportSize({ width: 390, height: 700 });
+    await rolledNow(page, false);
+    await settled(page);
+    const phone = await phoneLook(page);
+    expect({ line: phone.line, deeds: phone.deeds.length, inert: phone.inert }).toEqual({ line: 0, deeds: 2, inert: false });
+    await page.setViewportSize({ width: 1440, height: 700 });
+    await scrollTo(page, 600);
+    await rolledNow(page, true);
+    await settled(page);
+    const names = await reachable(page);
+    expect([once(names, "Laufzettel"), once(names, "Weitere Aktionen")]).toEqual([1, 1]);
+  });
+});
 
 test("a phone's sheet takes no head that scrolls away, on the desktop and the phone, and when the window changes", async () => {
   await withPage(1440, "sheet", async (page) => {
