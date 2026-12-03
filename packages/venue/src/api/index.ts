@@ -1,4 +1,3 @@
-import type { WidgetBlock, WidgetResponse } from "@k2b/cloud/contracts";
 import {
   AccessEntrySchema,
   ErrorResponseSchema,
@@ -14,7 +13,6 @@ import {
   err,
   fail,
   getLocale,
-  getWidgetRequest,
   jsonResponse,
   middleware,
   ok,
@@ -67,7 +65,6 @@ import { venueMessages } from "../messages";
 import { venueService } from "../service";
 import { listVenueApiKeys, loadVenueSettingsContext } from "../service/settings-context";
 import { notifyShiftCancelled } from "../shift-notices";
-import { formatVenueDateTime } from "../time-format";
 
 const MENU_IMAGE_DESCRIPTION = `A menu item's \`image\` is a WebP, PNG, JPEG, or GIF data URL of at most ${MAX_MENU_IMAGE_BYTES} bytes, which the save stores as a public file and replaces with the file's permanent address, or such an address of this venue. Anyone with that address can see the image. An item saved again unchanged keeps an image address it already had; an item the save adds or changes with any other web address, and any other image value, answers 422 with code \`${MENU_IMAGE_INVALID}\`. A new image without a configured object store answers 503 with code \`storage_not_configured\` and stores nothing.`;
 const STORAGE_MISSING_DESCRIPTION =
@@ -154,87 +151,6 @@ const root = new Hono<AuthContext>().onError((error, c) => {
 // biome-ignore format: check-service-api-contracts requires a leading `.use(...)` line before route handlers.
 root
   .use(rateLimit());
-
-export const venueTodayWidgetHandler = async (c: Context<AuthContext>) => {
-  const { locale, t } = venueMessages.resolve([getLocale(c)]);
-  const userResult = requireUserBackedActor(c);
-  if (!userResult.ok) return c.body(null, 403);
-  const user = userResult.data;
-  // The widget shows one venue: the first by name the person can read.
-  const [venue] = await venueService.venues.discover(user, { limit: 1 });
-  if (!venue) return c.body(null, 204);
-
-  const dashboard = await venueService.dashboard(venue, user);
-  const [publicVenue] = await venueService.publicResources.projectVenues([venue]);
-  const status = venue.publicEnabled ? await venueService.status(venue, new Date(), false, getLocale(c)) : null;
-  const nextShift = dashboard.myUpcomingShifts[0];
-  const missing = dashboard.slots.reduce((sum, slot) => sum + slot.missingPeople, 0);
-
-  // Small shows whether the venue is open, medium adds the open shifts, large the person's next shift. Medium has
-  // room for the open shifts only beside the status line, so it leaves out today's hours.
-  const { size } = getWidgetRequest(c);
-  const blocks: WidgetBlock[] = [
-    {
-      kind: "status",
-      tone: status?.open ? "ok" : "info",
-      title: status?.statusLabel ?? t.widgetStatusUnavailable,
-      message: size === "medium" ? undefined : (status?.todayLabel ?? t.widgetNoStatus),
-      icon: status?.open ? "ti ti-door-gate-open" : "ti ti-door",
-      grow: size === "small",
-    },
-  ];
-  // today's shifts with their staff, where the venue plans people for them: the question "is every shift covered?"
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: venue.timezone }).format(new Date());
-  const hour = (iso: string) =>
-    new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone: venue.timezone }).format(new Date(iso));
-  const todaySlots = dashboard.slots.filter((slot) => slot.date === today && slot.minPeople > 0);
-  const short = todaySlots.find((slot) => slot.missingPeople > 0);
-  if (size !== "small" && todaySlots.length > 0)
-    blocks.splice(0, blocks.length, {
-      kind: "list",
-      items: todaySlots.slice(0, size === "large" ? 6 : 3).map((slot) => ({
-        label: slot.template.title,
-        meta: `${hour(slot.startsAt)}–${hour(slot.endsAt)}`,
-        units: { filled: Math.min(slot.assignedCount, slot.minPeople, 24), total: Math.min(slot.minPeople, 24) },
-        href: `/app/venue/${publicVenue!.id}`,
-      })),
-    });
-  else if (size !== "small")
-    blocks.push({
-      kind: "stat",
-      label: t.widgetOpenRegistrations,
-      value: missing,
-      sub: t.widgetRegistrationNeeded({ count: missing }),
-      accent: missing > 0 ? { tone: "amber", icon: "ti ti-user-plus" } : { tone: "emerald", icon: "ti ti-check" },
-    });
-  if (size === "large")
-    blocks.push(
-      nextShift
-        ? {
-            kind: "list",
-            items: [
-              {
-                icon: "ti ti-calendar-event",
-                label: t.widgetNextShift,
-                sub: formatVenueDateTime(nextShift.startsAt, venue.timezone, locale),
-                href: `/app/venue/${publicVenue!.id}`,
-              },
-            ],
-          }
-        : { kind: "placeholder", title: t.widgetNoUpcoming, icon: "ti ti-calendar-off" },
-    );
-  const response: WidgetResponse = {
-    title: venue.name,
-    ...(short ? { headline: t.widgetShiftShort({ shift: short.template.title, count: short.missingPeople }) } : {}),
-    icon: venue.icon || "ti ti-building-carousel",
-    href: `/app/venue/${publicVenue!.id}`,
-    meta: status?.statusLabel ?? t.widgetVenue,
-    blocks,
-  };
-  return respond(c, ok(response));
-};
-
-const widgetRoutes = new Hono<AuthContext>().get("/today", auth.requireRole("authenticated"), venueTodayWidgetHandler);
 
 const CalendarLinkSchema = z.object({ href: z.string() });
 
@@ -926,7 +842,6 @@ const venueRoutes = new Hono<AuthContext>()
 const hasAdminPermission = (permission: PermissionLevel | undefined): boolean => permission === "admin";
 
 const app = root
-  .route("/widget", widgetRoutes)
   .route("/calendar", calendarRoutes)
   .route("/templates", venueTemplateRoutes)
   .route("/public", publicRoutes)
