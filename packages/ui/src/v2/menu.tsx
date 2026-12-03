@@ -163,9 +163,9 @@ export type TriggerProps = {
   floats?: boolean;
 } & (
   | {
-      /** The words on the button; a chevron follows them. */
+      /** The words on the button; a chevron follows them. They are its name (a `Menu` can put a `name` before them). */
       children: JSX.Element;
-      /** Another name for assistive technology, only where the words alone do not say enough. */
+      /** Not used while the button has words: its words are its name. */
       label?: string;
     }
   | {
@@ -198,6 +198,17 @@ export type MenuProps = TriggerProps & {
    * choices; a submenu or a panel takes the focus.
    */
   keepFocus?: boolean;
+  /**
+   * With words: what they name, said before them to assistive technology, so a button that shows a value has the
+   * name "Textstil: Normal" while it shows "Normal" (its words stay in its name).
+   */
+  name?: string;
+  /**
+   * With words: every value the button can show, such as "Normal", "H1" … "H6" of a text style, so it keeps the width
+   * of the longest and a new value moves nothing beside it. A menu whose words are the chosen option of one of its
+   * `choice` sections does so by itself.
+   */
+  values?: readonly string[];
 };
 
 /**
@@ -236,11 +247,27 @@ export const menuEntries = (entries: readonly MenuEntry[]): MenuEntry[] => {
 };
 
 /** The inside of a menu's or popover's button, as `Button` draws it. */
-export const TriggerFace = (props: { icon?: string; label: JSX.Element; iconOnly: boolean; chevron: boolean }) => (
+export const TriggerFace = (props: {
+  icon?: string;
+  label: JSX.Element;
+  iconOnly: boolean;
+  chevron: boolean;
+  /** Said before the words to assistive technology only, such as "Textstil" before "Normal". */
+  prefix?: string;
+  /**
+   * The other words the button can show, laid unseen into the words' one place, so the button is as wide as the
+   * longest from the first paint and a new value moves nothing beside it.
+   */
+  reserve?: readonly string[];
+}) => (
   <>
     <Show when={props.icon}>{(name) => <Icon name={name()} />}</Show>
     <Show when={!props.iconOnly}>
-      <span class="k2-btn-label">{props.label}</span>
+      <span class="k2-btn-label" data-reserve={props.reserve ? "" : undefined}>
+        {props.prefix && <span class="k2-hidden-text">{`${props.prefix}: `}</span>}
+        {props.reserve ? <span>{props.label}</span> : props.label}
+        <For each={props.reserve}>{(words) => <span aria-hidden="true">{words}</span>}</For>
+      </span>
     </Show>
     <Show when={props.chevron}>
       <Icon name="chevron-down" />
@@ -662,6 +689,15 @@ const MenuRoot = (incoming: MenuRootProps) => {
   const words = resolveChildren(() => props.children);
   const iconOnly = () => words() === undefined;
   const name = () => props.label ?? t().moreActions;
+  // A menu named by a value ("Monat ▾", "Normal ▾"): its button keeps the width of the longest value it can show, those
+  // its author names or the options of the choice whose chosen one its words are.
+  const reserve = () => {
+    const shown = words();
+    if (props.values || typeof shown !== "string") return props.values;
+    for (const entry of props.items)
+      if (entry !== "separator" && isSection(entry) && entry.choice !== undefined && entry.items.some((item) => item.label === shown))
+        return entry.items.map((item) => item.label);
+  };
   let trigger: HTMLElement | undefined;
   // The "…" at the end of a bar takes the buttons the bar has no room for, as its first section (see `Bar`), so no
   // second "…" stands beside it. Every "…" offers itself: no words and no symbol of its own, whatever its name says
@@ -766,7 +802,14 @@ const MenuRoot = (incoming: MenuRootProps) => {
         tabindex={props.pointerOnly ? -1 : undefined}
         aria-hidden={props.pointerOnly ? "true" : undefined}
       >
-        <TriggerFace icon={props.icon ?? (iconOnly() ? "dots" : undefined)} label={words()} iconOnly={iconOnly()} chevron={!iconOnly()} />
+        <TriggerFace
+          icon={props.icon ?? (iconOnly() ? "dots" : undefined)}
+          label={words()}
+          iconOnly={iconOnly()}
+          chevron={!iconOnly()}
+          prefix={props.name}
+          reserve={reserve()}
+        />
       </level.Trigger>
       <level.Popup
         class={popup().class}

@@ -1625,7 +1625,14 @@ For a button whose only deed is its menu, use `Menu` with words or an
 - `Menu`: `items`, the button's look like `Button` (`label`, `icon`,
   `variant`, `disabled`; children are the words). Without words it is the
   quiet "…" (`dots`) named by `label` ("Weitere Aktionen" by default); in a
-  head it stays on the phone. `keepFocus`: the menu leaves the focus where
+  head it stays on the phone. With words, the words are its name and
+  `label` is not used; `name` says what they name before them ("Textstil"
+  with the words "Normal" gives "Textstil: Normal", the words stay in the
+  name). A menu named by a value keeps the width of the longest value it can
+  show, so a new value moves nothing beside it: by itself when its words are
+  the chosen option of one of its `choice` sections ("Monat ▾"), or with
+  `values` (every value it can show, such as "Normal", "H1" … "H6" while it
+  offers only H1 to H3). `keepFocus`: the menu leaves the focus where
   it is, such as a text style in an editor's toolbar: a press on its button
   or an entry takes no focus, so the caret stays in the text and a phone's
   keyboard stays open; it opens beside its button also on the phone (no
