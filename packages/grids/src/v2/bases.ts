@@ -502,7 +502,7 @@ export const restoreBackup = async (
       await probes.started?.();
       const next = await host.open(await host.nextGeneration(attempt.from.object, attempt.next));
       await probes.built?.();
-      await recordRestore(next, { id: actorIdOf(caller.accessSubject) }, { version, before: input.before, backup: attempt.from.object });
+      await recordRestore(next, { id: actorIdOf(caller.actor) }, { version, before: input.before, backup: attempt.from.object });
       await preDrainChanges(id, current);
       await probes.drained?.();
       if (!(await retire(current, token))) return fail(err.conflict("Another restore of this base is running."));

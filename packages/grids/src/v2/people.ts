@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { codeAccountPresenter } from "@k2b/cloud/server";
+import { codeAccountPresenter, type RequestActor } from "@k2b/cloud/server";
 
 /**
  * Who did something in a base or whom a person field names, as the engine stores it: `account:<user id>`,
@@ -16,9 +16,9 @@ export type V2Person = {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** The engine's actor id for a request: the person, or the machine account acting on its own. */
-export const actorIdOf = (subject: { type: "user"; userId: string } | { type: "service_account"; serviceAccountId: string }) =>
-  subject.type === "user" ? `account:${subject.userId}` : `service_account:${subject.serviceAccountId}`;
+/** Identity that performed the request, independent of whose grants authorize it. */
+export const actorIdOf = (actor: RequestActor) =>
+  actor.kind === "user" ? `account:${actor.user.id}` : `service_account:${actor.serviceAccount.id}`;
 
 /** Names of the given actor ids in one statement; an id Cloud no longer knows stays as itself. */
 export async function people(ids: Iterable<string>): Promise<Map<string, V2Person>> {

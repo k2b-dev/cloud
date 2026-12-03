@@ -38,10 +38,19 @@ export default ssr<AuthContext>(async (c) => {
   const state = parsed!.state;
   const table = viewTable(view.data.table, view.data.tables, view.data.schemaVersion, hasPermission(view.data.base.permission, "write"));
   const base = frameBase(view.data.base, basesMessages.resolve([locale]).t.tables);
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: getDateConfig(c).timeZone ?? "UTC" }).format(new Date());
+  const timeZone = getDateConfig(c).timeZone ?? "UTC";
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone }).format(new Date());
   return () => (
-    <Layout c={c} fullWidth ui="v2" title={table.name}>
-      <TableScreen base={base} table={table} state={state} page={view.data.page} today={today} liveCursor={liveCursor} />
+    <Layout c={c} fullWidth ui="v2" title={table.name} headTitle="page">
+      <TableScreen
+        base={base}
+        table={table}
+        state={state}
+        page={view.data.page}
+        today={today}
+        timeZone={timeZone}
+        liveCursor={liveCursor}
+      />
     </Layout>
   );
 });

@@ -114,6 +114,20 @@ export const gridsEvents = {
     }),
   },
 
+  "v2_record.finalized": {
+    version: 1,
+    title: "Record finalised (Grids v2)",
+    description: "A record became immutable. Follows the saved event for the same change; retries retain the same event ID.",
+    subject: "v2_base",
+    place: "v2_base",
+    schema: z.strictObject({
+      table: z.string().min(1).max(128),
+      record: z.number().int().positive(),
+      revision: z.number().int().nonnegative(),
+      change: z.number().int().positive(),
+    }),
+  },
+
   "v2_record.deleted": {
     version: 1,
     title: "Record deleted (Grids v2)",

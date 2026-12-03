@@ -211,10 +211,32 @@ describe("Tabelle", () => {
     }
   }, 120_000);
 
+  test("Ja/Nein groups by its value, with each group's head", async () => {
+    const { context, tab, errors } = await open("/app/grids/v2/werkstatt/kunden?group=stammkunde");
+    try {
+      const heads = await table(tab).locator("tr.gv-grp").allInnerTexts();
+      expect(heads.map((head) => head.replace(/\s+/g, " ").trim())).toEqual(["Nein 6", "Ja 4"]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("keeps the v2 rules and axe at 1440 and 390 px", async () => {
     for (const view of [wide, phone]) {
       const { context, tab, errors } = await open(ALLE, view);
       try {
+        if (view === wide) {
+          // as the mockup draws it: the first draft selected, the deeds of the next under the pointer
+          await tab.getByRole("checkbox", { name: "Mia Lindqvist auswählen" }).check();
+          await tab
+            .getByRole("row", { name: /Campus-Café Nord/ })
+            .first()
+            .hover();
+          // the row's deeds stand inside the screen at 1440, "…" included
+          const deeds = await tab.getByRole("button", { name: "Aktionen für Mia Lindqvist" }).boundingBox();
+          expect(deeds !== null && deeds.x + deeds.width <= 1440 - 16).toBe(true);
+        }
         await shoot(tab, `table-light-${view.name}`);
         await expectClean(tab);
         expect(await axeViolations(tab)).toEqual([]);

@@ -29,6 +29,7 @@ export const werkstattSchema: BaseSchema = {
       fields: [
         { name: "name", label: "Name", type: "text", required: true, maxLength: 200 },
         { name: "e_mail", label: "E-Mail", type: "text", maxLength: 320 },
+        { name: "stammkunde", label: "Stammkunde", type: "boolean" },
       ],
       rules: { search: ["name"] },
     },
@@ -130,7 +131,10 @@ export async function werkstattEngine(options: { names?: string[] } = {}): Promi
   for (const [index, customer] of CUSTOMERS.entries())
     customers.set(
       customer.id,
-      await engine.insert(anna, "kunden", { name: options.names?.[index % options.names.length] ?? customer.name }),
+      await engine.insert(anna, "kunden", {
+        name: options.names?.[index % options.names.length] ?? customer.name,
+        stammkunde: index % 3 === 0,
+      }),
     );
   const ids = new Map<string, number>();
   for (const invoice of [...INVOICES].reverse()) {
@@ -162,7 +166,7 @@ export async function tableProps(engine: GridsBase, path: string, search: string
   const table = viewTable(t, engine.schema.tables, engine.schema.version, true);
   const { state } = tableQuery(BASE, table, "de").parse(new URLSearchParams(search));
   const page = await tablePage(engine, name, pageQueryOf(table, state));
-  return { table, state, page: { ...page, people: PEOPLE }, today: "2026-12-01" };
+  return { table, state, page: { ...page, people: PEOPLE }, today: "2026-12-01", timeZone: "Europe/Berlin" };
 }
 
 /** The props of the record page, as `frontend/v2/record/page.tsx` renders them; `neu` is a new record. */

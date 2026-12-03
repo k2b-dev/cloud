@@ -71,8 +71,24 @@ export const numberText = (field: Field | ListField, value: unknown, locale: str
   return field.type === "decimal" && field.unit ? `${text} ${field.unit}` : text;
 };
 
-/** A stored day or moment as the page writes it ("30.11.2026", "30.11.2026, 09:15"). */
-export const dateText = (value: unknown, locale: string, time = false) => {
+/** The words a number of the field is written with ("kg", "CHF", "€"), for reading what a person typed back. */
+export const unitsOf = (field: Field | ListField, locale: string): string[] => {
+  const currency = currencyOf(field);
+  if (currency) {
+    const sign = (display: "symbol" | "narrowSymbol" | "code") =>
+      new Intl.NumberFormat(locale, { style: "currency", currency, currencyDisplay: display })
+        .formatToParts(1)
+        .find((part) => part.type === "currency")?.value ?? "";
+    return [sign("code"), sign("symbol"), sign("narrowSymbol")];
+  }
+  return field.type === "decimal" && field.unit ? [field.unit] : [];
+};
+
+/**
+ * A stored day or moment as the page writes it ("30.11.2026", "30.11.2026, 09:15"); a moment in the viewer's time
+ * zone, so the server's picture and the browser's agree.
+ */
+export const dateText = (value: unknown, locale: string, time = false, timeZone = "UTC") => {
   if (typeof value !== "string" || !value) return "";
   const date = new Date(time ? value : `${value.slice(0, 10)}T00:00:00Z`);
   if (Number.isNaN(date.getTime())) return value;
@@ -80,7 +96,7 @@ export const dateText = (value: unknown, locale: string, time = false) => {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
-    ...(time ? { hour: "2-digit", minute: "2-digit" } : { timeZone: "UTC" }),
+    ...(time ? { hour: "2-digit", minute: "2-digit", timeZone } : { timeZone: "UTC" }),
   }).format(date);
 };
 
@@ -94,6 +110,8 @@ export const personIdsOf = (value: unknown): string[] =>
 /** What the page needs beside a value to word it. */
 export type ValueWords = {
   locale: string;
+  /** The viewer's time zone, for moments. */
+  timeZone: string;
   yes: string;
   no: string;
   /** "3 Zeilen" for a list. */
@@ -124,7 +142,7 @@ export function valueText(field: Field, value: unknown, words: ValueWords): stri
     case "refsum":
       return numberText(field, value, words.locale);
     case "date":
-      return dateText(value, words.locale, field.time);
+      return dateText(value, words.locale, field.time, words.timeZone);
     case "reference":
       return words.titles[field.name]?.[String(value)] ?? `#${value}`;
     case "person":

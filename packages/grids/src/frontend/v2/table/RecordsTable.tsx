@@ -1,9 +1,10 @@
 import { personColor } from "@k2b/ui";
-import { For, type JSX, Match, Show, Switch } from "solid-js";
+import { createMemo, For, type JSX, Match, Show, Switch } from "solid-js";
 import type { Row } from "../../../engine/base";
 import type { Field } from "../../../engine/model";
 import type { PageGroup } from "../../../engine/page";
 import {
+  computed,
   initialsOf,
   labelOf,
   numberText,
@@ -67,7 +68,17 @@ const leadOf = (fields: Field[]) => fields.find((field) => field.type === "text"
  * drawing placed inside the screen's `Canvas`.
  */
 export default function RecordsTable(props: RecordsTableProps) {
-  const fields = () => cellFields(props.table);
+  // a column without a value on any loaded row says nothing and takes the room of the row's deeds; numbers and running
+  // numbers keep theirs ("–" says the value is still to come)
+  const fields = createMemo(() =>
+    cellFields(props.table).filter(
+      (field) =>
+        numeric(field) ||
+        field.type === "sequence" ||
+        props.grouped === field.name ||
+        props.rows.some((row) => row[field.name] !== null && row[field.name] !== undefined && row[field.name] !== ""),
+    ),
+  );
   // the state stands before the first number, as in the mockup (Nr., Kunde, Datum, Zustand, Netto …)
   const stateBefore = () => (props.table.finalise ? (fields().find(numeric) ?? null) : undefined);
   const lead = () => leadOf(fields());
@@ -89,16 +100,20 @@ export default function RecordsTable(props: RecordsTableProps) {
   const quiet = (row: Row) =>
     fields()
       .filter((field) => field !== lead() && !numeric(field) && text(field, row))
-      .slice(0, 2)
-      .map((field) => text(field, row))
-      .join(" · ");
+      .slice(0, 2);
+  // the phone's amount: the last number a person or Code entered (a finalised invoice's Brutto), else the first number
+  // Grids computed (a draft's Netto)
   const amount = (row: Row) => {
-    const field = fields().find((entry) => numeric(entry) && typeof row[entry.name] === "number");
+    const held = (entry: Field) => numeric(entry) && typeof row[entry.name] === "number" && row[entry.name] !== 0;
+    const field =
+      [...fields()].reverse().find((entry) => held(entry) && !computed(entry)) ?? fields().find((entry) => held(entry) && computed(entry));
     return field ? numberText(field, row[field.name], props.words.locale) : "";
   };
   const groupField = () =>
     fields().find((field) => field.name === props.grouped) ?? props.table.fields.find((field) => field.name === props.grouped);
-  const groupKey = (row: Row) => (props.grouped ? JSON.stringify(row[props.grouped] ?? null) : "");
+  // the base keeps Ja/Nein as 1 and 0, a page's rows as true and false: one form for both sides
+  const keyOf = (value: unknown) => JSON.stringify(typeof value === "boolean" ? Number(value) : (value ?? null));
+  const groupKey = (row: Row) => (props.grouped ? keyOf(row[props.grouped]) : "");
   const groupLabel = (key: unknown) => {
     if (key === null || key === undefined || key === "") return props.t.without({ field: groupField() ? labelOf(groupField()!) : "" });
     if (props.grouped === STATE) return key === "final" ? props.t.stateFinal : props.t.stateDraft;
@@ -140,7 +155,8 @@ export default function RecordsTable(props: RecordsTableProps) {
             </Show>
             <span class="gv-grp-sums">
               {group.count.toLocaleString(props.words.locale)}
-              {sums(group)}
+              {/* on the phone a group head is its name and count, as in the mockup */}
+              <span class="gv-grp-more">{sums(group)}</span>
             </span>
           </span>
         </td>
@@ -159,7 +175,19 @@ export default function RecordsTable(props: RecordsTableProps) {
             <span class="gv-cust-main">
               <span class="gv-cust-nm">{text(cell.field, cell.row) || title(cell.row)}</span>
               {/* the phone's second line */}
-              <span class="gv-pmeta">{quiet(cell.row)}</span>
+              <span class="gv-pmeta">
+                <For each={quiet(cell.row)}>
+                  {(field, index) => (
+                    <>
+                      {index() > 0 ? " · " : ""}
+                      <Show when={field.type === "sequence" && final(cell.row)}>
+                        <i class="ti ti-lock gv-lock" aria-hidden="true" />{" "}
+                      </Show>
+                      {text(field, cell.row)}
+                    </>
+                  )}
+                </For>
+              </span>
             </span>
             <span class="gv-pamt">{amount(cell.row)}</span>
           </a>
@@ -250,7 +278,7 @@ export default function RecordsTable(props: RecordsTableProps) {
           {(row, index) => {
             const group = () =>
               props.grouped && (index() === 0 || groupKey(props.rows[index() - 1]!) !== groupKey(row))
-                ? props.groups.find((entry) => JSON.stringify(entry.key ?? null) === groupKey(row))
+                ? props.groups.find((entry) => keyOf(entry.key) === groupKey(row))
                 : undefined;
             return (
               <>

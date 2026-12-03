@@ -336,6 +336,52 @@ retired generation can be removed once its drain committed with the switch
 and it is no longer the current backup; a lost cursor acknowledgement does
 not retain it indefinitely.
 
+### Finalize a record through the v2 API (preview)
+
+With `grids.v2_preview` enabled, a table that has a finalization rule accepts
+`PATCH /api/grids/v2/bases/:id/tables/:table/records/:record` with:
+
+```json
+{
+  "revision": 0,
+  "values": { "document": "file:document.pdf" },
+  "options": { "finalize": true, "expectNumber": "N-0001" }
+}
+```
+
+The fields and finalization commit together. Required fields and table rules
+must pass; a refusal changes nothing and consumes no number. A final record
+cannot be changed or deleted. Changing records and finalizing require Write
+on the base. The request's identity supplies the audit attribution; its access
+subject supplies grants.
+
+`GET …/records/next-number` returns `{ "number": "N-0001" }` and requires
+Write. It does not reserve the number. If another record takes it first, the
+update returns HTTP 409 with `NUMBER_CHANGED`. Read the next number, regenerate
+any document that includes it, then retry. `expectNumber` is optional and is
+accepted only with `finalize: true`. A stale record revision returns HTTP 409
+with `RECORD_CHANGED` and the current record.
+
+For a table with a reversal rule, `POST …/records/:record/reversal` accepts
+`{ "revision": 1, "values": {} }` and requires Write. It creates a draft that
+negates the configured amounts and points to the immutable original. Values
+may supply a title or a replacement document; they cannot change that link or
+break the reversal rule. Finalize the draft separately to assign its own
+number. A draft cannot be reversed, and an original can have only one reversal.
+Deleting a reversal draft frees the original for a new reversal.
+
+`GET …/records/:record/history` requires Read and remains available after
+deletion. It returns `{ "entries": [...], "next": 42 }`, oldest first, with
+each entry's ID, timestamp, actor (`by`), operation and stored `before`/`after`
+snapshots. Snapshots retain the column values as stored at that time, including
+removed fields; list and multiple-person columns contain their stored JSON
+text. Pass `after=42` for the next page. `limit` defaults to 100 and permits
+1–1000; `next: null` marks the end. A full final page may supply a cursor whose
+following page is empty. A request exceeding the base's response-size budget
+returns HTTP 413; retry with a smaller limit.
+Record IDs are not reused after deletion or after removing and recreating a
+table with the same name; retained history stays attached to its original ID.
+
 ### Control record changes
 
 For Assistant discovery, `grids.gql.context` keeps the `fields` catalog compact. Request `kind: "list-columns"` with the parent `tableId` and `fieldId` to read an object list's column IDs, scalar settings, required flags and calculations. Follow the returned cursor; `data.list` contains its effective minimum and maximum row counts. Results use the same table permissions and byte budget as other context pages. An individual column that exceeds the result budget returns `BAD_INPUT`, not a silently truncated configuration. An optional `fieldId` also filters `kind: "fields"` to one field.

@@ -127,6 +127,11 @@
 .gv-tbl tr[data-selected]:hover td {
   background: var(--k2-blue-tint);
 }
+/* on the selected row's tint the quiet grey keeps its contrast (axe color-contrast: n500 on blue tint is 4.4:1) */
+.gv-tbl tr[data-selected] td[data-muted],
+.gv-tbl tr[data-selected] .gv-muted {
+  color: var(--k2-subtle);
+}
 
 /* a box to select (.cb), the browser's own control in the mockup's look */
 .gv-cb {
@@ -318,6 +323,10 @@
     padding: 8px 16px;
     border-bottom: 0;
     white-space: normal;
+  }
+  /* a group head on the phone is its name and count (part 1, phone) */
+  .gv-grp-more {
+    display: none;
   }
   .gv-grp .gv-state {
     flex-wrap: wrap;

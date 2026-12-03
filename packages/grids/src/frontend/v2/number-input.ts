@@ -32,16 +32,20 @@ const decimalOf = (locale: string) =>
   new Intl.NumberFormat(locale).formatToParts(1.5).find((part) => part.type === "decimal")?.value === "," ? "," : ".";
 
 /**
- * `text` as an integer scaled by `scale` ("2,5" at scale 3 in German → 2500); undefined for an empty text. Refused:
+ * `text` as an integer scaled by `scale` ("2,5" at scale 3 in German → 2500); undefined for an empty text. `units` are
+ * the field's own unit and currency words as the page writes them, so a value reads back as it is shown. Refused:
  * more than 40 characters, anything that is no number in the reader's locale, more places than the field has, and a
  * value beyond JavaScript's safe integers.
  */
-export function parseNumberInput(text: string, locale: string, scale: number): NumberInput | undefined {
+export function parseNumberInput(text: string, locale: string, scale: number, units: readonly string[] = []): NumberInput | undefined {
   if (!text.trim()) return undefined;
   if (text.length > NUMBER_INPUT_MAX) return { ok: false, reason: "long" };
   const decimal = decimalOf(locale);
   const other = decimal === "," ? "." : ",";
-  const plain = [...text.replace(BIDI, "").replace(UNITS, "").replace(MINUS, "-").replace(GROUPS, "")]
+  // the field's own unit or currency as the page writes it ("kg", "CHF"), longest first so "CHF" goes before "F"
+  let bare = text;
+  for (const unit of [...units].filter(Boolean).sort((a, b) => b.length - a.length)) bare = bare.split(unit).join("");
+  const plain = [...bare.replace(BIDI, "").replace(UNITS, "").replace(MINUS, "-").replace(GROUPS, "")]
     .map((char) => (DIGIT.test(char) ? ascii(char) : char))
     .join("");
   let number = plain;
