@@ -32,6 +32,7 @@ import {
   updateBase,
 } from "./bases";
 import { deliverChanges } from "./changes";
+import { checkHoldAdmission } from "./hold-admission";
 import { people } from "./people";
 import { PlatformHost } from "./platform-store";
 import {
@@ -532,10 +533,11 @@ describe("Grids v2 trash services", () => {
     const backup = await restoreBackup(id, { version: engine.schema.version, before: engine.schema.version }, manager);
     expect(!backup.ok && backup.error.message).toContain("deletion is in progress");
     expect(must(await getTrashedRecord(id, "entries", record, manager)).record.title).toBe("Retained until audited");
-    // Accepted intents survive a later guard outage; a crash after the SQLite commit is also retryable.
-    installPurgeGuard(async () => {
-      throw new Error("must not recheck committed intent");
-    });
+    // A retry cannot use its durable intent to bypass a changed or unavailable guard.
+    installPurgeGuard();
+    expect(code(await purgeRecord(id, "entries", record, { revision: 1 }, manager))).toBe("PURGE_GUARD_UNAVAILABLE");
+    expect(must(await getTrashedRecord(id, "entries", record, manager)).record.title).toBe("Retained until audited");
+    installPurgeGuard(async () => ok());
     const afterCommit = spyOn(GridsBase.prototype, "purge").mockImplementation(async function (this: GridsBase, ...args) {
       await original.apply(this, args);
       throw new GridsDbError("lost completion", "unavailable");
@@ -568,6 +570,75 @@ describe("Grids v2 trash services", () => {
       must(result);
     expect(await sql`SELECT 1 FROM audit.events WHERE action='grids.v2_record.purge' AND target_id=${id}`).toHaveLength(1);
     expect(await sql`SELECT 1 FROM grids.v2_record_purges WHERE base_id=${id}::uuid AND completed_at IS NOT NULL`).toHaveLength(1);
+  });
+
+  trashTest("a Hold racing an in-flight record purge refuses its pending intent and retries recheck Holds", async () => {
+    const { id } = await fresh();
+    const row = must(await createRecord(id, "entries", { title: "Preserved history" }, manager)).record;
+    const record = String(row.id);
+    must(await deleteRecord(id, "entries", record, { revision: 0 }, manager));
+    installPurgeGuard(async (target, { tx }) => {
+      const [hold] = await tx`SELECT held FROM grids.test_trash_holds WHERE base_id=${target.baseId}::uuid`;
+      return hold?.held ? fail({ code: "PURGE_HELD", status: 409, message: "Hold." }) : ok();
+    });
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const storage = spyOn(GridsBase.prototype, "purge").mockImplementation(async () => {
+      entered.resolve();
+      await release.promise;
+      throw new GridsDbError("storage offline", "unavailable");
+    });
+    const purging = purgeRecord(id, "entries", record, { revision: 1 }, manager);
+    let holding: Promise<Result<void>> | undefined;
+    try {
+      await entered.promise;
+      holding = sql.begin(async (tx) => {
+        await tx`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE`;
+        const allowed = await checkHoldAdmission(id, tx, "entries");
+        if (!allowed.ok) return allowed;
+        await tx`INSERT INTO grids.test_trash_holds VALUES (${id}::uuid,true)`;
+        return ok();
+      });
+      let waiting = 0;
+      for (let turn = 0; turn < 100 && !waiting; turn++) {
+        const [state] = await sql`SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%v2_bases%FOR UPDATE%'`;
+        waiting = Number(state!.n);
+        if (!waiting) await Bun.sleep(20);
+      }
+      expect(waiting).toBeGreaterThan(0);
+      release.resolve();
+      expect(status(await purging)).toBe(503);
+      expect(code(await holding)).toBe("PURGE_IN_PROGRESS");
+      expect(await sql`SELECT 1 FROM grids.test_trash_holds WHERE base_id=${id}::uuid`).toHaveLength(0);
+      await sql.begin(async (tx) => {
+        await tx`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE`;
+        expect(code(await checkHoldAdmission(id, tx))).toBe("PURGE_IN_PROGRESS");
+        expect(code(await checkHoldAdmission(id, tx, "unrelated"))).toBe("ok");
+      });
+    } finally {
+      release.resolve();
+      await purging;
+      await holding;
+      storage.mockRestore();
+    }
+    // A Hold from an older writer must also fence a previously accepted intent.
+    await sql`INSERT INTO grids.test_trash_holds VALUES (${id}::uuid,true)`;
+    const noRemoval = spyOn(GridsBase.prototype, "purge");
+    try {
+      expect(code(await purgeRecord(id, "entries", record, { revision: 1 }, manager))).toBe("PURGE_HELD");
+      expect(noRemoval).not.toHaveBeenCalled();
+      expect(must(await getTrashedRecord(id, "entries", record, manager)).record.title).toBe("Preserved history");
+    } finally {
+      noRemoval.mockRestore();
+    }
+    await sql`UPDATE grids.test_trash_holds SET held=false WHERE base_id=${id}::uuid`;
+    must(await purgeRecord(id, "entries", record, { revision: 1 }, manager));
+    await sql.begin(async (tx) => {
+      await tx`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE`;
+      expect(code(await checkHoldAdmission(id, tx))).toBe("ok");
+    });
+    expect(await sql`SELECT 1 FROM audit.events WHERE target_id=${id} AND action='grids.v2_record.purge'`).toHaveLength(1);
   });
 
   trashTest(

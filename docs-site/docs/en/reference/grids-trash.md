@@ -112,10 +112,14 @@ The intent in `grids.v2_record_purges` identifies generation, table, record,
 revision and deletion UUID. Restore returns `RECORD_PURGING` (409) while
 this intent is pending; backup restore also refuses pending record removal.
 Hold mutations must reject a pending affected record intent under the same
-base lock. Repeating the same record revision resumes an accepted intent
-without a second guard decision or audit, including after an rsql commit
-whose PostgreSQL completion failed. Completed retries return success in
-the same generation.
+base lock, using `checkHoldAdmission(baseId, tx, table?)`; refusal returns
+`PURGE_IN_PROGRESS` (409), so a rejected Hold has not taken effect. The
+table check conservatively includes unresolved intents of older incarnations
+with that name. Repeating the same record revision resumes the intent without
+a second audit, but checks the current guard again before removing a saved
+snapshot. An unavailable guard preserves it. If an earlier rsql commit already
+removed the snapshot, retry only records completion; no further content is
+removed. Completed retries return success in the same generation.
 
 The retention module binds `installPurgeGuard` from `v2/trash-contracts.ts`
 during startup. Its `PurgeGuard` receives a base target with `kind: "base"`,

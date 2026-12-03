@@ -494,14 +494,29 @@ export const purgeRecord = async (
       if (!opened.ok) return opened;
       targetTable = tableOf(opened.data, table);
       // Only identity is needed here. Completion also works if a post-SQLite crash was followed by table removal.
-      const [saved] = await opened.data.store.query("SELECT revision,deletion_id FROM grids_trash WHERE table_name=? AND row_id=?", [
-        table,
-        Number(record),
-      ]);
+      const [saved] = await opened.data.store.query(
+        "SELECT revision,deletion_id,deleted_at,deleted_by FROM grids_trash WHERE table_name=? AND row_id=?",
+        [table, Number(record)],
+      );
       if (saved) {
         if (!targetTable) return fail(err.notFound("Table"));
         if (Number(saved.revision) !== input.revision || saved.deletion_id !== intent.deletion_id)
           return fail({ code: "RECORD_CHANGED", message: "The trash entry changed meanwhile.", status: 409 });
+        // A durable intent is idempotency, not continuing authority to bypass a later Hold.
+        const allowed = await checkPurge(
+          {
+            kind: "record",
+            baseId,
+            table,
+            tableId: await activeTableIdentity(opened.data.store, table),
+            recordId: Number(record),
+            revision: input.revision,
+            deletion: { deletionId: String(saved.deletion_id), deletedAt: String(saved.deleted_at), deletedBy: String(saved.deleted_by) },
+          },
+          tx,
+          caller,
+        );
+        if (!allowed.ok) return allowed;
         await opened.data.purge({ id: actorIdOf(caller.actor) }, table, Number(record), { expectRevision: input.revision });
       } // No tombstone: a previous attempt committed in SQLite before its PG completion failed.
       await tx`UPDATE grids.v2_record_purges SET completed_at=now()
