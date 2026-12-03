@@ -154,6 +154,52 @@ for (const width of [1440, 390]) {
       });
     }, 30_000);
 
+  // The name wins over the facts: the facts go whole first, and only a name longer than the line itself is cut, once
+  // no fact stands beside it (Mail's reader head, cloud-dev/mail-composer-v4 v2).
+  // (the line of a wide screen; on the phone the head scrolls away whole)
+  if (width >= 768)
+    test(`${width}: in the line the name stays whole while facts give way, and is cut only once no fact stands`, async () => {
+      await withPage(width, "render", async (page) => {
+        await scrollTo(page, 400);
+        const measure = (name: string) =>
+          page.evaluate(
+            ({ pane, name }) => {
+              const line = document.querySelector<HTMLElement>(`${pane} .k2-ohead-line`)!;
+              const title = line.querySelector<HTMLElement>(".k2-ohead-line-name")!;
+              title.textContent = name;
+              const room = line.querySelector(".k2-ohead-line-facts")!.getBoundingClientRect();
+              const facts = [...line.querySelectorAll<HTMLElement>(".k2-ohead-line-fact")].filter((fact) => {
+                const box = fact.getBoundingClientRect();
+                return (
+                  box.width > 0 &&
+                  box.left >= room.left &&
+                  box.right <= room.right + 0.5 &&
+                  box.top >= room.top &&
+                  box.bottom <= room.bottom
+                );
+              }).length;
+              // a fact on the shown row stands there whole: none is cut at the row's end
+              const halves = [...line.querySelectorAll<HTMLElement>(".k2-ohead-line-fact")].filter((fact) => {
+                const box = fact.getBoundingClientRect();
+                return box.top < room.bottom && box.right > room.right + 0.5;
+              }).length;
+              return { cut: title.scrollWidth > title.clientWidth + 0.5, facts, halves };
+            },
+            { pane, name },
+          );
+        // a name that fills most of the line: whole, and the facts that no longer fit beside it are gone
+        const long = await measure("Angebot Eichenplatten – Liefertermin für die Werkstatt Nord, Haus am Hang und Café Linde");
+        expect(long.cut).toBe(false);
+        expect(long.halves).toBe(0);
+        // a name longer than the line: cut, and no fact stands beside it
+        const endless = await measure("Angebot Eichenplatten – Liefertermin ".repeat(12));
+        expect(endless).toEqual({ cut: true, facts: 0, halves: 0 });
+        // name lengths between: whatever stands beside the name stands whole
+        for (const words of ["Angebot Eichenplatten – Liefertermin", "Angebot Eichenplatten – Liefertermin für die Werkstatt Nord"])
+          expect((await measure(words)).halves).toBe(0);
+      });
+    });
+
   test(`${width}: scrolled away, the line shows over the pane's top and the tabs stick under it`, async () => {
     await withPage(width, "render", async (page) => {
       await scrollTo(page, 400);

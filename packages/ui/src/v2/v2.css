@@ -8491,10 +8491,11 @@
 .k2-ui .k2-ohead-line > .k2-mk > .k2-icon {
   font-size: 16px;
 }
+/* the name wins over the facts: they take only the room it leaves and go whole first; the name is cut only when it is
+   longer than the line beside its deeds */
 .k2-ui .k2-ohead-line-name {
   flex: 0 1 auto;
   min-width: 6ch;
-  max-width: 60%;
   font: 600 15px/20px var(--k2-font);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -8521,9 +8522,22 @@
   column-gap: 20px;
   height: 20px;
   overflow: hidden;
-  margin-left: 4px;
+  /* 4 px after the name, less the gap after the empty first item (below) */
+  margin-left: -16px;
+}
+/* an empty first item, so the first fact too goes whole into the unseen second row when it has no room beside the
+   name, instead of being cut on the first (a flex row always keeps its first item); the row starts one gap further
+   left (its `margin-left`), so the facts stand where they stood */
+.k2-ui .k2-ohead-line-facts::before {
+  content: "";
+  flex: none;
+  width: 0;
+  /* as tall as the row, so the row it holds is the shown one */
+  height: 20px;
 }
 .k2-ui .k2-ohead-line-fact {
+  /* a fact never shrinks: it stands whole or goes whole */
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
