@@ -232,12 +232,17 @@ export async function serveWerkstatt(
   calls: { method: string; path: string; body: unknown }[] = [],
   /** Before the base answers a write: a test holds a save here to type while it runs. */
   hold?: () => Promise<void>,
+  /** Hears every address whose page props the harness reads. */
+  onView?: (path: string) => void,
 ) {
   await tab.route("**/__grids-view/**", async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname.slice("/__grids-view".length);
     const props = path.split("/").length > 6 ? await recordProps(engine, path) : await tableProps(engine, path, url.search);
-    return props ? route.fulfill({ json: props }) : route.fulfill({ status: 404, json: { message: "Not found" } });
+    onView?.(path);
+    // `?live=1`: the page follows the base, as Cloud's pages do with the cursor their server read took
+    const live = url.searchParams.has("live") ? { liveCursor: "0" } : {};
+    return props ? route.fulfill({ json: { ...props, ...live } }) : route.fulfill({ status: 404, json: { message: "Not found" } });
   });
   await tab.route("**/api/grids/v2/bases/werkstatt/tables/**", async (route) => {
     const request = route.request();

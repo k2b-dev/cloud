@@ -1,5 +1,5 @@
 import { type LiveSubscription, liveConnection } from "@k2b/cloud/browser/live";
-import { createSignal, onCleanup, onMount } from "solid-js";
+import { createEffect, createSignal, on, onCleanup } from "solid-js";
 import { GridsV2LiveEventSchema } from "../../../live-events";
 import { GRIDS_V2_BASE } from "../paths";
 
@@ -9,58 +9,69 @@ import { GRIDS_V2_BASE } from "../paths";
  */
 export type BaseLive = { cursor: string; schemaChanges?: boolean; records?: string; refresh: (signal: AbortSignal) => Promise<void> };
 
-/** One subscription per mounted base screen; the live client serializes refetches and acknowledges after them. */
+/**
+ * One subscription per mounted base screen while `live` names one; the live client serializes refetches and
+ * acknowledges after them. It starts once `live` is there (a new record follows the base once it is stored) and
+ * starts again when its cursor, table or kind of change differs; the screen's state stays.
+ */
 export function followBase(id: () => string, live: () => BaseLive | undefined) {
   const [failed, setFailed] = createSignal(false);
   let retry = () => {};
-  onMount(() => {
+  // what makes the subscription another one; the options' functions are read when they run
+  const key = () => {
     const options = live();
-    if (!options) return;
-    const controller = new AbortController();
-    let subscription: LiveSubscription | undefined;
-    const refresh = async () => {
-      await options.refresh(controller.signal);
-      if (!controller.signal.aborted) setFailed(false);
-    };
-    const start = () => {
-      if (controller.signal.aborted) return;
-      subscription?.close();
-      subscription = liveConnection("/api/grids/live").subscribe(
-        "v2",
-        { base: id() },
-        {
-          cursor: options.cursor,
-          parse: (data) => GridsV2LiveEventSchema.parse(data),
-          apply: async (events) => {
-            if (
-              events.some(
-                ({ data }) =>
-                  data.type === "v2.base.restored" ||
-                  (options.schemaChanges && data.type === "v2.schema.changed") ||
-                  (options.records !== undefined && "table" in data && data.table === options.records),
+    return options ? `${id()}|${options.cursor}|${options.records ?? ""}|${options.schemaChanges ? 1 : 0}` : undefined;
+  };
+  createEffect(
+    on(key, (current) => {
+      const options = live();
+      if (!current || !options) return;
+      const controller = new AbortController();
+      let subscription: LiveSubscription | undefined;
+      const refresh = async () => {
+        await (live() ?? options).refresh(controller.signal);
+        if (!controller.signal.aborted) setFailed(false);
+      };
+      const start = () => {
+        if (controller.signal.aborted) return;
+        subscription?.close();
+        subscription = liveConnection("/api/grids/live").subscribe(
+          "v2",
+          { base: id() },
+          {
+            cursor: options.cursor,
+            parse: (data) => GridsV2LiveEventSchema.parse(data),
+            apply: async (events) => {
+              if (
+                events.some(
+                  ({ data }) =>
+                    data.type === "v2.base.restored" ||
+                    (options.schemaChanges && data.type === "v2.schema.changed") ||
+                    (options.records !== undefined && "table" in data && data.table === options.records),
+                )
               )
-            )
-              await refresh();
+                await refresh();
+            },
+            resync: refresh,
+            revoked: () => location.assign(GRIDS_V2_BASE),
+            unavailable: () => setFailed(true),
           },
-          resync: refresh,
-          revoked: () => location.assign(GRIDS_V2_BASE),
-          unavailable: () => setFailed(true),
-        },
-      );
-    };
-    retry = () => {
-      subscription?.close();
-      void refresh()
-        .then(start)
-        .catch(() => {
-          if (!controller.signal.aborted) setFailed(true);
-        });
-    };
-    start();
-    onCleanup(() => {
-      controller.abort();
-      subscription?.close();
-    });
-  });
+        );
+      };
+      retry = () => {
+        subscription?.close();
+        void refresh()
+          .then(start)
+          .catch(() => {
+            if (!controller.signal.aborted) setFailed(true);
+          });
+      };
+      start();
+      onCleanup(() => {
+        controller.abort();
+        subscription?.close();
+      });
+    }),
+  );
   return { failed, retry: () => retry() };
 }

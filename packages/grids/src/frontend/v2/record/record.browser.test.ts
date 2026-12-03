@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { Page } from "playwright";
+import type { Page, WebSocketRoute } from "playwright";
 import { launchHookMs, settled } from "../../../../../ui/test/browser";
 import type { GridsBase } from "../../../engine/base";
 import { serveWerkstatt, werkstattEngine } from "../_fixtures/werkstatt-engine";
@@ -254,6 +254,72 @@ describe("Datensatz", () => {
       await bar(tab).waitFor({ state: "detached" });
       expect(calls.map((call) => call.method)).toEqual(["POST", "PATCH"]);
       expect(calls[1]!.body).toEqual({ revision: 0, values: { bestellnummer: "BN-77" } });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a new record follows the base once it is stored: a change of someone else reads the record again", async () => {
+    const own = await werkstattEngine();
+    const calls: Calls = [];
+    let viewed = Promise.withResolvers<string>();
+    const subscribed = Promise.withResolvers<{ scope: unknown }>();
+    const subscriptions: { scope: unknown }[] = [];
+    let socket: WebSocketRoute | undefined;
+    let id = "";
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let holding = false;
+    const { context, tab, errors } = await openV2(wide, `${TABLE}/neu?live=1`, async (tab) => {
+      await tab.routeWebSocket("**/api/grids/live", (route) => {
+        socket = route;
+        route.onMessage((raw) => {
+          const message = JSON.parse(String(raw));
+          if (message.t !== "sub") return;
+          id = message.id;
+          subscriptions.push(message);
+          subscribed.resolve(message);
+          route.send(JSON.stringify({ t: "ready", id, cursor: "1" }));
+        });
+      });
+      await serveWerkstatt(
+        tab,
+        own.engine,
+        calls,
+        async () => {
+          if (holding) await held;
+        },
+        (path) => viewed.resolve(path),
+      );
+    });
+    try {
+      // a record not stored yet follows nothing
+      expect(subscriptions).toEqual([]);
+      await tab.locator("#gv-f-datum").fill("01.12.2026");
+      await tab.locator("#gv-f-datum").press("Tab");
+      await tab.locator('[data-gv-field="kunde"] button').first().click();
+      await tab.getByRole("searchbox", { name: "Kunde" }).fill("Haus");
+      await tab.getByRole("option", { name: "Haus Bergmann" }).click();
+      holding = true;
+      await bar(tab).getByRole("button", { name: "Speichern" }).click();
+      await tab.locator("#gv-f-bestellnummer").fill("BN-78");
+      holding = false;
+      release();
+      await tab.waitForURL(/\/rechnungen\/\d+$/);
+      await bar(tab).getByRole("button", { name: "Speichern" }).click();
+      await bar(tab).waitFor({ state: "detached" });
+      // stored, it follows its base; someone else's change reads the record page again, with its Verlauf
+      expect((await subscribed.promise).scope).toEqual({ base: "werkstatt" });
+      viewed = Promise.withResolvers<string>();
+      socket!.send(
+        JSON.stringify({ t: "event", id, cursor: "2", data: { type: "v2.record.saved", table: "rechnungen", record: 1, revision: 1 } }),
+      );
+      expect(await viewed.promise).toMatch(/\/rechnungen\/\d+$/);
+      expect(subscriptions).toHaveLength(1);
+      expect(calls.map((call) => call.method)).toEqual(["POST", "PATCH"]);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
