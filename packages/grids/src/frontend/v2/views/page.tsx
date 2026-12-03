@@ -1,0 +1,190 @@
+import { type AuthContext, getLocale, getTimeZone, hasPermission } from "@k2b/cloud/server";
+import { Layout } from "@k2b/cloud/ssr";
+import type { Context } from "hono";
+import { ssr } from "../../../config";
+import type { GridsBase, Row } from "../../../engine/base";
+import type { Table } from "../../../engine/model";
+import { type PageFilter, tablePage } from "../../../engine/page";
+import { gridsLive } from "../../../service/live";
+import type { BaseCaller } from "../../../v2/access";
+import { getBase, openEngine, type V2Base } from "../../../v2/bases";
+import { people } from "../../../v2/people";
+import { readTableViews } from "../../../v2/views";
+import { dayOf } from "../calendar/calendar-model";
+import { frameBase } from "../bases/frame-base";
+import { basesMessages } from "../bases/messages";
+import type { Base } from "../model";
+import { viewMessages } from "./messages";
+import { pageQueryOf, type TableListQuery, type TableListState, tableListQuery } from "./table-query";
+import type { ViewKind, ViewSummary } from "./view-kind";
+import type { V2Display, V2View } from "./view-model";
+import { entryOf, type RecordsContext, tileOf } from "./view-records";
+import ViewScreen from "./ViewScreen.island";
+
+/**
+ * A table's address in Grids v2 (`/:baseId/:tableId`) opens one of its views: the saved view the address names
+ * (`?view=<id>`), else the table's first, else the whole table. `art` shows the view as another kind for a while
+ * (`art=kacheln`). The table page (lane GR-UI) asks `resolveView` first and hands a view of tiles or a calendar to
+ * `viewScreen`; it renders a view of the table kind itself from the same answer.
+ */
+
+export type OpenedView = {
+  base: V2Base;
+  frame: Base;
+  engine: GridsBase;
+  table: Table;
+  views: V2View[];
+  display: V2Display;
+  /** The open saved view; null when the table has none yet. */
+  view: V2View | null;
+  /** The kind shown: the view's own, or the one `art` asks for. */
+  kind: ViewKind;
+  list: TableListQuery;
+  /** The list state of the address, or of the view when the address names none. */
+  state: TableListState;
+  /** The open view's query text, which "Zurücksetzen" returns to. */
+  viewQuery: string;
+  writable: boolean;
+};
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const KIND_OF_ART: Record<string, ViewKind> = { tabelle: "table", kacheln: "tiles", kalender: "calendar" };
+/** Tiles per page: four rows of a wide screen's twelve columns, and an even number for the phone's two. */
+export const TILE_PAGE = 48;
+/** Entries of one week a calendar reads: the operational bound of one week's request. */
+export const WEEK_ENTRIES = 500;
+
+/**
+ * The view the address opens, read in one request of the base beside the base itself; null for an address that is
+ * no real base (the invented Werkstatt of the screens' previews), a `Response` for a base or table the caller may
+ * not see.
+ */
+export async function resolveView<E extends AuthContext>(c: Context<E>): Promise<OpenedView | Response | null> {
+  const baseId = c.req.param("baseId") ?? "";
+  if (!UUID.test(baseId)) return null;
+  const caller: BaseCaller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
+  // getBase checks Read; the engine is only used once it did
+  const [base, engine] = await Promise.all([getBase(baseId, caller), openEngine(baseId)]);
+  if (!base.ok) return ssr.error(c, base.error.status);
+  if (!engine.ok) return ssr.error(c, engine.error.status);
+  const table = engine.data.schema.tables.find((entry) => entry.name === c.req.param("tableId"));
+  if (!table) return ssr.error(c, 404);
+  const locale = getLocale(c);
+  const { views, display } = await readTableViews(engine.data, table);
+  const params = new URL(c.req.url).searchParams;
+  const view = views.find((entry) => entry.id === params.get("view")) ?? views[0] ?? null;
+  const asked = KIND_OF_ART[params.get("art") ?? ""];
+  // a calendar needs a begin; without one the view shows as a table
+  const wanted = asked ?? view?.kind ?? "table";
+  const kind = wanted === "calendar" && !display.calendar.start ? "table" : wanted;
+  const list = tableListQuery(table, locale);
+  const viewQuery = view?.config.query ?? "";
+  // the address's own query wins; an address that names only the view opens the view's query
+  const owned = [...params.keys()].some((name) => !["view", "art", "woche", "seite"].includes(name) && !name.startsWith("_"));
+  const state = list.parse(owned ? params : viewQuery).state;
+  return {
+    base: base.data,
+    frame: frameBase(base.data, basesMessages.resolve([locale]).t.tables),
+    engine: engine.data,
+    table,
+    views,
+    display,
+    view,
+    kind,
+    list,
+    state,
+    viewQuery,
+    writable: hasPermission(base.data.permission, "write"),
+  };
+}
+
+/** Person ids a page's rows name in the fields a view shows. */
+const personIds = (table: Table, rows: Row[]) =>
+  rows.flatMap((row) =>
+    table.fields.flatMap((field) =>
+      field.type === "person" ? (Array.isArray(row[field.name]) ? (row[field.name] as unknown[]) : [row[field.name]]).filter((id) => typeof id === "string") : [],
+    ),
+  ) as string[];
+
+/** The days of the week that holds `day`, Monday first, as `YYYY-MM-DD`. */
+const weekOf = (day: string) => {
+  const date = new Date(`${day}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
+  const shift = (days: number) => {
+    const next = new Date(date);
+    next.setUTCDate(next.getUTCDate() + days);
+    return next.toISOString().slice(0, 10);
+  };
+  return { start: shift(0), end: shift(6), before: shift(-1), after: shift(7) };
+};
+
+/** A view of tiles or a calendar, from the records of its first page or its week. */
+export async function viewScreen<E extends AuthContext>(c: Context<E>, opened: OpenedView) {
+  const locale = getLocale(c);
+  const { t } = viewMessages.resolve([locale]);
+  const params = new URL(c.req.url).searchParams;
+  const query = pageQueryOf(opened.table, opened.state);
+  const summaries: ViewSummary[] = opened.views.length
+    ? opened.views.map((view) => ({ id: view.id, name: view.name, kind: view.kind }))
+    : [{ id: "", name: t.wholeTable, kind: "table" }];
+  const liveCursor = await gridsLive.cursor();
+  const context = (page: { titles: RecordsContext["titles"] }, named: Map<string, { name: string }>): RecordsContext => ({
+    baseId: opened.base.id,
+    table: opened.table,
+    display: opened.display,
+    locale,
+    titles: page.titles,
+    people: Object.fromEntries(named),
+  });
+  const common = {
+    base: opened.frame,
+    table: opened.table,
+    display: opened.display,
+    views: summaries,
+    view: opened.view?.id ?? "",
+    viewQuery: opened.viewQuery,
+    query: opened.list.serialize(opened.state).toString(),
+    writable: opened.writable,
+    liveCursor,
+  };
+
+  if (opened.kind === "tiles") {
+    const seite = Math.max(1, Math.trunc(Number(params.get("seite")) || 1));
+    const page = await tablePage(opened.engine, opened.table.name, { ...query, offset: (seite - 1) * TILE_PAGE, limit: TILE_PAGE });
+    const named = await people(personIds(opened.table, page.rows));
+    const tiles = { records: page.rows.map((row) => tileOf(row, context(page, named))), matching: page.matching, total: page.total, size: TILE_PAGE };
+    return () => (
+      <Layout c={c} fullWidth ui="v2" title={opened.table.label}>
+        <ViewScreen {...common} kind="tiles" tiles={tiles} />
+      </Layout>
+    );
+  }
+
+  // a week: entries that begin from the day before it to the day after it (a moment's day depends on the time zone),
+  // then those whose day in the person's time zone lies in the week
+  const timeZone = getTimeZone(c);
+  const now = new Date().toISOString();
+  const asked = params.get("woche");
+  const week = weekOf(asked && /^\d{4}-\d{2}-\d{2}$/.test(asked) ? asked : dayOf(now, timeZone));
+  const start = opened.display.calendar.start!;
+  const range: PageFilter = { field: start, min: week.before, max: `${week.after}~` };
+  const page = await tablePage(opened.engine, opened.table.name, {
+    ...query,
+    filters: [...(query.filters ?? []).slice(0, 19), range],
+    sort: { field: start, direction: "asc" },
+    group: undefined,
+    limit: WEEK_ENTRIES,
+  });
+  const named = await people(personIds(opened.table, page.rows));
+  const entries = page.rows.flatMap((row) => {
+    const entry = entryOf(row, context(page, named));
+    if (!entry) return [];
+    const day = entry.allDay ? entry.start.slice(0, 10) : dayOf(entry.start, timeZone);
+    return day >= week.start && day <= week.end ? [entry] : [];
+  });
+  return () => (
+    <Layout c={c} fullWidth ui="v2" title={opened.table.label}>
+      <ViewScreen {...common} kind="calendar" calendar={{ week: week.start, now, timeZone, entries }} />
+    </Layout>
+  );
+}

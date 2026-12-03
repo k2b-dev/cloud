@@ -1,4 +1,4 @@
-import { Button, Canvas, Empty, FilterBar, Pane, useLocale } from "@k2b/ui/v2";
+import { Button, Canvas, Empty, FilterBar, type FilterBarViews, Pane, useLocale } from "@k2b/ui/v2";
 import type { ListQuery, ListQueryField, ListQueryState } from "@k2b/ui/v2/list-query";
 import { Show } from "solid-js";
 import { viewMessages } from "../views/messages";
@@ -21,6 +21,10 @@ export type TilesScreenProps<F extends Record<string, ListQueryField>, S extends
   shown: number;
   /** The next page, when more records match than the page holds. */
   more?: string;
+  /** Loads the next page in place; the link stays for a new tab. */
+  onMore?: () => void;
+  /** Saving the filters and order as the open view, or as a new one. */
+  views?: FilterBarViews;
   current?: string;
 };
 
@@ -47,6 +51,7 @@ export default function TilesScreen<F extends Record<string, ListQueryField>, S 
           state={props.state}
           base={props.viewState}
           onChange={props.onQueryChange}
+          views={props.views}
           results={t().shownOf({ shown: number(props.shown), total: number(props.table.total) })}
         />
       }
@@ -64,7 +69,20 @@ export default function TilesScreen<F extends Record<string, ListQueryField>, S 
         <Canvas label={props.table.name}>
           <TileGrid tiles={props.tiles} current={props.current} label={props.table.name} />
         </Canvas>
-        <Show when={props.more}>{(href) => <Button href={href()}>{t().moreTiles}</Button>}</Show>
+        <Show when={props.more}>
+          {(href) => (
+            <Button
+              href={href()}
+              onClick={(event) => {
+                if (!props.onMore) return;
+                event.preventDefault();
+                props.onMore();
+              }}
+            >
+              {t().moreTiles}
+            </Button>
+          )}
+        </Show>
       </Show>
     </Pane>
   );

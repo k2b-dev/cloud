@@ -5,7 +5,7 @@ import KindSwitch from "../views/KindSwitch";
 import { viewMessages } from "../views/messages";
 import type { ViewKind } from "../views/view-kind";
 import AgendaList from "./AgendaList";
-import { type CalendarEntry, dayOf } from "./calendar-model";
+import { type CalendarEntry, dayOf, drawnEnd } from "./calendar-model";
 
 export type CalendarScreenProps = {
   table: { name: string };
@@ -49,7 +49,8 @@ export default function CalendarScreen(props: CalendarScreenProps) {
       title: entry.title,
       meta: entry.meta || undefined,
       start: entry.start,
-      end: entry.end,
+      end: entry.allDay ? entry.end : drawnEnd(entry),
+      allDay: entry.allDay,
       colorHex: entry.color,
       href: entry.href,
     }));
@@ -129,7 +130,7 @@ export default function CalendarScreen(props: CalendarScreenProps) {
               timeZone={props.timeZone}
               locale={locale()}
               today={dayOf(props.now, props.timeZone)}
-              words={{ today: t().todayHeading, list: props.table.name, empty: t().noDates }}
+              words={{ today: t().todayHeading, list: props.table.name, empty: t().noDates, allDay: t().allDay }}
               week={{
                 number: t().weekNumber({ week: weekNumber() }),
                 range: `${short(props.week)} – ${short(shift(6))}`,

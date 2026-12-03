@@ -5,6 +5,7 @@ import { INVOICE_VIEWS } from "../_fixtures/rechnungen";
 import { TABLE_CONFIGS, WERKSTATT } from "../_fixtures/werkstatt";
 import { invoicePage } from "./data";
 import { invoiceQuery } from "./query";
+import { resolveView, viewScreen } from "../views/page";
 import TableScreen from "./TableScreen.island";
 
 /**
@@ -13,6 +14,10 @@ import TableScreen from "./TableScreen.island";
  * with the groups' sums; nothing loads after the first picture.
  */
 export default ssr<AuthContext>(async (c) => {
+  // a real base's view: tiles and calendars render here; the table kind waits for the engine's table view (slice 6b)
+  const opened = await resolveView(c);
+  if (opened instanceof Response) return opened;
+  if (opened && opened.kind !== "table") return viewScreen(c, opened);
   const locale = getLocale(c);
   const config = c.req.param("baseId") === WERKSTATT.id && c.req.param("tableId") === "rechnungen" ? TABLE_CONFIGS.rechnungen : undefined;
   if (!config) return ssr.error(c, 404);

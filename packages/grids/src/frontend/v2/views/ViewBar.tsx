@@ -16,7 +16,8 @@ export type ViewBarProps = {
     kind: (kind: ViewKind) => string;
     settings: string;
     newRecord: string;
-    newView: string;
+    /** A new view: an address, or an action that makes one in place; without it the head offers none (no Write). */
+    newView?: string | (() => void);
   };
   /** How many records the open view shows, of how many: "8 von 642"; without a filter only the total. */
   count?: { shown: number; total: number };
@@ -50,7 +51,13 @@ export default function ViewBar(props: ViewBarProps) {
               href: props.paths.view(view.id),
               current: view.id === props.view,
             })),
-            { label: t().newView, icon: "plus", href: props.paths.newView },
+            ...(props.paths.newView === undefined
+              ? []
+              : [
+                  typeof props.paths.newView === "string"
+                    ? { label: t().newView, icon: "plus", href: props.paths.newView }
+                    : { label: t().newView, icon: "plus", onClick: props.paths.newView },
+                ]),
           ]}
         />
       }

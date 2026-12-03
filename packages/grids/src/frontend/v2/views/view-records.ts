@@ -1,0 +1,155 @@
+import type { Row } from "../../../engine/base";
+import { type Field, scaleOf, type Table } from "../../../engine/model";
+import type { CalendarEntry } from "../calendar/calendar-model";
+import { decimalText } from "../exact";
+import { v2Paths } from "../paths";
+import type { TileRecord } from "../tiles/tiles-model";
+import type { V2Display } from "./view-model";
+
+/**
+ * Records of a page as a view shows them: tiles and calendar entries with every value already in the page's words.
+ * The server renders the first page with it, the island the pages after; both read the same engine rows.
+ */
+
+export type RecordsContext = {
+  baseId: string;
+  table: Table;
+  display: V2Display;
+  locale: string;
+  /** Titles of the records the page's references point to, by field and record id (`Page.titles`). */
+  titles: Record<string, Record<string, string>>;
+  /** Names of the people the page's records name. */
+  people: Record<string, { name: string }>;
+};
+
+/** The colours a choice gives calendar entries, by the option's place: the choice's first option the first colour. */
+export const CHOICE_COLORS = ["#2563eb", "#008f4c", "#d97706", "#7c3aed", "#dc2626", "#0891b2", "#db2777", "#65a30d", "#71717a"];
+const NO_CHOICE = "#71717a";
+
+const fieldOf = (t: Table, name: string | null) => (name ? t.fields.find((f) => f.name === name) : undefined);
+
+/** A scaled integer as the exact decimal text it stands for ("2490", 2 → "24.90"). */
+const unscaled = (value: number, scale: number) => {
+  const digits = String(Math.abs(Math.trunc(value))).padStart(scale + 1, "0");
+  const text = scale ? `${digits.slice(0, -scale)}.${digits.slice(-scale)}` : digits;
+  return value < 0 ? `-${text}` : text;
+};
+
+/** A day ("2026-12-03") or a moment ("2026-12-03T09:15:00Z") as the page writes it. */
+const dateText = (value: string, locale: string) =>
+  value.length <= 10
+    ? new Intl.DateTimeFormat(locale, { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" }).format(new Date(`${value}T00:00:00Z`))
+    : new Intl.DateTimeFormat(locale, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(
+        new Date(value),
+      );
+
+/** A field's value in the page's words; empty when the record has none. Lists and files have no one-line text. */
+export function valueText(f: Field, value: unknown, ctx: RecordsContext): string {
+  if (value === null || value === undefined || value === "") return "";
+  switch (f.type) {
+    case "integer":
+      return typeof value === "number" ? value.toLocaleString(ctx.locale) : String(value);
+    case "decimal":
+    case "money":
+    case "sum":
+    case "refsum": {
+      if (typeof value !== "number") return String(value);
+      const currency = f.type === "money" ? f.currency : f.type === "sum" || f.type === "refsum" ? f.currency : undefined;
+      const text = decimalText(unscaled(value, scaleOf(f)), ctx.locale, currency);
+      return f.type === "decimal" && f.unit ? `${text} ${f.unit}` : text;
+    }
+    case "date":
+      return dateText(String(value), ctx.locale);
+    case "boolean":
+      return value === true ? "✓" : "";
+    case "reference":
+      return ctx.titles[f.name]?.[String(value)] ?? `#${String(value)}`;
+    case "person":
+      return (Array.isArray(value) ? value : [value]).map((id) => ctx.people[String(id)]?.name ?? "").filter(Boolean).join(", ");
+    case "list":
+    case "file":
+    case "app":
+      return "";
+    default:
+      return String(value);
+  }
+}
+
+const titleOf = (row: Row, ctx: RecordsContext) => {
+  const f = fieldOf(ctx.table, ctx.display.title);
+  return (f && valueText(f, row[f.name], ctx)) || `#${String(row.id)}`;
+};
+
+/** A record as a tile: its picture, the chosen choice on it, its title, then up to three fields. */
+export function tileOf(row: Row, ctx: RecordsContext): TileRecord {
+  const { tiles } = ctx.display;
+  const shown = tiles.fields.flatMap((name) => {
+    const f = fieldOf(ctx.table, name);
+    return f ? [{ f, text: valueText(f, row[f.name], ctx) }] : [];
+  });
+  const [meta, start, end] = shown;
+  const foot = (entry?: { f: Field; text: string }) =>
+    // a count at nothing reads red, as "0 Stück" in the mockup
+    entry?.text ? { text: entry.text, ...(entry.f.type === "integer" && Number(row[entry.f.name]) <= 0 ? { tone: "bad" as const } : {}) } : undefined;
+  const picture = fieldOf(ctx.table, tiles.picture);
+  const choice = fieldOf(ctx.table, tiles.choice);
+  const chosen = choice ? valueText(choice, row[choice.name], ctx) : "";
+  return {
+    id: String(row.id),
+    href: v2Paths.record(ctx.baseId, ctx.table.name, String(row.id)),
+    title: titleOf(row, ctx),
+    ...(meta?.text ? { meta: { text: meta.text, ...(meta.f.type === "text" || meta.f.type === "sequence" ? { mono: true } : {}) } } : {}),
+    foot: [foot(start), foot(end)],
+    // the file's address waits for the base's file helper (lane GR-UI); until then a record with a picture shows its sign
+    picture: picture && row[picture.name] ? { color: "var(--n75)", icon: "photo" } : null,
+    ...(chosen ? { choice: { label: chosen, tone: "neutral" as const } } : {}),
+  };
+}
+
+/** The colour of a choice's option, by its place among the options. */
+export const choiceColor = (f: Field | undefined, value: unknown) => {
+  if (f?.type !== "select" || typeof value !== "string") return NO_CHOICE;
+  const index = f.options.indexOf(value);
+  return index < 0 ? NO_CHOICE : CHOICE_COLORS[index % CHOICE_COLORS.length]!;
+};
+
+/** "Farbe nach": what each colour of the calendar stands for, in the choice's order. */
+export const legendOf = (ctx: Pick<RecordsContext, "table" | "display">) => {
+  const f = fieldOf(ctx.table, ctx.display.calendar.color);
+  return f?.type === "select" ? f.options.map((option) => ({ label: option, color: choiceColor(f, option) })) : [];
+};
+
+/**
+ * A record as a calendar entry, or null when it has no begin. A day without time stands for the whole day; an entry
+ * without the table's end is a point in time. The further fields of the tile are its line under the title.
+ */
+export function entryOf(row: Row, ctx: RecordsContext): CalendarEntry | null {
+  const { calendar } = ctx.display;
+  const colorField = fieldOf(ctx.table, calendar.color);
+  const startField = fieldOf(ctx.table, calendar.start);
+  const begin = startField ? row[startField.name] : null;
+  if (typeof begin !== "string" || !begin) return null;
+  const endField = fieldOf(ctx.table, calendar.end);
+  const until = endField ? row[endField.name] : null;
+  const allDay = begin.length <= 10;
+  const end = typeof until === "string" && until >= begin ? until : undefined;
+  const meta = ctx.display.tiles.fields
+    .flatMap((name) => {
+      const f = fieldOf(ctx.table, name);
+      return f && f.type !== "date" ? [valueText(f, row[f.name], ctx)] : [];
+    })
+    .filter(Boolean)
+    .slice(0, 2)
+    .join(" · ");
+  return {
+    id: String(row.id),
+    title: titleOf(row, ctx),
+    meta,
+    color: choiceColor(colorField, colorField ? row[colorField.name] : null),
+    start: begin,
+    ...(end ? { end } : {}),
+    ...(allDay ? { allDay } : {}),
+    ...(typeof row.revision === "number" ? { revision: row.revision } : {}),
+    href: v2Paths.record(ctx.baseId, ctx.table.name, String(row.id)),
+  };
+}
