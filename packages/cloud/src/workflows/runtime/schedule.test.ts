@@ -68,7 +68,7 @@ describe("workflow schedules", () => {
     for (const cron of ["1,,2 8 * * *", "10-5 8 * * *", "*/0 8 * * *", "0 8 * JAN *", "0 8 * * MON", "0 8 L * *", "0 8 * * 1#2"]) {
       expect(() => normalizeWorkflowSchedule({ cron, timezone: "UTC" })).toThrow("cron");
     }
-    expect(normalizeWorkflowSchedule({ cron: "0 8 * * 6-1", timezone: "UTC" }).cron).toBe("0 8 * * 6-1");
+    expect(() => normalizeWorkflowSchedule({ cron: "0 8 * * 6-1", timezone: "UTC" })).toThrow("day-of-week ranges must ascend");
     expect(() => normalizeWorkflowSchedule({ cron: "0 0 31 2 *", timezone: "UTC" })).toThrow("no reachable calendar date");
   });
 

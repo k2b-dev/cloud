@@ -108,6 +108,13 @@
   font-size: 15.5px;
   line-height: 26px;
 }
+/* At rest the band keeps the room of six lines to write in that the open band gives its text (an app's editor in
+   `children` takes the same), so opening moves neither the signature nor anything below; the whole room starts it. */
+.k2-ui .k2-composer[data-variant="band"] .k2-composer-start {
+  display: flex;
+  align-items: flex-start;
+  min-height: calc(6 * 26px);
+}
 /* The band is the field: the caret shows where one writes, and a ring around the text would draw a box inside it
    (mockup v4). Only the text loses its ring; every control in the band keeps its own. */
 .k2-ui .k2-composer[data-variant="band"] .k2-composer-write [contenteditable="true"]:focus-visible {
@@ -118,9 +125,10 @@
   font-size: 14px;
   line-height: 22px;
 }
+/* the foot stays above a phone's keyboard too: Composer.tsx raises it by what the keyboard covers */
 .k2-ui .k2-composer[data-variant="band"] .k2-composer-foot {
   position: sticky;
-  bottom: 0;
+  bottom: var(--composer-keyboard, 0px);
   z-index: 1;
   height: var(--k2-h-head);
   padding: 0 var(--k2-edge) 0 calc(var(--k2-edge) - 6px);

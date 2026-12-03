@@ -6,10 +6,10 @@ import { Button, confirm, Dialog, Facts, Field, Input, Menu, overlayParent, Sele
 import { createEffect, createMemo, createResource, createSignal, For, type JSX, on, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { assistantApi } from "../../api/client";
-import type { AssistantSkillEditorRequest } from "../AssistantSkillsSettings";
-import { downloadAiSkillMarkdown, downloadAiSkillZip, readAiSkillImport } from "../assistant-skill-files";
+import { type AiSkillImport, downloadAiSkillMarkdown, downloadAiSkillZip, readAiSkillImport } from "../assistant-skill-files";
 import { SkillProjectsSection } from "../SkillProjectsSection";
 import { useAssistantCopy, useAssistantText } from "../ui-copy";
+import type { SkillEditorSeed } from "./assistant-skill-editor.port";
 
 /**
  * The tabs of Gustav's settings beside Personalization, on v2: Chat, System prompt, Approvals and API access, each a
@@ -24,7 +24,16 @@ const MEMORY_MAX_CHARS = 500;
 /** Present only while the operator offers the OpenAI-compatible API. */
 export type OpenAiApiAccess = { baseUrl: string; models: AiPeopleModels["options"] };
 /** What Gustav's settings page shows first: the person's settings and, when it is on, the OpenAI-compatible API. */
-export type AssistantPrefsSeed = { prefs: AiUserPrefs; access: OpenAiApiAccess | null; skills?: AiSkillSummary[] };
+export type AssistantPrefsSeed = {
+  prefs: AiUserPrefs;
+  access: OpenAiApiAccess | null;
+  /** The Skills tab's list, read with the page when it opens on that tab. */
+  skills?: AiSkillSummary[];
+  /** The Skill whose editor the page opens on. */
+  skillEditor?: SkillEditorSeed;
+};
+/** Which Skill's editor to open: a stored one, or a new one (empty or from a file). */
+export type AssistantSkillEditorRequest = { skillId?: string; imported?: AiSkillImport };
 
 /** The tab shows where to connect; keys stay in the profile, so there is one place to review and revoke them. */
 export const loadOpenAiApiAccess = async (): Promise<OpenAiApiAccess | null> => {

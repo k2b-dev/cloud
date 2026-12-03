@@ -142,6 +142,7 @@ import {
   assistantMessageHref,
   assistantMessageSeqFromHref,
   assistantPrefsHref,
+  assistantPrefsSkillFromHref,
   assistantPrefsTabFromHref,
   assistantProjectHref,
   assistantProjectIdFromHref,
@@ -149,6 +150,7 @@ import {
   assistantProjectSettingsHref,
   assistantQuestionAnchorFromHref,
   assistantQuestionHref,
+  assistantSkillHref,
 } from "./assistant-navigation";
 import {
   type AssistantPlaceView,
@@ -199,7 +201,6 @@ import { assistantMessages } from "./messages";
 import { createAssistantNextMessage } from "./next-message";
 import { placeMessages } from "./place-messages";
 import { quotaText } from "./quota-messages";
-import { openAssistantSkillLink } from "./rare-dialogs";
 import { finishedPlanShown, shownTasks, type TaskHostChoice, taskHostOpen } from "./task-host";
 import { useAssistantCopy, useAssistantText } from "./ui-copy";
 import { confirmedCount, createAssistantChatDeeds } from "./v2/assistant-chat-deeds";
@@ -284,6 +285,8 @@ export type AssistantWorkspaceProps = {
   approvals: { page?: ApprovalPage; open: boolean };
   /** Gustav's settings at `?prefs=<tab>`, a view of v2's page (null in the panel). */
   initialPrefsTab?: AssistantPrefsTab | null;
+  /** The Skill whose editor the settings' Skills tab opens (`new` for one not stored yet). */
+  initialPrefsSkill?: string | null;
   /** What that page shows first, read on the server; null when it could not be read (the page reads it itself). */
   initialPrefs?: AssistantPrefsSeed | null;
   /** The open Project's settings, a page of v2 at `?project=<id>&settings=1`. */
@@ -484,12 +487,27 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   const [prefsTab, setPrefsTab] = createSignal<AssistantPrefsTab>(props.initialPrefsTab ?? "personalization");
   // The server's settings serve only the page it rendered; a later visit reads them fresh.
   const [prefsRendered, setPrefsRendered] = createSignal(Boolean(props.initialPrefsTab));
+  const [prefsSkill, setPrefsSkill] = createSignal<string | null>(props.initialPrefsSkill ?? null);
+  /** A Skill's editor in the Skills tab, or the list (`null`); the address keeps it for reload and Back. */
+  const openSkill = (skillId: string | null, options: { replace?: boolean } = {}) => {
+    navigationRequest++;
+    setProjectView(null);
+    setPrefsTab("skills");
+    setPrefsSkill(skillId);
+    setMainView("prefs");
+    navigate(skillId ? assistantSkillHref(basePath, skillId) : assistantPrefsHref(basePath, "skills"), {
+      scroll: "manual",
+      viewTransition: false,
+      replace: options.replace,
+    });
+  };
   const openPrefs = (tab: AssistantPrefsTab) => {
     const href = assistantPrefsHref(basePath, tab);
-    if (mainView() === "prefs" && prefsTab() === tab) return;
+    if (mainView() === "prefs" && prefsTab() === tab && !prefsSkill()) return;
     navigationRequest++;
     setProjectView(null);
     if (mainView() !== "prefs") setPrefsRendered(false);
+    setPrefsSkill(null);
     setPrefsTab(tab);
     setMainView("prefs");
     navigate(href, { scroll: "manual", viewTransition: false });
@@ -1534,14 +1552,17 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     }
   };
 
-  // A Skill's Cloud link (`?skill=<id>`) opens that Skill once, on the page and in the panel; the address forgets it.
+  // A Skill's Cloud link (`?skill=<id>`) is that Skill's editor in the settings: the page shows it from its first picture
+  // and names it in the address as the settings do; the side panel, which has no settings, opens it on the page.
   onMount(() => {
     const url = new URL(window.location.href);
     const skillId = url.searchParams.get("skill");
-    if (!skillId) return;
-    url.searchParams.delete("skill");
-    window.history.replaceState(window.history.state, "", url);
-    void openAssistantSkillLink(skillId);
+    if (!skillId || url.searchParams.has("prefs")) return;
+    if (props.embedded) {
+      window.open(assistantSkillHref("/app/assistant", skillId), "_top");
+      return;
+    }
+    window.history.replaceState(window.history.state, "", assistantSkillHref(basePath, skillId));
   });
   onMount(() => {
     onCleanup(() => {
@@ -1608,6 +1629,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
         setProjectView(null);
         if (mainView() !== "prefs") setPrefsRendered(false);
         setPrefsTab(prefs);
+        setPrefsSkill(assistantPrefsSkillFromHref(window.location.href));
         setMainView("prefs");
         return;
       }
@@ -3856,6 +3878,8 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     mainView,
     openPrefs,
     prefsTab,
+    prefsSkill,
+    openSkill,
     prefsSeed: () => (prefsRendered() ? props.initialPrefs : undefined),
     projectSettings,
     openProjectSettings,

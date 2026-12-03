@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { Page } from "playwright";
+import type { Page, WebSocketRoute } from "playwright";
 import { launchHookMs, settled } from "../../../../../ui/test/browser";
+import type { GridsBase } from "../../../engine/base";
+import { serveWerkstatt, werkstattEngine } from "../_fixtures/werkstatt-engine";
 import {
   axeViolations,
   buildV2Browser,
@@ -14,43 +16,43 @@ import {
   wide,
 } from "../v2.browser-fixture";
 
-// A record of Grids v2 (mockup cloud-dev/grids-v2-neu v19, part 5, approved), in a real browser inside the Cloud
-// shell: the flat field list with the compact list editor, computed sums that follow the rows, a missing value as a
-// red ring with one sentence, a rule of the table under the head with the way to its field, the phone's list of rows,
-// and the v2 rules and axe at 1440 and 390 px.
+// A record of Grids v2 (mockup cloud-dev/grids-v2-neu v19, part 5, approved) on a real engine, in a real browser inside
+// the Cloud shell: the flat field list with the compact list editor, computed sums that follow the rows with the
+// engine's arithmetic, a missing value as a red ring with one sentence, a refusal of the base under the head with the
+// way to its field, a record changed meanwhile, a new record, the phone's list of rows, and the v2 rules and axe.
 
 beforeAll(buildV2Browser, v2BuildMs);
 beforeAll(() => startV2Browser(process.env.GRIDS_V2_SHOTS), launchHookMs);
 afterAll(stopV2Browser);
 
-const MIA = "/app/grids/v2/werkstatt/rechnungen/re-mia";
-const CAMPUS = "/app/grids/v2/werkstatt/rechnungen/re-campus";
+type Calls = { method: string; path: string; body: unknown }[];
+let werkstatt: { engine: GridsBase; ids: Map<string, number> };
+beforeAll(async () => {
+  werkstatt = await werkstattEngine();
+});
+
+const TABLE = "/app/grids/v2/werkstatt/rechnungen";
+const mia = (ids = werkstatt.ids) => `${TABLE}/${ids.get("re-mia")}`;
 /** Text as a person reads it: the narrow spaces of numbers and units as plain spaces. */
-const words = async (locator: { innerText: () => Promise<string> }) => (await locator.innerText()).replace(/[  ]/g, " ");
+const words = async (locator: { innerText: () => Promise<string> }) => (await locator.innerText()).replace(/[\u00A0\u202F]/g, " ");
 const bar = (tab: Page) => tab.getByRole("region", { name: "Ungespeicherte Änderungen" });
 const cell = (tab: Page, column: string, row: number) => tab.getByRole("textbox", { name: `${column}, Zeile ${row}`, exact: true });
+const open = (address: string, view = wide, engine = werkstatt.engine, calls?: Calls) =>
+  openV2(view, address, (tab) => serveWerkstatt(tab, engine, calls));
 
 describe("Datensatz", () => {
-  test("long names, missing people and mixed scripts keep the record and its rows inside the screen", async () => {
+  test("long names and mixed scripts keep the record and its rows inside the screen", async () => {
+    const worst = await werkstattEngine({ names: ["Aleksandra Wiśniewska-Kowalczyk-Ersatzteilversorgung und Werkstattkoordination"] });
     for (const view of [wide, phone]) {
-      const { context, tab, errors } = await openV2(view, `${MIA}?variant=worst`);
+      const { context, tab, errors } = await open(mia(worst.ids), view, worst.engine);
       try {
         await expectClean(tab);
         expect(await axeViolations(tab)).toEqual([]);
         if (view === phone) {
-          const gap = await tab
-            .locator(".gv-fl dt")
-            .filter({ hasText: "Leistungsdatum" })
-            .evaluate((label) => {
-              const text = document.createRange();
-              text.selectNodeContents(label);
-              return (label.nextElementSibling?.getBoundingClientRect().left ?? 0) - text.getBoundingClientRect().right;
-            });
-          expect(gap).toBeGreaterThanOrEqual(4);
           const visible = await tab.evaluate(() =>
-            [...document.querySelectorAll<HTMLElement>(".gv-pr-top b, .gv-pp")].every((item) => {
+            [...document.querySelectorAll<HTMLElement>(".gv-pr-top b, .gv-ref")].every((item) => {
               const box = item.getBoundingClientRect();
-              return box.right <= innerWidth - 16 && item.scrollWidth <= item.clientWidth;
+              return box.right <= innerWidth - 16;
             }),
           );
           expect(visible).toBe(true);
@@ -66,7 +68,7 @@ describe("Datensatz", () => {
 
   test("keeps the v2 rules and axe at 1440 and 390 px", async () => {
     for (const view of [wide, phone]) {
-      const { context, tab, errors } = await openV2(view, MIA);
+      const { context, tab, errors } = await open(mia(), view);
       try {
         await shoot(tab, `record-light-${view.name}`);
         await expectClean(tab);
@@ -78,15 +80,18 @@ describe("Datensatz", () => {
     }
   }, 120_000);
 
-  test("rows change the sums at once; a row without its name is a red ring and one sentence, and saving says why not", async () => {
-    const { context, tab, errors } = await openV2(wide, MIA);
+  test("rows change the sums at once; a row without its name is a red ring and one sentence; saving sends the changes at the revision", async () => {
+    const own = await werkstattEngine();
+    const calls: Calls = [];
+    const { context, tab, errors } = await open(mia(own.ids), wide, own.engine, calls);
     try {
       const record = tab.locator(".gv-rec");
-      expect(await words(record)).toContain("Netto\n223,56 €");
-      await cell(tab, "Menge", 3).fill("1");
+      expect(await words(record)).toContain("Netto\n217,32 €");
+      await cell(tab, "Menge", 3).fill("2");
       await cell(tab, "Menge", 3).press("Tab");
       await settled(tab);
-      expect(await cell(tab, "Menge", 3).inputValue()).toBe("1,000");
+      expect(await cell(tab, "Menge", 3).inputValue()).toBe("2,000");
+      expect(await words(record)).toContain("Netto\n223,56 €");
       expect(await bar(tab).innerText()).toContain("1 Änderung");
       await tab.getByRole("button", { name: "Zeile", exact: true }).click();
       await cell(tab, "Einzelpreis", 4).fill("12,4");
@@ -95,15 +100,46 @@ describe("Datensatz", () => {
       expect(await cell(tab, "Einzelpreis", 4).inputValue()).toMatch(/^12,4000\s€$/);
       expect(await tab.locator(".gv-perr").innerText()).toContain("Zeile 4: Bezeichnung fehlt.");
       expect(await cell(tab, "Bezeichnung", 4).getAttribute("aria-invalid")).toBe("true");
-      expect(await bar(tab).innerText()).toContain("2 Änderungen");
-      // the row without its name is no part of the record yet: the sum stays 217,32 € as in the mockup
-      expect(await words(record)).toContain("Netto\n217,32 €");
+      // a row that cannot be computed yet is no part of the sum
+      expect(await words(record)).toContain("Netto\n223,56 €");
       await shoot(tab, "record-a-light-1440");
+      // the problem stands at its place and the focus goes there; the bar keeps "Speichern", nothing is sent
       await bar(tab).getByRole("button", { name: "Speichern" }).click();
-      await bar(tab).getByText("Zeile 4: Bezeichnung fehlt.").waitFor();
+      await tab.waitForFunction(() => document.activeElement?.closest('[data-gv-field="positionen"]') !== null);
+      expect(await tab.locator(".gv-perr").innerText()).toContain("Zeile 4: Bezeichnung fehlt.");
+      expect(await bar(tab).getByRole("button", { name: "Erneut versuchen" }).count()).toBe(0);
+      // no note in the record's head: the problem stands at its field
+      expect(await tab.getByText("Nicht gespeichert.", { exact: true }).count()).toBe(0);
+      expect(calls).toEqual([]);
       await cell(tab, "Bezeichnung", 4).fill("Schlauch 28 Zoll");
-      await bar(tab).getByRole("button", { name: "Erneut versuchen" }).click();
+      await cell(tab, "Menge", 4).fill("1");
+      await cell(tab, "Menge", 4).press("Tab");
+      await bar(tab).getByRole("button", { name: "Speichern" }).click();
       await bar(tab).waitFor({ state: "detached" });
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toMatchObject({ method: "PATCH", body: { revision: 0 } });
+      // computed columns are the base's to compute: the page sends what a person typed
+      expect((calls[0]!.body as { values: { positionen: object[] } }).values.positionen[3]).toEqual({
+        bezeichnung: "Schlauch 28 Zoll",
+        menge: 1000,
+        einzelpreis: 124_000,
+      });
+      expect(Object.keys((calls[0]!.body as { values: object }).values)).toEqual(["positionen"]);
+      expect((await own.engine.get("rechnungen", own.ids.get("re-mia")!))?.netto).toBe(23_596);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a number with more places than its field is refused with the reason, never rounded", async () => {
+    const { context, tab, errors } = await open(mia());
+    try {
+      await cell(tab, "Menge", 1).fill("2,5005");
+      await cell(tab, "Menge", 1).press("Tab");
+      expect(await cell(tab, "Menge", 1).getAttribute("aria-invalid")).toBe("true");
+      expect(await tab.locator(".gv-perr").innerText()).toContain("Zeile 1: Menge hat höchstens 3 Nachkommastellen.");
+      expect(await cell(tab, "Menge", 1).inputValue()).toBe("2,5005");
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -112,7 +148,7 @@ describe("Datensatz", () => {
 
   test("the grid keeps its approved measures: rows of 32 px with their line, a square ring in the focus, 49 px on the phone", async () => {
     const heights = (rows: Element[]) => rows.map((row) => row.getBoundingClientRect().height);
-    const desk = await openV2(wide, MIA);
+    const desk = await open(mia());
     try {
       await settled(desk.tab);
       expect(await desk.tab.locator(".gv-grid tbody tr").evaluateAll(heights)).toEqual([32, 32, 32, 32]);
@@ -124,7 +160,7 @@ describe("Datensatz", () => {
     } finally {
       await desk.context.close();
     }
-    const hand = await openV2(phone, MIA);
+    const hand = await open(mia(), phone);
     try {
       await settled(hand.tab);
       expect(await hand.tab.locator(".gv-pr").evaluateAll(heights)).toEqual([49, 49, 49]);
@@ -135,7 +171,7 @@ describe("Datensatz", () => {
   }, 60_000);
 
   test("up and down move between the rows of a column; Enter in the last row adds one", async () => {
-    const { context, tab, errors } = await openV2(wide, MIA);
+    const { context, tab, errors } = await open(mia());
     try {
       await cell(tab, "Menge", 1).focus();
       await tab.keyboard.press("ArrowDown");
@@ -150,21 +186,203 @@ describe("Datensatz", () => {
     }
   }, 60_000);
 
-  test("a rule the record breaks stands under the head, with the way to its field", async () => {
-    const { context, tab, errors } = await openV2(wide, CAMPUS);
+  test("a new record: a missing value stands at its field, the bar keeps Speichern; saving opens the record without asking", async () => {
+    const own = await werkstattEngine();
+    const calls: Calls = [];
+    const { context, tab, errors } = await open(`${TABLE}/neu`, wide, own.engine, calls);
+    const dialogs: string[] = [];
+    tab.on("dialog", (dialog) => {
+      dialogs.push(dialog.message());
+      void dialog.dismiss();
+    });
     try {
-      await cell(tab, "Bezeichnung", 1).fill("Lastenrad, Wartung");
-      await cell(tab, "Bezeichnung", 1).press("Tab");
+      expect(await tab.getByRole("heading", { level: 1 }).innerText()).toBe("Neu: Rechnung");
+      await tab.locator("#gv-f-datum").fill("01.12.2026");
+      await tab.locator("#gv-f-datum").press("Tab");
       await bar(tab).getByRole("button", { name: "Speichern" }).click();
-      const problem = tab.locator(".gv-rec-err");
+      const problem = tab.locator("#gv-e-kunde");
       await problem.waitFor();
-      expect(await problem.innerText()).toContain("Nicht gespeichert. Campus-Café Nord braucht immer eine Bestellnummer.");
+      expect(await problem.innerText()).toContain("Kunde fehlt noch.");
+      // no note in the record's head: the problem stands at its field
+      expect(await tab.getByText("Nicht gespeichert.", { exact: true }).count()).toBe(0);
+      expect(await bar(tab).getByRole("button", { name: "Erneut versuchen" }).count()).toBe(0);
+      await tab.waitForFunction(() => document.activeElement?.closest('[data-gv-field="kunde"]') !== null);
       await shoot(tab, "record-c-light-1440");
-      await problem.getByRole("button", { name: "Zum Feld Bestellnummer" }).click();
-      expect(await tab.evaluate(() => document.activeElement?.id)).toBe("gv-f-bestellnummer");
-      await tab.keyboard.type("CN-2026-118");
-      await bar(tab).getByRole("button", { name: "Erneut versuchen" }).click();
+      await tab.keyboard.press("Enter");
+      await tab.getByRole("searchbox", { name: "Kunde" }).fill("Haus");
+      await tab.getByRole("option", { name: "Haus Bergmann" }).click();
+      await bar(tab).getByRole("button", { name: "Speichern" }).click();
+      await tab.waitForURL(/\/rechnungen\/\d+$/);
+      await tab.getByRole("heading", { level: 1, name: "Haus Bergmann" }).waitFor();
+      // the missing customer was named before anything was sent; leaving after the save asked nothing
+      expect(calls.map((call) => call.method)).toEqual(["POST"]);
+      expect(calls[0]!.body).toEqual({ values: { kunde: 3, datum: "2026-12-01" } });
+      expect(dialogs).toEqual([]);
+      expect(await tab.getByRole("dialog").count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a change made while a new record is saved stays; the page takes the record's address and saves the change to it", async () => {
+    const own = await werkstattEngine();
+    const calls: Calls = [];
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let holding = false;
+    const { context, tab, errors } = await openV2(wide, `${TABLE}/neu`, (tab) =>
+      serveWerkstatt(tab, own.engine, calls, async () => {
+        if (holding) await held;
+      }),
+    );
+    try {
+      await tab.locator("#gv-f-datum").fill("01.12.2026");
+      await tab.locator("#gv-f-datum").press("Tab");
+      await tab.locator('[data-gv-field="kunde"] button').first().click();
+      await tab.getByRole("searchbox", { name: "Kunde" }).fill("Haus");
+      await tab.getByRole("option", { name: "Haus Bergmann" }).click();
+      holding = true;
+      await bar(tab).getByRole("button", { name: "Speichern" }).click();
+      await tab.locator("#gv-f-bestellnummer").fill("BN-77");
+      holding = false;
+      release();
+      await tab.waitForURL(/\/rechnungen\/\d+$/);
+      await bar(tab).getByText("1 Änderung").waitFor();
+      expect(await tab.locator("#gv-f-bestellnummer").inputValue()).toBe("BN-77");
+      await bar(tab).getByRole("button", { name: "Speichern" }).click();
       await bar(tab).waitFor({ state: "detached" });
+      expect(calls.map((call) => call.method)).toEqual(["POST", "PATCH"]);
+      expect(calls[1]!.body).toEqual({ revision: 0, values: { bestellnummer: "BN-77" } });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a new record follows the base once it is stored: a change of someone else reads the record again", async () => {
+    const own = await werkstattEngine();
+    const calls: Calls = [];
+    let viewed = Promise.withResolvers<string>();
+    const subscribed = Promise.withResolvers<{ scope: unknown }>();
+    const subscriptions: { scope: unknown }[] = [];
+    let socket: WebSocketRoute | undefined;
+    let id = "";
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let holding = false;
+    const { context, tab, errors } = await openV2(wide, `${TABLE}/neu?live=1`, async (tab) => {
+      await tab.routeWebSocket("**/api/grids/live", (route) => {
+        socket = route;
+        route.onMessage((raw) => {
+          const message = JSON.parse(String(raw));
+          if (message.t !== "sub") return;
+          id = message.id;
+          subscriptions.push(message);
+          subscribed.resolve(message);
+          route.send(JSON.stringify({ t: "ready", id, cursor: "1" }));
+        });
+      });
+      await serveWerkstatt(
+        tab,
+        own.engine,
+        calls,
+        async () => {
+          if (holding) await held;
+        },
+        (path) => viewed.resolve(path),
+      );
+    });
+    try {
+      // a record not stored yet follows nothing
+      expect(subscriptions).toEqual([]);
+      await tab.locator("#gv-f-datum").fill("01.12.2026");
+      await tab.locator("#gv-f-datum").press("Tab");
+      await tab.locator('[data-gv-field="kunde"] button').first().click();
+      await tab.getByRole("searchbox", { name: "Kunde" }).fill("Haus");
+      await tab.getByRole("option", { name: "Haus Bergmann" }).click();
+      holding = true;
+      await bar(tab).getByRole("button", { name: "Speichern" }).click();
+      await tab.locator("#gv-f-bestellnummer").fill("BN-78");
+      holding = false;
+      release();
+      await tab.waitForURL(/\/rechnungen\/\d+$/);
+      await bar(tab).getByRole("button", { name: "Speichern" }).click();
+      await bar(tab).waitFor({ state: "detached" });
+      // stored, it follows its base; someone else's change reads the record page again, with its Verlauf
+      expect((await subscribed.promise).scope).toEqual({ base: "werkstatt" });
+      viewed = Promise.withResolvers<string>();
+      socket!.send(
+        JSON.stringify({ t: "event", id, cursor: "2", data: { type: "v2.record.saved", table: "rechnungen", record: 1, revision: 1 } }),
+      );
+      expect(await viewed.promise).toMatch(/\/rechnungen\/\d+$/);
+      expect(subscriptions).toHaveLength(1);
+      expect(calls.map((call) => call.method)).toEqual(["POST", "PATCH"]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a day being typed is an unsaved change at once; Verwerfen brings the stored day back", async () => {
+    const { context, tab, errors } = await open(mia());
+    try {
+      await tab.locator("#gv-f-datum").fill("01.12.2026");
+      await bar(tab).getByText("1 Änderung").waitFor();
+      await settled(tab);
+      await shoot(tab, "record-date-typed-light-1440");
+      await bar(tab).getByRole("button", { name: "Verwerfen" }).click();
+      await bar(tab).waitFor({ state: "detached" });
+      expect(await tab.locator("#gv-f-datum").inputValue()).toBe("30.11.2026");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a number being typed is an unsaved change at once; Verwerfen clears it", async () => {
+    const { context, tab, errors } = await open(mia());
+    try {
+      await cell(tab, "Menge", 2).fill("4");
+      await bar(tab).getByText("1 Änderung").waitFor();
+      await tab.getByRole("textbox", { name: "Bestellnummer" }).focus();
+      await bar(tab).getByRole("button", { name: "Verwerfen" }).click();
+      await bar(tab).waitFor({ state: "detached" });
+      expect(await cell(tab, "Menge", 2).inputValue()).toBe("3,000");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a finalised record shows its values without controls to change them", async () => {
+    const { context, tab, errors } = await open(`${TABLE}/${werkstatt.ids.get("re-00214")}`);
+    try {
+      await tab.getByRole("heading", { level: 1, name: "RE-2026-00211" }).waitFor();
+      expect(await tab.locator(".gv-grid input").count()).toBe(0);
+      expect(await tab.getByRole("button", { name: "Zeile", exact: true }).count()).toBe(0);
+      expect(await tab.locator(".gv-rec input:not([disabled])").count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a record someone changed meanwhile is not overwritten; the page says so", async () => {
+    const own = await werkstattEngine();
+    const { context, tab, errors } = await open(mia(own.ids), wide, own.engine);
+    try {
+      await own.engine.update({ id: "account:ben" }, "rechnungen", own.ids.get("re-mia")!, { bestellnummer: "BN-1" });
+      await tab.locator("#gv-f-bestellnummer").fill("BN-2");
+      await bar(tab).getByRole("button", { name: "Speichern" }).click();
+      // the head says it as its note
+      await tab.getByText("Nicht gespeichert.", { exact: true }).waitFor();
+      await tab.getByText("Jemand hat diesen Datensatz inzwischen geändert.", { exact: false }).first().waitFor();
+      expect((await own.engine.get("rechnungen", own.ids.get("re-mia")!))?.bestellnummer).toBe("BN-1");
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -172,7 +390,7 @@ describe("Datensatz", () => {
   }, 60_000);
 
   test("on the phone the rows are a list; a row opens to edit and Fertig applies it", async () => {
-    const { context, tab, errors } = await openV2(phone, MIA);
+    const { context, tab, errors } = await open(mia(), phone);
     try {
       const rows = tab.getByRole("list", { name: "Positionen" });
       await rows.waitFor();

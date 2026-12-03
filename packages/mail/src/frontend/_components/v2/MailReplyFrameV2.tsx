@@ -58,6 +58,7 @@ export function MailReplyFrameV2(props: {
   return (
     <Composer
       variant="band"
+      onWrite={() => parts().focusEnd()}
       label={parts().label()}
       head={
         <>
