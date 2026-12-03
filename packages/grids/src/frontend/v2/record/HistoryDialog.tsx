@@ -93,7 +93,17 @@ export default function HistoryDialog(props: {
       wide
       open={props.open}
       onOpenChange={(open) => props.onOpenChange(open)}
-      foot={<Button onClick={() => props.onOpenChange(false)}>{t().close}</Button>}
+      // the next page is a deed of the dialog's foot, beside closing it (the main deed last)
+      foot={
+        <>
+          <Show when={!failed() && (next() !== null || loading())}>
+            <Button busy={loading()} onClick={() => void load()}>
+              {t().loadMore}
+            </Button>
+          </Show>
+          <Button onClick={() => props.onOpenChange(false)}>{t().close}</Button>
+        </>
+      }
     >
       <List label={t().history}>
         <For each={entries()}>
@@ -109,11 +119,6 @@ export default function HistoryDialog(props: {
         <Notice tone="bad" inset actions={[{ label: t().retry, onClick: () => void load() }]}>
           {t().historyFailed}
         </Notice>
-      </Show>
-      <Show when={!failed() && (next() !== null || loading())}>
-        <Button busy={loading()} onClick={() => void load()}>
-          {t().loadMore}
-        </Button>
       </Show>
     </Dialog>
   );
