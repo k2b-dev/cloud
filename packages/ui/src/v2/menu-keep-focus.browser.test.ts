@@ -83,15 +83,24 @@ for (const phone of [false, true])
     });
   });
 
-test("1440 px, keyboard: the menu's button still takes Tab, Enter opens the menu and moves into it", async () => {
+test("1440 px, keyboard: the menu's button takes Enter, the arrows walk the menu, Enter chooses, Escape brings the focus back", async () => {
   await withPage(false, async (page) => {
+    const active = () => page.evaluate(() => document.activeElement?.textContent?.trim());
     await page.getByRole("button", { name: "Textstil" }).focus();
     await page.keyboard.press("Enter");
     await page.getByRole("menu").waitFor({ state: "visible" });
     await settled(page);
-    expect(await page.evaluate(() => document.activeElement?.getAttribute("role"))).toBe("menuitem");
+    expect(await active()).toBe("Text");
+    await page.keyboard.press("ArrowDown");
+    expect(await active()).toBe("Überschrift 1");
+    await page.keyboard.press("Enter");
+    await page.getByRole("menu").waitFor({ state: "hidden" });
+    expect(await page.evaluate(() => window.__k2Styles)).toEqual(["Überschrift 1"]);
+    expect(await active()).toBe("Textstil");
+    await page.keyboard.press("Enter");
+    await page.getByRole("menu").waitFor({ state: "visible" });
     await page.keyboard.press("Escape");
     await page.getByRole("menu").waitFor({ state: "hidden" });
-    expect(await page.evaluate(() => document.activeElement?.textContent?.trim())).toBe("Textstil");
+    expect(await active()).toBe("Textstil");
   });
 });
