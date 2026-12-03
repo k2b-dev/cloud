@@ -5903,10 +5903,24 @@
   color: var(--k2-subtle);
 }
 .k2-ui .k2-field-message[data-error] {
-  display: flex;
-  align-items: flex-start;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  column-gap: 4px;
   color: var(--k2-bad);
+}
+.k2-ui .k2-field-message[data-error] > .k2-icon {
+  grid-area: 1 / 1;
+}
+.k2-ui .k2-field-message[data-error] > :not(.k2-icon) {
+  grid-area: 1 / 2;
+}
+/* The hint the error replaced holds its room under the error's words: the field keeps its height. */
+.k2-ui .k2-field-message[data-error][data-hint]::before {
+  content: attr(data-hint);
+  grid-row: 1;
+  grid-column: 1 / -1;
+  visibility: hidden;
 }
 /* the error's sign, on the first line of its words */
 .k2-ui .k2-field-message[data-error] > .k2-icon {

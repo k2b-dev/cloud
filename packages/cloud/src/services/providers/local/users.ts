@@ -75,7 +75,7 @@ export const create = async (params: {
       const rows = await tx<{ id: string }[]>`
       INSERT INTO auth.users (
         uid,
-        provider,
+        source,
         profile,
         mail,
         given_name,
@@ -86,7 +86,7 @@ export const create = async (params: {
       )
       VALUES (
         ${uid},
-        'local',
+        'core',
         ${params.profile},
         ${email},
         ${params.data.givenname ?? ""},
@@ -208,7 +208,7 @@ export const setProfile = async (params: {
 
     await tx`
     UPDATE auth.users
-    SET ${ordinaryAccountIdentity({ provider: "local", profile: params.profile })},
+    SET ${ordinaryAccountIdentity({ source: "core", profile: params.profile })},
         admin = ${admin},
         account_expires = ${params.accountExpires}
     WHERE id = ${params.id}::uuid

@@ -1,4 +1,4 @@
-import type { SettingFieldDef } from "./CoreSettingsForm.island";
+import type { SettingFieldDef } from "./setting-field";
 
 type SettingCopy = Pick<SettingFieldDef, "label" | "description"> & { placeholder?: string };
 
