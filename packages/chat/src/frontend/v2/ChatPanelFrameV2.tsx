@@ -15,7 +15,7 @@ import {
 } from "@k2b/ui/v2";
 import { type Accessor, createEffect, For, type JSX, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { chatMessages } from "../../messages";
-import type { ChatDetailV2, ChatFrameV2Props, ChatHeadButton } from "./ChatFrameV2";
+import { type ChatDetailV2, type ChatFrameV2Props, type ChatHeadButton, HeadButtons } from "./ChatFrameV2";
 import { CHAT_COLOR } from "./ChatListV2";
 import { chatV2Messages } from "./chat-v2-messages";
 
@@ -237,7 +237,7 @@ export default function ChatPanelFrameV2(props: ChatPanelFrameV2Props): JSX.Elem
                     end={
                       <>
                         {detail().tools?.()}
-                        <For each={detail().buttons}>{(button) => <HeadButton button={button} />}</For>
+                        <HeadButtons buttons={detail().buttons}>{(button) => <HeadButton button={button()} />}</HeadButtons>
                         <Show when={detail().menu?.length}>
                           <Menu label={v2().chatActions} items={detail().menu ?? []} />
                         </Show>

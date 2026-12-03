@@ -3679,6 +3679,7 @@ export function ChatWorkspaceView(
     const away = newAway();
     if (away)
       buttons.push({
+        key: "jump",
         label: t().jumpToNew,
         icon: away.direction === "above" ? "arrow-up" : "arrow-down",
         words: true,
@@ -3688,6 +3689,7 @@ export function ChatWorkspaceView(
     if (resource?.href)
       // the discussion's item and following it stay on the phone too, folded into "…" where the head has no room
       buttons.push({
+        key: "element",
         label: t().openInType({ title: resource.typeTitle }),
         icon: "external-link",
         href: resource.href,
@@ -3696,6 +3698,7 @@ export function ChatWorkspaceView(
       });
     if (system() && thread?.resource && thread.following !== undefined)
       buttons.push({
+        key: "follow",
         label: thread.following ? t().followOn : t().followOff,
         icon: thread.following ? "bell-ringing" : "bell-plus",
         words: true,
@@ -3705,6 +3708,7 @@ export function ChatWorkspaceView(
         onClick: () => void toggleFollow(current.id, thread.id, !thread.following),
       });
     buttons.push({
+      key: "info",
       label: t().chatInfo,
       keep: true,
       icon: "info-circle",

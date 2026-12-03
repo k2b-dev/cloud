@@ -181,9 +181,14 @@ test("Chat in the panel shows all chats again after Unread, moves the focus with
       await shows(panel.locator(DETAIL_HEAD), "Project planning").waitFor();
     }
     await panel.locator(DETAIL_HEAD).getByLabel("Chat info", { exact: true }).focus();
+    // A live rename computes the head anew; its deeds keep their buttons, so the focus stays on "Chat info".
+    fixture.backend.rename(read, "Projektplanung");
+    await shows(panel.locator(DETAIL_HEAD), "Projektplanung").waitFor();
+    await settled(page);
+    await focusOn("Chat info");
     await page.keyboard.press("Enter");
     await shows(panel.locator(DETAIL_HEAD), "Info").waitFor();
-    await focusOn("Project planning");
+    await focusOn("Projektplanung");
     // Escape goes back one pane, and the focus returns to what opened it; on the list Escape closes the panel.
     await page.keyboard.press("Escape");
     await focusOn("Chat info");
