@@ -70,6 +70,12 @@ export function trashSuite(host: Host) {
       const history = await base.audit("parent", first);
       expect(history.at(-1)!.after).toBeNull();
       expect(JSON.parse(String(history.at(-1)!.before))._trash).toBeDefined();
+      const marker = { id: first, revision: 1, _trash: rows[0]!.deletion };
+      expect(JSON.parse(String(history.at(-1)!.before))).toEqual(marker);
+      expect(JSON.parse(String(history[1]!.after))).toEqual(marker);
+      expect(JSON.parse(String(history.at(-1)!.before)).title).toBeUndefined();
+      // Earlier ordinary history remains; purge itself must not create another snapshot.
+      expect(JSON.parse(String(history[0]!.after)).title).toBe("First");
       await expect(base.tx(anna, [{ sql: "DELETE FROM grids_trash" }])).rejects.toMatchObject({ code: "statement" });
       await expect(base.store.transaction([{ sql: "DELETE FROM grids_trash" }])).rejects.toMatchObject({ code: "trash" });
     });
@@ -244,6 +250,23 @@ export function trashSuite(host: Host) {
       expect(checked).toBe(true);
       await base.delete(ben, "parent", id);
       expect((await base.getTrashed("parent", id))!.deletion.deletedBy).toBe(ben.id);
+    });
+
+    test("opening a previous trash format replaces snapshot-copying lifecycle triggers", async () => {
+      const base = await fresh();
+      const id = await base.insert(anna, "parent", { title: "Private contents" });
+      await base.store.transaction([
+        { sql: "UPDATE grids_meta SET value = '1' WHERE key = 'trash'" },
+        { sql: "DROP TRIGGER grids_trash_purge" },
+        { sql: "CREATE TRIGGER grids_trash_purge AFTER DELETE ON grids_trash BEGIN SELECT RAISE(ABORT, 'grids:old_trigger'); END" },
+      ]);
+      const opened = await GridsBase.open(base.store, frozenClock());
+      await opened.delete(ben, "parent", id);
+      await opened.purge(anna, "parent", id, { expectRevision: 1 });
+      const history = await opened.audit("parent", id);
+      expect(JSON.parse(String(history[1]!.after)).title).toBeUndefined();
+      expect(JSON.parse(String(history.at(-1)!.before)).title).toBeUndefined();
+      expect(await opened.store.query("SELECT value FROM grids_meta WHERE key = 'trash'")).toEqual([{ value: "2" }]);
     });
 
     test("final records refuse every delete with the reversal error, while a trashed reversal draft frees the original", async () => {

@@ -29,6 +29,7 @@ import { people } from "./people";
 import { attemptObject, PlatformHost } from "./platform-store";
 import { createRecord, deleteRecord, getRecord, recordPage, updateRecord } from "./records";
 import { addTable, changeFields, previewFields, removeTable, renameTable, setGroups, tableConfig } from "./tables";
+import { installPurgeGuard } from "./trash-contracts";
 
 const baseTest = testFor("database", "valkey", "rsql");
 /** A base that never restored lives in generation 0, in the object named by its id. */
@@ -67,6 +68,7 @@ describe("Grids v2 base directory", () => {
   beforeAll(async () => {
     if (!testInfra.database || !testInfra.rsql) return;
     database = await useMigratedDatabase("grids_v2_bases");
+    installPurgeGuard(async () => ({ ok: true, data: undefined }));
     clearProcessApplicationId();
     bindProcessApplicationId("grids");
     createAppEventTestHarness("grids", gridsCapabilities);

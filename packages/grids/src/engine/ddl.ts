@@ -546,7 +546,7 @@ export function bootstrap(schema: BaseSchema): Statement[] {
     for (const tr of tableTriggers(t, schema)) s.push({ sql: tr.sql });
   }
   s.push({
-    sql: `INSERT INTO grids_meta (key, value) VALUES ('format', '1'), ('files', '1'), ('trash', '1'), ('table_lifetimes', '1'), ('schema', ?)`,
+    sql: `INSERT INTO grids_meta (key, value) VALUES ('format', '1'), ('files', '1'), ('trash', '2'), ('table_lifetimes', '1'), ('schema', ?)`,
     params: [JSON.stringify(schema)],
   });
   return s;

@@ -237,7 +237,7 @@ async function change(
     return refused(error);
   } finally {
     // Whatever came of it, every change (also one that removed nothing) leaves the base with one backup.
-    if (attempted) await cleanBaseBackups(baseId);
+    if (attempted) await cleanBaseBackups(baseId, undefined, caller);
   }
 }
 

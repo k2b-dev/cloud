@@ -246,10 +246,17 @@
 .mail-rp .brief.warn .bh b {
   color: var(--k2-warn-ink);
 }
-/* the reply keeps the place of the resting composer, which brings its own 12 px above and below and 8 px from the edges;
-   the open box takes the same */
+/* the reply is a band of the reader (cloud-dev/mail-composer-v4 v2): it leaves the thread's edge and takes the whole
+   width, 12 px under the summary. Its other states (note, scheduled, in a window) keep their place 12 px above and
+   below and 8 px inside the thread's edge; the open band takes that room back and stands where the resting one stood. */
+.mail-rp .reply {
+  margin: 12px calc(-1 * var(--k2-edge)) 0;
+}
 .mail-rp .reply .open {
-  padding: 12px 8px;
+  padding: 12px calc(var(--k2-edge) + 8px);
+}
+.mail-rp .reply .mail-reply-box-frame[data-presentation="frame"] > :is(.mail-reply-frame, [data-mail-reply-box="pending"]:not(section)) {
+  margin: -12px calc(-1 * (var(--k2-edge) + 8px));
 }
 .mail-rp .msg {
   padding: 14px 0;

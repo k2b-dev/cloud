@@ -187,7 +187,8 @@ export const v2Messages = i18n.define({
       rowActions: ({ name }: { name: string }) => `Actions for ${name}`,
       deleteRecord: "Delete",
       deleteQuestion: ({ name }: { name: string }) => `Delete ${name}?`,
-      deleteDetail: "It goes to the trash and can be brought back from there for 30 days.",
+      deleteDetail:
+        "It goes to the trash. It can be restored until an administrator permanently deletes it after checking holds and retention.",
       deleted: ({ name }: { name: string }) => `${name} deleted`,
       noneForFilters: ({ table }: { table: string }) => `No ${table} for these filters`,
       fewerFilters: "With fewer filters you find more.",
@@ -374,7 +375,8 @@ export const v2Messages = i18n.define({
       rowActions: ({ name }: { name: string }) => `Aktionen für ${name}`,
       deleteRecord: "Löschen",
       deleteQuestion: ({ name }: { name: string }) => `${name} löschen?`,
-      deleteDetail: "Der Datensatz kommt in den Papierkorb und lässt sich dort 30 Tage lang zurückholen.",
+      deleteDetail:
+        "Der Datensatz kommt in den Papierkorb. Er lässt sich zurückholen, bis ein Administrator ihn nach Prüfung von Aufbewahrung und Sperren endgültig löscht.",
       deleted: ({ name }: { name: string }) => `${name} gelöscht`,
       noneForFilters: ({ table }: { table: string }) => `Keine ${table} für diese Filter`,
       fewerFilters: "Mit weniger Filtern findest du mehr.",

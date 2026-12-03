@@ -1,5 +1,6 @@
 import { sql } from "@k2b/cloud";
-import { hasPermission, lockAccessMutationAuthority } from "@k2b/cloud/server";
+import { hasPermission, lockAccessMutationAuthority, userFromActor } from "@k2b/cloud/server";
+import { audit } from "@k2b/cloud/services";
 import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
 import { z } from "zod";
 import type { GridsBase, Row } from "../engine/base";
@@ -410,6 +411,16 @@ export const purgeRecord = async (
       );
       if (!allowed.ok) return allowed;
       await opened.data.purge({ id: actorIdOf(caller.actor) }, table, Number(record), { expectRevision: input.revision });
+      await audit.record(
+        {
+          action: "grids.v2_record.purge",
+          outcome: "allowed",
+          actor: { userId: userFromActor(caller.actor)?.id, uid: actorIdOf(caller.actor) },
+          target: { type: "grids_v2_base", id: baseId },
+          metadata: { table, record, deletionId: saved.deletion.deletionId },
+        },
+        tx,
+      );
       return ok();
     } catch (error) {
       return refused(error, t);

@@ -91,7 +91,7 @@ export class GridsBase {
   /** Open an existing base: its schema is read from the file and checked like any schema from outside. */
   static async open(store: BaseStore, clock: () => string) {
     const [row] = await store.query(
-      "SELECT value, (SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name IN ('grids_context_schema', 'grids_context_retired')) = 2 AS guarded, (SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name GLOB 'grids_*_record_id') AS identities, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'retired') AS retired, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'files' AND value = '1') AS files, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'trash' AND value = '1') AS trash, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'trashed') AS trashed, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'table_lifetimes') AS lifetimes FROM grids_meta WHERE key = 'schema'",
+      "SELECT value, (SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name IN ('grids_context_schema', 'grids_context_retired')) = 2 AS guarded, (SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name GLOB 'grids_*_record_id') AS identities, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'retired') AS retired, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'files' AND value = '1') AS files, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'trash' AND value = '2') AS trash, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'trashed') AS trashed, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'table_lifetimes') AS lifetimes FROM grids_meta WHERE key = 'schema'",
     );
     if (!row) throw new GridsDbError("not a Grids base", "not_found");
     if (row.trashed) throw new GridsDbError("the base is in the trash", "trashed");
@@ -123,9 +123,10 @@ export class GridsBase {
         { sql: trashInstallGuard.replace("CREATE TRIGGER ", "CREATE TRIGGER IF NOT EXISTS ") },
         { sql: "INSERT INTO grids_meta (key, value) VALUES ('trash_install', '1') ON CONFLICT (key) DO NOTHING" },
       ]);
-      await store.transaction(
-        trashTables(AUDIT_ID).map((sql) => ({ sql: sql.replace(/^CREATE (TABLE|TRIGGER) /, "CREATE $1 IF NOT EXISTS ") })),
-      );
+      await store.transaction([
+        { sql: "DROP TRIGGER IF EXISTS grids_trash_purge" },
+        ...trashTables(AUDIT_ID).map((sql) => ({ sql: sql.replace(/^CREATE (TABLE|TRIGGER) /, "CREATE $1 IF NOT EXISTS ") })),
+      ]);
       for (const t of schema.tables) {
         const changed = tableTriggers(t, schema).filter((tr) =>
           ["record_id", "ins_stamp", "lock_del", "audit_ins", "audit_del"].some((suffix) => tr.name === `grids_${t.name}_${suffix}`),
@@ -133,7 +134,7 @@ export class GridsBase {
         await store.transaction(changed.flatMap((tr) => [{ sql: `DROP TRIGGER IF EXISTS ${q(tr.name)}` }, { sql: tr.sql }]));
       }
       await store.transaction([
-        { sql: "INSERT INTO grids_meta (key, value) VALUES ('trash', '1') ON CONFLICT (key) DO UPDATE SET value = '1'" },
+        { sql: "INSERT INTO grids_meta (key, value) VALUES ('trash', '2') ON CONFLICT (key) DO UPDATE SET value = '2'" },
         { sql: "DELETE FROM grids_meta WHERE key = 'trash_install'" },
       ]);
     }
@@ -1002,7 +1003,7 @@ export async function rebuildImport(
             "INSERT INTO grids_meta (key, value) SELECT 'record_floor', CAST(max(row_id) AS TEXT) FROM grids_trash HAVING count(*) > 0 ON CONFLICT (key) DO UPDATE SET value = CAST(max(CAST(grids_meta.value AS INTEGER), CAST(excluded.value AS INTEGER)) AS TEXT)",
           );
         }
-        out.run("INSERT INTO grids_meta (key, value) VALUES ('trash', '1') ON CONFLICT (key) DO UPDATE SET value = '1'");
+        out.run("INSERT INTO grids_meta (key, value) VALUES ('trash', '2') ON CONFLICT (key) DO UPDATE SET value = '2'");
         const hasFiles = src.query("SELECT name FROM sqlite_schema WHERE name IN ('grids_files', 'grids_file_chunks')").all().length;
         if (hasFiles) {
           if (!isTable("grids_files") || !isTable("grids_file_chunks"))

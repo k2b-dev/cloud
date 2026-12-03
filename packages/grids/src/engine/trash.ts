@@ -18,7 +18,7 @@ export const restoreAllowed = (table: string) =>
     AND NEW.created_by IS json_extract(d.record, '$.created_by'))`;
 
 export const tombstone = (alias: string) =>
-  `json_set(${alias}.record, '$._trash', json_object('deletionId', ${alias}.deletion_id, 'deletedAt', ${alias}.deleted_at, 'deletedBy', ${alias}.deleted_by))`;
+  `json_object('id', ${alias}.row_id, 'revision', ${alias}.revision, '_trash', json_object('deletionId', ${alias}.deletion_id, 'deletedAt', ${alias}.deleted_at, 'deletedBy', ${alias}.deleted_by))`;
 
 export const trashInstallGuard =
   "CREATE TRIGGER grids_context_trash_install BEFORE UPDATE ON grids_context WHEN NEW.actor IS NOT NULL AND EXISTS (SELECT 1 FROM grids_meta WHERE key = 'trash_install') BEGIN SELECT RAISE(ABORT, 'grids:unavailable'); END";
