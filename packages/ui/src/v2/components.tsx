@@ -961,8 +961,6 @@ const statusSign: Record<Status, string> = { ok: "circle-check", warn: "alert-ci
 export const StatusRow = (props: StatusRowProps) => {
   useStatusToolbar();
   const t = useUiMessages();
-  const filters = resolveChildren(() => props.filters);
-  const marks = resolveChildren(() => props.marks);
   // The bar's fold watches the row while entries are selected (the actions without room fold into "…" from the end,
   // the way out never), and on the phone (the end that has no room beside the shortened lead folds into one "+n",
   // the last first, which opens what it holds as a menu: a pressed chip is an entry with a check). Wider and without
@@ -992,116 +990,120 @@ export const StatusRow = (props: StatusRowProps) => {
       setFolded([]);
     });
   });
-  return (
-    <div class="k2-bar" data-k2-part="StatusRow" data-status-row="" data-selecting={selection() ? "" : undefined} ref={bar}>
-      <Show
-        when={selection()}
-        fallback={
-          <>
-            <div class="k2-bar-start">
-              <Show when={props.select}>
-                {(select) => <MarkCheck label={select().label} checked={select().checked} onChange={select().onChange} />}
+  // The row without a selection. Its filters and marks are made only while it shows: a page whose server sent the
+  // selection makes none of them as it comes alive, so it finds no part the server never sent (hydration).
+  const Plain = () => {
+    const filters = resolveChildren(() => props.filters);
+    const marks = resolveChildren(() => props.marks);
+    return (
+      <>
+        <div class="k2-bar-start">
+          <Show when={props.select}>
+            {(select) => <MarkCheck label={select().label} checked={select().checked} onChange={select().onChange} />}
+          </Show>
+          <Show when={props.status}>
+            {(status) => (
+              <span class="k2-status-sign" data-status={status()}>
+                <Icon name={statusSign[status()]} />
+              </span>
+            )}
+          </Show>
+          {/* where the lead is cut with "…", its whole statement stays as a hint on hover */}
+          <span class="k2-status-lead" title={props.lead}>
+            <Show when={props.href !== undefined && !props.status} fallback={props.lead}>
+              <Dynamic component={linkOr(props.href, "span")} class="k2-number-link" href={props.href} onNavigate={props.onNavigate}>
+                <span class="k2-number-link-value">{props.lead}</span>
+                <span aria-hidden="true">›</span>
+              </Dynamic>
+            </Show>
+          </span>
+          {/* the place of the loading mark is there while the row can refresh, so the mark moves nothing */}
+          <Show when={props.loading !== undefined}>
+            <span class="k2-status-busy" role="status">
+              <Show when={props.loading}>
+                <Icon name="loader-2" />
+                <span class="k2-hidden-text">{t().loading}</span>
               </Show>
-              <Show when={props.status}>
-                {(status) => (
-                  <span class="k2-status-sign" data-status={status()}>
-                    <Icon name={statusSign[status()]} />
+            </span>
+          </Show>
+          <Show when={holdsContent(marks)}>
+            <span class="k2-status-marks">{marks()}</span>
+          </Show>
+          <Show when={props.facts?.length}>
+            <span class="k2-status-facts">
+              <For each={props.facts}>
+                {(fact) => (
+                  <span
+                    class="k2-fact"
+                    ref={(element) => {
+                      onMount(() => {
+                        if (fact.href === undefined) return;
+                        const parent = element.parentElement!;
+                        let frame = 0;
+                        const measure = () => {
+                          frame = 0;
+                          const box = element.getBoundingClientRect();
+                          const limit = parent.getBoundingClientRect();
+                          element.inert = box.top >= limit.bottom - 1;
+                        };
+                        const later = () => {
+                          frame ||= requestAnimationFrame(measure);
+                        };
+                        const sizes = new ResizeObserver(later);
+                        sizes.observe(parent);
+                        sizes.observe(element);
+                        measure();
+                        onCleanup(() => {
+                          cancelAnimationFrame(frame);
+                          sizes.disconnect();
+                        });
+                      });
+                    }}
+                  >
+                    {fact.before ?? ""}
+                    {fact.before && fact.value !== undefined ? " " : ""}
+                    <Show when={fact.value !== undefined}>
+                      <b>
+                        <Show when={fact.href !== undefined} fallback={fact.value}>
+                          <Dynamic
+                            component={linkOr(fact.href, "span")}
+                            class="k2-number-link"
+                            href={fact.href}
+                            onNavigate={fact.onNavigate}
+                            aria-label={[fact.before, fact.value, fact.after].filter((word) => word !== undefined).join(" ")}
+                          >
+                            <span class="k2-number-link-value">{fact.value}</span>
+                            <span aria-hidden="true">›</span>
+                          </Dynamic>
+                        </Show>
+                      </b>
+                    </Show>
+                    {fact.after ? ` ${fact.after}` : ""}
                   </span>
                 )}
-              </Show>
-              {/* where the lead is cut with "…", its whole statement stays as a hint on hover */}
-              <span class="k2-status-lead" title={props.lead}>
-                <Show when={props.href !== undefined && !props.status} fallback={props.lead}>
-                  <Dynamic component={linkOr(props.href, "span")} class="k2-number-link" href={props.href} onNavigate={props.onNavigate}>
-                    <span class="k2-number-link-value">{props.lead}</span>
-                    <span aria-hidden="true">›</span>
-                  </Dynamic>
-                </Show>
+              </For>
+            </span>
+          </Show>
+        </div>
+        <Show when={holdsContent(filters)}>
+          <div class="k2-bar-end">
+            {filters()}
+            <Show when={folded().length > 0}>
+              <span class="k2-bar-fold">
+                <Menu items={folded()}>
+                  <span aria-hidden="true">+{folded().length}</span>
+                  <span class="k2-hidden-text">{t().moreFilters({ count: folded().length })}</span>
+                </Menu>
               </span>
-              {/* the place of the loading mark is there while the row can refresh, so the mark moves nothing */}
-              <Show when={props.loading !== undefined}>
-                <span class="k2-status-busy" role="status">
-                  <Show when={props.loading}>
-                    <Icon name="loader-2" />
-                    <span class="k2-hidden-text">{t().loading}</span>
-                  </Show>
-                </span>
-              </Show>
-              <Show when={holdsContent(marks)}>
-                <span class="k2-status-marks">{marks()}</span>
-              </Show>
-              <Show when={props.facts?.length}>
-                <span class="k2-status-facts">
-                  <For each={props.facts}>
-                    {(fact) => (
-                      <span
-                        class="k2-fact"
-                        ref={(element) => {
-                          onMount(() => {
-                            if (fact.href === undefined) return;
-                            const parent = element.parentElement!;
-                            let frame = 0;
-                            const measure = () => {
-                              frame = 0;
-                              const box = element.getBoundingClientRect();
-                              const limit = parent.getBoundingClientRect();
-                              element.inert = box.top >= limit.bottom - 1;
-                            };
-                            const later = () => {
-                              frame ||= requestAnimationFrame(measure);
-                            };
-                            const sizes = new ResizeObserver(later);
-                            sizes.observe(parent);
-                            sizes.observe(element);
-                            measure();
-                            onCleanup(() => {
-                              cancelAnimationFrame(frame);
-                              sizes.disconnect();
-                            });
-                          });
-                        }}
-                      >
-                        {fact.before ?? ""}
-                        {fact.before && fact.value !== undefined ? " " : ""}
-                        <Show when={fact.value !== undefined}>
-                          <b>
-                            <Show when={fact.href !== undefined} fallback={fact.value}>
-                              <Dynamic
-                                component={linkOr(fact.href, "span")}
-                                class="k2-number-link"
-                                href={fact.href}
-                                onNavigate={fact.onNavigate}
-                                aria-label={[fact.before, fact.value, fact.after].filter((word) => word !== undefined).join(" ")}
-                              >
-                                <span class="k2-number-link-value">{fact.value}</span>
-                                <span aria-hidden="true">›</span>
-                              </Dynamic>
-                            </Show>
-                          </b>
-                        </Show>
-                        {fact.after ? ` ${fact.after}` : ""}
-                      </span>
-                    )}
-                  </For>
-                </span>
-              </Show>
-            </div>
-            <Show when={holdsContent(filters)}>
-              <div class="k2-bar-end">
-                {filters()}
-                <Show when={folded().length > 0}>
-                  <span class="k2-bar-fold">
-                    <Menu items={folded()}>
-                      <span aria-hidden="true">+{folded().length}</span>
-                      <span class="k2-hidden-text">{t().moreFilters({ count: folded().length })}</span>
-                    </Menu>
-                  </span>
-                </Show>
-              </div>
             </Show>
-          </>
-        }
-      >
+          </div>
+        </Show>
+      </>
+    );
+  };
+  return (
+    <div class="k2-bar" data-k2-part="StatusRow" data-status-row="" data-selecting={selection() ? "" : undefined} ref={bar}>
+      <Show when={selection()} fallback={<Plain />}>
         {(selection) => (
           <>
             <div class="k2-bar-start">
@@ -1115,7 +1117,10 @@ export const StatusRow = (props: StatusRowProps) => {
             {/* the actions fold from the end into "…" where they have no room (the bar's fold), the way out never; in a
                 narrow column they keep only their symbols first, the way out its ×; the words stay their names */}
             <div class="k2-bar-end">
-              <For each={selection().actions}>{(action) => <ActionButton action={action} titled />}</For>
+              {/* laid out as its contents; before the first fit it shows only the actions with room (v2.css) */}
+              <span class="k2-status-acts">
+                <For each={selection().actions}>{(action) => <ActionButton action={action} titled />}</For>
+              </span>
               <Show when={folded().length > 0}>
                 <span class="k2-bar-fold">
                   <Menu items={folded()} />

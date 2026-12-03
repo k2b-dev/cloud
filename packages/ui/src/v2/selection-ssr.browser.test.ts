@@ -6,6 +6,7 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-selection-ssr.client";
+import { measureV2Layout } from "./testing";
 
 // A pane that is dirty and has entries chosen as the page loads: the server's picture already shows the one floating
 // bar (the UnsavedBar) and what is chosen in the status row, whichever of the two bars comes first, and the page that
@@ -16,10 +17,11 @@ let client: string;
 type Render = () => { html: string; script: string };
 let render: Render;
 let renderChosen: Render;
+let renderJoined: Render;
 beforeAll(async () => {
   const server = resolve(mkdtempSync(resolve(tmpdir(), "k2-selection-ssr-")), "_ssr/server.js");
   await Bun.write(server, await bundleV2Entry("v2-selection-ssr.server.tsx", "ssr"));
-  ({ render, renderChosen } = await import(server));
+  ({ render, renderChosen, renderJoined } = await import(server));
   [browser, client] = await Promise.all([launchBrowser(), bundleV2Entry("v2-selection-ssr.client.tsx", "dom")]);
 }, launchHookMs);
 afterAll(async () => {
@@ -112,5 +114,60 @@ for (const width of [1440, 390])
       expect(errors).toEqual([]);
     } finally {
       await context.close();
+    }
+  });
+
+/** Where a part of the status row of a selection reaches out of the row, lies on another, or on a deed of the head. */
+const inRow = (page: Page) =>
+  page.evaluate(() => {
+    const row = document.querySelector<HTMLElement>('[data-k2-part="StatusRow"][data-selecting]');
+    if (!row) return ["no status row of a selection"];
+    const edge = row.getBoundingClientRect();
+    const acts = row.querySelector(".k2-status-acts");
+    const lineEnd = acts && getComputedStyle(acts).display !== "contents" ? acts.getBoundingClientRect().bottom : Number.POSITIVE_INFINITY;
+    const name = (part: HTMLElement) => part.getAttribute("aria-label") || part.textContent?.trim() || part.className;
+    // the actions that wrapped out of sight before the first fit do not count
+    const parts = [...row.querySelectorAll<HTMLElement>(".k2-btn, .k2-status-lead")]
+      .filter((part) => part.getClientRects().length > 0)
+      .filter((part) => !part.closest(".k2-status-acts") || part.getBoundingClientRect().top < lineEnd - 0.5);
+    const head = [...document.querySelectorAll<HTMLElement>('[data-slot="head"] .k2-btn')].filter(
+      (part) => !row.contains(part) && part.getClientRects().length > 0,
+    );
+    const found: string[] = [];
+    for (const [index, part] of parts.entries()) {
+      const box = part.getBoundingClientRect();
+      if (box.left < edge.left - 0.5 || box.right > edge.right + 0.5) found.push(`${name(part)} reaches out of the row`);
+      for (const other of [...parts.slice(index + 1), ...head]) {
+        const near = other.getBoundingClientRect();
+        if (box.right > near.left + 0.5 && box.left < near.right - 0.5 && box.bottom > near.top && box.top < near.bottom)
+          found.push(`${name(part)} lies on ${name(other)}`);
+      }
+    }
+    return found;
+  });
+
+for (const width of [1440, 1280])
+  test(`${width}: dirty with entries chosen in the head's one row: before the page is alive the status row shows whole deeds only, none over the way out or the head's deed`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    page.setDefaultTimeout(3000);
+    const errors = pageErrors(page);
+    try {
+      const sent = renderJoined();
+      await page.setContent(
+        `<!doctype html><html lang="de"><head><meta charset="utf-8">${sent.script}<style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root">${sent.html}</div></body></html>`,
+      );
+      // settled: the server's picture before the page is alive is the subject here
+      expect(await inRow(page)).toEqual([]);
+      // settled: the server's picture before the page is alive is the subject here
+      expect((await measureV2Layout(page, { root: ".k2-ws" })).problems).toEqual([]);
+      await page.evaluate(() => Object.assign(window, { __k2SelJoined: true }));
+      await page.addScriptTag({ content: client });
+      await page.waitForFunction(() => window.__k2Hydrated === true);
+      await settled(page);
+      expect(await inRow(page)).toEqual([]);
+      expect((await measureV2Layout(page, { root: ".k2-ws" })).problems).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
     }
   });

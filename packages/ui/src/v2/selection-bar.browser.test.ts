@@ -319,7 +319,7 @@ test("1440: chosen and changed as the page opens, the status row keeps the deeds
       await row.getByText("7 ausgewählt", { exact: true }).waitFor();
       await settled(page);
       const shown = await row.evaluate((element) =>
-        [...element.querySelectorAll<HTMLElement>(".k2-bar-end > .k2-btn:not([aria-haspopup])")]
+        [...element.querySelectorAll<HTMLElement>(".k2-status-acts > .k2-btn:not([aria-haspopup])")]
           .filter((button) => button.getClientRects().length > 0 && !button.hasAttribute("data-k2-folded"))
           .map((button) => button.textContent?.trim()),
       );

@@ -705,7 +705,7 @@ test('the selection bar\'s first frame: the "…" right after the last action, n
               requestAnimationFrame(() => {
                 const row = document.querySelector('[data-k2-part="StatusRow"]')!;
                 const box = row.getBoundingClientRect();
-                const actions = [...row.querySelectorAll<HTMLElement>(".k2-bar-end > .k2-btn")];
+                const actions = [...row.querySelectorAll<HTMLElement>(".k2-bar-end > .k2-btn, .k2-status-acts > .k2-btn")];
                 const inSight = (action: HTMLElement) => {
                   const rect = action.getBoundingClientRect();
                   return rect.top >= box.top - 0.5 && rect.bottom <= box.bottom + 0.5;

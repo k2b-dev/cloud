@@ -7517,12 +7517,27 @@
   display: flex;
   margin-left: auto;
 }
+/* The actions stand in the end as its own parts (the fold reads them so). Before the bar's first fit (the server's
+   picture, a page not yet alive) they are one line of their own, and the ones without room wrap out of sight: only
+   whole actions show, and none lies over the way out. */
+.k2-ui .k2-bar[data-selecting] > .k2-bar-end > .k2-status-acts {
+  display: contents;
+}
+.k2-ui .k2-bar[data-selecting]:not([data-k2-fitted], [data-k2-measuring]) > .k2-bar-end > .k2-status-acts {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  gap: inherit;
+  min-width: 0;
+  height: var(--k2-h-control-small);
+  overflow: hidden;
+}
 @container k2-status (max-width: 599px) {
-  .k2-ui .k2-bar[data-selecting] > .k2-bar-end > .k2-btn:not([data-variant]):has(> .k2-icon) {
+  .k2-ui .k2-bar[data-selecting] > .k2-bar-end > .k2-status-acts > .k2-btn:not([data-variant]):has(> .k2-icon) {
     width: var(--k2-h-control-small);
     padding: 0;
   }
-  .k2-ui .k2-bar[data-selecting] > .k2-bar-end > .k2-btn:not([data-variant]):has(> .k2-icon) > .k2-btn-label {
+  .k2-ui .k2-bar[data-selecting] > .k2-bar-end > .k2-status-acts > .k2-btn:not([data-variant]):has(> .k2-icon) > .k2-btn-label {
     position: absolute;
     width: 1px;
     height: 1px;
