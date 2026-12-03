@@ -9029,7 +9029,8 @@
   border-radius: var(--k2-r-card);
 }
 .k2-ui .k2-menu[data-columns]:not([data-presentation="sheet"]) .k2-mi {
-  height: 34px;
+  height: auto;
+  min-height: 34px;
   border-radius: calc(var(--k2-r-card) - 8px);
 }
 .k2-ui .k2-menu[data-columns]:not([data-presentation="sheet"]) .k2-mh {
