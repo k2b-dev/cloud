@@ -892,6 +892,20 @@ describe("Mail on the v2", () => {
           same: true,
         });
         await settled(page);
+        // still shown once everything has settled, and over the top of the view
+        const settledLine = await page.evaluate((pane) => {
+          const root = document.querySelector<HTMLElement>(pane)!;
+          const line = root.querySelector<HTMLElement>(".k2-ohead-line")!;
+          const box = line.getBoundingClientRect();
+          const middle = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+          return {
+            rolled: root.hasAttribute("data-head-rolled"),
+            opacity: getComputedStyle(line).opacity,
+            onTop: Boolean(middle && line.contains(middle)),
+            scrolled: root.querySelector<HTMLElement>(":scope > .k2-scroll")!.scrollTop > 0,
+          };
+        }, pane);
+        expect(settledLine).toEqual({ rolled: true, opacity: "1", onTop: true, scrolled: true });
         if (shots) await page.screenshot({ path: `${shots}/head-scrolled-light-${width}.png` });
         expect(errorsOf.get(page)).toEqual([]);
       } finally {

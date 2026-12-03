@@ -172,7 +172,13 @@ for (const width of [1440, 390]) {
                 box.width > 0 && box.left >= room.left && box.right <= room.right + 0.5 && box.top >= room.top && box.bottom <= room.bottom
               );
             }).length;
-            return { cut: title.scrollWidth > title.clientWidth + 0.5, facts };
+            // a fact on the shown row stands there whole: none is cut at the row's end
+            const halves = [...line.querySelectorAll<HTMLElement>(".k2-ohead-line-fact")].filter((fact) => {
+              const box = fact.getBoundingClientRect();
+              return box.top < room.bottom && box.right > room.right + 0.5;
+            }).length;
+            const detail = [room.left, room.right, room.top, room.bottom, ...[...line.querySelectorAll<HTMLElement>(".k2-ohead-line-fact")].map((fact) => { const b = fact.getBoundingClientRect(); return [fact.textContent, b.left, b.right, b.top].join("|"); })];
+            return { cut: title.scrollWidth > title.clientWidth + 0.5, facts, halves, detail };
           },
           { pane, name },
         );
@@ -180,10 +186,14 @@ for (const width of [1440, 390]) {
         // a name that fills most of the line: whole, and the facts that no longer fit beside it are gone
         const long = await measure("Angebot Eichenplatten – Liefertermin für die Werkstatt Nord, Haus am Hang und Café Linde");
         expect(long.cut).toBe(false);
+        expect(long).toMatchObject({ halves: 0 });
       }
       // a name longer than the line: cut, and no fact stands beside it
       const endless = await measure("Angebot Eichenplatten – Liefertermin ".repeat(12));
-      expect(endless).toEqual({ cut: true, facts: 0 });
+      expect(endless).toMatchObject({ cut: true, facts: 0, halves: 0 });
+      // name lengths between: whatever stands beside the name stands whole
+      for (const words of ["Angebot Eichenplatten – Liefertermin", "Angebot Eichenplatten – Liefertermin für die Werkstatt Nord"])
+        expect(await measure(words)).toMatchObject({ halves: 0 });
     });
   });
 
@@ -198,6 +208,14 @@ for (const width of [1440, 390]) {
       expect(found.line).toBe(width < 768 ? 44 : 56);
       expect(found.tabs).toBe(found.line);
       expect(found.scroll).toBe(width < 768 ? 44 : 0);
+      // the line is what the person sees there: nothing (the pane's way back) lies over it
+      const onTop = await page.evaluate((pane) => {
+        const line = document.querySelector<HTMLElement>(`${pane} .k2-ohead-line`)!;
+        const box = line.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        return hit !== null && line.contains(hit);
+      }, pane);
+      expect(onTop).toBe(true);
       const line = await page.evaluate((pane) => {
         const line = document.querySelector<HTMLElement>(`${pane} .k2-ohead-line`)!;
         const shown = (selector: string) =>
