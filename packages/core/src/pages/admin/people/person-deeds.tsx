@@ -1,4 +1,5 @@
 import type { PersonRecord } from "@k2b/cloud/contracts";
+import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Button, Check, Choice, DateInput, Dialog, Field, Input, Lookup, type LookupLoad, Notice, Text } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
@@ -63,14 +64,12 @@ export function NewPersonDialog(props: {
   const [lastDay, setLastDay] = createSignal("");
   const [invite, setInvite] = createSignal(true);
   const [tried, setTried] = createSignal(false);
-  const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const missing = (value: string) => (tried() && !value.trim() ? t().required : undefined);
   const mailMissing = () => tried() && kind() === "guest" && !email().trim();
   const submit = async () => {
     setTried(true);
-    if (busy() || !givenname().trim() || !sn().trim() || mailMissing()) return;
-    setBusy(true);
+    if (!givenname().trim() || !sn().trim() || mailMissing()) return;
     setError(null);
     const answer = await personDeed<{ id: string }>(
       "POST",
@@ -86,10 +85,12 @@ export function NewPersonDialog(props: {
       },
       t().notDone,
     );
-    setBusy(false);
     if (answer.ok) props.close(answer.data.id);
     else setError(answer.message);
   };
+  // one call at a time; the button turns busy while it runs
+  const sending = mutation.create({ mutation: (_: void) => submit(), onError: () => setError(t().notDone) });
+  const busy = sending.loading;
   return (
     <Dialog
       title={kind() === "guest" ? t().newGuest : t().newPerson}
@@ -102,7 +103,7 @@ export function NewPersonDialog(props: {
           <Button onClick={() => props.close(null)} disabled={busy()}>
             {t().cancel}
           </Button>
-          <Button variant="primary" icon="check" busy={busy()} onClick={() => void submit()}>
+          <Button variant="primary" icon="check" mutation={sending} failed={false} action={() => void sending.mutate()}>
             {kind() === "guest" ? t().createGuest : t().createPerson}
           </Button>
         </>
@@ -154,13 +155,11 @@ export function EditPersonDialog(props: { t: PeopleMessages; record: PersonRecor
   const [email, setEmail] = createSignal(props.record.mail ?? "");
   const [lastDay, setLastDay] = createSignal(dayOf(props.record.expires));
   const [tried, setTried] = createSignal(false);
-  const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const missing = (value: string) => (tried() && !value.trim() ? t().required : undefined);
   const save = async () => {
     setTried(true);
-    if (busy() || !givenname().trim() || !sn().trim()) return;
-    setBusy(true);
+    if (!givenname().trim() || !sn().trim()) return;
     setError(null);
     const address = email().trim();
     const edited = await personDeed(
@@ -180,10 +179,12 @@ export function EditPersonDialog(props: { t: PeopleMessages; record: PersonRecor
       edited.ok && lastDay() !== dayOf(props.record.expires)
         ? await personDeed("PUT", `/${props.record.id}/last-day`, { lastDay: lastDay() || null }, t().notDone)
         : edited;
-    setBusy(false);
     if (ended.ok) props.close(true);
     else setError(ended.message);
   };
+  // one call at a time; the button turns busy while it runs
+  const sending = mutation.create({ mutation: (_: void) => save(), onError: () => setError(t().notDone) });
+  const busy = sending.loading;
   return (
     <Dialog
       title={t().editTitle({ name: props.record.name })}
@@ -196,7 +197,7 @@ export function EditPersonDialog(props: { t: PeopleMessages; record: PersonRecor
           <Button onClick={() => props.close(false)} disabled={busy()}>
             {t().cancel}
           </Button>
-          <Button variant="primary" icon="check" busy={busy()} onClick={() => void save()}>
+          <Button variant="primary" icon="check" mutation={sending} failed={false} action={() => void sending.mutate()}>
             {t().save}
           </Button>
         </>
@@ -252,7 +253,6 @@ export function ExtendDialog(props: {
   const [choice, setChoice] = createSignal("3");
   const [day, setDay] = createSignal(shifted(3));
   const target = () => (choice() === "3" ? shifted(3) : choice() === "12" ? shifted(12) : day());
-  const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   // a calendar day in the page's language; the day is a name already, so no time zone moves it
   const words = (iso: string) =>
@@ -260,13 +260,14 @@ export function ExtendDialog(props: {
       new Date(`${iso}T00:00:00Z`),
     );
   const save = async () => {
-    if (busy() || !target()) return;
-    setBusy(true);
+    if (!target()) return;
     const answer = await personDeed("PUT", `/${props.record.id}/last-day`, { lastDay: target() }, t().notDone);
-    setBusy(false);
     if (answer.ok) props.close(true);
     else setError(answer.message);
   };
+  // one call at a time; the button turns busy while it runs
+  const sending = mutation.create({ mutation: (_: void) => save(), onError: () => setError(t().notDone) });
+  const busy = sending.loading;
   return (
     <Dialog
       title={t().extendTitle}
@@ -279,7 +280,7 @@ export function ExtendDialog(props: {
           <Button onClick={() => props.close(false)} disabled={busy()}>
             {t().cancel}
           </Button>
-          <Button variant="primary" icon="check" busy={busy()} onClick={() => void save()}>
+          <Button variant="primary" icon="check" mutation={sending} failed={false} action={() => void sending.mutate()}>
             {target() ? t().extendUntil({ day: words(target()) }) : t().extend}
           </Button>
         </>

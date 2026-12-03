@@ -1,4 +1,5 @@
 import { groupDisplayName } from "@k2b/cloud/shared";
+import { mutation } from "@k2b/stdlib/solid";
 import { Button, Dialog, Field, Input, Lookup, type LookupLoad, Notice } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import { z } from "zod";
@@ -109,7 +110,6 @@ export function AddEntriesDialog(props: {
   close: (added: number) => void;
 }) {
   const [chosen, setChosen] = createSignal<string[]>([]);
-  const [busy, setBusy] = createSignal(false);
   const [added, setAdded] = createSignal(0);
   const [report, setReport] = createSignal<string | null>(null);
   const names = new Map<string, string>();
@@ -119,9 +119,7 @@ export function AddEntriesDialog(props: {
       return result;
     });
   const submit = async () => {
-    if (busy()) return;
     if (chosen().length === 0) return setReport(props.t.chooseFirst);
-    setBusy(true);
     setReport(null);
     const refused: string[] = [];
     let now = 0;
@@ -133,10 +131,12 @@ export function AddEntriesDialog(props: {
       if (result.ok || result.status === 409) setChosen((keys) => keys.filter((entry) => entry !== key));
     }
     setAdded((count) => count + now);
-    setBusy(false);
     if (refused.length === 0) return props.close(added());
     setReport([now > 0 ? props.t.addedSome({ count: now }) : "", ...refused].filter(Boolean).join(" "));
   };
+  // one call at a time; the button turns busy while it runs
+  const sending = mutation.create({ mutation: (_: void) => submit(), onError: () => setReport(props.t.notDone) });
+  const busy = sending.loading;
   const close = () => {
     if (!busy()) props.close(added());
   };
@@ -152,7 +152,7 @@ export function AddEntriesDialog(props: {
           <Button onClick={close} disabled={busy()}>
             {report() ? props.t.done : props.t.cancel}
           </Button>
-          <Button variant="primary" icon="plus" busy={busy()} onClick={() => void submit()}>
+          <Button variant="primary" icon="plus" mutation={sending} failed={false} action={() => void sending.mutate()}>
             {props.t.addChosen({ count: chosen().length })}
           </Button>
         </>
@@ -182,7 +182,6 @@ export function NewGroupDialog(props: {
   const [description, setDescription] = createSignal("");
   const [members, setMembers] = createSignal<string[]>([]);
   const [managers, setManagers] = createSignal<string[]>([]);
-  const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const short = () =>
     name()
@@ -191,28 +190,25 @@ export function NewGroupDialog(props: {
       .replace(/[_ ]/g, "-")
       .replace(/[^a-z0-9-]/g, "");
   const submit = async () => {
-    if (busy()) return;
     if (!short()) return setError(props.t.nameNeeded);
     if (description().length > DESCRIPTION_MAX) return setError(props.t.descriptionTooLong);
-    setBusy(true);
     setError(null);
-    try {
-      const response = await fetch(BASE, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: short(), description: description().trim() || undefined }),
-      }).catch(() => null);
-      const body = (await response?.json().catch(() => null)) as { id?: string; message?: string } | null;
-      if (!response?.ok || !body?.id) return setError(body?.message ?? props.t.notDone);
-      const id = body.id;
-      // the group stands; whoever could not be added is named on its record by their absence, and the person adds them there
-      for (const key of members()) await addEntry(id, "members", entryOf(key));
-      for (const key of managers()) await addEntry(id, "managers", entryOf(key));
-      props.close(id);
-    } finally {
-      setBusy(false);
-    }
+    const response = await fetch(BASE, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: short(), description: description().trim() || undefined }),
+    }).catch(() => null);
+    const body = (await response?.json().catch(() => null)) as { id?: string; message?: string } | null;
+    if (!response?.ok || !body?.id) return setError(body?.message ?? props.t.notDone);
+    const id = body.id;
+    // the group stands; whoever could not be added is named on its record by their absence, and the person adds them there
+    for (const key of members()) await addEntry(id, "members", entryOf(key));
+    for (const key of managers()) await addEntry(id, "managers", entryOf(key));
+    props.close(id);
   };
+  // one call at a time; the button turns busy while it runs
+  const sending = mutation.create({ mutation: (_: void) => submit(), onError: () => setError(props.t.notDone) });
+  const busy = sending.loading;
   return (
     <Dialog
       title={props.t.newGroup}
@@ -225,7 +221,7 @@ export function NewGroupDialog(props: {
           <Button onClick={() => props.close(null)} disabled={busy()}>
             {props.t.cancel}
           </Button>
-          <Button variant="primary" icon="check" busy={busy()} onClick={() => void submit()}>
+          <Button variant="primary" icon="check" mutation={sending} failed={false} action={() => void sending.mutate()}>
             {props.t.createGroup}
           </Button>
         </>
@@ -268,17 +264,16 @@ export function EditGroupDialog(props: {
   close: (saved: boolean) => void;
 }) {
   const [description, setDescription] = createSignal(props.description ?? "");
-  const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const save = async () => {
-    if (busy()) return;
     if (description().length > DESCRIPTION_MAX) return setError(props.t.descriptionTooLong);
-    setBusy(true);
     const result = await deed("PATCH", `/${props.id}`, { description: description().trim() }, props.t.notDone);
-    setBusy(false);
     if (result.ok) props.close(true);
     else setError(result.message);
   };
+  // one call at a time; the button turns busy while it runs
+  const sending = mutation.create({ mutation: (_: void) => save(), onError: () => setError(props.t.notDone) });
+  const busy = sending.loading;
   return (
     <Dialog
       title={props.title}
@@ -291,7 +286,7 @@ export function EditGroupDialog(props: {
           <Button onClick={() => props.close(false)} disabled={busy()}>
             {props.t.cancel}
           </Button>
-          <Button variant="primary" icon="check" busy={busy()} onClick={() => void save()}>
+          <Button variant="primary" icon="check" mutation={sending} failed={false} action={() => void sending.mutate()}>
             {props.t.save}
           </Button>
         </>

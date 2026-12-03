@@ -92,7 +92,7 @@ export default function PeopleScreen(props: PeopleScreenProps) {
     }),
   );
   const [state, setState] = createSignal<PeopleListState>(props.state);
-  const [creating, setCreating] = createSignal(false);
+  const [asking, setAsking] = createSignal(false);
   /** Who "new" makes here: agents come with their keys and stay with their own page for now. */
   const newKind = () => (kindOf(state()) === "guest" ? "guest" : kindOf(state()) === "agent" ? null : "person");
   const source = () => apiParams(state()).toString();
@@ -217,9 +217,9 @@ export default function PeopleScreen(props: PeopleScreenProps) {
       phone={phone}
       action={
         phone || !newKind() ? undefined : props.open ? (
-          <Button icon="plus" label={newKind() === "guest" ? t().newGuest : t().newPerson} onClick={() => setCreating(true)} />
+          <Button icon="plus" label={newKind() === "guest" ? t().newGuest : t().newPerson} onClick={() => setAsking(true)} />
         ) : (
-          <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>
+          <Button variant="primary" icon="plus" onClick={() => setAsking(true)}>
             {newKind() === "guest" ? t().newGuest : t().newPerson}
           </Button>
         )
@@ -344,7 +344,7 @@ export default function PeopleScreen(props: PeopleScreenProps) {
       primary={
         props.open || !newKind()
           ? undefined
-          : { label: newKind() === "guest" ? t().newGuest : t().newPerson, icon: "plus", onClick: () => setCreating(true) }
+          : { label: newKind() === "guest" ? t().newGuest : t().newPerson, icon: "plus", onClick: () => setAsking(true) }
       }
     >
       {/* without an open account the list is the page: a split would keep a place for "nothing chosen" */}
@@ -356,7 +356,7 @@ export default function PeopleScreen(props: PeopleScreenProps) {
           </Pane.Split>
         )}
       </Show>
-      <Show when={creating() && newKind()}>
+      <Show when={asking() && newKind()}>
         {(kind) => (
           <NewPersonDialog
             t={t()}
@@ -364,7 +364,7 @@ export default function PeopleScreen(props: PeopleScreenProps) {
             timeZone={props.timeZone}
             loadGroups={searchEntries(["group"], groupsMessages.resolve([locale()]).t, locale())}
             close={(id) => {
-              setCreating(false);
+              setAsking(false);
               if (id) location.assign(peopleHref(query(), state(), id));
             }}
           />

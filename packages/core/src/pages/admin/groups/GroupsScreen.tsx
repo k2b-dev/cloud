@@ -42,7 +42,7 @@ export default function GroupsScreen(props: GroupsScreenProps) {
   const ctx = (): GroupsContext => ({ t: t(), locale: locale(), number, apps: props.apps });
   const admin = () => props.nav !== null;
   const [search, setSearch] = createSignal(props.search);
-  const [creating, setCreating] = createSignal(false);
+  const [asking, setAsking] = createSignal(false);
   const [retried, setRetried] = createSignal(false);
   const list = dataQuery.createInfinite<string, Loaded, string>({
     source: search,
@@ -102,9 +102,9 @@ export default function GroupsScreen(props: GroupsScreenProps) {
         grouped={listed() && !failed()}
         action={
           phone ? undefined : props.open ? (
-            <Button icon="plus" label={t().newGroup} onClick={() => setCreating(true)} />
+            <Button icon="plus" label={t().newGroup} onClick={() => setAsking(true)} />
           ) : (
-            <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>
+            <Button variant="primary" icon="plus" onClick={() => setAsking(true)}>
               {t().newGroup}
             </Button>
           )
@@ -233,15 +233,15 @@ export default function GroupsScreen(props: GroupsScreenProps) {
           nav={nav()}
           detail={400}
           // on the phone the new group floats; beside an open group the record is the page
-          primary={props.open ? undefined : { label: t().newGroup, icon: "plus", onClick: () => setCreating(true) }}
+          primary={props.open ? undefined : { label: t().newGroup, icon: "plus", onClick: () => setAsking(true) }}
         >
           {columns()}
-          <Show when={creating()}>
+          <Show when={asking()}>
             <NewGroupDialog
               t={t()}
               load={(kinds) => searchEntries(kinds, t(), locale())}
               close={(id) => {
-                setCreating(false);
+                setAsking(false);
                 if (id) location.assign(groupsHref(search(), id));
               }}
             />
