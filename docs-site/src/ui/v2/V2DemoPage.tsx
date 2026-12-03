@@ -10,6 +10,7 @@ import MenusScreen from "./MenusScreen.island";
 import { MailScreen } from "./mail-screen";
 import { DeliveriesScreen, RecordScreen } from "./record-screen";
 import TableScreen from "./TableScreen.island";
+import V2Frame from "./V2Frame.island";
 import V2Inspect from "./V2Inspect.island";
 import V2InspectSwitch from "./V2InspectSwitch.island";
 
@@ -256,6 +257,8 @@ export const V2ScreenPage = (props: { name: V2ScreenName; search?: string }) => 
         <LocaleProvider locale={DEMO_LOCALE}>{screen.render(props.search ?? "")}</LocaleProvider>
       </div>
       <V2Inspect />
+      {/* what of a screen rendered on the server needs the browser, as the Cloud shell brings it */}
+      <V2Frame />
     </div>
   );
 };
