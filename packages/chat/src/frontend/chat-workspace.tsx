@@ -3526,9 +3526,10 @@ export function ChatWorkspaceView(
    * then the discussions about places. Made once, so the list keeps its paging state across live changes.
    */
   const systemHasMore = () => Object.values(systemList.page()?.cursors ?? {}).some(Boolean);
-  // Until the discussions answered, or after they failed, it is not known that there are none: the list keeps its end,
-  // with placeholders while they load and its retry when they failed. Only that retry loads them again.
-  const systemOpenEnd = () => !archived() && (systemHasMore() || systemList.status() !== "ready");
+  // While the discussions load, or after they failed, it is not known that there are none: the list keeps its end, with
+  // placeholders while they load and its retry when they failed. Only that retry loads them again. Before they start
+  // (on the server and in the first render in the browser) the list ends with what the server sent.
+  const systemOpenEnd = () => !archived() && (systemHasMore() || systemList.status() === "loading" || systemList.status() === "failed");
   const listPaging = {
     hasMore: () => hasMore() || systemOpenEnd(),
     loadingMore: () => listLoading() || listPending() || systemList.status() === "loading",
