@@ -13,9 +13,10 @@ const ENTRY_BUDGET = 500 * 1024;
 const STATIC_BUDGET = 1280 * 1024;
 // The v2 islands of the full page and of the side panel, each with its own frame: v1's closure without v1's frame,
 // plus @k2b/ui v2 and its behaviour layer (measured 1,621,741 bytes on 27.11.2026 with Info, Shared and the discussions
-// on demand). Since 03.12.2026 each draws the chats as a `VirtualList` (its virtualizer about 18 KB) and loads only its
-// own frame (about 3 KB less): measured 1,655,452 bytes for the page and 1,652,114 for the panel; a small margin as
-// above. Each island stays within it on its own.
+// on demand). Since 03.12.2026 each draws the chats as a `VirtualList` and loads only its own frame: on the same base,
+// where the one v2 island measured 1,644,789 bytes, the page measured 1,657,439 (+12,650) and the panel 1,654,101
+// (+9,312); the virtual list, its paging and its states make that. A small margin as above; each island stays within
+// it on its own.
 const V2_STATIC_BUDGET = 1632 * 1024;
 
 for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", "ChatPanelV2.island.tsx"])
