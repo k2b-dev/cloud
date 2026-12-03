@@ -14793,7 +14793,10 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
     margin-top: 0.625rem;
   }
 
-  .k2b-ui .k2b-message-row:has(> .k2b-message-row__body > :is(.k2b-message-row__thread, .k2b-message-row__footer):last-child) {
+  .k2b-ui
+    .k2b-message-row:has(
+      > .k2b-message-row__body > :is(.k2b-message-row__thread, .k2b-message-row__footer, .k2b-message-row__files):last-child
+    ) {
     padding-bottom: 0.625rem;
   }
 }

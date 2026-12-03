@@ -1247,6 +1247,8 @@ describe(`MessageRow in ${browserName}`, () => {
             open: true,
           })),
         },
+        // the same person goes on right under the files
+        { id: "f2", author: "nora", text: "And the rest tomorrow.", minute: 2 },
       ],
     });
     try {
@@ -1266,17 +1268,23 @@ describe(`MessageRow in ${browserName}`, () => {
         [bubble.x + 20, bubble.y + bubble.height - 1],
       );
       expect(hit).toBe("k2b-message-row__bubble");
+      // A row that ends in files keeps their area's room below it: the next message starts under it.
+      const next = (await rowOf(page, "f2").locator(".k2b-message-row__bubble").boundingBox())!;
+      const last = boxes[2]!;
+      expect(next.y).toBeGreaterThanOrEqual(last.y + last.height + (44 - last.height) / 2);
       const reach = (44 - first.height) / 2;
       const tap = (box: Box, y: number) => page.touchscreen.tap(box.x + 20, y);
       await tap(first, first.y - reach + 1);
       await tap(first, first.y + first.height + reach - 1);
       await tap(second, second.y - reach + 1);
       await tap(second, second.y + second.height + reach - 1);
+      await tap(last, last.y + last.height + reach - 1);
       expect((await recorded(page)).opened).toEqual([
         "Lieferplan_Kalenderwoche_47_final.pdf",
         "Lieferplan_Kalenderwoche_47_final.pdf",
         "Raumplan_Erdgeschoss_Halle_Sued.pdf",
         "Raumplan_Erdgeschoss_Halle_Sued.pdf",
+        "Notizen.txt",
       ]);
     } finally {
       await page.close();
