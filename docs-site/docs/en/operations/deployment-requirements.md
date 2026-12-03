@@ -921,9 +921,12 @@ candidate private until the application verifies or removes it.
 
 Grids v2 transfer jobs require the packaged SQLite rebuild worker under
 `dist/assets/`, Postgres artifact storage and NATS JetStream. Rebuilds run in
-a Bun worker thread within the Grids process memory limit. Before enabling
-large imports, run the memory benchmark and provision its measured peak plus
-headroom for ordinary traffic. Each requester can retain at most twice the
+a Bun worker thread within the Grids process memory limit. Provide writable,
+disk-backed temporary storage for the input, rebuilt output and SQLite work
+files; a memory-backed temporary directory counts toward container memory.
+Before enabling large imports, run the memory benchmark and provision its
+measured peak plus headroom for ordinary traffic and filesystem caching.
+Each requester can retain at most twice the
 configured base budget in transfer reservations. See
 [Grids transfers](/en/docs/reference/grids-transfers#operate-transfer-jobs)
 for the benchmark, lease deadlines, recovery and artifact retention.
