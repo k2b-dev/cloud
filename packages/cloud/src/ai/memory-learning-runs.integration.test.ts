@@ -33,6 +33,20 @@ const insertRun = async (userId: string, title: string, at: string): Promise<str
   return shortId;
 };
 
+/** A chat with one turn of `userId`, as a learning run starts from. */
+const insertTurn = async (userId: string) => {
+  const [conversation] = await sql<{ id: string }[]>`
+    INSERT INTO ai.conversations (short_id, created_by_user_id, title)
+    VALUES (${createAiShortId()}, ${userId}::uuid, 'Retried run') RETURNING id
+  `;
+  const [turn] = await sql<{ id: string }[]>`
+    INSERT INTO ai.turns (short_id, conversation_id, status, run_config)
+    VALUES (${createAiShortId()}, ${conversation!.id}::uuid, 'completed', ${JSON.stringify({ kind: "chat", input: [] })}::text::jsonb)
+    RETURNING id
+  `;
+  return { conversationId: conversation!.id, turnId: turn!.id };
+};
+
 databaseSuite()("AI memory learning runs, paged (integration)", () => {
   let database: Awaited<ReturnType<typeof useFreshDatabase>> | undefined;
   let meter: SqlMeter | undefined;
@@ -75,6 +89,31 @@ databaseSuite()("AI memory learning runs, paged (integration)", () => {
     expect(seen).toHaveLength(5);
     expect(new Set(seen)).toEqual(new Set(["Run 1", "Run 2", "Run 3", "Run 4", "Run 5"]));
     expect(seen.at(-1)).toBe("Run 1");
+  });
+
+  test("a run started again keeps its place: the page after it brings no run twice", async () => {
+    const userId = await insertUser();
+    const { conversationId, turnId } = await insertTurn(userId);
+    const start = () =>
+      aiMemoryLearningRuns.start({ userId, conversationId, turnId, runKind: "turn", modelId: "test", accountedTokens: 0 });
+    const anchor = await start();
+    expect(anchor).not.toBeNull();
+    await sql`UPDATE ai.memory_learning_runs SET created_at = '2026-12-05T09:00:00Z', started_at = '2026-12-05T09:00:00Z' WHERE id = ${anchor}::uuid`;
+    await insertRun(userId, "Newer", "2026-12-05T10:00:00Z");
+    await insertRun(userId, "Older 1", "2026-12-05T08:00:00Z");
+    await insertRun(userId, "Older 2", "2026-12-05T07:00:00Z");
+    const first = await aiMemoryLearningRuns.list({ userId, perPage: 2 });
+    expect(first.runs.map((run) => run.conversationTitle)).toEqual(["Newer", "Retried run"]);
+    // the run fails and starts again, now
+    await aiMemoryLearningRuns.fail({ runId: anchor!, durationMs: 1, error: "timeout", changes: [] });
+    expect(await start()).toBe(anchor);
+    const second = await aiMemoryLearningRuns.list({ userId, before: first.nextCursor!, perPage: 2 });
+    expect(second.runs.map((run) => run.conversationTitle)).toEqual(["Older 1", "Older 2"]);
+    // the run keeps its place among the others
+    expect((await aiMemoryLearningRuns.list({ userId, perPage: 2 })).runs.map((run) => run.conversationTitle)).toEqual([
+      "Newer",
+      "Retried run",
+    ]);
   });
 
   test("a cursor that is not one of the person's runs gives an empty page", async () => {

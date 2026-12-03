@@ -101,8 +101,9 @@ test("Next and Previous page by cursor: the next page starts after the last run 
     Array.from({ length: count }, (_, index) => ({ ...run, id: `run${from + index}`, conversationTitle: `Lauf ${from + index}` }));
   const list = spyOn(assistantApi, "listMemoryLearningRuns").mockImplementation(async (input = {}) =>
     input.before === "run20"
-      ? { runs: runs(21, 3), perPage: 20, total: 23, nextCursor: null }
-      : { runs: runs(1, 20), page: 1, perPage: 20, total: 23, nextCursor: "run20" },
+      ? // a run arrived meanwhile: the count says 41 now, but the pages that follow stay two
+        { runs: runs(21, 20), perPage: 20, total: 41, nextCursor: null }
+      : { runs: runs(1, 20), page: 1, perPage: 20, total: 40, nextCursor: "run20" },
   );
   cleanups.push(async () => {
     list.mockRestore();
@@ -114,12 +115,13 @@ test("Next and Previous page by cursor: the next page starts after the last run 
   const button = (label: string) =>
     [...dom.document.querySelectorAll<HTMLButtonElement>("button")].find((element) => element.textContent?.trim() === label)!;
   await waitFor(() => text().includes("Lauf 1"));
-  expect(text()).toContain("23 runs · page 1 of 2");
+  expect(text()).toContain("40 runs · page 1 of 2");
   expect(button("Previous").disabled).toBe(true);
   button("Next").click();
   await waitFor(() => text().includes("Lauf 21"));
   expect(list.mock.calls.at(-1)?.[0]).toMatchObject({ before: "run20" });
-  expect(text()).toContain("23 runs · page 2 of 2");
+  // the count of the first page, and the last page is the last: never "page 2 of 3"
+  expect(text()).toContain("40 runs · page 2 of 2");
   expect(button("Next").disabled).toBe(true);
   button("Previous").click();
   await waitFor(() => text().includes("Lauf 1") && !text().includes("Lauf 21"));

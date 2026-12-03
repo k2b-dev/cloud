@@ -132,9 +132,9 @@ export const aiMemoryLearningRuns = {
         ON CONFLICT (turn_id) WHERE turn_id IS NOT NULL AND run_kind = 'turn'
         DO UPDATE SET
           status = 'running', model_profile_id = EXCLUDED.model_profile_id, duration_ms = NULL,
-          accounted_tokens = EXCLUDED.accounted_tokens, error = NULL, completed_at = NULL, created_at = now()
+          accounted_tokens = EXCLUDED.accounted_tokens, error = NULL, completed_at = NULL, started_at = now()
         WHERE ai.memory_learning_runs.status = 'failed'
-          OR (ai.memory_learning_runs.status = 'running' AND ai.memory_learning_runs.created_at < now() - interval '30 minutes')
+          OR (ai.memory_learning_runs.status = 'running' AND ai.memory_learning_runs.started_at < now() - interval '30 minutes')
         RETURNING id
       `
         : sql<{ id: string }[]>`
@@ -149,9 +149,9 @@ export const aiMemoryLearningRuns = {
         ON CONFLICT (evidence_key) WHERE evidence_key IS NOT NULL AND run_kind = 'workflow'
         DO UPDATE SET
           status = 'running', model_profile_id = EXCLUDED.model_profile_id, duration_ms = NULL,
-          accounted_tokens = EXCLUDED.accounted_tokens, error = NULL, completed_at = NULL, created_at = now()
+          accounted_tokens = EXCLUDED.accounted_tokens, error = NULL, completed_at = NULL, started_at = now()
         WHERE ai.memory_learning_runs.status = 'failed'
-          OR (ai.memory_learning_runs.status = 'running' AND ai.memory_learning_runs.created_at < now() - interval '30 minutes')
+          OR (ai.memory_learning_runs.status = 'running' AND ai.memory_learning_runs.started_at < now() - interval '30 minutes')
         RETURNING id
       `,
     );

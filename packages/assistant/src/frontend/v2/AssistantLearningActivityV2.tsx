@@ -142,7 +142,13 @@ function LearningActivity(props: { close: () => void }) {
   );
   // A resource in error throws when read: every read asks for the error first.
   const runs = () => (activity.error ? undefined : activity());
-  const pages = createMemo(() => Math.max(1, Math.ceil((runs()?.total ?? 0) / PAGE_SIZE)));
+  // The count as the first page found it: runs that arrive later stand before that page, never in the pages after it.
+  // The last page (no `nextCursor`) is the last of the count.
+  const total = createMemo<number>((previous) => {
+    const loaded = runs();
+    return loaded && page() === 1 ? loaded.total : previous;
+  }, 0);
+  const pages = createMemo(() => (runs()?.nextCursor ? Math.max(page() + 1, Math.ceil(total() / PAGE_SIZE)) : page()));
   return (
     <Dialog
       title={text("Personalization learning activity")}
@@ -203,7 +209,7 @@ function LearningActivity(props: { close: () => void }) {
                 )}
               </For>
             </List>
-            <Text muted>{copy().learningRunsPage({ count: loaded().total, page: page(), pages: pages() })}</Text>
+            <Text muted>{copy().learningRunsPage({ count: total(), page: page(), pages: pages() })}</Text>
           </Show>
         )}
       </Show>

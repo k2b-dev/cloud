@@ -1234,6 +1234,19 @@ export const migrateCloudAi = async (): Promise<void> => {
   await sql`ALTER TABLE ai.memory_learning_runs ADD COLUMN IF NOT EXISTS output_tokens INTEGER`.simple();
   await sql`ALTER TABLE ai.memory_learning_runs ADD COLUMN IF NOT EXISTS accounted_tokens INTEGER NOT NULL DEFAULT 0`.simple();
   await sql`ALTER TABLE ai.memory_learning_runs ADD COLUMN IF NOT EXISTS retired_count INTEGER NOT NULL DEFAULT 0`.simple();
+  // When the current attempt started: a retry restarts it, while `created_at` keeps the run's place in its pages. The
+  // catalog decides: the default first (new runs get it), then the runs so far take their creation time, then NOT NULL.
+  await addColumns(sql, "ai.memory_learning_runs", { started_at: "TIMESTAMPTZ" });
+  await withTableLock(sql, "ai.memory_learning_runs", (tx) =>
+    tx`DO $$ BEGIN
+      IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'ai.memory_learning_runs'::regclass
+        AND attname = 'started_at' AND NOT attnotnull AND NOT attisdropped) THEN
+        ALTER TABLE ai.memory_learning_runs ALTER COLUMN started_at SET DEFAULT now();
+        UPDATE ai.memory_learning_runs SET started_at = created_at WHERE started_at IS NULL;
+        ALTER TABLE ai.memory_learning_runs ALTER COLUMN started_at SET NOT NULL;
+      END IF;
+    END $$`.simple(),
+  );
   await sql`ALTER TABLE ai.memory_learning_runs DROP CONSTRAINT IF EXISTS ai_memory_learning_runs_kind_check`.simple();
   await sql`
     ALTER TABLE ai.memory_learning_runs ADD CONSTRAINT ai_memory_learning_runs_kind_check
