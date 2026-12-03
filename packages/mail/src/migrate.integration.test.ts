@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { sql } from "@k2b/cloud";
+import { lazySync, sql } from "@k2b/cloud";
 import { suiteFor } from "../../../scripts/fixtures/test-infra";
 import { newShortId } from "./lib/short-id";
 import { MESSAGE_REPAIR_INDEXES } from "./message-repair-indexes";
@@ -15,6 +15,7 @@ import { stopDraftDocumentPruning } from "./service/draft-document-log";
 import { migrateDraftDocumentLogPolicy } from "./service/draft-document-log-policy";
 
 const suite = suiteFor("database", "nats");
+const indexBuildMutex = lazySync((sync) => sync.mutex({ id: "mail:index-build", ttlMs: 60_000, retry: { maxAttempts: 1 } }));
 
 const liveFunctionDefinition = async (): Promise<string> => {
   const [row] = await sql<{ definition: string }[]>`
@@ -549,6 +550,15 @@ suite("mail baseline schema", () => {
 
   test("message repair indexes build outside startup and permit writers while an old snapshot holds the build", async () => {
     await migrate();
+    // Another replica can still be building legacy indexes on a different table.
+    const mutex = indexBuildMutex();
+    const otherBuild = await mutex.acquire({ resource: "mail-indexes" });
+    if (!otherBuild) throw new Error("Missing fixture index-build lease");
+    try {
+      expect(await buildMessageRepairIndexes()).toBe("busy");
+    } finally {
+      await mutex.release(otherBuild);
+    }
     const snapshot = await sql.reserve();
     let building: ReturnType<typeof buildMessageRepairIndexes> | undefined;
     try {

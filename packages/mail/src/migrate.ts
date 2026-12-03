@@ -52,8 +52,27 @@ const MIGRATION_LOCK_KEY = "cloud.mail.migrations";
 const log = logger("mail:migrate");
 
 // Called only by the non-awaited startup build sequence; never inside migrate().
-export const buildMessageRepairIndexes = (db: SqlClient = sql) =>
-  ensureConcurrentIndexes(MESSAGE_REPAIR_INDEXES, { db, log, purpose: "Mail message repair" });
+export const buildMessageRepairIndexes = async (db: SqlClient = sql) => {
+  try {
+    // The platform lease serializes builds on this table. Mail's existing lease also
+    // excludes its expression/partial builds on other tables across replicas.
+    const mutex = indexBuildMutex();
+    const lease = await mutex.acquire({ resource: "mail-indexes" });
+    if (!lease) return "busy" as const;
+    // runtime-timer: renews the existing Mail index-build lease until background DDL settles.
+    const renewal = setInterval(() => void mutex.extend(lease).catch(() => false), INDEX_BUILD_LEASE_MS / 3);
+    renewal.unref();
+    try {
+      return await ensureConcurrentIndexes(MESSAGE_REPAIR_INDEXES, { db, log, purpose: "Mail message repair" });
+    } finally {
+      clearInterval(renewal);
+      await mutex.release(lease).catch(() => false);
+    }
+  } catch (error) {
+    log.warn("Mail message repair indexes unavailable; the next start retries", { error: String(error) });
+    return "failed" as const;
+  }
+};
 
 /** Refuse unsupported legacy or newer schemas before any additions replace shared functions. */
 const assertSupportedSchema = (applied: readonly { version: number; name: string }[]): void => {

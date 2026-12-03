@@ -4,7 +4,7 @@ import { sql } from "@k2b/cloud";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
-import { messageHydrationEligibilitySql } from "../message-repair-indexes";
+import { MESSAGE_HYDRATION_ELIGIBILITY_QUERY, messageTextRepairCandidate } from "../message-repair-indexes";
 import { buildMessageRepairIndexes } from "../migrate";
 import type { MailRequestContext } from "./auth";
 import { createMailCommand } from "./commands";
@@ -16,7 +16,7 @@ import { hydrateMessageFromSource } from "./message-hydration";
 import { inspectMessage } from "./message-inspector";
 import { MAX_HYDRATION_HTML_LENGTH } from "./message-text-projection";
 import { missingMessageTextSql, repairMailboxMessageTexts, repairMessageText } from "./message-text-repair";
-import { getMessage, listConversationMessageDetails } from "./messages";
+import { getMessage, listConversationMessageDetails, messageDetailReadQuery } from "./messages";
 import { getOperatorActionEligibility } from "./operator-actions";
 import {
   estimateHydrationWorkingSet,
@@ -190,29 +190,52 @@ suite("Mail multipart source to authorized reader", () => {
     expect((await eligibility()).eligible).toBe(false);
     const db = await sql.reserve();
     try {
+      // Check the actual projection used by getMessage and conversation reads. CASE
+      // prevents the planner evaluating the full trim before its cheap prefix guard.
+      const detailPlan = JSON.stringify(
+        await db`EXPLAIN (VERBOSE, FORMAT JSON)
+        ${messageDetailReadQuery()} WHERE mc.id = ${ids[0]!}::uuid`,
+      );
+      expect(detailPlan).toContain("CASE WHEN (btrim(substr(mc.plain_text, 1, 64)");
       await db`SET plan_cache_mode = force_generic_plan`.simple();
-      const eligibilityPlan = JSON.stringify(
-        await db`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)
-        ${messageHydrationEligibilitySql(mailbox.data.id)}`,
-      );
-      expect(eligibilityPlan).toContain("message_contents_text_repair_idx");
-      expect(eligibilityPlan).toContain("message_contents_hydration_repair_idx");
-      expect(eligibilityPlan).not.toContain('"Node Type":"Seq Scan"');
-      const lastPlan = JSON.stringify(
-        await db`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)
+      await db.unsafe(`PREPARE mail_repair_eligible(uuid) AS ${MESSAGE_HYDRATION_ELIGIBILITY_QUERY}`).simple();
+      await db
+        .unsafe(`PREPARE mail_repair_last(uuid) AS
         SELECT mc.id, now()::text AS started_at FROM mail.message_contents mc
-        WHERE mc.mailbox_id = ${mailbox.data.id}::uuid AND ${missingMessageTextSql(true)} ORDER BY mc.id DESC LIMIT 1`,
-      );
-      expect(lastPlan).toContain("message_contents_text_repair_idx");
-      const pagePlan = JSON.stringify(
-        await db`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)
+        WHERE mc.mailbox_id = $1 AND ${messageTextRepairCandidate("mc.")} ORDER BY mc.id DESC LIMIT 1`)
+        .simple();
+      await db
+        .unsafe(`PREPARE mail_repair_page(uuid, uuid, uuid, timestamptz) AS
         SELECT mc.id FROM mail.message_contents mc
-        WHERE mc.mailbox_id = ${mailbox.data.id}::uuid
-          AND mc.id > '00000000-0000-0000-0000-000000000000'::uuid
-          AND mc.id <= 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid
-          AND mc.created_at <= now() AND ${missingMessageTextSql(true)} ORDER BY mc.id LIMIT 500`,
+        WHERE mc.mailbox_id = $1 AND mc.id > $2 AND mc.id <= $3
+          AND mc.created_at <= $4 AND ${messageTextRepairCandidate("mc.")} ORDER BY mc.id LIMIT 500`)
+        .simple();
+      // Only database-generated fixture UUIDs reach these EXECUTE literals. An ordinary
+      // parameterized EXPLAIN would still plan with its values despite force_generic_plan.
+      const eligibilityPlan = JSON.stringify(
+        await db.unsafe(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) EXECUTE mail_repair_eligible('${mailbox.data.id}')`),
       );
-      expect(pagePlan).toContain("message_contents_text_repair_idx");
+      expect(eligibilityPlan).toContain("message_contents_text_repair_prefix_idx");
+      expect(eligibilityPlan).toContain("message_contents_hydration_repair_idx");
+      expect(eligibilityPlan).toContain("$1");
+      expect(eligibilityPlan).not.toContain('"Node Type":"Seq Scan"');
+      console.info("Generic repair eligibility plan:", eligibilityPlan);
+      const lastPlan = JSON.stringify(
+        await db.unsafe(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) EXECUTE mail_repair_last('${mailbox.data.id}')`),
+      );
+      expect(lastPlan).toContain("message_contents_text_repair_prefix_idx");
+      expect(lastPlan).toContain("$1");
+      const pagePlan = JSON.stringify(
+        await db.unsafe(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) EXECUTE mail_repair_page('${mailbox.data.id}',
+          '00000000-0000-0000-0000-000000000000', 'ffffffff-ffff-ffff-ffff-ffffffffffff', now())`),
+      );
+      expect(pagePlan).toContain("message_contents_text_repair_prefix_idx");
+      expect(pagePlan).toContain("$1");
+      const plans = await db<{ generic_plans: number; custom_plans: number }[]>`SELECT generic_plans::int, custom_plans::int
+        FROM pg_prepared_statements WHERE name IN ('mail_repair_eligible', 'mail_repair_last', 'mail_repair_page')`;
+      expect(plans).toHaveLength(3);
+      for (const plan of plans) expect(plan).toMatchObject({ generic_plans: 1, custom_plans: 0 });
+      console.info("Prepared repair plan counters:", JSON.stringify(plans));
       // Include complete but broken rows, too; the index tracks subsequent writes.
       await db`UPDATE mail.message_contents SET plain_text = NULL WHERE id = ${ids[3]!}::uuid`;
       expect((await eligibility()).eligible).toBe(true);
@@ -220,6 +243,12 @@ suite("Mail multipart source to authorized reader", () => {
       await db`UPDATE mail.message_contents SET hydration_status = 'failed', hydration_attempt = 5 WHERE id = ${ids[2]!}::uuid`;
       expect((await eligibility()).eligible).toBe(true);
     } finally {
+      for (const name of ["mail_repair_eligible", "mail_repair_last", "mail_repair_page"]) {
+        await db
+          .unsafe(`DEALLOCATE ${name}`)
+          .simple()
+          .catch(() => undefined);
+      }
       await db`RESET plan_cache_mode`.simple();
       db.release();
     }

@@ -1268,6 +1268,15 @@ const messageDetailDeliveryJoin = () => sql`
   LEFT JOIN mail.outbox_submissions delivery ON delivery.message_id = mc.id
 `;
 
+/** The reader projection and its joins, shared by initial reads and the repair reread. */
+export const messageDetailReadQuery = (preferredFolderId?: string | null) => sql`
+  SELECT ${messageDetailSelect()} FROM mail.message_contents mc
+  ${messageSummaryJoins(preferredFolderId)}
+  ${messageDetailAddressJoin()}
+  ${messageDetailAttachmentJoin()}
+  ${messageDetailDeliveryJoin()}
+`;
+
 /** One legacy source per reader request, using the repair lease and shared memory budget.
  * Healthy snapshots issue no extra SQL; repair errors require an explicit retry. */
 const repairMissingMessageText = async ({
@@ -1288,12 +1297,7 @@ const repairMissingMessageText = async ({
   const state = await repairMessageText({ messageId: legacy.id, signal });
   if (state === "skipped") return rows;
   const [current] = await sql<DbMessageDetail[]>`
-    SELECT ${messageDetailSelect()}
-    FROM mail.message_contents mc
-    ${messageSummaryJoins(preferredFolderId)}
-    ${messageDetailAddressJoin()}
-    ${messageDetailAttachmentJoin()}
-    ${messageDetailDeliveryJoin()}
+    ${messageDetailReadQuery(preferredFolderId)}
     WHERE mc.id = ${legacy.id}::uuid AND mc.mailbox_id = ${mailboxId}::uuid
       AND ${messageVisibleTo(visibility, sql`mc.id`)}
   `;
@@ -1329,13 +1333,8 @@ export const listConversationMessageDetails = async (params: {
       ORDER BY content.internal_date DESC, content.id DESC
       LIMIT ${limit}
     )
-    SELECT ${messageDetailSelect()}
-    FROM selected_messages selected_message
-    JOIN mail.message_contents mc ON mc.id = selected_message.message_id
-    ${messageSummaryJoins(params.preferredFolderId)}
-    ${messageDetailAddressJoin()}
-    ${messageDetailAttachmentJoin()}
-    ${messageDetailDeliveryJoin()}
+    ${messageDetailReadQuery(params.preferredFolderId)}
+    JOIN selected_messages selected_message ON mc.id = selected_message.message_id
     ORDER BY mc.internal_date, mc.id
   `;
   return attachMessageMetadata(
@@ -1368,12 +1367,7 @@ export const getMessage = async (params: {
   const visibility = access.data.access;
   if (!visibility) return fail(err.forbidden("Access denied"));
   const [row] = await sql<DbMessageDetail[]>`
-    SELECT ${messageDetailSelect()}
-    FROM mail.message_contents mc
-    ${messageSummaryJoins()}
-    ${messageDetailAddressJoin()}
-    ${messageDetailAttachmentJoin()}
-    ${messageDetailDeliveryJoin()}
+    ${messageDetailReadQuery()}
     WHERE mc.id = ${params.messageId}::uuid AND mc.mailbox_id = ${params.mailboxId}::uuid
       AND ${messageVisibleTo(visibility, sql`mc.id`)}
   `;
