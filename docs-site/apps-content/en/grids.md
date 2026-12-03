@@ -5,7 +5,7 @@ section: Work
 order: 140
 description: Structured data with bases, Views, Forms, Custom Apps, documents, and workflows.
 tags: [grids, tables, workflows]
-updated: 2026-12-01
+updated: 2026-12-03
 ---
 
 # Grids
@@ -456,6 +456,48 @@ Removing a v2 table also removes its saved views and display settings. A new
 table with that name starts without those settings.
 SQL inserts that duplicate a live ID return `unique`; attempting to reuse a
 historical ID returns `record_id`, including after a preview file is reopened.
+
+### Work with v2 records from the terminal and capabilities (preview)
+
+While `grids.v2_preview` is enabled, `cld grids v2 records` calls the v2
+records API with the CLI's credentials. Every command takes the base ID and the
+table name:
+
+```bash
+cld grids v2 records ls <base> rechnungen --search Werkstatt --sort -betrag --limit 20
+cld grids v2 records show <base> rechnungen 12
+cld grids v2 records create <base> rechnungen --body '{"titel":"Werkstatt Mai"}'
+cld grids v2 records update <base> rechnungen 12 --revision 3 --body '{"betrag":12500}'
+cld grids v2 records next-number <base> rechnungen
+cld grids v2 records finalize <base> rechnungen 12 --revision 4 --expect-number R-0042 --yes
+cld grids v2 records history <base> rechnungen 12 --limit 20
+```
+
+`ls` reads one page (default 50, at most 1,000) and names the `--offset` of
+the next. A `--sort` field with a leading `-` sorts descending. `update` and
+`finalize` require the record's current `--revision`; `finalize` also
+requires `--yes` and accepts the `--expect-number` from `next-number`.
+`history` lists entries newest first; pass the printed `--before` cursor for
+the next page. Values come from `--body`, `--body-file` or standard input as
+one JSON object keyed by field name. `--json` prints the API response.
+
+The capabilities target one `grids.v2_base`; chat and MCP tools call this
+field `v2_base`. Each input names the table and, where needed, the record:
+
+- `v2.records.list` reads up to 50 records per call, with `search`, `sort`,
+  `limit` and `offset`, plus `matching` and `total`.
+- `v2.record.read` returns one record with its revision.
+- `v2.record.next-number` previews the number a finalization would assign and
+  requires Write.
+- `v2.record.create` and `v2.record.update` use a silent shared policy and
+  require an idempotency key. An update names the revision it changes.
+- `v2.record.finalize` always asks and cannot be undone. It accepts optional
+  `values` and `expectNumber`.
+
+Writes return the record's ID, revision and state; read the record for its
+values. Refusals keep the API's codes, such as `RECORD_CHANGED`,
+`NUMBER_CHANGED` and `LOCKED`. While the preview is switched off, every call
+finds no base.
 
 ### Control record changes
 
