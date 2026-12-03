@@ -1447,6 +1447,19 @@ export type RecordFact = {
   hint?: string;
 };
 
+export type RecordNote = {
+  /** `bad` and `warn`: a problem; `note`: what is so, such as who decides about the record. */
+  tone: "bad" | "warn" | "note";
+  /** A Tabler icon for it. */
+  icon: string;
+  /** What it is, such as "Morgen löscht die Cloud dieses Konto". */
+  title: string;
+  /** What follows from it, in a sentence. */
+  text?: string;
+  /** The one deed that answers it. */
+  action?: Action;
+};
+
 export type RecordHeadProps = {
   /** The name of the record, the page's heading. One line, cut with "…" where the head has no room. */
   name: string;
@@ -1462,6 +1475,8 @@ export type RecordHeadProps = {
   facts?: readonly RecordFact[];
   /** As a pane's `head`: the record's one problem, a line in the waiting tone under the facts. */
   problem?: JSX.Element;
+  /** As a pane's `head`: the record's one problem, or a fact to know first, with what follows from it and its deed. */
+  note?: RecordNote;
   /**
    * As a pane's `head`: the record's views as the last line of its head, standing on its bottom edge: a `Tabs`, or a
    * `Bar` with `Tabs` in its start and the views' own controls at its end.
@@ -1507,7 +1522,7 @@ export type RecordHeadProps = {
 /**
  * The identity of a record. As a pane's `head` it is the record's own head (look rule 5, the tinted head of the open
  * object): on a tint of the app, its sign of 40 px, the name in 18/600 with one quiet line under it, the deeds at the
- * end, up to four facts (label over value), its one problem, and its tabs as the last line on the head's bottom edge.
+ * end, up to four facts (label over value), its one problem or note, and its tabs as the last line on the head's bottom edge.
  * In the start of a head `Bar` it is the identity in the bar's line: avatar or mark, name, kinds, identifiers.
  */
 export const RecordHead = (props: RecordHeadProps) => (useContext(InBarStart) ? <RecordLine {...props} /> : <RecordBlock {...props} />);
@@ -1552,6 +1567,18 @@ const RecordBlock = (props: RecordHeadProps) => (
         <Icon name="alert-triangle" />
         <span>{props.problem}</span>
       </p>
+    </Show>
+    <Show when={props.note}>
+      {(note) => (
+        <div class="k2-ohead-note" data-tone={note().tone}>
+          <Icon name={note().icon} />
+          <p>
+            <b>{note().title}</b>
+            <Show when={note().text}>{(text) => <small>{text()}</small>}</Show>
+          </p>
+          <Show when={note().action}>{(action) => <ActionButton action={action()} variant="secondary" />}</Show>
+        </div>
+      )}
     </Show>
     <Show when={props.tabs}>
       <div class="k2-ohead-tabs">{props.tabs}</div>

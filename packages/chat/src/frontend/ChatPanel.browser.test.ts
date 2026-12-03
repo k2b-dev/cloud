@@ -273,9 +273,13 @@ for (const width of [1440, 390]) {
           animations: "disabled",
         });
       }
-      // Files wait for the discussion: "+" is in its place, says so in its tooltip, and is not available yet.
-      const attach = start.getByRole("button", { name: "Attach files after the first message", exact: true });
+      // Files wait for the discussion: "+" is in its place, and its entry says so and is not available yet.
+      await start.getByRole("button", { name: "Add to chat", exact: true }).click();
+      const attach = panel.getByRole("menuitem", { name: "Attach files after the first message", exact: true });
       expect(await attach.isDisabled()).toBe(true);
+      await page.keyboard.press("Escape");
+      await attach.waitFor({ state: "detached" });
+      await settled(page);
       const composer = start.locator('textarea:not([aria-hidden="true"])');
       const before = await composer.boundingBox();
       await composer.fill("Wer prüft die Anlieferung?");

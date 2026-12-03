@@ -7,6 +7,7 @@ const indentLabel = "Indent";
 const outdentLabel = "Outdent";
 const original = "1. Pack\n2. Charger\n3. Leave";
 const nested = "1. Pack\n   1. Charger\n2. Leave";
+const fullNote = `# Cold chain\n\n${Array.from({ length: 40 }, (_, index) => `Paragraph ${index + 1}`).join("\n\n")}\n\nLast line`;
 
 const buildHarness = async () => {
   // Resolve from the directory: `[id]` in a filesystem path is not a URL segment.
@@ -77,6 +78,16 @@ beforeAll(async () => {
   browser = await launchBrowser();
 }, 30_000);
 
+beforeAll(async () => {
+  // Draw the same overflowing note as the geometry tests once in this browser, before their frame waits (#5283).
+  const warm = await open({ viewport: { width: 1440, height: 800 } }, { shell: true });
+  try {
+    await load(warm, fullNote);
+  } finally {
+    await warm.context().close();
+  }
+}, 30_000);
+
 afterAll(async () => {
   await browser?.close();
   server?.stop(true);
@@ -134,8 +145,7 @@ for (const width of [1440, 900])
   test(`on the full note page at ${width} px the pill sits over the note's bottom edge and the note ends above it`, async () => {
     const page = await open({ viewport: { width, height: 800 } }, { shell: true });
     try {
-      const text = Array.from({ length: 40 }, (_, index) => `Paragraph ${index + 1}`).join("\n\n");
-      await load(page, `# Cold chain\n\n${text}\n\nLast line`);
+      await load(page, fullNote);
       const geometry = await page.evaluate(async () => {
         const scroller = document.querySelector<HTMLElement>("[data-editor-scroller] .k2b-scroll-area__viewport, [data-editor-scroller]")!;
         scroller.scrollTop = scroller.scrollHeight;
