@@ -129,6 +129,9 @@
   /* a terminal (Code terminal) is dark in light and dark */
   --k2-terminal: #0f1115;
   --k2-terminal-ink: #d4d4d8;
+  --k2-terminal-hover: #2a2d33;
+  --k2-terminal-ok: #6ee7b7;
+  --k2-terminal-bad: #fca5a5;
   --k2-t-meta: 400 12px/16px var(--k2-font);
   --k2-t-row: 400 13px/20px var(--k2-font);
   --k2-t-body: 400 14px/20px var(--k2-font);
@@ -12909,10 +12912,15 @@
   outline: 2px solid var(--k2-blue);
   outline-offset: 2px;
 }
+/* a line keeps its height also when it is empty: its end is written in it, nothing else */
 .k2-ui .k2-codeline-line {
   display: block;
+  min-height: 20px;
   padding-left: 2ch;
   text-indent: -2ch;
+}
+.k2-ui .k2-codeline-line[data-end] {
+  min-height: 0;
 }
 .k2-ui .k2-codeline-word {
   white-space: nowrap;
@@ -12947,8 +12955,20 @@
   overflow: auto;
   color: var(--k2-terminal-ink);
 }
-.k2-ui .k2-codeline[data-terminal] > .k2-codeline-copy > .k2-btn:not(:hover) {
+/* on the terminal's dark ground its button keeps light ink in every state, light and dark: still, under the pointer,
+   with the keys' focus, and with what came of a copy */
+.k2-ui .k2-codeline[data-terminal] > .k2-codeline-copy > .k2-btn,
+.k2-ui .k2-codeline[data-terminal] > .k2-codeline-copy > .k2-btn:is(:hover, :focus-visible, :active) {
   color: var(--k2-terminal-ink);
+}
+.k2-ui .k2-codeline[data-terminal] > .k2-codeline-copy > .k2-btn:is(:hover, :active) {
+  background: var(--k2-terminal-hover);
+}
+.k2-ui .k2-codeline[data-terminal] > .k2-codeline-copy[data-said="copied"] > .k2-btn {
+  color: var(--k2-terminal-ok);
+}
+.k2-ui .k2-codeline[data-terminal] > .k2-codeline-copy[data-said="failed"] > .k2-btn {
+  color: var(--k2-terminal-bad);
 }
 
 /* A code to compare at a glance (CodeFigure): large, monospaced, in groups, centred in its place. */

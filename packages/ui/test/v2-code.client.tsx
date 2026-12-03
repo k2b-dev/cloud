@@ -1,14 +1,23 @@
+import { createSignal, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { Code, Pane, Section, Workspace } from "../src/v2";
 
 declare global {
   interface Window {
     __k2Mounted?: boolean;
+    /** Shows or takes away the block "Wechselnd", as a page that moves on does. */
+    __codeShown: (shown: boolean) => void;
+    /** What the block "Wechselnd" said of its copies, through `onCopy`. */
+    __codeCopies: boolean[];
   }
 }
 
-// Code in its places: a command, a command with an address longer than the line, lines of code, and a terminal's
-// output whose button copies its command (src/v2/code.browser.test.ts).
+// Code in its places: a command, a command with an address longer than the line, lines of code, lines with empty ones
+// and a closing line end, a block that goes away, and a terminal's output whose button copies its command
+// (src/v2/code.browser.test.ts).
+const [shown, setShown] = createSignal(true);
+window.__codeShown = setShown;
+window.__codeCopies = [];
 const command = "bun run dev:cld -- grids export --base 7K4QX --json > export.json";
 const long =
   "curl -fsSL https://speedtest.example.org/speedtest.mjs?session=00000000-0000-4000-8000-000000000001&mode=full | node - --server https://speedtest.example.org --json";
@@ -35,6 +44,16 @@ render(
         <Section title="Befehl mit langer Adresse">
           <Code label="Befehl mit langer Adresse">{long}</Code>
         </Section>
+        <Section title="Leerzeilen">
+          <Code label="Leerzeilen">{"erste\n\ndritte\n"}</Code>
+        </Section>
+        <Show when={shown()}>
+          <Section title="Wechselnd">
+            <Code label="Wechselnd" onCopy={(copied) => window.__codeCopies.push(copied)}>
+              {"cld files upload ./bericht.pdf"}
+            </Code>
+          </Section>
+        </Show>
         <Section title="Konfiguration">
           <Code label="Konfiguration">{config}</Code>
         </Section>

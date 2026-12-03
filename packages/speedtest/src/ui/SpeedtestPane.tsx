@@ -189,7 +189,14 @@ export default function SpeedtestPane(
             title: t().terminalTitle,
             hint: t().terminalHint,
             code: (
-              <Code label={t().terminalOutput} terminal={{ rows: 9 }} copy={{ text: s.snippet(), label: t().command }}>
+              <Code
+                label={t().terminalOutput}
+                terminal={{ rows: 9 }}
+                copy={{ text: s.snippet(), label: t().command }}
+                // a failed copy shows the help to select the text by hand, as a failed copy of the result does; a copy
+                // that worked takes it away
+                onCopy={(copied) => s.setCopyFailed(!copied)}
+              >
                 {s.terminal()}
               </Code>
             ),

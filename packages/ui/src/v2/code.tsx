@@ -19,6 +19,11 @@ export type CodeProps = {
   copy?: false | { text: string; label: string };
   /** A program's output: dark, `rows` lines high, scrolling by pointer and keys. */
   terminal?: { rows: number };
+  /**
+   * What came of a copy, for the app's own state, such as the help to select the text by hand where copying failed;
+   * the button itself already shows and says it.
+   */
+  onCopy?: (copied: boolean) => void;
 };
 
 /** How long "Kopiert" stays beside the button. */
@@ -65,13 +70,12 @@ export const Code = (props: CodeProps) => {
       <pre ref={text} class="k2-codeline-text" role="group" aria-label={props.label} tabindex="0" onScroll={mark}>
         <For each={lines()}>
           {(line, index) => (
-            <span class="k2-codeline-line">
+            // the empty line after a closing line end draws nothing: the code ends with its line end
+            <span class="k2-codeline-line" data-end={line === "" && index() === lines().length - 1 ? "" : undefined}>
               {/* each word whole in a span of its own: a browser would also break after a hyphen ("--json") */}
               <For each={line.split(/(\s+)/).filter((part) => part !== "")}>
                 {(part) => (/^\s+$/.test(part) ? part : <span class="k2-codeline-word">{part}</span>)}
               </For>
-              {/* an empty line keeps its height */}
-              <Show when={line === ""}>{"​"}</Show>
               {/* the line's end, as written: the text of the block (a selection, `textContent`) is the code; at the end
                   of its line it draws nothing */}
               {index() < lines().length - 1 ? "\n" : ""}
@@ -79,18 +83,27 @@ export const Code = (props: CodeProps) => {
           )}
         </For>
       </pre>
-      <Show when={copy()}>{(what) => <CopyCode text={what().text} label={what().label} />}</Show>
+      <Show when={copy()}>
+        {(what) => <CopyCode text={what().text} label={what().label} onCopy={(copied) => props.onCopy?.(copied)} />}
+      </Show>
     </div>
   );
 };
 
 /** The copy button of a `Code`, with what became of the copy beside it and for assistive technology. */
-const CopyCode = (props: { text: string; label: string }) => {
+const CopyCode = (props: { text: string; label: string; onCopy: (copied: boolean) => void }) => {
   const t = useUiMessages();
   const [said, setSaid] = createSignal<"copied" | "failed">();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  onCleanup(() => clearTimeout(timer));
+  // a copy answers only while its button is there, and only the latest copy answers
+  let gone = false;
+  let latest = 0;
+  onCleanup(() => {
+    gone = true;
+    clearTimeout(timer);
+  });
   const copy = async () => {
+    const run = ++latest;
     let done = false;
     try {
       await navigator.clipboard.writeText(props.text);
@@ -98,7 +111,9 @@ const CopyCode = (props: { text: string; label: string }) => {
     } catch {
       done = false;
     }
+    if (gone || run !== latest) return;
     setSaid(done ? "copied" : "failed");
+    props.onCopy(done);
     announce(`${done ? t().copied : t().notCopied}: ${props.label}`, { assertive: !done });
     clearTimeout(timer);
     timer = setTimeout(() => setSaid(), SAID_MS);

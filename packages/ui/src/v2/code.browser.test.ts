@@ -52,6 +52,23 @@ const clip = (page: Page, fails: boolean) =>
     });
   }, fails);
 
+/** A clipboard whose copies wait until the test answers them, in order: `__answer(index, ok)`. */
+const heldClip = (page: Page) =>
+  page.evaluate(() => {
+    const waiting: { resolve: () => void; reject: (error: Error) => void }[] = [];
+    Reflect.set(window, "__answer", (index: number, ok: boolean) =>
+      ok ? waiting[index]?.resolve() : waiting[index]?.reject(new Error("denied")),
+    );
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: () => new Promise<void>((resolve, reject) => waiting.push({ resolve, reject })) },
+    });
+  });
+const answer = (page: Page, index: number, ok: boolean) =>
+  page.evaluate(({ index, ok }) => (Reflect.get(window, "__answer") as (index: number, ok: boolean) => void)(index, ok), { index, ok });
+const news = (page: Page) =>
+  page.evaluate(() => [...document.querySelectorAll("[data-k2-news]")].map((region) => region.textContent ?? "").join(" | "));
+
 const block = (page: Page, label: string) => page.locator(".k2-codeline", { has: page.locator(`pre[aria-label="${label}"]`) });
 
 for (const width of [1440, 390])
@@ -186,3 +203,112 @@ test("a terminal stays dark in dark, the block takes the page's quiet ground", a
       scheme,
     );
 });
+
+test("the text of a block is its code to the last sign: empty lines and a closing line end, nothing added", async () => {
+  await withPage(390, async (page) => {
+    const found = await block(page, "Leerzeilen")
+      .locator("pre")
+      .evaluate((pre) => ({
+        text: pre.textContent,
+        heights: [...pre.querySelectorAll(".k2-codeline-line")].map((line) => Math.round(line.getBoundingClientRect().height)),
+      }));
+    expect(found.text).toBe("erste\n\ndritte\n");
+    // the empty line keeps its height; the closing line end draws no line of its own
+    expect(found.heights).toEqual([20, 20, 20, 0]);
+  });
+});
+
+test("a copy that answers after its block went away says nothing, and only the latest of two copies answers", async () => {
+  await withPage(1440, async (page) => {
+    const copy = () => block(page, "Wechselnd").locator(".k2-codeline-copy .k2-btn").click();
+    // two copies at once: the first answers last and fails, the second answers first and works
+    await heldClip(page);
+    await copy();
+    await copy();
+    await answer(page, 1, true);
+    await page.waitForFunction(() => document.querySelector(".k2-codeline-copy[data-said='copied']") !== null);
+    await answer(page, 0, false);
+    await settled(page);
+    expect(await block(page, "Wechselnd").locator(".k2-codeline-copy").getAttribute("data-said")).toBe("copied");
+    expect(await page.evaluate(() => window.__codeCopies)).toEqual([true]);
+    expect(await news(page)).not.toContain("Nicht kopiert");
+    // a copy whose block is gone before it answers: no word, no state, no error
+    await page.waitForFunction(() => document.querySelector(".k2-codeline-copy[data-said]") === null, undefined, { timeout: 4000 });
+    // the news of the copy before has been said; the page's regions start empty for this one
+    await page.evaluate(() => {
+      for (const region of document.querySelectorAll("[data-k2-news]")) region.textContent = "";
+    });
+    await copy();
+    await page.evaluate(() => window.__codeShown(false));
+    await answer(page, 2, true);
+    await settled(page);
+    expect(await page.evaluate(() => window.__codeCopies)).toEqual([true]);
+    expect(await news(page)).not.toContain("Kopiert: Wechselnd");
+  });
+}, 15_000);
+
+/** The contrast of two colours as the page paints them. */
+const contrast = (page: Page, one: string, two: string) =>
+  page.evaluate(
+    ({ one, two }) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const context = canvas.getContext("2d", { willReadFrequently: true })!;
+      const rgb = (color: string) => {
+        context.clearRect(0, 0, 1, 1);
+        context.fillStyle = color;
+        context.fillRect(0, 0, 1, 1);
+        return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+      };
+      const luminance = ([r, g, b]: number[]) =>
+        [r!, g!, b!]
+          .map((value) => value / 255)
+          .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+          .reduce((sum, c, index) => sum + c * [0.2126, 0.7152, 0.0722][index]!, 0);
+      const [a, b] = [luminance(rgb(one)), luminance(rgb(two))].sort((x, y) => y - x);
+      return (a! + 0.05) / (b! + 0.05);
+    },
+    { one, two },
+  );
+
+test("the terminal's copy button reads on its dark ground in every state, light and dark", async () => {
+  for (const scheme of ["light", "dark"] as const)
+    await withPage(
+      1440,
+      async (page) => {
+        const button = block(page, "Messfortschritt").locator(".k2-codeline-copy .k2-btn");
+        const look = () =>
+          button.evaluate((control) => {
+            const style = getComputedStyle(control);
+            const ground =
+              style.backgroundColor === "rgba(0, 0, 0, 0)"
+                ? getComputedStyle(control.closest(".k2-codeline")!).backgroundColor
+                : style.backgroundColor;
+            return { ink: style.color, ground };
+          });
+        const readable = async (state: string) => {
+          const { ink, ground } = await look();
+          expect({ state, readable: (await contrast(page, ink, ground)) >= 4.5 }).toEqual({ state, readable: true });
+        };
+        await readable("still");
+        await button.hover();
+        await settled(page);
+        await readable("hover");
+        await page.keyboard.press("Tab");
+        await button.focus();
+        await settled(page);
+        await readable("focus");
+        await clip(page, false);
+        await button.click();
+        await page.waitForFunction(() => document.querySelectorAll(".k2-codeline-copy[data-said='copied']").length > 0);
+        await readable("copied");
+        await page.waitForFunction(() => document.querySelector(".k2-codeline-copy[data-said]") === null, undefined, { timeout: 4000 });
+        await clip(page, true);
+        await button.click();
+        await page.waitForFunction(() => document.querySelectorAll(".k2-codeline-copy[data-said='failed']").length > 0);
+        await readable("failed");
+      },
+      "de",
+      scheme,
+    );
+}, 30_000);
