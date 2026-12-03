@@ -152,6 +152,10 @@ not an upper bound: row shape, formulas, history and search indexes change
 memory use and output size. Provision headroom above this peak and measure
 representative data before increasing the default budget.
 
+Private import targets remain protected from orphan collection throughout a
+non-expired upload, queued or running job, and its failed or cancelled retry
+window. After expiry, unused private targets can be collected.
+
 RSQL requests use the Grids budgets: 30 seconds per statement, 1 MiB per query
 response and 120 seconds per export/import request. The server may apply
 lower import and stall limits; see

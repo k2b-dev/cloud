@@ -11,6 +11,7 @@ import * as form from "../skills/k2b-ui/recipes/form";
 import * as formDetail from "../skills/k2b-ui/recipes/form-detail";
 import * as frame from "../skills/k2b-ui/recipes/frame";
 import * as home from "../skills/k2b-ui/recipes/home";
+import * as illustratedStates from "../skills/k2b-ui/recipes/illustrated-states";
 import * as listDetail from "../skills/k2b-ui/recipes/list-detail";
 import * as mail from "../skills/k2b-ui/recipes/mail";
 import * as overview from "../skills/k2b-ui/recipes/overview";
@@ -43,6 +44,7 @@ const recipes: Record<string, Recipe> = {
   "form.tsx": form,
   "frame.tsx": frame,
   "home.tsx": home,
+  "illustrated-states.tsx": illustratedStates,
   "list-detail.tsx": listDetail,
   "mail.tsx": mail,
   "public-page.tsx": publicPage,

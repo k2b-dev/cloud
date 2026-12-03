@@ -976,6 +976,60 @@ describe("Grids v2 base directory", () => {
     expect(await gone()).toBe(true);
   });
 
+  baseTest("orphan collection preserves non-expired import targets until their retry window ends", async () => {
+    const host = new PlatformHost(async () => 1_048_576);
+    const targets: { id: string; object: string; transfer: string; protected: boolean }[] = [];
+    for (const [status, expired] of [
+      ["uploading", false],
+      ["queued", false],
+      ["running", false],
+      ["failed", false],
+      ["cancelled", false],
+      ["running", true],
+      ["ready", false],
+    ] as const) {
+      const id = testUuid();
+      const transfer = testUuid();
+      const object = `${id}:g0.${transfer}`;
+      targets.push({ id, object, transfer, protected: !expired && status !== "ready" });
+      await sql`INSERT INTO grids.v2_transfers
+        (id, owner, subject, request_key, kind, target_base_id, name, file_name, max_bytes, status, expires_at)
+        VALUES (${transfer}::uuid, ${"account:" + anna.user.id}, '{}'::jsonb, ${testUuid()}::uuid,
+          'import', ${id}::uuid, 'Fixture', 'fixture.sqlite', 1048576, ${status},
+          now() + ${expired ? -1 : 1} * interval '1 hour')`;
+      await GridsBase.create(host, object, { version: 1, tables: [] }, frozenClock());
+    }
+    const exists = (id: string) =>
+      host
+        .open(id)
+        .then((store) => store.query("SELECT 1"))
+        .then(
+          () => true,
+          () => false,
+        );
+    try {
+      // Two complete prefix cycles also cover a cursor left by a previous collection.
+      for (let page = 0; page < 32; page++) await sweepOrphanObjects();
+      for (const target of targets) expect(await exists(target.object)).toBe(target.protected);
+      const meter = await meterSql();
+      try {
+        const counts = [];
+        for (let prefix = 0; prefix < 16; prefix++) counts.push((await meter.during(() => sweepOrphanObjects())).length);
+        // One platform object listing, plus one combined lookup for a page with base IDs.
+        expect(Math.max(...counts)).toBe(2);
+      } finally {
+        await meter.close();
+      }
+      await sql`UPDATE grids.v2_transfers SET expires_at = now() - interval '1 hour'
+        WHERE id IN ${sql(targets.map((target) => target.transfer))}`;
+      for (let page = 0; page < 32; page++) await sweepOrphanObjects();
+      for (const target of targets) expect(await exists(target.object)).toBe(false);
+    } finally {
+      for (const target of targets) await host.remove(target.object, { backup: false });
+      await sql`DELETE FROM grids.v2_transfers WHERE id IN ${sql(targets.map((target) => target.transfer))}`;
+    }
+  });
+
   baseTest("managers are named only while Grids v2 is on; a Code account is named as the platform names it", async () => {
     const base = await createBase({ name: "Verwaltung" }, anna.caller);
     if (!base.ok) throw new Error(base.error.message);

@@ -10,6 +10,7 @@ import { keepLastKeptPlacements } from "./conversation-keep-rules";
 import { resolveMailExecution } from "./execution";
 import { withLeaseHeartbeat } from "./lease-heartbeat";
 import { REQUESTS_PER_MINUTE as PRIORITY_BODY_REQUESTS_PER_MINUTE } from "./message-body-request";
+import { repairMailboxMessageTexts } from "./message-text-repair";
 import { executeOperatorAction, OPERATOR_MAINTENANCE_KINDS } from "./operator-actions";
 import { providerBusyRetryAfterMs, resetProviderBreaker } from "./provider-operation-lock";
 import { executeQueuedSenderVerification } from "./sender-verification";
@@ -260,6 +261,7 @@ const executeMaintenanceWork = async (
   command: DbMaintenanceCommand,
   heartbeat: () => Promise<void>,
   enqueueWork: boolean,
+  signal?: AbortSignal,
 ): Promise<JsonRecord> => {
   if (!(await commandStillAuthorized(command, "admin"))) {
     throw Object.assign(new Error("Mailbox administration access was revoked before execution"), { code: "ACCESS_REVOKED" });
@@ -301,7 +303,10 @@ const executeMaintenanceWork = async (
     const { folderId } = folderTargetSchema.parse(target);
     return executeFolderRebuild(command, folderId, enqueueWork);
   }
-  if (command.kind === "hydrate_missing") return executeHydrationRetry(command.mailbox_id, enqueueWork);
+  if (command.kind === "hydrate_missing") {
+    const text = await repairMailboxMessageTexts({ mailboxId: command.mailbox_id, heartbeat, signal });
+    return { ...(await executeHydrationRetry(command.mailbox_id, enqueueWork)), ...text };
+  }
   if (["rebuild_search", "rebuild_threads", "reconcile_effect", "retry_command", "cancel_command"].includes(command.kind)) {
     return executeOperatorAction({
       commandId: command.id,
@@ -430,7 +435,7 @@ const runMaintenanceCommand = async (
         await jobHeartbeat();
         await heartbeatCommand(command);
       },
-      work: () =>
+      work: (_assertLeaseActive, signal) =>
         executeMaintenanceWork(
           command,
           async () => {
@@ -438,6 +443,7 @@ const runMaintenanceCommand = async (
             await heartbeatCommand(command);
           },
           options.enqueueWork !== false,
+          signal,
         ),
     });
     if (options.enqueueWork !== false && waitsForSync(command, result)) {

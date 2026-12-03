@@ -1,5 +1,8 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, spyOn, test } from "bun:test";
+import { unlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { applyChange, dryRun, GridsBase, importBase, rebuildImport } from "./base";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import type { BaseSchema } from "./model";
@@ -40,26 +43,39 @@ export function integritySuite(host: Host) {
       return new Uint8Array(db.serialize());
     };
 
-    test("the pure import rebuild returns a searchable file and closes both local handles before installation", async () => {
+    test("the file import rebuild returns a searchable file and closes both local handles before installation", async () => {
       const { base, customer } = await fresh();
       const original = await base.store.exportFile();
-      const close = spyOn(Database.prototype, "close");
-      let rebuilt: Awaited<ReturnType<typeof rebuildImport>>;
+      const input = join(tmpdir(), `grids-file-import-${crypto.randomUUID()}.sqlite`);
+      const output = `${input}.rebuilt`;
+      await writeFile(input, original, { flag: "wx", mode: 0o600 });
       try {
-        rebuilt = await rebuildImport(original, limits);
-        expect(close).toHaveBeenCalledTimes(2);
+        const close = spyOn(Database.prototype, "close");
+        let rebuilt: Awaited<ReturnType<typeof rebuildImport>>;
+        try {
+          rebuilt = await rebuildImport({ input, output }, limits);
+          expect(close).toHaveBeenCalledTimes(2);
+        } finally {
+          close.mockRestore();
+        }
+        expect(rebuilt.schema).toEqual(base.schema);
+        expect(rebuilt.file).toBe(output);
+        const db = new Database(rebuilt.file, { readonly: true });
+        try {
+          expect(db.query("SELECT rowid FROM customer_search WHERE customer_search MATCH 'Lindqvist'").all()).toEqual([
+            { rowid: customer },
+          ]);
+          expect(db.query("PRAGMA integrity_check").values()).toEqual([["ok"]]);
+          expect(db.query("SELECT count(*) AS n FROM invoice").get()).toEqual({ n: 1 });
+        } finally {
+          db.close();
+        }
+        // A caller-owned destination is never overwritten, including an alias of the input.
+        await expect(rebuildImport({ input, output }, limits)).rejects.toMatchObject({ code: "EEXIST" });
+        await expect(rebuildImport({ input, output: input }, limits)).rejects.toMatchObject({ code: "EEXIST" });
+        expect([...new Uint8Array(await Bun.file(input).arrayBuffer())]).toEqual([...original]);
       } finally {
-        close.mockRestore();
-      }
-      expect(rebuilt.schema).toEqual(base.schema);
-      expect(rebuilt.file.buffer).not.toBe(original.buffer);
-      const db = Database.deserialize(rebuilt.file);
-      try {
-        expect(db.query("SELECT rowid FROM customer_search WHERE customer_search MATCH 'Lindqvist'").all()).toEqual([{ rowid: customer }]);
-        expect(db.query("PRAGMA integrity_check").values()).toEqual([["ok"]]);
-        expect(db.query("SELECT count(*) AS n FROM invoice").get()).toEqual({ n: 1 });
-      } finally {
-        db.close();
+        await Promise.all([input, output].map((path) => unlink(path).catch(() => undefined)));
       }
     });
 

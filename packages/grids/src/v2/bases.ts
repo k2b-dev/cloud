@@ -580,7 +580,15 @@ export async function sweepOrphanObjects(limit = 20): Promise<number> {
   const ids = [...new Set(page.map(baseOf).filter((id) => UUID.test(id)))];
   if (ids.length === 0) return 0;
   const known = new Set(
-    (await sql<{ id: string }[]>`SELECT id::text AS id FROM grids.v2_bases WHERE id IN ${sql(ids)}`).map((row) => row.id),
+    (
+      await sql<{ id: string }[]>`
+      SELECT id::text AS id FROM grids.v2_bases WHERE id IN ${sql(ids)}
+      UNION
+      SELECT target_base_id::text AS id FROM grids.v2_transfers
+      WHERE kind = 'import' AND target_base_id IN ${sql(ids)} AND expires_at > now()
+        AND status IN ('uploading', 'queued', 'running', 'failed', 'cancelled')
+    `
+    ).map((row) => row.id),
   );
   const orphans = page.filter((name) => UUID.test(baseOf(name)) && !known.has(baseOf(name))).slice(0, limit);
   for (const name of orphans) await host.remove(name, { backup: false });
