@@ -178,6 +178,12 @@ export type MenuProps = TriggerProps & {
    * head lets it go there, so the head's start keeps the room. Elsewhere it stays.
    */
   hosted?: boolean;
+  /**
+   * Lays the menu's sections side by side in up to this many columns, as a wide menu of a record's deeds (order,
+   * shipping and money, views): a line runs between rows of sections. On the phone the sections stand one under the
+   * other. Use it for three or more sections of a few entries each.
+   */
+  columns?: number;
 };
 
 /**
@@ -240,7 +246,7 @@ export const edgeRoom = 8;
 const hasLead = (entries: readonly MenuEntry[]): boolean =>
   entries.some((entry) => entry !== "separator" && (isSection(entry) ? hasLead(entry.items) : !!entry.icon || !!entry.color));
 
-const Entries = (props: { level: MenuLevelParts; entries: readonly MenuEntry[]; lead?: boolean }) => {
+const Entries = (props: { level: MenuLevelParts; entries: readonly MenuEntry[]; lead?: boolean; columns?: number }) => {
   const lead = () => props.lead ?? hasLead(props.entries);
   // Keyed by kind and by its `value` or its place among the entries of its kind, not by object or words: new data for
   // an open menu (a tick that flipped, an entry that turned disabled or got new words, "Favorit" to "Favorit
@@ -273,7 +279,14 @@ const Entries = (props: { level: MenuLevelParts; entries: readonly MenuEntry[]; 
             const now = entry();
             return now !== "separator" && isSection(now) ? now : first;
           };
-          return <Section level={props.level} section={section()} name={key} lead={lead()} />;
+          // in a menu of columns, the row of sections it stands in (`Menu columns`)
+          const row = () => {
+            const at = keyed()
+              .filter((each) => each.entry !== "separator" && isSection(each.entry))
+              .findIndex((each) => each.key === key);
+            return props.columns ? { row: Math.floor(Math.max(0, at) / props.columns), start: at % props.columns === 0 } : undefined;
+          };
+          return <Section level={props.level} section={section()} name={key} lead={lead()} place={row()} />;
         }
         return <Entry level={props.level} kind={kindOf(first)} item={itemOf(entry())} value={key} lead={lead()} />;
       }}
@@ -285,7 +298,14 @@ const Entries = (props: { level: MenuLevelParts; entries: readonly MenuEntry[]; 
  * A section: its heading names the group for assistive technology too. A choice is a radio group of core: arrows walk
  * it, the chosen one is `aria-checked`, choosing closes the menu.
  */
-const Section = (props: { level: MenuLevelParts; section: MenuSection; name: string; lead: boolean }) => {
+const Section = (props: {
+  level: MenuLevelParts;
+  section: MenuSection;
+  name: string;
+  lead: boolean;
+  /** In a menu of columns: the row of sections it stands in, and whether it starts that row. */
+  place?: { row: number; start: boolean };
+}) => {
   // Core names a group by its heading once the heading is on the page. Its radio group listens to its value only and
   // misses that moment, so the heading's id is handed to it here, once the heading is there.
   const [headingId, setHeadingId] = createSignal<string>();
@@ -304,7 +324,12 @@ const Section = (props: { level: MenuLevelParts; section: MenuSection; name: str
   );
   if (untrack(() => props.section.choice) === undefined) {
     return (
-      <props.level.Group id={props.name} class="k2-mgroup">
+      <props.level.Group
+        id={props.name}
+        class="k2-mgroup"
+        data-row={props.place?.row}
+        data-row-start={props.place?.start && props.place.row > 0 ? "" : undefined}
+      >
         {heading}
         <Entries level={props.level} entries={props.section.items} lead={props.lead} />
       </props.level.Group>
@@ -315,7 +340,14 @@ const Section = (props: { level: MenuLevelParts; section: MenuSection; name: str
   // it does not hold the group at that moment, and the choice would end in its own memory (#4361).
   onCleanup(props.level.onChoice(props.name, (value) => props.section.onChoose?.(value)));
   return (
-    <props.level.RadioGroup name={props.name} value={props.section.choice} aria-labelledby={headingId()} class="k2-mgroup">
+    <props.level.RadioGroup
+      name={props.name}
+      value={props.section.choice}
+      aria-labelledby={headingId()}
+      class="k2-mgroup"
+      data-row={props.place?.row}
+      data-row-start={props.place?.start && props.place.row > 0 ? "" : undefined}
+    >
       {heading}
       <For each={props.section.items.map(valueOf)}>
         {(value) => {
@@ -539,6 +571,8 @@ const MenuRoot = (incoming: MenuRootProps) => {
   const [align, setAlign] = createSignal<"start" | "end">("end");
   // Where the popup opens, as plain reads: the behaviour reads these props from its key handlers, outside any owner,
   // and a condition written in the JSX would make a memo there on every read.
+  // sections side by side: 2 to 4 columns, else one
+  const columns = () => (props.columns && props.columns >= 2 ? Math.min(4, Math.round(props.columns)) : undefined);
   const popup = () =>
     props.side
       ? { class: "k2-menu k2-nav-rail-menu", side: props.side, align: "start" as const, offset: 8 }
@@ -584,12 +618,14 @@ const MenuRoot = (incoming: MenuRootProps) => {
       <level.Popup
         class={popup().class}
         data-k2-part="Menu"
+        data-columns={columns() === undefined ? undefined : ""}
+        style={noMemo(() => (columns() === undefined ? undefined : { "--k2-menu-columns": String(columns()) }))}
         side={popup().side}
         align={popup().align}
         sideOffset={popup().offset}
         collisionPadding={edgeRoom}
       >
-        <Entries level={level} entries={items()} />
+        <Entries level={level} entries={items()} columns={columns()} />
       </level.Popup>
     </>
   );

@@ -8933,6 +8933,34 @@
   background: var(--k2-line);
   margin: 4px -4px;
 }
+/* A menu in columns (`Menu columns`, 2 to 4): its sections side by side, each column as wide as the widest. The lines
+   between sections give way to one line that reaches the menu's edges above every row of sections after the first
+   (the menu sets each section's row). On the phone (a sheet) the sections stand one under the other with their lines. */
+.k2-ui .k2-menu[data-columns]:not([data-presentation="sheet"]) {
+  display: grid;
+  grid-template-columns: repeat(var(--k2-menu-columns), minmax(192px, 1fr));
+  align-items: start;
+  column-gap: 4px;
+  max-width: calc(100vw - 16px);
+}
+.k2-ui .k2-menu[data-columns]:not([data-presentation="sheet"]) > .k2-msep {
+  display: none;
+}
+.k2-ui .k2-menu[data-columns]:not([data-presentation="sheet"]) > .k2-mgroup:not([data-row="0"]) {
+  position: relative;
+  margin-top: 8px;
+}
+/* the line starts at the row's first section and runs over every column (the columns are equally wide) */
+.k2-ui .k2-menu[data-columns]:not([data-presentation="sheet"]) > .k2-mgroup[data-row-start]::before {
+  content: "";
+  position: absolute;
+  top: -4px;
+  inset-inline-start: -4px;
+  width: calc(var(--k2-menu-columns) * 100% + (var(--k2-menu-columns) - 1) * 4px + 8px);
+  height: 1px;
+  background: var(--k2-line);
+}
+
 /* On the phone a menu behind a button is a sheet (as the dialog is): the whole width at the bottom, its top corners
    round, entries of 44 px for a finger. Core places the sheet; a context menu stays at the pointer. */
 .k2-ui .k2-menu[data-presentation="sheet"]:not([data-nested]) {
