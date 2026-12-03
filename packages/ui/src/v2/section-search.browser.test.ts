@@ -96,8 +96,8 @@ for (const width of [1440, 390]) {
       expect(lies.left).toBeGreaterThanOrEqual(head.left - 0.5);
       expect(lies.left + lies.width).toBeLessThanOrEqual(head.left + head.width + 0.5);
       // what it covers is out of sight and out of the keyboard's way
-      expect(await page.getByRole("heading", { name: "Mitglieder" }).isVisible()).toBe(false);
-      expect(await page.getByRole("button", { name: "Hinzufügen" }).isVisible()).toBe(false);
+      await page.getByRole("heading", { name: "Mitglieder" }).waitFor({ state: "hidden" });
+      await page.getByRole("button", { name: "Hinzufügen" }).waitFor({ state: "hidden" });
       expect((await measureV2Layout(page, { root: ".k2-ws" })).problems).toEqual([]);
       // typed words filter the rows and do not move the head
       await field(page).fill("no");
@@ -122,7 +122,7 @@ for (const width of [1440, 390]) {
       expect(closed.active).toBe("magnifier");
       expect(closed.rows).toBe(5);
       expect(await page.evaluate(() => window.__k2Typed.at(-1))).toBe("");
-      expect(await page.getByRole("heading", { name: "Mitglieder" }).isVisible()).toBe(true);
+      await page.getByRole("heading", { name: "Mitglieder" }).waitFor({ state: "visible" });
     });
   });
 
@@ -157,7 +157,7 @@ test("1440 px: Tab walks from the field to its clear button; leaving it empty cl
     await page.keyboard.press("Tab");
     await page.keyboard.press("Tab");
     await settled(page);
-    expect(await field(page).isVisible()).toBe(true);
+    await field(page).waitFor({ state: "visible" });
     expect(await field(page).inputValue()).toBe("Mira");
   });
 });
@@ -166,7 +166,7 @@ test("390 px: a page that starts with words shows the field open with them, with
   await withPage(
     390,
     async (page) => {
-      expect(await field(page).isVisible()).toBe(true);
+      await field(page).waitFor({ state: "visible" });
       expect(await field(page).inputValue()).toBe("Nora");
       const start = await places(page);
       expect(start.rows).toBe(1);
