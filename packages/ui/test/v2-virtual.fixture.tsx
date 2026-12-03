@@ -31,6 +31,8 @@ export type VirtualScene = {
   pageSwap?: boolean;
   /** The list's `restoreKey` names the source of the pages it shows ("entries:0"), as an app derives it. */
   sources?: boolean;
+  /** The list's `restoreKey` is read from its rows and stays "entries" while they change, as a key from a model does. */
+  keyFromRows?: boolean;
 };
 type Entry = { id: string; name: string; index: number };
 const entry = (index: number): Entry => ({ id: `row-${index}`, name: `Entry ${index}`, index });
@@ -277,7 +279,13 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
             items={rows()}
             rowKey={rowKey()}
             label="Entries"
-            restoreKey={props.sources ? `entries:${q.pages()[0]?.source ?? source()}` : placeKey()}
+            restoreKey={
+              props.sources
+                ? `entries:${q.pages()[0]?.source ?? source()}`
+                : props.keyFromRows
+                  ? `${placeKey()}${rows().length < 0 ? ":none" : ""}`
+                  : placeKey()
+            }
             lines={props.lines}
             marked={props.selectable}
             paging={paging()}

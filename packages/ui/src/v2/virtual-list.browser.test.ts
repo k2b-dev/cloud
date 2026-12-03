@@ -704,6 +704,23 @@ test("a restoreKey from the source of the pages shown keeps each source's place,
   });
 });
 
+// A key read from the rows is read again on each change of them, with the same value: that is no new name, so the list
+// does not replay the place it stored under it and jump back there.
+test("a restoreKey read again with the same value replays nothing", async () => {
+  await withPage({ mode: "list", initial: 200, total: 200, keyFromRows: true }, async (page) => {
+    await scroll(page, 1500);
+    // a stored place under the same name, as a click before leaving the page leaves it
+    await page.locator("body").click({ position: { x: 1, y: 1 } });
+    await scroll(page, 3000);
+    // the rows change (a live update), and the key is read again: "entries" as before
+    await page.evaluate(() => window.__virtual.update(5, "Entry 5 renamed"));
+    await settled(page);
+    await page.evaluate(() => window.__virtual.refresh());
+    await settled(page);
+    expect(await scroller(page).evaluate((element) => element.scrollTop)).toBe(3000);
+  });
+});
+
 test("session storage keeps the latest 50 places", async () => {
   await withPage({ mode: "list", initial: 100, total: 100 }, async (page) => {
     await page.evaluate(() => {
