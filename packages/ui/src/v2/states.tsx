@@ -50,34 +50,24 @@ export type EmptyProps = EmptyCommon &
  * after the first, quieter; the first stays first, so it is the one a focus that comes to the state reaches. With an
  * `illustration`, the picture, a title, the sentence and the way out stand in the middle of the place.
  */
-export const Empty = (props: EmptyProps) => {
-  // the illustration is JSX: made once here, read below as often as needed
-  const art = resolveChildren(() => props.illustration);
-  return (
-    <div class="k2-state" data-k2-part="Empty" data-illustrated={art() ? "" : undefined}>
-      <Show
-        when={art()}
-        fallback={
-          <span class="k2-sign" data-tone={props.tone}>
-            <Icon name={props.icon ?? ""} />
-          </span>
-        }
-      >
-        {art()}
-      </Show>
-      <Show when={props.title}>
-        <span class="k2-state-title">{props.title}</span>
-      </Show>
-      <span class="k2-state-text">{props.text}</span>
-      <Show when={props.action || props.secondary}>
-        <span class="k2-state-ways">
-          <Show when={props.action}>{(action) => <ActionButton action={action()} />}</Show>
-          <Show when={props.secondary}>{(secondary) => <ActionButton action={secondary()} variant="text" />}</Show>
-        </span>
-      </Show>
-    </div>
-  );
-};
+export const Empty = (props: EmptyProps) => (
+  <div class="k2-state" data-k2-part="Empty">
+    {/* the illustration is read once, in one place (it is JSX); the stylesheet sees it through `:has(> .k2-ill)` */}
+    {props.illustration ?? (
+      <span class="k2-sign" data-tone={props.tone}>
+        <Icon name={props.icon ?? ""} />
+      </span>
+    )}
+    {props.title && <span class="k2-state-title">{props.title}</span>}
+    <span class="k2-state-text">{props.text}</span>
+    <Show when={props.action || props.secondary}>
+      <span class="k2-state-ways">
+        <Show when={props.action}>{(action) => <ActionButton action={action()} />}</Show>
+        <Show when={props.secondary}>{(secondary) => <ActionButton action={secondary()} variant="text" />}</Show>
+      </span>
+    </Show>
+  </div>
+);
 
 // `Failed` has a module of its own (see failed.tsx); it stays one of the three states here.
 export { Failed, type FailedProps } from "./failed";

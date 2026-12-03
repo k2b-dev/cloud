@@ -92,7 +92,7 @@ describe("Empty and Failed with an illustration", () => {
         action: { label: "Hochladen", icon: "upload", href: "#hochladen" },
       }),
     );
-    expect(empty).toMatch(/^<div class="k2-state" data-k2-part="Empty" data-illustrated="">\s*<svg class="k2-ill"/);
+    expect(empty).toMatch(/^<div class="k2-state" data-k2-part="Empty">\s*<svg class="k2-ill"/);
     expect(empty).not.toContain("k2-sign");
     expect(empty.indexOf("k2-state-title")).toBeLessThan(empty.indexOf("k2-state-text"));
     expect(empty.match(/k2-ill"/g)).toHaveLength(1);
@@ -105,7 +105,7 @@ describe("Empty and Failed with an illustration", () => {
         onRetry: () => {},
       }),
     );
-    expect(failed).toContain('data-illustrated=""');
+    expect(failed).toMatch(/^<div class="k2-state" data-k2-part="Failed" role="alert">\s*<svg class="k2-ill"/);
     expect(failed).toContain('role="alert"');
     expect(failed).not.toContain("k2-sign");
     expect(failed).toContain('data-name="error"');
@@ -113,10 +113,10 @@ describe("Empty and Failed with an illustration", () => {
   test("without one they keep the round sign and their place on the text edge", () => {
     const empty = renderToString(() => createComponent(Empty, { icon: "inbox", text: "Noch nichts." }));
     expect(empty).toContain("k2-sign");
-    expect(empty).not.toContain("data-illustrated");
+    expect(empty).not.toContain("k2-ill");
     expect(empty).not.toContain("k2-state-title");
     const failed = renderToString(() => createComponent(Failed, { text: "Nicht geladen.", onRetry: () => {} }));
     expect(failed).toContain("k2-sign");
-    expect(failed).not.toContain("data-illustrated");
+    expect(failed).not.toContain("k2-ill");
   });
 });

@@ -11186,7 +11186,7 @@
 /* With an illustration (a main page that is empty, failed or opened for the first time, approved set "Spot-Illustrationen
    v3"): the picture, a title, one sentence and the way out stand in the middle of the place, across and in the
    height, as a control of full height; the place grows with taller content, so nothing is cut away above. */
-.k2-ui .k2-state[data-illustrated] {
+.k2-ui .k2-state:has(> .k2-ill) {
   flex: 1 0 auto;
   align-self: stretch;
   align-items: center;
@@ -11195,7 +11195,7 @@
   padding: 32px var(--k2-edge) 48px;
   text-align: center;
 }
-.k2-ui .k2-state[data-illustrated] > .k2-ill {
+.k2-ui .k2-state:has(> .k2-ill) > .k2-ill {
   margin-bottom: 4px;
 }
 .k2-ui .k2-state-title {
@@ -11203,25 +11203,25 @@
   color: var(--k2-text);
   overflow-wrap: anywhere;
 }
-.k2-ui .k2-state[data-illustrated] > .k2-state-text {
+.k2-ui .k2-state:has(> .k2-ill) > .k2-state-text {
   max-width: 340px;
   font: var(--k2-t-body);
   color: var(--k2-muted);
 }
-.k2-ui .k2-state[data-illustrated] > .k2-btn,
-.k2-ui .k2-state[data-illustrated] > .k2-state-ways {
+.k2-ui .k2-state:has(> .k2-ill) > .k2-btn,
+.k2-ui .k2-state:has(> .k2-ill) > .k2-state-ways {
   margin-top: 8px;
 }
-.k2-ui .k2-state[data-illustrated] > .k2-btn,
-.k2-ui .k2-state[data-illustrated] > .k2-state-ways > .k2-btn {
+.k2-ui .k2-state:has(> .k2-ill) > .k2-btn,
+.k2-ui .k2-state:has(> .k2-ill) > .k2-state-ways > .k2-btn {
   height: var(--k2-h-control);
 }
-.k2-ui .k2-state[data-illustrated] > .k2-state-ways {
+.k2-ui .k2-state:has(> .k2-ill) > .k2-state-ways {
   justify-content: center;
 }
 @media not all and (min-width: 768px) {
   /* on the phone it stands a little above the middle, clear of a floating button */
-  .k2-ui .k2-state[data-illustrated] {
+  .k2-ui .k2-state:has(> .k2-ill) {
     padding-bottom: 80px;
   }
 }

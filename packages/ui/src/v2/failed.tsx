@@ -1,4 +1,4 @@
-import { children, createMemo, type JSX, Show } from "solid-js";
+import { createMemo, type JSX } from "solid-js";
 import { useUiMessages } from "../intl/messages";
 import { Icon } from "./icon";
 
@@ -34,24 +34,16 @@ export const Failed = (props: FailedProps) => {
   // memo on every press (a memo rather than `safeProps`, so the fallback of every island stays this small)
   const onRetry = createMemo(() => props.onRetry);
   const t = useUiMessages();
-  // the illustration is JSX: made once here, read below as often as needed
-  const art = children(() => props.illustration);
   let root: HTMLDivElement | undefined;
+  // the illustration is read once, in one place (it is JSX); the stylesheet sees it through `:has(> .k2-ill)`
   return (
-    <div ref={root} class="k2-state" data-k2-part="Failed" data-illustrated={art() ? "" : undefined} role="alert">
-      <Show
-        when={art()}
-        fallback={
-          <span class="k2-sign" data-tone="bad">
-            <Icon name="alert-circle" />
-          </span>
-        }
-      >
-        {art()}
-      </Show>
-      <Show when={props.title}>
-        <span class="k2-state-title">{props.title}</span>
-      </Show>
+    <div ref={root} class="k2-state" data-k2-part="Failed" role="alert">
+      {props.illustration ?? (
+        <span class="k2-sign" data-tone="bad">
+          <Icon name="alert-circle" />
+        </span>
+      )}
+      {props.title && <span class="k2-state-title">{props.title}</span>}
       <span class="k2-state-text">{props.text}</span>
       {/* the markup of a `Button` with its icon and words, written out: the button module would bring the marks */}
       <button
