@@ -97,6 +97,14 @@ suite("Files listing facts in one batched page read", () => {
     expect((await fixture().reader(call, page)).get("new")?.author).toEqual({ userId: otherId, name: "Live Bob" });
   });
 
+  test("a copy and a version restored as a copy name who made the new file", async () => {
+    await seed(1, { action: "file.create" });
+    await seed(2, { action: "item.copy", actor_user_id: actorId, finished_at: new Date("2030-05-15T12:01:00Z") });
+    expect((await fixture().reader(call, page)).get("new")?.author?.userId).toBe(actorId);
+    await seed(3, { action: "version.restore_copy", finished_at: new Date("2030-05-15T12:02:00Z") });
+    expect((await fixture().reader(call, page)).get("new")?.author).toEqual({ userId: otherId, name: "Live Bob" });
+  });
+
   test("a move does not reset the author of a stable item", async () => {
     await seed(1, { path_after: `${home}/old` });
     await seed(2, { action: "item.move", actor_user_id: actorId, finished_at: new Date("2030-05-15T12:01:00Z") });
@@ -194,8 +202,14 @@ suite("Files listing facts in one batched page read", () => {
   });
 
   test("listing and search pin the full 50-entry page to three existing statements plus facts and one name lookup", async () => {
+    // the new files of a page were created, copied and restored as copies: each names who made it
     for (let index = 0; index < 50; index++)
-      await seed(index + 1, { path_after: `${home}/folder/file-${index}`, item_after_id: `stable-${index}`, directory: false });
+      await seed(index + 1, {
+        action: (["file.create", "item.copy", "version.restore_copy"] as const)[index % 3],
+        path_after: `${home}/folder/file-${index}`,
+        item_after_id: `stable-${index}`,
+        directory: false,
+      });
     const f = historyFixture();
     const context = await withActivityReadBudget(undefined, (budget) => f.deps.requestContext(testActor, budget));
     const nodes = Array.from({ length: 50 }, (_, index) => f.node(`${home}/folder/file-${index}`, `stable-${index}`, false));

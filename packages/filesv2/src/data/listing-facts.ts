@@ -42,7 +42,8 @@ export function readListingFacts(input: ListingFactsInput) {
         AND left(path_after,400)=left(page.target,400) AND path_after=page.target
     ) a
     WHERE ${input.history} AND a.state='done' AND a.actor_kind='user'
-      AND a.action IN ('file.create','file.upload','file.overwrite','file.edit','version.restore')
+      -- every action that writes the content: a copy and a version restored as a copy write a new file too
+      AND a.action IN ('file.create','file.upload','file.overwrite','file.edit','version.restore','item.copy','version.restore_copy')
       AND a.server_url=${input.serverUrl}
       AND coalesce(a.base_after_id,a.base_id)=${input.bindingId}::uuid
       AND coalesce(a.root_after,a.root)=${input.root}
