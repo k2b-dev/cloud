@@ -1176,6 +1176,15 @@
   .k2-ui [data-slot="head"][data-block=""] > .k2-bar[data-k2-measuring] > [data-slot="status"] > :is(.k2-fbar, .k2-bar) {
     width: max-content;
   }
+  /* in the head's one row the bar of a selection is the row's middle, not a band of its own: no tint that would stop
+     short of the column's edges; its strong count and its way out say what it is */
+  .k2-ui [data-slot="head"][data-block=""] > .k2-bar > [data-slot="status"] > .k2-bar[data-selecting] {
+    background: none;
+  }
+}
+/* the same where a head without a start shares the toolbar's row */
+.k2-ui [data-slot="head"][data-block="row"] > .k2-bar > [data-slot="status"] > .k2-bar[data-selecting] {
+  background: none;
 }
 /* A quiet toolbar (a FilterBar with nothing set) stands in the head's own row on every width, between the start and
    the end: "+ Filter" in the head until a filter is set (Valentin 28.11.). With the first filter the toolbar takes its
@@ -9125,6 +9134,96 @@
   display: flex;
 }
 
+/* The one look of the floating bars (SelectionBar, UnsavedBar, ActionBar; approved mockup cloud-dev/selection-bar v8 and
+   the maintainer's decision of 02.12.): light, the app's colour with a 1 px edge a step darker and the float shadow;
+   dark, a light grey (n600) with the darkest ink (n50). Their words, symbols and keys take the ink that reads on the
+   surface, white or black by its luminance, so any app colour keeps 4.5:1; the filled action is that ink with the
+   surface's colour as its words. Each bar is concentric: its radius is that of the button in its corner plus the room
+   around it (16, 14 or 12 px). */
+.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) {
+  /* without relative colours (an older browser) the light bar is the neutral one of the mockup's variant C */
+  --k2-bar-bg: var(--k2-n800);
+  --k2-bar-ink: var(--k2-n50);
+  --k2-bar-quiet: color-mix(in srgb, var(--k2-bar-ink) 80%, var(--k2-bar-bg));
+  --k2-bar-bad: color-mix(in srgb, var(--k2-bad) 50%, var(--k2-n50));
+  --k2-bar-edge: var(--k2-n800);
+  background: var(--k2-bar-bg);
+  color: var(--k2-bar-ink);
+  box-shadow: 0 0 0 1px var(--k2-bar-edge), var(--k2-float);
+}
+/* The app's colour, and the ink that reads on it: white below the relative luminance (WCAG) where black reads better,
+   black above it, so both stand at 4.5:1 or more at the turn (Y 0.179). Only black or white: `sign` picks one, never a
+   grey between them near the turn. */
+@supports (color: color(from red srgb r g b)) {
+  .k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) {
+    --k2-bar-bg: var(--k2-app, var(--k2-blue));
+    /* shadow-tokens: allow a colour reckoned from the surface's channels, not a shadow */
+    --k2-bar-ink: color(
+      from var(--k2-bar-bg) srgb
+        max(0, sign(0.1791 - 0.2126 * pow((r + 0.055) / 1.055, 2.4) - 0.7152 * pow((g + 0.055) / 1.055, 2.4) - 0.0722 * pow((b + 0.055) / 1.055, 2.4)))
+        max(0, sign(0.1791 - 0.2126 * pow((r + 0.055) / 1.055, 2.4) - 0.7152 * pow((g + 0.055) / 1.055, 2.4) - 0.0722 * pow((b + 0.055) / 1.055, 2.4)))
+        max(0, sign(0.1791 - 0.2126 * pow((r + 0.055) / 1.055, 2.4) - 0.7152 * pow((g + 0.055) / 1.055, 2.4) - 0.0722 * pow((b + 0.055) / 1.055, 2.4)))
+    );
+    --k2-bar-bad: var(--k2-bar-ink);
+    --k2-bar-edge: color-mix(in srgb, var(--k2-bar-bg) 80%, #000000);
+  }
+}
+@media screen {
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar),
+  .k2-ui.dark :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar),
+  .k2-ui[data-theme="dark"] :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) {
+    --k2-bar-bg: var(--k2-n600);
+    --k2-bar-ink: var(--k2-n50);
+    --k2-bar-bad: color-mix(in srgb, var(--k2-bad) 25%, var(--k2-n50));
+    box-shadow: var(--k2-float);
+  }
+  /* in dark the filled action keeps the page's primary, as the mockup draws it */
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) .k2-btn[data-variant="primary"],
+  .k2-ui.dark :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) .k2-btn[data-variant="primary"],
+  .k2-ui[data-theme="dark"] :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) .k2-btn[data-variant="primary"] {
+    border-color: var(--k2-primary);
+    background: var(--k2-primary);
+    color: var(--k2-primary-ink);
+  }
+}
+.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) .k2-btn:not([data-variant="primary"]) {
+  border-color: transparent;
+  background: transparent;
+  color: var(--k2-bar-ink);
+}
+.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) .k2-btn:not([data-variant="primary"]) > .k2-icon {
+  color: var(--k2-bar-quiet);
+}
+.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) .k2-btn:not([data-variant="primary"], :disabled):hover {
+  background: color-mix(in srgb, var(--k2-bar-ink) 14%, transparent);
+}
+.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) .k2-btn[data-variant="primary"] {
+  border-color: var(--k2-bar-ink);
+  background: var(--k2-bar-ink);
+  color: var(--k2-bar-bg);
+}
+.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) .k2-btn:focus-visible {
+  box-shadow: 0 0 0 2px var(--k2-bar-bg), 0 0 0 4px var(--k2-bar-ink);
+}
+/* with forced colours the shadows are gone: the focus is an outline in the system's colour */
+@media (forced-colors: active) {
+  .k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) .k2-btn:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+/* the dot of the save bar reads on the surface: the ink in light, the waiting colour mixed into it in dark */
+.k2-ui .k2-scroll > .k2-unsaved > .k2-dot {
+  background: var(--k2-bar-ink);
+}
+@media screen {
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-scroll > .k2-unsaved > .k2-dot,
+  .k2-ui.dark .k2-scroll > .k2-unsaved > .k2-dot,
+  .k2-ui[data-theme="dark"] .k2-scroll > .k2-unsaved > .k2-dot {
+    background: color-mix(in srgb, var(--k2-warn-dot) 50%, var(--k2-n50));
+  }
+}
+
 /* UnsavedBar: the unsaved changes of a settings form (look rule 12), "• 1 Änderung nicht gespeichert · Verwerfen ·
    Speichern" on a light floating card (the approved settings frames: one line, an edge and a shadow, no lines of the
    frame), 22 px above the bottom of its pane, in the middle. It never covers what it is about: while it shows, the pane
@@ -9147,11 +9246,11 @@
   display: flex;
   align-items: center;
   gap: 12px;
+  box-sizing: border-box;
+  height: 44px;
   padding: 8px 8px 8px 16px;
-  background: var(--k2-surface);
-  color: var(--k2-text);
-  border-radius: 12px;
-  box-shadow: 0 0 0 1px var(--k2-card-edge), var(--k2-float);
+  /* concentric: the radius of the button in its corner and the 8 px around it */
+  border-radius: calc(var(--k2-r-control) + 8px);
   font: var(--k2-t-row);
 }
 /* docked in the pane's room, out of the column's flow */
@@ -9238,6 +9337,255 @@
   }
 }
 
+/* SelectionBar: what is chosen in a list (approved mockup cloud-dev/selection-bar): the count, its deeds, "…" and
+   "Aufheben" on a floating card at the bottom of its pane, in the middle, in the shape of the UnsavedBar (44 px, the
+   card's edge and the float shadow, radius 12, buttons in the small control height, 22 px above the bottom). On the
+   phone across the pane, 12 px from its edges. */
+.k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar) {
+  position: relative;
+}
+.k2-ui .k2-selbar {
+  --k2-selbar-button: var(--k2-h-control-small);
+  position: absolute;
+  z-index: 3;
+  bottom: 22px;
+  left: 50%;
+  translate: -50% 0;
+  max-width: calc(100% - 24px);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 44px;
+  padding: 8px 8px 8px 16px;
+  /* concentric: the radius of "Aufheben" in its corner and the 8 px around it */
+  border-radius: calc(var(--k2-r-control) + 8px);
+  font: var(--k2-t-row);
+  white-space: nowrap;
+}
+/* one floating bar at a time: while the pane's UnsavedBar shows, what is chosen stands in its status row (also in the
+   server's picture, whichever of the two bars comes first) */
+.k2-ui .k2-pane:has(> .k2-scroll > .k2-unsaved) > .k2-scroll > .k2-selbar {
+  visibility: hidden;
+}
+/* the bar is there while entries are chosen; its room at the end of the list always is (below) */
+.k2-ui .k2-selbar:not([data-on]) {
+  visibility: hidden;
+}
+/* measured at its whole width once, before the browser paints (selection-bar.tsx) */
+.k2-ui .k2-selbar[data-k2-measuring] {
+  max-width: none;
+  width: max-content;
+}
+.k2-ui .k2-selbar-count {
+  flex: none;
+  margin-right: 10px;
+}
+.k2-ui .k2-selbar-sep {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin: 0 6px;
+  background: var(--k2-line);
+}
+.k2-ui .k2-selbar-acts {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+}
+/* Before its first fit (the server's picture, a page not yet alive) the bar takes the room it would measure, and the
+   actions without room wrap to a line of their own that stays out of sight: only whole actions show, beside "…" and
+   the way out, never over them. */
+.k2-ui .k2-selbar:not([data-k2-fitted], [data-k2-measuring]) {
+  width: max-content;
+}
+.k2-ui .k2-selbar:not([data-k2-fitted], [data-k2-measuring]) > .k2-selbar-acts {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  height: var(--k2-selbar-button);
+  overflow: hidden;
+}
+.k2-ui .k2-selbar-item {
+  display: flex;
+  flex: none;
+}
+.k2-ui .k2-selbar-item[data-folded] {
+  display: none;
+}
+.k2-ui .k2-selbar[data-k2-measuring] .k2-selbar-item[data-folded] {
+  display: flex;
+}
+.k2-ui .k2-selbar .k2-btn {
+  flex: none;
+  height: var(--k2-selbar-button);
+  padding: 0 10px;
+}
+.k2-ui .k2-selbar .k2-btn[data-variant="text"] {
+  padding: 0 6px;
+}
+.k2-ui .k2-selbar-more .k2-btn {
+  width: var(--k2-selbar-button);
+  padding: 0;
+  justify-content: center;
+}
+.k2-ui .k2-selbar-clear .k2-btn-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.k2-ui .k2-selbar-clear kbd {
+  font: 500 10.5px/1 var(--k2-font-mono);
+  padding: 2px 4px;
+  border: 1px solid color-mix(in srgb, var(--k2-bar-ink) 40%, var(--k2-bar-bg));
+  border-radius: 5px;
+  color: var(--k2-bar-quiet);
+}
+.k2-ui .k2-selbar-fail {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-right: 8px;
+  color: var(--k2-bar-bad);
+}
+.k2-ui .k2-selbar-why {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.k2-ui .k2-selbar-why > b {
+  font-weight: 500;
+}
+/* The room of the bar stays at the end of the list, chosen or not: nothing moves when it comes, and scrolled to the end
+   the last entry stands above it (the bar, 22 px under it and 12 px over it). A table that scrolls in itself (a virtual
+   table, a grid) keeps it at its own end. */
+.k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar) {
+  --k2-selbar-room: calc(44px + 22px + 12px);
+}
+.k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar):not(:has(> .k2-scroll > :is(.k2-table-scroll[data-virtual], .k2-table-scroll[data-grid]))) > .k2-scroll {
+  padding-bottom: var(--k2-selbar-room);
+}
+.k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar) > .k2-scroll > :is(.k2-table-scroll[data-virtual], .k2-table-scroll[data-grid]) {
+  padding-bottom: var(--k2-selbar-room);
+}
+/* A list in a column of another pane (a split in a column with its filters, as Files) does not scroll by itself: the
+   column around it does. Its pane fills that column, and the bar stands in the list's flow at its end, sticking 22 px
+   above the bottom of what is in sight: at the column's foot while the list is short, over the rows while it is long,
+   and its own height is the room at the end. */
+.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll > .k2-split > .k2-pane):has(> .k2-scroll > .k2-selbar) {
+  flex: 1 0 auto;
+  position: static;
+}
+.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll > .k2-split > .k2-pane):has(> .k2-scroll > .k2-selbar) > .k2-scroll {
+  flex: 1 0 auto;
+  overflow: visible;
+  padding-bottom: 0;
+}
+.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll > .k2-split > .k2-pane) > .k2-scroll > .k2-selbar {
+  position: sticky;
+  left: auto;
+  translate: none;
+  align-self: center;
+  margin: auto 0 22px;
+}
+/* while entries are chosen the views and filters of the list rest: in place, at their height, quiet and out of reach */
+.k2-ui [data-k2-resting] :is(.k2-tab, .k2-btn, .k2-chip, .k2-fbar-item) {
+  color: var(--k2-subtle);
+}
+.k2-ui [data-k2-resting] .k2-tab[aria-current] {
+  border-bottom-color: var(--k2-n200);
+}
+/* the bar measures its pane: below 600 px the actions keep their symbols; the words stay their names */
+@container k2-pane (max-width: 599px) {
+  .k2-ui .k2-selbar-acts .k2-btn-label,
+  .k2-ui .k2-selbar-clear .k2-btn-label {
+    display: none;
+  }
+  .k2-ui .k2-selbar-acts .k2-btn,
+  .k2-ui .k2-selbar-clear .k2-btn {
+    width: var(--k2-selbar-button);
+    padding: 0;
+    justify-content: center;
+  }
+}
+@media not all and (min-width: 768px) {
+  /* 44 px to touch: the bar is 56 px with 6 px around its buttons */
+  .k2-ui .k2-selbar {
+    --k2-selbar-button: 44px;
+    /* concentric: the 44 px buttons with 6 px around them */
+    border-radius: calc(var(--k2-r-control) + 6px);
+    left: 12px;
+    right: 12px;
+    translate: none;
+    max-width: none;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    height: 56px;
+    padding: 6px 6px 6px 14px;
+  }
+  .k2-ui .k2-selbar-acts {
+    margin-left: auto;
+  }
+  .k2-ui .k2-selbar:not([data-k2-fitted], [data-k2-measuring]) {
+    width: auto;
+  }
+  /* the actions stand at the bar's end, after the count, also while they wrap before the first fit */
+  .k2-ui .k2-selbar:not([data-k2-fitted], [data-k2-measuring]) > .k2-selbar-acts {
+    justify-content: flex-end;
+  }
+  .k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar) {
+    --k2-selbar-room: calc(56px + 16px + 12px + env(safe-area-inset-bottom, 0px));
+  }
+  /* a grid table gives way to its rows of two lines on the phone, which stand in the pane's own scroll */
+  .k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar):has(> .k2-scroll > .k2-table-scroll[data-grid]) > .k2-scroll {
+    padding-bottom: var(--k2-selbar-room);
+  }
+  /* a failure keeps its whole reason: the bar grows upwards, over the list's room, and moves nothing */
+  .k2-ui .k2-selbar[data-failed] {
+    height: auto;
+    min-height: 56px;
+  }
+  .k2-ui .k2-selbar[data-failed] .k2-selbar-acts {
+    margin-left: 0;
+  }
+  .k2-ui .k2-selbar-fail {
+    flex: 1;
+    align-items: flex-start;
+    margin-right: 4px;
+  }
+  .k2-ui .k2-selbar-why {
+    display: grid;
+  }
+  .k2-ui .k2-selbar-colon {
+    display: none;
+  }
+  .k2-ui .k2-selbar-reason {
+    font: var(--k2-t-meta);
+    white-space: normal;
+  }
+  /* the floating main action gives way while entries are chosen */
+  .k2-ui .k2-ws:has(.k2-selbar[data-on]) > .k2-fab {
+    display: none;
+  }
+  /* a split's list is the page on the phone and the page scrolls: the bar keeps its place at the bottom of the window,
+     in the list's flow, and its height is the room at the end */
+  .k2-ui .k2-split > .k2-pane:not([data-detail]):has(> .k2-scroll > .k2-selbar) {
+    position: static;
+  }
+  .k2-ui .k2-split > .k2-pane:not([data-detail]) > .k2-scroll > .k2-selbar {
+    position: sticky;
+    left: auto;
+    right: auto;
+    margin: auto 12px calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+  .k2-ui .k2-split > .k2-pane:not([data-detail]):has(> .k2-scroll > .k2-selbar) > .k2-scroll {
+    padding-bottom: 0;
+  }
+  .k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll > .k2-split > .k2-pane) > .k2-scroll > .k2-selbar {
+    align-self: stretch;
+    margin: auto 12px calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
 /* ActionBar: the actions on one thing as a floating pill (approved mockup cloud-dev/v2-global-search v9): the surface
    of the UnsavedBar (look rule 12), round, 4 px inside, its buttons in the small control height; the main one filled,
    the others without a frame, each with its keys. It stands last in a scrolling flex column, sticks 16 px above its
@@ -9255,11 +9603,11 @@
   display: flex;
   align-items: center;
   gap: 2px;
+  box-sizing: border-box;
+  height: calc(var(--k2-h-control-small) + 8px);
   padding: 4px;
-  background: var(--k2-surface);
-  color: var(--k2-text);
-  border-radius: var(--k2-r-round);
-  box-shadow: 0 0 0 1px var(--k2-card-edge), var(--k2-float);
+  /* concentric: the radius of its buttons and the 4 px around them */
+  border-radius: calc(var(--k2-r-control) + 4px);
 }
 .k2-ui .k2-actionbar-item {
   display: flex;
@@ -9269,7 +9617,6 @@
   height: var(--k2-h-control-small);
   padding: 0 10px;
   gap: 6px;
-  border-radius: var(--k2-r-round);
 }
 .k2-ui .k2-actionbar-item[data-primary] > .k2-btn {
   padding: 0 8px 0 12px;
@@ -9288,20 +9635,20 @@
 .k2-ui .k2-actionbar-keys {
   font: 500 10.5px/1 var(--k2-font-mono);
   padding: 1px 4px;
-  border: 1px solid var(--k2-line);
+  border: 1px solid color-mix(in srgb, var(--k2-bar-ink) 40%, var(--k2-bar-bg));
   border-radius: 5px;
-  color: var(--k2-subtle);
-  background: var(--k2-surface);
+  color: var(--k2-bar-quiet);
+  background: transparent;
   white-space: nowrap;
 }
 .k2-ui .k2-actionbar-item[data-primary] .k2-actionbar-keys {
-  color: var(--k2-white);
-  background: transparent;
-  border-color: rgb(255 255 255 / 0.45);
+  color: inherit;
+  border-color: color-mix(in srgb, currentColor 45%, transparent);
 }
 @media not all and (min-width: 768px) {
   .k2-ui .k2-actionbar {
     align-self: stretch;
+    height: calc(var(--k2-h-control) + 8px);
     bottom: calc(16px + env(safe-area-inset-bottom, 0px));
     margin: auto 0 calc(16px + env(safe-area-inset-bottom, 0px));
   }
