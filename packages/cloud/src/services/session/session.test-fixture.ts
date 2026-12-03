@@ -1,7 +1,7 @@
 import { afterAll } from "bun:test";
 import { Hono } from "hono";
 import { sql } from "../../runtime/clients";
-import type { NewBrowserSignInNotifier } from "../known-browsers";
+import type { NewBrowserSignInNotifier, SignInMethod } from "../known-browsers";
 import { legalDocuments } from "../legal-documents";
 import { session } from "./index";
 
@@ -14,10 +14,14 @@ const acceptCurrentDocuments = async (userId: string) => {
 };
 
 /** Integration fixture: run with an isolated Core authority and its public JWKS endpoint. */
-export const createTestSession = async (userId: string, notify: NewBrowserSignInNotifier = async () => {}): Promise<string> => {
+export const createTestSession = async (
+  userId: string,
+  notify: NewBrowserSignInNotifier = async () => {},
+  method: SignInMethod = "password",
+): Promise<string> => {
   // Most session fixtures represent established users, not first-use onboarding.
   await acceptCurrentDocuments(userId);
-  const app = new Hono().post("/login", async (c) => c.json({ token: await session.create(c, userId, { method: "password", notify }) }));
+  const app = new Hono().post("/login", async (c) => c.json({ token: await session.create(c, userId, { method, notify }) }));
   const response = await app.request("/login", { method: "POST" });
   if (response.status !== 200) throw new Error(`Session fixture login failed: ${response.status}`);
   const body: unknown = await response.json();
@@ -53,7 +57,10 @@ afterAll(async () => {
 });
 
 /** Durable web-session evidence for service tests; no signed token or running authority is needed. */
-export const createTestBrowserSignIn = async (userId: string): Promise<{ userId: string; sid: string }> => {
+export const createTestBrowserSignIn = async (
+  userId: string,
+  method: SignInMethod | null = null,
+): Promise<{ userId: string; sid: string }> => {
   const sid = crypto.randomUUID();
   await sql.begin(async (tx) => {
     await tx`INSERT INTO auth.signing_keys
@@ -62,8 +69,8 @@ export const createTestBrowserSignIn = async (userId: string): Promise<{ userId:
       VALUES ('session', 'retired', ${sid}, '{}'::jsonb, 'test', 'test',
         now() - interval '2 days', now() - interval '2 days', now() - interval '1 day',
         now() - interval '1 day', now() - interval '1 hour')`;
-    const [row] = await tx`INSERT INTO auth.session_families (sid, user_id, auth_epoch, signing_kid, issued_at, expires_at)
-      SELECT ${sid}::uuid, id, auth_epoch, ${sid}, now(), now() + interval '1 hour'
+    const [row] = await tx`INSERT INTO auth.session_families (sid, user_id, auth_epoch, signing_kid, issued_at, expires_at, sign_in_method)
+      SELECT ${sid}::uuid, id, auth_epoch, ${sid}, now(), now() + interval '1 hour', ${method}
       FROM auth.users WHERE id = ${userId}::uuid RETURNING sid`;
     if (!row) throw new Error("Browser session fixture user was not found");
   });

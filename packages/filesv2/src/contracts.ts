@@ -88,6 +88,8 @@ export type MarkedEntry = {
   base: { id: string; name: string; kind: BaseKind; area: Area; owner?: MachineOwner };
   entry: FileEntry;
   markedAt: string;
+  /** Recent entries: whether the person last opened or downloaded it. */
+  kind?: "opened" | "downloaded";
 };
 export const FavoriteInputSchema = z.object({ path: z.string().min(1).max(4096), favorite: z.boolean() });
 /** A file ID: a stable `n:<baseId>:<fileId>` ref, an inline `filesv2.entry` ref, or a persisted `p:<sha256>` one. */
@@ -171,6 +173,8 @@ export type TrashEntry = {
   name: string;
   directory: boolean;
   deletedAt: string | null;
+  /** The display name of the person who deleted it, where Files recorded the deletion and knows their name. */
+  deletedBy?: string;
   state?: "pending" | "trashed" | "restoring";
   error?: string;
 };
@@ -210,6 +214,11 @@ export type ShareView = {
   base: { id: string; name: string; kind?: BaseKind; owner?: MachineOwner };
   scope: string;
   items: string[];
+  /**
+   * What the link shares as it was recorded when it was made, base-relative, with its kind; absent for links made before
+   * kinds were recorded. A thing may have changed since; its current state comes from reading it.
+   */
+  targets?: { path: string; directory: boolean }[];
   createdBy: string;
   createdByKind?: "standalone" | "agent";
   createdAt: string;
@@ -315,6 +324,11 @@ export const BrowseQuerySchema = BrowseOptionsSchema.extend({
   after: z.string().max(16384).optional(),
 });
 export const DownloadInputSchema = z.object({ path: z.string().min(1).max(4096) });
+/**
+ * A single-file lease. `intent` says why it is asked for: `open` to show the file (a preview, the browser's viewer,
+ * reading it), `download` to save it. The person's recent entries remember which; it changes nothing else.
+ */
+export const DownloadLeaseInputSchema = DownloadInputSchema.extend({ intent: z.enum(["open", "download"]).default("open") });
 export const SEARCH_SORTS = ["relevance", "name", "modified", "size"] as const;
 export type SearchSort = (typeof SEARCH_SORTS)[number];
 /** Filegate rejects queries with more than eight words. */

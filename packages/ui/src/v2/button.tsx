@@ -1,5 +1,6 @@
 import type { MutationResult } from "@k2b/stdlib/solid";
 import {
+  createMemo,
   createSignal,
   createUniqueId,
   getOwner,
@@ -15,6 +16,7 @@ import { useUiMessages } from "../intl/messages";
 import { linkOr } from "./link";
 import { Icon } from "./marks";
 import { ActionMenu } from "./menu";
+import { noMemo } from "./no-memo";
 import type { Action, OnNavigate } from "./types";
 
 /**
@@ -151,11 +153,31 @@ export const Button = (props: ButtonProps) => {
   // A bound button is busy while its mutation runs, unless another button bound to it started the call (its watcher
   // says so once loaded; until then every bound button is busy).
   const [elsewhere, setElsewhere] = createSignal(false);
-  const busy = () => props.busy || (["pending", "loading"].includes(props.mutation?.status() ?? "") && !elsewhere());
+  // What a press reads, read here in the button's own scope: a click and the link read them outside any owner, where an
+  // app's condition (`disabled={mode() ? busy() : locked()}`) would make a memo on every read that is never disposed.
+  const disabled = createMemo(() => props.disabled);
+  const busyProp = createMemo(() => props.busy);
+  const href = createMemo(() => props.href);
+  const download = createMemo(() => props.download);
+  const onNavigate = createMemo(() => props.onNavigate);
+  const action = createMemo(() => props.action);
+  const onClick = createMemo(() => props.onClick);
+  const mutation = createMemo(() => props.mutation);
+  const failed = createMemo(() => props.failed);
+  // what the failure watcher reads, from its press and its reports too
+  const watched = {
+    get mutation() {
+      return mutation();
+    },
+    get failed() {
+      return failed();
+    },
+  };
+  const busy = () => busyProp() || (["pending", "loading"].includes(mutation()?.status() ?? "") && !elsewhere());
   // while another bound button's call runs, this one takes no press (the mutation would drop it) and shows so
-  const off = () => props.disabled || busy() || elsewhere();
+  const off = () => disabled() || busy() || elsewhere();
   // Link reads this during a click; keep its condition out of JSX's lazily created memos.
-  const navigation = () => (off() || props.href === undefined || props.download ? undefined : props.onNavigate);
+  const navigation = () => (off() || href() === undefined || download() ? undefined : onNavigate());
   // A bound button reports the failures of its mutation; the watcher loads after mount, so an island pays for it only
   // in the browser. It starts from the settle seen at mount and reports a failure that came while it loaded.
   let press: (() => void) | undefined;
@@ -169,12 +191,12 @@ export const Button = (props: ButtonProps) => {
       active = false;
     });
     onMount(() => {
-      const seen = props.mutation?.settledAt() ?? null;
+      const seen = mutation()?.settledAt() ?? null;
       void import("./button-failure").then(({ watchButtonFailures }) => {
         if (active)
           press = runWithOwner(owner, () =>
             watchButtonFailures(
-              props,
+              watched,
               seen,
               () => active,
               () => (off() ? undefined : element),
@@ -192,14 +214,14 @@ export const Button = (props: ButtonProps) => {
     // a disabled link is an anchor without an address: it leads nowhere and takes no `onNavigate`
     <Dynamic
       component={off() && props.href !== undefined ? "a" : linkOr(props.href, "button")}
-      href={off() ? undefined : props.href}
+      href={noMemo(() => (off() ? undefined : href()))}
       onNavigate={navigation()}
       download={off() || props.href === undefined || !props.download ? undefined : props.download === true ? "" : props.download}
       type={props.href ? undefined : (props.type ?? "button")}
       form={props.href ? undefined : props.form}
       name={props.href ? undefined : props.name}
-      value={props.href ? undefined : props.value}
-      disabled={props.href ? undefined : props.disabled}
+      value={noMemo(() => (props.href ? undefined : props.value))}
+      disabled={noMemo(() => (href() ? undefined : disabled()))}
       aria-disabled={(props.href && props.disabled) || busy() || elsewhere() ? "true" : undefined}
       aria-busy={busy() ? "true" : undefined}
       aria-pressed={props.href === undefined && props.pressed !== undefined ? (props.pressed ? "true" : "false") : undefined}
@@ -212,9 +234,12 @@ export const Button = (props: ButtonProps) => {
         if (off()) event.preventDefault();
         else {
           if (press) press();
-          else if (props.mutation) early = [props.mutation.settledAt()];
-          props.action?.();
-          props.onClick?.(event);
+          else {
+            const bound = mutation();
+            if (bound) early = [bound.settledAt()];
+          }
+          action()?.();
+          onClick()?.(event);
         }
       }}
       ref={(button: HTMLElement) => {

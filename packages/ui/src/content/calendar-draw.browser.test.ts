@@ -244,6 +244,63 @@ describe(`drawing a new entry in ${browserName}`, () => {
       const to = await at(page, "11:58");
       const points = Array.from({ length: 7 }, (_, step) => ({ x: from.x, y: from.y + ((to.y - from.y) * step) / 6 }));
       if (browserName === "chromium") {
+        // Keep the native sequence outside the page too: Bun may close it when the ghost wait times out (#5324).
+        const trace: string[] = [];
+        const traceLimit = 128;
+        const tracePrefix = "calendar-long-press:";
+        page.on("console", (message) => {
+          const text = message.text();
+          if (!text.startsWith(tracePrefix)) return;
+          if (trace.length === traceLimit) trace.shift();
+          trace.push(text.slice(tracePrefix.length));
+        });
+        await page.evaluate((prefix) => {
+          const scroller = document.querySelector<HTMLElement>("[data-test-scroller]");
+          const record = (type: string, event?: Event) => {
+            const pointer = event instanceof PointerEvent ? event : null;
+            const target = event?.target instanceof Element ? event.target : null;
+            const ghost = document.querySelector(".k2b-calendar-ghost[data-live]");
+            console.debug(
+              prefix +
+                JSON.stringify({
+                  type,
+                  now: performance.now(),
+                  target: target ? `${target.tagName}.${target.className}`.slice(0, 200) : null,
+                  trusted: event?.isTrusted,
+                  id: pointer?.pointerId,
+                  pointerType: pointer?.pointerType,
+                  primary: pointer?.isPrimary,
+                  button: pointer?.button,
+                  x: pointer?.clientX,
+                  y: pointer?.clientY,
+                  top: scroller?.scrollTop,
+                  left: scroller?.scrollLeft,
+                  ghost: Boolean(ghost),
+                }),
+            );
+          };
+          for (const type of [
+            "pointerdown",
+            "pointermove",
+            "pointerup",
+            "pointercancel",
+            "touchstart",
+            "touchend",
+            "touchcancel",
+            "scroll",
+            "scrollend",
+            "contextmenu",
+          ])
+            document.addEventListener(type, (event) => record(type, event), { capture: true, passive: true });
+          let live = Boolean(document.querySelector(".k2b-calendar-ghost[data-live]"));
+          new MutationObserver(() => {
+            const next = Boolean(document.querySelector(".k2b-calendar-ghost[data-live]"));
+            if (next === live) return;
+            live = next;
+            record("ghost");
+          }).observe(document.body, { subtree: true, childList: true, attributes: true });
+          record("start");
+        }, tracePrefix);
         const cdp = await page.context().newCDPSession(page);
         try {
           // A swipe without holding scrolls and draws nothing.
@@ -265,12 +322,18 @@ describe(`drawing a new entry in ${browserName}`, () => {
           }, top);
           await settled(page);
           await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [points[0]!] });
-          await page.locator(".k2b-calendar-ghost[data-live]").waitFor();
+          try {
+            await page.locator(".k2b-calendar-ghost[data-live]").waitFor();
+          } catch (error) {
+            throw new Error(`Long-press ghost wait failed. Last ${traceLimit} native calendar events:\n${trace.join("\n")}`, {
+              cause: error,
+            });
+          }
           for (const point of points.slice(1)) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [point] });
           await page.waitForFunction(() => document.querySelector(".k2b-calendar-ghost__time")?.textContent?.startsWith("10:30–12:00"));
           await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
         } finally {
-          await cdp.detach();
+          if (!page.isClosed()) await cdp.detach();
         }
       } else {
         // Playwright drives WebKit touch only as a whole tap; synthetic events exercise the held pointer's lifecycle.

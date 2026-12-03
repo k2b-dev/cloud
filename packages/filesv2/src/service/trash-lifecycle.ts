@@ -72,7 +72,15 @@ function filesystemPath(id: string): string {
   return path;
 }
 
-export function createTrashLifecycle(authorize: TrashAuthority, store = trash, lock = withRootLock, run = journalAction) {
+/** Display names by user ID, for "who deleted it"; one lookup per page. */
+type TrashNames = (userIds: string[]) => Promise<Map<string, string>>;
+export function createTrashLifecycle(
+  authorize: TrashAuthority,
+  store = trash,
+  lock = withRootLock,
+  run = journalAction,
+  names: TrashNames = async () => new Map(),
+) {
   const sameLocation = (before: TrashLocation, after: TrashLocation) => {
     if (
       before.bindingId !== after.bindingId ||
@@ -201,6 +209,8 @@ export function createTrashLifecycle(authorize: TrashAuthority, store = trash, l
       const current = await authorize(actor, input.baseId, "", "read");
       const cursor = decode(input.after);
       const entries: TrashEntry[] = [];
+      /** Who deleted each listed entry, by entry ID; their names are looked up once for the page. */
+      const deleters = new Map<string, string>();
       if (cursor?.phase !== "filesystem") {
         const rows = await store.list(current.bindingId, cursor?.phase === "records" ? cursor : undefined, PAGE_SIZE + 1);
         if (rows.length === 0) return this.trash(call, { ...input, after: encode({ phase: "filesystem" }) });
@@ -220,7 +230,8 @@ export function createTrashLifecycle(authorize: TrashAuthority, store = trash, l
               // its original parent instead of silently dropping the journal.
               await authorize(actor, input.baseId, original.split("/").slice(0, -1).join("/"), "read");
             } else continue;
-            if (row.state === "trashed") await store.history(row.id);
+            // A recorded deletion already has its history; only an adopted or older entry still needs it written.
+            if (row.state === "trashed" && !row.activity_recorded) await store.history(row.id);
             if (row.state === "pending" || row.state === "restoring") {
               await locked(current.rootName, async () => {
                 const fresh = await authorize(actor, input.baseId, "", "read");
@@ -234,16 +245,26 @@ export function createTrashLifecycle(authorize: TrashAuthority, store = trash, l
                 // Preserve unresolved journal entries for diagnosis and retry.
               });
             }
-            if (row.state !== "restored" && row.state !== "gone") entries.push(recordEntry(row));
+            if (row.state !== "restored" && row.state !== "gone") {
+              entries.push(recordEntry(row));
+              if (row.original !== null) deleters.set(row.id, row.user_id);
+            }
           } catch (error) {
             if ((error instanceof FilesError || error instanceof FilegateError) && [403, 404].includes(error.status)) continue;
             throw error;
           }
         }
         const last = rows[Math.min(rows.length, PAGE_SIZE) - 1];
+        // names are presentation only: a lookup that fails leaves the entries without one, never the page unread
+        const known = deleters.size
+          ? await names([...new Set(deleters.values())]).catch(() => new Map<string, string>())
+          : new Map<string, string>();
         return {
           base: current.base,
-          entries,
+          entries: entries.map((entry) => {
+            const name = known.get(deleters.get(entry.id) ?? "");
+            return name ? { ...entry, deletedBy: name } : entry;
+          }),
           next:
             rows.length > PAGE_SIZE && last
               ? encode({ phase: "records", date: last.cursor_date ?? last.deleted_at.toISOString(), id: last.id })

@@ -11,7 +11,7 @@ import { resolveStoredAdminState } from "../../accounts/model";
 import { writeLocalAccount } from "../../accounts/posix";
 import type { AuditActor } from "../../audit";
 import { generateUniqueAbbreviation } from "../../ipa/users";
-import { isUniqueViolation } from "../../postgres";
+import { isUniqueViolation, toPgUuidArray } from "../../postgres";
 import * as settings from "../../settings";
 
 export { EMERGENCY_ADMIN_UID } from "./constants";
@@ -52,8 +52,11 @@ export const create = async (params: {
   profile: UserProfile;
   accountExpires: Date | null;
   admin?: boolean;
+  /** Core groups the account stands in from the start, in the same transaction. */
+  groupIds?: readonly string[];
   actor?: AuditActor;
 }): Promise<MutationResult<{ id: string }>> => {
+  const groupIds = [...new Set(params.groupIds ?? [])];
   const email = normalizeAccountEmail(params.data.email ?? "") || null;
   if (!email) {
     const missing = await missingEmailError(params.profile);
@@ -73,6 +76,14 @@ export const create = async (params: {
       if (email) {
         await lockAccountEmail(tx, email);
         if ((await findAccountsByEmail(tx, email)).length > 0) return emailAlreadyUsed();
+      }
+      if (groupIds.length > 0) {
+        // before anything is written: every group is a Core group that may hold people
+        const [known] = await tx<{ count: number }[]>`
+          SELECT COUNT(*)::int AS count FROM auth.groups g
+          WHERE g.id = ANY(${toPgUuidArray(groupIds)}::uuid[]) AND g.source = 'core'
+            AND NOT EXISTS (SELECT 1 FROM auth.personal_groups p WHERE p.group_id = g.id)`;
+        if (known?.count !== groupIds.length) return { ok: false, error: "Only existing Core groups can be chosen.", status: 400 };
       }
       const rows = await tx<{ id: string }[]>`
       INSERT INTO auth.users (
@@ -99,6 +110,9 @@ export const create = async (params: {
       )
       RETURNING id
     `;
+      if (groupIds.length > 0)
+        await tx`INSERT INTO auth.user_groups_v2 (user_id, group_id)
+          SELECT ${rows[0]!.id}::uuid, g FROM unnest(${toPgUuidArray(groupIds)}::uuid[]) g`;
       await coreUserEventPublisher().publish(tx, "user.created", {
         subject: rows[0]!.id,
         data: { userId: rows[0]!.id, provider: "local" },
@@ -190,8 +204,8 @@ export const setProfile = async (params: {
 }): Promise<MutationResult<void>> => {
   const result = await writeLocalAccount(
     async (tx) => {
-      const rows = await tx<{ provider: string; profile: UserProfile; is_admin: boolean; mail: string | null }[]>`
-    SELECT provider, profile, is_admin, mail
+      const rows = await tx<{ uid: string; provider: "local" | "ipa"; profile: UserProfile; is_admin: boolean; mail: string | null }[]>`
+    SELECT uid, provider, profile, is_admin, mail
     FROM auth.users
     WHERE id = ${params.id}::uuid
   `;
@@ -214,7 +228,7 @@ export const setProfile = async (params: {
     UPDATE auth.users
     SET ${ordinaryAccountIdentity({ source: "core", profile: params.profile })},
         is_admin = ${admin},
-        account_expires = ${params.accountExpires}
+        account_expires = ${hasReservedEmergencyUid(rows[0]!) ? null : params.accountExpires}
     WHERE id = ${params.id}::uuid
   `;
 
@@ -233,9 +247,12 @@ export const setExpiry = async (params: {
   accountExpires: Date | null;
 }): Promise<MutationResult<void>> => {
   return adminMutation({ action: "accounts.user.set_expiry", actor: params.actor, target: { type: "user", id: params.id } }, async (tx) => {
-    const [row] = await tx`SELECT provider FROM auth.users WHERE id=${params.id}::uuid FOR UPDATE`;
+    const [row] = await tx<{ uid: string; provider: "local" | "ipa" }[]>`
+      SELECT uid,provider FROM auth.users WHERE id=${params.id}::uuid FOR UPDATE`;
     if (!row) return { ok: false, error: "User not found", status: 404 };
     if (row.provider !== "local") return { ok: false, error: "Only local accounts support local expiry changes", status: 400 };
+    if (params.accountExpires !== null && hasReservedEmergencyUid(row))
+      return { ok: false, error: "The emergency admin account cannot have an expiration date.", status: 400 };
     await tx`UPDATE auth.users SET account_expires=${params.accountExpires} WHERE id=${params.id}::uuid`;
     return { ok: true, data: undefined };
   });

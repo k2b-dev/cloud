@@ -66,6 +66,11 @@ Count and read what a person sees with `visibleCount(locator)` and
 month keeps rows for other heights, so a raw `count()` counts parts that are
 not drawn.
 
+An app's own floating toolbar with `k2-floatbar` checks its look with
+`readFloatingBars(page, parts)`: name its bars, controls, words, symbols and
+filled action, then expect `top` equal to `right`, `radius` the corner
+control's plus that room, words at 4.5:1 and symbols at 3:1.
+
 Print the outline (`console.log(await describeV2Page(page))`) when you
 need to see the screen. With server markup and no browser (happy-dom,
 linkedom), call `describeV2(element)` from `@k2b/ui/v2` without `layout`.

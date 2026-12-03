@@ -6,7 +6,7 @@ import { type AuditActor, type AuditTarget, audit } from "../audit";
 import { getFreeIpaConfig } from "../freeipa-config";
 import { readStates } from "../settings/store";
 import { resolveWebAuthnRp } from "../webauthn-rp";
-import { adminSql, emergencyIdentitySql, reservedEmergencyIdentitySql } from "./identity";
+import { adminSql, reservedEmergencyIdentitySql } from "./identity";
 
 export type AdminChange = { action: string; actor?: AuditActor; target?: AuditTarget; forced?: boolean };
 export const touchesAdminSignIn = (keys: string[]): boolean =>
@@ -106,7 +106,7 @@ export const usableAdminSql = (alias: string, policy: Awaited<ReturnType<typeof 
   const id = sql(`${alias}.id`);
   return sql`(${adminSql(alias)} AND ${sql(`${alias}.status`)}='active'
     AND (${sql(`${alias}.account_expires`)} IS NULL OR ${sql(`${alias}.account_expires`)}>${new Date()})
-    AND NOT ${emergencyIdentitySql(alias)}
+    AND NOT ${reservedEmergencyIdentitySql(alias)}
     AND ((${sql(`${alias}.source`)}='core' AND ${policy.core})
       OR (${sql(`${alias}.source`)}='freeipa' AND ${policy.freeipa}))
     AND (EXISTS (SELECT 1 FROM auth.webauthn_credentials c WHERE c.user_id=${id} AND c.rp_id=${policy.passkeyRp} AND ${!!policy.passkeyRp})

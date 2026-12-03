@@ -418,7 +418,7 @@ export const createIngestWriter = ({
       if (error instanceof IngestTransactionFailure) return fail(error.serviceError);
       if (isServiceError(error)) return fail(error);
       if (!reserved && !writing && error instanceof MetricSeriesLimitError) return fail(err.badInput(error.message));
-      if (error instanceof StoreQueryError && error.kind === "unreachable") {
+      if (error instanceof StoreQueryError && (error.kind === "unreachable" || error.kind === "timeout")) {
         try {
           await recordStoreOutage(clock(), database, params.locale);
         } catch (outageError) {

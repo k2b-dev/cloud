@@ -202,6 +202,39 @@ describe("account deeds on v2", () => {
     }
   }, 30_000);
 
+  test("unavailable passkey registration shows neutral feedback without starting another sign-in", async () => {
+    const { context, tab, errors, seen, navigations } = await open("security", "/me/security", {
+      "POST /api/me/passkeys/registration/start": [{ status: 403, json: { code: "SIGN_IN_METHOD_UNAVAILABLE", message: "Server text" } }],
+    });
+    try {
+      await tab.getByRole("button", { name: "Add passkey" }).first().click();
+      await dialog(tab).getByRole("textbox").fill("Laptop");
+      await dialog(tab).getByRole("button", { name: "Add passkey" }).click();
+      await tab.getByText("This sign-in method is unavailable for this account.").waitFor();
+      expect(navigations).toEqual([]);
+      expect(seen.map((entry) => `${entry.method} ${entry.path}`)).toEqual(["POST /api/me/passkeys/registration/start"]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test("unavailable mobile pairing shows neutral feedback without exposing server text", async () => {
+    const { context, tab, errors, seen, navigations } = await open("phones", "/me/security", {
+      "POST /api/auth/pwa/v1/pairings": [{ status: 403, json: { code: "ACCOUNT_BLOCKED", message: "Server text" } }],
+    });
+    try {
+      await tab.getByRole("button", { name: "Pair a device", exact: true }).first().click();
+      await tab.getByText("This sign-in method is unavailable for this account.").waitFor();
+      expect(await tab.getByText("Server text", { exact: true }).count()).toBe(0);
+      expect(navigations).toEqual([]);
+      expect(seen.map((entry) => `${entry.method} ${entry.path}`)).toEqual(["POST /api/auth/pwa/v1/pairings"]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
   test("adding a passkey with an old sign-in asks to confirm the identity and comes back to the dialog with the name", async () => {
     const { context, tab, errors, seen, navigations } = await open("security", "/me/security", {
       "POST /api/me/passkeys/registration/start": [{ status: 403, json: { code: "REAUTHENTICATE", message: "Sign in again." } }],
