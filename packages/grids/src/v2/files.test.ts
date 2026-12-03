@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { GridsBase } from "../engine/base";
 import { MemoryHost } from "../engine/memory-store";
 import type { BaseSchema } from "../engine/model";
-import { cleanFileName, FILE_CHUNK, fileOfRecord, storeFile } from "./files";
+import { checkFileRefs, cleanFileName, FILE_CHUNK, fileOfRecord, readUpload, storeFile } from "./files";
 
 // Files of Grids v2 in the base, on the engine in process (SQLite, the same SQL as rsql): stored in blocks once per
 // content, named by the record's reference, read back as a stream; only a file field takes one.
@@ -72,6 +72,54 @@ describe("Grids v2 files", () => {
     const foreign = await base.insert(anna, "belege", { scan: `file:${"0".repeat(64)}:fremd.pdf` });
     const missing = await fileOfRecord(base, { table: "belege", record: String(foreign), field: "scan" });
     expect(missing.ok ? 200 : missing.error.status).toBe(404);
+  });
+
+  test("a record write sets only a reference to a file of its base", async () => {
+    const base = await open();
+    const table = base.schema.tables[0]!;
+    const file = must(await storeFile(base, { table: "belege", field: "scan", name: "a.pdf", type: "application/pdf", bytes: bytesOf(10) }, anna.id));
+    expect((await checkFileRefs(base, table, { titel: "x" })).ok).toBe(true);
+    expect((await checkFileRefs(base, table, { scan: file.ref })).ok).toBe(true);
+    expect((await checkFileRefs(base, table, { scan: `file:${file.ref.split(":")[1]}:anders.pdf` })).ok).toBe(true);
+    const missing = await checkFileRefs(base, table, { scan: `file:${"0".repeat(64)}:fremd.pdf` });
+    expect(missing.ok ? "ok" : [missing.error.status, missing.error.code]).toEqual([400, "FILE_MISSING"]);
+    for (const value of ["rechnung.pdf", "file:abc:x", 42, `file:${"0".repeat(64)}:../x`]) {
+      const wrong = await checkFileRefs(base, table, { scan: value });
+      expect(wrong.ok ? "ok" : [wrong.error.status, wrong.error.code]).toEqual([400, "FILE"]);
+    }
+  });
+
+  test("blocks of an upload cut off are no file; the same bytes complete them", async () => {
+    const base = await open();
+    const bytes = bytesOf(FILE_CHUNK + 5);
+    const sha256 = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+    await base.stageFileChunk(anna, { sha256, n: 0, bytes: bytes.subarray(0, FILE_CHUNK) });
+    const id = await base.insert(anna, "belege", {});
+    const none = await fileOfRecord(base, { table: "belege", record: String(id), field: "scan" });
+    expect(none.ok ? 200 : none.error.status).toBe(404);
+    expect((await checkFileRefs(base, base.schema.tables[0]!, { scan: `file:${sha256}:x.bin` })).ok).toBe(false);
+    const file = must(await storeFile(base, { table: "belege", field: "scan", name: "x.bin", type: "", bytes }, anna.id));
+    expect(file.size).toBe(bytes.byteLength);
+  });
+
+  test("an upload's body is read as it arrives and cancelled past the limit", async () => {
+    let cancelled = false;
+    let pulled = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled++;
+        controller.enqueue(new Uint8Array(1000));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const read = await readUpload(body, 2500);
+    expect(read.ok ? 200 : [read.error.status, read.error.code]).toEqual([413, "FILE_TOO_LARGE"]);
+    expect([cancelled, pulled <= 4]).toEqual([true, true]);
+    const small = must(await readUpload(new Response(bytesOf(3000)).body, 3000));
+    expect(small.bytes).toEqual(bytesOf(3000));
+    expect(small.sha256).toBe(new Bun.CryptoHasher("sha256").update(bytesOf(3000)).digest("hex"));
   });
 
   test("a file's name keeps no path and no control characters", () => {

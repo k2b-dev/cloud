@@ -95,7 +95,7 @@ describe("Grids v2 files", () => {
     // 2.5 MiB: more than two rsql requests of 1 MiB, also after hex
     const bytes = Uint8Array.from({ length: 2.5 * 1024 * 1024 }, (_, index) => (index * 31 + (index >> 12)) % 256);
     const file = must(
-      await uploadFile(base.id, { table: "belege", field: "scan", name: "scan.pdf", type: "application/pdf", bytes }, anna.caller),
+      await uploadFile(base.id, { table: "belege", field: "scan", name: "scan.pdf", type: "application/pdf", body: new Response(bytes).body }, anna.caller),
     );
     const record = must(await createRecord(base.id, "belege", { titel: "Taxi", scan: file.ref }, anna.caller)).record;
     must(
@@ -106,18 +106,26 @@ describe("Grids v2 files", () => {
     const read = must(await readFile(base.id, { table: "belege", record: String(record.id), field: "scan" }, ben.caller));
     expect([read.name, read.type, read.size]).toEqual(["scan.pdf", "application/pdf", bytes.byteLength]);
     expect(new Uint8Array(await new Response(read.stream()).arrayBuffer())).toEqual(bytes);
-    const denied = await uploadFile(
-      base.id,
-      { table: "belege", field: "scan", name: "x", type: "", bytes: bytes.subarray(0, 10) },
-      ben.caller,
-    );
+    // a reader is refused before a byte of the body is read
+    let touched = false;
+    const body = new ReadableStream<Uint8Array>({
+      pull() {
+        touched = true;
+      },
+    });
+    const denied = await uploadFile(base.id, { table: "belege", field: "scan", name: "x", type: "", body }, ben.caller);
+    expect(touched).toBe(false);
     expect(denied.ok ? 200 : denied.error.status).toBe(403);
     expect(must(await getRecord(base.id, "belege", String(record.id), ben.caller)).record.scan).toBe(file.ref);
+
+    // A record write sets only a file of its base.
+    const foreign = await createRecord(base.id, "belege", { scan: `file:${"0".repeat(64)}:fremd.pdf` }, anna.caller);
+    expect(foreign.ok ? 200 : [foreign.error.status, foreign.error.code]).toEqual([400, "FILE_MISSING"]);
 
     // Larger than the installation takes (grids.max_file_size_mb, 10 by default): refused before the base sees it.
     const large = await uploadFile(
       base.id,
-      { table: "belege", field: "scan", name: "gross.bin", type: "", bytes: new Uint8Array(10 * 1024 * 1024 + 1) },
+      { table: "belege", field: "scan", name: "gross.bin", type: "", body: new Response(new Uint8Array(10 * 1024 * 1024 + 1)).body },
       anna.caller,
     );
     expect(large.ok ? 200 : [large.error.status, large.error.code]).toEqual([413, "FILE_TOO_LARGE"]);

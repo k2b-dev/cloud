@@ -7,6 +7,7 @@ import { GridsDbError } from "../engine/store";
 import type { BaseCaller } from "./access";
 import { openBase } from "./bases";
 import { notifyChanges } from "./changes";
+import { checkFileRefs } from "./files";
 import { actorIdOf, people, type V2Person } from "./people";
 
 /**
@@ -131,6 +132,9 @@ export const createRecord = async (
 ): Promise<Result<V2Written, RecordRefusal>> => {
   const opened = await open(baseId, table, caller, "write");
   if (!opened.ok) return opened;
+  // a record sets only files uploaded to its base
+  const files = await checkFileRefs(opened.data.base, opened.data.table, values);
+  if (!files.ok) return files;
   try {
     const id = await opened.data.base.insert({ id: actorIdOf(caller.actor) }, table, values);
     const record = (await opened.data.base.get(table, id))!;
@@ -153,6 +157,8 @@ export const updateRecord = async (
   const opened = await open(baseId, table, caller, "write");
   if (!opened.ok) return opened;
   const { base } = opened.data;
+  const files = await checkFileRefs(base, opened.data.table, input.values);
+  if (!files.ok) return files;
   try {
     if (input.options?.expectNumber !== undefined && !input.options.finalize) return fail(err.badInput("expectNumber requires finalize."));
     await base.update({ id: actorIdOf(caller.actor) }, table, Number(record), input.values, {
@@ -199,6 +205,8 @@ export const reverseRecord = async (
   const opened = await open(baseId, table, caller, "write");
   if (!opened.ok) return opened;
   const { base } = opened.data;
+  const files = await checkFileRefs(base, opened.data.table, input.values ?? {});
+  if (!files.ok) return files;
   try {
     const id = await base.reverse({ id: actorIdOf(caller.actor) }, table, Number(record), input.values, {
       expectRevision: input.revision,

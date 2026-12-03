@@ -4,7 +4,7 @@ import { MemoryHost } from "../../../engine/memory-store";
 import type { BaseSchema } from "../../../engine/model";
 import { type PageQuery, tablePage } from "../../../engine/page";
 import { GridsDbError } from "../../../engine/store";
-import { fileOfRecord, storeFile } from "../../../v2/files";
+import { checkFileRefs, fileOfRecord, readUpload, storeFile } from "../../../v2/files";
 import type { V2Person } from "../../../v2/people";
 import { readRecord } from "../../../v2/record-views";
 import { viewTable } from "../record-values";
@@ -201,6 +201,9 @@ async function answer(engine: GridsBase, method: string, path: string, search: U
   try {
     if (method === "POST" && record === "query")
       return { status: 200, json: { ...(await tablePage(engine, table, body as PageQuery)), people: PEOPLE } };
+    const t = engine.schema.tables.find((x) => x.name === table);
+    const refs = t && (method === "POST" || method === "PATCH") ? await checkFileRefs(engine, t, values) : undefined;
+    if (refs && !refs.ok) return { status: refs.error.status, json: { code: refs.error.code, message: refs.error.message } };
     if (method === "POST") {
       const id = await engine.insert(anna, table, values);
       return { status: 200, json: { record: await engine.get(table, id) } };
@@ -255,19 +258,16 @@ export async function serveWerkstatt(
     const [table = "", kind, record, field] = url.pathname.split("/").slice(7);
     if (kind === "files") {
       if (request.method() === "POST") {
-        const form = await new Response(new Uint8Array(request.postDataBuffer() ?? []), {
-          headers: { "content-type": request.headers()["content-type"] ?? "" },
-        }).formData();
-        const file = form.get("file");
-        if (!(file instanceof File)) return route.fulfill({ status: 400, json: { message: "no file" } });
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        // the test's stand-in for `grids.max_file_size_mb`
-        if (bytes.byteLength > FIXTURE_FILE_LIMIT)
-          return route.fulfill({ status: 413, json: { code: "FILE_TOO_LARGE", message: "A file has at most 1 MB." } });
-        calls.push({ method: "POST", path: url.pathname, body: { field: form.get("field"), name: file.name, size: bytes.byteLength } });
+        // the body is the file, its field and name stand in the address, as in the service
+        const body = new Response(new Uint8Array(request.postDataBuffer() ?? [])).body;
+        const read = await readUpload(body, FIXTURE_FILE_LIMIT);
+        if (!read.ok) return route.fulfill({ status: read.error.status, json: { code: read.error.code, message: read.error.message } });
+        const name = url.searchParams.get("name") ?? "";
+        const fileField = url.searchParams.get("field") ?? "";
+        calls.push({ method: "POST", path: url.pathname, body: { field: fileField, name, size: read.data.bytes.byteLength } });
         const stored = await storeFile(
           engine,
-          { table, field: String(form.get("field")), name: file.name, type: file.type, bytes },
+          { table, field: fileField, name, type: (request.headers()["content-type"] ?? "").split(";")[0]!, ...read.data },
           anna.id,
         );
         return route.fulfill(stored.ok ? { json: stored.data } : { status: stored.error.status, json: { message: stored.error.message } });
