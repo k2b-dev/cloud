@@ -86,6 +86,7 @@ import { normalizeSelection, runFileBatch } from "./batches";
 import { type BrowseInput, browsePage } from "./browsing";
 import { discoverEditor, signEditorToken, verifyEditorToken, wopiTimestamp } from "./collabora";
 import { readConfiguration, resetConfiguration, writeConfiguration } from "./configuration";
+import { readerOf } from "./cursor-seal";
 import { documentTemplate } from "./document-template";
 import { FilesError } from "./errors";
 import { fileEntry } from "./file-entry";
@@ -609,7 +610,15 @@ export function createFilesService(
         await checkUnix(root, joinPath(item.path, relative.split("/").slice(0, -1).join("/")), state.unix, 1, budget);
       throw error;
     }
-    if (item.area === "freeipa") await checkUnix(root, target, state.unix, node.directory ? 5 : 4, budget);
+    if (item.area === "freeipa")
+      await checkUnix(root, target, state.unix, node.directory ? 5 : 4, budget).catch((error: unknown) => {
+        // The stat above already passed every folder on the way, so the person may see what this folder holds; an
+        // entry there they may not read answers as a missing one does, as the listings leave it out. The promise is
+        // for reads: whoever may write in the folder learns from a conflict whether a name is taken, as on any Unix
+        // system (decided 03.12.2026; no write path hides it).
+        if (relative && error instanceof FilesError && error.code === "forbidden") throw new FilesError("not_found", 404);
+        throw error;
+      });
     if (directory !== undefined && node.directory !== directory) throw new FilesError(directory ? "not_directory" : "not_file", 400);
     return { root, inspection, target, relative, state, node, info };
   }
@@ -684,6 +693,8 @@ export function createFilesService(
     current: Awaited<ReturnType<typeof authorized>>,
     input: { after?: string; signal?: AbortSignal; facts?: "1" | boolean } & Partial<SearchQuery>,
     extras: boolean,
+    /** Who reads, so the search's continuation opens for them only (`readerOf`). */
+    reader: string,
     pageSize?: number,
   ): Promise<SearchResult> {
     const q = input.q?.trim() ?? "";
@@ -708,7 +719,7 @@ export function createFilesService(
     const trashInside = current.target === basePath;
     const page = await browsePage(
       { ...input, sort },
-      JSON.stringify([current.inspection.summary.locationKey, current.target, q, scope, options]),
+      JSON.stringify([current.inspection.summary.locationKey, current.target, q, scope, options, reader]),
       async (paging) => {
         const found = await searchPage(current.root, q, { ...options, ...paging, signal: input.signal });
         let total = countable ? (found.total ?? null) : null;
@@ -1669,6 +1680,7 @@ export function createFilesService(
         basePath: candidate.path,
         bindingId: binding!.id,
         userId: current.state.self.user.id,
+        unix: current.state.unix ?? null,
         base: current.inspection.summary,
         relative: current.relative,
         node: current.node,
@@ -2049,7 +2061,8 @@ export function createFilesService(
     ): Promise<DirectoryResult> {
       const actor = call.actor;
       const current = await authorized(actor, input.baseId, input.path ?? "", true);
-      const page = await browsePage(input, JSON.stringify([current.inspection.summary.locationKey, current.target]), (options) =>
+      const reader = readerOf(call.accessSubject, current.state.unix);
+      const page = await browsePage(input, JSON.stringify([current.inspection.summary.locationKey, current.target, reader]), (options) =>
         current.root.list(current.target, { ...options, maxEntries: SEARCH_SCAN_LIMIT }),
       );
       const items: DirectoryResult["items"] = [];
@@ -2059,10 +2072,10 @@ export function createFilesService(
         if (!node.path.startsWith(`${current.target}/`) || node.path.slice(current.target.length + 1).includes("/"))
           throw new FilesError("unavailable", 503);
         if (!relative || relative.split("/")[0] === "trash") continue;
-        items.push({
-          ...fileEntry(current.inspection.summary, relative, node),
-          actions: await entryActions(current, node, node.path, create),
-        });
+        const actions = await entryActions(current, node, node.path, create);
+        // as the chooser and the search do: a FreeIPA entry the person cannot read is not listed, not even its name
+        if (current.inspection.candidate.area === "freeipa" && !actions.share) continue;
+        items.push({ ...fileEntry(current.inspection.summary, relative, node), actions });
       }
       if (input.facts === true || input.facts === "1") await listingFacts(current, items, page.items, input.signal);
       return {
@@ -2089,7 +2102,8 @@ export function createFilesService(
         facts?: "1" | boolean;
       } & Partial<SearchQuery>,
     ): Promise<SearchResult> {
-      return searchIn(await authorized(call.actor, input.baseId, input.path ?? "", true), input, true, input.pageSize);
+      const current = await authorized(call.actor, input.baseId, input.path ?? "", true);
+      return searchIn(current, input, true, readerOf(call.accessSubject, current.state.unix), input.pageSize);
     },
     /**
      * Names in a folder named by its file ID and in every folder below it, for apps that choose files through Files:
@@ -2101,7 +2115,13 @@ export function createFilesService(
     ): Promise<SearchResult & { writable: boolean }> {
       const current = await located(call.actor, input.id, true);
       const [result, writable] = await Promise.all([
-        searchIn(current, { q: input.q, after: input.after, signal: input.signal, scope: "tree" }, false, input.pageSize),
+        searchIn(
+          current,
+          { q: input.q, after: input.after, signal: input.signal, scope: "tree" },
+          false,
+          readerOf(call.accessSubject, current.state.unix),
+          input.pageSize,
+        ),
         canWriteDirectory(current),
       ]);
       return { ...result, writable };
@@ -2121,7 +2141,7 @@ export function createFilesService(
       const q = input.q?.trim().toLocaleLowerCase();
       const page = await browsePage(
         { after: input.after },
-        JSON.stringify([current.inspection.summary.locationKey, current.target, q ?? ""]),
+        JSON.stringify([current.inspection.summary.locationKey, current.target, q ?? "", readerOf(call.accessSubject, current.state.unix)]),
         (options) => current.root.list(current.target, { ...options, maxEntries: SEARCH_SCAN_LIMIT }),
         input.pageSize,
       );
@@ -2954,6 +2974,7 @@ export function createFilesService(
         current,
         { q: "", type: "directories", sort: "name", groupFolders: false, after: input.after, signal: input.signal },
         false,
+        readerOf(call.accessSubject, current.state.unix),
         DISCUSSION_PAGE_LIMIT,
       );
       const items: Array<{ ref: { type: string; id: string }; title: string }> = [];

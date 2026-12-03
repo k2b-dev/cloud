@@ -1,5 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import type { AiApprovalPreferenceView, AiMemory, AiSkillSummary, AiUserPrefs } from "@k2b/cloud/ai";
+import type { AiApprovalPreferenceView, AiMemory, AiSkill, AiSkillSummary, AiUserPrefs } from "@k2b/cloud/ai";
 import { createSignal } from "solid-js";
 import { delegateEvents, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../ui/test/dom";
@@ -72,6 +72,8 @@ const access: OpenAiApiAccess = {
 /** The page on `tab`, with the server's settings; every read the page makes answers from `answer`. */
 const mount = (start: {
   tab: AssistantPrefsTab;
+  /** The Skill the address names (`?skill=`), changed by the page as an address would be. */
+  skill?: string;
   access?: OpenAiApiAccess | null;
   skills?: AiSkillSummary[];
   answer?: (url: URL, init?: RequestInit) => Response | Promise<Response>;
@@ -88,6 +90,7 @@ const mount = (start: {
     { preconnect: originalFetch.preconnect },
   );
   const [tab, setTab] = createSignal<AssistantPrefsTab>(start.tab);
+  const [skillId, setSkillId] = createSignal<string | null>(start.skill ?? null);
   const dispose = render(
     () => (
       <LocaleProvider locale="en">
@@ -95,6 +98,8 @@ const mount = (start: {
           basePath="/app/assistant"
           tab={tab()}
           onTab={setTab}
+          skill={skillId()}
+          onSkill={(id) => setSkillId(id)}
           initial={{ prefs, access: start.access ?? null, ...(start.skills ? { skills: start.skills } : {}) }}
         />
       </LocaleProvider>
@@ -108,7 +113,7 @@ const mount = (start: {
     await dom.settlePopupTimers();
     dom.cleanup();
   });
-  return { ...dom, requests, setTab, text: () => dom.document.body.textContent ?? "" };
+  return { ...dom, requests, setTab, skillId, text: () => dom.document.body.textContent ?? "" };
 };
 
 test("saving one personalization switch does not record a choice for learning", async () => {
@@ -559,4 +564,120 @@ test("a change in the Skills tab stays after another tab and back: the server's 
   await waitFor(() => row()?.textContent?.includes("Disabled") === true);
   await Bun.sleep(50);
   expect(row()!.textContent).toContain("Disabled");
+});
+
+test("a new Skill, once created, goes on in the editor that saves: what is written next saves as a change of it", async () => {
+  const created: AiSkill = {
+    source: null,
+    id: "SkNew1",
+    shortId: "SkNew1",
+    name: "monthly-close",
+    description: "Close the month.",
+    permission: "admin",
+    enabled: true,
+    manualOnly: false,
+    revision: 1,
+    referenceCount: 0,
+    createdAt: new Date(0).toISOString(),
+    updatedAt: new Date(0).toISOString(),
+    instructions: "",
+    extraFrontmatter: {},
+    references: [],
+  };
+  const createSkill = spyOn(assistantApi, "createSkill").mockImplementation(async (input) => ({ ...created, ...input, references: [] }));
+  const updateSkill = spyOn(assistantApi, "updateSkill").mockImplementation(async (_id, revision, input) => ({
+    ...created,
+    ...input,
+    references: [],
+    revision: revision + 1,
+  }));
+  const getSkill = spyOn(assistantApi, "getSkill").mockResolvedValue(created);
+  const listSkillAccess = spyOn(assistantApi, "listSkillAccess").mockResolvedValue([]);
+  const linkedSkillProjects = spyOn(assistantApi, "linkedSkillProjects").mockResolvedValue([]);
+  cleanups.push(() => {
+    for (const spy of [createSkill, updateSkill, getSkill, listSkillAccess, linkedSkillProjects]) spy.mockRestore();
+  });
+  const h = mount({ tab: "skills", skill: "new", skills: [] });
+  const type = (field: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const name = () => h.root.querySelector<HTMLInputElement>("input")!;
+  const description = () => h.root.querySelector<HTMLTextAreaElement>("textarea")!;
+  const save = () =>
+    [...h.document.querySelectorAll<HTMLButtonElement>('[data-k2-part="UnsavedBar"] button')].find(
+      (button) => button.textContent?.trim() === "Save",
+    );
+  await waitFor(() => !!h.root.querySelector("input"));
+  type(name(), "monthly-close");
+  type(description(), "Close the month.");
+  await waitFor(() => save() !== undefined);
+  save()!.click();
+  await waitFor(() => createSkill.mock.calls.length === 1);
+  await waitFor(() => h.skillId() === "SkNew1");
+  await waitFor(() => save() === undefined);
+  // The person goes on writing in the same place: the bar counts it, and its save changes the stored Skill.
+  await waitFor(() => description()?.value === "Close the month.");
+  type(description(), "Close the month from the receipts.");
+  await waitFor(() => save() !== undefined);
+  save()!.click();
+  await waitFor(() => updateSkill.mock.calls.length === 1);
+  expect(updateSkill.mock.calls[0]?.slice(0, 2)).toEqual(["SkNew1", 1]);
+  expect(updateSkill.mock.calls[0]?.[2].description).toBe("Close the month from the receipts.");
+  expect(createSkill.mock.calls.length).toBe(1);
+});
+
+test("what is typed while a new Skill's first save runs stays, as a change of the created Skill", async () => {
+  const created: AiSkill = {
+    source: null,
+    id: "SkNew2",
+    shortId: "SkNew2",
+    name: "monthly-close",
+    description: "Close the month.",
+    permission: "admin",
+    enabled: true,
+    manualOnly: false,
+    revision: 1,
+    referenceCount: 0,
+    createdAt: new Date(0).toISOString(),
+    updatedAt: new Date(0).toISOString(),
+    instructions: "",
+    extraFrontmatter: {},
+    references: [],
+  };
+  let answer = (_skill: AiSkill) => {};
+  const createSkill = spyOn(assistantApi, "createSkill").mockImplementation((input) =>
+    new Promise<AiSkill>((resolve) => {
+      answer = resolve;
+    }).then((skill) => ({ ...skill, ...input, references: [] })),
+  );
+  const getSkill = spyOn(assistantApi, "getSkill").mockResolvedValue(created);
+  const listSkillAccess = spyOn(assistantApi, "listSkillAccess").mockResolvedValue([]);
+  const linkedSkillProjects = spyOn(assistantApi, "linkedSkillProjects").mockResolvedValue([]);
+  cleanups.push(() => {
+    for (const spy of [createSkill, getSkill, listSkillAccess, linkedSkillProjects]) spy.mockRestore();
+  });
+  const h = mount({ tab: "skills", skill: "new", skills: [] });
+  const type = (field: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const description = () => h.root.querySelector<HTMLTextAreaElement>("textarea")!;
+  const save = () =>
+    [...h.document.querySelectorAll<HTMLButtonElement>('[data-k2-part="UnsavedBar"] button')].find(
+      (button) => button.textContent?.trim() === "Save",
+    );
+  await waitFor(() => !!h.root.querySelector("input"));
+  type(h.root.querySelector<HTMLInputElement>("input")!, "monthly-close");
+  type(description(), "Close the month.");
+  await waitFor(() => save() !== undefined);
+  save()!.click();
+  await waitFor(() => createSkill.mock.calls.length === 1);
+  // the save runs; the person goes on writing
+  type(description(), "Close the month from the receipts.");
+  answer(created);
+  await waitFor(() => h.skillId() === "SkNew2");
+  await waitFor(() => description()?.value === "Close the month from the receipts.");
+  // still a change: the bar offers to save it
+  await waitFor(() => save() !== undefined);
 });

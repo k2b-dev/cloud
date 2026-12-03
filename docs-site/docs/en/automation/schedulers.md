@@ -5,7 +5,7 @@ section: Automation
 order: 630
 description: Run recurring work without coupling it to HTTP requests.
 tags: [scheduler, cron, sync]
-updated: 2026-12-02
+updated: 2026-12-03
 ---
 
 # Schedulers
@@ -184,8 +184,26 @@ cron slot and returns `{ runId }`. Supply a stable request ID to deduplicate
 repeated requests. Use `awaitRun({ id, runId, timeoutMs })` when the caller needs
 completion rather than acceptance.
 
-`list()` exposes the schedulers declared in the current process. `nextRunAt`
-is a `Date`; `handlerAvailable` describes whether this process has the callback.
+`get()` and `list()` retain stored definitions whose cron or time zone cannot
+be evaluated. Their `nextRunAt` is absent and `configurationError` explains
+why; otherwise `nextRunAt` is a `Date`. Correct the definition with `create()`
+using the same ID, or remove it with `delete()`. Handle the missing date when
+formatting or sorting inspection results. Cloud's fleet API keeps the existing
+`schedules` rows and their string `nextRunAt` unchanged; definitions without a
+next run appear in the additional `invalidSchedules` collection as
+`SyncScheduleProblemView` entries. Both view types are exported from
+`@k2b/cloud/services`.
+
+Weekday ranges must ascend. For Friday through Monday, use the explicit list
+`5,6,0,1` instead of `5-1`. Cloud rejects descending ranges before saving a
+schedule, including administrator cron settings, with a message naming the
+range and the list alternative. Stored cron settings and Gustav alarms are
+normalized to explicit lists during the upgrade; see the
+[Sync upgrade steps](/en/docs/operations/nats-operations#upgrade-to-sync-730).
+The Code checker gives a localized range diagnostic. Activity timelines skip
+invalid stored schedule entrypoints and still show other activity.
+
+`handlerAvailable` describes whether this process has the callback.
 It does not describe whether another process can execute the schedule. Cloud
 discovers scheduler controls automatically through `sync.controls()` for fleet
 inspection. The control view combines handler availability across local handles

@@ -1,0 +1,351 @@
+import { afterAll, beforeAll, describe, expect, setSystemTime } from "bun:test";
+import { sql } from "@k2b/cloud";
+import type { User } from "@k2b/cloud/contracts";
+import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
+import { clearIdentityKeyCachesForTest, createIdentityPublicRoutes } from "@k2b/cloud/services/identity";
+import { invalidateIdentityRuntimeConfig } from "@k2b/cloud/services/identity/runtime-config";
+import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
+import type { Result } from "@k2b/stdlib";
+import { Hono } from "hono";
+import { generateSpecs } from "hono-openapi";
+import { z } from "zod";
+import { withAdminOAuth } from "../../../../scripts/fixtures/admin-oauth";
+import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
+import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
+import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import v2BasesApi from "../api/v2-bases";
+import { gridsCapabilities } from "../capabilities";
+import type { Table, TableRules } from "../engine/model";
+import { applySchema, schemaVersions } from "../engine/schema-change";
+import { type BaseCaller, grantBaseAccess } from "./access";
+import { createBase, deleteBase, openEngine } from "./bases";
+import { createRecord, getRecord, updateRecord } from "./records";
+import { changeRules, previewRules, tableRules } from "./tables";
+
+const rulesTest = testFor("database", "nats", "valkey", "rsql");
+const must = <T>(result: Result<T>): T => {
+  if (!result.ok) throw new Error(result.error.message);
+  return result.data;
+};
+const status = (result: Result<unknown>) => (result.ok ? 200 : result.error.status);
+const person = (name: string): BaseCaller => {
+  const id = crypto.randomUUID();
+  const user: User = {
+    id,
+    uid: `rules-${id}`,
+    roles: ["user"],
+    provider: "local",
+    profile: "user",
+    givenname: name,
+    sn: "Test",
+    displayName: `${name} Test`,
+    mail: null,
+    avatarHash: null,
+    accountExpires: null,
+    lastLoginLocal: null,
+    memberofGroup: [],
+    memberofGroupIds: [],
+    manages: [],
+    managesGroupIds: [],
+    ipa: null,
+  };
+  return { actor: { kind: "user", user }, accessSubject: { type: "user", userId: id } };
+};
+const entries: Table = {
+  name: "entries",
+  label: "Entries",
+  rules: {},
+  fields: [
+    { name: "amount", type: "integer" },
+    { name: "title", type: "text" },
+  ],
+};
+const positive: TableRules = {
+  checks: [{ name: "positive", message: "Amount must be positive.", when: { op: "gt", args: [{ ref: "amount" }, { const: "0" }] } }],
+};
+const router = new Hono().route("/api/grids/v2/bases", v2BasesApi);
+// Select the final database before the identity authority loads its signing keys.
+const database = testInfra.database && testInfra.nats && testInfra.rsql ? await useMigratedDatabase("grids_v2_rules") : undefined;
+
+describe("Grids v2 table rules", () => {
+  const manager = person("Mia"),
+    reader = person("Ben"),
+    writer = person("Tom"),
+    outsider = person("Lia");
+  const bases: string[] = [];
+  beforeAll(async () => {
+    if (!testInfra.database || !testInfra.nats || !testInfra.rsql) return;
+    setSystemTime(new Date("2026-12-03T12:00:00Z"));
+    clearProcessApplicationId();
+    bindProcessApplicationId("grids");
+    createAppEventTestHarness("grids", gridsCapabilities);
+    const url = new URL(requireInfraUrl("rsql"));
+    await writeKey("rsql.url", url.toString().replace(/\/+$/, ""));
+    await writeKey("rsql.api_token", process.env.RSQL_API_TOKEN ?? "cloud-code-test-token");
+    await writeKey("rsql.allowed_targets", [url.hostname]);
+    await writeKey("grids.v2_preview", true);
+    await invalidateSettingsCache(["rsql.url", "rsql.api_token", "rsql.allowed_targets", "grids.v2_preview"]);
+    for (const caller of [manager, reader, writer, outsider]) {
+      if (caller.actor.kind !== "user") throw new Error("fixture is a person");
+      const { user } = caller.actor;
+      await sql`INSERT INTO auth.users (id, uid, provider, profile, display_name, given_name, sn)
+        VALUES (${user.id}::uuid, ${user.uid}, 'local', 'user', ${user.displayName}, ${user.givenname}, ${user.sn})`;
+    }
+  }, 120_000);
+  afterAll(async () => {
+    if (!testInfra.database || !testInfra.nats || !testInfra.rsql) return;
+    for (const id of bases) await deleteBase(id, manager);
+    clearProcessApplicationId();
+    await database?.drop();
+    setSystemTime();
+  }, 120_000);
+  const base = async () => {
+    const made = must(await createBase({ name: "Rules" }, manager));
+    bases.push(made.id);
+    await applySchema(
+      must(await openEngine(made.id)),
+      { id: "account:fixture" },
+      { version: 1, tables: [entries] },
+      { expectVersion: 1, backupName: "v2" },
+    );
+    for (const [caller, permission] of [
+      [reader, "read"],
+      [writer, "write"],
+    ] as const) {
+      if (caller.accessSubject.type !== "user") throw new Error("fixture is a person");
+      must(
+        await grantBaseAccess({
+          baseId: made.id,
+          principal: { type: "user", userId: caller.accessSubject.userId },
+          permission,
+          caller: manager,
+        }),
+      );
+    }
+    return made.id;
+  };
+
+  rulesTest("Read reveals rules, only Manage can preview or save, and missing targets stay hidden", async () => {
+    const id = await base();
+    const change = { version: 2, rules: positive };
+    expect(must(await tableRules(id, "entries", reader))).toEqual({ id: "entries", schemaVersion: 2, rules: {} });
+    for (const caller of [reader, writer, outsider]) {
+      const expected = caller === outsider ? 404 : 403;
+      expect(status(await previewRules(id, "entries", change, caller))).toBe(expected);
+      expect(status(await changeRules(id, "entries", change, caller))).toBe(expected);
+    }
+    expect(status(await tableRules(id, "entries", outsider))).toBe(404);
+    expect(status(await tableRules(id, "missing", manager))).toBe(404);
+    expect(status(await previewRules(id, "missing", change, manager))).toBe(404);
+    expect(status(await changeRules(id, "missing", change, manager))).toBe(404);
+    expect(must(await tableRules(id, "entries", manager)).schemaVersion).toBe(2);
+  });
+
+  rulesTest("a schema version installs rules on service, engine and SQL writes without changing existing records", async () => {
+    const id = await base();
+    const record = must(await createRecord(id, "entries", { amount: 2, title: "Kept" }, writer)).record;
+    const change = { version: 2, rules: positive };
+    const preview = must(await previewRules(id, "entries", change, manager));
+    expect(preview).toMatchObject({ version: 3, destructive: false, violations: [] });
+    expect(must(await tableRules(id, "entries", manager)).schemaVersion).toBe(2);
+    expect(must(await changeRules(id, "entries", change, manager))).toEqual({ id: "entries", schemaVersion: 3, rules: positive });
+    expect(must(await getRecord(id, "entries", String(record.id), reader)).record).toEqual(record);
+    for (const result of [
+      await createRecord(id, "entries", { amount: -1 }, writer),
+      await updateRecord(id, "entries", String(record.id), { revision: 0, values: { amount: -1 } }, writer),
+    ]) {
+      expect(result.ok ? result : result.error).toMatchObject({
+        code: "CHECK",
+        status: 400,
+        message: "Amount must be positive.",
+        details: { rule: "positive", fields: ["amount"] },
+      });
+    }
+    const engine = must(await openEngine(id));
+    await expect(engine.insert({ id: "account:fixture" }, "entries", { amount: -1 })).rejects.toMatchObject({ code: "check" });
+    await expect(
+      engine.tx({ id: "account:fixture" }, [{ sql: "UPDATE entries SET amount = -1 WHERE id = ?", params: [Number(record.id)] }]),
+    ).rejects.toMatchObject({ code: "check" });
+    expect((await schemaVersions(engine))[0]!.steps).toEqual([{ kind: "edit_rules", table: "entries" }]);
+    expect(status(await changeRules(id, "entries", change, manager))).toBe(409);
+    expect(status(await previewRules(id, "entries", change, manager))).toBe(409);
+  });
+
+  rulesTest("an empty configured rule message falls back to a visible refusal", async () => {
+    const id = await base();
+    must(
+      await changeRules(
+        id,
+        "entries",
+        { version: 2, rules: { checks: positive.checks?.map((rule) => ({ ...rule, message: "" })) } },
+        manager,
+      ),
+    );
+    const result = await createRecord(id, "entries", { amount: -1 }, writer);
+    expect(result.ok ? result : result.error).toMatchObject({
+      code: "CHECK",
+      status: 400,
+      message: expect.stringMatching(/\S/),
+      details: { rule: "positive", fields: ["amount"] },
+    });
+  });
+
+  rulesTest("preview reports failing IDs and a rejected save leaves schema, records and history unchanged", async () => {
+    const id = await base();
+    const record = must(await createRecord(id, "entries", { amount: -1 }, writer)).record;
+    const before = must(await openEngine(id));
+    const history = await before.audit("entries", Number(record.id));
+    const change = { version: 2, rules: positive };
+    expect(must(await previewRules(id, "entries", change, manager)).violations).toEqual([
+      { table: "entries", rows: 1, ids: [Number(record.id)] },
+    ]);
+    const saved = await changeRules(id, "entries", change, manager);
+    expect(!saved.ok && saved.error.code).toBe("SCHEMA_SCHEMA_ROWS");
+    expect(must(await tableRules(id, "entries", manager))).toEqual({ id: "entries", schemaVersion: 2, rules: {} });
+    expect(await before.audit("entries", Number(record.id))).toEqual(history);
+    expect(must(await getRecord(id, "entries", String(record.id), reader)).record).toEqual(record);
+  });
+
+  rulesTest("numbered legacy drafts appear in the rule preview, while record refusals retain field and row details", async () => {
+    const id = await base();
+    const table: Table = {
+      ...entries,
+      fields: [
+        { name: "title", type: "text", required: true },
+        { name: "number", type: "sequence", prefix: "N-", width: 4 },
+        { name: "items", type: "list", maxItems: 3, fields: [{ name: "name", type: "text", required: true }] },
+      ],
+    };
+    await applySchema(
+      must(await openEngine(id)),
+      { id: "account:fixture" },
+      { version: 2, tables: [table] },
+      {
+        expectVersion: 2,
+        backupName: "v3",
+      },
+    );
+    const missing = await createRecord(id, "entries", {}, writer);
+    expect(missing.ok ? missing : missing.error).toMatchObject({ code: "REQUIRED", details: { field: "title" } });
+    const badRow = await createRecord(id, "entries", { title: "Invalid list", items: [{ name: "First" }, {}] }, writer);
+    expect(badRow.ok ? badRow : badRow.error).toMatchObject({ code: "LIST_ITEMS", details: { field: "items", row: 2 } });
+    const record = must(await createRecord(id, "entries", { title: "Legacy", number: "N-0042" }, writer)).record;
+    const change = { version: 3, rules: { finalise: { sequenceField: "number" } } };
+    expect(must(await previewRules(id, "entries", change, manager)).violations).toEqual([
+      { table: "entries", rows: 1, ids: [Number(record.id)] },
+    ]);
+    const saved = await changeRules(id, "entries", change, manager);
+    expect(saved.ok ? saved : saved.error).toMatchObject({ status: 409, code: "SCHEMA_SCHEMA_ROWS" });
+    expect(must(await tableRules(id, "entries", manager)).schemaVersion).toBe(3);
+  });
+
+  rulesTest("reading and previewing rules each cost one warm Postgres permission statement", async () => {
+    const id = await base();
+    must(await tableRules(id, "entries", manager));
+    const meter = await meterSql();
+    try {
+      expect(
+        (
+          await meter.during(async () => {
+            must(await tableRules(id, "entries", reader));
+          })
+        ).length,
+      ).toBe(1);
+      expect(
+        (
+          await meter.during(async () => {
+            must(await previewRules(id, "entries", { version: 2, rules: positive }, manager));
+          })
+        ).length,
+      ).toBe(1);
+    } finally {
+      await meter.close();
+    }
+  });
+
+  rulesTest("HTTP permits read-only OAuth previews for managers, validates rule trees and guards the preview switch", async () => {
+    const id = await base();
+    const specification = await generateSpecs(router);
+    expect(specification.paths?.["/api/grids/v2/bases/{id}/tables/{table}/rules"]?.put?.responses?.["200"]).toBeDefined();
+    // The test authority owns signing; Grids owns every request and its RSQL placement.
+    clearProcessApplicationId();
+    bindProcessApplicationId("core");
+    // A previous file's preload authority may already have stopped in this shared test process.
+    // This test owns its listener and binds every verifier to that listener for its full lifetime.
+    const authority = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: createIdentityPublicRoutes().fetch });
+    const origins = ["CLOUD_CORE_INTERNAL_ORIGIN", "CLOUD_IDENTITY_JWKS_ORIGIN", "CLOUD_OAUTH_JWKS_ORIGIN"] as const;
+    const previous = origins.map((key) => process.env[key]);
+    for (const key of origins) process.env[key] = authority.url.origin;
+    // Core serves OAuth keys on its internal identity route, not the public OAuth path.
+    delete process.env.CLOUD_OAUTH_JWKS_ORIGIN;
+    clearIdentityKeyCachesForTest();
+    invalidateIdentityRuntimeConfig();
+    try {
+      await withAdminOAuth(
+        async ({ userId, readHeaders, writeHeaders }) => {
+          clearProcessApplicationId();
+          bindProcessApplicationId("grids");
+          try {
+            must(await grantBaseAccess({ baseId: id, principal: { type: "user", userId }, permission: "admin", caller: manager }));
+            const call = (method: string, suffix: string, body?: unknown, headers = readHeaders) =>
+              router.request(`/api/grids/v2/bases/${id}/tables/entries/rules${suffix}`, {
+                method,
+                headers: { ...headers, "content-type": "application/json", "x-forwarded-for": uniqueCallerAddress() },
+                ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+              });
+            const change = { version: 2, rules: positive };
+            expect((await call("GET", "")).status).toBe(200);
+            expect((await call("POST", "/preview", change)).status).toBe(200);
+            expect((await call("PUT", "", change)).status).toBe(403);
+            for (const rules of [
+              { checks: [{ name: "sql", sql: "1=1", message: "Unsafe." }] },
+              { checks: [{ name: "field", when: { op: "empty", ref: "missing" }, message: "Missing." }] },
+              { checks: [{ name: "draft", when: { op: "draft" }, message: "Draft." }] },
+            ])
+              expect((await call("POST", "/preview", { version: 2, rules })).status).toBe(400);
+            const saved = await call("PUT", "", change, writeHeaders);
+            expect(saved.status).toBe(200);
+            expect(z.object({ schemaVersion: z.number() }).parse(await saved.json()).schemaVersion).toBe(3);
+            const rejected = await router.request(`/api/grids/v2/bases/${id}/tables/entries/records`, {
+              method: "POST",
+              headers: { ...writeHeaders, "content-type": "application/json", "x-forwarded-for": uniqueCallerAddress() },
+              body: JSON.stringify({ values: { amount: -1 } }),
+            });
+            expect(rejected.status).toBe(400);
+            expect(await rejected.json()).toMatchObject({
+              code: "CHECK",
+              message: "Amount must be positive.",
+              details: { rule: "positive", fields: ["amount"] },
+            });
+            await writeKey("grids.v2_preview", false);
+            await invalidateSettingsCache(["grids.v2_preview"]);
+            try {
+              expect((await call("GET", "")).status).toBe(404);
+              expect((await call("POST", "/preview", change)).status).toBe(404);
+              expect((await call("PUT", "", change, writeHeaders)).status).toBe(404);
+            } finally {
+              await writeKey("grids.v2_preview", true);
+              await invalidateSettingsCache(["grids.v2_preview"]);
+            }
+          } finally {
+            clearProcessApplicationId();
+            bindProcessApplicationId("core");
+          }
+        },
+        { admin: false },
+      );
+    } finally {
+      await authority.stop(true);
+      origins.forEach((key, index) => {
+        if (previous[index] === undefined) delete process.env[key];
+        else process.env[key] = previous[index];
+      });
+      invalidateIdentityRuntimeConfig();
+      clearIdentityKeyCachesForTest();
+      clearProcessApplicationId();
+      bindProcessApplicationId("grids");
+      setSystemTime(new Date("2026-12-03T12:00:00Z"));
+    }
+  });
+});

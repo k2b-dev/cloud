@@ -17,12 +17,14 @@ it explicitly.
 Unit tests must also pass with no `CLOUD_TEST_*` targets. CI supplies Valkey,
 so its infrastructure preload initializes the platform clients; without a
 target, it deliberately leaves them uninitialized. Tests that construct SQL
-fragments or spy on native client methods must call `initializeTestPlatform()`
-from `scripts/fixtures/platform.ts` in their setup and close their clients in
-teardown. This creates native handles without requiring a server; database
-executions still need a stub or a gated integration suite. Partial module mocks
-must preserve the real module's other exports instead of relying on the preload
-having loaded them. `scripts/fixtures/platform-offline.test.ts` checks these
+fragments or spy on native client methods can use `useUnitClients()` from
+`scripts/fixtures/unit-clients.ts`. It binds fresh native clients to a closed
+loopback port for each test, then restores the previous handles and lifecycle
+state without replacing the runtime module. Tests that need platform startup
+use `initializeTestPlatform()` from `scripts/fixtures/platform.ts` and close
+their clients in teardown. Database executions still need a stub or a gated
+integration suite. Isolated partial module mocks must preserve the real
+module's other exports instead of relying on the preload having loaded them. `scripts/fixtures/platform-offline.test.ts` checks these
 fixtures with all infrastructure targets removed, including in CI.
 
 ## Run every check
@@ -940,12 +942,19 @@ frames a second. The links test keeps the full click checks.
 `mock.module` replaces a module for the whole Bun process. Without
 `--isolate`, `bun test` runs all files of a suite in one process in
 file-system order, so a module mock leaks into every file loaded after it and
-the result depends on the machine. A test file that calls `mock.module` at the
-top level therefore needs a package `test` script with `--isolate`, or it runs
-the mocked part in a child process, as
+the result depends on the machine. A test or an imported helper that calls
+`mock.module`, including inside a hook or function, therefore needs a package
+`test` script with `--isolate`, or it runs the mocked part in a child process, as
 `packages/notebooks/src/ws-lifecycle.test.ts` does. Prefer the child process
 when `--isolate` would make the package suite much slower. `bun run check`
-fails on a top-level `mock.module` in a suite that shares one process.
+fails on `mock.module` in shared test files and their relative imports,
+including `.test-fixture` helpers. It recognizes explicit `*_CHILD === "1"`
+branches (and the `else` of `*_CHILD !== "1"`) as child-only code. A standalone
+child fixture and helpers imported only by isolated behavior tests are outside
+the shared suite. The rule resolves named and namespace `bun:test` mock imports.
+Files configured as bunfig preloads and their relative imports intentionally
+own process-wide setup. The helper graph follows relative imports only;
+package specifiers such as `@k2b/cloud/...` are not followed.
 
 The same isolation rule applies when a test installs a top-level `spyOn`,
 imports a module, and restores the spy before running its tests. The imported
@@ -1303,10 +1312,12 @@ variables, so the test would only ever be skipped there.
 
 When a package has a `test:integration` script, `bun run test --integration`
 runs that script instead of the package's integration files, so the script
-must run every one of them. Assistant's runner, for example, gives its
-artifact service suite disposable PostgreSQL and rsql containers and runs
-every other Assistant integration file, such as the Code Mode PDF test against
-Gotenberg, against the `CLOUD_TEST_*` targets.
+must run every one of them through discovery rather than a hand-written file
+list. The `integration-discovery` check rejects package scripts that name
+individual `*.integration.test.*` files and substring filters such as
+`health.integration` or `health.integration.test`. Packages that need no
+special setup, including Gateway Ops, use the root runner directly with
+`bun run test --integration --filter packages/gateway-ops`.
 
 A package whose script also accepts one of its files can add a
 `test:integration:list` script that prints the files without starting
@@ -1732,16 +1743,35 @@ its required version must reach the configured age, or the upstream dependency
 range must be corrected. The check stays failed because consumer validation is
 incomplete. It does not retry, skip validation, or relax the age policy.
 
-The Cloud consumer install uses `scripts/ci-install.ts` with its isolated
-environment and captured output. In CI (`CI=true`), it gets two minutes per
-attempt and one retry only after exceeding that total-time limit. Local runs
-keep the existing 300-second limit and do not retry. A CI retry removes that consumer's partial `node_modules`, retaining
-the tarballs, manifest, age policy and download cache. Ordinary failures,
-including age blocks, fail immediately. Eight recent green packed jobs measured
-p50 1.50 s and p95/max 5.60 s from the install label to the next step, including
-the intervening isolation checks. Other packed commands keep their existing
-bounds. After exhausting the permitted attempts, the error explicitly names
-the install stall and preserves the captured Bun output.
+Both packed-consumer installs use `scripts/ci-install.ts` with captured
+output. In CI (`CI=true`), each attempt gets two minutes and one retry only
+after exceeding that total-time limit. Local installs get 300 seconds and do
+not retry. A CI retry removes only that consumer's partial `node_modules`,
+retaining the tarballs, manifest, age policy and download cache. Ordinary
+failures, including age blocks, fail immediately. Eight recent green packed
+jobs measured p50 1.50 s and p95/max 5.60 s from the install label to the next
+step, including the intervening isolation checks. After exhausting the
+permitted attempts, `PACKED_CONSUMER_INSTALL_STALLED` names the install stall.
+The UI artifact stays outside `node_modules` until installation, including a
+retry, finishes. Before installation, `PACKED_CONSUMER_ARTIFACT_STAGED_EARLY`
+rejects a package staged where retry cleanup would delete it.
+On POSIX, stalled installs terminate the process group, including descendants
+holding captured output pipes open or using inherited output. Bounded commands
+forward SIGINT, SIGTERM and SIGHUP to the group, then remove the handlers.
+
+UI pack, extraction and runtime-smoke commands have a 120-second
+process deadline with forced termination. Recent green UI packed checks took
+about 12 seconds for the whole check, so this reuses the measured CI install
+bound with ample headroom. A timeout reports `PACKED_CONSUMER_COMMAND_TIMEOUT`,
+the command, working directory and the last 64 KiB of each output stream.
+This diagnostic limit applies per command, including an exhausted install;
+successful command output remains complete. POSIX timeout cleanup also kills
+the command's process group. The `packed-consumer-processes` check rejects raw
+`Bun.spawn` or `Bun.spawnSync` calls without an explicit timeout in consumer
+scripts (including `scripts/check-cloud-packed-consumer.ts`) and their command
+and disposable-infrastructure helpers. Cloud commands retain their existing
+five-minute limit while sharing
+the asynchronous runner, process-group cleanup and signal forwarding.
 
 The release checks parse with the `release-please` root devDependency, which
 `bun install` provides, so they need no download. The `release-please-version`
@@ -1812,6 +1842,22 @@ fails or comes within five seconds of its timeout, it prints a trace of every
 step and child process: pid, duration, exit status, output sizes, whether each
 stream ended, and the last output. This shows which step stalled.
 
+The Assistant CLI recovery and local-tool unit suites run in private child
+processes so their filesystem module instrumentation cannot leak into other
+package tests. Their parents have a 60-second bound; each real child test keeps
+its existing budget. These suites print
+`[assistant-cli-trace]` only when a test or its setup/cleanup fails or times
+out. The trace keeps the last 128 phase events, elapsed times and a dropped
+count. It includes filesystem calls, numbered handle operations (including
+each real `sync()`), stream reads and tool/download phases; it records no
+paths, file contents or request credentials. A cleanup timeout may print its
+trace before the next test or at the end of the file, because Bun can skip
+`onTestFinished` in that case. These diagnostics preserve the existing real
+filesystem operations. The added Promise boundaries can shift microtask
+ordering, so green runs with tracing cannot disprove an ordering race in
+#5354. The filesystem instrumentation is guarded against activation outside the
+private child process.
+
 Locally, run the typecheck and the focused tests of each package you touched,
 for example:
 
@@ -1829,9 +1875,18 @@ change runs the checks in
 Run the full `bun run check` and `bun run test` only when you change the
 repository checks, the build or test system, or many packages.
 
-The Grids jobs run Gotenberg at debug log level, so the service log at the end
-of a failed job contains LibreOffice's own error message for a failed PDF/A
-conversion.
+The integration and Grids jobs run Gotenberg at debug log level, so the
+service log at the end of a failed job contains LibreOffice's own error
+message for a failed PDF/A conversion. GitHub Actions prints that raw debug
+log under **Stop containers**, including after successful jobs; it is not
+filtered or redacted. Each service retains one to two MiB in two rotating
+one-MiB log files.
+
+After a failure, a best-effort step also prints only that job's Gotenberg
+container status, OOM flag, exit code and restart count. The step has a
+one-minute limit and cannot replace the original job failure. No conversion
+is repeated, restarted or given more time. The diagnostics gather evidence
+for #926; its exit-1 PDF/A failure remains unexplained.
 
 An integration suite that starts its own container needs only Docker and its
 `CLOUD_TEST_*` targets, so it runs in the gate as well; the Files

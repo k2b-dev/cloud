@@ -1,9 +1,6 @@
-import { afterEach, beforeEach, mock } from "bun:test";
-import { realpathSync } from "node:fs";
+import { afterEach, beforeEach } from "bun:test";
 import { RedisClient, SQL } from "bun";
-import * as clients from "../../packages/cloud/src/runtime/clients";
-
-const modulePath = realpathSync(new URL("../../packages/cloud/src/runtime/clients.ts", import.meta.url));
+import { bindPlatformClients } from "../../packages/cloud/src/runtime/clients";
 
 /** Opt-in native test doubles for unit tests that spy on client methods or
  * construct lazy SQL fragments. No platform startup or infrastructure access.
@@ -11,18 +8,21 @@ const modulePath = realpathSync(new URL("../../packages/cloud/src/runtime/client
 export const useUnitClients = () => {
   let restore: (() => Promise<void>) | undefined;
   beforeEach(() => {
-    const original = { ...clients };
     const sql = new SQL("postgres://127.0.0.1:1/unused_test");
     const redis = new RedisClient("redis://127.0.0.1:1", { autoReconnect: false, enableOfflineQueue: false });
-    mock.module(modulePath, () => ({ ...original, sql, redis }));
+    const unbind = bindPlatformClients({ sql, redis });
     restore = async () => {
-      mock.module(modulePath, () => original);
-      await sql.close();
-      redis.close();
+      unbind();
+      try {
+        await sql.close();
+      } finally {
+        redis.close();
+      }
     };
   });
   afterEach(async () => {
-    await restore?.();
+    const cleanup = restore;
     restore = undefined;
+    await cleanup?.();
   });
 };

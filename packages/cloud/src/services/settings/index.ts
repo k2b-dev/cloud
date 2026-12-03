@@ -13,6 +13,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { sql } from "../../runtime/clients";
 import { DEPENDENCY_STARTUP_BUDGET_MS } from "../../runtime/startup-budget";
+import { expandLegacyCronWeekdayRanges } from "../../shared/cron-schedule-migration";
 import { requestCacheRedis } from "../request-cache-redis";
 import { listStorageBuckets } from "../storage-buckets/rows";
 import { bindSettingValue, replaceSettingValue, unwrapSettingValue } from "./binding";
@@ -125,7 +126,9 @@ const normalizeStoredEntries = async (): Promise<{
       continue;
     }
 
-    const validated = validateSettingValue(def, row.value);
+    // Normalize legacy stored cron rows once, through the existing encrypted CAS/cache invalidation path.
+    const candidate = def.kind === "cron" && typeof row.value === "string" ? expandLegacyCronWeekdayRanges(row.value) : row.value;
+    const validated = validateSettingValue(def, candidate);
     if (!validated.ok) {
       console.warn(`[settings] skipping invalid value for "${key}": ${validated.error}`);
       stats.invalidSkipped += 1;

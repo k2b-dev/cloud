@@ -143,26 +143,34 @@ test("every role has a colour in light and dark, and follows the app's colour", 
 // and the hard ones, yellow, ochre, pale greys and a pale yellow, whose own ink as text falls under 3:1 in light.
 const appColours = ["", "#0f766e", "#1e1b4b", "#eab308", "#a16207", "#d4d4d8", "#cbd5e1", "#fef08a", "#ffffff"];
 
-// A browser without relative colours skips the `@supports (color: oklch(from …))` block: the same sheet without it.
+// A browser without relative colours skips every `@supports (color: oklch(from …))` block: the same sheet without them
+// (the illustrations' clamp, and the floating bars' surface in the app's colour).
+const relativeBlocks: string[] = [];
 const withoutRelative = (() => {
-  const start = css.indexOf("@supports (color: oklch(from red l c h)) {");
-  let depth = 0;
-  let end = start;
-  for (; end < css.length; end++) {
-    if (css[end] === "{") depth++;
-    if (css[end] === "}" && --depth === 0) break;
+  let sheet = css;
+  for (let start = sheet.indexOf("@supports (color: oklch(from "); start >= 0; start = sheet.indexOf("@supports (color: oklch(from ")) {
+    let depth = 0;
+    let end = start;
+    for (; end < sheet.length; end++) {
+      if (sheet[end] === "{") depth++;
+      if (sheet[end] === "}" && --depth === 0) break;
+    }
+    relativeBlocks.push(sheet.slice(start, end + 1));
+    sheet = sheet.slice(0, start) + sheet.slice(end + 1);
   }
-  return css.slice(0, start) + css.slice(end + 1);
+  return sheet;
 })();
 const sheets = [
   ["with relative colours", css],
   ["without relative colours", withoutRelative],
 ] as const;
 
-test("the sheet for a browser without relative colours lacks exactly the clamp", () => {
+test("the sheet for a browser without relative colours lacks exactly the clamp and the bars' app colour", () => {
   expect(css).toContain("oklch(from");
   expect(withoutRelative).not.toContain("oklch(from");
-  expect(css.length - withoutRelative.length).toBeLessThan(1000);
+  // two small blocks: the illustrations' clamp and the floating bars' surface, nothing else
+  expect(relativeBlocks.map((block) => block.includes("--k2-ill-") || block.includes("--k2-bar-bg"))).toEqual([true, true]);
+  for (const block of relativeBlocks) expect(block.length).toBeLessThan(2000);
 });
 
 for (const [path, sheet] of sheets)

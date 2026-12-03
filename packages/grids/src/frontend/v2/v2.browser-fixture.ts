@@ -118,9 +118,14 @@ export const stopV2Browser = async () => {
   await setup?.browser.close();
 };
 
-const pageFor = async (address: string) => {
+/** What the page itself gives the shell: its title, and whether the phone bar names it instead of the app. */
+export type ShellTitle = { title: string; headTitle?: "page" };
+
+const pageFor = async (address: string, own?: ShellTitle) => {
   if (!setup) throw new Error("startV2Browser first");
-  const html = await setup.shell.page(address, [{ title: "Start", href: "/" }, { title: "Grids" }]);
+  const html = own
+    ? await setup.shell.page(address, [{ title: own.title }], own.headTitle)
+    : await setup.shell.page(address, [{ title: "Start", href: "/" }, { title: "Grids" }]);
   return html
     .replace(/<link\b[^>]*rel="(?:stylesheet|preload)"[^>]*>/g, "")
     .replace(
@@ -131,7 +136,7 @@ const pageFor = async (address: string) => {
 };
 
 /** Opens a v2 address in a fresh light context of the view's size. */
-export const openV2 = async (view: View, address: string, configure?: (tab: Page) => Promise<void>) => {
+export const openV2 = async (view: View, address: string, configure?: (tab: Page) => Promise<void>, shell?: ShellTitle) => {
   if (!setup) throw new Error("startV2Browser first");
   const current = setup;
   const context: BrowserContext = await current.browser.newContext({
@@ -149,7 +154,7 @@ export const openV2 = async (view: View, address: string, configure?: (tab: Page
   await tab.route(`${origin}/**`, async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/app/grids/v2" || url.pathname.startsWith("/app/grids/v2/"))
-      return route.fulfill({ contentType: "text/html; charset=utf-8", body: await pageFor(`${url.pathname}${url.search}`) });
+      return route.fulfill({ contentType: "text/html; charset=utf-8", body: await pageFor(`${url.pathname}${url.search}`, shell) });
     const script = current.harness.scripts.get(url.pathname);
     if (script !== undefined) return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: script });
     if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: current.icons.css });

@@ -1,6 +1,11 @@
-import { beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { z } from "zod";
-import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
+import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
+import { migrate as migrateAudit } from "../../../core/src/migrate/core/audit";
+import { migrate as migrateAuth } from "../../../core/src/migrate/core/auth";
+import { migrate as migrateLogging } from "../../../core/src/migrate/core/logging";
+import { migrate as migrateSettings } from "../../../core/src/migrate/core/settings";
+import { installLiveOutbox } from "../events/testing";
 import { sql } from "../runtime/clients";
 import { AUTOMATION_TURN_BUDGET } from "./code-authoring-turn";
 import { aiMemories } from "./memories";
@@ -123,8 +128,24 @@ const learningDeps = () => ({
 });
 
 databaseSuite()("AI memory learning (integration)", () => {
+  let database: Awaited<ReturnType<typeof useFreshDatabase>> | undefined;
+  // Candidate selection spans all users; another suite must neither supply its
+  // schema nor leave candidate turns in this suite's database.
   beforeAll(async () => {
+    database = await useFreshDatabase("ai_memory_learning");
+    await migrateAuth();
+    await migrateAudit();
+    await migrateSettings();
+    await migrateLogging();
+    await installLiveOutbox(sql);
     await migrateCloudAi();
+  });
+  afterAll(async () => {
+    try {
+      await sql.close();
+    } finally {
+      await database?.drop();
+    }
   });
 
   test("background learning skips a completed bounded turn even when already listed", async () => {

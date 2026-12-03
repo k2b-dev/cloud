@@ -3,6 +3,7 @@ import type { GripHandle, Live } from "./attach-live";
 import type { ConfirmOptions } from "./overlays";
 import type { RailParts } from "./rail-base";
 import { keepSidebar } from "./rail-keep";
+import { seamPane } from "./seam-pane";
 import type { ToastOptions } from "./toast";
 import { resolveWorkspaceMessages } from "./workspace-messages";
 
@@ -487,9 +488,7 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
       stops.push(
         trackGrip(grip, () => {
           const seam = grip.parentElement;
-          const before = seam?.previousElementSibling;
-          const after = seam?.nextElementSibling;
-          const pane = after?.matches(".k2-pane[data-width]") ? after : before?.matches(".k2-pane[data-width]") ? before : undefined;
+          const pane = seam ? seamPane(seam) : undefined;
           const width = pane?.getBoundingClientRect().width;
           return width ? width + (pane?.previousElementSibling?.classList.contains("k2-seam") ? 1 : 0) : undefined;
         }),
@@ -498,6 +497,12 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
     }
     for (const grip of own<HTMLElement>(element, ".k2-cgrip")) bindGrip(grip);
     for (const button of own<HTMLElement>(element, ".k2-nav [data-fold][aria-controls]")) stops.push(bindFold(button));
+    // a head that scrolls away (`Pane headScrolls`) says when it has gone; loaded only for such a page
+    const rolling = own<HTMLElement>(element, ".k2-pane[data-head-scrolls]");
+    if (rolling.length > 0)
+      void import("./pane-head-scroll").then(({ watchHeadScroll }) => {
+        if (!stopped) for (const pane of rolling) stops.push(watchHeadScroll(pane));
+      });
   }
 
   return () => {

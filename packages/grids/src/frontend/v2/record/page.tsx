@@ -1,21 +1,53 @@
-import type { AuthContext } from "@k2b/cloud/server";
+import { type AuthContext, getDateConfig, getLocale, hasPermission } from "@k2b/cloud/server";
 import { Layout } from "@k2b/cloud/ssr";
 import { ssr } from "../../../config";
-import { invoiceDetail, neighboursOf } from "../_fixtures/rechnungen";
-import { TABLE_CONFIGS, WERKSTATT } from "../_fixtures/werkstatt";
+import { gridsLive } from "../../../service/live";
+import type { BaseCaller } from "../../../v2/access";
+import { recordView } from "../../../v2/record-views";
+import { frameBase } from "../bases/frame-base";
+import { basesMessages } from "../bases/messages";
+import { recordTitle, viewTable } from "../record-values";
+import { recordsMessages } from "../records-messages";
 import RecordScreen from "./RecordScreen.island";
 
+/** The address of a record that does not exist yet: the record page of a new record. */
+export const NEW_RECORD = "neu";
+
 /**
- * A record of Grids v2, from the fixtures of "Werkstatt › Rechnungen" until the engine's API (slice 6b) answers: the
- * server renders the whole record with its list and its Verlauf; nothing loads after the first picture.
+ * A record of Grids v2, or a new one (`…/<table>/neu`): the server renders the whole record with its lists, the titles
+ * of the records it points to, the people it names and its latest writes; nothing loads after the
+ * first picture. Reading needs Read on the base; the page offers writing with Write.
  */
 export default ssr<AuthContext>(async (c) => {
-  const config = c.req.param("baseId") === WERKSTATT.id && c.req.param("tableId") === "rechnungen" ? TABLE_CONFIGS.rechnungen : undefined;
-  const detail = config ? invoiceDetail(c.req.param("recordId") ?? "") : undefined;
-  if (!config || !detail) return ssr.error(c, 404);
+  const locale = getLocale(c);
+  const caller: BaseCaller = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
+  const id = c.req.param("recordId") ?? "";
+  const liveCursor = await gridsLive.cursor();
+  const view = await recordView(c.req.param("baseId") ?? "", c.req.param("tableId") ?? "", id === NEW_RECORD ? null : id, caller);
+  if (!view.ok) return ssr.error(c, view.error.status);
+  const canWrite = hasPermission(view.data.base.permission, "write");
+  // a reader cannot make a record: the address of a new one does not exist for them
+  if (view.data.record === null && !canWrite) return ssr.error(c, 404);
+  const table = viewTable(view.data.table, view.data.tables, view.data.schemaVersion, canWrite);
+  const base = frameBase(view.data.base, basesMessages.resolve([locale]).t.tables);
+  const { t } = recordsMessages.resolve([locale]);
+  const titles = Object.fromEntries(
+    Object.entries(view.data.titles).map(([field, title]) => [field, { [String(view.data.record?.[field] ?? "")]: title }]),
+  );
+  const title = view.data.record ? recordTitle(table, view.data.record, titles) : t.newRecordTitle({ record: table.recordName });
   return () => (
-    <Layout c={c} fullWidth ui="v2" title={`${config.recordName} · ${detail.invoice.number ?? detail.invoice.customer.name}`}>
-      <RecordScreen base={WERKSTATT} config={config} detail={detail} neighbours={neighboursOf(detail.invoice.id)} />
+    <Layout c={c} fullWidth ui="v2" title={`${title} · ${table.name}`}>
+      <RecordScreen
+        base={base}
+        table={table}
+        record={view.data.record}
+        titles={view.data.titles}
+        people={view.data.people}
+        history={view.data.history}
+        changes={view.data.changes}
+        timeZone={getDateConfig(c).timeZone ?? "UTC"}
+        liveCursor={liveCursor}
+      />
     </Layout>
   );
 });

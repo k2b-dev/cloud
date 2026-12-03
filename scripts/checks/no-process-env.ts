@@ -6,6 +6,8 @@ import type { Finding, Rule } from "./rule";
 
 /** Repository-relative paths that may read the process environment directly. */
 const allowed: RegExp[] = [
+  // Test-only helpers follow the same environment contract as their parent tests.
+  /\.test-fixture\.tsx?$/,
   /^packages\/cloud\/src\/config\/env\.ts$/,
   /^packages\/cloud\/src\/config\/define-env\.ts$/,
   /^packages\/[^/]+\/src\/env\.ts$/,

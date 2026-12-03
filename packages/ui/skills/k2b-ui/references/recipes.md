@@ -34,7 +34,7 @@ bare look as the result.
 | --- | --- |
 | `frame`, `list-detail`, `mail`, `actions` | hero (1), marks and one data picture per row (3), tinted head of the open entry (5), two-column detail on a large screen (12) |
 | `table`, `filtered-table`, `states` | hero with its trend (1), marks and a data column (3), the screen filled with real data, a context column on a large screen (12) |
-| `record`, `record-groups` | tinted object head with sign and key facts (5), people beside what they did (3) |
+| `record`, `record-groups`, `record-scroll` | tinted object head with sign and key facts (5), people beside what they did (3) |
 | `form`, `form-detail`, `settings` | the object's tinted head (5); settings as `Setting` rows (10) |
 | `dialogs`, `content` | marks and people in rows (3), a large screen that uses its room (12) |
 
@@ -277,6 +277,22 @@ statements. Below them a `Pane.Split`: the main column with
 - States: `empty` (a new customer), `loading` and `failed` (the history,
   which loads on its own: its state stands in its section).
 
+## record-scroll.tsx: a record whose head scrolls away
+
+![record scroll at 1440 px](../images/record-scroll-1440.png)
+![record scroll at 390 px](../images/record-scroll-390.png)
+
+`Pane headScrolls detail back` with `RecordHead` (mark, name, `meta`, four
+`facts`, a `problem`, `actions`, `tabs`) as its `head`; `Section`s of rows
+and a `Section` with `Facts`. Scrolled down, the head goes with the column
+and its line stays over the pane's top with the tabs under it; on the
+phone the line takes the place of the way back.
+
+- For a tall head only: a head of one line stays a head `Bar`.
+- The head's facts in the order of their weight: the line keeps the first
+  ones that fit beside the whole name.
+- Pass `actions` in place: the line draws its own copy of them.
+
 ## record-groups.tsx: a record tab with groups
 
 ![record groups at 1440 px](../images/record-groups-1440.png)
@@ -309,7 +325,10 @@ sender `Row` (avatar, icon buttons in `end`), `Prose`, `Tiles`.
   `title` and `meta` (who, when).
 - The reply: `Composer` from `@k2b/editor/composer` (0.16.0, styles in
   `@k2b/editor/composer.css`) is its frame: `head` to whom, the text as
-  `children`, `tools` and `actions` in the foot. Without `@k2b/editor`, a
+  `children`, `tools` and `actions` in the foot. Mail writes it as a band
+  across the reader (`variant="band"`, in a `Canvas sticky`): no frame, the
+  text larger, the composer grows with its text and its foot stays at the
+  bottom of the view. Without `@k2b/editor`, a
   `Band` with a `Field` and `<Input multiline />`, followed by a `Bar` whose
   `end` holds "Senden" as a default button ("Neue Nachricht" is the `Nav
   primary`).
