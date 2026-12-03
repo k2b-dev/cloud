@@ -6,6 +6,7 @@ import { type Principal, type RequestActor, resolveDisplayNames } from "@k2b/clo
 import { accountIdentities, previews, secrets } from "@k2b/cloud/services";
 import { type ExecutionIdentity, Filegate, FilegateError, type Node, type WriteOptions } from "@k2b/filegate";
 import { z } from "zod";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAudit } from "../../../core/src/migrate/core/audit";
 import { migratePosix } from "../../../core/src/migrate/core/posix";
@@ -25,6 +26,8 @@ import { connectFilegate } from "./filegate-facade";
 import { createTemplateService } from "./templates";
 
 const suite = suiteFor("database", "nats");
+/** The statements of the start page's favorites and recent entries (`startMarks`), pinned. */
+const START_MARKS_STATEMENTS = 15;
 suite("Files service and durable bindings", () => {
   let processSync: ProcessSync | undefined;
   const nodes = new Map<string, Node>();
@@ -2418,6 +2421,86 @@ suite("Files service and durable bindings", () => {
     await sql`UPDATE filesv2.bases SET lifecycle='archived' WHERE root='freeipa' AND path='users/alice'`;
     directory("freeipa", "users/alice", 999, 999, "0700");
     expect(await service.favorites(testCall(actor))).toEqual([]);
+  });
+  test("the start page reads each storage once, however many favorites and recent entries point at it", async () => {
+    const actor = await user("alice", "ipa");
+    directory("freeipa", "users/alice");
+    for (let index = 0; index < 8; index++) directory("freeipa", `users/alice/f${index}.txt`, 1001, 2001, "0640", false);
+    const baseId = (await service.bases(testCall(actor))).items[0]!.id;
+    const favorite = (index: number) => service.setFavorite(testCall(actor), { baseId, path: `f${index}.txt`, favorite: true });
+    await favorite(0);
+    await favorite(1);
+    const meter = await meterSql();
+    try {
+      const few = await meter.during(() => service.startMarks(testCall(actor)));
+      for (const index of [2, 3, 4, 5, 6, 7]) await favorite(index);
+      let marks: Awaited<ReturnType<typeof service.startMarks>> | undefined;
+      const many = await meter.during(async () => {
+        marks = await service.startMarks(testCall(actor));
+      });
+      expect(marks?.favorites.map((item) => item.entry.path)).toHaveLength(8);
+      expect(marks?.favoriteCount).toBe(8);
+      // a preview checks only its row and one more: more exist, and how many is not known there
+      const row = await service.startMarks(testCall(actor), { favoritesLimit: 3 });
+      expect(row.favorites).toHaveLength(3);
+      expect(row.favoriteCount).toBeNull();
+      // the statements do not grow with the entries: one read of the bindings per list, each storage checked once
+      expect(many).toEqual(few);
+      expect(many).toHaveLength(START_MARKS_STATEMENTS);
+    } finally {
+      await meter.close();
+    }
+  });
+  test("a preview of the start page checks a bounded number of favorites, however many of them are stale", async () => {
+    const actor = await user("alice", "ipa");
+    directory("freeipa", "users/alice");
+    const names = Array.from({ length: 12 }, (_, index) => `f${String(index).padStart(2, "0")}.txt`);
+    for (const name of names) directory("freeipa", `users/alice/${name}`, 1001, 2001, "0640", false);
+    const baseId = (await service.bases(testCall(actor))).items[0]!.id;
+    for (const name of names) await service.setFavorite(testCall(actor), { baseId, path: name, favorite: true });
+    // the first nine by name are gone since they were marked: stale favorites ahead of the readable ones
+    for (const name of names.slice(0, 9)) nodes.delete(`freeipa:users/alice/${name}`);
+    scopedMetadata.length = 0;
+    const preview = await service.startMarks(testCall(actor), { favoritesLimit: 6 });
+    const checked = new Set(scopedMetadata.flatMap((call) => (/^users\/alice\/f\d+\.txt$/.test(call.path) ? [call.path] : [])));
+    // the row and its one more (6) and four stale marks: ten checked, never all twelve
+    expect(checked.size).toBe(10);
+    expect(preview.favorites.map((item) => item.entry.path)).toEqual(["f09.txt"]);
+    // fewer tiles than the row, and no number: "Alle anzeigen" stays the way to all of them
+    expect(preview.favoriteCount).toBeNull();
+    const all = await service.startMarks(testCall(actor));
+    expect(all.favorites.map((item) => item.entry.path)).toEqual(["f09.txt", "f10.txt", "f11.txt"]);
+    expect(all.favoriteCount).toBe(3);
+  });
+  test("the favorites count of the start page counts only what the list may show, or is not given", async () => {
+    const actor = await user("alice", "ipa");
+    directory("freeipa", "users/alice");
+    for (let index = 0; index < 6; index++) directory("freeipa", `users/alice/f${index}.txt`, 1001, 2001, "0640", false);
+    const [group] = await sql<{ id: string }[]>`INSERT INTO auth.groups(name,provider,gid_number) VALUES('team','ipa',2002) RETURNING id`;
+    await sql`INSERT INTO auth.user_groups_v2 VALUES(${id(actor)},${group!.id})`;
+    await sql`INSERT INTO auth.ipa_user_effective_groups VALUES(${id(actor)},'team')`;
+    directory("freeipa", "groups/team", 10001, 2002, "2770");
+    directory("freeipa", "groups/team/plan.txt", 999, 2002, "0640", false);
+    const bases = (await service.bases(testCall(actor))).items;
+    const home = bases.find((base) => base.kind === "users")!.id;
+    const team = bases.find((base) => base.kind === "groups")!.id;
+    for (let index = 0; index < 6; index++)
+      await service.setFavorite(testCall(actor), { baseId: home, path: `f${index}.txt`, favorite: true });
+    await service.setFavorite(testCall(actor), { baseId: team, path: "plan.txt", favorite: true });
+    expect((await service.startMarks(testCall(actor))).favoriteCount).toBe(7);
+    // the group storage is locked by its Unix rights while owner, group and membership stay: neither list nor count
+    // shows it (the setgid bit stays; only the group loses its rights)
+    directory("freeipa", "groups/team", 10001, 2002, "2700");
+    const all = await service.startMarks(testCall(actor));
+    expect(all.favorites.map((item) => item.entry.path).sort()).toEqual(["f0.txt", "f1.txt", "f2.txt", "f3.txt", "f4.txt", "f5.txt"]);
+    expect(all.favoriteCount).toBe(6);
+    // a preview that holds them all knows their number; a shorter one gives none instead of guessing
+    const fits = await service.startMarks(testCall(actor), { favoritesLimit: 8 });
+    expect(fits.favorites).toHaveLength(6);
+    expect(fits.favoriteCount).toBe(6);
+    const preview = await service.startMarks(testCall(actor), { favoritesLimit: 3 });
+    expect(preview.favorites).toHaveLength(3);
+    expect(preview.favoriteCount).toBeNull();
   });
   test("share scopes stop at the first differing folder and shares end with their binding", async () => {
     const actor = await user("alice", "ipa");

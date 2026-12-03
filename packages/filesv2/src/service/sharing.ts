@@ -526,6 +526,10 @@ export function createSharingService<T extends SharingAccess>(deps: SharingDepen
         next: page.next,
       };
     },
+    /** How many of the caller's own links are active, in one statement: the count beside "Freigaben". */
+    async activeShareCount(call: UserFilesCall): Promise<number> {
+      return shares.countActive(await deps.actorUserId(call.actor));
+    },
     async revokeShare(call: UserFilesCall, input: { id: string; admin?: boolean }): Promise<ShareView> {
       const actor = call.actor;
       // Revocation is owner cleanup: it needs no remaining storage grant.
