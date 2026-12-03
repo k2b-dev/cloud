@@ -187,7 +187,7 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   page whose `RecordHead` is tall (its facts, its problem). The full head
   stands first in the column; once no more of it is in sight than its
   line, that line fades in over the pane's top (56 px; 44 px on the phone
-  in the place of the way back): the sign, the name, the problem's sign,
+  in the place of the way back): the sign, the name (no sign of a problem or a note beside it),
   the quiet line and the facts that fit (from the first; the rest goes
   whole), and the same deeds (on the phone their symbols). The name wins
   over the facts: they take only the room it leaves, and the name is cut
