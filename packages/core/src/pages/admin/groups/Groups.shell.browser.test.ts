@@ -265,7 +265,14 @@ describe("Gruppen in the Cloud shell", () => {
           const list = box(".pl-gmem");
           const under = document.elementFromPoint(list.left + list.width / 2, head.bottom + 30);
           const name = box(".k2-ohead-line-name");
+          const details = box(".pl-ctx");
+          const first = element.querySelector(".pl-ctx h2")!.getBoundingClientRect();
           return {
+            // wide, the details stay beside the members, right under the line, their first heading on top there
+            details: details.height > 0 ? Math.round(details.top) : null,
+            detailsSeen:
+              details.height > 0 &&
+              document.elementFromPoint(first.left + first.width / 2, first.top + first.height / 2)?.closest(".pl-ctx") !== null,
             column: Math.round(column.top),
             line: Math.round(box(".k2-ohead-line").bottom),
             tabs: tabs.height > 0 ? Math.round(tabs.top) : null,
@@ -287,8 +294,17 @@ describe("Gruppen in the Cloud shell", () => {
             row: true,
           });
         else
-          expect({ head: where.head, gone: where.gone, row: where.row, shown: where.shown }).toEqual({
+          expect({
+            head: where.head,
+            details: where.details,
+            detailsSeen: where.detailsSeen,
+            gone: where.gone,
+            row: where.row,
+            shown: where.shown,
+          }).toEqual({
             head: where.line,
+            details: where.line,
+            detailsSeen: true,
             gone: true,
             row: true,
             shown: true,

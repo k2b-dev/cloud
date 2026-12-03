@@ -568,8 +568,18 @@ div.pl-line .pl-words > b {
     overflow: visible;
     visibility: visible;
   }
+  /* the details stay beside the members while they scroll, under the head's line; taller than the room under it, they
+     scroll on their own (the room is the window less the line and the shell's frame: the pane's height is no CSS value) */
   .pl-grp > .pl-ctx {
-    border-left: 1px solid var(--k2-line);
+    position: sticky;
+    top: var(--k2-head-stick, 0px);
+    align-self: start;
+    max-height: calc(100dvh - var(--k2-head-stick, 0px) - 24px);
+    overflow-y: auto;
+  }
+  /* the line between them runs the whole height: the members stretch to it, the details stand at their top */
+  .pl-grp > .pl-gmem {
+    border-right: 1px solid var(--k2-line);
   }
   .pl-grp > .pl-ctx > .pl-sec {
     padding-block: 12px 8px;
