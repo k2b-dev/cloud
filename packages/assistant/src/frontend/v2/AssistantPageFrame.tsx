@@ -134,7 +134,7 @@ export default function AssistantPageFrame(frame: { w: AssistantWorkspaceParts }
               : w.mainView() === "code" && w.props.code?.detail
                 ? () => <AssistantCodeProjectV2 data={w.props.code!.detail!} />
                 : w.mainView() === "prefs"
-                  ? () => <AssistantPrefsV2 basePath={w.basePath} tab={w.prefsTab()} onTab={w.openPrefs} initial={w.prefsSeed()} />
+                  ? () => <AssistantPrefsV2 basePath={w.basePath} tab={w.prefsTab()} onTab={w.openPrefs} initial={w.prefsSeed()} skill={w.prefsSkill()} />
                   : w.projectView()
                     ? () => (
                         // The open Project as its own panes: its chats and composer, its context beside them.

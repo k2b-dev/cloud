@@ -109,6 +109,24 @@
   color: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 88%, var(--k2-ink-mix));
   background: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 13%, var(--k2-surface));
 }
+/* ── the system prompt: the whole text, to read and select, scrolling inside its box ── */
+.gs .gs-pre {
+  max-height: 60vh;
+  margin: 0;
+  overflow: auto;
+  padding: 12px;
+  border-radius: var(--k2-r-control);
+  background: var(--k2-n50);
+  font: 400 11px/1.6 var(--k2-font-mono);
+  color: var(--k2-n700);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.gs .gs-pre:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
+
 .gs .gs-btn:disabled {
   opacity: 0.6;
   cursor: default;

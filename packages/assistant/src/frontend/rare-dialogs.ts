@@ -7,13 +7,11 @@ import { lazyAction } from "./lazy-action";
  */
 const editor = lazyAction(() => import("./AssistantConversationEditor"));
 const allChats = lazyAction(() => import("./AssistantAllChatsDialog"));
-const prefs = lazyAction(() => import("./AssistantPrefsModals"));
 
 const pageLocale = () => (typeof document === "undefined" ? "en" : document.documentElement.lang || "en");
 
 type EditorModule = typeof import("./AssistantConversationEditor");
 type AllChatsModule = typeof import("./AssistantAllChatsDialog");
-type PrefsModule = typeof import("./AssistantPrefsModals");
 
 export const openAssistantConversationEditor = (
   conversation: Parameters<EditorModule["openAssistantConversationEditor"]>[0],
@@ -23,6 +21,3 @@ export const openAssistantConversationEditor = (
 export const openAssistantAllChatsDialog = (
   ...args: Parameters<AllChatsModule["openAssistantAllChatsDialog"]>
 ): Promise<void | undefined> => allChats(pageLocale(), (module) => module.openAssistantAllChatsDialog(...args));
-
-export const openAssistantPrefsModal = (...args: Parameters<PrefsModule["openAssistantPrefsModal"]>) =>
-  prefs(pageLocale(), (module) => module.openAssistantPrefsModal(...args));

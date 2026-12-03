@@ -7,19 +7,19 @@ import { Canvas, createDraft, Failed, Field, Input, Loading, Menu, Pane, Select,
 import { createEffect, createResource, createSignal, For, Match, Show, Switch } from "solid-js";
 import { assistantApi } from "../../api/client";
 import { openAssistantMemoryLearningActivity } from "../AssistantMemoryLearningActivity";
-import {
-  ApiAccessPanel,
-  ApprovalPreferences,
-  type AssistantPrefsSeed,
-  ChatSettings,
-  createPersonalization,
-  loadOpenAiApiAccess,
-  SystemPromptPanel,
-} from "../AssistantPrefsModals";
 import { AssistantSkillEditor, type AssistantSkillEditorRequest, AssistantSkillsSettings } from "../AssistantSkillsSettings";
 import { type AssistantPrefsTab, assistantPrefsHref } from "../assistant-navigation";
 import { assistantMessages } from "../messages";
 import { useAssistantText } from "../ui-copy";
+import {
+  ApiAccessTab,
+  ApprovalsTab,
+  type AssistantPrefsSeed,
+  ChatTab,
+  createPersonalization,
+  loadOpenAiApiAccess,
+  SystemPromptTab,
+} from "./assistant-prefs-tabs";
 import { assistantV2Messages } from "./assistant-v2-messages";
 
 /**
@@ -27,7 +27,8 @@ import { assistantV2Messages } from "./assistant-v2-messages";
  * "Gustav-Einstellungen": `.ohead` with its facts and tabs, `.sec` sections with their words on the left). The
  * address names the tab (`?prefs=<tab>`), so reload and Back keep it. Personalization is ported: its two switches save
  * with Cloud's `UnsavedBar`, its memories are rows with their deeds in a menu, the learning activity one press away.
- * The other tabs keep their v1 content under the same head until their own port. Unsaved switches ask before another
+ * Chat, System prompt, Approvals and API access are sections of the same form (`assistant-prefs-tabs.tsx`); Skills
+ * keep their v1 list and editor under the same head until their own port. Unsaved switches ask before another
  * tab opens. Styles: `styles/project.port.css` (head `.gp-*`, sections `.gs-*`) and `styles/prefs.port.css`.
  */
 /** "Über dich" and the memory switches, saved together with Cloud's bar. */
@@ -53,6 +54,8 @@ export default function AssistantPrefsV2(props: {
   onTab: (tab: AssistantPrefsTab) => void;
   /** The settings the server read for this page, so its first picture shows them; without them the page reads them. */
   initial?: AssistantPrefsSeed | null;
+  /** A Skill's Cloud link (`?skill=<id>`): the Skills tab opens with that Skill's editor. */
+  skill?: string;
 }) {
   const text = useAssistantText();
   const locale = useLocale();
@@ -67,7 +70,7 @@ export default function AssistantPrefsV2(props: {
   const refetch = () => setReads((count) => count + 1);
   const v2 = () => assistantV2Messages.resolve([locale()]).t;
   const [dirty, setDirty] = createSignal(false);
-  // Personalization: the list and its deeds (shared with v1's dialog), and the two switches as the page's draft.
+  // Personalization: the list and its deeds, and the two switches as the page's draft.
   const memory = createPersonalization();
   const formOf = (prefs: AssistantPrefsSeed["prefs"]) =>
     createDraft<PersonalizationForm>({
@@ -102,7 +105,9 @@ export default function AssistantPrefsV2(props: {
   const modelLabel = (selection: AiModelRequest | null) =>
     !selection ? v2().prefsModelDefault : "class" in selection ? aiModelClassLabel(locale(), selection.class) : v2().prefsModelOwn;
   const [suggest, setSuggest] = createSignal<boolean>();
-  const [skillEditor, setSkillEditor] = createSignal<AssistantSkillEditorRequest>();
+  const [skillEditor, setSkillEditor] = createSignal<AssistantSkillEditorRequest | undefined>(
+    props.skill ? { skillId: props.skill } : undefined,
+  );
   const [skillsRefresh, setSkillsRefresh] = createSignal(0);
   const choose = async (tab: AssistantPrefsTab) => {
     if (tab === props.tab) return;
@@ -341,7 +346,7 @@ export default function AssistantPrefsV2(props: {
                       )}
                     </Match>
                     <Match when={props.tab === "chat"}>
-                      <ChatSettings suggest={suggest() ?? loaded().prefs.suggestNextMessage} onSuggestChange={setSuggest} />
+                      <ChatTab suggest={suggest() ?? loaded().prefs.suggestNextMessage} onSuggestChange={setSuggest} />
                     </Match>
                     <Match when={props.tab === "skills"}>
                       <Show
@@ -361,12 +366,12 @@ export default function AssistantPrefsV2(props: {
                       </Show>
                     </Match>
                     <Match when={props.tab === "system-prompt"}>
-                      <SystemPromptPanel />
+                      <SystemPromptTab />
                     </Match>
                     <Match when={props.tab === "approvals"}>
-                      <ApprovalPreferences />
+                      <ApprovalsTab />
                     </Match>
-                    <Match when={props.tab === "api-access" && loaded().access}>{(access) => <ApiAccessPanel access={access()} />}</Match>
+                    <Match when={props.tab === "api-access" && loaded().access}>{(access) => <ApiAccessTab access={access()} />}</Match>
                   </Switch>
                 </div>
               </div>
