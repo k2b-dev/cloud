@@ -213,7 +213,7 @@ export async function createHold(baseId: string, input: HoldInput, caller: BaseC
   return mutate(baseId, caller, async (tx) => {
     const [existing] = await tx<HoldRow[]>`SELECT * FROM grids.v2_preservation_holds WHERE id=${value.id}::uuid`;
     if (existing)
-      return existing.base_id === baseId &&
+      return existing.base_id === baseId.toLowerCase() &&
         existing.created_by === actorIdOf(caller.actor) &&
         existing.table_name === table &&
         existing.reason === value.reason

@@ -145,6 +145,7 @@ describe("Grids v2 retention foundations", () => {
     const first = await createHold(id, input, caller);
     expect(first.ok).toBe(true);
     expect(await createHold(id, input, caller)).toEqual(first);
+    expect(await createHold(id.toUpperCase(), input, caller)).toEqual(first);
     expect(await createHold(id, { ...input, reason: "Different request" }, caller)).toMatchObject({ ok: false, error: { status: 409 } });
     const released = await releaseHold(id, input.id, { reason: "Case closed" }, caller);
     expect(released).toMatchObject({
