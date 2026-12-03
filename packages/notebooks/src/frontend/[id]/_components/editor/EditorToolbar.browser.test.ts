@@ -237,15 +237,16 @@ const expectFloating = async (page: Page, app: string, theme: "light" | "dark") 
   expect(found.length).toBeGreaterThan(0);
   for (const one of found) {
     if (theme === "light") {
-      const painted = await page.evaluate((color) => {
+      // the floating bars' surface (the app's colour darkened under white words, C's neutral one for a yellow), and white
+      const painted = await page.evaluate(() => {
         const probe = document.createElement("span");
-        probe.style.color = color;
-        document.body.append(probe);
+        probe.style.color = "var(--k2-bar-bg)";
+        document.querySelector(".k2-floatbar")!.append(probe);
         const value = getComputedStyle(probe).color;
         probe.remove();
         return value;
-      }, app);
-      expect({ app, ground: one.look[0] }).toEqual({ app, ground: painted });
+      });
+      expect({ app, ground: one.look[0], ink: one.look[1] }).toEqual({ app, ground: painted, ink: "rgb(255, 255, 255)" });
     }
     expect({ app, theme, top: Math.round(one.top) }).toEqual({ app, theme, top: Math.round(one.right) });
     expect({ app, theme, radius: one.radius }).toEqual({ app, theme, radius: one.cornerRadius + Math.round(one.right) });
@@ -258,7 +259,7 @@ const expectFloating = async (page: Page, app: string, theme: "light" | "dark") 
     });
   }
 };
-// Notebooks' yellow, a teal and a blue (#0079c9 stands at the turn between black and white ink)
+// Notebooks' yellow, a teal and a blue (#0079c9 once stood at the turn between black and white ink)
 for (const [app, theme] of [
   ["#eab308", "light"],
   ["#0f766e", "light"],
