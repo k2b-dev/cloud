@@ -351,12 +351,12 @@ describe("Grids v2 trash services", () => {
   });
 
   trashTest("restore uses the locked directory object with five statements even when the cached generation disappeared", async () => {
-    const { id } = await fresh();
+    const { id, engine } = await fresh();
     const row = must(await createRecord(id, "entries", { title: "New generation" }, manager)).record;
     const record = String(row.id);
     must(await deleteRecord(id, "entries", record, { revision: 0 }, manager));
     const object = `${id}:g1.pool`;
-    await host.nextGeneration(id, object);
+    await host.importFile(object, await engine.store.exportFile());
     await sql`UPDATE grids.v2_bases SET generation=1,object=${object} WHERE id=${id}::uuid`;
     await host.remove(id, { backup: false });
     const meter = await meterSql();
