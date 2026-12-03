@@ -6,7 +6,7 @@ import { type PageQuery, tablePage } from "../../../engine/page";
 import { applySchema, previewSchema } from "../../../engine/schema-change";
 import { GridsDbError } from "../../../engine/store";
 import type { V2Person } from "../../../v2/people";
-import { readRecord } from "../../../v2/record-views";
+import { personIds, readRecord } from "../../../v2/record-views";
 import { fieldsOfTable } from "../../../v2/schema-map";
 import type { TableConfig } from "../model";
 import { viewTable } from "../record-values";
@@ -87,9 +87,12 @@ export const werkstattSchema: BaseSchema = {
           formula: { op: "sub", args: [{ ref: "brutto" }, { ref: "bezahlt" }] },
         },
         { name: "pdf", label: "PDF", type: "file" },
+        // the invoice a reversal cancels; set by the reversal
+        { name: "reverses_id", label: "Storno zu", type: "reference", table: "rechnungen" },
       ],
       rules: {
         finalise: { sequenceField: "nr", requires: ["ust", "brutto"] },
+        reversal: { negate: ["ust", "brutto"], invert: { list: "positionen", column: "menge" } },
         checks: [
           {
             name: "brutto",
@@ -201,7 +204,17 @@ export async function recordProps(engine: GridsBase, path: string) {
   const table = viewTable(t, engine.schema.tables, engine.schema.version, true);
   if (record === "neu") return { table, record: null, titles: {}, people: PEOPLE, history: [], changes: 0 };
   const read = /^\d+$/.test(record) ? await readRecord(engine, t, Number(record)) : null;
-  return read ? { table, ...read, people: PEOPLE } : undefined;
+  // as the server reads them: the names of the people the record and its history name, no others
+  const named =
+    read &&
+    personIds(
+      t,
+      [read.record],
+      read.history.map((change) => change.by),
+    );
+  return read && named
+    ? { table, ...read, people: Object.fromEntries([...named].flatMap((id) => (PEOPLE[id] ? [[id, PEOPLE[id]]] : []))) }
+    : undefined;
 }
 
 /** The props of the tab "Regeln" of a table's configuration, as `frontend/v2/config/page.tsx` renders them. */
@@ -248,30 +261,39 @@ async function rulesAnswer(engine: GridsBase, method: string, table: string, pre
 }
 
 /** What a request of the records API changes or answers, by the engine (the Read/Write checks are the service's). */
-async function answer(engine: GridsBase, method: string, path: string, search: URLSearchParams, body: unknown) {
-  const [table = "", , record] = path.split("/").slice(7);
+async function answer(engine: GridsBase, method: string, path: string, search: URLSearchParams, body: unknown, writer = anna) {
+  const [table = "", , record, deed] = path.split("/").slice(7);
   const values = (body as { values?: Row })?.values ?? {};
   try {
     if (method === "POST" && record === "query")
       return { status: 200, json: { ...(await tablePage(engine, table, body as PageQuery)), people: PEOPLE } };
-    if (method === "POST") {
-      const id = await engine.insert(anna, table, values);
+    if (method === "POST" && deed === undefined) {
+      const id = await engine.insert(writer, table, values);
       return { status: 200, json: { record: await engine.get(table, id) } };
     }
+    if (method === "GET" && record === "next-number") return { status: 200, json: { number: await engine.nextNumber(table) } };
     const revision = Number((body as { revision?: number })?.revision ?? search.get("revision"));
+    if (method === "POST" && deed === "reversal") {
+      const id = await engine.reverse(writer, table, Number(record), values, { expectRevision: revision });
+      return { status: 200, json: { record: await engine.get(table, id) } };
+    }
     if (method === "PATCH") {
-      await engine.update(anna, table, Number(record), values, { expectRevision: revision });
+      const options = (body as { options?: { finalize?: boolean; expectNumber?: string } })?.options ?? {};
+      await engine.update(writer, table, Number(record), values, { ...options, expectRevision: revision });
       return { status: 200, json: { record: await engine.get(table, Number(record)) } };
     }
     if (method === "DELETE") {
-      await engine.delete(anna, table, Number(record), { expectRevision: revision });
+      await engine.delete(writer, table, Number(record), { expectRevision: revision });
       return { status: 200, json: null };
     }
   } catch (error) {
     if (error instanceof GridsDbError)
       return {
-        status: error.code === "changed" ? 409 : 400,
-        json: { code: error.code === "changed" ? "RECORD_CHANGED" : error.code.toUpperCase(), message: error.message },
+        status: error.code === "changed" || error.code === "number_changed" ? 409 : 400,
+        json: {
+          code: error.code === "changed" ? "RECORD_CHANGED" : error.code === "number_changed" ? "NUMBER_CHANGED" : error.code.toUpperCase(),
+          message: error.message,
+        },
       };
     throw error;
   }
@@ -290,6 +312,8 @@ export async function serveWerkstatt(
   hold?: () => Promise<void>,
   /** Hears every address whose page props the harness reads. */
   onView?: (path: string) => void,
+  /** Who writes: Anna, who made every record, unless a test writes as someone the record does not name yet. */
+  writer = anna,
 ) {
   await tab.route("**/__grids-view/**", async (route) => {
     const url = new URL(route.request().url());
@@ -314,9 +338,11 @@ export async function serveWerkstatt(
       const { status, json } = await rulesAnswer(engine, request.method(), table, deed === "preview", body);
       return route.fulfill({ status, json });
     }
-    if (request.method() !== "POST" || !url.pathname.endsWith("/query")) calls.push({ method: request.method(), path: url.pathname, body });
-    if (request.method() !== "POST" || !url.pathname.endsWith("/query")) await hold?.();
-    const { status, json } = await answer(engine, request.method(), url.pathname, url.searchParams, body);
+    // the writes: a page of records and the next number are reads
+    const write = request.method() !== "GET" && !(request.method() === "POST" && url.pathname.endsWith("/query"));
+    if (write) calls.push({ method: request.method(), path: url.pathname, body });
+    if (write) await hold?.();
+    const { status, json } = await answer(engine, request.method(), url.pathname, url.searchParams, body, writer);
     return route.fulfill({ status, json });
   });
 }
