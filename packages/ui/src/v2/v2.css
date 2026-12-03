@@ -2345,6 +2345,36 @@
   align-items: center;
   margin-right: -8px;
 }
+/* The search of a section's head (`SectionSearch`): its magnifier stands at the start of the head's end; open, its field
+   lies over the head's row from the head's text edge to its end, as high as a control, on the section's surface, so
+   the head keeps its height and nothing below moves. */
+.k2-ui .k2-sh {
+  position: relative;
+}
+.k2-ui .k2-sh-search {
+  display: flex;
+}
+.k2-ui .k2-sh-search-field {
+  position: absolute;
+  z-index: 1;
+  inset: 8px calc(var(--k2-edge) - 8px) 0 var(--k2-edge);
+  display: flex;
+  align-items: center;
+  background: var(--k2-surface);
+}
+.k2-ui .k2-sh-search-field > .k2-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* "Clear" is its own: the browser's second cross stays away */
+.k2-ui .k2-sh-search-field input::-webkit-search-cancel-button {
+  display: none;
+}
+/* what the open field covers is out of sight and out of the keyboard's way, in its place, so nothing moves: the
+   head's symbol, title, count and note, its deeds, the fold and the magnifier, never the field's own parts */
+.k2-ui .k2-sh:has(> .k2-sh-end > .k2-sh-search[data-open]) :is(h2, h3, .k2-icon, .k2-stile, .k2-sh-count, .k2-sh-meta, .k2-btn):not(.k2-sh-search-field *) {
+  visibility: hidden;
+}
 /* A section that can fold: its content stands in a body without a box of its own, so its rhythm and lines are those of
    any section; folded, the body is out of the page and the head stands alone above the section's line. The chevron
    points down while the section is open and turns while it is folded. */
