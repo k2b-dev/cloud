@@ -1701,6 +1701,36 @@ describe("Mail on the v2", () => {
         }, composer);
         expect(band).toEqual({ left: 0, width: 0, radius: "0px", side: "0px", under: "1px" });
 
+        // the whole writing room takes a click: the empty room under the text and the band's edge focus the text with
+        // the caret at its end; nothing gets selected and nothing moves
+        for (const where of ["under the text", "at the edge"] as const) {
+          await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+          const spot = await page.evaluate(
+            ({ selector, where }) => {
+              const element = document.querySelector(selector)!;
+              const write = element.querySelector(".k2-composer-write")!.getBoundingClientRect();
+              const signature = element.querySelector("[data-mail-draft-signature]")!.getBoundingClientRect();
+              return { x: where === "at the edge" ? write.left + 6 : write.left + write.width / 2, y: signature.top - 30 };
+            },
+            { selector: composer, where },
+          );
+          const before = await page.locator(composer).boundingBox();
+          await page.mouse.click(spot.x, spot.y);
+          const focus = await page.evaluate((selector) => {
+            const active = document.activeElement;
+            const selection = getSelection();
+            const text = document.querySelector(`${selector} [contenteditable="true"]`)!.textContent ?? "";
+            return {
+              inText: Boolean(active?.closest(selector) && active.getAttribute("contenteditable") === "true"),
+              nothingSelected: selection?.isCollapsed ?? false,
+              atEnd: selection?.anchorNode ? (selection.anchorNode.textContent ?? "").length === selection.anchorOffset : false,
+              text,
+            };
+          }, composer);
+          expect({ where, ...focus }).toEqual({ where, inText: true, nothingSelected: true, atEnd: true, text: "Guten Tag Herr Brandt," });
+          expect(await page.locator(composer).boundingBox()).toEqual(before);
+        }
+
         // a long text: the band grows, nothing in it scrolls, and the foot stands at the bottom of the view
         for (let line = 0; line < 30; line++) {
           await page.keyboard.press("Enter");

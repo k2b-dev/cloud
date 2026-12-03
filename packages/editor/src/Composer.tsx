@@ -14,6 +14,12 @@ export type ComposerProps = {
   children?: JSX.Element;
   placeholder?: string;
   onStart?: () => void;
+  /**
+   * The band's whole writing room takes a click: a click anywhere in it that does not land on the text itself or on a
+   * control (the room under the text, its edges, the signature) calls this, so the app puts the caret at the text's
+   * end and focuses it; nothing is selected and nothing moves. At rest such a click calls `onStart`.
+   */
+  onWrite?: () => void;
   /** Under the text, quiet: the signature that will be sent. */
   signature?: JSX.Element;
   /** The tools at the start of the foot: formatting, attachments, signature, AI. */
@@ -28,6 +34,19 @@ export type ComposerProps = {
    */
   variant?: "card" | "band";
 };
+
+/** What takes its own click in the writing room: the text itself and every control. */
+const CONTROL = [
+  '[contenteditable="true"]',
+  "a[href]",
+  "button",
+  "input",
+  "textarea",
+  "select",
+  "label",
+  "summary",
+  ...["button", "link", "checkbox", "menuitem", "option", "tab", "textbox", "switch", "slider"].map((role) => `[role="${role}"]`),
+].join(", ");
 
 /**
  * The frame of a message being written, as in Cloud's @k2b/ui v2 mockup: a head line, the text and a foot with tools
@@ -72,7 +91,18 @@ export function Composer(props: ComposerProps) {
           </Show>
         </div>
       </Show>
-      <div class="k2-composer-write">
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: for the pointer only; the keys reach the text itself with Tab */}
+      <div
+        class="k2-composer-write"
+        onMouseDown={(event) => {
+          // the text and the controls take their own clicks; the rest of the band's writing room starts writing
+          const act = props.variant === "band" ? (props.onWrite ?? props.onStart) : undefined;
+          if (!act || event.button !== 0 || !(event.target instanceof Element)) return;
+          if (event.target.closest(CONTROL)) return;
+          event.preventDefault();
+          act();
+        }}
+      >
         <Show
           when={props.children !== undefined}
           fallback={
