@@ -15,6 +15,7 @@ import {
   tableConfig,
   tableRules,
 } from "../v2/tables";
+import v2FilesApi from "./v2-files";
 import v2RecordsApi from "./v2-records";
 import { v } from "./validator";
 
@@ -310,6 +311,7 @@ const v2TablesApi = new Hono<AuthContext>()
       );
     },
   )
-  .route("/:table/records", v2RecordsApi);
+  .route("/:table/records", v2RecordsApi)
+  .route("/:table/files", v2FilesApi);
 
 export default v2TablesApi;

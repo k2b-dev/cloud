@@ -5,6 +5,7 @@ import type v2RecordsApi from "../../api/v2-records";
 import type { Row } from "../../engine/base";
 import type { PageQuery } from "../../engine/page";
 import type { V2RecordPage } from "../../v2/records";
+import { fileHref } from "./file-href";
 
 /** A refusal of the records API as the screens word it: its code, and the record as it is now after a conflict. */
 export class RecordsApiError extends Error {
@@ -18,6 +19,7 @@ export class RecordsApiError extends Error {
   }
 }
 
+const FileAnswerSchema = z.object({ ref: z.string(), name: z.string(), type: z.string(), size: z.number() });
 const RefusalSchema = z
   .object({ code: z.string().optional(), message: z.string().optional(), current: z.record(z.string(), z.unknown()).optional() })
   .catch({});
@@ -80,6 +82,26 @@ export const recordsApi = {
     });
     if (!response.ok) return failed(response);
   },
+  /** Stores a file for a file field and answers its reference, which the record's next save sets. */
+  upload: async (
+    base: string,
+    table: string,
+    field: string,
+    file: File,
+  ): Promise<{ ref: string; name: string; type: string; size: number }> => {
+    // the body is the file itself, read by the server as it arrives; its name and field stand in the address
+    // a plain address: the typed client's `$url` needs an absolute origin, which a page's relative API path has not
+    const url = `/api/grids/v2/bases/${encodeURIComponent(base)}/tables/${encodeURIComponent(table)}/files?${new URLSearchParams({ field, name: file.name })}`;
+    const response = await fetch(url, {
+      method: "POST",
+      body: file,
+      headers: { "content-type": file.type || "application/octet-stream" },
+    });
+    if (!response.ok) return failed(response);
+    return FileAnswerSchema.parse(await response.json());
+  },
+  /** Where a stored file of a record downloads from. */
+  download: (base: string, table: string, record: string, field: string) => fileHref(base, { table, record, field }),
   /**
    * Records of `table` whose title field holds `search`, ordered by it, as a reference filter or picker offers them;
    * a table without a title field offers its newest records by number.

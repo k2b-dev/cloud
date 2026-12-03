@@ -532,3 +532,17 @@ describe("the account list on v2", () => {
     }
   }, 60_000);
 });
+
+test("the search of Accounts stands beside the main action at the top of the sidebar", async () => {
+  const { context, tab, errors } = await open(wide, "/app/accounts/users");
+  try {
+    await settled(tab);
+    // #5191: the search is a symbol beside the main action at the top of the sidebar, not an entry of its list
+    const nav = tab.locator('[data-k2-part="Nav"]');
+    expect(await nav.locator(".k2-nav-title").getByRole("button", { name: "Zugänge durchsuchen", exact: true }).count()).toBe(1);
+    expect(await nav.getByText("Zugänge durchsuchen", { exact: true }).count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
