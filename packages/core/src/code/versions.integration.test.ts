@@ -1545,7 +1545,7 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
       const holder = sql.begin(async (tx) => {
         // Explicit ANALYZE runs even when a fixture disables automatic maintenance.
         if (conflict === "analyze") await tx`ANALYZE auth.users`;
-        else await tx`UPDATE settings.entries SET value=value WHERE key='freeipa.groups.admin'`;
+        else await tx`UPDATE settings.entries SET value=value WHERE key='user.category.freeipa.enabled'`;
         const [backend] = await tx<{ pid: number; deadlockMs: number }[]>`SELECT pg_backend_pid() AS pid,
           extract(epoch FROM current_setting('deadlock_timeout')::interval)::float8 * 1000 AS "deadlockMs"`;
         ready.resolve(backend!);
@@ -1668,8 +1668,7 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
       else {
         await sql`UPDATE auth.users SET provider='ipa',admin=false WHERE id=${reviewerId}::uuid`;
         await sql`INSERT INTO auth.ipa_user_effective_groups(user_id,group_name) VALUES(${reviewerId}::uuid,'code-review-admins')`;
-        await sql`INSERT INTO settings.entries(key,value) VALUES('freeipa.groups.admin',${await encryptValue(["code-review-admins"])})
-          ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value`;
+        await sql`UPDATE auth.users SET is_admin=true WHERE id=${reviewerId}::uuid`;
         if (other === "locked_ipa")
           await sql`INSERT INTO auth.user_ipa_data(user_id,locked_at) VALUES(${reviewerId}::uuid,${fixed})
             ON CONFLICT(user_id) DO UPDATE SET locked_at=EXCLUDED.locked_at`;
@@ -1695,7 +1694,7 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
       } finally {
         await sql`DELETE FROM auth.user_ipa_data WHERE user_id=${reviewerId}::uuid`;
         await sql`DELETE FROM auth.ipa_user_effective_groups WHERE user_id=${reviewerId}::uuid`;
-        await sql`DELETE FROM settings.entries WHERE key IN ('freeipa.groups.admin','user.category.freeipa.enabled')`;
+        await sql`DELETE FROM settings.entries WHERE key='user.category.freeipa.enabled'`;
         await sql`UPDATE auth.users SET uid=${reviewerId},provider='local',emergency_admin=false WHERE id=${reviewerId}::uuid`;
       }
     });

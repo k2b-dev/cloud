@@ -97,10 +97,6 @@ packages/contacts/src/frontend/_components/ContactNotesSection.tsx | untitled | 
 packages/contacts/src/frontend/_components/ContactsBulkActions.tsx | untitled | error instanceof Error ? error.message : t().couldNotPrepareBulkAction
 packages/contacts/src/frontend/_components/ContactsBulkActions.tsx | untitled | error.message
 packages/contacts/src/frontend/_components/ContactsLiveEvents.island.tsx | untitled | t().liveUpdatesStopped
-packages/core/src/pages/admin/settings/_components/CoreSettingsForm.island.tsx | untitled | error instanceof Error ? error.message : t().enrichmentFailed
-packages/core/src/pages/admin/settings/_components/CoreSettingsForm.island.tsx | untitled | summary ? t().enrichmentSummary(summary) : t().enrichmentDone
-packages/core/src/pages/admin/settings/_components/CoreSettingsForm.island.tsx | untitled | t().freeIpaReachable
-packages/core/src/pages/admin/settings/_components/LegacySettingsSection.tsx | untitled | t().legacyDeleted({ count: result.deleted.length })
 packages/editor/src/markdown/mermaid-viewport.tsx | untitled | t().exportFailed
 packages/editor/src/markdown/notebook-charts.tsx | untitled | t().copyFailed
 packages/filesv2/src/frontend/Browser.tsx | untitled | [b().opCreated(result.entry.name), operation.summary].filter(Boolean).join(" · ")
@@ -170,7 +166,6 @@ packages/mail/src/frontend/_components/MailMessageCard.tsx | untitled | error in
 packages/mail/src/frontend/_components/MailOperationalSettings.tsx | untitled | lastCommand() === "sync_mailbox" ? messages().mailboxSyncQueued : lastCommand() === "verify_binding" ? messages().providerVerificationStarted : messages().folderDiscoveryStarted
 packages/mail/src/frontend/_components/MailOperationalSettings.tsx | untitled | messages().operatorActionQueued
 packages/mail/src/frontend/_components/MailRemoteContentRulesDialog.tsx | untitled | messages().remoteImagePreferenceSaved
-packages/mail/src/frontend/_components/MailResponsePolicySettings.tsx | untitled | messages().referenceSettingsSaved
 packages/mail/src/frontend/_components/MailSearchBuilder.tsx | untitled | updated ? messages().savedViewUpdated : messages().savedViewCreated
 packages/mail/src/frontend/_components/MailSenderMessageActions.tsx | untitled | t().reportSubmitted
 packages/mail/src/frontend/_components/MailSubscriptionDialog.tsx | untitled | error instanceof Error ? error.message : messages().mailingListsRefreshFailed
@@ -216,8 +211,6 @@ packages/notebooks/src/frontend/[id]/_components/comments/comments-ui.ts | untit
 packages/notebooks/src/frontend/[id]/_components/comments/comments-ui.ts | untitled | options.t().actionFailed
 packages/notebooks/src/frontend/[id]/_components/comments/comments-ui.ts | untitled | options.t().undoFailed
 packages/notebooks/src/frontend/[id]/_components/detail/duplicate-note.ts | untitled | err.message
-packages/notebooks/src/frontend/[id]/_components/detail/save-as-template.tsx | untitled | t().templateReplaced({ name: saved.name })
-packages/notebooks/src/frontend/[id]/_components/detail/save-as-template.tsx | untitled | t().templateSaved({ name: saved.name })
 packages/notebooks/src/frontend/[id]/_components/editor/page-templates.ts | untitled | error instanceof Error ? error.message : messages(locale).failedApplyTemplate
 packages/notebooks/src/frontend/[id]/_components/editor/sync-ended.tsx | untitled | t().contentCopied
 packages/notebooks/src/frontend/[id]/_components/editor/sync-ended.tsx | untitled | t().contentCopyFailed

@@ -8,7 +8,6 @@ import { type ZodType, z } from "zod";
 import { CurrentWeatherSchema, WeatherDataSchema, WeatherLocationIdSchema } from "../contracts";
 import { weatherMessages } from "../messages";
 import { weatherSettingsRouter } from "./settings";
-import widgetRoutes from "./widgets";
 
 const geoCaller = (c: Context<AuthContext>) => ({
   cookie: c.req.header("cookie"),
@@ -201,12 +200,10 @@ const locationsApi = new Hono<AuthContext>()
 /** Weather API routes — public endpoints + auth for locations. */
 //
 // Mounted at `/api/weather`, so sub-routes become:
-//   /api/weather/widget/*  — dashboard widget endpoints (own auth)
 //   /api/weather/admin/*   — settings router (admin-gated)
 //   /api/weather/...       — CRUD (public weather data + auth-gated locations)
 
 const app = new Hono<AuthContext>()
-  .route("/widget", widgetRoutes)
   .route("/admin/settings", weatherSettingsRouter)
   .use(rateLimit())
   // Public: Get weather data

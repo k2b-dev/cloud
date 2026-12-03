@@ -290,13 +290,18 @@ test("withdrawal refreshes the receipt and a failed mutation stays visible and r
       return { withdrawn: true };
     },
   });
+  const reserve = () => card.dom.root.querySelector(".cloud-approval-frame")!.getAttribute("data-reserve");
   button(card.dom.root, "Withdraw")!.click();
   await tick();
   expect(card.dom.root.querySelector('.k2b-notice-card__description [role="alert"]')?.textContent).toMatch(/could not/i);
+  // A failed answer keeps the room the live card has.
+  expect(reserve()).toBe("lines");
   fails = false;
   button(card.dom.root, "Withdraw")!.click();
   await tick();
   expect(status(card.dom.root)).toContain("withdrawn");
+  // The person's own answer is final: its receipt is as high as its content.
+  expect(reserve()).toBeNull();
 });
 
 for (const state of ["changes", "rejected"] as const)

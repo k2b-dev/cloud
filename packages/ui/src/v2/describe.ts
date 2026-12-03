@@ -628,7 +628,12 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
       surface.querySelector(".k2-dialog-title")?.textContent;
     return `dialog${title ? ` ${quote(title, 30)}` : ""}`;
   };
-  const allPrimaries = [...root.querySelectorAll("[data-k2-part='Button'][data-variant='primary'], .k2-fab")];
+  // The filled action of a floating bar (SelectionBar, UnsavedBar) acts on what is chosen or changed, not on the page: it
+  // stands beside the page's own main action on purpose.
+  const floating = ".k2-selbar, .k2-unsaved";
+  const allPrimaries = [...root.querySelectorAll("[data-k2-part='Button'][data-variant='primary'], .k2-fab")].filter(
+    (button) => !button.closest(floating),
+  );
   const shownPrimaries = allPrimaries.filter((button) => (options.layout ? !hidden(button) : !button.classList.contains("k2-fab")));
   const bySurface = new Map<Element, Element[]>([[root, []]]);
   for (const button of shownPrimaries) {
@@ -638,9 +643,12 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
   // On the phone an open detail is a page of its own, and the list's main action does not float over it on purpose.
   // (its way back shows only then: beside the list on a wide screen the detail is no page, and the check stays)
   const detailIsPage = [...root.querySelectorAll('.k2-pane[data-detail] > [data-k2-part="Back"]')].some((back) => !hidden(back));
+  // While entries are chosen the floating main action gives way to the SelectionBar on the phone, on purpose.
+  const choosing = [...root.querySelectorAll(".k2-selbar[data-on]")].some((bar) => !hidden(bar));
   if (
     options.layout &&
     !detailIsPage &&
+    !choosing &&
     !bySurface.get(root)!.length &&
     allPrimaries.some((button) => surfaceOf(button) === root && !button.classList.contains("k2-fab"))
   )

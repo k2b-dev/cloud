@@ -1,33 +1,7 @@
 import { RAIL_PX } from "./behavior/resize";
 
-// What a sidebar that narrows to its rail (`Workspace collapsible`) must not lose: its state, its names, its focus and its
-// menus. `navRail` brings this module along, so an island that has the rail has it at once; a server's page loads it as the
-// page attaches.
-
-/**
- * Keeps whether the sidebar is narrowed: on the page's mark (`WorkspaceLayout`), for a Workspace an island renders later,
- * and in the cookie the mark names, for the next page, at once and also before the page's frame has loaded. The cookie
- * holds JSON; it is read as it is now and changes its `sidebarCollapsed` alone, so another tab's widths stay. Returns
- * whether the mark names a cookie, so nobody has to keep the change a second time.
- */
-export const keepSidebar = (collapsed: boolean): boolean => {
-  const mark = document.querySelector<HTMLElement>("[data-k2-workspace-layout]");
-  mark?.toggleAttribute("data-sidebar-collapsed", collapsed);
-  const name = mark?.dataset.cookie;
-  if (!name) return false;
-  let state: { sidebarCollapsed?: unknown } = {};
-  try {
-    const raw = document.cookie.split("; ").find((each) => each.startsWith(`${name}=`));
-    if (raw) state = JSON.parse(decodeURIComponent(raw.slice(name.length + 1)));
-  } catch {
-    // a cookie that does not read starts anew
-  }
-  if (Boolean(state?.sidebarCollapsed) !== collapsed) {
-    const next = encodeURIComponent(JSON.stringify({ version: 2, ...state, sidebarCollapsed: collapsed }));
-    document.cookie = `${name}=${next}; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol === "https:" ? "; Secure" : ""}`;
-  }
-  return true;
-};
+// What a sidebar that narrows to its rail (`Workspace collapsible`) must not lose: its names, its focus and its menus. A
+// page loads it as its workspace attaches; its state is kept by `rail-keep.ts`, which every page has.
 
 export type RailParts = {
   /** The sidebar changed its state: closes its open menu and hands on the focus of `lost`, or of what it held itself. */
@@ -35,7 +9,7 @@ export type RailParts = {
   stop: () => void;
 };
 
-/** `focus`: what had the focus as the frame attached. */
+/** `focus`: the last focus in the sidebar or on its seam before it was there (or what had it as the frame attached). */
 export const mountRail = (aside: HTMLElement, seam: HTMLElement, host: HTMLElement, focus: Element | null): RailParts => {
   const stops: (() => void)[] = [];
   const shown = (part: Element) => part.getClientRects().length > 0;

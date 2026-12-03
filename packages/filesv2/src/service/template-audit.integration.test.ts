@@ -141,7 +141,7 @@ suite("Template administration security audit", () => {
     await assertPrivateDatabase();
     await sql`CREATE SCHEMA auth`.simple();
     await sql`CREATE TYPE auth.permission_level AS ENUM ('none','read','write','admin')`.simple();
-    await sql`CREATE TABLE auth.users(id uuid PRIMARY KEY,uid text,provider text,profile text,admin boolean,
+    await sql`CREATE TABLE auth.users(id uuid PRIMARY KEY,uid text,provider text,profile text,status text NOT NULL DEFAULT 'active',is_admin boolean,
       account_expires timestamptz,display_name text,avatar_hash text)`.simple();
     await sql`CREATE TABLE auth.groups(id uuid PRIMARY KEY,name text,provider text,gid_number integer)`.simple();
     // The grant path looks up a named service account; a missing one is refused before any write.
@@ -171,7 +171,7 @@ suite("Template administration security audit", () => {
   beforeEach(async () => {
     await sql`TRUNCATE filesv2.templates,auth.access,auth.users,auth.groups,audit.events,filesv2.activity CASCADE`.simple();
     for (const current of [actor, reader]) {
-      await sql`INSERT INTO auth.users(id,uid,provider,profile,admin,display_name)
+      await sql`INSERT INTO auth.users(id,uid,provider,profile,is_admin,display_name)
         VALUES(${current.user.id}::uuid,${current.user.uid},'local','user',${current === actor},${current.user.displayName})`;
     }
     await sql`INSERT INTO auth.groups(id,name,provider) VALUES(${groupId}::uuid,'Template readers','local')`;
@@ -453,7 +453,7 @@ suite("Template administration security audit", () => {
       expect(grant).toMatchObject({ permission: "read" });
       await service.revoke(delegatedCall, result.id, grant.id);
       expect(await service.grants(delegatedCall, result.id)).toHaveLength(0);
-      await sql`UPDATE auth.users SET admin=false WHERE id=${actor.user.id}::uuid`;
+      await sql`UPDATE auth.users SET is_admin=false WHERE id=${actor.user.id}::uuid`;
       await expect(service.grant(delegatedCall, result.id, { type: "user", userId: readerId })).rejects.toMatchObject({
         code: "admin_required",
         status: 403,

@@ -9,7 +9,7 @@ import {
   NoticeRow,
   type NoticeRowProps,
 } from "@k2b/ui";
-import { createEffect, createMemo, createSignal, type JSX, on, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, type JSX, on, onCleanup, Show, untrack } from "solid-js";
 import { type ActionText, actionPlainText } from "../ai/chat/action-card";
 import { actionMessages } from "../ai/chat/action-messages";
 
@@ -63,8 +63,15 @@ export type ApprovalFrameProps = {
   waiting?: ChatDecisionReason;
   onAnswerError?: (error: unknown) => void;
   anchorId?: string | number;
-  /** Terminal receipts can opt out of the phone reserve, also with stable controls. Loading always keeps it. */
-  reserve?: boolean;
+  /**
+   * The phone's height: `false` takes the content's, `"lines"` keeps room for two lines of each text, for a card that
+   * changes without the person's click. By default the card holds the height it reached until the person's own answer is
+   * final; its receipt then takes its content's height at once, as one that is final when it is first drawn. Loading
+   * always keeps its room.
+   */
+  reserve?: NoticeRowProps["reserve"];
+  /** The person answered here and the answer was accepted; a decision made elsewhere, a refused answer and an expiry are not theirs. */
+  own?: boolean;
   alert?: boolean;
   quietAlert?: boolean;
   /** A domain-specific main control, e.g. a public SplitButton; NoticeRow still owns its placement. */
@@ -82,6 +89,18 @@ export function ApprovalFrame(props: ApprovalFrameProps): JSX.Element {
   const [answerFailure, setAnswerFailure] = createSignal(false);
   let focusOwned = false;
   onCleanup(() => detailsAbort?.abort());
+  // A receipt takes its content's height at once after the person's own answer, and when it is first drawn as one. One
+  // that becomes final by itself (decided elsewhere, expired) moves nothing below and keeps the height until then.
+  const final = createMemo(
+    () =>
+      props.state === "expired" || (props.state === "decided" && ["done", "off", "error", "expired"].includes(props.status?.tone ?? "")),
+  );
+  const [drawnFinal, setDrawnFinal] = createSignal(untrack(final));
+  // The same frame can ask again, such as for a code run's next website: that question is not the receipt drawn before.
+  createEffect(() => {
+    if (!final()) setDrawnFinal(false);
+  });
+  const compact = () => final() && (drawnFinal() || Boolean(props.own));
   const sentence = () =>
     props.state === "loading" && !props.sentence
       ? t().frameLoading
@@ -218,7 +237,9 @@ export function ApprovalFrame(props: ApprovalFrameProps): JSX.Element {
             : undefined
         }
         aria-busy={props.state === "loading" || props.state === "sending" || undefined}
-        reserve={props.state === "loading" || props.reserve !== false}
+        reserve={
+          props.state === "loading" ? props.reserve || true : props.reserve === "lines" ? "lines" : props.reserve !== false && !compact()
+        }
         children={
           <>
             <span role="status" aria-atomic="true">

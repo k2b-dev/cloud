@@ -1,3 +1,4 @@
+import { sql } from "@k2b/cloud";
 import { type AuthContext, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { appApproval, coreSettings, geoip, linuxIdentities } from "@k2b/cloud/services";
 import { formatDateTime } from "@k2b/cloud/shared";
@@ -36,12 +37,15 @@ const formSection = (section: FormSection, group: string, sections: (locale: str
   ssr<AuthContext>(async (c) => {
     const locale = getLocale(c);
     const user = c.get("user");
-    const [entries, documentationBase, approval, locations] = await Promise.all([
+    const [entries, documentationBase, approval, locations, source] = await Promise.all([
       buildEntries(group, locale),
       coreSettings.get<string>("app.documentation_url"),
       section === "signin" ? appApproval.config(false).catch(() => null) : Promise.resolve(undefined),
       // The block shows its own error with a retry when the status cannot be read; the page still renders.
       section === "signin" ? geoip.status(user).catch(() => null) : Promise.resolve(undefined),
+      section === "freeipa"
+        ? sql<{ may_set_admin: boolean }[]>`SELECT may_set_admin FROM auth.sources WHERE id='freeipa'`
+        : Promise.resolve([]),
     ]);
     const shown = sections(locale, documentationBase);
     const keys = new Set(shown.flatMap((item) => item.keys));
@@ -51,6 +55,7 @@ const formSection = (section: FormSection, group: string, sections: (locale: str
         <SigninFormScreen
           nav={signinNav(c, locale, section)}
           section={section}
+          sourceManagedAdmins={source[0]?.may_set_admin === true}
           documentationHref={guide(documentationBase, section)}
           groups={[group]}
           sections={shown}

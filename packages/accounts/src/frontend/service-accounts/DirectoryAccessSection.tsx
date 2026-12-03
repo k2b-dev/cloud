@@ -1,10 +1,10 @@
-import { PrincipalPicker } from "@k2b/cloud/access/ui";
+import { PrincipalPicker } from "@k2b/cloud/access/v2";
 import { coreClient } from "@k2b/cloud/clients/core";
 import type { Principal } from "@k2b/cloud/contracts";
 import { principalLabel } from "@k2b/cloud/shared";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Empty, Failed, Field, Loading, Notice, Row, Section } from "@k2b/ui/v2";
+import { Bar, Button, Empty, Failed, Loading, Notice, Row, Section } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, Show } from "solid-js";
 import { useAccountsMessages } from "../messages";
 import { directoryMessages } from "./directory-messages";
@@ -121,19 +121,21 @@ export default function DirectoryAccessSection(props: DirectoryAccessSectionProp
             </Notice>
           )}
         </Show>
-        <Field label={words().addEntry}>
-          {/* k2b-ui gap: no v2 identity picker; the platform's PrincipalPicker (v1) stands in until @k2b/cloud has one. */}
-          <PrincipalPicker
-            allowAuthenticated={false}
-            allowPublic={false}
-            // every kind but Code accounts, which are found by their handle with a resource target only, never by name
-            serviceAccountKinds={["user_delegated", "resource_bound", "standalone", "agent"]}
-            disabled={blocked()}
-            onSelect={(principal) => {
-              if (principal.type !== "authenticated" && principal.type !== "public") void change.mutate({ principal });
-            }}
-          />
-        </Field>
+        {/* one pick shares at once; the picker holds nothing itself, the new row below is the result */}
+        <PrincipalPicker
+          label={words().addEntry}
+          single
+          value={[]}
+          allowAuthenticated={false}
+          allowPublic={false}
+          // every kind but Code accounts, which are found by their handle with a resource target only, never by name
+          serviceAccountKinds={["user_delegated", "resource_bound", "standalone", "agent"]}
+          disabled={blocked()}
+          onChange={([picked]) => {
+            const principal = picked?.principal;
+            if (principal && principal.type !== "authenticated" && principal.type !== "public") void change.mutate({ principal });
+          }}
+        />
         <Show when={!entries.error()} fallback={<Failed text={t().loadFailed} onRetry={() => entries.refresh()} />}>
           <Show when={!loading() && current()} fallback={<Loading rows={3} />}>
             {(snapshot) => (

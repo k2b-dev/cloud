@@ -1,4 +1,4 @@
-import type { SettingFieldDef } from "./CoreSettingsForm.island";
+import type { SettingFieldDef } from "./setting-field";
 
 type SettingCopy = Pick<SettingFieldDef, "label" | "description"> & { placeholder?: string };
 
@@ -145,9 +145,9 @@ const de: Record<string, SettingCopy> = {
   },
   "freeipa.service_user": { label: "FreeIPA-Benutzer", description: "FreeIPA-Benutzername für interne Verwaltungsaufgaben." },
   "freeipa.service_password": { label: "Passwort des FreeIPA-Benutzers", description: "FreeIPA-Passwort für interne Verwaltungsaufgaben." },
-  "freeipa.groups.admin": {
+  "freeipa.admin_groups": {
     label: "Administrationsgruppen",
-    description: "FreeIPA-Gruppen, die Administrationszugriff auf Apps gewähren.",
+    description: "FreeIPA-Gruppen, deren Mitglieder die Quelle als Cloud-Admins meldet.",
   },
   "freeipa.groups.base_sync": {
     label: "Basisgruppen für die Synchronisierung",

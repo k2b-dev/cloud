@@ -265,7 +265,7 @@ suiteFor(
     await beforeIssue?.();
     try {
       return await sql.begin(async (db) => {
-        const result = await use({ ...signer, issuer, groupsAdmin: [] }, db);
+        const result = await use({ ...signer, issuer }, db);
         await afterSigning?.();
         return result;
       });
@@ -286,7 +286,7 @@ suiteFor(
     dispatch: {
       getCapability: async (id: string) => fileEntries.get(id) ?? (id === currentEntry.appId ? currentEntry : null),
       withActiveSigner: withSigner,
-      signInvocation: async (params, options) => issueInvocationToken(params, { ...options, groupsAdmin: [] }),
+      signInvocation: async (params, options) => issueInvocationToken(params, { ...options }),
       fetch: async (_url, init) => {
         await beforeProvider?.();
         fetched++;
@@ -306,7 +306,7 @@ suiteFor(
           },
           { issuer, key, now },
         );
-        const authority = verified ? await resolveInvocationAuthority(verified, sql, []) : null;
+        const authority = verified ? await resolveInvocationAuthority(verified, sql) : null;
         if (currentEntry.appId === "core") {
           if (!authority) throw new Error("Expected verified Code authority");
           const outcome = await invokeCompiledCapability({
@@ -2287,7 +2287,7 @@ suiteFor(
         { issuer, key, now },
       );
       lastInvocation = verified;
-      const authority = verified ? await resolveInvocationAuthority(verified, sql, []) : null;
+      const authority = verified ? await resolveInvocationAuthority(verified, sql) : null;
       if (!authority) throw new Error("File transfer lacks current Code authority");
       const context: CapabilityExecutionContext = {
         authority,
@@ -2504,7 +2504,7 @@ suiteFor(
     await sql`UPDATE code.runs SET deadline_at=clock_timestamp()+interval '5 minutes' WHERE id=${claims.runId}::uuid`;
     const invocation = fixture.lastInvocation();
     if (!invocation) throw new Error("Expected a signed invocation");
-    const authority = await resolveInvocationAuthority(invocation, sql, []);
+    const authority = await resolveInvocationAuthority(invocation, sql);
     if (!authority?.actor.delegation) throw new Error("Expected signed Code delegation");
     const context: CapabilityExecutionContext = {
       authority,

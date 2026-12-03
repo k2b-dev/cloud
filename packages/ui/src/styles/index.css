@@ -13360,6 +13360,35 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   font-weight: 600;
 }
 
+/* In a conversation a day and "New" are a quiet line with their word in the middle, not a pill in the history. The
+   floating day label at the top keeps its pill, as it stands over the messages. */
+.k2b-ui .k2b-virtual-feed:not([data-anchor="start"]) .k2b-virtual-feed__item > :is(.k2b-virtual-feed__separator, .k2b-virtual-feed__marker) {
+  align-items: center;
+  gap: 0.625rem;
+  padding-inline: 0.75rem;
+}
+
+.k2b-ui .k2b-virtual-feed:not([data-anchor="start"]) .k2b-virtual-feed__item > :is(.k2b-virtual-feed__separator, .k2b-virtual-feed__marker)::before,
+.k2b-ui .k2b-virtual-feed:not([data-anchor="start"]) .k2b-virtual-feed__item > :is(.k2b-virtual-feed__separator, .k2b-virtual-feed__marker)::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid color-mix(in srgb, var(--k2b-border) 60%, transparent);
+}
+
+.k2b-ui .k2b-virtual-feed:not([data-anchor="start"]) .k2b-virtual-feed__item > .k2b-virtual-feed__marker::before,
+.k2b-ui .k2b-virtual-feed:not([data-anchor="start"]) .k2b-virtual-feed__item > .k2b-virtual-feed__marker::after {
+  border-top-color: color-mix(in srgb, var(--k2b-action) 35%, transparent);
+}
+
+.k2b-ui .k2b-virtual-feed:not([data-anchor="start"]) .k2b-virtual-feed__item > :is(.k2b-virtual-feed__separator, .k2b-virtual-feed__marker) > span {
+  padding: 0;
+  background: none;
+}
+
+.k2b-ui .k2b-virtual-feed:not([data-anchor="start"]) .k2b-virtual-feed__item > .k2b-virtual-feed__marker > span {
+  font-weight: 500;
+}
+
 .k2b-ui .k2b-virtual-feed__status {
   position: absolute;
   z-index: 2;
@@ -13572,13 +13601,16 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   justify-content: flex-end;
 }
 
-.k2b-ui .k2b-message-row__gutter {
-  width: 2rem;
+/* A small face before the name where a group starts; the bubbles below keep the full width of the row. */
+.k2b-ui .k2b-message-row__avatar {
+  display: flex;
   flex: none;
 }
 
-.k2b-ui .k2b-message-row__avatar {
-  display: flex;
+.k2b-ui .k2b-message-row__avatar > .k2b-avatar[data-size] {
+  width: 1.25rem;
+  height: 1.25rem;
+  font-size: 0.5rem;
 }
 
 .k2b-ui .k2b-message-row__body {
@@ -13844,7 +13876,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 /* Others' bubbles leave room for "…" beside them, so a long message never pushes it out of the row; "…" may use the
    row's own inline padding. */
 .k2b-ui .k2b-message-row:not([data-own]) .k2b-message-row__body {
-  max-width: min(40rem, 100% - 3.75rem);
+  max-width: min(40rem, 100% - 2.25rem);
 }
 
 
@@ -14158,6 +14190,47 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   font-size: 0.75rem;
 }
 
+/* In a meta line the place is quiet text after the time ("11:51 · Rechnung 4471"), no chip. */
+.k2b-ui .k2b-message-row__origin[data-inline] {
+  /* a block, so a long place ends in "…" instead of a cut letter */
+  display: block;
+  min-width: 0;
+  flex: 0 1 auto;
+  /* clipped across only: a letter's descender keeps its last pixels */
+  overflow: clip visible;
+  padding: 0;
+  color: var(--k2b-text-muted);
+  background: none;
+  text-overflow: ellipsis;
+}
+
+.k2b-ui .k2b-message-row__origin[data-inline]::before {
+  content: "·";
+  margin-inline-end: 0.125rem;
+}
+
+.k2b-ui .k2b-message-row__origin[data-inline] > i {
+  display: none;
+}
+
+.k2b-ui button.k2b-message-row__origin[data-inline]:hover {
+  color: var(--k2b-text);
+  background: none;
+  text-decoration: underline;
+}
+
+/* The own message's time and place, on its last line under the bubble. */
+.k2b-ui .k2b-message-row__own-meta {
+  display: inline-flex;
+  min-width: 0;
+  height: 1.25rem;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--k2b-text-muted);
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+}
+
 .k2b-ui button.k2b-message-row__origin {
   cursor: pointer;
 }
@@ -14289,26 +14362,29 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   font-weight: 600;
 }
 
-/* Files are chips of one fixed height. */
+/* Files are small one-line chips beside each other: the file's sign and its name, cut with "…"; they wrap. */
 .k2b-ui .k2b-message-row__files {
   display: flex;
   max-width: 100%;
   min-width: 0;
-  flex-direction: column;
-  align-items: inherit;
+  flex-wrap: wrap;
   gap: 0.25rem;
+}
+
+.k2b-ui .k2b-message-row[data-own] .k2b-message-row__files {
+  justify-content: flex-end;
 }
 
 .k2b-ui .k2b-message-row__file {
   display: inline-flex;
-  max-width: min(100%, 22rem);
+  max-width: min(100%, 16rem);
   min-width: 0;
-  height: 2.75rem;
+  height: 1.75rem;
   align-items: center;
-  gap: 0.625rem;
-  padding: 0 0.75rem 0 0.375rem;
+  gap: 0.375rem;
+  padding: 0 0.625rem 0 0.5rem;
   border: 0;
-  border-radius: var(--k2b-radius-control);
+  border-radius: 999px;
   color: var(--k2b-text);
   background: var(--k2b-surface-muted);
   font: inherit;
@@ -14325,35 +14401,18 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 }
 
 .k2b-ui .k2b-message-row__file-icon {
-  display: grid;
-  width: 2rem;
-  height: 2rem;
+  display: flex;
   flex: none;
-  place-items: center;
-  border-radius: var(--k2b-radius-control);
   color: var(--k2b-text-secondary);
-  background: var(--k2b-surface);
-  font-size: 1.125rem;
-}
-
-.k2b-ui .k2b-message-row__file-copy {
-  display: grid;
-  min-width: 0;
-  font-size: 0.8125rem;
-  line-height: 1.125rem;
+  font-size: 0.9375rem;
 }
 
 .k2b-ui .k2b-message-row__file-name {
+  min-width: 0;
   overflow: hidden;
+  font-size: 0.8125rem;
   font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.k2b-ui .k2b-message-row__file-detail {
-  overflow: hidden;
-  color: var(--k2b-text-muted);
-  font-size: 0.75rem;
+  line-height: 1.125rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -14698,8 +14757,8 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   outline-offset: calc(-1 * var(--k2b-focus-width));
 }
 
-/* Touch targets: on a coarse pointer the row's compact controls take taps in the shared 2.75rem area, as buttons do.
-   Controls are positioned, so a later one paints over an earlier one's area, and an area never reaches back over the
+/* Touch targets: on a coarse pointer the row's compact controls (copy, quote, thread bar, file chips) take taps in the
+   shared 2.75rem area, as buttons do. Controls are positioned, so a later one paints over an earlier one's area, and an area never reaches back over the
    control above it: the thread bar and the footer keep 0.625rem below media, files, and previews, a quote that opens a
    continuation keeps it below the row before, and a row that ends in them keeps it below. Reaction chips scroll in a
    clipping list, so the list reaches into that room above and below without taking layout. */
@@ -14708,10 +14767,18 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
     position: relative;
   }
 
-  .k2b-ui :is(.k2b-message-row__copy, button.k2b-message-row__quote, .k2b-message-row__thread)::after {
+  .k2b-ui
+    :is(.k2b-message-row__copy, button.k2b-message-row__quote, .k2b-message-row__thread, :is(button, a).k2b-message-row__file)::after {
     position: absolute;
     content: "";
     inset: min(0px, calc((100% - 2.75rem) / 2));
+  }
+
+  /* File chips are 1.75rem high, so their areas reach 0.5rem above and below: the chips keep that room above them
+     (the body's gap and this margin) and 1rem between wrapped lines, where the areas of two lines meet. */
+  .k2b-ui .k2b-message-row__files {
+    margin-top: 0.25rem;
+    row-gap: 1rem;
   }
 
   .k2b-ui
@@ -14725,7 +14792,10 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
     margin-top: 0.625rem;
   }
 
-  .k2b-ui .k2b-message-row:has(> .k2b-message-row__body > :is(.k2b-message-row__thread, .k2b-message-row__footer):last-child) {
+  .k2b-ui
+    .k2b-message-row:has(
+      > .k2b-message-row__body > :is(.k2b-message-row__thread, .k2b-message-row__footer, .k2b-message-row__files):last-child
+    ) {
     padding-bottom: 0.625rem;
   }
 }
@@ -17640,6 +17710,27 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   color: var(--k2b-action);
 }
 
+/* The conversation's Send is the field's one key at its end: a quiet arrow while it cannot send, filled once it can. */
+/* It stands over the pill's border, as the field's other tools do, so the pill keeps its height; its outer box is the
+   microphone's (2rem wide), so the text keeps its width when the key changes. */
+.k2b-ui .k2b-chat-composer__field :is(.k2b-chat-composer__send, .k2b-chat-composer__stop) {
+  width: 2rem;
+  height: 2rem;
+  margin: calc(0.125rem - var(--k2b-edge-width)) calc(0.125rem - var(--k2b-edge-width)) calc(0.125rem - var(--k2b-edge-width))
+    calc(var(--k2b-edge-width) - 0.125rem);
+  border-radius: 999px;
+}
+
+.k2b-ui .k2b-chat-composer__field .k2b-chat-composer__send:not(:disabled),
+.k2b-ui .k2b-chat-composer__field .k2b-chat-composer__send:hover:not(:disabled) {
+  color: #ffffff;
+  background: var(--k2b-action-solid);
+}
+
+.k2b-ui .k2b-chat-composer__field .k2b-chat-composer__send:hover:not(:disabled) {
+  background: var(--k2b-action-solid-hover);
+}
+
 .k2b-ui .k2b-chat-composer__row > :is(.k2b-chat-composer__attach, .k2b-chat-composer__send, .k2b-chat-composer__stop),
 .k2b-ui .k2b-chat-composer__row .k2b-dropdown .k2b-chat-composer__attach {
   width: var(--k2b-chat-composer-control);
@@ -17775,6 +17866,14 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 
   .k2b-ui .k2b-chat-composer__field .k2b-chat-composer__icon-action.k2b-chat-composer__microphone-menu {
     width: 1.75rem;
+  }
+
+  /* the microphone's outer box here too: 2.75rem wide */
+  .k2b-ui .k2b-chat-composer__field :is(.k2b-chat-composer__send, .k2b-chat-composer__stop) {
+    width: 2.25rem;
+    height: 2.25rem;
+    margin: calc(0.25rem - var(--k2b-edge-width)) calc(0.25rem - var(--k2b-edge-width)) calc(0.25rem - var(--k2b-edge-width))
+      calc(0.25rem + var(--k2b-edge-width));
   }
 
   .k2b-ui .k2b-chat-composer__format .k2b-chat-composer__icon-action {
