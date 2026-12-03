@@ -12,11 +12,13 @@ import { aiChatMessages } from "./messages";
  * One v2 dialog of a message's actions, opened from code: in a v2 scope of its own where the focused control stands (as
  * `Dialog.confirm`), for as long as it is open. `Dialog` takes the focus and gives it back to what opened it. A message
  * draws its actions anew when what they say changes ("Negative Bewertung entfernen" after the feedback was sent): the
- * focus then goes to the control that took the opener's place in its row.
+ * focus then goes to the control that took the opener's place in its row. A message sent again replaces the one that
+ * opened the dialog: the focus goes to the same action of the newest message, else to the chat's field.
  */
 const show = (locale: string, body: (close: () => void) => JSX.Element) => {
   const opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
   const row = opener?.parentElement;
+  const action = opener?.getAttribute("aria-label");
   const place = row ? [...row.children].indexOf(opener!) : -1;
   const host = document.createElement("div");
   host.className = "k2-ui";
@@ -27,18 +29,20 @@ const show = (locale: string, body: (close: () => void) => JSX.Element) => {
     stop();
     host.remove();
     requestAnimationFrame(() => {
-      if (!opener || opener.isConnected || !row?.isConnected) return;
+      if (!opener || opener.isConnected) return;
       if (document.activeElement && document.activeElement !== document.body) return;
-      const next = row.children[place];
-      if (next instanceof HTMLElement) next.focus();
+      const takers = action ? [...document.querySelectorAll<HTMLElement>(`[aria-label="${CSS.escape(action)}"]:not(:disabled)`)] : [];
+      const next = row?.isConnected ? row.children[place] : takers.at(-1);
+      const field = document.querySelector<HTMLElement>(".k2b-chat-composer textarea:not([aria-hidden='true'])");
+      (next instanceof HTMLElement ? next : field)?.focus();
     });
   };
   stop = render(() => <LocaleProvider locale={locale}>{body(close)}</LocaleProvider>, host);
 };
 
 /**
- * A step that sends: busy while it runs, and on failure the dialog stays open with the reason and the same primary to
- * try again; it closes once it sent.
+ * A step that sends: busy while it runs, and on failure the dialog stays open with the reason as a notice above its
+ * buttons (the server failed, not what the person entered) and the same primary to try again; it closes once it sent.
  */
 const sending = (send: () => Promise<void>, close: () => void) => {
   const [busy, setBusy] = createSignal(false);
@@ -224,14 +228,12 @@ export const messageDialogsV2: AiChatMessageDialogs = {
             </>
           }
         >
-          <Field
-            name="message"
-            label={t.retryPrompt}
-            hint={entry.meta?.quotes?.length ? t.retryPromptHintQuotes : t.retryPromptHint}
-            error={step.failed() ? t.retryFailed : undefined}
-          >
+          <Field name="message" label={t.retryPrompt} hint={entry.meta?.quotes?.length ? t.retryPromptHintQuotes : t.retryPromptHint}>
             <Input multiline rows={8} value={draft()} onInput={setDraft} />
           </Field>
+          <Show when={step.failed()}>
+            <Notice tone="bad">{t.retryFailed}</Notice>
+          </Show>
         </Dialog>
       );
     }),
@@ -241,6 +243,10 @@ export const messageDialogsV2: AiChatMessageDialogs = {
       const t = aiChatMessages(locale);
       const [name, setName] = createSignal(title);
       const step = sending(() => create(name().trim()), close);
+      // Enter and the button send through here: a chat needs a name.
+      const submit = () => {
+        if (name().trim()) void step.run();
+      };
       return (
         <Dialog
           title={t.forkTitle}
@@ -249,20 +255,23 @@ export const messageDialogsV2: AiChatMessageDialogs = {
           foot={
             <>
               <Button onClick={close}>{t.cancel}</Button>
-              <Button variant="primary" busy={step.busy()} disabled={!name().trim()} onClick={() => void step.run()}>
+              <Button variant="primary" busy={step.busy()} disabled={!name().trim()} onClick={submit}>
                 {step.failed() ? t.actionTryAgain : t.forkConfirm}
               </Button>
             </>
           }
         >
-          <Field name="title" label={t.forkName} error={step.failed() ? t.forkFailed : undefined}>
+          <Field name="title" label={t.forkName}>
             <Input
               value={name()}
               maxLength={120}
               onInput={setName}
-              onKeyDown={(event) => event.key === "Enter" && !event.isComposing && void step.run()}
+              onKeyDown={(event) => event.key === "Enter" && !event.isComposing && submit()}
             />
           </Field>
+          <Show when={step.failed()}>
+            <Notice tone="bad">{t.forkFailed}</Notice>
+          </Show>
         </Dialog>
       );
     }),

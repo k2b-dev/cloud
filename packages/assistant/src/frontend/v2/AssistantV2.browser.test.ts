@@ -1497,12 +1497,31 @@ describe("Assistant on v2", () => {
         let feedbackCalls = 0;
         await page.route(`${ORIGIN}/api/ai/conversations/*/messages/*/feedback`, (route) =>
           ++feedbackCalls === 1
-            ? route.fulfill({ status: 503, json: { message: "busy" } })
+            ? route.fulfill({ status: 503, json: { code: "BUSY", message: "busy" } })
             : route.fulfill({ json: { feedback: { rating: "down", reasons: ["incomplete"], comment: null, updatedAt: FIXTURE_NOW } } }),
         );
-        await page.route(`${ORIGIN}/api/ai/conversations/*/messages/*/fork`, (route) =>
-          route.fulfill({ status: 503, json: { message: "busy" } }),
+        let forkCalls = 0;
+        await page.route(`${ORIGIN}/api/ai/conversations/*/messages/*/fork`, (route) => {
+          forkCalls++;
+          return route.fulfill({ status: 503, json: { code: "BUSY", message: "busy" } });
+        });
+        // Sending a message again answers with the new message, which replaces the one that opened the dialog.
+        await page.route(`${ORIGIN}/api/ai/conversations/*/messages/*/retry`, (route) =>
+          route.fulfill({
+            json: {
+              turn: { id: "turn-again", status: "running" },
+              message: {
+                ...FIXTURE_MESSAGES[0]!,
+                id: "again1",
+                shortId: "again1",
+                seq: 1,
+                message: { role: "user", content: [{ type: "text", text: "Bitte prüfe die Rechnung 2026-118 noch einmal." }] },
+              },
+            },
+          }),
         );
+        // The server's words and codes ("busy", "BUSY") never stand as text; the dialog says the failure once.
+        const rawCode = () => page.getByText(/^busy$/i).count();
         const dialog = page.locator('[data-k2-part="Dialog"]');
         const shownAndFocused = async (title: string) => {
           await dialog.getByRole("heading", { name: title }).waitFor();
@@ -1524,6 +1543,7 @@ describe("Assistant on v2", () => {
         await send.click();
         await dialog.locator('[data-k2-part="Notice"]').waitFor();
         await settled(page);
+        expect(await rawCode()).toBe(0);
         await shoot(page, `${view.name}-message-feedback-failed`);
         await dialog.getByRole("button", { name: "Noch einmal versuchen" }).click();
         await dialog.waitFor({ state: "detached" });
@@ -1549,9 +1569,24 @@ describe("Assistant on v2", () => {
         const name = dialog.getByRole("textbox", { name: "Name des Chats" });
         expect(await name.inputValue()).not.toBe("");
         await dialog.getByRole("button", { name: "Chat erstellen" }).click();
-        await dialog.getByText("Der neue Chat konnte nicht erstellt werden.").waitFor();
+        await dialog.locator('[data-k2-part="Notice"]').getByText("Der neue Chat konnte nicht erstellt werden.").waitFor();
         await settled(page);
+        expect(await rawCode()).toBe(0);
+        // The server failed, not the name: the field stays as it was.
+        expect(await name.getAttribute("aria-invalid")).not.toBe("true");
         await shoot(page, `${view.name}-message-fork-failed`);
+        // Enter with an emptied name sends nothing, as the disabled button does.
+        const before = forkCalls;
+        await name.fill("");
+        await name.press("Enter");
+        await page.waitForTimeout(200);
+        expect(forkCalls).toBe(before);
+        expect(
+          await dialog
+            .getByRole("button", { name: "Noch einmal versuchen" })
+            .or(dialog.getByRole("button", { name: "Chat erstellen" }))
+            .isDisabled(),
+        ).toBe(true);
         await dialog.getByRole("button", { name: "Abbrechen" }).click();
         await dialog.waitFor({ state: "detached" });
 
@@ -1563,8 +1598,18 @@ describe("Assistant on v2", () => {
         expect(await dialog.getByRole("textbox", { name: "Nachricht" }).inputValue()).toContain("Rechnung 2026-118");
         await settled(page);
         await shoot(page, `${view.name}-message-edit`);
-        await dialog.getByRole("button", { name: "Abbrechen" }).click();
+        // Sent again: the old message gives way, and the focus goes to the new message's action, never to the page.
+        await dialog.getByRole("textbox", { name: "Nachricht" }).fill("Bitte prüfe die Rechnung 2026-118 noch einmal.");
+        await dialog.getByRole("button", { name: "Neu senden" }).click();
         await dialog.waitFor({ state: "detached" });
+        await page.getByText("Bitte prüfe die Rechnung 2026-118 noch einmal.").waitFor();
+        await page.waitForFunction(() => {
+          const now = document.activeElement;
+          return (
+            now !== document.body &&
+            (now?.getAttribute("aria-label") === "Bearbeiten und neu senden" || now?.closest(".k2b-chat-composer") !== null)
+          );
+        });
         expect(errors).toEqual([]);
       } finally {
         await context.close();

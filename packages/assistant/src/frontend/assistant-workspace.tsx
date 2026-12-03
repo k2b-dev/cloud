@@ -3647,7 +3647,11 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                             },
                             onForkMessage: async (entry, input) => {
                               const conversation = await chat.forkMessage(entry.id, input);
-                              if (!conversation) throw new Error(t().forkFailed);
+                              if (!conversation) {
+                                // A v2 dialog says the failure itself; the chat shows no second one with the server's words.
+                                if (v2Tabs()) chat.setError(null);
+                                throw new Error(t().forkFailed);
+                              }
                               if (chat.activeConversationId() === conversation.id) commitConversationUrl(conversation.id);
                             },
                             onRetryMessage: async (entry, input) => {
@@ -3655,13 +3659,21 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                                 ...input,
                                 model: selectedModelRequest(),
                               });
-                              if (!retried) throw new Error(chat.error() ?? t().retryMessageFailed);
+                              if (!retried) {
+                                const reason = chat.error() ?? t().retryMessageFailed;
+                                if (v2Tabs()) chat.setError(null);
+                                throw new Error(reason);
+                              }
                             },
                             onMessageFeedback: async (entry, feedback) => {
                               const saved = feedback
                                 ? await chat.setMessageFeedback(entry.id, feedback)
                                 : await chat.clearMessageFeedback(entry.id);
-                              if (!saved) throw new Error(chat.error() ?? t().saveFeedbackFailed);
+                              if (!saved) {
+                                const reason = chat.error() ?? t().saveFeedbackFailed;
+                                if (v2Tabs() && feedback) chat.setError(null);
+                                throw new Error(reason);
+                              }
                             },
                             onContinueTurn: async (message) => {
                               const target = chat.activeConversationId();
