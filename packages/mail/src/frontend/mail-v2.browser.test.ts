@@ -17,9 +17,10 @@ const mockup: Record<number, Record<string, [selector: string, box: string]>> = 
     status: ['[data-k2-part="StatusRow"]', "250,125 432x52"],
     row: ['[data-k2-part="List"] > [data-k2-part="Row"]', "250,177 432x73"],
     hero: ['[data-k2-part="Pane"]:not([data-detail]) > [data-slot="head"] .mhero', "250,57 432x68"],
-    readerHead: ['[data-k2-part="Pane"][data-detail] > [data-slot="head"] .ohead', "683,57 692x136"],
+    // the reader head is `RecordHead` (its measures; it scrolls away with the thread, cloud-dev/mail-composer-v4 v2)
+    readerHead: ['[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]', "683,57 692x152"],
     // "Kurz gesagt" as the band of cloud-dev/mail-composer-v4 v2: right under the reader's head, its whole width
-    brief: ['[data-k2-part="Pane"][data-detail] .brief', "683,193 692x100"],
+    brief: ['[data-k2-part="Pane"][data-detail] .brief', "683,209 692x100"],
     listGrip: ['[data-k2-part="Pane.Split"] .k2-grip', "677,460 11x20"],
   },
   390: {
@@ -216,7 +217,10 @@ describe("Mail on the v2", () => {
       await page.evaluate(() => Object.assign(window, { stayed: true }));
       await row(page, "Holzwerk Brandt").click();
       await page.waitForURL(/conversation=Demo01/);
-      await page.locator('[data-k2-part="Pane"][data-detail]').getByText("Angebot Eichenplatten – Liefertermin").first().waitFor();
+      await page
+        .locator('[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]')
+        .getByText("Angebot Eichenplatten – Liefertermin")
+        .waitFor();
       expect(await page.evaluate(() => "stayed" in window)).toBe(true);
       expect(await row(page, "Holzwerk Brandt").getAttribute("aria-current")).toBe("true");
       await page.locator("body").press("Escape");
@@ -471,7 +475,7 @@ describe("Mail on the v2", () => {
   test("the reader's Later and More and each message's More offer v1's entries", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
     try {
-      const head = page.locator('[data-k2-part="Pane"][data-detail] > [data-slot="head"]');
+      const head = page.locator('[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]');
       await head.getByRole("button", { name: "Später" }).click();
       await page.getByRole("menuitem", { name: "Erinnere mich", exact: true }).waitFor();
       await page.keyboard.press("Escape");
@@ -840,10 +844,127 @@ describe("Mail on the v2", () => {
   test("Forward in the reader's More opens Mail's reply box as a forward", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
     try {
-      const head = page.locator('[data-k2-part="Pane"][data-detail] > [data-slot="head"]');
+      const head = page.locator('[data-k2-part="Pane"][data-detail] [data-k2-part="RecordHead"]');
       await head.getByRole("button", { name: "Weitere Aktionen" }).click();
       await page.getByRole("menuitem", { name: "Weiterleiten" }).click();
       await page.locator('[data-k2-part="Canvas"] [contenteditable="true"]').first().waitFor();
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // The conversation's head scrolls away with the thread (`Pane headScrolls`, cloud-dev/mail-composer-v4 v2): on a wide
+  // screen its line shows the whole subject, the facts only where they fit beside it, and the same deeds; nothing
+  // jumps. `MAIL_V2_SCREENSHOTS=<dir>` keeps light pictures for review.
+  test("at 1440 px the reader's head scrolls away and its line keeps the whole subject", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 1440);
+    const shots = process.env.MAIL_V2_SCREENSHOTS;
+    try {
+      const pane = '[data-k2-part="Pane"][data-detail]';
+      await page.locator(`${pane}[data-head-scrolls] [data-k2-part="RecordHead"]`).waitFor();
+      await settled(page);
+      if (shots) await page.screenshot({ path: `${shots}/head-top-light-1440.png` });
+      const height = await page.evaluate((pane) => {
+        const scroll = document.querySelector<HTMLElement>(`${pane} > .k2-scroll`)!;
+        scroll.scrollTop = 600;
+        return scroll.scrollHeight;
+      }, pane);
+      await page.waitForFunction((pane) => document.querySelector(pane)?.hasAttribute("data-head-rolled"), pane);
+      await settled(page);
+      const line = await page.evaluate((pane) => {
+        const root = document.querySelector<HTMLElement>(pane)!;
+        const line = root.querySelector<HTMLElement>(".k2-ohead-line")!;
+        const name = line.querySelector<HTMLElement>(".k2-ohead-line-name")!;
+        const box = line.getBoundingClientRect();
+        const middle = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        return {
+          opacity: getComputedStyle(line).opacity,
+          line: Math.round(box.height),
+          name: name.textContent,
+          whole: name.scrollWidth <= name.clientWidth + 0.5,
+          onTop: Boolean(middle && line.contains(middle)),
+          scrollHeight: root.querySelector<HTMLElement>(":scope > .k2-scroll")!.scrollHeight,
+        };
+      }, pane);
+      // nothing changes a height while the head goes
+      expect(line).toEqual({
+        opacity: "1",
+        line: 56,
+        name: "Angebot Eichenplatten – Liefertermin",
+        whole: true,
+        onTop: true,
+        scrollHeight: height,
+      });
+      if (shots) await page.screenshot({ path: `${shots}/head-scrolled-light-1440.png` });
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // The phone's head (cloud-dev/mail-reader-head-phone): slim, it scrolls away whole with no line. The way back stays
+  // and carries Erledigt and "…"; Archive and Later stand in the reader's foot, Delete, Zuständig and Verknüpft in "…".
+  test("at 390 px the reader's head is slim, scrolls away whole, and its way back keeps Erledigt and …", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 390);
+    const shots = process.env.MAIL_V2_SCREENSHOTS;
+    try {
+      const pane = '[data-k2-part="Pane"][data-detail]';
+      const head = page.locator(`${pane} [data-k2-part="RecordHead"]`);
+      await head.waitFor();
+      await settled(page);
+      if (shots) await page.screenshot({ path: `${shots}/head-top-light-390.png` });
+      const shown = (scope: string) =>
+        page.evaluate((scope) => {
+          const names = (selector: string) =>
+            [...document.querySelectorAll<HTMLElement>(selector)]
+              .filter((element) => element.checkVisibility() && element.getBoundingClientRect().width > 0)
+              .map((element) => element.getAttribute("aria-label") ?? element.textContent?.trim() ?? "");
+          return {
+            facts: names(`${scope} [data-k2-part="RecordHead"] .k2-ohead-fact > dt`),
+            // the head and its way back, not the reader's foot (where Later and Archive stand on purpose)
+            deeds: names(`${scope} > .k2-pane-back .k2-btn, ${scope} [data-slot="head"] .k2-btn`).filter((name) => name.length > 0),
+          };
+        }, scope);
+      const top = await shown(pane);
+      // the head keeps where it stands and its tags; Zuständig and Verknüpft wait in "…"
+      expect(top.facts).toEqual(["Stand", "Tags"]);
+      // each deed once: Erledigt and "…" at the way back; Archive, Later and Delete not in the head or its bar
+      expect(top.deeds.filter((name) => ["Erledigt", "Weitere Aktionen"].includes(name))).toEqual(["Erledigt", "Weitere Aktionen"]);
+      expect(top.deeds.filter((name) => ["Archivieren", "Später", "Löschen"].includes(name))).toEqual([]);
+
+      // scrolled, the head is gone whole: no line, and the way back stays with its two deeds
+      await page.evaluate((pane) => {
+        document.querySelector<HTMLElement>(`${pane} > .k2-scroll`)!.scrollTop = 600;
+      }, pane);
+      await settled(page);
+      const scrolled = await page.evaluate((pane) => {
+        const root = document.querySelector<HTMLElement>(pane)!;
+        const back = root.querySelector<HTMLElement>(":scope > .k2-pane-back")!.getBoundingClientRect();
+        const line = root.querySelector<HTMLElement>(".k2-ohead-line");
+        return {
+          rolled: root.hasAttribute("data-head-rolled"),
+          // the line carries only the deeds over the way back there: its name never shows
+          line: Boolean(line?.querySelector(".k2-ohead-line-name")?.checkVisibility({ visibilityProperty: true, opacityProperty: true })),
+          back: Math.round(back.top) === 0 && back.height > 0,
+          headGone: root.querySelector('[data-k2-part="RecordHead"]')!.getBoundingClientRect().bottom <= back.bottom,
+        };
+      }, pane);
+      expect(scrolled).toEqual({ rolled: false, line: false, back: true, headGone: true });
+      expect((await shown(pane)).deeds.filter((name) => ["Erledigt", "Weitere Aktionen"].includes(name))).toEqual([
+        "Erledigt",
+        "Weitere Aktionen",
+      ]);
+      if (shots) await page.screenshot({ path: `${shots}/head-scrolled-light-390.png` });
+
+      // "…" opens with Zuständig and Verknüpft, and holds Delete
+      await page.locator(`${pane} .k2-ohead-line-end`).getByRole("button", { name: "Weitere Aktionen" }).click();
+      await page.getByRole("menuitem", { name: "Angebot 4471 prüfen", exact: true }).waitFor();
+      await settled(page);
+      expect(await page.getByRole("menuitem", { name: "Mira Solberg", exact: true }).count()).toBe(1);
+      // Delete is there as the menu says it: into the bin
+      expect(await page.getByRole("menuitem", { name: "In Papierkorb verschieben", exact: true }).count()).toBe(1);
+      if (shots) await page.screenshot({ path: `${shots}/head-more-light-390.png` });
       expect(errorsOf.get(page)).toEqual([]);
     } finally {
       await page.close();

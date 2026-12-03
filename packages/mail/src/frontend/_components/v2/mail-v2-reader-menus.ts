@@ -32,6 +32,11 @@ export function createMailV2ReaderMenus(props: {
   dateConfig: DateContext;
   /** The open conversation's reply: Reply, Reply all and Forward of "…" answer in it. */
   reply?: () => { respond: (intent: MailRespondIntent) => void; canReplyAll: () => boolean } | null;
+  /**
+   * What the head shows as facts on a wide screen and drops on the phone (Zuständig, Verknüpft): on the phone "…"
+   * opens with them, each as the deed it is there.
+   */
+  phoneFacts?: () => MenuEntry[];
 }) {
   const locale = useLocale();
   const t = createMemo(() => mailConversationUiMessages.resolve([locale()]).t);
@@ -198,9 +203,6 @@ export function createMailV2ReaderMenus(props: {
     ];
   };
 
-  /** Marks "Später anzeigen" in v1's builder of "…", so `more` puts the entry with its times in its place. */
-  const showLaterMark = () => undefined;
-
   const linkItems = (): DropdownAction[] =>
     links.canLink()
       ? [
@@ -257,55 +259,21 @@ export function createMailV2ReaderMenus(props: {
 
   /**
    * "…" holds the rare deeds (design guide): what the head shows as a button (Done, Later, Assign, Archive, Delete)
-   * stays out of it, except on the phone, where the head keeps only its "…" and those buttons give way.
+   * stays out of it. On the phone the head keeps only Erledigt and "…" at its way back (`Button drop`): Archive and
+   * Later stand in the reader's foot there, and Delete comes back into "…". Asked when the menu opens.
    */
-  const headButtonsShown = () => typeof window === "undefined" || !window.matchMedia("(max-width: 767px)").matches;
-  const headActionLabels = () => new Set([mailActionLabel(t(), "archive"), mailActionLabel(t(), "trash")]);
+  const phone = () => typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches;
+  const headActionLabels = () =>
+    new Set(phone() ? [mailActionLabel(t(), "archive")] : [mailActionLabel(t(), "archive"), mailActionLabel(t(), "trash")]);
 
   const moreItems = (): DropdownItem[] => {
-    const assignment = headButtonsShown() ? null : c().assignment();
-    const status = headButtonsShown() ? null : workStatus();
     const reply = props.reply?.();
     const items = mailConversationMenuItems({
       t: t(),
       ...(reply ? { respond: { replyAll: reply.canReplyAll(), run: (intent) => reply.respond(intent) } } : {}),
       ...(c().canWrite()
         ? {
-            ...(assignment
-              ? {
-                  assignToMe: {
-                    assigned: assignment.assigned,
-                    others: assignment.others,
-                    disabled: c().assignToMe.loading(),
-                    run: () => void c().assignOpenConversationToMe(),
-                  },
-                }
-              : {}),
-            ...(status
-              ? {
-                  completion: {
-                    done: status === "done",
-                    disabled: c().completion.loading(),
-                    run: () => c().setOpenConversationCompletion(status === "done" ? "open" : "done"),
-                  },
-                }
-              : {}),
-            followUp: [
-              ...(assignment
-                ? [
-                    {
-                      label: readerText().assign,
-                      icon: "ti ti-user-plus",
-                      disabled: c().structureMutationLoading(),
-                      action: () => void c().assignOpenConversation(),
-                    },
-                  ]
-                : []),
-              // its times come in `more` below, as the head's "Später" offers them
-              ...(collaboration() && !headButtonsShown()
-                ? [{ label: readerText().showLater, icon: "ti ti-clock", disabled: status === "done", action: showLaterMark }]
-                : []),
-            ],
+            followUp: [],
             organize: {
               unread: c().selectedUnread(),
               flagged: c().selectedFlagged(),
@@ -377,7 +345,6 @@ export function createMailV2ReaderMenus(props: {
         ...cloudId.actions({ conversationId: data().selectedConversationId }),
       ],
     });
-    if (!headButtonsShown()) return items;
     const shown = headActionLabels();
     return items.map((item) =>
       "items" in item && !("label" in item) ? { ...item, items: item.items.filter((entry) => !shown.has(entry.label)) } : item,
@@ -386,11 +353,10 @@ export function createMailV2ReaderMenus(props: {
 
   return {
     later: laterItems,
-    // On the phone "…" also holds "Später anzeigen", with the same times as the head's "Später".
-    more: (): MenuEntry[] =>
-      mailV2MenuEntries(moreItems()).map((entry) =>
-        entry !== "separator" && "onClick" in entry && entry.onClick === showLaterMark ? showLaterItem(Boolean(entry.disabled)) : entry,
-      ),
+    more: (): MenuEntry[] => {
+      const facts = phone() ? (props.phoneFacts?.() ?? []) : [];
+      return facts.length > 0 ? [...facts, "separator", ...mailV2MenuEntries(moreItems())] : mailV2MenuEntries(moreItems());
+    },
     /** What other apps linked to the open conversation, for the head's "n verknüpft". */
     linked: () => links.items(),
     /** Writing the open conversation's summary, also from the summary's own "Bearbeiten". */
