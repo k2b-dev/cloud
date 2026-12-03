@@ -2426,6 +2426,11 @@
 .k2-ui .k2-file-drop-hint {
   white-space: nowrap;
 }
+/* in its place, what the app's chooser could not load: in the colour of what went wrong, wrapping as a sentence */
+.k2-ui .k2-file-drop-hint[data-failed] {
+  white-space: normal;
+  color: var(--k2-bad);
+}
 /* the button as a link in the note: no frame, no room of its own, so the note's gaps are even */
 .k2-ui .k2-file-drop-note > .k2-btn {
   height: auto;

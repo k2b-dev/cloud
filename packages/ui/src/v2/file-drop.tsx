@@ -69,6 +69,12 @@ export type FileDropProps = {
   single?: boolean;
   /** A quiet note after the way to pick, such as "bis 50 MB je Datei". */
   hint?: string;
+  /**
+   * The app's own way to choose files in place of the device's file dialog, such as Cloud's `chooseFiles` (this device
+   * or another app). Its files pass `accept` and `maxSize` as picked ones do, and only the first with `single`; `[]`
+   * (the person cancelled) changes nothing. A rejection shows its message in place of the hint until the next choice.
+   */
+  choose?: () => Promise<readonly File[]>;
   disabled?: boolean;
 };
 
@@ -92,6 +98,21 @@ export const FileDrop = (incoming: FileDropProps) => {
     multiple: !props.single,
     disabled: props.disabled,
   }));
+  // what the app's own chooser could not load, said in place of the hint until the next choice
+  const [failure, setFailure] = createSignal<string>();
+  const chooseWith = (choose: () => Promise<readonly File[]>) => {
+    setFailure();
+    choose().then(
+      (files) => {
+        const fit = (file: File) => accepts(file, props.accept) && (props.maxSize === undefined || file.size <= props.maxSize);
+        const taken = files.filter(fit).slice(0, props.single ? 1 : undefined);
+        const rejected = files.filter((file) => !fit(file));
+        if (taken.length) props.onFiles(taken);
+        if (rejected.length) props.onReject?.(rejected);
+      },
+      (cause: unknown) => setFailure(cause instanceof Error && cause.message ? cause.message : t().failed),
+    );
+  };
   // over: the elements the drag entered and has not left, so crossing a child never flickers
   const [over, setOver] = createSignal(false);
   const entered = new Set<EventTarget>();
@@ -120,17 +141,28 @@ export const FileDrop = (incoming: FileDropProps) => {
         <span class="k2-file-drop-note">
           <span class="k2-file-drop-or">{t().or}</span>
           {/* one button: a link in the note where files are dragged, framed on a touch screen (v2.css) */}
-          <pick.Trigger class="k2-btn" data-k2-part="Button">
+          <pick.Trigger
+            class="k2-btn"
+            data-k2-part="Button"
+            onClick={(event: MouseEvent) => {
+              // the app's chooser in place of the device's dialog: the handler runs before core's, which it skips
+              if (!props.choose || props.disabled) return;
+              event.preventDefault();
+              chooseWith(props.choose);
+            }}
+          >
             <Icon name="paperclip" />
             <span class="k2-btn-label">{t().choose}</span>
           </pick.Trigger>
-          <Show when={props.hint}>
+          <Show when={failure() ?? props.hint}>
             {(hint) => (
               <>
                 <span class="k2-file-drop-dot" aria-hidden="true">
                   ·
                 </span>
-                <span class="k2-file-drop-hint">{hint()}</span>
+                <span class="k2-file-drop-hint" role={failure() ? "alert" : undefined} data-failed={failure() ? "" : undefined}>
+                  {hint()}
+                </span>
               </>
             )}
           </Show>
