@@ -115,7 +115,6 @@ import { openAssistantCloudReference, resolveAssistantCloudResource } from "./As
 import AssistantEmptyChat, { type AssistantStarterAction } from "./AssistantEmptyChat";
 import AssistantPanelContext from "./AssistantPanelContext";
 import AssistantPlaceBar, { type AssistantPlaceBarState } from "./AssistantPlaceBar";
-import type { AssistantPrefsSeed } from "./AssistantPrefsModals";
 import type { AssistantProjectSettingsSeed } from "./AssistantProjectSettingsDialog";
 import AssistantProjectView, { type ProjectParts } from "./AssistantProjectView";
 import type { AssistantQueueEntry } from "./AssistantQueue";
@@ -200,10 +199,11 @@ import { assistantMessages } from "./messages";
 import { createAssistantNextMessage } from "./next-message";
 import { placeMessages } from "./place-messages";
 import { quotaText } from "./quota-messages";
-import { openAssistantPrefsModal } from "./rare-dialogs";
+import { openAssistantSkillLink } from "./rare-dialogs";
 import { finishedPlanShown, shownTasks, type TaskHostChoice, taskHostOpen } from "./task-host";
 import { useAssistantCopy, useAssistantText } from "./ui-copy";
 import { confirmedCount, createAssistantChatDeeds } from "./v2/assistant-chat-deeds";
+import type { AssistantPrefsSeed } from "./v2/assistant-prefs-tabs.port";
 import { type ChatPanelActions, ChatPanelV2 } from "./v2/ChatPanelV2";
 import { chatPanelMessages } from "./v2/chat-panel-messages";
 import { type ChatPanelLayout, DEFAULT_CHAT_PANEL } from "./v2/chat-panel-state";
@@ -1541,7 +1541,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     if (!skillId) return;
     url.searchParams.delete("skill");
     window.history.replaceState(window.history.state, "", url);
-    void openAssistantPrefsModal("skills", { skillId });
+    void openAssistantSkillLink(skillId);
   });
   onMount(() => {
     onCleanup(() => {
