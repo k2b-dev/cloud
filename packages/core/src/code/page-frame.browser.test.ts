@@ -300,6 +300,52 @@ test("a frame that connects before its first load keeps the same document", asyn
   }
 }, 20_000);
 
+test("an island that binds after the wrapper finishes loading still asks the route on reload", async () => {
+  const client = Promise.withResolvers<Route>();
+  state.pages.set("/", '<p id="same">First answer</p>');
+  const page = await browser.newPage({ viewport: { width: 1024, height: 800 } });
+  // A parser-blocking client can also hold child srcdoc loading in WebKit. Defer this island's entry.
+  await page.route(
+    `**/code/${codeId}/`,
+    async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({
+        response,
+        body: (await response.text()).replace('<script src="/client.js">', '<script defer src="/client.js">'),
+      });
+    },
+    { times: 1 },
+  );
+  await page.route("**/client.js", (route) => client.resolve(route));
+  try {
+    await page.goto(`http://127.0.0.1:${server.port}/code/${codeId}/`, { waitUntil: "commit" });
+    const heldClient = await client.promise;
+    await page.waitForFunction(
+      () => document.querySelector<HTMLIFrameElement>("iframe[data-code-page-frame]")?.contentDocument?.readyState === "complete",
+    );
+    await heldClient.continue();
+    await page.waitForLoadState("load");
+    await page.evaluate(() => document.documentElement.classList.replace("light", "dark"));
+    const inner = page.frameLocator("iframe[data-code-page-frame]").frameLocator("iframe");
+    // The theme round trip proves the late island has connected to the existing document.
+    await inner.locator('html[data-theme="dark"]').waitFor({ state: "attached" });
+    expect(await inner.locator("#same").textContent()).toBe("First answer");
+    expect(state.seen.filter((request) => request.method === "GET" && request.path === "/")).toHaveLength(1);
+    const frame = () => page.frames().find((candidate) => candidate.parentFrame() && candidate.parentFrame() !== page.mainFrame())!;
+    state.pages.set("/", '<p id="same">Second answer</p>');
+    await frame().evaluate(() => {
+      const refresh = document.createElement("meta");
+      refresh.httpEquiv = "refresh";
+      refresh.content = "0";
+      document.head.append(refresh);
+    });
+    await textIn(frame, "#same", "Second answer");
+    expect(state.seen.filter((request) => request.method === "GET" && request.path === "/")).toHaveLength(2);
+  } finally {
+    await page.close();
+  }
+}, 20_000);
+
 test("the frame grows and shrinks with its content", async () => {
   const { page, frame } = await open(
     '<title>Tall</title><style>body{margin:16px}</style><div id="box" style="height:1200px"></div>' +
@@ -634,7 +680,7 @@ test("messages outside the contract change nothing, and a page cannot speak for 
         port.start();
         port.postMessage({ type: "ready" });
         parent.parent.postMessage({ type: "navigate", url: location.href }, "*");
-        // The refused fetch acknowledges that the preceding invalid messages were processed too.
+        // The refused fetch acknowledges only the preceding invalid messages sent on this port.
         for (const message of [{ type: "height", px: 1e9 }, { type: "toast", text: "x", tone: "ok" }, { type: "fetch", id: 1, url: "x", method: "TRACE" }])
           port.postMessage(message);
       });

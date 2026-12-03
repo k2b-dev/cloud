@@ -26,6 +26,10 @@ return busy while another publication holds that root. External writers and
 a lost lock lease remain outside this coordination guarantee. Uploads, trash,
 versions, storage lifecycle, and administration are also recorded as described below.
 
+Files provisions its root and upload lock stream in NATS before accepting
+requests. If provisioning fails, application startup fails. The first request
+does not spend its lock wait budget creating the stream.
+
 An independently committed `pending` row precedes the Filegate write. Only a
 successful response and committed finish mark it `done`. A certain refusal
 with no change marks it `failed`, also when recovery already recorded

@@ -221,6 +221,7 @@ export default function FilesShares(props: FilesSharesProps) {
   const detail = (share: ShareView) => (
     <Pane
       detail
+      headScrolls
       label={share.title}
       back={{ label: t().backToList, href: sharesUrl(props.tab, undefined, search()) }}
       head={

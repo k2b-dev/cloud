@@ -22,7 +22,7 @@ export async function startConversationPanelFixture() {
     { defineApp },
     { Layout, PanelLayout },
     { default: ChatWorkspace },
-    { default: ChatWorkspaceV2 },
+    { default: ChatPanelV2 },
     { default: AssistantWorkspace },
     { default: AssistantPanel },
     settings,
@@ -33,7 +33,7 @@ export async function startConversationPanelFixture() {
     import("@k2b/cloud/ssr"),
     import("./ChatWorkspace.island"),
     // The panel's Chat runs on v2, as `page.tsx` renders it.
-    import("./ChatWorkspaceV2.island"),
+    import("./ChatPanelV2.island"),
     import("../../../assistant/src/frontend/AssistantWorkspace.island"),
     // The Assistant's panel has an island of its own; the page's is v2.
     import("../../../assistant/src/frontend/AssistantPanel.island"),
@@ -182,7 +182,7 @@ export async function startConversationPanelFixture() {
               <>
                 <script id="chat-props" type="application/json" innerHTML={JSON.stringify(snapshot).replace(/</g, "\\u003c")} />
                 <div id="workspace" class="flex min-h-0 flex-1 flex-col">
-                  {createComponent(embedded ? ChatWorkspaceV2 : ChatWorkspace, snapshot)}
+                  {createComponent(embedded ? ChatPanelV2 : ChatWorkspace, snapshot)}
                 </div>
               </>
             ) : (
@@ -234,7 +234,7 @@ import { LocaleProvider } from "@k2b/ui";
 import { openPanel } from "@k2b/cloud/browser/panel";
 import ShellRuntime from "@k2b/cloud/ssr/ShellRuntime.island";
 import ChatWorkspace from "./ChatWorkspace.island";
-import ChatWorkspaceV2 from "./ChatWorkspaceV2.island";
+import ChatPanelV2 from "./ChatPanelV2.island";
 import AssistantWorkspace from "../../../assistant/src/frontend/AssistantWorkspace.island";
 import AssistantPanel from "../../../assistant/src/frontend/AssistantPanel.island";
 const embedded = document.querySelector("[data-cloud-panel-page]");
@@ -250,7 +250,7 @@ const root = document.getElementById("workspace");
 root.replaceChildren();
 render(() => createComponent(LocaleProvider, { locale: "en", get children() {
   const snapshot = JSON.parse(props.textContent);
-  return createComponent(snapshot.embedded ? ChatWorkspaceV2 : ChatWorkspace, snapshot);
+  return createComponent(snapshot.embedded ? ChatPanelV2 : ChatWorkspace, snapshot);
 }}), root);
 }
 const assistantProps = document.getElementById("assistant-props");
