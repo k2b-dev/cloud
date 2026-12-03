@@ -13,7 +13,7 @@ import { aiConversations } from "./store";
 import { catchUpAiWakeup } from "./wakeup-catch-up";
 import { AI_WAKEUP_CHAT_LIMIT, AI_WAKEUP_MISSED_DAYS } from "./wakeup-contracts";
 import { AI_WAKEUP_FAILURE_LIMIT, AI_WAKEUP_SCHEDULE } from "./wakeup-schedule";
-import { markAiWakeupMissed } from "./wakeup-store";
+import { markAiWakeupMissed, migrateAiWakeups } from "./wakeup-store";
 import { AiWakeupBudgetError, aiWakeupOccurrenceId, tickAiWakeups } from "./wakeup-tick";
 import type { AiWakeupAuthority } from "./wakeups";
 import { aiWakeups } from "./wakeups";
@@ -107,6 +107,46 @@ suiteFor(
     await sql`UPDATE ai.wakeups SET status='expired',next_at=NULL WHERE id=${recurring.id}::uuid`;
     const renewed = await aiWakeups.update(own.shortId, recurring.id, { revision: 0, endsAt: "2026-12-18T12:00:00Z" }, subject, "de", now);
     expect(renewed).toMatchObject({ status: "active", at: "2026-11-19T07:00:00.000Z" });
+  });
+
+  test.each([
+    ["5-1", "5,6,0,1", "2026-11-20T09:00:00.000Z", "2026-11-21T09:00:00.000Z"],
+    ["0-7/2", "0", "2026-11-22T09:00:00.000Z", "2026-11-29T09:00:00.000Z"],
+  ])("legacy weekday alarms migrate once and still allow note edits and delivery (%s)", async (legacy, migrated, first, next) => {
+    const own = await chat();
+    const alarm = await aiWakeups.create(
+      own.shortId,
+      { note: "Legacy rhythm", cron: `0 9 * * ${migrated}`, timezone: "UTC" },
+      subject,
+      "en",
+      now,
+    );
+    await sql`UPDATE ai.wakeups SET cron=${`0 9 * * ${legacy}`} WHERE id=${alarm.id}::uuid`;
+    await sql`DO $$ BEGIN
+      IF to_regclass('ai.migrations') IS NOT NULL THEN
+        DELETE FROM ai.migrations WHERE name='wakeup-cron-ranges-v1';
+      END IF;
+    END $$`.simple();
+    await migrateAiWakeups();
+    expect((await aiWakeups.list(own.shortId, subject, "en")).items[0]).toMatchObject({
+      cron: `0 9 * * ${migrated}`,
+      at: first,
+      revision: alarm.revision,
+    });
+    const edited = await aiWakeups.update(own.shortId, alarm.id, { revision: alarm.revision, note: "New note" }, subject, "en", now);
+    expect(edited).toMatchObject({ note: "New note", cron: `0 9 * * ${migrated}` });
+    await migrateAiWakeups();
+    expect((await aiWakeups.list(own.shortId, subject, "en")).items[0]).toEqual(edited);
+    const occurrence = new Date(first);
+    setSystemTime(occurrence);
+    expect(await tick(occurrence)).toMatchObject({ queued: 1 });
+    expect((await aiWakeups.list(own.shortId, subject, "en")).items[0]).toMatchObject({
+      status: "active",
+      at: next,
+      missedReason: null,
+    });
+    expect(await sql`SELECT 1 FROM ai.queued_messages WHERE id=${aiWakeupOccurrenceId(alarm.id, occurrence)}::uuid`).toHaveLength(1);
+    expect(await sql`SELECT 1 FROM ai.migrations WHERE name='wakeup-cron-ranges-v1'`).toHaveLength(1);
   });
 
   test("a due alarm queues the same send contract once, without consuming the person's draft", async () => {

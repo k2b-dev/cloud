@@ -4,7 +4,7 @@ import { CodeInternetOriginSchema } from "../contracts/code-internet";
 import { CodeRouteSchema } from "../contracts/code-routes";
 import { CodeAutomationTitleSchema, CodeOnceScheduleSchema } from "../contracts/code-version";
 import { MANDATE_POLICY_MAX_IDENTIFIERS } from "../services/mandates/policy";
-import { normalizeCronSchedule } from "../shared/cron-schedule";
+import { DescendingCronWeekdayRangeError, normalizeCronSchedule } from "../shared/cron-schedule";
 import { CODE_BOUND_CHAT_ID } from "./bound-chat";
 import type { CodeCheckDiagnostic, CodeCheckRequest, CodePermission, CodeVersionManifest } from "./checker-contract";
 import { resolveLocal } from "./checker-imports";
@@ -982,8 +982,10 @@ export function analyzeCode(request: CodeCheckRequest): CodeAnalysis {
             else {
               try {
                 if (!once?.success) normalizeCronSchedule({ cron: cron![0]!, timezone: timeZone?.[0] ?? "UTC" });
-              } catch {
-                report(node, "code_invalid_cron", t.invalid_cron);
+              } catch (error) {
+                if (error instanceof DescendingCronWeekdayRangeError)
+                  report(node, "code_descending_weekday_range", t.descending_weekday_range({ range: error.range }));
+                else report(node, "code_invalid_cron", t.invalid_cron);
               }
               if (entryNames.has(name)) report(node, "code_duplicate_schedule", t.duplicate_schedule);
               entryNames.add(name);

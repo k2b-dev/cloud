@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { normalizeCronSchedule, visitCronDaySlots } from "./cron-schedule";
+import { expandLegacyCronWeekdayRanges } from "./cron-schedule-migration";
 
 const slots = (cron: string, from: string, to: string, timezone = "Europe/Berlin") => {
   const found: string[] = [];
@@ -28,4 +29,22 @@ test("descending weekday ranges are rejected before scheduling; explicit wraparo
   );
   expect(slots("0 9 * * 5,6,0,1", ...monday)).toEqual(["2026-11-16T08:00:00.000Z"]);
   expect(slots("0 9 * * 1-7", ...monday)).toEqual(["2026-11-16T08:00:00.000Z"]);
+});
+
+test("legacy weekday migration preserves wrapped and stepped Sunday semantics", () => {
+  for (const [before, after] of [
+    ["5-1", "5,6,0,1"],
+    ["5-1/2", "5,0"],
+    ["6-1/2", "6,0"],
+    ["7-1", "0,1"],
+    ["5-1,3", "5,6,0,1,3"],
+    ["1-7", "1-7"],
+    ["5-8", "5-8"],
+    ["9-1", "9-1"],
+    ["5-1/0", "5-1/0"],
+  ]) {
+    const migrated = expandLegacyCronWeekdayRanges(`0 9 * * ${before}`);
+    expect(migrated).toBe(`0 9 * * ${after}`);
+    expect(expandLegacyCronWeekdayRanges(migrated)).toBe(migrated);
+  }
 });

@@ -2,6 +2,7 @@ import type { SQL } from "bun";
 import { sql } from "../runtime/clients";
 import { appendAiWakeupEvent } from "./store";
 import type { AiWakeup, AiWakeupEvent, AiWakeupNoteSource } from "./wakeup-contracts";
+import { migrateAiWakeupCronRanges } from "./wakeup-cron-migration";
 import { describeAiWakeupRhythm } from "./wakeup-time";
 
 export type AiWakeupRow = {
@@ -51,6 +52,7 @@ export async function migrateAiWakeups() {
     ADD CONSTRAINT wakeups_missed_reason_check CHECK(missed_reason IN ('access','budget','queue_full','delivery',
       'code_ai_budget_unknown','code_ai_budget_changed','code_ai_budget_settled',
       'code_ai_turn_exceeds_daily_budget','code_ai_daily_budget_limit','code_ai_owner_daily_budget_limit'))`.simple();
+  await migrateAiWakeupCronRanges(sql);
   await sql`CREATE INDEX IF NOT EXISTS ai_wakeups_due ON ai.wakeups(next_at) WHERE status='active'`.simple();
   await sql`CREATE INDEX IF NOT EXISTS ai_wakeups_missed ON ai.wakeups(updated_at) WHERE status='missed'`.simple();
   await sql`CREATE INDEX IF NOT EXISTS ai_wakeups_chat ON ai.wakeups(conversation_id,status)`.simple();

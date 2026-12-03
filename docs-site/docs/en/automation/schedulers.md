@@ -196,7 +196,12 @@ next run appear in the additional `invalidSchedules` collection as
 
 Weekday ranges must ascend. For Friday through Monday, use the explicit list
 `5,6,0,1` instead of `5-1`. Cloud rejects descending ranges before saving a
-schedule, with a message naming the range and the list alternative.
+schedule, including administrator cron settings, with a message naming the
+range and the list alternative. Stored cron settings and Gustav alarms are
+normalized to explicit lists during the upgrade; see the
+[Sync upgrade steps](/en/docs/operations/nats-operations#upgrade-to-sync-730).
+The Code checker gives a localized range diagnostic. Activity timelines skip
+invalid stored schedule entrypoints and still show other activity.
 
 `handlerAvailable` describes whether this process has the callback.
 It does not describe whether another process can execute the schedule. Cloud

@@ -6,6 +6,14 @@ const CRON_FIELDS = [
   { name: "day-of-week", min: 0, max: 7 },
 ] as const;
 
+/** Distinguishes the rejected legacy weekday syntax for localized input diagnostics. */
+export class DescendingCronWeekdayRangeError extends Error {
+  constructor(readonly range: string) {
+    super(`cron day-of-week ranges must ascend: ${range}; use a comma-separated list across Sunday`);
+    this.name = "DescendingCronWeekdayRangeError";
+  }
+}
+
 const cronError = (field: (typeof CRON_FIELDS)[number], value: string): Error => new Error(`cron ${field.name} field is invalid: ${value}`);
 
 const cronNumber = (value: string, field: (typeof CRON_FIELDS)[number]): number => {
@@ -42,8 +50,7 @@ const validateCronItem = (item: string, field: (typeof CRON_FIELDS)[number]): nu
   }
 
   if (start > end) {
-    if (field.name === "day-of-week")
-      throw new Error(`cron day-of-week ranges must ascend: ${item}; use a comma-separated list across Sunday`);
+    if (field.name === "day-of-week") throw new DescendingCronWeekdayRangeError(item);
     throw cronError(field, item);
   }
   const values: number[] = [];

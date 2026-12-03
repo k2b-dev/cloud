@@ -382,9 +382,11 @@ prefix does not reduce this index. An error is not an empty list. Remove eligibl
 markers with the procedure below. If live keys and recent churn alone exceed
 the limit, involve the application author to partition the resource rather
 than deleting live state. Pump workers still start for retained wake-ups when
-startup reconciliation hits this limit; Cloud does not log the SDK's startup
-reconciliation error event. Explicit reconciliation still fails until the
-index fits.
+startup reconciliation hits this limit. Cloud records a `sync` error log
+with `phase: startup_reconcile`, `code: SubjectIndexOverflowError`, bucket,
+subject total and limit. Check this log even when the worker is running:
+startup reconciliation did not complete. Explicit reconciliation still fails
+until the index fits.
 
 Scheduler inspection also retains stored definitions whose cron or time zone
 cannot be evaluated. Cloud's Sync schedule API keeps valid definitions in
@@ -396,6 +398,15 @@ credentials without `admin` scope, including delegated invocations, see a
 redacted error and metadata. Correct invalid definitions through their owning
 application. Older Gateway Ops instances continue reading valid schedules and
 ignore the additional problems array during a rolling upgrade.
+
+Before workers start, Core migrates existing Gustav alarm weekday ranges such
+as `5-1` to explicit lists (`5,6,0,1`), preserving their next occurrence and
+legacy step semantics, including the former Sunday-only meaning of `0-7`.
+Each application's settings startup normalization also
+rewrites its registered encrypted cron values once and invalidates their cached
+values. New cron settings use the shared validator and reject descending
+ranges instead of silently falling back to defaults. Deploy the Core migration
+before starting the updated alarm tick.
 
 ### Remove legacy ephemeral delete markers
 
