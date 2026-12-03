@@ -76,8 +76,9 @@ export default function RulesScreen(props: RulesScreenProps) {
   const checks = () => rules().checks ?? [];
 
   /** Saves the rules at the version the tab shows; the tab then shows what the base stored. */
-  const save = async (next: TableRules) => {
-    const saved = await rulesApi.save(props.base.id, props.config.id, version(), next);
+  /** `at`: the version `next` was built from; a change saved meanwhile makes the base refuse it (no rule comes back). */
+  const save = async (next: TableRules, at = version()) => {
+    const saved = await rulesApi.save(props.base.id, props.config.id, at, next);
     if (!saved.ok) {
       setProblem(t()[saved.reason]);
       return false;
@@ -192,13 +193,15 @@ export default function RulesScreen(props: RulesScreenProps) {
   const [blocking, setBlocking] = createSignal<{ failing: number; first?: number }>();
   const saveFinalise = async (): Promise<false> => {
     const sent = draft.value();
+    // the rules and their version, taken together: a check deleted while the dry run runs is no part of this save
+    const at = version();
     const next: TableRules = { ...rules() };
     if (sent.finalise) next.finalise = sent.finalise;
     else delete next.finalise;
     if (sent.reversal && sent.finalise) next.reversal = sent.reversal;
     else delete next.reversal;
     setBlocking(undefined);
-    const run = await rulesApi.preview(props.base.id, props.config.id, version(), next);
+    const run = await rulesApi.preview(props.base.id, props.config.id, at, next);
     if (!run.ok) {
       setProblem(t()[run.reason]);
       return false;
@@ -207,7 +210,7 @@ export default function RulesScreen(props: RulesScreenProps) {
       setBlocking({ failing: run.failing, ...(run.ids[0] !== undefined ? { first: run.ids[0] } : {}) });
       return false;
     }
-    if (await save(next)) draft.saved({ finalise: rules().finalise ?? null, reversal: rules().reversal ?? null }, sent);
+    if (await save(next, at)) draft.saved({ finalise: rules().finalise ?? null, reversal: rules().reversal ?? null }, sent);
     return false;
   };
   // a changed setting asks the base again at the next save

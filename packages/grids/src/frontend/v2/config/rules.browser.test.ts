@@ -157,6 +157,39 @@ describe("Regeln", () => {
     }
   }, 60_000);
 
+  test("a check deleted while the finalising settings run their dry run does not come back with their save", async () => {
+    const own = await werkstattEngine();
+    const { context, tab, errors } = await openV2(wide, RULES, (tab) => serveWerkstatt(tab, own.engine));
+    try {
+      // the dry run of the finalising settings waits until the test lets it answer
+      let answer = () => {};
+      const answered = new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      await tab.route("**/rules/preview", async (route) => {
+        await answered;
+        await route.fallback();
+      });
+      const required = tab.locator(".gs-row", { hasText: "Pflicht beim Finalisieren" });
+      await required.getByRole("button", { name: "Brutto entfernen" }).click();
+      const bar = tab.getByRole("region", { name: "Ungespeicherte Änderungen" });
+      await bar.getByRole("button", { name: "Speichern" }).click();
+      // meanwhile the table's check is deleted and saved
+      await tab.getByRole("button", { name: "Aktionen für „Brutto ist Netto plus USt.“" }).click();
+      await tab.getByRole("menuitem", { name: "Löschen" }).click();
+      await tab.getByRole("alertdialog").getByRole("button", { name: "Löschen" }).click();
+      await tab.getByText("Brutto ist Netto plus USt.").waitFor({ state: "detached" });
+      // the settings' save was made against the version before: the base refuses it, the check stays deleted
+      answer();
+      await tab.getByText("Die Tabelle hat sich inzwischen geändert.", { exact: false }).waitFor();
+      const rules = own.engine.schema.tables.find((t) => t.name === "rechnungen")!.rules;
+      expect([rules.checks ?? [], rules.finalise?.requires]).toEqual([[], ["ust", "brutto"]]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("a check in the making is unsaved: leaving the tab asks first, and staying keeps it", async () => {
     const own = await werkstattEngine();
     const { context, tab, errors } = await openV2(wide, RULES, (tab) => serveWerkstatt(tab, own.engine));
