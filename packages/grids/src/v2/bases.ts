@@ -462,9 +462,7 @@ export const deleteBase = async (id: string, caller: BaseCaller): Promise<Result
       await unretire(store);
       await store.transaction([{ sql: "DELETE FROM grids_meta WHERE key = ?", params: ["trashed"] }]);
       const base = await GridsBase.open(store, clock);
-      await base.writeOwn({ id: actorIdOf(caller.actor) }, [
-        { sql: "INSERT INTO grids_meta (key, value) VALUES ('trashed', ?)", params: [deletionId] },
-      ]);
+      await base.markTrashed({ id: actorIdOf(caller.actor) }, deletionId);
       drained = { store, batch: await drainChanges(tx, id, store) };
       await tx`UPDATE grids.v2_bases SET deletion_id = ${deletionId}::uuid, deleted_at = now(), deleted_by = ${actorIdOf(caller.actor)}, updated_at = now() WHERE id = ${id}::uuid`;
       await revokeBaseExports(id, tx);
