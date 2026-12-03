@@ -99,6 +99,10 @@ submission failure or an expired recovery deadline leaves `failed` with
 retry available. A broken publication candidate returns to validation so a
 retry rebuilds the retained upload.
 
+A fresh rebuild first removes older private installation attempts in a
+bounded page. `import_cleanup_pending` means that page was removed; retry
+continues cleanup before building another candidate.
+
 `import_too_large` means rebuilding the file, including its derived search
 data, exceeds the transfer's captured base budget. The import publishes no
 base and retains its input. Use a smaller file, or start a new transfer after
@@ -164,16 +168,16 @@ for each owner's two-base artifact budget.
 
 A Linux/Bun 1.4.4 measurement used a 1,073,655,808-byte SQLite input under the
 default 1 GiB budget, with 60 KiB text rows and no search index. The rebuilt
-file was 1,073,668,096 bytes. Peak process RSS was 153,432,064 bytes
-(146.3 MiB), including a 125,190,144-byte baseline; rebuilding took 4.42 seconds
-and the 10 ms main-thread sampler ran 435 times. This is a measured fixture,
+file was 1,073,668,096 bytes. Peak process RSS was 152,256,512 bytes
+(145.2 MiB), including a 125,554,688-byte baseline; rebuilding took 5.51 seconds
+and the 10 ms main-thread sampler ran 538 times. This is a measured fixture,
 not an upper bound: row shape, formulas, history and search indexes change
 memory use and output size. RSS excludes filesystem cache accounting and
 the disk space occupied by scratch files. Provision headroom and measure
 representative data before increasing the default budget.
 
 The same row shape under a 32 MiB budget used a 33,468,416-byte input and
-peaked at 153,255,936 bytes RSS (146.2 MiB), taking 0.29 seconds. Both sizes
+peaked at 156,291,072 bytes RSS (149.1 MiB), taking 0.27 seconds. Both sizes
 therefore had a similar process memory peak for this fixture.
 
 Private import targets remain protected from orphan collection throughout a
