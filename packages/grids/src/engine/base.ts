@@ -1,4 +1,4 @@
-import { Database } from "bun:sqlite";
+import { constants, Database } from "bun:sqlite";
 import { open, stat, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,7 +19,7 @@ import {
 import { compute, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, readTime, stored, type Table } from "./model";
 import { parseSchema } from "./schema";
-import { type BaseStore, GridsDbError, type Host, type Statement } from "./store";
+import { type BaseStore, GRIDS_QUERY_BYTES, GridsDbError, type Host, type Statement } from "./store";
 
 export type Actor = { id: string };
 /** Held only by this module: statements Grids writes itself (schema changes, generated DML). */
@@ -598,7 +598,8 @@ export async function importBase(
 
 /**
  * Rebuild an untrusted SQLite file on disk without contacting its storage host.
- * The caller owns both private paths and their cleanup; output must not exist yet.
+ * The caller owns both private paths and their cleanup; input is a writable private copy,
+ * whose WAL header is normalized in place. Output must not exist yet.
  * Rows are copied and checked one at a time. Both handles close before returning the output path.
  */
 export async function rebuildImport(
@@ -609,6 +610,17 @@ export async function rebuildImport(
   if (!Number.isSafeInteger(limits.bytes) || limits.bytes <= 0)
     throw new GridsDbError("the import storage budget must be a positive safe integer", "import");
   if ((await stat(paths.input)).size > limits.bytes) throw new GridsDbError("file exceeds the base's storage budget", "import");
+  // Bun's open flags cannot combine SQLITE_OPEN_URI with safeIntegers. Normalize only
+  // the two journal-version bytes in the private copy, retaining exact integer reads.
+  const input = await open(paths.input, "r+");
+  try {
+    const header = Buffer.alloc(20);
+    const { bytesRead } = await input.read(header, 0, header.length, 0);
+    if (bytesRead === 20 && header.subarray(0, 16).equals(Buffer.from("SQLite format 3\0")) && (header[18] === 2 || header[19] === 2))
+      await input.write(Buffer.from([1, 1]), 0, 2, 18);
+  } finally {
+    await input.close();
+  }
   let src: Database;
   try {
     src = new Database(paths.input, { readonly: true, safeIntegers: true });
@@ -632,6 +644,7 @@ export async function rebuildImport(
       (src.query("SELECT type FROM pragma_table_list WHERE schema = 'main' AND name = ?").get(name) as { type: string } | null)?.type ===
         "table" && !(src.query("SELECT count(*) AS n FROM pragma_table_xinfo(?) WHERE hidden <> 0").get(name) as { n: bigint }).n;
     if (!isTable("grids_meta")) throw new GridsDbError("grids_meta is not a table", "import");
+    checkImportCells(src, "grids_meta", ["key", "value"]);
     const meta = Object.fromEntries(
       (
         src.query("SELECT key, value FROM grids_meta WHERE key IN ('format', 'schema') LIMIT 2").all() as { key: string; value: string }[]
@@ -662,6 +675,23 @@ export async function rebuildImport(
         }
         const copy = (table: string, cols: string[]) => {
           if (!isTable(table)) throw new GridsDbError(`${table} is not a table`, "import");
+          const fields = schema.tables.find((t) => t.name === table)?.fields ?? [];
+          const chars = Object.fromEntries(
+            fields.flatMap((f) => {
+              const max =
+                f.type === "text"
+                  ? f.maxLength
+                  : f.type === "date"
+                    ? f.time
+                      ? 20
+                      : 10
+                    : f.type === "select"
+                      ? Math.max(...f.options.map((value) => [...value].length))
+                      : undefined;
+              return max === undefined ? [] : [[f.name, max]];
+            }),
+          );
+          checkImportCells(src, table, cols, chars);
           const sel = src.query<Row, []>(`SELECT ${cols.map(q).join(", ")} FROM ${q(table)}`);
           const ins = out.query(`INSERT INTO ${q(table)} (${cols.map(q).join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`);
           for (const r of sel.iterate()) ins.run(...cols.map((column) => plainValue(r[column])));
@@ -722,8 +752,19 @@ export async function rebuildImport(
     } catch (e) {
       if (e instanceof GridsDbError) throw e;
       // The page limit also applies to FTS rebuilding after the copy transaction.
-      if (e instanceof Error && "code" in e && e.code === "SQLITE_FULL")
-        throw new GridsDbError("rebuilt file exceeds the base's storage budget", "import_too_large");
+      if (e instanceof Error && "code" in e && e.code === "SQLITE_FULL") {
+        // Bun fileControl requires an eight-byte argument buffer; SQLite writes one int.
+        const errno = new Int32Array(2);
+        const hasErrno = out.fileControl(constants.SQLITE_FCNTL_LAST_ERRNO, errno) === 0;
+        const used = out.query<{ page_count: number }, []>("PRAGMA page_count").get()!.page_count;
+        const max = out.query<{ max_page_count: number }, []>("PRAGMA max_page_count").get()!.max_page_count;
+        // SQLITE_FULL may roll back newly allocated pages before this catch (FTS does).
+        // The VFS retains ENOSPC for a physical full disk; a quota failure performs no failed I/O.
+        if (hasErrno && errno[0] !== 0) throw new GridsDbError("the import scratch filesystem is full", "unavailable");
+        if (used >= max || (hasErrno && errno[0] === 0))
+          throw new GridsDbError("rebuilt file exceeds the base's storage budget", "import_too_large");
+        throw new GridsDbError("the import scratch filesystem is full", "unavailable");
+      }
       // A copied row that breaks a column rule (CHECK, NOT NULL, UNIQUE, type) refuses the whole file.
       throw new GridsDbError(`imported rows break a rule: ${(e as Error).message}`, "import");
     } finally {
@@ -732,6 +773,23 @@ export async function rebuildImport(
   } finally {
     src.close();
   }
+}
+
+/**
+ * SQLite inspects lengths before a value crosses into JS. Declared text/date/choice bounds
+ * and the existing 1 MiB SQL response budget cap single cells and whole copied rows.
+ */
+function checkImportCells(src: Database, table: string, columns: string[], chars: Record<string, number> = {}) {
+  const sums = columns.map((col) => `coalesce(length(CAST(${q(col)} AS BLOB)), 0)`);
+  const maxima = columns.map((col, i) => `max(length(${q(col)})) AS c${i}`);
+  const row = src
+    .query<Record<string, bigint | null>, []>(`SELECT max(${sums.join(" + ")}) AS bytes, ${maxima.join(", ")} FROM ${q(table)}`)
+    .get()!;
+  if (row.bytes !== null && row.bytes! > BigInt(GRIDS_QUERY_BYTES))
+    throw new GridsDbError(`imported row in ${table} exceeds the SQL response budget`, "import");
+  for (const [i, col] of columns.entries())
+    if (chars[col] !== undefined && row[`c${i}`] !== null && row[`c${i}`]! > BigInt(chars[col]!))
+      throw new GridsDbError(`imported ${table}.${col} exceeds its length limit`, "import");
 }
 
 /** A value read with safe integers: out-of-range integers are refused, never rounded. */

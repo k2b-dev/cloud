@@ -1,13 +1,13 @@
 import { connectRsql, RsqlTransportError } from "@k2b/cloud/services/rsql";
 import { unwrap } from "../engine/rsql-store";
 import { currentBackup } from "../engine/schema-change";
-import { type BaseStore, GridsDbError, type Host, type Result, type Statement } from "../engine/store";
+import { type BaseStore, GRIDS_QUERY_BYTES, GridsDbError, type Host, type Result, type Statement } from "../engine/store";
 
 /**
  * Budgets of the platform rsql connection for Grids bases: a transaction may run as long as rsql allows one
  * (30 s), a response is at most rsql's own payload ceiling (1 MiB), and an export gets the time Code's exports get.
  */
-export const GRIDS_RSQL_BUDGETS = { statementMs: 30_000, resultBytes: 1_048_576, exportMs: 120_000 } as const;
+export const GRIDS_RSQL_BUDGETS = { statementMs: 30_000, resultBytes: GRIDS_QUERY_BYTES, exportMs: 120_000 } as const;
 
 type Database = Awaited<ReturnType<ReturnType<typeof connectRsql>["database"]>>;
 

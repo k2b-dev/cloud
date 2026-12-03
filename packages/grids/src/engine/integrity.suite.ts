@@ -1,7 +1,7 @@
-import { Database } from "bun:sqlite";
+import { constants, Database } from "bun:sqlite";
 import { describe, expect, spyOn, test } from "bun:test";
 import { unlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { constants as osConstants, tmpdir } from "node:os";
 import { join } from "node:path";
 import { applyChange, dryRun, GridsBase, importBase, rebuildImport } from "./base";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
@@ -75,6 +75,77 @@ export function integritySuite(host: Host) {
         await expect(rebuildImport({ input, output: input }, limits)).rejects.toMatchObject({ code: "EEXIST" });
         expect([...new Uint8Array(await Bun.file(input).arrayBuffer())]).toEqual([...original]);
       } finally {
+        await Promise.all([input, output].map((path) => unlink(path).catch(() => undefined)));
+      }
+    });
+
+    test("WAL-marked private inputs normalize only their journal header and leave no sidecars", async () => {
+      const { base } = await fresh();
+      const file = (await base.store.exportFile()).slice();
+      file[18] = 2;
+      file[19] = 2;
+      const input = join(tmpdir(), `grids-WAL #? import-${crypto.randomUUID()}.sqlite`);
+      const output = `${input}.rebuilt`;
+      await writeFile(input, file, { flag: "wx", mode: 0o600 });
+      try {
+        await rebuildImport({ input, output }, limits);
+        file[18] = 1;
+        file[19] = 1;
+        expect(new Uint8Array(await Bun.file(input).arrayBuffer())).toEqual(file);
+        for (const path of [input, output])
+          for (const suffix of ["-wal", "-shm", "-journal"]) expect(await Bun.file(path + suffix).exists()).toBe(false);
+      } finally {
+        await Promise.all([input, output].map((path) => unlink(path).catch(() => undefined)));
+      }
+    });
+
+    test("import checks declared cell lengths and the SQL row budget before copying values into JS", async () => {
+      const { base } = await fresh();
+      for (const [sql, message] of [
+        ["UPDATE customer SET name = replace(hex(zeroblob(101)), '0', 'x')", "imported customer.name exceeds its length limit"],
+        ["UPDATE customer SET name = hex(zeroblob(524289))", "imported row in customer exceeds the SQL response budget"],
+        [
+          "UPDATE grids_meta SET value = hex(zeroblob(524289)) WHERE key = 'schema'",
+          "imported row in grids_meta exceeds the SQL response budget",
+        ],
+      ]) {
+        const input = join(tmpdir(), `grids-cell-import-${crypto.randomUUID()}.sqlite`);
+        const output = `${input}.rebuilt`;
+        await writeFile(input, await tampered(base, [sql!]), { flag: "wx", mode: 0o600 });
+        try {
+          await expect(rebuildImport({ input, output }, limits)).rejects.toMatchObject({ code: "import", message });
+        } finally {
+          await Promise.all([input, output].map((path) => unlink(path).catch(() => undefined)));
+        }
+      }
+    });
+
+    test("a full scratch filesystem below the page limit is an operational failure", async () => {
+      const { base } = await fresh();
+      const input = join(tmpdir(), `grids-full-import-${crypto.randomUUID()}.sqlite`);
+      const output = `${input}.rebuilt`;
+      await writeFile(input, await base.store.exportFile(), { flag: "wx", mode: 0o600 });
+      const filesystem = spyOn(Database.prototype, "fileControl").mockImplementation((op: unknown, arg: unknown) => {
+        expect(op).toBe(constants.SQLITE_FCNTL_LAST_ERRNO);
+        expect(arg).toBeInstanceOf(Int32Array);
+        if (arg instanceof Int32Array) arg[0] = osConstants.errno.ENOSPC;
+        return 0;
+      });
+      const run = Database.prototype.run;
+      let simulated = false;
+      const full = spyOn(Database.prototype, "run").mockImplementation(function (this: Database, sql, ...bindings) {
+        if (sql.startsWith("CREATE TABLE") && !simulated) {
+          simulated = true;
+          throw Object.assign(new Error("database or disk is full"), { code: "SQLITE_FULL" });
+        }
+        return run.call(this, sql, ...bindings);
+      });
+      try {
+        await expect(rebuildImport({ input, output }, limits)).rejects.toMatchObject({ code: "unavailable" });
+        expect(simulated).toBe(true);
+      } finally {
+        full.mockRestore();
+        filesystem.mockRestore();
         await Promise.all([input, output].map((path) => unlink(path).catch(() => undefined)));
       }
     });

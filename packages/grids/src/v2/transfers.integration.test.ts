@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setSystemTime } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { User } from "@k2b/cloud/contracts";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
@@ -18,6 +18,7 @@ import { testUuid } from "../integration-test-utils";
 import { startGridsTestSync } from "../sync-test-utils";
 import { type BaseCaller, grantBaseAccess, revokeBaseAccess } from "./access";
 import { createBase, deleteBase, openBase } from "./bases";
+import { PlatformHost } from "./platform-store";
 import { TRANSFER_CHUNK_BYTES } from "./transfer-contracts";
 import { checkTransferFile } from "./transfer-file";
 import { reconcileTransfers, runTransfer, startV2Transfers, stopV2Transfers, submitTransfer } from "./transfer-jobs";
@@ -29,6 +30,7 @@ import {
   getTransfer,
   listTransfers,
   loadTransfer,
+  publishImportedBase,
   retryTransfer,
   uploadTransferChunk,
 } from "./transfers";
@@ -127,6 +129,44 @@ describe("Grids v2 transfers", () => {
     if (!finished.ok) throw new Error(finished.error.message);
     return finished.data;
   };
+
+  transferTest("publication uses SQL expiry even when the caller snapshot still has time left", async () => {
+    const id = testUuid();
+    const target = testUuid();
+    const token = testUuid();
+    const candidate = `${target}:g0.${id}`;
+    const host = new PlatformHost(async () => 1_048_576);
+    await GridsBase.create(host, candidate, { version: 1, tables: [] }, frozenClock());
+    await sql`INSERT INTO grids.v2_transfers
+      (id, owner, subject, actor_user_id, request_key, kind, target_base_id, name, file_name,
+       max_bytes, status, candidate, run_token, expires_at)
+      VALUES (${id}::uuid, ${"account:" + anna.id}, ${JSON.stringify(caller.accessSubject)}::text::jsonb,
+        ${anna.id}::uuid, ${testUuid()}::uuid, 'import', ${target}::uuid, 'Expired', 'fixture.sqlite',
+        1048576, 'running', ${candidate}, ${token}::uuid, now() + interval '1 hour')`;
+    const row = (await loadTransfer(id))!;
+    const [{ n: before }] = await sql`SELECT count(*)::int AS n FROM auth.access WHERE user_id = ${anna.id}::uuid`;
+    try {
+      await sql`UPDATE grids.v2_transfers SET expires_at = now() - interval '1 second' WHERE id = ${id}::uuid`;
+      // A slow application clock must not admit a transfer already expired in Postgres.
+      setSystemTime(new Date("2020-01-01T00:00:00Z"));
+      await expect(publishImportedBase(row, token)).rejects.toThrow("transfer_stopped");
+      setSystemTime();
+      expect(await sql`SELECT id FROM grids.v2_bases WHERE id = ${target}::uuid`).toHaveLength(0);
+      expect(await sql`SELECT base_id FROM grids.v2_base_access WHERE base_id = ${target}::uuid`).toHaveLength(0);
+      expect((await sql`SELECT count(*)::int AS n FROM auth.access WHERE user_id = ${anna.id}::uuid`)[0]!.n).toBe(before);
+      expect((await loadTransfer(id))!.status).toBe("running");
+      await sql`UPDATE grids.v2_transfers SET expires_at = now() + interval '1 hour' WHERE id = ${id}::uuid`;
+      await publishImportedBase(row, token);
+      expect((await loadTransfer(id))!.status).toBe("ready");
+      expect((await sql`SELECT object FROM grids.v2_bases WHERE id = ${target}::uuid`)[0]!.object).toBe(candidate);
+      expect((await openBase(target, caller, "admin")).ok).toBe(true);
+    } finally {
+      setSystemTime();
+      await deleteBase(target, caller);
+      await host.remove(candidate, { backup: false });
+      await sql`DELETE FROM grids.v2_transfers WHERE id = ${id}::uuid`;
+    }
+  });
 
   transferTest(
     "exports and imports a real rsql snapshot once, with sums, history and search intact",
