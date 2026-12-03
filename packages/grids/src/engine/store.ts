@@ -40,7 +40,7 @@ export interface Host {
 
 /** Map SQLite errors to the stable Grids codes raised by generated triggers ("grids:<code>"). */
 export function gridsError(message: string, index?: number): GridsDbError {
-  const raised = /grids:([a-z_][a-z0-9_]*)((?::(?:rule|fields|field)_[a-z][a-z0-9_]{0,62}|:row_[0-9]{1,5})*)/.exec(message);
+  const raised = /grids:([a-z_][a-z0-9_]*)((?::(?:rule|fields|field)_[a-z][a-z0-9_]{0,62}|:row_[0-9]+)*)/.exec(message);
   if (raised) {
     const details: GridsErrorDetails = {};
     const fields: string[] = [];
@@ -48,7 +48,11 @@ export function gridsError(message: string, index?: number): GridsDbError {
       if (kind === "rule") details.rule = value;
       if (kind === "field") details.field = value;
       if (kind === "fields") fields.push(value!);
-      if (kind === "row" && Number(value) > 0) details.row = Number(value);
+      if (kind === "row") {
+        const row = Number(value);
+        // The engine schema permits lists of at most 1,000,000 items.
+        if (Number.isSafeInteger(row) && row > 0 && row <= 1_000_000) details.row = row;
+      }
     }
     if (fields.length) details.fields = fields;
     return new GridsDbError(message, raised[1]!, index, Object.keys(details).length ? details : undefined);

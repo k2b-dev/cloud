@@ -27,6 +27,16 @@ test("SQLite and rsql rule errors retain identifiers after the second colon", ()
   });
 });
 
+test("list error positions retain every digit within the engine list limit", () => {
+  for (const row of [1, 99_999, 100_000, 1_000_000])
+    expect(gridsError(`grids:list_items:row_${row}:field_items`)).toMatchObject({
+      code: "list_items",
+      details: { field: "items", row },
+    });
+  for (const row of ["0", "1000001", "9007199254740993", "9".repeat(400)])
+    expect(gridsError(`grids:list_items:row_${row}:field_items`).details).toEqual({ field: "items" });
+});
+
 describe("rules compile to SQL that Grids writes itself", () => {
   const fields: Field[] = [
     { name: "a", type: "money", currency: "EUR" },
