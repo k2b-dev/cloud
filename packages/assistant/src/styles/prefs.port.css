@@ -150,10 +150,6 @@
   color: var(--k2-n950);
   white-space: pre-wrap;
 }
-.gs .gs-prose {
-  max-height: none;
-  font: var(--k2-t-row);
-}
 
 /* ── the system prompt: the whole text, to read and select, scrolling inside its box ── */
 .gs .gs-pre {

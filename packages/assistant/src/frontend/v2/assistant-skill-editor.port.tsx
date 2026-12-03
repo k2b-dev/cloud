@@ -2,7 +2,7 @@ import { openAccessDialog } from "@k2b/cloud/access/v2";
 import type { AiSkill, AiSkillAccess, AiSkillExtraFrontmatter, AiSkillReferenceInput } from "@k2b/cloud/ai";
 import { isAiSkillManualOnly } from "@k2b/cloud/ai/browser";
 import { LocaleProvider, MarkdownEditor, useLocale } from "@k2b/ui";
-import { Button, confirm, createDraft, Dialog, type Draft, Field, Input, Menu, Notice, overlayParent, useToast } from "@k2b/ui/v2";
+import { Button, confirm, createDraft, Dialog, type Draft, Field, Input, Menu, Notice, overlayParent, Prose, useToast } from "@k2b/ui/v2";
 import { createEffect, createResource, createSignal, For, type JSX, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { assistantApi } from "../../api/client";
@@ -376,12 +376,16 @@ export function SkillEditorView(props: { editor: SkillEditor }) {
           <Show when={skill()}>
             {(s) => (
               <>
-                <Button icon="download" onClick={() => void exportZip()}>
-                  {text("Export")}
-                </Button>
+                {/* A Skill the person only reads exports from its menu (approved mockup, screen 2). */}
+                <Show when={!e.readOnly()}>
+                  <Button icon="download" onClick={() => void exportZip()}>
+                    {text("Export")}
+                  </Button>
+                </Show>
                 <Menu
                   label={`${text("Actions for")} ${s().name}`}
                   items={[
+                    ...(e.readOnly() ? [{ label: text("Export ZIP"), icon: "download", onClick: () => void exportZip() }] : []),
                     ...(s().referenceCount === 0
                       ? [{ label: text("Download SKILL.md"), icon: "file-type-md", onClick: () => void downloadAiSkillMarkdown(s()) }]
                       : []),
@@ -459,7 +463,7 @@ export function SkillEditorView(props: { editor: SkillEditor }) {
             <p class="gs-desc">{text(e.readOnly() ? "How Gustav works with this Skill." : "What Gustav does once the Skill is loaded.")}</p>
           </div>
           <div class="gs-fields gs-wide">
-            <Show when={form()} fallback={<div class="gs-pre gs-prose">{skill()?.instructions}</div>}>
+            <Show when={form()} fallback={<Prose markdown={skill()?.instructions ?? ""} />}>
               <MarkdownEditor
                 value={() => form()?.instructions ?? ""}
                 onValueChange={(value) => set("instructions", value)}
