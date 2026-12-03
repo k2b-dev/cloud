@@ -51,6 +51,9 @@ The reserved local `admin` account cannot receive email sign-in links, so its
 address never counts as a sign-in method, even without the emergency marker.
 Use `ADMIN_LOGIN_TOKEN` for emergency sign-in. This account has no expiry date;
 token sign-in clears any previously stored expiry before creating the session.
+Passkeys and Cloud Login are unavailable for this reserved account. Previously
+stored passkeys and paired Cloud Login devices no longer authorize sign-ins or
+count as administrator sign-in methods; they remain listed for removal.
 Directory locks and expiry, and signing out everywhere, still take effect; the
 audit records when no usable administrator remains.
 

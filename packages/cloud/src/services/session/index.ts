@@ -13,6 +13,7 @@ import { isAccountCategoryAllowed } from "../account-category-policy";
 import { isAccountLocked } from "../account-lock";
 import { isAccountExpired } from "../account-model";
 import { withAccountAdminTransaction } from "../accounts/admin-guard";
+import { hasReservedEmergencyUid } from "../accounts/identity";
 import { audit } from "../audit";
 import { IDENTITY_CLOCK_TOLERANCE_SECONDS, IDENTITY_ROLLOUT_MARGIN_MS } from "../identity/constants";
 import { invalidateIdentitySignerCache, type PreparedIdentitySigner, prepareIdentitySigner } from "../identity/key-ring";
@@ -232,11 +233,22 @@ const insertFamily = async (
   // renewal cannot show them; the device was paired after a first acceptance and keeps working.
   const legalVersion = options.pwaDeviceId ? null : (await legalDocuments()).version;
   const [user] = await tx<
-    Array<{ given_name: string | null; auth_epoch: string | number | bigint; provider: "local" | "ipa"; profile: "guest" | "user" }>
+    Array<{
+      uid: string;
+      given_name: string | null;
+      auth_epoch: string | number | bigint;
+      provider: "local" | "ipa";
+      profile: "guest" | "user";
+    }>
   >`
-    SELECT given_name, auth_epoch, provider, profile FROM auth.users WHERE id = ${userId}::uuid FOR NO KEY UPDATE
+    SELECT uid, given_name, auth_epoch, provider, profile FROM auth.users WHERE id = ${userId}::uuid FOR NO KEY UPDATE
   `;
   if (!user) throw new Error("Cannot create a session for an unknown user");
+  // Verification and issuance are separate transactions; identity may have changed between them.
+  if (hasReservedEmergencyUid(user)) {
+    if (options.appDeviceId || options.knownBrowser?.method === "cloud_login") throw new SessionAppDeviceInactiveError();
+    if (options.knownBrowser?.method === "passkey") throw new HTTPException(401, { message: "Sign-in could not be completed." });
+  }
   const issuedAt = new Date();
   const expiresAt = new Date(issuedAt.getTime() + options.ttlSeconds * 1_000);
   if (!(await isAccountCategoryAllowed(user, tx)))
