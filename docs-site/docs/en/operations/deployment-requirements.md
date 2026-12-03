@@ -908,6 +908,13 @@ see [Shared application databases](/en/docs/operations/runtime-configuration#sha
 server reachable for execution and deletion; changing the URL does not migrate
 databases. Code without database calls continues to run without RSQL.
 
+Application database imports use the shared RSQL connection. An application
+must configure a positive storage quota on a private candidate database before
+streaming an import; that quota also bounds the uploaded SQLite file. Keep the
+RSQL import request timeout at least as large as the application's documented
+transfer deadline (`exportMs`). Failed or cancelled uploads keep the candidate
+private until the application verifies or removes it.
+
 Chat jobs share runner admission and execution budgets. Their fixed wall-clock
 budget includes queue and approval time; the JSON bridge also limits each file
 or capability transfer, including base64 overhead. See
