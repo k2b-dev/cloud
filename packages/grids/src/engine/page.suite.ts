@@ -52,6 +52,24 @@ export function pageSuite(host: Host) {
       expect(grouped.groups[1]!.sums.gross_total).toBe(25787);
     });
 
+    test("a page names both sides of a finalised reversal by their numbers, wherever the other side is", async () => {
+      const { base, ids } = await invoices();
+      const original = ids[0]!;
+      const reversal = await base.reverse(ben, "invoice", original, { kind: "reversal" });
+      // a reversal still a draft cancels nothing yet
+      expect((await tablePage(base, "invoice", {})).reversals).toEqual({});
+      await base.finalise(ben, "invoice", reversal);
+      const numberOf = async (id: number) => String((await base.get("invoice", id))!.number);
+      const page = await tablePage(base, "invoice", {});
+      expect(page.reversals).toEqual({ [original]: await numberOf(reversal), [reversal]: await numberOf(original) });
+      // each side alone on a page still names the other
+      const only = (id: number) => tablePage(base, "invoice", { filters: [{ field: "id", in: [id] }] });
+      expect((await only(reversal)).reversals).toEqual({ [reversal]: await numberOf(original) });
+      expect((await only(original)).reversals).toEqual({ [original]: await numberOf(reversal) });
+      expect((await only(ids[1]!)).reversals).toEqual({});
+      expect((await tablePage(base, "customer", {})).reversals).toEqual({});
+    });
+
     test("a record someone changed since a screen read it is not overwritten", async () => {
       const { base, ids } = await invoices();
       const draft = ids[1]!;

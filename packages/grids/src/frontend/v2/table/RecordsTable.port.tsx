@@ -26,6 +26,8 @@ export type RecordsTableProps = {
   /** The view's first page: which columns hold a value is read from it alone, so the columns stay as pages load. */
   sample: Row[];
   groups: PageGroup[];
+  /** The number on the other side of a finalised reversal, by record id (the pages' `reversals`). */
+  reversals: Record<string, string>;
   /** The field the rows are grouped by now. */
   grouped?: string;
   /** The field the rows are ordered by now, and whether downwards. */
@@ -72,12 +74,16 @@ export default function RecordsTable(props: RecordsTableProps) {
   // a column without a value on any loaded row says nothing and takes the room of the row's deeds; numbers and running
   // numbers keep theirs ("–" says the value is still to come)
   // the row's link stands in the first text or reference of the table, always, also when it is empty on a page
-  const lead = createMemo(() => leadOf(cellFields(props.table)));
+  // the link of a reversal to its original stands in the state ("Storno zu 00209"), not in a column of its own
+  const cells = createMemo(() =>
+    cellFields(props.table).filter((field) => !(props.table.reversal && field.name === "reverses_id" && props.grouped !== field.name)),
+  );
+  const lead = createMemo(() => leadOf(cells()));
   // a column without a value on the view's first page says nothing and takes the room of the row's deeds; numbers and
   // running numbers keep theirs ("–" says the value is still to come). The view's first page decides, so later pages
   // never move the columns or the links.
   const fields = createMemo(() =>
-    cellFields(props.table).filter(
+    cells().filter(
       (field) =>
         field === lead() ||
         numeric(field) ||
@@ -101,6 +107,16 @@ export default function RecordsTable(props: RecordsTableProps) {
     field.type === "date" ? day(row[field.name], field.time) : valueText(field, row[field.name], props.words);
   const title = (row: Row) => recordTitle(props.table, row, props.words.titles);
   const final = (row: Row) => row.state === "final";
+  // a finalised reversal names the original it cancels, a cancelled original the reversal: by the number's own part,
+  // without the table's prefix, as the mockup writes them ("Storno zu 00209", "Storniert durch 00211")
+  const other = (row: Row) => (final(row) ? props.reversals[String(row.id)] : undefined);
+  const isReversal = (row: Row) => row.reverses_id !== null && row.reverses_id !== undefined;
+  const reversed = (row: Row) => Boolean(other(row)) && !isReversal(row);
+  const prefix = () => {
+    const field = props.table.fields.find((entry) => entry.name === props.table.finalise?.sequence);
+    return field?.type === "sequence" ? field.prefix : "";
+  };
+  const short = (number: string) => (prefix() && number.startsWith(prefix()) ? number.slice(prefix().length) : number);
   const allSelected = () => {
     const chosen = props.rows.filter((row) => props.selected.has(row.id as number)).length;
     return chosen > 0 && chosen === props.rows.length ? true : chosen > 0 ? ("mixed" as const) : false;
@@ -171,6 +187,35 @@ export default function RecordsTable(props: RecordsTableProps) {
     );
   };
 
+  /** The row's state (`.state`): a dot and a word, a reversal with its original, a cancelled original struck through. */
+  const State = (cell: { row: Row }) => (
+    <Switch
+      fallback={
+        <span class="gv-state" data-final={final(cell.row) ? "" : undefined}>
+          <Show when={!final(cell.row)}>
+            <span class="gv-dot" />
+          </Show>
+          {final(cell.row) ? props.t.stateFinal : props.t.stateDraft}
+        </span>
+      }
+    >
+      <Match when={reversed(cell.row)}>
+        <span class="gv-state" data-void="">
+          <b>{props.t.reversed}</b>
+          <span class="gv-tiny">{props.t.reversedBy({ number: short(other(cell.row)!) })}</span>
+        </span>
+      </Match>
+      <Match when={other(cell.row)}>
+        {(number) => (
+          <span class="gv-state" data-final="">
+            {props.t.reversalOf}
+            <span class="gv-mono">{short(number())}</span>
+          </span>
+        )}
+      </Match>
+    </Switch>
+  );
+
   const Cell = (cell: { field: Field; row: Row }) => (
     <Switch fallback={<td>{text(cell.field, cell.row)}</td>}>
       <Match when={cell.field === lead()}>
@@ -209,7 +254,10 @@ export default function RecordsTable(props: RecordsTableProps) {
         </td>
       </Match>
       <Match when={numeric(cell.field)}>
-        <td class="gv-num" data-muted={typeof cell.row[cell.field.name] !== "number" || !cell.row[cell.field.name] ? "" : undefined}>
+        <td
+          class="gv-num"
+          data-muted={typeof cell.row[cell.field.name] !== "number" || !cell.row[cell.field.name] || reversed(cell.row) ? "" : undefined}
+        >
           {text(cell.field, cell.row) || "–"}
         </td>
       </Match>
@@ -291,12 +339,7 @@ export default function RecordsTable(props: RecordsTableProps) {
                       <>
                         <Show when={stateBefore() === field}>
                           <td>
-                            <span class="gv-state" data-final={final(row) ? "" : undefined}>
-                              <Show when={!final(row)}>
-                                <span class="gv-dot" />
-                              </Show>
-                              {final(row) ? props.t.stateFinal : props.t.stateDraft}
-                            </span>
+                            <State row={row} />
                           </td>
                         </Show>
                         <Cell field={field} row={row} />
@@ -304,7 +347,9 @@ export default function RecordsTable(props: RecordsTableProps) {
                     )}
                   </For>
                   <Show when={stateBefore() === null}>
-                    <td>{final(row) ? props.t.stateFinal : props.t.stateDraft}</td>
+                    <td>
+                      <State row={row} />
+                    </td>
                   </Show>
                   <td>
                     <span class="gv-acts">{props.actions(row, title(row))}</span>

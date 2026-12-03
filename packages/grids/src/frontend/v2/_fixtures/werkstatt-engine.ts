@@ -186,14 +186,18 @@ export async function werkstattEngine(options: { names?: string[] } = {}): Promi
   const ids = new Map<string, number>();
   for (const invoice of [...INVOICES].reverse()) {
     now = `${invoice.date}T09:00:00.000Z`;
-    const id = await engine.insert(anna, "rechnungen", {
-      kunde: customers.get(invoice.customer.id)!,
-      datum: invoice.date,
-      zustaendig: ["account:anna"],
-      positionen: LINES[invoice.id] ?? [
-        { bezeichnung: "Werkstattleistung", menge: 1_000, einzelpreis: invoice.net * 100, ust_satz: 1_900 },
-      ],
-    });
+    // a reversal is made from its original, as the record page makes it (mockup: 00211 cancels 00209)
+    const original = invoice.state === "reversal" ? ids.get(`re-${invoice.link}`) : undefined;
+    const id = original
+      ? await engine.reverse(anna, "rechnungen", original, { datum: invoice.date })
+      : await engine.insert(anna, "rechnungen", {
+          kunde: customers.get(invoice.customer.id)!,
+          datum: invoice.date,
+          zustaendig: ["account:anna"],
+          positionen: LINES[invoice.id] ?? [
+            { bezeichnung: "Werkstattleistung", menge: 1_000, einzelpreis: invoice.net * 100, ust_satz: 1_900 },
+          ],
+        });
     ids.set(invoice.id, id);
     if (invoice.state === "draft" || invoice.gross === undefined) continue;
     const net = Number((await engine.get("rechnungen", id))!.netto);

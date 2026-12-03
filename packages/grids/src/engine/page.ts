@@ -35,6 +35,12 @@ export type Page = {
   groups: PageGroup[];
   /** Titles of the records the page's references (and reference groups) point to, by field and record id. */
   titles: Record<string, Record<string, string>>;
+  /**
+   * The number on the other side of a finalised reversal, by record id: for a reversal on the page the number of the
+   * original it cancels, for an original on the page the number of the reversal that cancelled it. Empty for a table
+   * without a reversal rule.
+   */
+  reversals: Record<string, string>;
 };
 
 /** The platform's page sizes and the bounds that keep one page one cheap statement. */
@@ -159,6 +165,15 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
       `'${f.name}', json((SELECT json_group_object(id, ${q(title)}) FROM ${q(f.table)} WHERE id IN (SELECT ${q(f.name)} FROM pg${keys})))`,
     ];
   });
+  // Both sides of the finalised reversals the page's rows take part in, each by its number; `reverses_id` is indexed as
+  // every reference is, so the original's side reads only the page's ids.
+  const number = t.rules.reversal && t.rules.finalise ? q(t.rules.finalise.sequenceField) : undefined;
+  const reversals = number
+    ? `json((SELECT json_group_object(id, n) FROM (
+        SELECT p.id AS id, o.${number} AS n FROM pg p JOIN ${q(table)} o ON o.id = p.reverses_id WHERE p.state = 'final'
+        UNION ALL
+        SELECT r.reverses_id, r.${number} FROM ${q(table)} r WHERE r.state = 'final' AND r.reverses_id IN (SELECT id FROM pg))))`
+    : "json('{}')";
   // rsql's SQLite drops the JSON mark of a value that comes out of a subquery; json(…) sets it again, so the parts nest.
   const sql = `WITH b AS (${base.selectSql(table)}), f AS (SELECT * FROM b${where.length ? ` WHERE ${where.join(" AND ")}` : ""}),
     pg AS (SELECT * FROM f ORDER BY ${order} LIMIT ${bind(limit)} OFFSET ${bind(offset)})
@@ -167,7 +182,8 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
       'matching', (SELECT count(*) FROM f),
       'groups', ${groups},
       'rows', json((SELECT json_group_array(json_object(${rowObject})) FROM pg)),
-      'titles', json_object(${titles.join(", ")})
+      'titles', json_object(${titles.join(", ")}),
+      'reversals', ${reversals}
     ) AS page`;
   let raw: unknown;
   try {
@@ -182,6 +198,7 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
     groups: Record<string, unknown>[];
     rows: Row[];
     titles: Record<string, Record<string, string>>;
+    reversals: Record<string, string>;
   };
   const booleans = t.fields.filter((f) => f.type === "boolean").map((f) => f.name);
   return {
@@ -197,5 +214,6 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
       return row;
     }),
     titles: page.titles,
+    reversals: page.reversals,
   };
 }

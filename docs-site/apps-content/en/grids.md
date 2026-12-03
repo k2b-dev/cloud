@@ -5,7 +5,7 @@ section: Work
 order: 140
 description: Structured data with bases, Views, Forms, Custom Apps, documents, and workflows.
 tags: [grids, tables, workflows]
-updated: 2026-12-01
+updated: 2026-12-03
 ---
 
 # Grids
@@ -433,6 +433,11 @@ may supply a title or a replacement document; they cannot change that link or
 break the reversal rule. Finalize the draft separately to assign its own
 number. A draft cannot be reversed, and an original can have only one reversal.
 Deleting a reversal draft frees the original for a new reversal.
+A page of records (`POST …/records/query`) names both sides of each finalized
+reversal in `reversals`, keyed by record ID: a reversal maps to its original's
+number, and a reversed original maps to its reversal's number. The table view
+shows a finalized reversal as "Reversal of 00209" and its original as
+struck-through "Reversed by 00211", without the number's prefix.
 
 `GET …/records/:record/history` requires Read and remains available after
 deletion. It returns `{ "entries": [...], "next": 42 }`, oldest first, with
