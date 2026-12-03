@@ -17,6 +17,12 @@ jobs yet. Stored holds alone do not enforce protection on the existing
 engine's delete, schema-change, backup-cleanup or restore paths. Enable those
 controls only after every affected path uses the shared guards.
 
+Table protection also requires a stable engine table identity. The current
+UI table ID is a reusable table name, so it cannot safely bind retention or
+holds across removal and recreation. This integration is blocked until the
+engine provides a persistent table incarnation. Use a base-wide hold for
+historical contents of removed tables once enforcement is integrated.
+
 ## Store one period per table
 
 A table has one minimum period of 1–36,500 days. There is no default. An
@@ -62,7 +68,9 @@ write rolls back the domain change.
 
 Lists default to 100 entries and accept at most 1,000. They return an opaque,
 exclusive `next` cursor and read one extra entry to detect another page.
-Policy pages sort by table identifier; hold pages sort by UUID. A table hold
+Policy pages sort by table identifier; hold pages sort by `(created_at, id)`.
+Hold cursors retain Postgres timestamp precision, including microseconds,
+and remain usable after the cursor hold is released. A table hold
 list includes base-wide holds that also cover that table. Authorization and
 filtering precede the page limit. Each authorized policy read or list uses
 two Postgres statements; ordinary live delivery adds no SQL.

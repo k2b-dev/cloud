@@ -210,6 +210,32 @@ describe("Grids v2 retention foundations", () => {
     expect(b.data.next).toBeNull();
   });
 
+  retentionTest("hold pages follow creation time and UUID ties without losing Postgres microseconds", async () => {
+    const id = await fixture();
+    const ids = ["f0000000-0000-4000-8000-000000000001", "e0000000-0000-4000-8000-000000000002", "d0000000-0000-4000-8000-000000000003"];
+    for (const [index, holdId] of ids.entries()) {
+      expect((await createHold(id, { ...holdInput(), id: holdId }, caller)).ok).toBe(true);
+      const stamp = index === 0 ? "2026-01-01T00:00:00.000001Z" : "2026-01-01T00:00:00.000002Z";
+      await sql`UPDATE grids.v2_preservation_holds SET created_at=${stamp}::timestamptz WHERE id=${holdId}::uuid`;
+    }
+    const first = await listHolds(id, { limit: 1 }, caller);
+    if (!first.ok || !first.data.next) throw new Error("Missing chronological hold cursor");
+    expect(first.data.entries.map((hold) => hold.id)).toEqual([ids[0]!]);
+    const second = await listHolds(id, { limit: 1, after: first.data.next }, caller);
+    if (!second.ok || !second.data.next) throw new Error("Missing tied hold cursor");
+    expect(second.data.entries.map((hold) => hold.id)).toEqual([ids[2]!]);
+    expect((await releaseHold(id, ids[2]!, { reason: "Release the cursor row" }, caller)).ok).toBe(true);
+    const third = await listHolds(id, { limit: 1, after: second.data.next }, caller);
+    expect(third).toMatchObject({ ok: true, data: { entries: [{ id: ids[1]! }], next: null } });
+    const all = await listHolds(id, { status: "all" }, caller);
+    expect(all.ok && all.data.entries.map((hold) => hold.id)).toEqual([ids[0]!, ids[2]!, ids[1]!]);
+    const indexes = await sql<{ indexname: string; indexdef: string }[]>`SELECT indexname,indexdef FROM pg_indexes
+      WHERE schemaname='grids' AND tablename='v2_preservation_holds' AND indexname<>'v2_preservation_holds_pkey' ORDER BY indexname`;
+    expect(indexes.map((index) => index.indexname)).toEqual(["v2_holds_active_created", "v2_holds_created"]);
+    expect(indexes.every((index) => index.indexdef.includes("(base_id, created_at, id)"))).toBe(true);
+    expect(indexes[0]?.indexdef).toContain("WHERE (released_at IS NULL)");
+  });
+
   retentionTest("concurrent policy updates serialize and exactly one expected revision wins", async () => {
     const id = await fixture();
     const results = await Promise.all([10, 20].map((minimumDays) => setRetentionPolicy(id, "entry", { revision: 0, minimumDays }, caller)));
@@ -377,12 +403,17 @@ describe("Grids v2 retention foundations", () => {
     const id = await fixture();
     await setRetentionPolicy(id, "entry", { revision: 0, minimumDays: 30 }, caller);
     await createHold(id, holdInput(), caller);
+    await createHold(id, holdInput(), caller);
+    const first = await listHolds(id, { limit: 1 }, caller);
+    if (!first.ok || !first.data.next) throw new Error("Missing metered hold cursor");
     const meter = await meterSql();
     try {
       for (const read of [
         () => getRetentionPolicy(id, "entry", caller),
         () => listRetentionPolicies(id, {}, caller),
         () => listHolds(id, {}, caller),
+        () => listHolds(id, { after: first.data.next ?? undefined }, caller),
+        () => listHolds(id, { status: "released" }, caller),
       ]) {
         const statements = await meter.during(async () => {
           expect((await read()).ok).toBe(true);

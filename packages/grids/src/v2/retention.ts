@@ -64,20 +64,16 @@ const holdView = (row: HoldRow): Hold => ({
   releaseReason: row.release_reason,
 });
 const Uuid = z.string().uuid();
-const Cursor = z.object({ base: Uuid, kind: z.enum(["policy", "hold"]), key: z.string().min(1).max(63) }).strict();
-const encode = (base: string, kind: "policy" | "hold", key: string) =>
-  Buffer.from(JSON.stringify({ base, kind, key })).toString("base64url");
-function afterKey(after: string | undefined, base: string, kind: "policy" | "hold"): Result<string | null> {
+const Cursor = z.discriminatedUnion("kind", [
+  z.object({ base: Uuid, kind: z.literal("policy"), key: RetentionTableSchema }).strict(),
+  z.object({ base: Uuid, kind: z.literal("hold"), at: z.string().datetime({ offset: true }), id: Uuid }).strict(),
+]);
+const encode = (cursor: z.infer<typeof Cursor>) => Buffer.from(JSON.stringify(cursor)).toString("base64url");
+function afterCursor(after: string | undefined, base: string): Result<z.infer<typeof Cursor> | null> {
   if (!after) return ok(null);
   try {
     const cursor = Cursor.safeParse(JSON.parse(Buffer.from(after, "base64url").toString()));
-    if (
-      cursor.success &&
-      cursor.data.base === base &&
-      cursor.data.kind === kind &&
-      (kind === "policy" ? RetentionTableSchema : Uuid).safeParse(cursor.data.key).success
-    )
-      return ok(cursor.data.key);
+    if (cursor.success && cursor.data.base === base) return ok(cursor.data);
   } catch {
     /* Invalid tokens never reach SQL. */
   }
@@ -148,12 +144,17 @@ export async function listRetentionPolicies(
   if (!parsed.success) return fail(err.badInput("Invalid retention page."));
   const allowed = await mayRead(baseId, caller);
   if (!allowed.ok) return allowed;
-  const after = afterKey(parsed.data.after, baseId, "policy");
+  const after = afterCursor(parsed.data.after, baseId);
   if (!after.ok) return after;
+  if (after.data && after.data.kind !== "policy") return fail(err.badInput("Invalid retention cursor."));
+  const key = after.data?.key ?? null;
   const rows = await sql<PolicyRow[]>`SELECT * FROM grids.v2_retention_policies WHERE base_id=${baseId}::uuid
-    AND (${after.data}::text IS NULL OR table_name>${after.data}) ORDER BY table_name LIMIT ${parsed.data.limit + 1}`;
+    AND (${key}::text IS NULL OR table_name>${key}) ORDER BY table_name LIMIT ${parsed.data.limit + 1}`;
   const entries = rows.slice(0, parsed.data.limit).map(policyView);
-  return ok({ entries, next: rows.length > parsed.data.limit ? encode(baseId, "policy", entries.at(-1)!.table) : null });
+  return ok({
+    entries,
+    next: rows.length > parsed.data.limit ? encode({ base: baseId, kind: "policy", key: entries.at(-1)!.table }) : null,
+  });
 }
 
 /** Versioned table policy. Disabling keeps its revision, preventing a stale write after disable/re-enable. */
@@ -193,15 +194,23 @@ export async function listHolds(baseId: string, input: HoldPageInput, caller: Ba
   if (!parsed.success) return fail(err.badInput("Invalid hold page."));
   const allowed = await mayRead(baseId, caller);
   if (!allowed.ok) return allowed;
-  const after = afterKey(parsed.data.after, baseId, "hold");
+  const after = afterCursor(parsed.data.after, baseId);
   if (!after.ok) return after;
+  if (after.data && after.data.kind !== "hold") return fail(err.badInput("Invalid retention cursor."));
   const { status, table, limit } = parsed.data;
-  const rows = await sql<HoldRow[]>`SELECT * FROM grids.v2_preservation_holds WHERE base_id=${baseId}::uuid
-    AND (${after.data}::uuid IS NULL OR id>${after.data}::uuid)
-    AND (${status}='all' OR (${status}='active' AND released_at IS NULL) OR (${status}='released' AND released_at IS NOT NULL))
-    AND (${table ?? null}::text IS NULL OR table_name IS NULL OR table_name=${table ?? null}) ORDER BY id LIMIT ${limit + 1}`;
+  const seek = after.data ? sql`(created_at,id)>(${after.data.at}::timestamptz,${after.data.id}::uuid)` : sql`true`;
+  const state = status === "active" ? sql`released_at IS NULL` : status === "released" ? sql`released_at IS NOT NULL` : sql`true`;
+  // Date loses Postgres microseconds. The cursor keeps the exact UTC stamp, independently of the public DTO.
+  const rows = await sql<(HoldRow & { cursor_at: string })[]>`SELECT *,
+    to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_at
+    FROM grids.v2_preservation_holds WHERE base_id=${baseId}::uuid AND ${seek} AND ${state}
+    AND (${table ?? null}::text IS NULL OR table_name IS NULL OR table_name=${table ?? null}) ORDER BY created_at,id LIMIT ${limit + 1}`;
   const entries = rows.slice(0, limit).map(holdView);
-  return ok({ entries, next: rows.length > limit ? encode(baseId, "hold", entries.at(-1)!.id) : null });
+  const last = rows[Math.min(rows.length, limit) - 1];
+  return ok({
+    entries,
+    next: rows.length > limit && last ? encode({ base: baseId, kind: "hold", at: last.cursor_at, id: last.id }) : null,
+  });
 }
 
 /** Foundation only: no route mounts these mutations before engine guards enforce their protection. */

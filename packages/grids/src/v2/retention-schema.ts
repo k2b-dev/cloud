@@ -26,8 +26,7 @@ export async function defineRetentionSchema(db: SQL): Promise<void> {
       OR (released_at IS NOT NULL AND released_by IS NOT NULL AND release_reason IS NOT NULL AND released_at>=created_at))
   )`.simple();
   await createIndexes(db, "grids.v2_preservation_holds", [
-    { name: "v2_holds_base", definition: "(base_id,id)" },
-    { name: "v2_holds_active", definition: "(base_id,id) WHERE released_at IS NULL" },
-    { name: "v2_holds_table", definition: "(base_id,table_name,id)" },
+    { name: "v2_holds_created", definition: "(base_id,created_at,id)" },
+    { name: "v2_holds_active_created", definition: "(base_id,created_at,id) WHERE released_at IS NULL" },
   ]);
 }
