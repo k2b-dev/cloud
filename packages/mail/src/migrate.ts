@@ -54,6 +54,11 @@ const log = logger("mail:migrate");
 // Called only by the non-awaited startup build sequence; never inside migrate().
 export const buildMessageRepairIndexes = async (db: SqlClient = sql) => {
   try {
+    const names = MESSAGE_REPAIR_INDEXES.map((index) => `${index.table.split(".")[0]}.${index.name}`);
+    const [indexes] = await db<{ ready: boolean }[]>`SELECT bool_and(EXISTS (
+      SELECT 1 FROM pg_index WHERE indexrelid = to_regclass(name) AND indisvalid AND indisready AND indislive
+    )) AS ready FROM jsonb_array_elements_text(${names}::jsonb) AS indexes(name)`;
+    if (indexes?.ready) return "ready" as const;
     // The platform lease serializes builds on this table. Mail's existing lease also
     // excludes its expression/partial builds on other tables across replicas.
     const mutex = indexBuildMutex();

@@ -16,7 +16,7 @@ import { hydrateMessageFromSource } from "./message-hydration";
 import { inspectMessage } from "./message-inspector";
 import { MAX_HYDRATION_HTML_LENGTH } from "./message-text-projection";
 import { missingMessageTextSql, repairMailboxMessageTexts, repairMessageText } from "./message-text-repair";
-import { getMessage, listConversationMessageDetails, messageDetailReadQuery } from "./messages";
+import { conversationMessageDetailsQuery, getMessage, listConversationMessageDetails, messageDetailReadQuery } from "./messages";
 import { getOperatorActionEligibility } from "./operator-actions";
 import {
   estimateHydrationWorkingSet,
@@ -27,6 +27,15 @@ import {
 } from "./processing-memory-budget";
 
 const suite = suiteFor("database", "nats", "valkey");
+
+type PlanNode = {
+  "Node Type": string;
+  "Relation Name"?: string;
+  Alias?: string;
+  "Actual Rows": number;
+  "Actual Loops": number;
+  Plans?: PlanNode[];
+};
 
 suite("Mail multipart source to authorized reader", () => {
   let context: MailRequestContext;
@@ -173,6 +182,15 @@ suite("Mail multipart source to authorized reader", () => {
     expect(await buildMessageRepairIndexes()).toBe("built");
     expect(await buildMessageRepairIndexes()).toBe("ready");
     await sql`ANALYZE mail.message_contents`.simple();
+    const [conversation] = await sql<{ id: string }[]>`INSERT INTO mail.conversations
+      (short_id, mailbox_id, subject, latest_message_at)
+      VALUES (${testShortId()}, ${mailbox.data.id}::uuid, 'Bounded conversation plan', ${new Date("2026-12-01T10:00:00Z")}) RETURNING id`;
+    if (!conversation) throw new Error("Missing fixture conversation");
+    await sql`INSERT INTO mail.conversation_messages (conversation_id, message_id, position)
+      SELECT ${conversation.id}::uuid, id, row_number() OVER (ORDER BY id) - 1
+      FROM mail.message_contents WHERE mailbox_id = ${mailbox.data.id}::uuid
+        AND short_id IN (SELECT value FROM jsonb_array_elements_text(${shortIds.slice(0, 12)}::jsonb))`;
+    await sql`ANALYZE mail.conversation_messages`.simple();
     const eligibility = () =>
       getOperatorActionEligibility({
         mailboxId: mailbox.data.id,
@@ -190,6 +208,22 @@ suite("Mail multipart source to authorized reader", () => {
     expect((await eligibility()).eligible).toBe(false);
     const db = await sql.reserve();
     try {
+      await db`SET join_collapse_limit = 8`.simple();
+      const limit = 3;
+      const [conversationPlan] = await db<{ "QUERY PLAN": { Plan: PlanNode }[] }[]>`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)
+        ${conversationMessageDetailsQuery({ mailboxId: mailbox.data.id, conversationId: conversation.id, limit })}`;
+      const root = conversationPlan?.["QUERY PLAN"][0]?.Plan;
+      if (!root) throw new Error("Missing conversation execution plan");
+      const nodes = [root];
+      for (const node of nodes) nodes.push(...(node.Plans ?? []));
+      const messageScans = nodes.filter((node) => node["Relation Name"] === "message_contents");
+      expect(messageScans.length).toBeGreaterThan(0);
+      expect(messageScans.some((node) => node["Node Type"] === "Seq Scan")).toBe(false);
+      const detailScans = messageScans.filter((node) => node.Alias === "mc");
+      expect(detailScans.length).toBeGreaterThan(0);
+      for (const node of detailScans) expect(node["Actual Rows"] * node["Actual Loops"]).toBeLessThanOrEqual(limit);
+      expect(root["Actual Rows"]).toBe(limit);
+      console.info("Bounded conversation detail plan:", JSON.stringify(conversationPlan));
       // Check the actual projection used by getMessage and conversation reads. CASE
       // prevents the planner evaluating the full trim before its cheap prefix guard.
       const detailPlan = JSON.stringify(
@@ -250,6 +284,7 @@ suite("Mail multipart source to authorized reader", () => {
           .catch(() => undefined);
       }
       await db`RESET plan_cache_mode`.simple();
+      await db`RESET join_collapse_limit`.simple();
       db.release();
     }
   }, 60_000);

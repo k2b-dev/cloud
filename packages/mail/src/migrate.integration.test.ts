@@ -594,6 +594,14 @@ suite("mail baseline schema", () => {
     }
     expect(await building).toBe("built");
     expect(await buildMessageRepairIndexes()).toBe("ready");
+    const otherTableBuild = await mutex.acquire({ resource: "mail-indexes" });
+    if (!otherTableBuild) throw new Error("Missing fixture index-build lease");
+    try {
+      // Valid indexes need no lease and must not defer later startup work as busy.
+      expect(await buildMessageRepairIndexes()).toBe("ready");
+    } finally {
+      await mutex.release(otherTableBuild);
+    }
     for (const index of MESSAGE_REPAIR_INDEXES) {
       const [state] = await sql<{ valid: boolean }[]>`SELECT indisvalid AS valid FROM pg_index
         WHERE indexrelid = to_regclass(${`mail.${index.name}`})`;

@@ -1268,7 +1268,9 @@ const messageDetailDeliveryJoin = () => sql`
   LEFT JOIN mail.outbox_submissions delivery ON delivery.message_id = mc.id
 `;
 
-/** The reader projection and its joins, shared by initial reads and the repair reread. */
+/** Single-message reads and repair rereads only: do not append a conversation join.
+ * These seven joins already reach the default join_collapse_limit with mc. A ninth
+ * item can leave mc unbounded; conversation reads must join selected_messages first. */
 export const messageDetailReadQuery = (preferredFolderId?: string | null) => sql`
   SELECT ${messageDetailSelect()} FROM mail.message_contents mc
   ${messageSummaryJoins(preferredFolderId)}
@@ -1304,6 +1306,31 @@ const repairMissingMessageText = async ({
   return current ? rows.map((row) => (row.id === current.id ? current : row)) : rows.filter((row) => row.id !== legacy.id);
 };
 
+export const conversationMessageDetailsQuery = (params: {
+  mailboxId: string;
+  conversationId: string;
+  preferredFolderId?: string | null;
+  limit: number;
+}) => sql`
+    WITH selected_messages AS (
+      SELECT conversation_message.message_id
+      FROM mail.conversation_messages conversation_message
+      JOIN mail.message_contents content ON content.id = conversation_message.message_id
+      WHERE conversation_message.conversation_id = ${params.conversationId}::uuid
+        AND content.mailbox_id = ${params.mailboxId}::uuid
+      ORDER BY content.internal_date DESC, content.id DESC
+      LIMIT ${params.limit}
+    )
+    SELECT ${messageDetailSelect()}
+    FROM selected_messages selected_message
+    JOIN mail.message_contents mc ON mc.id = selected_message.message_id
+    ${messageSummaryJoins(params.preferredFolderId)}
+    ${messageDetailAddressJoin()}
+    ${messageDetailAttachmentJoin()}
+    ${messageDetailDeliveryJoin()}
+    ORDER BY mc.internal_date, mc.id
+`;
+
 export const listConversationMessageDetails = async (params: {
   context: MailRequestContext;
   mailboxId: string;
@@ -1323,20 +1350,12 @@ export const listConversationMessageDetails = async (params: {
   const visible = await requireVisibleConversation(visibility, params.conversationId);
   if (!visible.ok) return visible;
   const limit = Math.min(Math.max(Math.floor(params.limit ?? 50), 1), 100);
-  const rows = await sql<DbMessageDetail[]>`
-    WITH selected_messages AS (
-      SELECT conversation_message.message_id
-      FROM mail.conversation_messages conversation_message
-      JOIN mail.message_contents content ON content.id = conversation_message.message_id
-      WHERE conversation_message.conversation_id = ${params.conversationId}::uuid
-        AND content.mailbox_id = ${params.mailboxId}::uuid
-      ORDER BY content.internal_date DESC, content.id DESC
-      LIMIT ${limit}
-    )
-    ${messageDetailReadQuery(params.preferredFolderId)}
-    JOIN selected_messages selected_message ON mc.id = selected_message.message_id
-    ORDER BY mc.internal_date, mc.id
-  `;
+  const rows = await sql<DbMessageDetail[]>`${conversationMessageDetailsQuery({
+    mailboxId: params.mailboxId,
+    conversationId: params.conversationId,
+    preferredFolderId: params.preferredFolderId,
+    limit,
+  })}`;
   return attachMessageMetadata(
     params.context,
     params.mailboxId,
