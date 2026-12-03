@@ -26,7 +26,7 @@ afterAll(async () => {
 });
 
 const withPage = async (
-  kind: "chat" | "list" | "bare" | "detail" | "nofab" | "twin" | "quiet" | "linked",
+  kind: "chat" | "list" | "bare" | "detail" | "nofab" | "twin" | "quiet" | "linked" | "folder",
   width: number,
   run: (page: Page) => Promise<void>,
 ) => {
@@ -102,6 +102,37 @@ test("390: a head with only a quiet line and its search gives way, and the host 
     await page.keyboard.type("Büro");
     await page.keyboard.press("Enter");
     expect(await page.evaluate(() => window.__k2Searched)).toBe("Büro");
+  });
+}, 30_000);
+
+test("390: a folder's head of path and search leaves only its quiet toolbar, at the head's height, and the host reaches the search", async () => {
+  await withPage("folder", 390, async (page) => {
+    // no empty row above the toolbar: the path and the folded search gave way to the host's bar
+    const rows = await page.evaluate(() => {
+      const bar = document.querySelector('[data-slot="head"] > .k2-bar')!.getBoundingClientRect();
+      const toolbar = document.querySelector('[data-slot="head"] .k2-fbar')!.getBoundingClientRect();
+      return { top: Math.round(toolbar.top - bar.top), bar: Math.round(bar.height), toolbar: Math.round(toolbar.height) };
+    });
+    expect(rows.top).toBe(0);
+    expect(rows.bar).toBeLessThanOrEqual(rows.toolbar + 1);
+    expect(rows.toolbar).toBeGreaterThan(40);
+    await page.getByText("13 Einträge · 182 MB", { exact: true }).waitFor({ state: "visible" });
+    expect(await page.locator('[data-slot="head"] .k2-path').isVisible()).toBe(false);
+    await page.evaluate(() =>
+      document
+        .querySelector<HTMLInputElement>('[data-k2-host-search] [data-slot="head"] [data-k2-part="Input"][data-search] > input')!
+        .focus(),
+    );
+    await page.keyboard.type("Angebot");
+    await page.keyboard.press("Enter");
+    expect(await page.evaluate(() => window.__k2Searched)).toBe("Angebot");
+  });
+}, 30_000);
+
+test("1440: a folder's head keeps its path beside its toolbar", async () => {
+  await withPage("folder", 1440, async (page) => {
+    await page.getByRole("link", { name: "Werkstatt" }).waitFor({ state: "visible" });
+    await page.getByText("13 Einträge · 182 MB", { exact: true }).waitFor({ state: "visible" });
   });
 }, 30_000);
 
