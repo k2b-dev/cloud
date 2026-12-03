@@ -261,6 +261,35 @@ describe("Personen in the Cloud shell", () => {
       }
   }, 600_000);
 
+  test("an account's head scrolls away with its page and leaves its line", async () => {
+    // a narrow pane with a long account, and the phone: at 1440 px an account like Milan's fits without scrolling, and
+    // its head stays
+    for (const [width, open] of [
+      [1024, worstPerson],
+      [390, milan],
+    ] as const) {
+      const { context, tab, errors } = await openPeople("", { ...(width === 1024 ? worst : all), open }, width);
+      try {
+        const pane = tab.locator(".k2-pane[data-detail]");
+        await pane.locator(".k2-ohead").waitFor();
+        await pane.locator(":scope > .k2-scroll").evaluate((column) => column.scrollTo(0, column.scrollHeight));
+        await tab.locator(".k2-pane[data-detail][data-head-rolled]").waitFor();
+        await settled(tab);
+        // the page itself scrolled, under the line, and the line with the name is what stands on top there
+        expect(await pane.locator(":scope > .k2-scroll").evaluate((column) => column.scrollTop)).toBeGreaterThan(0);
+        const shown = await pane.locator(".k2-ohead-line-name").evaluate((name) => {
+          const box = name.getBoundingClientRect();
+          return document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)?.closest(".k2-ohead-line") !== null;
+        });
+        expect(shown).toBe(true);
+        if (shots) await tab.screenshot({ path: join(shots, `gerollt-person-${width}.png`) });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
   test("just above the phone, 768 px, a name still has room", async () => {
     const { context, tab, errors } = await openPeople("", all, 768);
     try {

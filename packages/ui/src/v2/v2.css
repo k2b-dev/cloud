@@ -854,6 +854,20 @@
   animation: k2-fade-end linear both;
   animation-timeline: scroll(self block);
 }
+/* A head that scrolls away (`headScrolls`) shows its line over the pane's top, which on the phone and with a way back
+   on a wide screen lies above the column, in the way back's place. A mask cuts what it covers to the column's box,
+   and Chromium cuts a scroll-driven mask there even with "no-clip", so the line would be gone: while that line shows,
+   the column does without its fade. */
+.k2-ui .k2-split > .k2-pane[data-head-rolled][data-wide-back] > .k2-scroll {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-split > .k2-pane[data-head-rolled]:has(> .k2-pane-back) > .k2-scroll {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
 .k2-ui .k2-scroll > * {
   flex: none;
 }
@@ -6666,6 +6680,11 @@
 }
 .k2-ui .k2-canvas[data-height] {
   height: var(--k2-canvas-h);
+}
+/* A drawing in its pane's flow (no height) cuts what leaves it without being a scroll box of its own: what sticks inside
+   it, such as a ported list's head, sticks to the pane's column as it scrolls (a head that scrolls away, `headScrolls`). */
+.k2-ui .k2-canvas:not([data-height]) {
+  overflow: clip;
 }
 /* A drawing that is the whole pane takes what the pane's column has left, by layout alone: nothing is measured, so the
    first render already has its final height. Below 240 px the pane scrolls instead of squeezing the drawing. */

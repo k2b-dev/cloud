@@ -225,12 +225,12 @@ describe("Gruppen in the Cloud shell", () => {
       const members = tab.getByRole("list", { name: "Mitglieder" });
       await members.getByText("Person 001").waitFor();
       expect(await members.locator(".pl-line:visible").count()).toBeLessThan(60);
-      await tab.locator(".pl-gmem").evaluate((column) => column.scrollTo(0, column.scrollHeight));
+      await tab.locator(".k2-pane[data-detail] > .k2-scroll").evaluate((column) => column.scrollTo(0, column.scrollHeight));
       await members
         .getByText(/^Person 10\d$/)
         .first()
         .waitFor();
-      await tab.locator(".pl-gmem").evaluate((column) => column.scrollTo(0, column.scrollHeight));
+      await tab.locator(".k2-pane[data-detail] > .k2-scroll").evaluate((column) => column.scrollTo(0, column.scrollHeight));
       await members.getByText("Person 312").waitFor();
 
       const search = tab.getByRole("searchbox", { name: "Mitglied suchen" });
@@ -242,6 +242,79 @@ describe("Gruppen in the Cloud shell", () => {
       expect(errors).toEqual([]);
     } finally {
       await context.close();
+    }
+  }, 60_000);
+
+  test("a group's head scrolls away: its line stays, what sticks stands under it, and the members are drawn where they show", async () => {
+    for (const width of [1440, 390]) {
+      const { context, tab, errors } = await openGroups("", { ...all, open: house }, width, page([]), houseRest);
+      try {
+        const pane = tab.locator(".k2-pane[data-detail]");
+        const members = tab.getByRole("list", { name: "Mitglieder" });
+        await members.getByText("Person 001").waitFor();
+        await pane.locator(":scope > .k2-scroll").evaluate((column) => column.scrollTo(0, 900));
+        await tab.locator(".k2-pane[data-detail][data-head-rolled]").waitFor();
+        await settled(tab);
+        const where = await pane.evaluate((element) => {
+          const box = (selector: string) => element.querySelector(selector)?.getBoundingClientRect();
+          const line = box(".k2-ohead-line")!;
+          const tabs = box(".pl-gtabs")!;
+          const head = box('.pl-sec[data-kind="members"] > header')!;
+          // what stands just under the members' head, in the middle of the list
+          const list = box(".pl-gmem")!;
+          const under = document.elementFromPoint(list.left + list.width / 2, head.bottom + 30);
+          return {
+            line: Math.round(line.bottom),
+            tabs: tabs.height > 0 ? Math.round(tabs.top) : null,
+            head: Math.round(head.top),
+            tabsEnd: Math.round(tabs.bottom),
+            row: under?.closest(".pl-line") !== null,
+            // the line is what stands on top at its name
+            shown: (() => {
+              const name = element.querySelector(".k2-ohead-line-name")!.getBoundingClientRect();
+              return document.elementFromPoint(name.left + name.width / 2, name.top + name.height / 2)?.closest(".k2-ohead-line") !== null;
+            })(),
+            // the line's deeds end before the controls of the shell's bar, which stand over its row on the phone
+            // and those controls stay on top of the line
+            bar: (() => {
+              const controls = [...document.querySelectorAll(".layout-header :is(button, a)")].filter(
+                (control) => control.getBoundingClientRect().width > 0,
+              );
+              return (
+                controls.length > 0 &&
+                controls.every((control) => {
+                  const box = control.getBoundingClientRect();
+                  return document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)?.closest(".layout-header") !== null;
+                })
+              );
+            })(),
+            clear: [...element.querySelectorAll(".k2-ohead-line-end > *")].every((deed) => {
+              const box = deed.getBoundingClientRect();
+              const bar = document.querySelector(".layout-header")?.getBoundingClientRect().left ?? Number.POSITIVE_INFINITY;
+              return box.width === 0 || box.right <= bar + 0.5;
+            }),
+          };
+        });
+        // on the phone the parts' tabs stick under the line and the members' head under them; wide, the head alone
+        if (width === 390)
+          expect(where).toEqual({
+            line: where.line,
+            tabs: where.line,
+            head: where.tabsEnd,
+            tabsEnd: where.tabsEnd,
+            row: true,
+            shown: true,
+            clear: true,
+            bar: true,
+          });
+        else expect({ head: where.head, row: where.row, shown: where.shown }).toEqual({ head: where.line, row: true, shown: true });
+        expect(await members.locator(".pl-line:visible").count()).toBeLessThan(60);
+        if (shots) await tab.screenshot({ path: join(shots, `gerollt-gruppe-${width}.png`) });
+        expect(await tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
     }
   }, 60_000);
 

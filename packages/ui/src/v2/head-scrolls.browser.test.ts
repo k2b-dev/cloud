@@ -31,7 +31,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-type Live = "server" | "render" | "attach" | "sheet" | "dialog";
+type Live = "server" | "render" | "attach" | "sheet" | "dialog" | "split";
 const withPage = async (width: number, live: Live, run: (page: Page) => Promise<void>, motion: "reduce" | "no-preference" = "reduce") => {
   const page = await browser.newPage({ viewport: { width, height: 700 }, reducedMotion: motion });
   page.setDefaultTimeout(3000);
@@ -420,6 +420,25 @@ for (const width of [1440, 390])
       await settled(page);
       expect(once(await reachable(page), "Laufzettel")).toBe(1);
       expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+    });
+  });
+
+for (const width of [1440, 390])
+  test(`${width}: beside its list, the line shows on top of the pane, also where it stands in the way back's place`, async () => {
+    await withPage(width, "split", async (page) => {
+      await page.evaluate((pane) => {
+        const column = document.querySelector<HTMLElement>(`${pane} > .k2-scroll`)!;
+        // halfway: more lies below, so the column fades at its end
+        column.scrollTop = 400;
+      }, pane);
+      await page.locator(`${pane}[data-head-rolled]`).waitFor();
+      await settled(page);
+      // what stands on top at the line's name is the line: neither the column's fade nor the way back covers it
+      const top = await page.evaluate((pane) => {
+        const name = document.querySelector<HTMLElement>(`${pane} .k2-ohead-line-name`)!.getBoundingClientRect();
+        return document.elementFromPoint(name.left + name.width / 2, name.top + name.height / 2)?.closest(".k2-ohead-line") !== null;
+      }, pane);
+      expect(top).toBe(true);
     });
   });
 

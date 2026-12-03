@@ -471,6 +471,21 @@ solid-island {
     height: 2.875rem;
     padding-right: var(--cloud-phone-bar-controls);
   }
+  /* A head that scrolls away (`Pane headScrolls`) shows its line in the way back's place once it has gone: as high as
+     the way back, its deeds end before the bar's controls as well, and the bar stays over it (the line's layer stays
+     inside the pane). */
+  .cloud-app-canvas[data-layout-authenticated]
+    .layout-header
+    + [data-k2b-page-trail]
+    + .layout-page-head
+    + .layout-content-main
+    .k2-pane[data-head-scrolls]:has(> [data-k2-part="Back"]) {
+    --k2-head-line: 2.875rem;
+    isolation: isolate;
+    & .k2-ohead-line {
+      padding-right: var(--cloud-phone-bar-controls);
+    }
+  }
 }
 
 /* Phone overviews: object navigation sits on the shell before the card.

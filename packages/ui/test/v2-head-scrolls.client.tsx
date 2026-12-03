@@ -8,9 +8,9 @@ declare global {
     /**
      * `render`: an island that Solid makes in the browser; `attach`: a server page that only attaches its workspace;
      * `sheet`: a phone's sheet that asks for a head that scrolls away, which it does not take; `dialog`: a record whose
-     * deed opens a dialog.
+     * deed opens a dialog; `split`: a record beside its list, with its way back, as a list and its detail stand.
      */
-    __headLive: "render" | "attach" | "sheet" | "dialog";
+    __headLive: "render" | "attach" | "sheet" | "dialog" | "split";
   }
 }
 
@@ -49,6 +49,41 @@ if (window.__headLive === "render") {
             ))}
           </List>
         </Pane>
+      </Workspace>
+    ),
+    root,
+  );
+} else if (window.__headLive === "split") {
+  root.replaceChildren();
+  render(
+    () => (
+      <Workspace>
+        <Pane.Split>
+          <Pane label="Einlieferungen">
+            <List label="Einlieferungen">
+              <Row lines={["EL-2611-00038", "Teilweise im Verkauf"]} />
+            </List>
+          </Pane>
+          <Pane
+            detail
+            headScrolls
+            label="Einlieferung EL-2611-00038"
+            back={{ label: "Einlieferungen", href: "#einlieferungen" }}
+            head={
+              <RecordHead
+                name="Einlieferung EL-2611-00038"
+                facts={[{ label: "Stand", value: "Teilweise im Verkauf" }]}
+                actions={<Button>Laufzettel</Button>}
+              />
+            }
+          >
+            <List label="Listen">
+              {Array.from({ length: 40 }, (_, index) => (
+                <Row lines={[`BR4${index}`, "Fertig"]} />
+              ))}
+            </List>
+          </Pane>
+        </Pane.Split>
       </Workspace>
     ),
     root,
