@@ -220,6 +220,7 @@ export type {
   SyncOpsRoutes,
   SyncOpsRoutesDependencies,
   SyncScheduleView,
+  SyncScheduleProblemView,
 } from "./sync-ops";
 
 export { latestTopicCursor } from "./topic-cursor";

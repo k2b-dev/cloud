@@ -136,6 +136,7 @@ export function planSchemaChange(current: BaseSchema, requested: BaseSchema): Pl
       { sql: "DELETE FROM grids_sequences WHERE name LIKE ? ESCAPE '\\'", params: [`${name.replace(/_/g, "\\_")}.%`] },
       { sql: SEQUENCES_KEEP },
       { sql: "DELETE FROM grids_views WHERE table_name = ?", params: [name] },
+      { sql: "DELETE FROM grids_meta WHERE key = 'display:' || ?", params: [name] },
     );
   }
 

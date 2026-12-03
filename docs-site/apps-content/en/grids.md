@@ -446,6 +446,8 @@ replaces, including records deleted there and tables absent from the backup.
 New records may therefore skip numbers; these IDs are independent of the
 gapless numbers assigned on finalization. Retained history stays attached to
 its original ID, and an old record link cannot identify a different new record.
+Removing a v2 table also removes its saved views and display settings. A new
+table with that name starts without those settings.
 
 ### Control record changes
 

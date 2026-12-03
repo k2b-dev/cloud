@@ -47,6 +47,8 @@ export const codeCheckerMessages = i18n.define({
       duplicate_route: "This route is already registered.",
       static_title: "The title must be constant plain text of 1–200 characters, without markup, control or formatting characters.",
       static_schedule: "Declare schedules at module level as { cron | at, timeZone?, name, title? } with constant values.",
+      descending_weekday_range: ({ range }: { range: string }) =>
+        `Replace the descending weekday range ${range} with a comma-separated list across Sunday, for example 5,6,0,1.`,
       invalid_cron: "The schedule needs a valid five-field cron expression and an IANA time zone.",
       duplicate_schedule: "This schedule name is already in use.",
       import_forbidden4: "Reference directives are not allowed.",
@@ -106,6 +108,8 @@ export const codeCheckerMessages = i18n.define({
       duplicate_route: "Diese Route ist bereits registriert.",
       static_title: "Der Titel muss konstanter Klartext mit 1 bis 200 Zeichen sein, ohne Markup, Steuer- oder Formatzeichen.",
       static_schedule: "Deklariere Zeitpläne auf Modulebene als { cron | at, timeZone?, name, title? } mit konstanten Werten.",
+      descending_weekday_range: ({ range }: { range: string }) =>
+        `Ersetze den absteigenden Wochentagsbereich ${range} durch eine Liste über Sonntag, zum Beispiel 5,6,0,1.`,
       invalid_cron: "Der Zeitplan benötigt einen gültigen Cron-Ausdruck mit fünf Feldern und eine IANA-Zeitzone.",
       duplicate_schedule: "Der Name des Zeitplans ist bereits vergeben.",
       import_forbidden4: "Referenz-Direktiven sind nicht erlaubt.",

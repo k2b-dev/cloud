@@ -183,6 +183,24 @@ A column that scrolls, with no padding: everything in it reaches both edges.
 - `wideBack`: the way back shows on a wide screen too, for a page that
   stands in the place of another one, not beside a list (a discussion in
   the place of its room's stream: "‹ Frühlingsausstellung").
+- `headScrolls`: the head scrolls away with the column, for a record's
+  page whose `RecordHead` is tall (its facts, its problem). The full head
+  stands first in the column; once no more of it is in sight than its
+  line, that line fades in over the pane's top (56 px; 44 px on the phone
+  in the place of the way back): the sign, the name, the problem's sign,
+  the quiet line and the facts that fit (from the first; the rest goes
+  whole), and the same deeds (on the phone their symbols). The head's
+  `tabs` stick under the line. Nothing changes a height, so nothing jumps.
+  The server draws the full head and the line unseen and `inert` (no Tab
+  stop before any script). While the line shows, its deeds are there to
+  press and to reach with the Tab key; what repeats the head is hidden
+  from assistive technology, and what takes the focus never stands
+  behind the line. A fact repeats in the line only with a text or a
+  number as its value; a fact with a link stays in the head alone. Pass
+  the head's `actions` in place, not as an element made beforehand: the
+  line draws its own copy. Not for a pane whose content scrolls itself (a
+  large table), and not in a phone's sheet (`phone="sheet"`), whose head
+  stays with its grip. Recipe: `record-scroll.tsx`.
 - `scrollKey` (such as "mail-list"): back and forward bring the column
   back to where it was scrolled.
 - `side`: the context column (the info column of a record, what a form
