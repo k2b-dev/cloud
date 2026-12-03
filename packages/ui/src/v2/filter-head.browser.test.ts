@@ -73,6 +73,28 @@ const look = (page: Page) =>
     };
   });
 
+/** The phone's filter button as it shows: its words, whether they stand whole, its symbol, and how often the line shows
+    the sliders of "Ansicht". */
+const phoneFilter = (page: Page) =>
+  page.evaluate(() => {
+    const shown = (element: Element) => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden";
+    const button = [...document.querySelectorAll<HTMLElement>(".k2-fbar > .k2-btn")].find(shown)!;
+    const symbols = [...document.querySelectorAll<HTMLElement>(".k2-fbar .k2-icon[data-name]")].filter(shown);
+    return {
+      words: button.textContent?.replace(/\s+/g, " ").trim(),
+      whole: button.scrollHeight <= button.clientHeight + 1 && button.scrollWidth <= button.clientWidth + 1,
+      icon: button.querySelector<HTMLElement>(".k2-icon")?.dataset.name,
+      sliders: symbols.filter((symbol) => symbol.dataset.name === "adjustments-horizontal").length,
+    };
+  });
+
+test("at 390 px a list with a filter set opens its filters with the funnel and their count, never with the sliders", async () => {
+  await withPage("?tag=a", 390, async (page) => {
+    const phone = await phoneFilter(page);
+    expect([phone.words, phone.icon]).toEqual(["Filter1", "filter"]);
+  });
+});
+
 test("at 390 px a full filter tail hides overflow in its first frame and keeps the head still", async () => {
   const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
   const errors = pageErrors(page);
@@ -146,6 +168,10 @@ for (const width of [1440, 390])
         expect(found.filter!.top).toBeGreaterThanOrEqual(found.end!.top + found.end!.height);
         expect(found.filter!.left - found.head!.left).toBe(16);
         expect(found.head!.height).toBeLessThan(100);
+        // there it is "+ Filter" with its words whole, and the sliders of "Ansicht" stand at most once (coordinator 03.12.)
+        const phone = await phoneFilter(page);
+        expect(phone).toEqual({ words: "Filter", whole: true, icon: "plus", sliders: phone.sliders });
+        expect(phone.sliders).toBeLessThanOrEqual(1);
       }
       const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
       expect(layout.problems).toEqual([]);
