@@ -394,7 +394,7 @@ describe("Datensatz", () => {
       const { context, tab, errors } = await open(mia(), view);
       try {
         // hydrated, the head holds each deed once (the line draws its own)
-        expect(await tab.getByLabel("Nächster Datensatz", { exact: true }).filter({ visible: true }).count()).toBe(1);
+        expect(await tab.getByRole("button", { name: "Löschen", exact: true }).filter({ visible: true }).count()).toBe(1);
         await shoot(tab, `record-head-top-light-${view.name}`);
         // a wide screen shows the whole record: lower, its column scrolls
         if (view === wide) await tab.setViewportSize({ width: 1440, height: 600 });
@@ -413,7 +413,7 @@ describe("Datensatz", () => {
             ),
         ).toBe(true);
         // in sight now: the line's deed, once
-        const inSight = await tab.getByLabel("Nächster Datensatz", { exact: true }).evaluateAll(
+        const inSight = await tab.getByRole("button", { name: "Löschen", exact: true }).evaluateAll(
           (all) =>
             all.filter((element) => {
               const box = element.getBoundingClientRect();

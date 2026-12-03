@@ -196,7 +196,7 @@ export async function recordProps(engine: GridsBase, path: string) {
   const t = engine.schema.tables.find((x) => x.name === name);
   if (!t) return undefined;
   const table = viewTable(t, engine.schema.tables, engine.schema.version, true);
-  if (record === "neu") return { table, record: null, titles: {}, people: PEOPLE, neighbours: {}, history: [], changes: 0 };
+  if (record === "neu") return { table, record: null, titles: {}, people: PEOPLE, history: [], changes: 0 };
   const read = /^\d+$/.test(record) ? await readRecord(engine, t, Number(record)) : null;
   return read ? { table, ...read, people: PEOPLE } : undefined;
 }

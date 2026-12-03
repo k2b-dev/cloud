@@ -62,8 +62,6 @@ export type RecordScreenProps = {
   /** Titles of the records its references point to, by field. */
   titles: Record<string, string>;
   people: Record<string, V2Person>;
-  /** The records above and below in the table's first order, for the head's arrows. */
-  neighbours: { previous?: number; next?: number };
   history: V2RecordChange[];
   changes: number;
   /** The viewer's time zone, for moments. */
@@ -510,7 +508,6 @@ export default function RecordScreen(props: RecordScreenProps) {
     onSuccess: () => void swapPage(v2Paths.table(props.base.id, props.table.id), { replace: true }),
     onError: (error) => setRefusal(refused(error)),
   });
-  const recordHref = (id: number) => v2Paths.record(props.base.id, props.table.id, String(id));
   /** Moves the focus to a field: its input, or the first control of its value (a reference, people, a list). */
   const focusField = (name: string) =>
     (
@@ -882,19 +879,10 @@ export default function RecordScreen(props: RecordScreenProps) {
             }
             actions={
               <>
-                <Show when={!fresh()}>
-                  {/* without a record before or after, the arrow is a dimmed button, not a link without an address */}
-                  <Show when={props.neighbours.previous} fallback={<Button icon="chevron-up" label={t().previous} disabled />}>
-                    {(id) => <Button icon="chevron-up" label={t().previous} href={recordHref(id())} />}
-                  </Show>
-                  <Show when={props.neighbours.next} fallback={<Button icon="chevron-down" label={t().next} disabled />}>
-                    {(id) => <Button icon="chevron-down" label={t().next} href={recordHref(id())} />}
-                  </Show>
-                  <Show when={!locked()}>
-                    <Button icon="trash" busy={remove.loading()} onClick={() => void remove.mutate()}>
-                      {t().deleteRecord}
-                    </Button>
-                  </Show>
+                <Show when={!fresh() && !locked()}>
+                  <Button icon="trash" busy={remove.loading()} onClick={() => void remove.mutate()}>
+                    {t().deleteRecord}
+                  </Button>
                 </Show>
                 <Menu
                   label={t().recordActions}

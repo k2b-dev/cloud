@@ -51,8 +51,6 @@ export const recordsMessages = i18n.define({
       // record
       newRecordTitle: ({ record }: { record: string }) => `New ${record}`,
       createdBy: ({ record, at, by }: { record: string; at: string; by: string }) => `${record} · created on ${at} by ${by}`,
-      previous: "Previous record",
-      next: "Next record",
       recordActions: "More actions",
       toTable: ({ table }: { table: string }) => `To ${table}`,
       history: "History",
@@ -130,8 +128,6 @@ export const recordsMessages = i18n.define({
       changedBeforeDelete: "Nicht gelöscht: inzwischen von jemandem geändert",
       newRecordTitle: ({ record }: { record: string }) => `Neu: ${record}`,
       createdBy: ({ record, at, by }: { record: string; at: string; by: string }) => `${record} · angelegt am ${at} von ${by}`,
-      previous: "Vorheriger Datensatz",
-      next: "Nächster Datensatz",
       recordActions: "Weitere Aktionen",
       toTable: ({ table }: { table: string }) => `Zu ${table}`,
       history: "Verlauf",
