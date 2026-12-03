@@ -1,0 +1,50 @@
+import { render } from "solid-js/web";
+import { Button, List, Menu, Pane, RecordHead, Row, Workspace } from "../src/v2";
+
+declare global {
+  interface Window {
+    __k2Mounted?: boolean;
+    /** The record's name: short, or long enough that its deeds no longer fit beside it. */
+    __foldName: string;
+  }
+}
+
+// A record's head with more deeds than fit beside a long name (src/v2/record-head-fold.browser.test.ts), in a pane whose
+// head scrolls away, so its line folds as well.
+const root = document.getElementById("root");
+if (!root) throw new Error("record-head-fold: #root is missing");
+render(
+  () => (
+    <Workspace>
+      <Pane
+        headScrolls
+        label="Alarm"
+        head={
+          <RecordHead
+            mark={{ icon: "alert-triangle", color: "#b45309" }}
+            name={window.__foldName}
+            meta="Gateway · seit 09:12"
+            facts={[{ label: "Stand", value: "offen" }]}
+            actions={
+              <>
+                <Button icon="check">Bestätigen</Button>
+                <Button icon="bell-off">Stummschalten</Button>
+                <Button icon="share">Teilen</Button>
+                <Button icon="pencil">Bearbeiten</Button>
+                <Menu label="Weitere Aktionen" items={[{ label: "Löschen", icon: "trash" }]} />
+              </>
+            }
+          />
+        }
+      >
+        <List label="Ereignisse">
+          {Array.from({ length: 40 }, (_, index) => (
+            <Row lines={[`Ereignis ${index + 1}`, "Gateway"]} />
+          ))}
+        </List>
+      </Pane>
+    </Workspace>
+  ),
+  root,
+);
+window.__k2Mounted = true;

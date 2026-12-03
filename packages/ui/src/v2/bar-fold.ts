@@ -25,8 +25,16 @@ export const InBarStart = createContext(false);
 
 export type FoldShow = (entries: MenuItem[], host: HTMLElement | undefined) => void;
 
+/**
+ * Where a row's parts stand: its start (one part or several, such as a record's sign, name and kinds) and its end,
+ * as selectors from the row. A `Bar` by default; a record's head (`RecordHead`) names its own.
+ */
+export type FoldParts = { start: string; end: string };
+const barParts: FoldParts = { start: ":scope > .k2-bar-start", end: ":scope > .k2-bar-end" };
+
 type Watched = {
   bar: HTMLElement;
+  parts: FoldParts;
   show: FoldShow;
   folded: HTMLElement[];
   /** What the menu shows now, as words and states: it is drawn again only when they change. */
@@ -121,9 +129,10 @@ const least = (start: HTMLElement | null, more: number, control: number) => {
 
 /** What one bar folds, read while it is measured: the buttons from the end, until the end fits beside the whole start. */
 const measure = (entry: Watched, tabsMore: number): Found => {
-  const { bar } = entry;
-  const start = bar.querySelector<HTMLElement>(":scope > .k2-bar-start");
-  const end = bar.querySelector<HTMLElement>(":scope > .k2-bar-end");
+  const { bar, parts } = entry;
+  const starts = [...bar.querySelectorAll<HTMLElement>(parts.start)];
+  const start = starts[0] ?? null;
+  const end = bar.querySelector<HTMLElement>(parts.end);
   if (!end) return { folded: [], host: undefined };
   const style = getComputedStyle(bar);
   // A bar that wraps (a line of things in a narrow column) has the room of its lines; a record's head (`RecordHead`)
@@ -190,23 +199,19 @@ const measure = (entry: Watched, tabsMore: number): Found => {
   // own), takes the folded buttons: nothing new stands beside it, and nothing after the ×
   const last = [...controls].reverse().find((control) => entry.hosts.has(control) || submenus.has(control) || !control.matches(neverFolds));
   const host = last && entry.hosts.has(last) ? last : undefined;
-  const more = bar.querySelector<HTMLElement>(":scope > .k2-bar-end > .k2-bar-fold .k2-btn");
+  const more = end.querySelector<HTMLElement>(":scope > .k2-bar-fold .k2-btn");
   // the bar's own "…" is a button of the bar's own height for controls, as square as an icon button
   // before it is drawn, as wide as a control of the bar (`--k2-h-control`), not as low a chip as the end may hold
   const moreWidth = host
     ? 0
     : (more?.getBoundingClientRect().width ?? Math.max(control, ...controls.map((part) => part.getBoundingClientRect().height)));
-  let used =
-    rings +
-    beside +
-    (start ? start.getBoundingClientRect().width + gap : 0) +
-    widths.reduce((sum, width) => sum + width, 0) +
-    gaps.reduce((sum, width) => sum + width, 0);
+  // the start's parts with the gap after each (the last one's before the end)
+  const startBox = starts.reduce((sum, part) => sum + part.getBoundingClientRect().width + gap, 0);
+  let used = rings + beside + startBox + widths.reduce((sum, width) => sum + width, 0) + gaps.reduce((sum, width) => sum + width, 0);
   const folded: HTMLElement[] = [];
   // A trend gives way before a word of the start is cut: it goes, the last first, while the start's whole words (not
   // its least, which a status row measures at 40 %) do not fit beside the end. A status row's lead so wins over its spark.
-  const startBox = start?.getBoundingClientRect().width ?? 0;
-  let whole = used - startBox + (start ? Math.max(startBox, start.scrollWidth) : 0);
+  let whole = used - startBox + starts.reduce((sum, part) => sum + Math.max(part.getBoundingClientRect().width, part.scrollWidth) + gap, 0);
   for (let index = controls.length - 1; index >= 0 && whole > room; index--) {
     const part = controls[index]!;
     if (!part.matches(yieldsFirst)) continue;
@@ -275,7 +280,7 @@ const fold = (bars: Iterable<Watched>) => {
   const list = all.filter((entry) => !inner.includes(entry));
   // the tabs' "Mehr" as it stands now: while measured the start shows every tab and no "Mehr"
   const mores = list.map(
-    (entry) => entry.bar.querySelector<HTMLElement>(":scope > .k2-bar-start .k2-tab[data-k2-more]")?.getBoundingClientRect().width ?? 0,
+    (entry) => entry.bar.querySelector<HTMLElement>(`${entry.parts.start} .k2-tab[data-k2-more]`)?.getBoundingClientRect().width ?? 0,
   );
   for (const entry of list) entry.bar.setAttribute("data-k2-measuring", "");
   const found = list.map((entry, index) => measure(entry, mores[index] ?? 0));
@@ -289,7 +294,8 @@ const fold = (bars: Iterable<Watched>) => {
     // a button that folds while it has the focus hands it to the "…" that now holds it, once that is drawn
     const focused = next.find((control) => control === document.activeElement && !entry.folded.includes(control));
     // the bar's own "…" that holds the focus and goes (every button has room again) hands it to the last button
-    const leaving = next.length === 0 && !!entry.bar.querySelector(":scope > .k2-bar-end > .k2-bar-fold")?.contains(document.activeElement);
+    const own = () => entry.bar.querySelector<HTMLElement>(`${entry.parts.end} > .k2-bar-fold`);
+    const leaving = next.length === 0 && !!own()?.contains(document.activeElement);
     if (!same) {
       for (const control of entry.folded) if (!next.includes(control)) control.removeAttribute("data-k2-folded");
       for (const control of next) control.setAttribute("data-k2-folded", "");
@@ -306,12 +312,12 @@ const fold = (bars: Iterable<Watched>) => {
       entry.shown = shown;
       entry.show(entries, host);
     }
-    if (focused) (host ?? entry.bar.querySelector<HTMLElement>(":scope > .k2-bar-end > .k2-bar-fold .k2-btn"))?.focus();
+    if (focused) (host ?? own()?.querySelector<HTMLElement>(".k2-btn"))?.focus();
     // once the "…" is gone (it goes with the update that `show` starts), the focus would fall to the page
     if (leaving)
       queueMicrotask(() => {
-        if (entry.bar.querySelector(":scope > .k2-bar-end > .k2-bar-fold")?.contains(document.activeElement)) return;
-        [...entry.bar.querySelectorAll<HTMLElement>(`:scope > .k2-bar-end :is(${foldable})`)]
+        if (own()?.contains(document.activeElement)) return;
+        [...entry.bar.querySelectorAll<HTMLElement>(`${entry.parts.end} :is(${foldable})`)]
           .filter((control) => !control.closest(`.k2-bar-fold, ${neverFolds}`) && control.getClientRects().length > 0)
           .at(-1)
           ?.focus();
@@ -359,8 +365,8 @@ export type Fold = {
  * Watches one bar from its first moment in the browser: its size, the size of its end, and the words, buttons and
  * states in it.
  */
-export const watchFold = (bar: HTMLElement, show: FoldShow): Fold => {
-  const entry: Watched = { bar, show, folded: [], shown: "", hosts: new Set() };
+export const watchFold = (bar: HTMLElement, show: FoldShow, parts = barParts): Fold => {
+  const entry: Watched = { bar, parts, show, folded: [], shown: "", hosts: new Set() };
   watched.add(entry);
   byElement.set(bar, entry);
   watchFonts();
@@ -371,7 +377,7 @@ export const watchFold = (bar: HTMLElement, show: FoldShow): Fold => {
     }
   });
   sizes.observe(bar);
-  const ends = () => bar.querySelector(":scope > .k2-bar-end");
+  const ends = () => bar.querySelector(parts.end);
   let end = ends();
   if (end) {
     byElement.set(end, entry);

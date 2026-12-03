@@ -1,0 +1,123 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type { Browser, Page } from "playwright";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { bundleV2Entry } from "../../test/v2-bundle";
+import type {} from "../../test/v2-record-head-fold.client";
+
+// A record's head with more deeds than fit beside its name (test/v2-record-head-fold.client.tsx): the deeds fold into
+// its "…" (the last first) before the name shortens, in the head and in its line, as a bar's deeds do (bar-fold.ts).
+const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+// `HEAD_FOLD_SHOTS=<dir>` also saves pictures of the head and its line
+const shots = process.env.HEAD_FOLD_SHOTS;
+/** For the pictures only: the icon font, as `scripts/v2-preview.ts` draws the recipes (the checks never need it). */
+const icons = () => {
+  const dist = resolve(import.meta.dir, "../../node_modules/@tabler/icons-webfont/dist");
+  if (!shots || !existsSync(resolve(dist, "tabler-icons.min.css"))) return "";
+  const font = readFileSync(resolve(dist, "fonts/tabler-icons.woff2")).toString("base64");
+  return readFileSync(resolve(dist, "tabler-icons.min.css"), "utf8").replace(
+    /@font-face\{[^}]*\}/,
+    `@font-face{font-family:"tabler-icons";font-display:block;src:url(data:font/woff2;base64,${font}) format("woff2")}`,
+  );
+};
+let browser: Browser;
+let client: string;
+beforeAll(async () => {
+  [client, browser] = await Promise.all([bundleV2Entry("v2-record-head-fold.client.tsx", "dom"), launchBrowser()]);
+}, launchHookMs);
+afterAll(async () => {
+  await browser?.close();
+});
+
+const long = "Gateway antwortet nicht: Zeitüberschreitung bei der Verbindung zum Speicher im Lager Nord";
+const middle = "Gateway antwortet nicht: Zeitüberschreitung beim Speicher";
+
+const withPage = async (width: number, name: string, run: (page: Page) => Promise<void>) => {
+  const page = await browser.newPage({ viewport: { width, height: 800 } });
+  page.setDefaultTimeout(3000);
+  const errors = pageErrors(page);
+  try {
+    await page.setContent(
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}.ti{display:inline-block;width:1em;height:1em}${icons()}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+    );
+    await page.evaluate((name) => {
+      window.__foldName = name;
+    }, name);
+    await page.addScriptTag({ content: client });
+    await page.waitForFunction(() => window.__k2Mounted === true);
+    // the head's row is measured once it stands in the page
+    await page.waitForFunction(() => document.querySelector(".k2-ohead-top[data-k2-fitted]") !== null);
+    await settled(page);
+    await run(page);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+};
+
+/** A row of the head (the block's top, or the line): its name cut or whole, and the deeds that stand or folded. */
+const row = (page: Page, selector: ".k2-ohead-top" | ".k2-ohead-line") =>
+  page.evaluate((selector) => {
+    const row = document.querySelector<HTMLElement>(selector)!;
+    const name = row.querySelector<HTMLElement>(selector === ".k2-ohead-top" ? ".k2-record-title" : ".k2-ohead-line-name")!;
+    const named = (deed: Element) => (deed.getAttribute("aria-label") ?? deed.textContent ?? "").trim();
+    const deeds = [...row.querySelectorAll<HTMLElement>(":scope > .k2-ohead-end > .k2-btn")];
+    return {
+      cut: name.scrollWidth > name.clientWidth + 0.5,
+      shown: deeds.filter((deed) => deed.getClientRects().length > 0).map(named),
+      folded: deeds.filter((deed) => deed.hasAttribute("data-k2-folded")).map(named),
+    };
+  }, selector);
+
+test("1440: a short name leaves every deed standing", async () => {
+  await withPage(1440, "Gateway antwortet nicht", async (page) => {
+    expect(await row(page, ".k2-ohead-top")).toEqual({
+      cut: false,
+      shown: ["Bestätigen", "Stummschalten", "Teilen", "Bearbeiten", "Weitere Aktionen"],
+      folded: [],
+    });
+  });
+});
+
+test("1024: beside a name of middle length some deeds fold, and the name stands whole", async () => {
+  await withPage(1024, middle, async (page) => {
+    const head = await row(page, ".k2-ohead-top");
+    if (shots) await page.screenshot({ path: resolve(shots, "kopf-mittel-1024.png") });
+    expect(head.folded.length).toBeGreaterThan(0);
+    expect(head.shown.length).toBeGreaterThan(1);
+    expect(head.cut).toBe(false);
+  });
+});
+
+for (const width of [1024, 390])
+  test(`${width}: beside a long name the deeds fold into its "…", the last first, before the name shortens`, async () => {
+    await withPage(width, long, async (page) => {
+      const head = await row(page, ".k2-ohead-top");
+      if (shots) await page.screenshot({ path: resolve(shots, `kopf-${width}.png`) });
+      // deeds folded, the last first, and the "…" of the deeds stays
+      expect(head.folded.length).toBeGreaterThan(0);
+      expect(head.shown.at(-1)).toBe("Weitere Aktionen");
+      expect([...head.shown.slice(0, -1), ...head.folded]).toEqual(["Bestätigen", "Stummschalten", "Teilen", "Bearbeiten"]);
+      // the name is cut only where nothing more can fold
+      if (head.shown.length > 1) expect(head.cut).toBe(false);
+      // the "…" holds the folded deeds first, then its own entries
+      await page.locator(".k2-ohead-top .k2-btn[aria-label='Weitere Aktionen']").click();
+      const entries = await page.getByRole("menuitem").allTextContents();
+      expect(entries.map((entry) => entry.trim())).toEqual([...head.folded, "Löschen"]);
+    });
+  });
+
+test("1440: the line of a head that scrolled away folds its own deeds beside a long name", async () => {
+  await withPage(1440, long.repeat(2), async (page) => {
+    await page.locator(".k2-pane[data-head-scrolls] > .k2-scroll").evaluate((column) => column.scrollTo(0, 600));
+    await page.waitForFunction(() => document.querySelector(".k2-pane[data-head-rolled]") !== null);
+    await page.waitForFunction(() => document.querySelector(".k2-ohead-line[data-k2-fitted]") !== null);
+    await settled(page);
+    if (shots) await page.screenshot({ path: resolve(shots, "zeile-1440.png") });
+    const line = await row(page, ".k2-ohead-line");
+    expect(line.folded.length).toBeGreaterThan(0);
+    expect(line.shown.at(-1)).toBe("Weitere Aktionen");
+    if (line.shown.length > 1) expect(line.cut).toBe(false);
+  });
+});
