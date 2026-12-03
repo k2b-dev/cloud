@@ -611,34 +611,53 @@ describe("Datensatz", () => {
     }
   }, 60_000);
 
-  test("Alle N opens the whole history, newest first, a page at a time, down to the record's making", async () => {
+  test("Alle N opens the whole history, newest first, loading as it scrolls, down to the record's making", async () => {
     const own = await werkstattEngine();
     const id = own.ids.get("re-mia")!;
+    const anna = { id: "account:anna" };
+    const ben = { id: "account:ben" };
+    // 55 writes by two people to different fields (with the making: 56)
     for (let n = 1; n <= 55; n++) {
-      const revision = (await own.engine.get("rechnungen", id))!.revision as number;
-      await own.engine.update({ id: "account:ben" }, "rechnungen", id, { bestellnummer: `BN-${n}` }, { expectRevision: revision });
+      const current = (await own.engine.get("rechnungen", id))!;
+      const write: [{ id: string }, Record<string, unknown>] =
+        n % 4 === 0
+          ? [anna, { datum: `2026-11-${String((n % 28) + 1).padStart(2, "0")}` }]
+          : n % 4 === 1
+            ? [ben, { bestellnummer: `BN-${n}` }]
+            : n % 4 === 2
+              ? [ben, { zustaendig: n % 8 === 2 ? ["account:ben"] : ["account:anna", "group:buero"] }]
+              : [anna, { bestellnummer: `BN-${n}`, datum: "2026-11-30" }];
+      await own.engine.update(write[0], "rechnungen", id, write[1], { expectRevision: current.revision as number });
     }
     for (const view of [wide, phone]) {
       const { context, tab, errors } = await open(mia(own.ids), view, own.engine);
       try {
         await tab.getByRole("button", { name: "56 insgesamt" }).click();
         const dialog = tab.getByRole("dialog", { name: "Verlauf" });
-        const rows = dialog.getByRole("listitem").filter({ visible: true });
-        await rows.first().getByText("Ben Roth hat Bestellnummer geändert").waitFor();
-        expect(await rows.count()).toBe(50);
+        // the newest write first, the person in strong words as beside the record
+        await dialog.getByText("hat Datum und Bestellnummer geändert").first().waitFor();
         await settled(tab);
         await shoot(tab, `history-all-light-${view.name}`);
-        // the next page follows the last one shown; the first write closes the history
-        await dialog.getByRole("button", { name: "Weitere laden" }).click();
-        await dialog.getByText("Anna Roth hat Rechnung angelegt").waitFor();
-        expect(await rows.count()).toBe(56);
-        expect(await dialog.getByRole("button", { name: "Weitere laden" }).filter({ visible: true }).count()).toBe(0);
+        // scrolled a little: the dialog's head draws its line over the rows that went beneath it
+        await dialog.locator("[data-virtual-index]").last().scrollIntoViewIfNeeded();
+        await settled(tab);
+        await shoot(tab, `history-all-scrolled-light-${view.name}`);
+        // the list loads on as it scrolls, down to the making; every write once
+        const rows = dialog.locator("[data-virtual-index]");
+        for (let step = 0; step < 20 && !(await dialog.getByText("hat Rechnung angelegt").filter({ visible: true }).count()); step++) {
+          await rows.last().scrollIntoViewIfNeeded();
+          await settled(tab);
+        }
+        const last = dialog.locator('[aria-posinset="56"]');
+        await last.getByText("hat Rechnung angelegt").waitFor();
+        expect(await last.getAttribute("aria-setsize")).toBe("56");
+        expect(await dialog.getByRole("button", { name: "Weitere laden" }).count()).toBe(0);
         expect(errors).toEqual([]);
       } finally {
         await context.close();
       }
     }
-  }, 90_000);
+  }, 120_000);
 
   test("on the phone the rows are a list; a row opens to edit and Fertig applies it", async () => {
     const { context, tab, errors } = await open(mia(), phone);
