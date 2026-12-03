@@ -1742,12 +1742,14 @@ jobs measured p50 1.50 s and p95/max 5.60 s from the install label to the next
 step, including the intervening isolation checks. After exhausting the
 permitted attempts, `PACKED_CONSUMER_INSTALL_STALLED` names the install stall.
 The UI artifact stays outside `node_modules` until installation, including a
-retry, finishes; `PACKED_CONSUMER_ARTIFACT_MISSING` guards the staged package.
+retry, finishes. Before installation, `PACKED_CONSUMER_ARTIFACT_STAGED_EARLY`
+rejects a package staged where retry cleanup would delete it.
 On POSIX, stalled installs terminate the process group, including descendants
-holding captured output pipes open.
+holding captured output pipes open or using inherited output. Bounded commands
+forward SIGINT, SIGTERM and SIGHUP to the group, then remove the handlers.
 
-UI pack, extraction and runtime-smoke commands have a 120-second native
-process timeout with forced termination. Recent green UI packed checks took
+UI pack, extraction and runtime-smoke commands have a 120-second
+process deadline with forced termination. Recent green UI packed checks took
 about 12 seconds for the whole check, so this reuses the measured CI install
 bound with ample headroom. A timeout reports `PACKED_CONSUMER_COMMAND_TIMEOUT`,
 the command, working directory and the last 64 KiB of each output stream.
@@ -1755,7 +1757,10 @@ This diagnostic limit applies per command, including an exhausted install;
 successful command output remains complete. POSIX timeout cleanup also kills
 the command's process group. The `packed-consumer-processes` check rejects raw
 `Bun.spawn` or `Bun.spawnSync` calls without an explicit timeout in consumer
-scripts and their command helper. Cloud commands keep their existing bounds.
+scripts (including `scripts/check-cloud-packed-consumer.ts`) and their command
+and disposable-infrastructure helpers. Cloud commands retain their existing
+five-minute limit while sharing
+the asynchronous runner, process-group cleanup and signal forwarding.
 
 The release checks parse with the `release-please` root devDependency, which
 `bun install` provides, so they need no download. The `release-please-version`

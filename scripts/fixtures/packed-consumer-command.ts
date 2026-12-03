@@ -61,31 +61,26 @@ const diagnosticTail = (output: string): string => {
 };
 
 /** Run a packed artifact check outside the workspace while preserving child diagnostics. */
-export const runPackedConsumerCommand = (cmd: string[], cwd: string, env = process.env, timeoutMs = INSTALL_LIMIT_MS): string => {
-  const result = Bun.spawnSync({
-    cmd,
+export const runPackedConsumerCommand = async (
+  cmd: string[],
+  cwd: string,
+  env = process.env,
+  timeoutMs = INSTALL_LIMIT_MS,
+): Promise<string> => {
+  const result = await install({
+    command: cmd,
     cwd,
     env,
-    stdout: "pipe",
-    stderr: "pipe",
-    timeout: timeoutMs,
-    killSignal: "SIGKILL",
-    detached: process.platform !== "win32",
+    captureOutput: true,
+    limitMs: timeoutMs,
+    retryStall: false,
+    killAfterMs: 0,
+    log: () => {},
   });
-  const stdout = result.stdout.toString();
-  const stderr = result.stderr.toString();
-  if (result.exitedDueToTimeout) {
-    if (process.platform !== "win32") {
-      try {
-        process.kill(-result.pid, "SIGKILL");
-      } catch (error) {
-        if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
-      }
-    }
+  if (result.stalled)
     throw new Error(
-      `PACKED_CONSUMER_COMMAND_TIMEOUT: ${cmd.join(" ")} exceeded ${timeoutMs} ms (cwd: ${cwd}).\n${diagnosticTail(stdout)}\n${diagnosticTail(stderr)}`,
+      `PACKED_CONSUMER_COMMAND_TIMEOUT: ${cmd.join(" ")} exceeded ${timeoutMs} ms (cwd: ${cwd}).\n${diagnosticTail(result.stdout)}\n${diagnosticTail(result.stderr)}`,
     );
-  }
-  if (result.exitCode !== 0) throw packedConsumerCommandError({ cmd, code: result.exitCode, stdout, stderr });
-  return stdout;
+  if (result.code !== 0) throw packedConsumerCommandError({ cmd, ...result });
+  return result.stdout;
 };

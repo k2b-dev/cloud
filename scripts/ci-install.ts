@@ -108,14 +108,24 @@ export const install = async ({
       }
     };
     let stalled = false;
+    let interrupted: "SIGINT" | "SIGTERM" | "SIGHUP" | undefined;
     let cancelKill: (() => void) | undefined;
+    const handlers = (["SIGINT", "SIGTERM", "SIGHUP"] as const).map((signal) => {
+      const forward = () => {
+        interrupted = signal;
+        signalGroup(signal);
+        cancelKill ??= schedule(() => signalGroup("SIGKILL"), killAfterMs);
+      };
+      if (limitMs !== null && process.platform !== "win32") process.on(signal, forward);
+      return { signal, forward };
+    });
     const cancelLimit =
       limitMs === null
         ? undefined
         : schedule(() => {
             stalled = true;
             signalGroup("SIGTERM");
-            cancelKill = schedule(() => {
+            cancelKill ??= schedule(() => {
               signalGroup("SIGKILL");
             }, killAfterMs);
           }, limitMs);
@@ -133,8 +143,12 @@ export const install = async ({
     } finally {
       cancelLimit?.();
       cancelKill?.();
+      // Inherit mode can finish waiting for the parent before a descendant exits.
+      if (stalled || interrupted) signalGroup("SIGKILL");
+      for (const { signal, forward } of handlers) process.off(signal, forward);
     }
     log(`${label} attempt ${attempt} finished after ${((performance.now() - started) / 1000).toFixed(1)} seconds`);
+    if (interrupted) return { code: { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 }[interrupted], stdout, stderr, stalled: false };
     if (!stalled) {
       if (code !== 0) log(`::error title=${label} failed::${label} exited with ${code}`);
       return { code, stdout, stderr, stalled: false };

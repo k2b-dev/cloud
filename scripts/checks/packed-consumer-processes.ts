@@ -44,5 +44,7 @@ export const rule: Rule = {
     [
       ...new Bun.Glob("packages/*/scripts/check-packed-consumer.ts").scanSync(workspaceRoot),
       "scripts/fixtures/packed-consumer-command.ts",
+      "scripts/fixtures/packed-consumer-infrastructure.ts",
+      "scripts/check-cloud-packed-consumer.ts",
     ].flatMap((file) => checkPackedConsumerProcessesSource(file, readFileSync(join(workspaceRoot, file), "utf8"))),
 };

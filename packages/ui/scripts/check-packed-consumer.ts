@@ -20,20 +20,20 @@ try {
   if (!npm || !tar) throw new Error("npm and tar are required for the packed-consumer smoke");
 
   const packed = JSON.parse(
-    run([npm, "pack", "--ignore-scripts", "--json", "--silent", "--pack-destination", packDir], packageRoot),
+    await run([npm, "pack", "--ignore-scripts", "--json", "--silent", "--pack-destination", packDir], packageRoot),
   ) as Array<{ filename: string }>;
   const archive = join(packDir, packed[0]?.filename ?? "");
   // The peer @k2b/ssr is the workspace version that releases together with this @k2b/ui.
   const ssrPacked = JSON.parse(
-    run([npm, "pack", "--ignore-scripts", "--json", "--silent", "--pack-destination", packDir], resolve(packageRoot, "../ssr")),
+    await run([npm, "pack", "--ignore-scripts", "--json", "--silent", "--pack-destination", packDir], resolve(packageRoot, "../ssr")),
   ) as Array<{ filename: string }>;
   const ssrArchive = join(packDir, ssrPacked[0]?.filename ?? "");
   // The pinned @k2b/stdlib is the workspace version: a stdlib release bumps this pin and releases together with @k2b/ui.
   const stdlibPacked = JSON.parse(
-    run([npm, "pack", "--ignore-scripts", "--json", "--silent", "--pack-destination", packDir], resolve(packageRoot, "../stdlib")),
+    await run([npm, "pack", "--ignore-scripts", "--json", "--silent", "--pack-destination", packDir], resolve(packageRoot, "../stdlib")),
   ) as Array<{ filename: string }>;
   const stdlibArchive = join(packDir, stdlibPacked[0]?.filename ?? "");
-  run([tar, "-xzf", archive, "-C", unpackDir], packageRoot);
+  await run([tar, "-xzf", archive, "-C", unpackDir], packageRoot);
 
   const extractedPackage = join(unpackDir, "package");
   const forbiddenPackedFiles = [
@@ -75,6 +75,8 @@ try {
     throw new Error("bunfig.toml no longer sets install.minimumReleaseAge");
   }
   await Bun.write(join(consumer, "bunfig.toml"), `[install]\n${releaseAgePolicy.join("\n")}\n`);
+  const installedUi = join(consumer, "node_modules", "@k2b", "ui");
+  if (existsSync(installedUi)) throw new Error("PACKED_CONSUMER_ARTIFACT_STAGED_EARLY: stage @k2b/ui only after install retries finish");
   await installPackedConsumer({
     cmd: [process.execPath, "install", "--ignore-scripts", "--registry=https://registry.npmjs.org"],
     cwd: consumer,
@@ -83,11 +85,8 @@ try {
   });
 
   // Install retries may remove node_modules; keep the extracted artifact outside it until they finish.
-  const installedUi = join(consumer, "node_modules", "@k2b", "ui");
   mkdirSync(join(consumer, "node_modules", "@k2b"), { recursive: true });
   renameSync(extractedPackage, installedUi);
-  if (!existsSync(join(installedUi, "package.json")))
-    throw new Error("PACKED_CONSUMER_ARTIFACT_MISSING: @k2b/ui was not staged after installation");
   if (lstatSync(installedUi).isSymbolicLink()) {
     throw new Error("packed @k2b/ui must be a physical extracted package, not a workspace symlink");
   }
@@ -156,7 +155,7 @@ try {
     }
   `;
   for (const nodeEnv of ["development", "production"]) {
-    run([process.execPath, "--no-install", "-e", serverSmoke], consumer, { ...process.env, NODE_ENV: nodeEnv });
+    await run([process.execPath, "--no-install", "-e", serverSmoke], consumer, { ...process.env, NODE_ENV: nodeEnv });
   }
 
   const browserSmoke = `
@@ -165,7 +164,7 @@ try {
       throw new Error("browser root did not resolve to packed dist/browser/index.js: " + resolved);
     }
   `;
-  run([process.execPath, "--no-install", "--conditions=browser", "-e", browserSmoke], consumer);
+  await run([process.execPath, "--no-install", "--conditions=browser", "-e", browserSmoke], consumer);
 
   // The on-demand field entry resolves inside the packed package in both modes and renders its labelled field on the server.
   const fieldSmoke = `
@@ -186,8 +185,8 @@ try {
       }
     }
   `;
-  run([process.execPath, "--no-install", "-e", fieldSmoke], consumer);
-  run([process.execPath, "--no-install", "--conditions=browser", "-e", fieldSmoke], consumer, { ...process.env, FIELD_BROWSER: "1" });
+  await run([process.execPath, "--no-install", "-e", fieldSmoke], consumer);
+  await run([process.execPath, "--no-install", "--conditions=browser", "-e", fieldSmoke], consumer, { ...process.env, FIELD_BROWSER: "1" });
 
   const inspectionSmoke = `
     const resolved = import.meta.resolve("@k2b/ui/chart-inspection");
@@ -195,17 +194,17 @@ try {
       throw new Error("chart inspection did not resolve to packed dist/browser/chart-inspection.js: " + resolved);
     }
   `;
-  run([process.execPath, "--no-install", "-e", inspectionSmoke], consumer);
+  await run([process.execPath, "--no-install", "-e", inspectionSmoke], consumer);
   const chartsSmoke = `
     const { renderBarChartSvg } = await import("@k2b/ui/charts");
     if (!renderBarChartSvg({ data: [{ label: "A", value: 1 }], width: 480, height: 280 }).includes('data-bar-layout="columns"')) {
       throw new Error("packed @k2b/ui/charts did not draw a bar chart");
     }
   `;
-  run([process.execPath, "--no-install", "-e", chartsSmoke], consumer);
+  await run([process.execPath, "--no-install", "-e", chartsSmoke], consumer);
   // Browser conditions also run in DOM-free script/sandbox consumers.
-  run([process.execPath, "--no-install", "--conditions=browser", "-e", chartsSmoke], consumer);
-  run([process.execPath, "--no-install", "--conditions=browser", "-e", inspectionSmoke], consumer);
+  await run([process.execPath, "--no-install", "--conditions=browser", "-e", chartsSmoke], consumer);
+  await run([process.execPath, "--no-install", "--conditions=browser", "-e", inspectionSmoke], consumer);
 
   const chartCoreSmoke = `
     const resolved = import.meta.resolve("@k2b/ui/charts/core");
@@ -221,8 +220,8 @@ try {
       throw new Error("packed chart core did not apply the portable UI palette");
     }
   `;
-  run([process.execPath, "--no-install", "-e", chartCoreSmoke], consumer);
-  run([process.execPath, "--no-install", "--conditions=browser", "-e", chartCoreSmoke], consumer, {
+  await run([process.execPath, "--no-install", "-e", chartCoreSmoke], consumer);
+  await run([process.execPath, "--no-install", "--conditions=browser", "-e", chartCoreSmoke], consumer, {
     ...process.env,
     CHART_CORE_BROWSER: "1",
   });
@@ -301,8 +300,8 @@ try {
       if (v2.typeRoles?.row?.size !== 13 || v2.textEdge?.wide !== 20) throw new Error("packed v2 entry has the wrong tokens");
     }
   `;
-  run([process.execPath, "--no-install", "-e", v2Smoke], consumer);
-  run([process.execPath, "--no-install", "--conditions=browser", "-e", v2Smoke], consumer, { ...process.env, V2_BROWSER: "1" });
+  await run([process.execPath, "--no-install", "-e", v2Smoke], consumer);
+  await run([process.execPath, "--no-install", "--conditions=browser", "-e", v2Smoke], consumer, { ...process.env, V2_BROWSER: "1" });
   // v2/testing loads without Playwright installed: Playwright is an optional peer and only a type there.
   const v2TestingSmoke = `
     const resolved = import.meta.resolve("@k2b/ui/v2/testing");
@@ -313,7 +312,7 @@ try {
     for (const name of ["measureV2Layout", "describeV2Page", "settled"])
       if (typeof testing[name] !== "function") throw new Error("packed v2/testing misses " + name);
   `;
-  run([process.execPath, "--no-install", "-e", v2TestingSmoke], consumer);
+  await run([process.execPath, "--no-install", "-e", v2TestingSmoke], consumer);
   const v2BrowserEntry = join(consumer, "v2-browser-entry.ts");
   await Bun.write(v2BrowserEntry, 'export { typeRoles, Workspace, Row, Table } from "@k2b/ui/v2";\n');
   const v2BrowserBuild = await Bun.build({
