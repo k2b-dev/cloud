@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, spyOn, test } from "bun:test";
-import { applyChange, dryRun, GridsBase, importBase } from "./base";
+import { applyChange, dryRun, GridsBase, importBase, rebuildImport } from "./base";
 import { anna, ben, frozenClock, invoicesSchema, sampleLines } from "./engine.test-fixture";
 import type { BaseSchema } from "./model";
 import { type BaseStore, GridsDbError, type Host } from "./store";
@@ -39,6 +39,29 @@ export function integritySuite(host: Host) {
       for (const s of sql) db.run(s);
       return new Uint8Array(db.serialize());
     };
+
+    test("the pure import rebuild returns a searchable file and closes both local handles before installation", async () => {
+      const { base, customer } = await fresh();
+      const original = await base.store.exportFile();
+      const close = spyOn(Database.prototype, "close");
+      let rebuilt: Awaited<ReturnType<typeof rebuildImport>>;
+      try {
+        rebuilt = await rebuildImport(original, limits);
+        expect(close).toHaveBeenCalledTimes(2);
+      } finally {
+        close.mockRestore();
+      }
+      expect(rebuilt.schema).toEqual(base.schema);
+      expect(rebuilt.file.buffer).not.toBe(original.buffer);
+      const db = Database.deserialize(rebuilt.file);
+      try {
+        expect(db.query("SELECT rowid FROM customer_search WHERE customer_search MATCH 'Lindqvist'").all()).toEqual([{ rowid: customer }]);
+        expect(db.query("PRAGMA integrity_check").values()).toEqual([["ok"]]);
+        expect(db.query("SELECT count(*) AS n FROM invoice").get()).toEqual({ n: 1 });
+      } finally {
+        db.close();
+      }
+    });
 
     test("import closes its temporary SQLite handles on success and each failure path", async () => {
       const { base, invoice } = await fresh();

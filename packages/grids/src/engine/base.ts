@@ -561,15 +561,27 @@ export async function applyChange(base: GridsBase, actor: Actor, step: ChangeTyp
 
 // ---------- Export and import ----------
 
-/** Import never trusts executable schema from a file: Grids rebuilds DDL and triggers from metadata. */
+/** Install only a fully rebuilt and verified import; no untrusted file reaches the host. */
 export async function importBase(
   host: Host,
   name: string,
   file: Uint8Array,
   clock: () => string,
-  /** The base's storage budget (its rsql quota); a larger file is refused before it is opened. */
   limits: { bytes: number },
 ): Promise<GridsBase> {
+  const rebuilt = await rebuildImport(file, limits);
+  return new GridsBase(await host.importFile(name, rebuilt.file), rebuilt.schema, clock);
+}
+
+/**
+ * Rebuild an untrusted file using local SQLite only, without host or filesystem I/O.
+ * Both temporary handles close before returning the serialized buffer, without another buffer copy.
+ */
+export async function rebuildImport(
+  file: Uint8Array,
+  /** The base's storage budget; a larger file is refused before it is opened. */
+  limits: { bytes: number },
+): Promise<{ file: Uint8Array; schema: BaseSchema }> {
   if (file.byteLength > limits.bytes) throw new GridsDbError("file exceeds the base's storage budget", "import");
   let src: Database;
   try {
@@ -669,10 +681,9 @@ export async function importBase(
       out.run("PRAGMA foreign_keys = ON");
       const fk = out.query("PRAGMA foreign_key_check").all();
       if (fk.length) throw new GridsDbError("broken references in import", "import");
-      const imported = new GridsBase(await host.importFile(name, new Uint8Array(out.serialize())), schema, clock);
-      await reindexSearch(imported);
-      await verify(imported);
-      return imported;
+      reindexSearch(out, schema);
+      await verifyRows(schema, async (sql, params = []) => out.query(sql).all(...params) as Row[]);
+      return { file: out.serialize(), schema };
     } finally {
       out.close();
     }
@@ -700,26 +711,30 @@ function gridsOnly(t: Table, f: Field): boolean {
 }
 
 /** Rebuild FTS rows for imported data (no triggers fired during the copy). */
-async function reindexSearch(base: GridsBase) {
-  for (const t of base.schema.tables) {
+function reindexSearch(db: Database, schema: BaseSchema) {
+  for (const t of schema.tables) {
     if (!searchDdl(t)) continue;
-    const ins = tableTriggers(t, base.schema).find((x) => x.name.endsWith("_fts_ins"))!;
+    const ins = tableTriggers(t, schema).find((x) => x.name.endsWith("_fts_ins"))!;
     const body = /VALUES \(NEW\.id, (.*)\); END$/.exec(ins.sql)![1]!.replaceAll("NEW.", "r.");
-    await base.store.transaction([{ sql: `INSERT INTO ${q(`${t.name}_search`)} (rowid, body) SELECT r.id, ${body} FROM ${q(t.name)} r` }]);
+    db.run(`INSERT INTO ${q(`${t.name}_search`)} (rowid, body) SELECT r.id, ${body} FROM ${q(t.name)} r`);
   }
 }
 
 /** Integrity check: Summe fields equal their lists, Summe über Verweis equals a fresh recount. */
 export async function verify(base: GridsBase) {
-  for (const t of base.schema.tables)
+  return verifyRows(base.schema, (sql, params) => base.store.query(sql, params));
+}
+
+async function verifyRows(schema: BaseSchema, query: BaseStore["query"]) {
+  for (const t of schema.tables)
     for (const f of t.fields)
       if (f.type === "refsum") {
-        const [r] = await base.store.query(
+        const [r] = await query(
           `SELECT count(*) AS n FROM ${q(t.name)} p LEFT JOIN ${q(`grids_sums_${t.name}`)} s ON s.id = p.id WHERE s.${q(f.name)} IS NOT coalesce((SELECT sum(c.${q(f.of)}) FROM ${q(f.table)} c WHERE c.${q(f.ref)} = p.id), 0)`,
         );
         if ((r!.n as number) > 0) throw new GridsDbError(`${t.name}.${f.name} does not match its rows`, "sum");
       } else if (f.type === "sum") {
-        const [r] = await base.store.query(
+        const [r] = await query(
           `SELECT count(*) AS n FROM ${q(t.name)} r WHERE r.${q(f.name)} IS NOT coalesce((SELECT sum(json_extract(j.value, ?)) FROM json_each(r.${q(f.list)}) j), 0)`,
           [`$.${f.of}`],
         );
