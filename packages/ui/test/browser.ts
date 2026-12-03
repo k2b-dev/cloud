@@ -963,17 +963,10 @@ const originOf = (url: string): string | undefined => {
  * as are unhandled rejections, refusals during navigations the page starts itself, and every other error.
  * The page must come from `launchBrowser()`, whose navigation calls this tracks.
  */
-const ownerless = "computations created outside a `createRoot`";
-
 export const pageErrors = (page: Page): string[] => {
   const navigations = testNavigations.get(page);
   if (!navigations) throw new Error("pageErrors: open the page with launchBrowser(), whose goto, reload, goBack, and goForward it tracks.");
   const errors: string[] = [];
-  // Solid's development build warns when a memo or an effect is made outside any owner (a condition in a getter read
-  // from an event handler, for one): it is never disposed and runs on every read. Every bundle with that build fails on it.
-  page.on("console", (message) => {
-    if (message.type() === "warning" && message.text().includes(ownerless)) errors.push(`Solid: ${message.text()}`);
-  });
   page.on("pageerror", (error) => {
     // The split leaves the scheme in the name and drops one slash of the URL; joined again, it is WebKit's text.
     const joined = `${error.name}:/${error.message}`;

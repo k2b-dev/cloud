@@ -31,6 +31,7 @@ import { Menu, type MenuEntry, type MenuItem, MenuTab } from "./menu";
 import type { NavDrop } from "./nav-drop";
 import type { NavFace } from "./nav-face";
 import type { NavTreeGroup } from "./nav-tree";
+import { noMemo } from "./no-memo";
 import { useOverlayMessages } from "./overlay-messages";
 import { useStatusToolbar } from "./status-toolbar";
 import type { Action, OnNavigate, Person, Status, TwoActions } from "./types";
@@ -310,7 +311,7 @@ const NavLink = (props: { item: NavItem; level: number }) => {
       component={linkOr(props.item.href, "button")}
       type={props.item.href !== undefined ? undefined : "button"}
       href={props.item.href}
-      onNavigate={props.item.href !== undefined ? props.item.onNavigate : undefined}
+      onNavigate={noMemo(() => (props.item.href !== undefined ? props.item.onNavigate : undefined))}
       onClick={() => props.item.onClick?.()}
       ref={(element: HTMLElement) => props.item.drop?.bind(element)}
       class="k2-ni"
@@ -669,7 +670,7 @@ export const Tabs = (props: TabsProps) => {
               type={tab().href !== undefined ? undefined : "button"}
               class="k2-tab"
               href={tab().href}
-              onNavigate={tab().href !== undefined ? tab().onNavigate : undefined}
+              onNavigate={noMemo(() => (tab().href !== undefined ? tab().onNavigate : undefined))}
               onClick={() => tab().onClick?.()}
               aria-current={tab().current ? "page" : undefined}
               data-overflow={index >= fit() && index !== kept() ? "" : undefined}

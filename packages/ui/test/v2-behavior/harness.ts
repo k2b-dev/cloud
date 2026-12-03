@@ -6,6 +6,7 @@ import type { Browser, Page } from "playwright";
 import { type Component, createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { settled } from "../browser";
+import { ownerlessGuard } from "../ownerless-guard";
 import { registerSsrTestPlugin } from "../ssr-test-plugin";
 import type {} from "./mount";
 
@@ -20,7 +21,7 @@ export const demoBundle = async (name: string): Promise<string> => {
     entrypoints: [resolve(here, `${name}.entry.tsx`)],
     target: "browser",
     format: "iife",
-    // Solid's development build: it warns about a computation without an owner, which `pageErrors` fails on
+    // Solid's development build: it warns about a computation without an owner, which the guard makes a page error
     conditions: ["browser", "development"],
     plugins: [
       {
@@ -41,7 +42,7 @@ export const demoBundle = async (name: string): Promise<string> => {
     ],
   });
   if (!build.success) throw new AggregateError(build.logs, `${name} bundle failed`);
-  return build.outputs[0]!.text();
+  return ownerlessGuard + (await build.outputs[0]!.text());
 };
 
 let ssrRoot: string | undefined;

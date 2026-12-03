@@ -18,6 +18,7 @@ import { submenus } from "./bar-fold";
 import { type MenuLevelParts, useMenuLevels } from "./behavior/menu";
 import { safeColor } from "./colors";
 import { custom, Icon } from "./marks";
+import { noMemo } from "./no-memo";
 import { useOverlayMessages } from "./overlay-messages";
 import { usePhone } from "./overlays";
 import { PageLayer } from "./page-layer";
@@ -455,7 +456,7 @@ const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; 
       <Show
         when={props.item.onNavigate}
         fallback={
-          <props.level.LinkItem {...keyed} href={props.item.disabled ? undefined : props.item.href}>
+          <props.level.LinkItem {...keyed} href={noMemo(() => (props.item.disabled ? undefined : props.item.href))}>
             <EntryFace item={props.item} lead={props.lead} />
           </props.level.LinkItem>
         }
@@ -463,8 +464,8 @@ const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; 
         {(onNavigate) => (
           <props.level.NavLinkItem
             {...keyed}
-            href={props.item.disabled ? undefined : props.item.href}
-            onNavigate={props.item.disabled ? undefined : onNavigate()}
+            href={noMemo(() => (props.item.disabled ? undefined : props.item.href))}
+            onNavigate={noMemo(() => (props.item.disabled ? undefined : onNavigate()))}
           >
             <EntryFace item={props.item} lead={props.lead} />
           </props.level.NavLinkItem>
@@ -504,6 +505,12 @@ const MenuRoot = (props: MenuRootProps) => {
     return folded.length ? [...folded, "separator", ...props.items] : props.items;
   };
   const [align, setAlign] = createSignal<"start" | "end">("end");
+  // Where the popup opens, as plain reads: the behaviour reads these props from its key handlers, outside any owner,
+  // and a condition written in the JSX would make a memo there on every read.
+  const popup = () =>
+    props.side
+      ? { class: "k2-menu k2-nav-rail-menu", side: props.side, align: "start" as const, offset: 8 }
+      : { class: "k2-menu", side: "bottom" as const, align: align(), offset: 4 };
   const phone = usePhone();
   const level = useMenuLevels(() => ({
     presentation: phone() ? "sheet" : "popover",
@@ -541,11 +548,11 @@ const MenuRoot = (props: MenuRootProps) => {
         <TriggerFace icon={props.icon ?? (iconOnly() ? "dots" : undefined)} label={words()} iconOnly={iconOnly()} chevron={!iconOnly()} />
       </level.Trigger>
       <level.Popup
-        class={props.side ? "k2-menu k2-nav-rail-menu" : "k2-menu"}
+        class={popup().class}
         data-k2-part="Menu"
-        side={props.side ?? "bottom"}
-        align={props.side ? "start" : align()}
-        sideOffset={props.side ? 8 : 4}
+        side={popup().side}
+        align={popup().align}
+        sideOffset={popup().offset}
         collisionPadding={edgeRoom}
       >
         <Entries level={level} entries={items()} />

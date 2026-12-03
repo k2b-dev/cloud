@@ -32,6 +32,7 @@ import { MarkCheck } from "./controls";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
 import { BarFold, Menu, type MenuEntry, type MenuItem } from "./menu";
+import { noMemo } from "./no-memo";
 import { useOverlayMessages } from "./overlay-messages";
 import { Empty, PlaceholderValue } from "./states";
 import { type StatusToolbar, StatusToolbarContext } from "./status-toolbar";
@@ -522,9 +523,9 @@ export const Workspace = (props: WorkspaceProps) => {
             type={action().href !== undefined ? undefined : "button"}
             class="k2-btn k2-fab"
             data-variant="primary"
-            href={action().disabled ? undefined : action().href}
-            onNavigate={action().href !== undefined && !action().disabled ? action().onNavigate : undefined}
-            disabled={action().href === undefined ? action().disabled : undefined}
+            href={noMemo(() => (action().disabled ? undefined : action().href))}
+            onNavigate={noMemo(() => (action().href !== undefined && !action().disabled ? action().onNavigate : undefined))}
+            disabled={noMemo(() => (action().href === undefined ? action().disabled : undefined))}
             aria-disabled={action().href !== undefined && action().disabled ? "true" : undefined}
             onClick={() => {
               if (!action().disabled) action().onClick?.();

@@ -5,6 +5,7 @@ import { useFilterMessages } from "./filter-messages";
 import type { LookupItem } from "./list-query";
 import type { MarkProps } from "./marks";
 import { Avatar, Icon, Mark } from "./marks";
+import { noMemo } from "./no-memo";
 import { Empty, Failed } from "./states";
 import type { Person } from "./types";
 
@@ -190,7 +191,7 @@ export const Lookup = (props: LookupProps) => {
       class="k2-opt"
       value={item.value}
       label={item.label}
-      disabled={item.unavailable !== undefined && !props.value.includes(item.value)}
+      disabled={noMemo(() => item.unavailable !== undefined && !props.value.includes(item.value))}
       data-face={item.face ? "" : undefined}
     >
       <span class="k2-check" data-checked={props.value.includes(item.value) ? "" : undefined} aria-hidden="true">

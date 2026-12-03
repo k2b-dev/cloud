@@ -4,6 +4,7 @@ import { useDisclosure } from "./behavior/files";
 import { Button } from "./button";
 import { linkOr } from "./link";
 import { custom, Icon } from "./marks";
+import { noMemo } from "./no-memo";
 import { SectionLevel } from "./section-level";
 import type { Action, TwoActions } from "./types";
 
@@ -157,9 +158,9 @@ const SectionMore = (props: { more?: Action }) => (
         component={more().disabled && more().href !== undefined ? "a" : linkOr(more().href, "button")}
         type={more().href !== undefined ? undefined : "button"}
         class="k2-sec-link"
-        href={more().disabled ? undefined : more().href}
-        onNavigate={more().href !== undefined && !more().disabled ? more().onNavigate : undefined}
-        disabled={more().href === undefined ? more().disabled : undefined}
+        href={noMemo(() => (more().disabled ? undefined : more().href))}
+        onNavigate={noMemo(() => (more().href !== undefined && !more().disabled ? more().onNavigate : undefined))}
+        disabled={noMemo(() => (more().href === undefined ? more().disabled : undefined))}
         aria-disabled={more().href !== undefined && more().disabled ? "true" : undefined}
         onClick={() => {
           if (!more().disabled) more().onClick?.();

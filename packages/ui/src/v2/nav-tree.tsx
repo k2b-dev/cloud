@@ -3,6 +3,7 @@ import { type TreeParts, useTree } from "./behavior/lists";
 import { announceText } from "./behavior/treegrid";
 import { Dot, Icon } from "./marks";
 import { Menu, type MenuEntry, PointerMenu } from "./menu";
+import { noMemo } from "./no-memo";
 import { useOverlayMessages } from "./overlay-messages";
 import { useTreeMessages } from "./tree-messages";
 import type { OnNavigate, Status } from "./types";
@@ -231,7 +232,7 @@ const NavTreeView = (props: NavTree) => {
         <For each={keys()}>
           {(key, index) => (
             <Show when={nodes().get(key)}>
-              {(node) => <Entry node={node()} position={size() === undefined ? undefined : index() + 1} size={size()} />}
+              {(node) => <Entry node={node()} position={noMemo(() => (size() === undefined ? undefined : index() + 1))} size={size()} />}
             </Show>
           )}
         </For>

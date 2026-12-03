@@ -37,6 +37,7 @@ import {
 import { Lookup } from "./lookup";
 import { Icon } from "./marks";
 import { ActionMenu, Menu, type MenuEntry, type MenuItem, type MenuSection } from "./menu";
+import { noMemo } from "./no-memo";
 import { Dialog } from "./overlays";
 import { useStatusToolbar } from "./status-toolbar";
 import { useToast } from "./toast";
@@ -1087,13 +1088,19 @@ const EditorBody = (props: EditorProps) => {
         />
       );
     case "numberRange":
-      return <RangeEditor definition={definition} value={isRange(props.value) ? props.value : undefined} onChange={props.onChange} />;
+      return (
+        <RangeEditor
+          definition={definition}
+          value={noMemo(() => (isRange(props.value) ? props.value : undefined))}
+          onChange={props.onChange}
+        />
+      );
     case "dateRange":
     case "timeRange":
       return (
         <PeriodEditor
           definition={definition}
-          value={isPeriod(props.value) ? props.value : undefined}
+          value={noMemo(() => (isPeriod(props.value) ? props.value : undefined))}
           timeZone={props.timeZone}
           possible={props.possible}
           onChange={props.onChange}
@@ -1109,13 +1116,19 @@ const EditorBody = (props: EditorProps) => {
             { value: "no", label: definition.labels.no },
           ]}
           multiple={false}
-          value={typeof props.value === "boolean" ? [props.value ? "yes" : "no"] : []}
+          value={noMemo(() => (typeof props.value === "boolean" ? [props.value ? "yes" : "no"] : []))}
           possible={(code) => props.possible(code === "yes")}
           onChange={(next) => props.onChange(next[0] === undefined ? undefined : next[0] === "yes")}
         />
       );
     case "text":
-      return <TextEditor label={definition.label} value={typeof props.value === "string" ? props.value : ""} onChange={props.onChange} />;
+      return (
+        <TextEditor
+          label={definition.label}
+          value={noMemo(() => (typeof props.value === "string" ? props.value : ""))}
+          onChange={props.onChange}
+        />
+      );
   }
 };
 
@@ -1491,7 +1504,7 @@ const PeriodEditor = (props: {
         label={props.definition.label}
         options={props.definition.presets}
         multiple={false}
-        value={props.value?.kind === "preset" ? [props.value.preset] : []}
+        value={noMemo(() => (props.value?.kind === "preset" ? [props.value.preset] : []))}
         possible={(preset) => props.possible({ kind: "preset", preset })}
         onChange={(next) => {
           if (next[0]) setRejected(!props.onChange({ kind: "preset", preset: next[0] }));
@@ -2081,7 +2094,7 @@ const Sheet = <F extends Fields, S extends string, G extends string>(props: {
                   <Row
                     icon={props.icons?.[key]}
                     label={definition.label}
-                    value={filters()[key] === undefined ? undefined : props.sentence(key, definition)}
+                    value={noMemo(() => (filters()[key] === undefined ? undefined : props.sentence(key, definition)))}
                     onClick={() => props.onPlace({ field: key })}
                   />
                 )}

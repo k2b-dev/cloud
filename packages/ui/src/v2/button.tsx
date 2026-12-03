@@ -15,6 +15,7 @@ import { useUiMessages } from "../intl/messages";
 import { linkOr } from "./link";
 import { Icon } from "./marks";
 import { ActionMenu } from "./menu";
+import { noMemo } from "./no-memo";
 import type { Action, OnNavigate } from "./types";
 
 /**
@@ -192,14 +193,14 @@ export const Button = (props: ButtonProps) => {
     // a disabled link is an anchor without an address: it leads nowhere and takes no `onNavigate`
     <Dynamic
       component={off() && props.href !== undefined ? "a" : linkOr(props.href, "button")}
-      href={off() ? undefined : props.href}
+      href={noMemo(() => (off() ? undefined : props.href))}
       onNavigate={navigation()}
       download={off() || props.href === undefined || !props.download ? undefined : props.download === true ? "" : props.download}
       type={props.href ? undefined : (props.type ?? "button")}
       form={props.href ? undefined : props.form}
       name={props.href ? undefined : props.name}
-      value={props.href ? undefined : props.value}
-      disabled={props.href ? undefined : props.disabled}
+      value={noMemo(() => (props.href ? undefined : props.value))}
+      disabled={noMemo(() => (props.href ? undefined : props.disabled))}
       aria-disabled={(props.href && props.disabled) || busy() || elsewhere() ? "true" : undefined}
       aria-busy={busy() ? "true" : undefined}
       aria-pressed={props.href === undefined && props.pressed !== undefined ? (props.pressed ? "true" : "false") : undefined}
