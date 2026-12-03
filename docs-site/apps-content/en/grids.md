@@ -462,7 +462,7 @@ historical ID returns `record_id`, including after a preview file is reopened.
 ### Control record changes
 
 The [Grids v2 trash contract](/en/docs/reference/grids-trash) describes the
-preview's draft-only record trash, base recovery and guarded permanent deletion.
+preview's draft-only record trash, base recovery and guarded removal from trash.
 
 For Assistant discovery, `grids.gql.context` keeps the `fields` catalog compact. Request `kind: "list-columns"` with the parent `tableId` and `fieldId` to read an object list's column IDs, scalar settings, required flags and calculations. Follow the returned cursor; `data.list` contains its effective minimum and maximum row counts. Results use the same table permissions and byte budget as other context pages. An individual column that exceeds the result budget returns `BAD_INPUT`, not a silently truncated configuration. An optional `fieldId` also filters `kind: "fields"` to one field.
 
