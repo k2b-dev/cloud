@@ -4,33 +4,12 @@ import { AssistantSkillEditor, type AssistantSkillEditorRequest, AssistantSkills
 import { assistantBrowserText } from "./ui-copy";
 
 /**
- * Moves the focus to the first element `selectors` find in `root` once it is there: the list and the editor read first,
- * and a question that just closed (unsaved changes) hands its focus back a little later. The focus is set while it
- * rests on nothing or in this dialog, never taken from another dialog, and holds once it stayed a few frames.
- */
-const focusWhenThere = (root: () => HTMLElement | undefined, selectors: readonly string[]) => {
-  let frames = 0;
-  let held = 0;
-  const step = () => {
-    const frame = root();
-    const found = selectors.map((selector) => frame?.querySelector<HTMLElement>(selector)).find(Boolean);
-    const active = document.activeElement;
-    if (found && active === found) held++;
-    else if (found && (!active || active === document.body || frame?.contains(active))) {
-      held = 0;
-      found.focus();
-    }
-    // About two seconds of frames; a read that takes longer leaves the focus in the dialog.
-    if (held < 6 && ++frames < 120) requestAnimationFrame(step);
-  };
-  requestAnimationFrame(step);
-};
-
-/**
  * A Skill's Cloud link (`?skill=<id>`) opens that Skill's editor over the page or the side panel. Cancel and Save lead
  * to the list of Skills in the same dialog, on the page and in the panel alike; the list has its own head with a close
- * button and opens any Skill again. The focus follows: into the editor's first field, and back to the Skill that was
- * open (else the list's search). Escape and the backdrop ask about unsaved changes in the editor, as Cancel does.
+ * button and opens any Skill again. The focus follows once the next view's data is there: into the editor's first
+ * field, and back to the Skill that was open (else the list's search), never when the person pressed a key or the
+ * pointer in the dialog while it loaded. Escape and the backdrop ask about unsaved changes in the editor, as Cancel
+ * does. (@k2b/ui's dialogs place the first focus when they open, not when content that loads later arrives.)
  * Editor and list are still v1's until the Skills tab's own port.
  */
 export const openAssistantSkillLink = (skillId: string): Promise<void> =>
@@ -45,20 +24,33 @@ export const openAssistantSkillLink = (skillId: string): Promise<void> =>
         if (editor() && requestEditorClose) await requestEditorClose();
         else close();
       });
-      const openEditor = (request: AssistantSkillEditorRequest) => {
-        setEditor(request);
-        focusWhenThere(() => frame, ["input:not([type=hidden]):not([disabled])", "textarea:not([disabled])"]);
+      // Whether the person acted in the dialog since the current view began to load: then the focus stays theirs.
+      let acted = false;
+      /** Focuses `target` once its view is ready, unless the person acted meanwhile or another dialog holds the focus. */
+      const focusReady = (target: HTMLElement | null | undefined) => {
+        const active = document.activeElement;
+        const ours = !active || active === document.body || !active.isConnected || active.closest("dialog") === frame?.closest("dialog");
+        if (target && !acted && ours) target.focus();
       };
-      const toList = (from: AssistantSkillEditorRequest, changed: boolean) => {
+      const openEditor = (request: AssistantSkillEditorRequest) => {
+        acted = false;
+        setEditor(request);
+      };
+      const toList = (changed: boolean) => {
         requestEditorClose = undefined;
+        acted = false;
         setEditor(undefined);
         if (changed) setRefresh((value) => value + 1);
-        focusWhenThere(() => frame, [...(from.skillId ? [`[data-skill="${CSS.escape(from.skillId)}"]`] : []), "input[type=search]"]);
       };
+      let back: string | undefined;
       return (
         <div class="dialog-fixed-frame flex min-h-0 flex-col overflow-hidden">
           <div
-            ref={frame}
+            // The dialog only listens whether the person acts inside it while a view loads; it handles nothing itself.
+            ref={(element) => {
+              frame = element;
+              for (const type of ["keydown", "pointerdown"]) element.addEventListener(type, () => (acted = true), { capture: true });
+            }}
             class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[var(--ui-radius-frame)] bg-[var(--k2b-surface)] [box-shadow:var(--ui-shadow-float)]"
           >
             <Show
@@ -74,7 +66,18 @@ export const openAssistantSkillLink = (skillId: string): Promise<void> =>
                     </IconButton>
                   </header>
                   <div class="flex min-h-0 flex-1 flex-col overflow-auto p-4">
-                    <AssistantSkillsSettings refreshKey={refresh()} onOpenEditor={openEditor} />
+                    <AssistantSkillsSettings
+                      refreshKey={refresh()}
+                      onOpenEditor={openEditor}
+                      // The Skill that was open when its row is there, else the search: chosen once the list answered.
+                      onReady={(skills) =>
+                        focusReady(
+                          skills.some((skill) => skill.id === back)
+                            ? frame?.querySelector<HTMLElement>(`[data-skill="${CSS.escape(back!)}"]`)
+                            : frame?.querySelector<HTMLElement>("input[type=search]"),
+                        )
+                      }
+                    />
                   </div>
                 </section>
               }
@@ -82,11 +85,17 @@ export const openAssistantSkillLink = (skillId: string): Promise<void> =>
               {(request) => (
                 <AssistantSkillEditor
                   request={request()}
-                  onBack={(changed) => toList(request(), changed)}
+                  onBack={(changed) => {
+                    back = request().skillId;
+                    toList(changed);
+                  }}
                   onClose={() => close()}
                   bindClose={(requestClose) => {
                     requestEditorClose = requestClose;
                   }}
+                  onReady={() =>
+                    focusReady(frame?.querySelector<HTMLElement>("input:not([type=hidden]):not([disabled]), textarea:not([disabled])"))
+                  }
                 />
               )}
             </Show>

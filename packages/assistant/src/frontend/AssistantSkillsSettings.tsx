@@ -104,7 +104,12 @@ const openSkillAccess = async (skill: AiSkillSummary): Promise<void> => {
   });
 };
 
-export function AssistantSkillsSettings(props: { refreshKey: number; onOpenEditor: (request: AssistantSkillEditorRequest) => void }) {
+export function AssistantSkillsSettings(props: {
+  refreshKey: number;
+  onOpenEditor: (request: AssistantSkillEditorRequest) => void;
+  /** Called once, when the list's first read answered and its rows stand. */
+  onReady?: (skills: readonly AiSkillSummary[]) => void;
+}) {
   const text = useAssistantText();
   const copy = useAssistantCopy();
   const [query, setQuery] = createSignal("");
@@ -113,6 +118,12 @@ export function AssistantSkillsSettings(props: { refreshKey: number; onOpenEdito
     () => props.refreshKey,
     () => assistantApi.listSkills(),
   );
+  let announced = false;
+  createEffect(() => {
+    if (announced || skills.state !== "ready") return;
+    announced = true;
+    props.onReady?.(skills());
+  });
   const filtered = createMemo(() => {
     const needle = query().trim().toLowerCase();
     return (skills() ?? []).filter((skill) => !needle || skill.name.includes(needle) || skill.description.toLowerCase().includes(needle));
@@ -532,6 +543,8 @@ export function AssistantSkillEditor(props: {
   onClose: () => void;
   /** Receives the editor's own way to close, which asks first about unsaved changes, for Escape and the backdrop. */
   bindClose?: (requestClose: () => Promise<void>) => void;
+  /** Called once, when the editor's fields stand with their values (at once for a new or an imported Skill). */
+  onReady?: () => void;
 }) {
   const text = useAssistantText();
   const copy = useAssistantCopy();
@@ -556,6 +569,13 @@ export function AssistantSkillEditor(props: {
     const next = fieldsFromSkill(skill);
     setFields(next);
     setBaseline(next);
+  });
+  // The fields stand once the Skill is read (or at once without one); the effect runs after they rendered.
+  let announced = false;
+  createEffect(() => {
+    if (announced || (props.request.skillId && !detail())) return;
+    announced = true;
+    props.onReady?.();
   });
 
   const readOnly = () => Boolean(detail() && detail()!.permission === "read");
