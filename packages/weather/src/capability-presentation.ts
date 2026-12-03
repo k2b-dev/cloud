@@ -11,6 +11,10 @@ export const weatherCapabilityPresentation: CapabilityPresentationCatalog = {
         },
       },
       queries: {
+        current: {
+          title: "Wetter",
+          description: "Das aktuelle Wetter an deinen gespeicherten Orten.",
+        },
         "forecast.current": {
           title: "Das aktuelle Wetter abrufen",
           description:
