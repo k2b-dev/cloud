@@ -373,6 +373,26 @@ suite("JMAP account job", () => {
     expect(await counts(), "scan imports without arrivals").toEqual({ contents: 2, refs: 2, receipts: 0 });
   }, 60_000);
 
+  test("hydration wake: new mail wakes its committed bodies only after releasing the provider lease", async () => {
+    await initialize();
+    const observed: Array<{ mailboxId: string; released: boolean }> = [];
+    const wake = spyOn(syncRuntime, "wakeMailboxHydration").mockImplementation(async (mailboxId) => {
+      observed.push({ mailboxId, released: await leaseFree() });
+    });
+    try {
+      change(message("WAKE", "30"));
+      expect((await turn("delta")).result, "new mail commits its hydration request").toMatchObject({
+        kind: "delta",
+        result: { status: "committed", hydrationRequested: true, stats: { imported: 1 } },
+      });
+      expect(observed, "wake: one publication with the provider lease already released").toEqual([
+        { mailboxId: source.mailboxId, released: true },
+      ]);
+    } finally {
+      wake.mockRestore();
+    }
+  }, 30_000);
+
   test("order: a message arriving during the scan goes through one delta first, then the scan goes on; one receipt", async () => {
     put(message("OLD", "10"));
     put(message("OLDER", "05"));

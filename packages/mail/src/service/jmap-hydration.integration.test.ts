@@ -920,5 +920,41 @@ suite("JMAP body hydration", () => {
       rowsRead.message_contents + rowsRead.remote_message_refs,
       "plan: bodies and references read for about one batch",
     ).toBeLessThanOrEqual(4 * limit * statuses);
+
+    const unreadableFolder = s.folderIds.get("b");
+    const readableFolder = s.folderIds.get("a");
+    if (!unreadableFolder || !readableFolder) throw new Error("plan: candidate folders missing");
+    await sql`UPDATE mail.binding_folder_refs SET effective_rights = ARRAY[]::text[]
+      WHERE binding_id = ${s.bindingId}::uuid AND folder_id = ${unreadableFolder}::uuid`;
+    await sql`UPDATE mail.remote_message_refs SET folder_id = ${unreadableFolder}::uuid
+      WHERE folder_id = ${readableFolder}::uuid AND remote_id < 'EP79980'`;
+    await sql`ANALYZE mail.remote_message_refs`;
+    const sparseRows = await syncRuntime.jmapHydrationCandidatesQuery(sql, params);
+    expect(
+      sparseRows.map((row) => row.email_id),
+      "plan: skip unreadable bodies and still find the older readable batch",
+    ).toEqual(Array.from({ length: limit }, (_, index) => `EP${String(79980 + index).padStart(5, "0")}`));
+    const [sparseExplained] = await sql<{ "QUERY PLAN": [{ Plan: Plan; "Execution Time": number }] }[]>`
+      EXPLAIN (ANALYZE, FORMAT JSON) ${syncRuntime.jmapHydrationCandidatesQuery(sql, params)}`;
+    const sparsePlan = sparseExplained?.["QUERY PLAN"][0];
+    if (!sparsePlan) throw new Error("plan: unreadable-majority plan missing");
+    const sparseNodes = nodes(sparsePlan.Plan);
+    console.info(
+      "JMAP_HYDRATION_UNREADABLE_PLAN",
+      JSON.stringify({
+        unreadable: 79980,
+        rows: sparsePlan.Plan["Actual Rows"],
+        rowsRead: Object.fromEntries(
+          ["message_contents", "remote_message_refs", "folders", "binding_folder_refs"].map((relation) => [
+            relation,
+            sparseNodes
+              .filter((node) => node["Relation Name"] === relation)
+              .reduce((sum, node) => sum + perLoop(node) * (node["Actual Loops"] ?? 1), 0),
+          ]),
+        ),
+        nodes: sparseNodes.map(label),
+        executionMs: sparsePlan["Execution Time"],
+      }),
+    );
   }, 120_000);
 });

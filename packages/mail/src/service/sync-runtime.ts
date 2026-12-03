@@ -3500,8 +3500,9 @@ const stopJmapBatch = async (resource: string, context: JmapAccountFailureContex
  * The pending bodies one JMAP batch takes, with the Email ID of one readable reference each. Like
  * `newestPendingBody`, each hydration status costs one probe along
  * `message_contents_hydration_queue_idx` (its status predicate repeated), newest first and at most
- * `limit` long, so a backlog of any size reads about one batch per status. The target message
- * joins on its own. Over that small set: the target first, fresh bodies before ones already tried,
+ * `limit` long. A readable prefix costs about one batch; unreadable bodies before it must also
+ * be inspected, so that case can read the entire pending backlog. The target message joins on
+ * its own. Over that small set: the target first, fresh bodies before ones already tried,
  * newest first. Bodies already tried come only with `takesRetries`. Only folders the active
  * binding can read count, and a message in several folders appears once.
  */

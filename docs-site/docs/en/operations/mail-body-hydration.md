@@ -63,6 +63,14 @@ logged and the requested message's job retries with its existing backoff. Invali
 Session origins, download templates and redirects also end the batch without
 consuming message attempts.
 
+JMAP body selection uses the hydration queue index. When the newest pending
+bodies are readable, selection examines roughly one batch. If many bodies ahead
+of them are unreadable, it can examine the whole pending backlog before finding
+a readable batch. The integration plan with 79,980 unreadable bodies before
+20 readable ones inspected 80,001 body and reference rows and took about 597 ms;
+this measurement is not a request-time guarantee. Selection keeps the rights
+filter before its limit so older readable bodies remain eligible.
+
 ## Text missing from a complete message
 
 `multipart/alternative` mail can contain HTML with an empty or absent plain-text
