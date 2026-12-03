@@ -757,15 +757,22 @@ export async function rebuildImport(
     const isTable = (name: string) =>
       (src.query("SELECT type FROM pragma_table_list WHERE schema = 'main' AND name = ?").get(name) as { type: string } | null)?.type ===
         "table" && !(src.query("SELECT count(*) AS n FROM pragma_table_xinfo(?) WHERE hidden <> 0").get(name) as { n: bigint }).n;
-    if (!isTable("grids_meta")) throw new GridsDbError("grids_meta is not a table", "import");
-    checkImportCells(src, "grids_meta", ["key", "value"]);
-    const meta = Object.fromEntries(
-      (
-        src.query("SELECT key, value FROM grids_meta WHERE key IN ('format', 'schema') LIMIT 2").all() as { key: string; value: string }[]
-      ).map((r) => [r.key, r.value]),
-    );
-    if (meta.format !== "1") throw new GridsDbError("unknown base format", "import");
-    const schema = parseSchema(JSON.parse(meta.schema ?? "null"));
+    let meta: Record<string, string>;
+    let schema: BaseSchema;
+    try {
+      if (!isTable("grids_meta")) throw new GridsDbError("grids_meta is not a table", "import");
+      checkImportCells(src, "grids_meta", ["key", "value"]);
+      meta = Object.fromEntries(
+        (
+          src.query("SELECT key, value FROM grids_meta WHERE key IN ('format', 'schema') LIMIT 2").all() as { key: string; value: string }[]
+        ).map((r) => [r.key, r.value]),
+      );
+      if (meta.format !== "1") throw new GridsDbError("unknown base format", "import");
+      schema = parseSchema(JSON.parse(meta.schema ?? "null"));
+    } catch (e) {
+      if (e instanceof GridsDbError) throw e;
+      throw new GridsDbError(`invalid base metadata: ${(e as Error).message}`, "import");
+    }
     const destination = await open(paths.output, "wx", 0o600);
     await destination.close();
     const out = new Database(paths.output);

@@ -210,6 +210,33 @@ export function integritySuite(host: Host) {
       }
     });
 
+    for (const [label, sql] of [
+      ["malformed schema JSON", ["UPDATE grids_meta SET value = '{' WHERE key = 'schema'"]],
+      ["missing metadata columns", ["DROP TABLE grids_meta", "CREATE TABLE grids_meta (other TEXT) STRICT"]],
+    ] as const)
+      test(`import normalizes ${label} errors and closes the source before creating output`, async () => {
+        const { base } = await fresh();
+        const file = await tampered(base, [...sql]);
+        const input = join(tmpdir(), `grids-meta-import-${crypto.randomUUID()}.sqlite`);
+        const output = `${input}.rebuilt`;
+        await writeFile(input, file, { flag: "wx", mode: 0o600 });
+        try {
+          const close = spyOn(Database.prototype, "close");
+          try {
+            const result = rebuildImport({ input, output }, limits);
+            await expect(result).rejects.toBeInstanceOf(GridsDbError);
+            await expect(result).rejects.toMatchObject({ code: "import" });
+            expect(close).toHaveBeenCalledTimes(1);
+          } finally {
+            close.mockRestore();
+          }
+          expect(await Bun.file(output).exists()).toBe(false);
+          expect(await code(importBase(host, `int${n++}`, file, frozenClock(), limits))).toBe("import");
+        } finally {
+          await Promise.all([input, output].map((path) => unlink(path).catch(() => undefined)));
+        }
+      });
+
     test("import closes its temporary SQLite handles on success and each failure path", async () => {
       const { base, invoice } = await fresh();
       await base.finalise(ben, "invoice", invoice, issued);

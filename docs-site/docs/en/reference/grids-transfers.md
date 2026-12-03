@@ -62,6 +62,10 @@ directory until all checks pass. The new base grants its requester Admin
 access. Imported history remains history; it does not replay old change
 events in the destination installation.
 
+Unreadable metadata and malformed schema JSON report `import`; they never
+create a destination base. A readable schema that fails Grids schema validation
+keeps the `schema` code.
+
 ## Read progress and recover
 
 `GET /api/grids/v2/transfers` returns the requester's latest 100 visible
