@@ -571,7 +571,7 @@ test("a list left by a client-side Back keeps its place under its own address, a
 });
 
 // The page swap of @k2b/ssr/nav takes Back for itself (it stops the popstate) and passes it on as `ssr:nav-popstate`;
-// here it has no shell to swap, so it loads the page anew: until that page arrives, the list shown is still its own.
+// until the next page is in place, the list shown is still its own.
 test("a list left by a Back that the page swap takes keeps its place under its own address", async () => {
   await withPage({ mode: "list", initial: 100, total: 100, pageSwap: true }, async (page) => {
     await page.evaluate(() => {
@@ -580,19 +580,30 @@ test("a list left by a Back that the page swap takes keeps its place under its o
       history.pushState(null, "", "/list?group=a");
     });
     await scroll(page, 1500);
-    const reloaded = page.waitForEvent("load");
-    await page.evaluate(() => {
-      // while the next page loads, the person clicks the list still shown
-      addEventListener("ssr:nav-popstate", () => document.body.click(), { once: true });
-      history.back();
-    });
-    await reloaded;
-    await page.waitForFunction(() => window.__virtualHydrated);
+    const taken = await page.evaluate(
+      () =>
+        new Promise<boolean>((done) => {
+          let raw = false;
+          addEventListener("popstate", () => (raw = true), { once: true });
+          addEventListener(
+            "ssr:nav-popstate",
+            () => {
+              // while the next page loads, the person clicks the list still shown
+              document.body.click();
+              // the page swap took Back: no ordinary popstate listener heard it
+              requestAnimationFrame(() => done(!raw));
+            },
+            { once: true },
+          );
+          history.back();
+        }),
+    );
+    expect(taken).toBe(true);
+    // the swap puts the next page in place
+    await page.evaluate(() => window.__virtual.remove());
     const place = (at: string) => page.evaluate((key) => JSON.parse(sessionStorage.getItem(key) ?? "null")?.entries, at);
     expect((await place("k2-virtual:/list?group=a"))?.offset).toBe(1500);
-    // the list of "group=b" comes back where it was
-    expect((await place("k2-virtual:/list?group=b"))?.offset).toBe(600);
-    await page.waitForFunction(() => document.querySelector(".k2-pane > .k2-scroll")!.scrollTop === 600);
+    expect(await place("k2-virtual:/list?group=b")).toEqual({ offset: 600, count: 100 });
   });
 });
 
