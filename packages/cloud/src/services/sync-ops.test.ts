@@ -335,6 +335,7 @@ describe("sync ops routes", () => {
         timezone: "UTC",
         misfire: "latest",
         nextRunAt: "2026-09-07T10:05:00.000Z",
+        configurationError: null,
         runNumber: 3,
         failureCount: 0,
         lastError: null,
@@ -563,5 +564,33 @@ test("ordinary OAuth schedule reads redact metadata and raw failures while retai
     const run = await json("/schedules/mail/work/runs/run");
     expect(run.body).toMatchObject({ completed: true });
     expect(JSON.stringify(run.body).includes("private-schedule-fixture")).toBe(scopes.includes("admin"));
+  }
+});
+
+test("invalid stored schedules remain inspectable without a next run and respect content scopes", async () => {
+  for (const scopes of [["read"], ["admin"]]) {
+    const { controls, json } = harness("invocation", scopes);
+    controls.push({
+      namespace: "test",
+      owner: "test",
+      kind: "scheduler",
+      id: "mail",
+      scheduler: {
+        list: async () => [{ ...scheduleInfo("invalid"), nextRunAt: undefined, configurationError: "Invalid time zone: Mars/Olympus" }],
+        runNow: async () => ({ runId: "run" }),
+        awaitRun: async () => ({ completed: true }),
+      },
+    });
+    const response = await json("/schedules");
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({
+      schedules: [
+        {
+          id: "invalid",
+          nextRunAt: null,
+          configurationError: scopes.includes("admin") ? "Invalid time zone: Mars/Olympus" : "[redacted]",
+        },
+      ],
+    });
   }
 });

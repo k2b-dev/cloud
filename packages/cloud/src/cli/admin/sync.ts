@@ -156,7 +156,7 @@ export const syncCommands = [
         ctx,
         { sampledAt: result.sampledAt, apps: result.apps, items: result.schedules },
         result.schedules,
-        ["appId", "schedulerId", "id", "nextRunAt", "handlerAvailable", "lastCompletedAt", "lastRunId", "lastError"],
+        ["appId", "schedulerId", "id", "nextRunAt", "configurationError", "handlerAvailable", "lastCompletedAt", "lastRunId", "lastError"],
         { sampledAt: result.sampledAt, apps: result.apps },
       );
     },

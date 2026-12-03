@@ -190,8 +190,8 @@ export default ssr<AuthContext>(async (c) => {
           lastCompleted: date(row.lastCompletedAt),
           runs: number(row.runNumber),
           failures: number(row.failureCount),
-          failing: row.failureCount > 0,
-          lastError: row.lastError ?? "",
+          failing: row.failureCount > 0 || row.configurationError !== null,
+          lastError: row.configurationError ?? row.lastError ?? "",
           lastRunId: row.lastRunId ?? null,
         }))}
         entry={

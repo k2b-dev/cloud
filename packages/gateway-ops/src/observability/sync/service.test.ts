@@ -455,3 +455,39 @@ test("overview filters target apps before dispatch and retains only affected res
   expect(calls).toHaveLength(3);
   expect(calls.every((call) => call.url.includes("/sync/mail/"))).toBe(true);
 });
+
+test("invalid stored schedules survive aggregation, sort before timed schedules and appear as problems", async () => {
+  const schedule = {
+    schedulerId: "maintenance",
+    id: "valid",
+    cron: "0 * * * *",
+    timezone: "UTC",
+    misfire: "latest",
+    nextRunAt: "2026-09-07T10:00:00.000Z",
+    runNumber: 0,
+    failureCount: 0,
+    lastError: null,
+    lastRunId: null,
+    lastCompletedAt: null,
+    handlerAvailable: true,
+    createdAt: "2026-09-01T00:00:00.000Z",
+    updatedAt: "2026-09-01T00:00:00.000Z",
+    meta: null,
+  };
+  const { fetch } = fakeFetch((call) => {
+    if (new URL(call.url).pathname.endsWith("/schedules"))
+      return json({
+        schedules: [schedule, { ...schedule, id: "invalid", nextRunAt: null, configurationError: "Invalid time zone: Mars/Olympus" }],
+      });
+    if (new URL(call.url).pathname.endsWith("/resources")) return json({ health, resources: [] });
+    return json({ stores: [] });
+  });
+  const service = createSyncOpsService({ coreOrigin: async () => "http://core:3000", fetch, listApps: async () => [app("mail")] });
+  const overview = await service.overview(credentials);
+  expect(overview.apps[0]?.status).toBe("ok");
+  expect(overview.schedules.map((row) => [row.id, row.nextRunAt, row.configurationError])).toEqual([
+    ["invalid", null, "Invalid time zone: Mars/Olympus"],
+    ["valid", schedule.nextRunAt, null],
+  ]);
+  expect((await service.overview(credentials, { problems: true })).schedules.map((row) => row.id)).toEqual(["invalid"]);
+});

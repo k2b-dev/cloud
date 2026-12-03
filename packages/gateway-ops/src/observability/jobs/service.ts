@@ -30,7 +30,7 @@ export type ScheduleOverviewRow = ScheduleMetadata & {
   tz: string;
   createdAt: number;
   updatedAt: number;
-  nextRunAt: number;
+  nextRunAt: number | null;
   runNumber: number;
   failureCount: number;
   state: "available" | "unavailable";
@@ -130,11 +130,11 @@ export const buildBackgroundJobRows = (schedules: SyncScheduleRow[], groups: Tra
       tz: schedule.timezone,
       createdAt: Date.parse(schedule.createdAt),
       updatedAt: Date.parse(schedule.updatedAt),
-      nextRunAt: Date.parse(schedule.nextRunAt),
+      nextRunAt: schedule.nextRunAt ? Date.parse(schedule.nextRunAt) : null,
       runNumber: schedule.runNumber,
       failureCount: schedule.failureCount,
-      state: schedule.handlerAvailable ? "available" : "unavailable",
-      lastError: schedule.lastError ?? null,
+      state: schedule.handlerAvailable && !schedule.configurationError ? "available" : "unavailable",
+      lastError: schedule.configurationError ?? schedule.lastError ?? null,
       trace: groupsBySource.get(meta.source) ?? null,
       ...meta,
     };

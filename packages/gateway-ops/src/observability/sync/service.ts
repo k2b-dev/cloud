@@ -131,7 +131,8 @@ const schedulesPayload: z.ZodType<SchedulesPayload> = z.object({
       cron: z.string(),
       timezone: z.string(),
       misfire: z.enum(["latest", "all"]),
-      nextRunAt: z.string(),
+      nextRunAt: z.string().nullable(),
+      configurationError: z.string().nullable().default(null),
       runNumber: z.number(),
       failureCount: z.number(),
       lastError: z.string().nullable(),
@@ -320,7 +321,7 @@ export const createSyncOpsService = (dependencies: SyncOpsServiceDependencies) =
       }
     }
     result.deadLetters.sort((left, right) => left.failedAt.localeCompare(right.failedAt));
-    result.schedules.sort((left, right) => left.nextRunAt.localeCompare(right.nextRunAt));
+    result.schedules.sort((left, right) => (left.nextRunAt ?? "").localeCompare(right.nextRunAt ?? ""));
     if (filters.resource) {
       result.resources = result.resources.filter((entry) => entry.id === filters.resource);
       result.deadLetters = result.deadLetters.filter((entry) => entry.store === filters.resource);
@@ -329,7 +330,9 @@ export const createSyncOpsService = (dependencies: SyncOpsServiceDependencies) =
     }
     if (filters.problems) {
       result.resources = result.resources.filter(needsAttention);
-      result.schedules = result.schedules.filter((entry) => entry.failureCount > 0 || entry.lastError !== null || !entry.handlerAvailable);
+      result.schedules = result.schedules.filter(
+        (entry) => entry.failureCount > 0 || entry.lastError !== null || entry.configurationError !== null || !entry.handlerAvailable,
+      );
       const affected = new Set([...result.resources, ...result.deadLetters, ...result.schedules].map((entry) => entry.appId));
       result.apps = result.apps.filter(
         (entry) =>

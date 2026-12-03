@@ -5,7 +5,7 @@ section: Automation
 order: 630
 description: Run recurring work without coupling it to HTTP requests.
 tags: [scheduler, cron, sync]
-updated: 2026-12-02
+updated: 2026-12-03
 ---
 
 # Schedulers
@@ -184,8 +184,13 @@ cron slot and returns `{ runId }`. Supply a stable request ID to deduplicate
 repeated requests. Use `awaitRun({ id, runId, timeoutMs })` when the caller needs
 completion rather than acceptance.
 
-`list()` exposes the schedulers declared in the current process. `nextRunAt`
-is a `Date`; `handlerAvailable` describes whether this process has the callback.
+`get()` and `list()` retain stored definitions whose cron or time zone cannot
+be evaluated. Their `nextRunAt` is absent and `configurationError` explains
+why; otherwise `nextRunAt` is a `Date`. Correct the definition with `create()`
+using the same ID, or remove it with `delete()`. Handle the missing date when
+formatting or sorting inspection results.
+
+`handlerAvailable` describes whether this process has the callback.
 It does not describe whether another process can execute the schedule. Cloud
 discovers scheduler controls automatically through `sync.controls()` for fleet
 inspection. The control view combines handler availability across local handles

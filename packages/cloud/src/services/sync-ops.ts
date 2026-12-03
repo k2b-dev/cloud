@@ -50,7 +50,8 @@ export type SyncScheduleView = {
   cron: string;
   timezone: string;
   misfire: ScheduleInfo["misfire"];
-  nextRunAt: string;
+  nextRunAt: string | null;
+  configurationError: string | null;
   runNumber: number;
   failureCount: number;
   lastError: string | null;
@@ -110,7 +111,8 @@ const toScheduleView = (schedulerId: string, info: ScheduleInfo, content = true)
   cron: info.cron,
   timezone: info.timezone,
   misfire: info.misfire,
-  nextRunAt: iso(info.nextRunAt),
+  nextRunAt: info.nextRunAt ? iso(info.nextRunAt) : null,
+  configurationError: info.configurationError ? (content ? info.configurationError : "[redacted]") : null,
   runNumber: info.runNumber,
   failureCount: info.failureCount,
   lastError: content ? (info.lastError ?? null) : null,
