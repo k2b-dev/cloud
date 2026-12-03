@@ -380,24 +380,25 @@ export const purgeRecord = async (
   caller: BaseCaller,
 ): Promise<Result<void, RecordRefusal>> => {
   if (!z.uuid().safeParse(baseId).success || !RECORD_ID.test(record)) return fail(err.notFound("Record"));
-  const result = await sql.begin(async (tx): Promise<Result<void, RecordRefusal>> => {
-    if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
-    const [directory] = await tx`SELECT id FROM grids.v2_bases WHERE id = ${baseId}::uuid AND deleted_at IS NULL FOR UPDATE`;
-    const permission = directory ? await basePermission(baseId, caller, tx) : "none";
-    if (permission === "none") return fail(err.notFound("Base"));
-    if (!hasPermission(permission, "admin")) return fail(err.forbidden("Permanently deleting a record needs Manage."));
-    const opened = await openEngine(baseId);
-    if (!opened.ok) return opened;
-    const t = tableOf(opened.data, table);
-    if (!t) return fail(err.notFound("Table"));
-    try {
+  let targetTable: Table | undefined;
+  const result = await sql
+    .begin(async (tx): Promise<Result<void, RecordRefusal>> => {
+      if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
+      const [directory] = await tx`SELECT id FROM grids.v2_bases WHERE id = ${baseId}::uuid AND deleted_at IS NULL FOR UPDATE`;
+      const permission = directory ? await basePermission(baseId, caller, tx) : "none";
+      if (permission === "none") return fail(err.notFound("Base"));
+      if (!hasPermission(permission, "admin")) return fail(err.forbidden("Permanently deleting a record needs Manage."));
+      const opened = await openEngine(baseId);
+      if (!opened.ok) return opened;
+      const t = tableOf(opened.data, table);
+      if (!t) return fail(err.notFound("Table"));
+      targetTable = t;
       const saved = await opened.data.getTrashed(table, Number(record));
       if (!saved) return fail(err.notFound("Record"));
       if (saved.record.revision !== input.revision)
         return fail({ code: "RECORD_CHANGED", message: "The record changed meanwhile.", status: 409 });
       const allowed = await checkPurge({ kind: "record", baseId, table, recordId: Number(record) }, tx, caller);
       if (!allowed.ok) return allowed;
-      await opened.data.purge({ id: actorIdOf(caller.actor) }, table, Number(record), { expectRevision: input.revision });
       await audit.record(
         {
           action: "grids.v2_record.purge",
@@ -408,11 +409,13 @@ export const purgeRecord = async (
         },
         tx,
       );
+      await opened.data.purge({ id: actorIdOf(caller.actor) }, table, Number(record), { expectRevision: input.revision });
       return ok();
-    } catch (error) {
-      return refused(error, t);
-    }
-  });
+    })
+    .catch((error: unknown) => {
+      if (!targetTable) throw error;
+      return refused(error, targetTable);
+    });
   if (result.ok) notifyChanges(baseId);
   return result;
 };

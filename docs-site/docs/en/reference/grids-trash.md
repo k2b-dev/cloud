@@ -48,8 +48,11 @@ blocked, and its exports are revoked. Restoring it uses its deletion UUID;
 an old request cannot affect a later deletion. `restoreTrashedBase` is separate
 from restoring a schema backup. Backup cleanup and orphan collection preserve
 the storage of trashed bases. Restoring a schema backup or cleaning backups of
-an active base also checks the installed guard under the base lock. A hold
-refuses backup restoration; unavailable guards preserve backups.
+an active base checks an installed guard under the base lock. Without the
+retention module, these backup operations keep their existing behavior.
+Once installed, the guard checks holds: a hold refuses restoration and
+cleanup; a guard that cannot answer preserves the backups. Permanent
+deletion always requires a working guard.
 
 ## Internal services for transfer and UI modules
 
@@ -100,8 +103,10 @@ during startup. Its `PurgeGuard` receives a target
 `{ kind: "record", baseId, table, recordId }` and `{ tx, caller? }`, and
 returns `Promise<Result<void, ServiceError>>`. Base operations distinguish
 `backup_restore` and `backup_cleanup`; an omitted operation means purge.
-Background cleanup has no request caller and must still check holds and
-retention. A missing caller never grants permission to bypass those checks.
+Background cleanup has no request caller and an installed guard still checks
+holds. A missing caller never bypasses an installed guard. When the retention
+module has not installed a guard, backup restoration and cleanup remain
+available; base and record purge remain refused.
 It uses that transaction rather than opening a second connection. Hold
 mutations lock `grids.v2_bases` first and reject non-null `purge_started_at`.
 An initial purge checks the guard; a retry of the same committed base-purge
@@ -121,8 +126,9 @@ Retention must cover those separately; audit metadata remains.
 History keeps its existing `op` and adds `action: "trash" | "restore" |
 "purge"` for these transitions. A trash marker carries only `id`, `revision`
 and a reserved `_trash` object with the deletion stamp. Delete and purge
-markers do not duplicate the saved record contents. Earlier ordinary record
-images remain subject to separate audit-image retention.
+markers do not duplicate the saved record contents. A delete keeps its normal
+`before` image as record history. That image follows audit-image retention;
+purging a trash entry does not erase it.
 Normal record images keep their existing storage representation. Record live
 and application events retain their saved/deleted names and add the same
 optional `action`. A restored record has `created: false` in its saved event.

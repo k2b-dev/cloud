@@ -1,4 +1,4 @@
-import { err, fail, type Result, type ServiceError } from "@k2b/stdlib";
+import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import type { BaseCaller } from "./access";
 
@@ -19,6 +19,9 @@ export const installPurgeGuard = (guard?: PurgeGuard): void => {
 export async function checkPurge(target: TrashTarget, tx: SQL, caller?: BaseCaller): Promise<Result<void>> {
   try {
     if (purgeGuard) return await purgeGuard(target, { tx, caller });
+    // Before the optional retention module is installed there are no Holds to check.
+    // Existing backup operations keep working; permanent deletion always needs its guard.
+    if (target.kind === "base" && (target.operation === "backup_restore" || target.operation === "backup_cleanup")) return ok();
   } catch {
     /* Fail closed when retention or Holds cannot be checked. */
   }

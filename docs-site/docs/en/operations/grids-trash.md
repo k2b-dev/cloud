@@ -37,8 +37,10 @@ Hold mutations must reject a started purge under the same
 base-row lock. Audit metadata and retained backups have their own retention
 contract; record purge alone does not erase their historical contents.
 
-The same guard checks backup restoration and cleanup while the base lock is
-held. Cleanup without a request caller still checks holds and retention; a
-missing guard preserves the backups. Trash lifecycle markers contain only
+An installed guard checks holds for backup restoration and cleanup while the
+base lock is held, including cleanup without a request caller. Before the
+retention module installs a guard, those backup operations keep working;
+permanent deletion remains refused. An installed guard that cannot answer
+preserves the backups. Trash lifecycle markers contain only
 record identity, revision and deletion stamps; historical record images have
 their separate retention contract.

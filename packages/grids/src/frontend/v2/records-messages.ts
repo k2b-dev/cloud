@@ -43,7 +43,8 @@ export const recordsMessages = i18n.define({
       // deleting
       deleteRecord: "Delete",
       deleteQuestion: ({ name }: { name: string }) => `Delete ${name}?`,
-      deleteDetail: "This cannot be undone.",
+      deleteDetail:
+        "It goes to the trash. It can be restored until an administrator permanently deletes it after checking holds and retention.",
       deleted: ({ name }: { name: string }) => `${name} deleted`,
       deleteFailed: "The record could not be deleted",
       changedBeforeDelete: "Not deleted: someone changed it meanwhile",
@@ -122,7 +123,8 @@ export const recordsMessages = i18n.define({
       retry: "Erneut versuchen",
       deleteRecord: "Löschen",
       deleteQuestion: ({ name }: { name: string }) => `${name} löschen?`,
-      deleteDetail: "Das lässt sich nicht rückgängig machen.",
+      deleteDetail:
+        "Der Datensatz kommt in den Papierkorb. Er lässt sich zurückholen, bis ein Administrator ihn nach Prüfung von Aufbewahrung und Sperren endgültig löscht.",
       deleted: ({ name }: { name: string }) => `${name} gelöscht`,
       deleteFailed: "Der Datensatz konnte nicht gelöscht werden",
       changedBeforeDelete: "Nicht gelöscht: inzwischen von jemandem geändert",
