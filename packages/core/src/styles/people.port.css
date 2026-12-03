@@ -421,8 +421,6 @@ div.pl-line .pl-words > b {
   flex-direction: column;
   height: 100%;
   overflow: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--k2-n300) transparent;
 }
 .pl-dcols {
   flex: 1 0 auto;
@@ -531,8 +529,6 @@ div.pl-line .pl-words > b {
 .pl-grp > :is(.pl-gmem, .pl-ctx) {
   overflow: auto;
   min-height: 0;
-  scrollbar-width: thin;
-  scrollbar-color: var(--k2-n300) transparent;
 }
 .pl-grp:not([data-details]) > .pl-ctx,
 .pl-grp[data-details] > .pl-gmem {

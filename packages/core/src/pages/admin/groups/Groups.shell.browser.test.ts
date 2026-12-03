@@ -208,7 +208,7 @@ describe("Gruppen in the Cloud shell", () => {
           expect(await places(tab)).toEqual(await places(still.tab));
           if (width !== 1920) expect({ name, width, axe: await axeViolations(tab) }).toEqual({ name, width, axe: [] });
           // one way back on the phone: the pane's own, so the record's × gives way
-          if (data.open) expect(await tab.getByRole("link", { name: "Schließen" }).isVisible()).toBe(width !== 390);
+          if (data.open) await tab.getByRole("link", { name: "Schließen" }).waitFor({ state: width !== 390 ? "visible" : "hidden" });
           if (shots && name === "23-gruppen")
             await Bun.write(join(shots, `places-gruppen-${width}.json`), JSON.stringify(await places(tab), null, 1));
           expect([...errors, ...still.errors]).toEqual([]);
@@ -386,7 +386,7 @@ describe("Gruppen in the Cloud shell", () => {
       await tab.getByRole("list", { name: "Mitglieder" }).waitFor();
       await parts.getByRole("link", { name: "Details" }).click();
       await tab.getByRole("heading", { name: "Enthaltene Gruppen" }).waitFor();
-      expect(await tab.getByRole("list", { name: "Mitglieder" }).isVisible()).toBe(false);
+      await tab.getByRole("list", { name: "Mitglieder" }).waitFor({ state: "hidden" });
       expect(new URL(tab.url()).searchParams.has("details")).toBe(true);
       await parts.getByRole("link", { name: "Mitglieder" }).click();
       await tab.getByRole("list", { name: "Mitglieder" }).waitFor();
