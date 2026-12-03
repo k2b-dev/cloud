@@ -17,6 +17,7 @@ export const spacesCapabilityPresentation: CapabilityPresentationCatalog = {
     "item.search": "Searched Space items",
     "item.link-candidate.search": "Searched writable Space items",
     "task.focus": "Found actionable tasks",
+    today: "Read today's events and to-dos",
     "calendar.list": "Listed calendars",
     "calendar.events": "Read calendar items",
     "event.agenda": "Read calendar occurrences",
@@ -226,6 +227,13 @@ export const spacesCapabilityPresentation: CapabilityPresentationCatalog = {
           input: {
             id: "Öffentliche Ressourcen-ID.",
           },
+        },
+        today: {
+          title: "Heute",
+          doneTitle: "Termine und To-dos von heute gelesen",
+          description: "Termine und fällige To-dos von heute aus allen deinen Spaces.",
+          input: { space: "Anzuzeigender Space; ohne Angabe alle lesbaren Spaces." },
+          widget: { settings: { space: { label: "Space" } } },
         },
         "task.focus": {
           title: "Offene Aufgaben finden",

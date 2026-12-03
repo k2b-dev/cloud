@@ -1,16 +1,12 @@
 // biome-ignore assist/source/organizeImports: Gate test infrastructure before importing application services.
-import { testFor } from "../../../../scripts/fixtures/test-infra";
+import { testFor } from "../../../scripts/fixtures/test-infra";
 import { expect } from "bun:test";
-import { type User, WidgetResponseSchema, type WidgetSettingsDeclaration } from "@k2b/cloud/contracts";
-import type { AuthContext } from "@k2b/cloud/server";
-import { setWidgetRequest } from "@k2b/cloud/server/widget-request";
+import type { CapabilityExecutionContext, DashboardWidgetSize, User } from "@k2b/cloud/contracts";
 import { sql } from "@k2b/cloud";
-import { Hono } from "hono";
-import { newShortId } from "../lib/short-id";
-import { dashboardSnapshot } from "../service/items";
-import { spacesTodayWidgetHandler } from "./widgets";
-
-const declaration: WidgetSettingsDeclaration = { space: { kind: "resource", label: "Space", type: "spaces.space" } };
+import { meterSql } from "../../../scripts/fixtures/sql-meter";
+import { spacesCapabilities } from "./capabilities";
+import { newShortId } from "./lib/short-id";
+import { dashboardSnapshot } from "./service/items";
 
 testFor("database")("Today filters every snapshot query and authorizes the selected Space on every call", async () => {
   const [row] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name)
@@ -58,10 +54,10 @@ testFor("database")("Today filters every snapshot query and authorizes the selec
       await sql`INSERT INTO spaces.item_assignees (item_id, user_id) VALUES (${todo!.id}::uuid, ${user.id}::uuid)`;
     }
     const params = { userId: user.id, todoLimit: 6, dateConfig: { locale: "en", timeZone: "UTC" } };
-    const all = await dashboardSnapshot(params);
-    expect(all).toMatchObject({ openTodoCount: 4, assignedToMeCount: 2, urgentCount: 2, todayCount: 2, upcomingCount: 2 });
-    expect(all.events).toHaveLength(2);
-    expect(all.todos).toHaveLength(2);
+    const snapshot = await dashboardSnapshot(params);
+    expect(snapshot).toMatchObject({ openTodoCount: 4, assignedToMeCount: 2, urgentCount: 2, todayCount: 2, upcomingCount: 2 });
+    expect(snapshot.events).toHaveLength(2);
+    expect(snapshot.todos).toHaveLength(2);
     const first = spaces[0]!;
     const selected = await dashboardSnapshot({ ...params, spaceId: first.id });
     expect(selected).toMatchObject({ openTodoCount: 2, assignedToMeCount: 1, urgentCount: 1, todayCount: 1, upcomingCount: 1 });
@@ -77,60 +73,59 @@ testFor("database")("Today filters every snapshot query and authorizes the selec
       todos: [],
     });
 
-    const routes = new Hono<AuthContext>()
-      .use(async (c, next) => {
-        c.set("actor", { kind: "user", user });
-        c.set("user", user);
-        c.set("accessSubject", { type: "user", userId: user.id });
-        await next();
-      })
-      .get("/direct", spacesTodayWidgetHandler)
-      .get("/widget", (c) => {
-        setWidgetRequest(c, { sizes: ["medium", "large"], settings: declaration });
-        return spacesTodayWidgetHandler(c);
-      });
-    const settingsUrl = (id: string) => `/widget?settings=${encodeURIComponent(JSON.stringify({ space: { type: "spaces.space", id } }))}`;
-    const response = await routes.request(settingsUrl(first.shortId));
-    expect(response.status).toBe(200);
-    const body = WidgetResponseSchema.parse(await response.json());
-    expect(body.title).toBe(`Today · ${first.name}`);
-    expect(body.href).toBe(`/app/spaces/${first.shortId}`);
-    // a large widget draws its day above the list: the event starts now, so it stands in the bar and is the current row
-    expect(body.blocks.map((block) => block.kind)).toEqual(["timeline", "list"]);
-    const day = body.blocks[0]!;
-    if (day.kind !== "timeline") throw new Error("Expected today's day bar");
-    expect(day.spans.map((span) => span.label)).toEqual([`${first.name} event`]);
-    expect(body.headline).toBe("1 appointment today");
-    const list = body.blocks[1]!;
-    expect(list.kind).toBe("list");
-    if (list.kind !== "list") throw new Error("Expected today's list");
-    expect(list.items.map((item) => item.sub)).toEqual([first.name, first.name]);
-    expect(list.items.every((item) => item.href?.startsWith(`/app/spaces/${first.shortId}?item=`))).toBe(true);
-    const german = await routes.request(settingsUrl(first.shortId), { headers: { "x-cloud-locale": "de-CH" } });
-    expect(WidgetResponseSchema.parse(await german.json()).title).toBe(`Heute · ${first.name}`);
-    const empty = await routes.request(settingsUrl(spaces[3]!.shortId));
-    expect(WidgetResponseSchema.parse(await empty.json())).toMatchObject({
-      title: `Today · ${spaces[3]!.name}`,
-      href: `/app/spaces/${spaces[3]!.shortId}`,
-      blocks: [{ kind: "hero" }],
-    });
+    const read = (space?: string, size?: DashboardWidgetSize, locale = "en") => {
+      const context: CapabilityExecutionContext = {
+        actor: { kind: "user", user },
+        accessSubject: { type: "user", userId: user.id },
+        user,
+        locale,
+        requestId: "spaces-today",
+        origin: "http",
+        signal: new AbortController().signal,
+        ...(size ? { widget: { size } } : {}),
+      };
+      return spacesCapabilities.queries.today.run(space ? { space } : {}, context);
+    };
+    const answer = async (...args: Parameters<typeof read>) => {
+      const result = await read(...args);
+      if (!result.ok) throw new Error(result.error.message);
+      return result.data;
+    };
+    const one = await answer(first.shortId, "large");
+    expect(one.links).toEqual([{ rel: "open", href: `/app/spaces/${first.shortId}` }]);
+    // a large tile draws its day above the list: the event starts now, so it stands in the bar and is the current row
+    expect(one.view?.blocks.map((block) => block.kind)).toEqual(["Timeline", "List"]);
+    const [bar, list] = one.view!.blocks;
+    expect(bar?.kind === "Timeline" && bar.spans.map((span) => span.label)).toEqual([`${first.name} event`]);
+    expect(list?.kind === "List" && list.items).toMatchObject([{ state: "current", space: first.name }, { space: first.name }]);
+    expect(one.summary).toBe("1 appointment today");
+    expect(one.data.events.map(({ spaceId }) => spaceId)).toEqual([first.shortId]);
+    expect(one.data.events[0]?.startsAt).toMatch(/^\d{4}-\d{2}-\d{2}T.*Z$/);
+    expect(one.data.tasks.every(({ href }) => href.startsWith(`/app/spaces/${first.shortId}?item=`))).toBe(true);
+    expect((await answer(first.shortId, "medium", "de-CH")).summary).toBe("1 Termin heute");
+    expect((await answer(spaces[3]!.shortId, "large")).view?.blocks).toMatchObject([{ kind: "List", items: [] }]);
 
-    const without = await routes.request("/widget");
-    const direct = await routes.request("/direct");
-    const original = await direct.text();
-    expect(await without.text()).toBe(original);
-    const invalid = await routes.request(
-      `/widget?settings=${encodeURIComponent(JSON.stringify({ space: { type: "files.file", id: first.shortId } }))}`,
-    );
-    expect(await invalid.text()).toBe(original);
-    expect(WidgetResponseSchema.parse(JSON.parse(original))).toMatchObject({ title: "Today", href: "/app/spaces" });
-    for (const id of [newShortId(), "not-a-short-id", spaces[2]!.shortId]) {
-      const denied = await routes.request(settingsUrl(id));
-      expect(denied.status).toBe(403);
-      expect(await denied.text()).toBe("");
+    const all = await answer(undefined, "large");
+    expect(all.data.events).toHaveLength(2);
+    expect(all.links).toEqual([{ rel: "open", href: "/app/spaces" }]);
+    expect((await answer()).data).toEqual(all.data);
+    for (const id of [newShortId(), "not-a-short-id", spaces[2]!.shortId])
+      expect(await read(id, "large")).toMatchObject({ ok: false, error: { status: 403 } });
+
+    const meter = await meterSql();
+    try {
+      await answer(undefined, "large");
+      const across = await meter.during(() => answer(undefined, "large"));
+      // the Spaces the person reaches, the counts, the events and the tasks
+      expect(across.length).toBeLessThanOrEqual(4);
+      expect((await meter.during(() => answer(undefined, "medium"))).length).toBe(across.length);
+      // one Space adds its own check
+      expect((await meter.during(() => answer(first.shortId, "large"))).length).toBeLessThanOrEqual(6);
+    } finally {
+      await meter.close();
     }
     await sql`DELETE FROM auth.access WHERE id = ${accessId}::uuid`;
-    expect((await routes.request(settingsUrl(first.shortId))).status).toBe(403);
+    expect(await read(first.shortId, "large")).toMatchObject({ ok: false, error: { status: 403 } });
     expect(await dashboardSnapshot({ ...params, spaceId: first.id })).toMatchObject({ openTodoCount: 0, events: [], todos: [] });
   } finally {
     for (const space of spaces) await sql`DELETE FROM spaces.spaces WHERE id = ${space.id}::uuid`;

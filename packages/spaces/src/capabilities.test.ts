@@ -906,6 +906,7 @@ describe("spaces capabilities", () => {
       "task.work.read",
       "template.list",
       "template.read",
+      "today",
     ]);
     expect(Object.keys(spacesCapabilities.actions).sort()).toEqual([
       "calendar-invitation.import",
