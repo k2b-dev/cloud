@@ -13,6 +13,7 @@ import { isAccountCategoryAllowed } from "../account-category-policy";
 import { isAccountLocked } from "../account-lock";
 import { isAccountExpired } from "../account-model";
 import { withAccountAdminTransaction } from "../accounts/admin-guard";
+import { hasReservedEmergencyUid } from "../accounts/identity";
 import { audit } from "../audit";
 import { IDENTITY_CLOCK_TOLERANCE_SECONDS, IDENTITY_ROLLOUT_MARGIN_MS } from "../identity/constants";
 import { invalidateIdentitySignerCache, type PreparedIdentitySigner, prepareIdentitySigner } from "../identity/key-ring";
@@ -232,11 +233,23 @@ const insertFamily = async (
   // renewal cannot show them; the device was paired after a first acceptance and keeps working.
   const legalVersion = options.pwaDeviceId ? null : (await legalDocuments()).version;
   const [user] = await tx<
-    Array<{ given_name: string | null; auth_epoch: string | number | bigint; provider: "local" | "ipa"; profile: "guest" | "user" }>
+    Array<{
+      uid: string;
+      given_name: string | null;
+      auth_epoch: string | number | bigint;
+      provider: "local" | "ipa";
+      profile: "guest" | "user";
+    }>
   >`
-    SELECT given_name, auth_epoch, provider, profile FROM auth.users WHERE id = ${userId}::uuid FOR NO KEY UPDATE
+    SELECT uid, given_name, auth_epoch, provider, profile FROM auth.users WHERE id = ${userId}::uuid FOR NO KEY UPDATE
   `;
   if (!user) throw new Error("Cannot create a session for an unknown user");
+  // Verification and issuance are separate transactions; identity may have changed between them.
+  if (hasReservedEmergencyUid(user)) {
+    if (options.appDeviceId || options.knownBrowser?.method === "cloud_login") throw new SessionAppDeviceInactiveError();
+    if (options.pwaDeviceId || options.knownBrowser?.method !== "admin_token")
+      throw new HTTPException(401, { message: "Sign-in could not be completed." });
+  }
   const issuedAt = new Date();
   const expiresAt = new Date(issuedAt.getTime() + options.ttlSeconds * 1_000);
   if (!(await isAccountCategoryAllowed(user, tx)))
@@ -270,12 +283,12 @@ const insertFamily = async (
   await tx`
     INSERT INTO auth.session_families (
       sid, user_id, auth_epoch, signing_kid, issued_at, expires_at, created_request_id, created_user_agent, legal_pending, legal_version,
-      pwa_device_id, app_device_id, last_input_at
+      pwa_device_id, app_device_id, last_input_at, sign_in_method
     ) VALUES (${sid}, ${userId}, ${epoch}, ${signer.kid}, ${issuedAt}, ${expiresAt}, ${requestId}, ${userAgent},
       NOT EXISTS (SELECT 1 FROM auth.legal_acceptances WHERE user_id = ${userId}::uuid
         AND (${legalVersion}::text IS NULL OR document_version = ${legalVersion})), ${legalVersion},
       ${options.pwaDeviceId ?? null}, ${options.appDeviceId ?? null},
-      ${options.sharedWorkstation && !options.pwaDeviceId ? issuedAt : null})
+      ${options.sharedWorkstation && !options.pwaDeviceId ? issuedAt : null}, ${options.knownBrowser?.method ?? null})
   `;
   if (options.sharedWorkstation && !options.pwaDeviceId)
     await scheduleSessionIdleAccessChanged(tx, sid, await sharedWorkstationIdleSeconds(tx));
@@ -409,10 +422,10 @@ const copyFamily = async (tx: SQL, from: string, to: { sid: string; authEpoch: n
   const [copied] = await tx<{ last_input_at: Date | null }[]>`
     INSERT INTO auth.session_families (
       sid, user_id, auth_epoch, signing_kid, issued_at, expires_at, created_request_id, created_user_agent, legal_pending,
-      legal_version, pwa_device_id, app_device_id, last_input_at
+      legal_version, pwa_device_id, app_device_id, last_input_at, sign_in_method
     )
     SELECT ${to.sid}::uuid, user_id, ${to.authEpoch}, ${to.kid}, issued_at, expires_at,
-      created_request_id, created_user_agent, legal_pending, legal_version, pwa_device_id, app_device_id, last_input_at
+      created_request_id, created_user_agent, legal_pending, legal_version, pwa_device_id, app_device_id, last_input_at, sign_in_method
     FROM auth.session_families WHERE sid = ${from}::uuid
     RETURNING last_input_at
   `;

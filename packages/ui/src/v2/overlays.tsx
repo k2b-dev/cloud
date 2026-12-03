@@ -4,6 +4,7 @@ import { useUiMessages } from "../intl/messages";
 import { createQuestion, type Question, quietFocus, useDialog } from "./behavior/overlays";
 import { OverPage } from "./columns-context";
 import { Icon, Mark, type MarkProps } from "./marks";
+import { safeProps } from "./safe-props";
 import { SectionLevel } from "./section-level";
 
 // The overlays of v2: the behaviour (focus, Escape, placement, keys, the sheet on the phone) comes from the behaviour
@@ -73,7 +74,9 @@ export const usePhone = () => {
  * them (rule 9). While the content scrolls, a hairline shows at the edge behind which more content lies. Focus stays
  * inside, Escape and the close button close it, focus returns to what opened it.
  */
-const DialogRoot = (props: DialogProps) => {
+const DialogRoot = (incoming: DialogProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const t = useUiMessages();
   const phone = usePhone();
   const dialog = useDialog(() => ({

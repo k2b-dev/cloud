@@ -37,7 +37,9 @@ import {
 import { Lookup } from "./lookup";
 import { Icon } from "./marks";
 import { ActionMenu, Menu, type MenuEntry, type MenuItem, type MenuSection } from "./menu";
+import { noMemo } from "./no-memo";
 import { Dialog } from "./overlays";
+import { safeProps } from "./safe-props";
 import { useStatusToolbar } from "./status-toolbar";
 import { useToast } from "./toast";
 
@@ -347,7 +349,9 @@ const QuietBar = createContext<Accessor<boolean>>();
  * scrolls sideways and every tap opens the filter sheet. The bar filters nothing itself: it writes the address and
  * tells the app, which loads the list on the server.
  */
-export const FilterBar = <F extends Fields, S extends string, G extends string>(props: FilterBarProps<F, S, G>) => {
+export const FilterBar = <F extends Fields, S extends string, G extends string>(incoming: FilterBarProps<F, S, G>) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const t = useFilterMessages();
   const timeZone = () => props.timeZone ?? "UTC";
   const format = useFormats(timeZone);
@@ -1087,13 +1091,19 @@ const EditorBody = (props: EditorProps) => {
         />
       );
     case "numberRange":
-      return <RangeEditor definition={definition} value={isRange(props.value) ? props.value : undefined} onChange={props.onChange} />;
+      return (
+        <RangeEditor
+          definition={definition}
+          value={noMemo(() => (isRange(props.value) ? props.value : undefined))}
+          onChange={props.onChange}
+        />
+      );
     case "dateRange":
     case "timeRange":
       return (
         <PeriodEditor
           definition={definition}
-          value={isPeriod(props.value) ? props.value : undefined}
+          value={noMemo(() => (isPeriod(props.value) ? props.value : undefined))}
           timeZone={props.timeZone}
           possible={props.possible}
           onChange={props.onChange}
@@ -1109,13 +1119,19 @@ const EditorBody = (props: EditorProps) => {
             { value: "no", label: definition.labels.no },
           ]}
           multiple={false}
-          value={typeof props.value === "boolean" ? [props.value ? "yes" : "no"] : []}
+          value={noMemo(() => (typeof props.value === "boolean" ? [props.value ? "yes" : "no"] : []))}
           possible={(code) => props.possible(code === "yes")}
           onChange={(next) => props.onChange(next[0] === undefined ? undefined : next[0] === "yes")}
         />
       );
     case "text":
-      return <TextEditor label={definition.label} value={typeof props.value === "string" ? props.value : ""} onChange={props.onChange} />;
+      return (
+        <TextEditor
+          label={definition.label}
+          value={noMemo(() => (typeof props.value === "string" ? props.value : ""))}
+          onChange={props.onChange}
+        />
+      );
   }
 };
 
@@ -1491,7 +1507,7 @@ const PeriodEditor = (props: {
         label={props.definition.label}
         options={props.definition.presets}
         multiple={false}
-        value={props.value?.kind === "preset" ? [props.value.preset] : []}
+        value={noMemo(() => (props.value?.kind === "preset" ? [props.value.preset] : []))}
         possible={(preset) => props.possible({ kind: "preset", preset })}
         onChange={(next) => {
           if (next[0]) setRejected(!props.onChange({ kind: "preset", preset: next[0] }));
@@ -1666,7 +1682,9 @@ export type ListOrderProps<F extends Fields, S extends string, G extends string>
  * Lagerort ▾", each a menu with one choice. A fixed sort is text. On the phone they leave with the status row's
  * filters and stand in the filter bar instead.
  */
-export const ListOrder = <F extends Fields, S extends string, G extends string>(props: ListOrderProps<F, S, G>) => {
+export const ListOrder = <F extends Fields, S extends string, G extends string>(incoming: ListOrderProps<F, S, G>) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const t = useFilterMessages();
   // a choice whose state the address cannot hold is locked in the menu, so a choice never drops the filters
   const change = (edit: (params: URLSearchParams) => void) => {
@@ -2081,7 +2099,7 @@ const Sheet = <F extends Fields, S extends string, G extends string>(props: {
                   <Row
                     icon={props.icons?.[key]}
                     label={definition.label}
-                    value={filters()[key] === undefined ? undefined : props.sentence(key, definition)}
+                    value={noMemo(() => (filters()[key] === undefined ? undefined : props.sentence(key, definition)))}
                     onClick={() => props.onPlace({ field: key })}
                   />
                 )}

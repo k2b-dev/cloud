@@ -10,8 +10,10 @@ import {
   serviceAccountMayHoldCredentials,
   toPgTextArray,
 } from "@k2b/cloud/services";
+import { hasReservedEmergencyUid } from "@k2b/cloud/services/accounts/identity";
 import { recordLegacyAppUse } from "@k2b/cloud/services/app-migration-evidence";
 import { isAppRequestProof, withActiveIdentitySigner } from "@k2b/cloud/services/identity";
+import { reservedSessionMethodBlockedSql } from "@k2b/cloud/services/session/policy";
 import * as settings from "@k2b/cloud/services/settings";
 import { publicCloudOrigin } from "@k2b/cloud/shared";
 import type { Context } from "hono";
@@ -115,6 +117,7 @@ type AuthorityRow = {
 
 type GrantRow = {
   confirmed_at?: Date | null;
+  confirmed_sid?: string | null;
   login_lifetime_seconds?: number | null;
   family_expires_at: Date | null;
   client_id: string;
@@ -159,8 +162,8 @@ const resolveAuthorityState = async (params: { request: OAuthTokenRequest; db?: 
             JOIN oauth.refresh_token_families family ON family.id = token.family_id
             WHERE token.id = ${userGrant.tokenId}::uuid AND token.authority_nonce = ${userGrant.nonce}::uuid`;
     if (!owner?.user_id) return null;
-    const [user] = await db<{ auth_epoch: string | number | bigint }[]>`
-      SELECT auth_epoch FROM auth.users WHERE id = ${owner.user_id}::uuid FOR SHARE
+    const [user] = await db<{ auth_epoch: string | number | bigint; uid: string; provider: "local" | "ipa" }[]>`
+      SELECT auth_epoch,uid,provider FROM auth.users WHERE id = ${owner.user_id}::uuid FOR SHARE
     `;
     if (!user) return null;
     authEpoch = Number(user.auth_epoch);
@@ -176,7 +179,7 @@ const resolveAuthorityState = async (params: { request: OAuthTokenRequest; db?: 
           AND expires_at >= now()
           AND user_id = ${owner.user_id}::uuid
           AND auth_epoch = ${authEpoch}::bigint
-        RETURNING client_id, user_id, scopes, audiences, resource, nonce, confirmed_at, NULL::timestamptz AS family_expires_at
+        RETURNING client_id, user_id, scopes, audiences, resource, nonce, confirmed_at, confirmed_sid, NULL::timestamptz AS family_expires_at
       `;
       grant = row ?? null;
     } else if (params.request.grant.kind === "device_code") {
@@ -195,7 +198,7 @@ const resolveAuthorityState = async (params: { request: OAuthTokenRequest; db?: 
           AND client.allow_device_grant
           AND device.user_id = ${owner.user_id}::uuid
           AND device.auth_epoch = ${authEpoch}::bigint
-        RETURNING device.client_id, device.user_id, device.scopes, device.audiences, device.confirmed_at, device.login_lifetime_seconds, NULL::text AS resource, NULL::text AS nonce, NULL::timestamptz AS family_expires_at
+        RETURNING device.client_id, device.user_id, device.scopes, device.audiences, device.confirmed_at, device.confirmed_sid, device.login_lifetime_seconds, NULL::text AS resource, NULL::text AS nonce, NULL::timestamptz AS family_expires_at
       `;
       grant = row ?? null;
       if (grant) {
@@ -210,6 +213,7 @@ const resolveAuthorityState = async (params: { request: OAuthTokenRequest; db?: 
           FROM auth.app_logins
           WHERE device_authorization_id=${params.request.grant.deviceAuthorizationId}::uuid AND kind='terminal' `;
         if (login) {
+          if (hasReservedEmergencyUid(user)) return null;
           if (!login.bound) return null;
           // Same rule as browser completion, read on this transaction: a second pool connection could starve the pool.
           let cfg: AppApprovalConfig;
@@ -265,6 +269,13 @@ const resolveAuthorityState = async (params: { request: OAuthTokenRequest; db?: 
       if (grant.scopes.includes("offline_access") !== (familyId !== undefined)) return null;
       if (familyId !== undefined) {
         if (!grant.confirmed_at && !terminalConfirmed) return null;
+        if (hasReservedEmergencyUid(user)) {
+          // Older replicas can still confirm a legacy browser session during the rollout.
+          const [confirmation] = await db`SELECT f.sid FROM auth.session_families f JOIN auth.users u ON u.id=f.user_id
+            WHERE f.sid=${grant.confirmed_sid ?? null}::uuid AND f.user_id=${owner.user_id}::uuid
+              AND NOT ${reservedSessionMethodBlockedSql("u", "f")}`;
+          if (!confirmation) return null;
+        }
         const [activated] = await db<{ id: string; expires_at: Date; created_at: Date }[]>`
           UPDATE oauth.refresh_token_families
           SET status = 'active', notified_at = CASE WHEN ${terminalConfirmed} THEN now() ELSE NULL END

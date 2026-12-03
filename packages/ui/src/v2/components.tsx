@@ -31,8 +31,10 @@ import { Menu, type MenuEntry, type MenuItem, MenuTab } from "./menu";
 import type { NavDrop } from "./nav-drop";
 import type { NavFace } from "./nav-face";
 import type { NavTreeGroup } from "./nav-tree";
+import { noMemo } from "./no-memo";
 import { useOverlayMessages } from "./overlay-messages";
 import { PaneFloatContext, type StatusSelection } from "./pane-float";
+import { safeProps } from "./safe-props";
 import { useStatusToolbar } from "./status-toolbar";
 import type { Action, OnNavigate, Person, Status, TwoActions } from "./types";
 
@@ -311,7 +313,7 @@ const NavLink = (props: { item: NavItem; level: number }) => {
       component={linkOr(props.item.href, "button")}
       type={props.item.href !== undefined ? undefined : "button"}
       href={props.item.href}
-      onNavigate={props.item.href !== undefined ? props.item.onNavigate : undefined}
+      onNavigate={noMemo(() => (props.item.href !== undefined ? props.item.onNavigate : undefined))}
       onClick={() => props.item.onClick?.()}
       ref={(element: HTMLElement) => props.item.drop?.bind(element)}
       class="k2-ni"
@@ -670,7 +672,7 @@ export const Tabs = (props: TabsProps) => {
               type={tab().href !== undefined ? undefined : "button"}
               class="k2-tab"
               href={tab().href}
-              onNavigate={tab().href !== undefined ? tab().onNavigate : undefined}
+              onNavigate={noMemo(() => (tab().href !== undefined ? tab().onNavigate : undefined))}
               onClick={() => tab().onClick?.()}
               aria-current={tab().current ? "page" : undefined}
               data-overflow={index >= fit() && index !== kept() ? "" : undefined}
@@ -719,7 +721,9 @@ export type PathProps = { items: readonly { label: string; href?: string }[]; la
 /** How much of a path stands in "…": nothing, the places between the first one and the parent, or every place. */
 type PathFold = 0 | 1 | 2;
 
-export const Path = (props: PathProps) => {
+export const Path = (incoming: PathProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const t = useUiMessages();
   // the server sends every place, shortened by the stylesheet; the browser folds only where even their least has no room
   const [level, setLevel] = createSignal<PathFold>(0);
@@ -958,7 +962,9 @@ const statusSign: Record<Status, string> = { ok: "circle-check", warn: "alert-ci
 
 /** The status row of a pane (52 px): the one lead statement, its loading mark, key figures, filters on the right. */
 
-export const StatusRow = (props: StatusRowProps) => {
+export const StatusRow = (incoming: StatusRowProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   useStatusToolbar();
   const t = useUiMessages();
   // Made once and kept while entries are chosen (hidden and inert then, not removed), so a filter keeps what it holds

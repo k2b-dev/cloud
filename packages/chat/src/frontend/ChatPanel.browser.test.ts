@@ -125,6 +125,94 @@ for (const width of [1440, 390]) {
   }, 30_000);
 }
 
+// #5339: the panel moved its own focus while the person typed in the host page, so the keys went into the panel and the
+// host's field lost its words. A pane that comes to the front by itself leaves the focus where the person works.
+test("Chat in the panel never takes the focus from the host page when a pane comes to the front by itself", async () => {
+  fixture.backend.reset();
+  const id = fixture.backend.addChat({ members: [viewer, nora], name: "Project planning", count: 2, end: fixture.backend.now() });
+  const context = await newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+  const page = await context.newPage();
+  page.setDefaultTimeout(8_000);
+  const chatFrame = () => page.frames().find((frame) => frame.url().includes("/app/chat/panel"))!;
+  try {
+    await page.goto(fixture.url + "app/fixture");
+    await page.locator('html[data-fixture-ready="true"]').waitFor();
+    await page.locator("#open-chat").click();
+    const panel = page.frameLocator("[data-cloud-panel-frame]");
+    await panel.locator('html[data-fixture-ready="true"]').waitFor();
+    await panel.locator(`a[href="/app/chat/panel/c/${id}"]:visible`).waitFor();
+    // The person types in the host page; meanwhile the panel opens a chat without them (a script, a live follow).
+    await page.evaluate(() => {
+      const field = Object.assign(document.createElement("input"), { id: "host-field" });
+      document.body.append(field);
+      field.focus();
+    });
+    await chatFrame().evaluate((id) => document.querySelector<HTMLAnchorElement>(`a[href="/app/chat/panel/c/${id}"]`)!.click(), id);
+    await shows(panel.locator(DETAIL_HEAD), "Project planning").waitFor();
+    await settled(page);
+    await page.keyboard.type("Still here");
+    expect(await page.locator("#host-field").inputValue()).toBe("Still here");
+    expect(await page.evaluate(() => document.activeElement?.id)).toBe("host-field");
+  } finally {
+    await context.close();
+  }
+}, 30_000);
+
+test("Chat in the panel opens a dialog that loaded late only while the panel still holds the focus", async () => {
+  fixture.backend.reset();
+  fixture.backend.addChat({ members: [viewer, nora], name: "Project planning", count: 2, end: fixture.backend.now() });
+  const context = await newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+  const page = await context.newPage();
+  page.setDefaultTimeout(8_000);
+  // The panel's code that loads on demand (the dialogs' chunk) waits until the test lets it through.
+  let hold = false;
+  const held: Promise<void>[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/*", async (route) => {
+    const request = route.request();
+    if (hold && request.resourceType() === "script" && request.frame().parentFrame()) {
+      let done!: () => void;
+      held.push(new Promise<void>((resolve) => (done = resolve)));
+      await gate;
+      await route.continue();
+      done();
+      return;
+    }
+    await route.continue();
+  });
+  try {
+    await page.goto(fixture.url + "app/fixture");
+    await page.locator('html[data-fixture-ready="true"]').waitFor();
+    await page.locator("#open-chat").click();
+    const panel = page.frameLocator("[data-cloud-panel-frame]");
+    await panel.locator('html[data-fixture-ready="true"]').waitFor();
+    await settled(page);
+    hold = true;
+    await panel.getByRole("button", { name: "New chat", exact: true }).click();
+    // While its code loads, the person moves on into the host page.
+    await page.evaluate(() => {
+      const field = Object.assign(document.createElement("input"), { id: "host-field" });
+      document.body.append(field);
+      field.focus();
+    });
+    release();
+    await Promise.all(held);
+    await settled(page);
+    expect(await panel.getByRole("dialog").count()).toBe(0);
+    await page.keyboard.type("Still here");
+    expect(await page.locator("#host-field").inputValue()).toBe("Still here");
+    // From the panel again, it opens.
+    hold = false;
+    await panel.getByRole("button", { name: "New chat", exact: true }).click();
+    await panel.getByRole("dialog").waitFor();
+  } finally {
+    await context.close();
+  }
+}, 30_000);
+
 test("Chat in the panel shows all chats again after Unread, moves the focus with the pane in front, and Escape goes back one pane", async () => {
   fixture.backend.reset();
   const read = fixture.backend.addChat({ members: [viewer, nora], name: "Project planning", count: 2, end: fixture.backend.now() });
@@ -197,6 +285,114 @@ test("Chat in the panel shows all chats again after Unread, moves the focus with
     await focusOn(`/app/chat/panel/c/${read}`);
     await page.keyboard.press("Escape");
     await page.locator("[data-cloud-panel-frame]").waitFor({ state: "detached" });
+  } finally {
+    await context.close();
+  }
+}, 30_000);
+
+test('Chat in the panel keeps one deed per head: Info for a chat, "…" for a discussion, and a thread picker that switches', async () => {
+  fixture.backend.reset();
+  const now = fixture.backend.now();
+  const chat = fixture.backend.addChat({ members: [viewer, nora], name: "Werkstatt", count: 2, end: now });
+  const invoice = fixture.backend.addThread(chat, { name: "Rechnung 4471", count: 2, end: now });
+  const pickup = fixture.backend.addThread(chat, { name: "Abholung", count: 1, end: now });
+  const place = fixture.backend.addChat({ members: [viewer, nora], name: "Ausstellung", count: 1, end: now });
+  fixture.backend.setSystem(place, { type: "spaces.space", id: "Space1" });
+  const plinth = fixture.backend.addThread(place, { name: "Sockel", description: "Item", count: 1, end: now });
+  fixture.backend.resourceThread(place, plinth, {
+    ref: { type: "spaces.item", id: "Item01" },
+    title: "Sockel",
+    permission: "read",
+    typeTitle: "Item",
+    icon: "ti ti-package",
+    status: "Open",
+    done: false,
+    href: "/app/spaces/items/Item01",
+  });
+  fixture.backend.followThread(place, plinth, true);
+  const context = await newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+  const page = await context.newPage();
+  page.setDefaultTimeout(8_000);
+  const chatFrame = () => page.frames().find((frame) => frame.url().includes("/app/chat/panel"))!;
+  try {
+    await page.goto(fixture.url + "app/fixture");
+    await page.locator('html[data-fixture-ready="true"]').waitFor();
+    await page.locator("#open-chat").click();
+    const panel = page.frameLocator("[data-cloud-panel-frame]");
+    await panel.locator('html[data-fixture-ready="true"]').waitFor();
+    const head = panel.locator(DETAIL_HEAD);
+    // A chat: its head has Info and no "…"; its deeds stand in the Info.
+    await chatFrame().goto(new URL(`/app/chat/panel/c/${chat}`, fixture.url).href);
+    await panel.locator('html[data-fixture-ready="true"]').waitFor();
+    await shows(head, "Werkstatt").waitFor();
+    expect(await head.getByLabel("Chat info", { exact: true }).count()).toBe(1);
+    expect(await head.getByRole("button", { name: "Chat actions", exact: true }).count()).toBe(0);
+    // The narrow head: the name in a row's size with the picker beside it; all threads show, so no dot.
+    expect(await head.locator('[data-k2-part="RecordHead"][data-compact]').count()).toBe(1);
+    expect(await head.locator('.k2-dot[aria-label="New in another thread"]').count()).toBe(0);
+    // The picker switches the thread: its entries are a choice, chosen from the keyboard as with a pointer.
+    await head.getByRole("button", { name: "All threads", exact: true }).click();
+    await settled(page);
+    await panel.getByRole("menuitemradio", { name: /^Rechnung 4471/ }).press("Enter");
+    await chatFrame().waitForURL(`**/app/chat/panel/c/${chat}/t/${invoice}`);
+    await shows(head, "Rechnung 4471").waitFor();
+    // News in "Abholung" while "Rechnung 4471" shows: a dot at the picker says so
+    fixture.backend.receiveIn(chat, nora, "Abholung um 7", { thread: pickup });
+    await head.locator('.k2-dot[aria-label="New in another thread"]').waitFor();
+    // In the info, a live rename keeps the members' "Add people" and the focus on it.
+    await head.getByLabel("Chat info", { exact: true }).click();
+    const add = panel.getByRole("button", { name: "Add people", exact: true });
+    await add.focus();
+    fixture.backend.rename(chat, "Werkstatt Nord");
+    await shows(head, "Werkstatt Nord").waitFor();
+    await settled(page);
+    await chatFrame().waitForFunction(() => document.activeElement?.textContent?.trim() === "Add people");
+    // A discussion: its head has "…" only, with following it, its element and the Info.
+    await chatFrame().goto(new URL(`/app/chat/panel/c/${place}`, fixture.url).href);
+    await panel.locator('html[data-fixture-ready="true"]').waitFor();
+    await shows(head, "Ausstellung").waitFor();
+    // the place's menu opens its discussion, a choice as the thread picker's
+    await head.getByRole("button", { name: "All threads", exact: true }).click();
+    await settled(page);
+    await panel.getByRole("menuitemradio", { name: /^Sockel/ }).press("Enter");
+    await chatFrame().waitForURL(`**/app/chat/panel/c/${place}/t/${plinth}`);
+    await shows(head, "Sockel").waitFor();
+    // Chosen from the keyboard, the focus stands on the way back with its whole ring: the head clips 3 px outside it.
+    const ring = () =>
+      head.evaluate((element) => {
+        const back = element.querySelector<HTMLElement>(
+          'a[aria-label="Ausstellung"], a[aria-label^="Back"], .k2-bar-start > :is(a, button)',
+        )!;
+        const start = back.closest(".k2-bar-start")!.getBoundingClientRect();
+        const box = back.getBoundingClientRect();
+        return {
+          focused: back === document.activeElement,
+          visible: back.matches(":focus-visible"),
+          whole: start.top <= box.top - 3 && start.bottom >= box.bottom + 3 && start.left <= box.left - 3,
+        };
+      });
+    await chatFrame().waitForFunction(() => document.activeElement?.closest(".k2-bar-start") !== null);
+    await settled(page);
+    expect(await ring()).toEqual({ focused: true, visible: true, whole: true });
+    // Chosen with the pointer, the focus moves there too, without a ring.
+    await head.locator(".k2-bar-start > a").first().click();
+    await shows(head, "Ausstellung").waitFor();
+    await head.getByRole("button", { name: /^(All threads|General)$/ }).click();
+    await settled(page);
+    await panel.getByRole("menuitemradio", { name: /^Sockel/ }).click();
+    await shows(head, "Sockel").waitFor();
+    await chatFrame().waitForFunction(() => document.activeElement?.closest(".k2-bar-start") !== null);
+    expect(await ring()).toEqual({ focused: true, visible: false, whole: true });
+    expect(await head.getByLabel("Chat info", { exact: true }).count()).toBe(0);
+    expect(await head.getByRole("button", { name: "You follow", exact: true }).count()).toBe(0);
+    await head.getByRole("button", { name: "Chat actions", exact: true }).click();
+    await settled(page);
+    expect(
+      await panel
+        .getByRole("menu")
+        .locator('[role^="menuitem"]')
+        .evaluateAll((items) => items.map((item) => item.textContent?.trim())),
+    ).toEqual(["You follow", "Open in Item ↗", "Chat info"]);
   } finally {
     await context.close();
   }
