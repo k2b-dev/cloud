@@ -44,43 +44,43 @@ const folderQuery = defineListQuery({
 
 // a list's head stands over the workspace; a folder's over its pane, which holds its toolbar too
 const head = () => (
-        <Bar
-          start={
-            kind === "bare" ? undefined : kind === "quiet" || kind === "linked" ? (
-              <Text muted href={kind === "linked" ? "#gruppen" : undefined}>
-                12 Gruppen
-              </Text>
-            ) : kind === "folder" ? (
-              <Path label="Ordner" items={[{ label: "Werkstatt", href: "#werkstatt" }, { label: "Küche Lindqvist" }]} />
-            ) : (
-              <Path label="Gustav" items={[{ label: kind === "chat" ? "Angebot Küche Lindqvist" : "Meine Apps & Automationen" }]} />
-            )
-          }
-          end={
-            <>
-              <Input
-                type="search"
-                icon="search"
-                label="Chats durchsuchen"
-                placeholder="Chats durchsuchen"
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") window.__k2Searched = (event.currentTarget as HTMLInputElement).value;
-                }}
-              />
-              {kind === "chat" || kind === "bare" ? (
-                <Menu
-                  label="Aktionen des Chats"
-                  items={[{ label: "In diesem Chat", icon: "layout-list", onClick: () => (window.__k2HeadOpened = "context") }]}
-                />
-              ) : null}
-              {kind !== "bare" && kind !== "quiet" && kind !== "linked" && kind !== "folder" ? (
-                <Button variant="primary" icon="plus" floats={kind === "list" || kind === "nofab"}>
-                  Neuer Chat
-                </Button>
-              ) : null}
-            </>
-          }
+  <Bar
+    start={
+      kind === "bare" ? undefined : kind === "quiet" || kind === "linked" ? (
+        <Text muted href={kind === "linked" ? "#gruppen" : undefined}>
+          12 Gruppen
+        </Text>
+      ) : kind === "folder" ? (
+        <Path label="Ordner" items={[{ label: "Werkstatt", href: "#werkstatt" }, { label: "Küche Lindqvist" }]} />
+      ) : (
+        <Path label="Gustav" items={[{ label: kind === "chat" ? "Angebot Küche Lindqvist" : "Meine Apps & Automationen" }]} />
+      )
+    }
+    end={
+      <>
+        <Input
+          type="search"
+          icon="search"
+          label="Chats durchsuchen"
+          placeholder="Chats durchsuchen"
+          onKeyDown={(event) => {
+            if (event.key === "Enter") window.__k2Searched = (event.currentTarget as HTMLInputElement).value;
+          }}
         />
+        {kind === "chat" || kind === "bare" ? (
+          <Menu
+            label="Aktionen des Chats"
+            items={[{ label: "In diesem Chat", icon: "layout-list", onClick: () => (window.__k2HeadOpened = "context") }]}
+          />
+        ) : null}
+        {kind !== "bare" && kind !== "quiet" && kind !== "linked" && kind !== "folder" ? (
+          <Button variant="primary" icon="plus" floats={kind === "list" || kind === "nofab"}>
+            Neuer Chat
+          </Button>
+        ) : null}
+      </>
+    }
+  />
 );
 
 render(

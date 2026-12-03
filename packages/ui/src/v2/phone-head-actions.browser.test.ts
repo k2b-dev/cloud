@@ -117,7 +117,7 @@ test("390: a folder's head of path and search leaves only its quiet toolbar, at 
     expect(rows.bar).toBeLessThanOrEqual(rows.toolbar + 1);
     expect(rows.toolbar).toBeGreaterThan(40);
     await page.getByText("13 Einträge · 182 MB", { exact: true }).waitFor({ state: "visible" });
-    expect(await page.locator('[data-slot="head"] .k2-path').isVisible()).toBe(false);
+    await page.locator('[data-slot="head"] .k2-path').waitFor({ state: "hidden" });
     await page.evaluate(() =>
       document
         .querySelector<HTMLInputElement>('[data-k2-host-search] [data-slot="head"] [data-k2-part="Input"][data-search] > input')!
