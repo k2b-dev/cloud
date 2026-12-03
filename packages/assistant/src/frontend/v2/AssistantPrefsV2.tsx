@@ -22,7 +22,7 @@ import {
   SkillsTab,
   SystemPromptTab,
 } from "./assistant-prefs-tabs.port";
-import { createSkillEditor, SkillEditorView } from "./assistant-skill-editor.port";
+import { createSkillEditor, SkillEditorView, type SkillForm } from "./assistant-skill-editor.port";
 import { assistantV2Messages } from "./assistant-v2-messages";
 
 /**
@@ -117,6 +117,8 @@ export default function AssistantPrefsV2(props: {
   let imported: AiSkillImport | undefined;
   // The server's Skill for the editor the page opened on: its first picture only.
   let skillSeed = props.initial?.skillEditor;
+  // A new Skill's form when its save created it: the next editor goes on from it.
+  let skillCarry: { id: string; carry: { now: SkillForm; sent: SkillForm } } | undefined;
   /** The editor of the Skill the address names: made anew for each Skill, and gone with the list. */
   const skillEditor = createMemo(
     on(
@@ -127,17 +129,21 @@ export default function AssistantPrefsV2(props: {
         skillSeed = undefined;
         const fromFile = skillId === "new" ? imported : undefined;
         imported = undefined;
+        const carry = skillCarry?.id === skillId ? skillCarry.carry : undefined;
+        skillCarry = undefined;
         return createSkillEditor({
           skillId,
           imported: fromFile,
           seed,
-          onSaved: (skill, created) => {
+          carry,
+          onSaved: (skill, created, form) => {
             notify(text(created ? "Skill created" : "Skill saved"), { status: "ok" });
             setSkillsRefresh((value) => value + 1);
             // A new Skill gets its own address, so reload and Back find it. The address makes the editor anew, with
             // the stored Skill as its first picture, so what the person writes next lands in the editor that saves.
             if (!created) return;
             skillSeed = { skill, access: null, projects: null };
+            skillCarry = form ? { id: skill.id, carry: form } : undefined;
             props.onSkill?.(skill.id, { replace: true });
           },
           onDeleted: () => {

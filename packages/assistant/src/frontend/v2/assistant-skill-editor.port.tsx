@@ -3,7 +3,7 @@ import type { AiSkill, AiSkillAccess, AiSkillExtraFrontmatter, AiSkillReferenceI
 import { isAiSkillManualOnly } from "@k2b/cloud/ai/browser";
 import { LocaleProvider, MarkdownEditor, useLocale } from "@k2b/ui";
 import { Button, confirm, createDraft, Dialog, type Draft, Field, Input, Menu, Notice, overlayParent, Prose, useToast } from "@k2b/ui/v2";
-import { createEffect, createResource, createSignal, For, type JSX, Show } from "solid-js";
+import { createEffect, createResource, createSignal, For, type JSX, Show, untrack } from "solid-js";
 import { render } from "solid-js/web";
 import { assistantApi } from "../../api/client";
 import { type AiSkillImport, downloadAiSkillMarkdown, downloadAiSkillZip } from "../assistant-skill-files";
@@ -73,8 +73,13 @@ export const createSkillEditor = (options: {
   skillId: string;
   imported?: AiSkillImport;
   seed?: SkillEditorSeed;
-  /** After a save: the stored Skill and whether it was created by this save. */
-  onSaved: (skill: AiSkill, created: boolean) => void;
+  /**
+   * The form of the editor before this one, for a Skill it just created: what it shows now and what its save sent. A
+   * field changed while the save ran keeps that change here (as `Draft.saved` does).
+   */
+  carry?: { now: SkillForm; sent: SkillForm };
+  /** After a save: the stored Skill, whether it was created by this save, and the form then (`carry` above). */
+  onSaved: (skill: AiSkill, created: boolean, carry: { now: SkillForm; sent: SkillForm } | undefined) => void;
   onDeleted: () => void;
 }) => {
   const creating = options.skillId === "new";
@@ -93,7 +98,12 @@ export const createSkillEditor = (options: {
   // A resource in error throws when read: every read asks for the error first.
   createEffect(() => {
     const value = loaded.error ? undefined : loaded();
-    if (value) setCurrent(value);
+    if (!value) return;
+    // A read that left before a save answers with the older Skill: its grants count, the saved Skill stays.
+    const now = untrack(current);
+    setCurrent(
+      now && now.skill.id === value.skill.id && now.skill.revision > value.skill.revision ? { ...value, skill: now.skill } : value,
+    );
   });
   const blank: SkillForm = { name: "", description: "", instructions: "", manualOnly: false, references: [] };
   const [draft, setDraft] = createSignal<Draft<SkillForm> | undefined>(
@@ -103,6 +113,13 @@ export const createSkillEditor = (options: {
         ? createDraft(formOf(options.seed.skill))
         : undefined,
   );
+  // The created Skill's form goes on from the editor before: what changed while its save ran stays a change.
+  const carried = draft();
+  if (options.carry && carried) {
+    const { now, sent } = options.carry;
+    for (const key of Object.keys(now) as (keyof SkillForm)[])
+      if (JSON.stringify(now[key]) !== JSON.stringify(sent[key])) carried.set(key, now[key] as never);
+  }
   // An imported Skill is not stored yet, so all its fields are changes: the bar offers to save it at once.
   const fresh = draft();
   if (creating && options.imported && fresh) {
@@ -140,7 +157,8 @@ export const createSkillEditor = (options: {
         ? await assistantApi.updateSkill(existing.id, existing.revision, fields)
         : await assistantApi.createSkill(fields);
       setCurrent({ skill: saved, access: current()?.access ?? null, projects: current()?.projects ?? null });
-      options.onSaved(saved, !existing);
+      const form = draft();
+      options.onSaved(saved, !existing, form ? { now: form.value(), sent: value } : undefined);
       return formOf(saved);
     },
     onDeleted: options.onDeleted,
@@ -599,6 +617,15 @@ export function SkillEditorView(props: { editor: SkillEditor }) {
                 )}
               </For>
             </ul>
+            {/* A Skill the person manages whose grants could not be read: says so, with a retry. */}
+            <Show when={e.failed() && e.current()?.skill.permission === "admin" && !e.current()?.access}>
+              <p class="gs-none" role="alert">
+                {text("Could not load access")}{" "}
+                <button type="button" class="gs-link" onClick={() => e.retry()}>
+                  {text("Retry")}
+                </button>
+              </p>
+            </Show>
             <Show when={e.current()?.access}>
               <div>
                 <Button icon="users" onClick={() => void access()}>

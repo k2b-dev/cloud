@@ -626,3 +626,58 @@ test("a new Skill, once created, goes on in the editor that saves: what is writt
   expect(updateSkill.mock.calls[0]?.[2].description).toBe("Close the month from the receipts.");
   expect(createSkill.mock.calls.length).toBe(1);
 });
+
+test("what is typed while a new Skill's first save runs stays, as a change of the created Skill", async () => {
+  const created: AiSkill = {
+    source: null,
+    id: "SkNew2",
+    shortId: "SkNew2",
+    name: "monthly-close",
+    description: "Close the month.",
+    permission: "admin",
+    enabled: true,
+    manualOnly: false,
+    revision: 1,
+    referenceCount: 0,
+    createdAt: new Date(0).toISOString(),
+    updatedAt: new Date(0).toISOString(),
+    instructions: "",
+    extraFrontmatter: {},
+    references: [],
+  };
+  let answer = (_skill: AiSkill) => {};
+  const createSkill = spyOn(assistantApi, "createSkill").mockImplementation((input) =>
+    new Promise<AiSkill>((resolve) => {
+      answer = resolve;
+    }).then((skill) => ({ ...skill, ...input, references: [] })),
+  );
+  const getSkill = spyOn(assistantApi, "getSkill").mockResolvedValue(created);
+  const listSkillAccess = spyOn(assistantApi, "listSkillAccess").mockResolvedValue([]);
+  const linkedSkillProjects = spyOn(assistantApi, "linkedSkillProjects").mockResolvedValue([]);
+  cleanups.push(() => {
+    for (const spy of [createSkill, getSkill, listSkillAccess, linkedSkillProjects]) spy.mockRestore();
+  });
+  const h = mount({ tab: "skills", skill: "new", skills: [] });
+  const type = (field: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const description = () => h.root.querySelector<HTMLTextAreaElement>("textarea")!;
+  const save = () =>
+    [...h.document.querySelectorAll<HTMLButtonElement>('[data-k2-part="UnsavedBar"] button')].find(
+      (button) => button.textContent?.trim() === "Save",
+    );
+  await waitFor(() => !!h.root.querySelector("input"));
+  type(h.root.querySelector<HTMLInputElement>("input")!, "monthly-close");
+  type(description(), "Close the month.");
+  await waitFor(() => save() !== undefined);
+  save()!.click();
+  await waitFor(() => createSkill.mock.calls.length === 1);
+  // the save runs; the person goes on writing
+  type(description(), "Close the month from the receipts.");
+  answer(created);
+  await waitFor(() => h.skillId() === "SkNew2");
+  await waitFor(() => description()?.value === "Close the month from the receipts.");
+  // still a change: the bar offers to save it
+  await waitFor(() => save() !== undefined);
+});

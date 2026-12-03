@@ -142,3 +142,73 @@ test("a Skill the person only reads shows its text and one switch that applies a
   expect(setSkillEnabled.mock.calls[0]).toEqual(["SkL123", false]);
   expect(h.document.querySelector('[data-k2-part="UnsavedBar"]')).toBeNull();
 });
+
+/** A promise and its settle functions, to answer a request when the test says. */
+const deferred = <T,>() => {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+};
+const typeInto = (field: HTMLTextAreaElement, value: string) => {
+  field.value = value;
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+};
+const saveButton = (h: ReturnType<typeof mount>) =>
+  [...h.document.querySelectorAll<HTMLButtonElement>('[data-k2-part="UnsavedBar"] button')].find(
+    (button) => button.textContent?.trim() === "Save",
+  );
+
+test("a read that left before a save never takes the Skill back to its older revision", async () => {
+  const read = deferred<AiSkill>();
+  const getSkill = spyOn(assistantApi, "getSkill").mockImplementation(() => read.promise);
+  const listSkillAccess = spyOn(assistantApi, "listSkillAccess").mockResolvedValue([]);
+  const linkedSkillProjects = spyOn(assistantApi, "linkedSkillProjects").mockResolvedValue([]);
+  const updateSkill = spyOn(assistantApi, "updateSkill").mockImplementation(async (_id, revision, input) =>
+    stored({ ...input, extraFrontmatter: input.extraFrontmatter ?? {}, references: input.references ?? [], revision: revision + 1 }),
+  );
+  cleanups.push(() => {
+    for (const spy of [getSkill, listSkillAccess, linkedSkillProjects, updateSkill]) spy.mockRestore();
+  });
+  // the Skill just created: its seed has no grants yet, so the editor reads them
+  const h = mount({ skillId: "SkL123", seed: { skill: stored(), access: null, projects: null }, onSaved: () => {}, onDeleted: () => {} });
+  await waitFor(() => getSkill.mock.calls.length === 1);
+  typeInto(h.root.querySelector("textarea")!, "Write short release notes.");
+  await waitFor(() => saveButton(h) !== undefined);
+  saveButton(h)!.click();
+  await waitFor(() => updateSkill.mock.calls.length === 1);
+  await waitFor(() => saveButton(h) === undefined);
+  // the read answers now, with revision 1
+  read.resolve(stored());
+  await Bun.sleep(30);
+  typeInto(h.root.querySelector("textarea")!, "Write very short release notes.");
+  await waitFor(() => saveButton(h) !== undefined);
+  saveButton(h)!.click();
+  await waitFor(() => updateSkill.mock.calls.length === 2);
+  expect(updateSkill.mock.calls[1]?.slice(0, 2)).toEqual(["SkL123", 2]);
+});
+
+test("grants that could not be read say so in place, with a retry that reads them again", async () => {
+  let fail = true;
+  const getSkill = spyOn(assistantApi, "getSkill").mockResolvedValue(stored());
+  const listSkillAccess = spyOn(assistantApi, "listSkillAccess").mockImplementation(async () => {
+    if (fail) throw new Error("offline");
+    return [];
+  });
+  const linkedSkillProjects = spyOn(assistantApi, "linkedSkillProjects").mockResolvedValue([]);
+  cleanups.push(() => {
+    for (const spy of [getSkill, listSkillAccess, linkedSkillProjects]) spy.mockRestore();
+  });
+  const h = mount({ skillId: "SkL123", seed: { skill: stored(), access: null, projects: null }, onSaved: () => {}, onDeleted: () => {} });
+  await waitFor(() => h.text().includes("Could not load access"));
+  expect(h.text()).not.toContain("Manage access");
+  // the Skill itself stays as it was
+  expect([...h.root.querySelectorAll<HTMLInputElement>("input")].some((field) => field.value === "release-notes")).toBe(true);
+  fail = false;
+  [...h.root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Retry")!.click();
+  await waitFor(() => h.text().includes("Manage access"));
+  expect(h.text()).not.toContain("Could not load access");
+});
