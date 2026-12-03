@@ -1972,7 +1972,7 @@ describe("Assistant on v2", () => {
       await page.route(`${ORIGIN}/api/ai/conversations/${FIXTURE_OPEN_ID}`, (route) => {
         if (route.request().method() !== "PATCH") return route.fallback();
         saves++;
-        if (saves === 1) return route.fulfill({ status: 503, json: { message: "busy" } });
+        if (saves === 1) return route.fulfill({ status: 422, json: { message: "Der Name darf höchstens 200 Zeichen haben." } });
         const body = route.request().postDataJSON() as { title: string };
         const chat = fixtureConversations("usual").find((each) => each.id === FIXTURE_OPEN_ID)!;
         return route.fulfill({ json: { ...chat, title: body.title } });
@@ -1990,7 +1990,10 @@ describe("Assistant on v2", () => {
       expect(await dialog.getByRole("button", { name: "Speichern" }).isDisabled()).toBe(true);
       await name.fill("Rechnung 2026-118 geprüft");
       await dialog.getByRole("button", { name: "Speichern" }).click();
-      await dialog.locator('[data-k2-part="Notice"]').getByText("Der Chat konnte nicht gespeichert werden.", { exact: false }).waitFor();
+      // The notice says the failure and the server's reason for it.
+      const notice = dialog.locator('[data-k2-part="Notice"]');
+      await notice.getByText("Der Chat konnte nicht gespeichert werden.", { exact: false }).waitFor();
+      expect(await notice.textContent()).toContain("Der Name darf höchstens 200 Zeichen haben.");
       expect(await name.inputValue()).toBe("Rechnung 2026-118 geprüft");
       await settled(page);
       await shoot(page, "1440-chat-settings-failed");
@@ -1999,6 +2002,31 @@ describe("Assistant on v2", () => {
       expect(saves).toBe(2);
       await page.getByText("Chat gespeichert").first().waitFor();
       await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label")?.startsWith("Aktionen für ") ?? false);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a Project's chat is archived from its settings after a red question that names the discarded queue", async () => {
+    const { context, page, errors, posted } = await open(wide, "/app/assistant?project=Prj03", { open: false });
+    try {
+      const pane = page.locator('[data-k2-part="Pane"][aria-label="Buchhaltung 2026"]');
+      await pane.getByRole("button", { name: "Aktionen für „Rechnung 2026-118 prüfen“" }).click();
+      await page.getByRole("menuitem", { name: "Rechnung 2026-118 prüfen bearbeiten" }).click();
+      const dialog = page.locator('[data-k2-part="Dialog"]');
+      await dialog.getByRole("heading", { name: "Chat-Einstellungen" }).waitFor();
+      await dialog.getByRole("button", { name: "Weitere Aktionen" }).click();
+      await page.getByRole("menuitem", { name: "Chat archivieren" }).click();
+      // Its queue is not known here, so the question says waiting messages go, and its button is red.
+      const question = page.getByRole("alertdialog");
+      await question.getByText("Wartende Nachrichten werden verworfen.", { exact: false }).waitFor();
+      const yes = question.getByRole("button", { name: "Chat archivieren" });
+      expect(await yes.getAttribute("data-danger")).toBe("");
+      await yes.click();
+      await question.waitFor({ state: "detached" });
+      await page.getByText("Chat archiviert").first().waitFor();
+      expect(posted.filter((entry) => /^\/api\/ai\/conversations\/[^/]+\/archive$/.test(entry.path))).toHaveLength(1);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

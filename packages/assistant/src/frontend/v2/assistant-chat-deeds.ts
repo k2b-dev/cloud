@@ -25,8 +25,8 @@ export type AssistantChatDeedsOptions = {
 };
 
 /**
- * What the person does to one chat from its "…", in the sidebar and in the head: edit its name, description and pin
- * (v1's chat settings), archive it after asking, and open the list of every chat.
+ * What the person does to one chat from its "…", in the sidebar, the head and a Project's chat rows: edit its name,
+ * description and pin in its settings, and archive it after asking, from its menu and from its settings alike.
  */
 export const createAssistantChatDeeds = (options: AssistantChatDeedsOptions) => {
   const toast = useToast();
@@ -50,10 +50,17 @@ export const createAssistantChatDeeds = (options: AssistantChatDeedsOptions) => 
   };
 
   const archive = async (conversation: AssistantSidebarChat) => {
+    // The chat comes back, its queue does not: waiting messages, also failed ones, go for good, so the question says how
+    // many and its button is red. Its alarms rest meanwhile; the question names them (Gustav alarms v1, 12).
+    const queued = assistantCopyFor(options.locale()).archiveQueuedMessages({ count: options.queuedMessageCount(conversation) });
+    const alarms = await import("../wakeups").then((module) => module.restingWakeups(conversation.id, options.locale())).catch(() => "");
     const agreed = await confirm({
       title: v2().archiveTitle({ title: conversation.title }),
-      description: text("Remove this chat from active lists. You can restore it later from All Chats."),
+      description: [text("Remove this chat from active lists. You can restore it later from All Chats."), queued, alarms]
+        .filter(Boolean)
+        .join(" "),
       confirm: text("Archive chat"),
+      danger: queued !== "",
     });
     if (!agreed) return;
     try {

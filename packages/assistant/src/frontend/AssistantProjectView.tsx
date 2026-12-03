@@ -46,7 +46,6 @@ import { type AssistantLiveInvalidation, matchesAssistantInvalidation, useAssist
 import { assistantConversationHref } from "./assistant-navigation";
 import { assistantProjectSearchOptions } from "./assistant-search";
 import { lazyAction } from "./lazy-action";
-import { openAssistantChatSettingsV2 } from "./rare-dialogs";
 import { useAssistantCopy, useAssistantText } from "./ui-copy";
 
 type Props = {
@@ -55,6 +54,8 @@ type Props = {
   initialContext?: AssistantProjectContextSnapshot | null;
   composer: JSX.Element;
   onOpenConversation: (conversationId: string) => Promise<boolean>;
+  /** Opens a chat's settings from its row, as the sidebar's "…" does: a save or an archive there takes effect alike. */
+  editChat: (chat: AiConversation) => void;
   /** v2's page draws the Project as its own panes from the view's parts (`v2/AssistantProjectV2`). */
   v2?: (parts: ProjectParts) => JSX.Element;
 };
@@ -600,9 +601,8 @@ export default function AssistantProjectView(props: Props) {
     const project = props.project;
     void projectSettings(locale(), ({ openAssistantProjectSettingsDialog }) => openAssistantProjectSettingsDialog(project, live));
   };
-  // A chat of the Project opens its settings (name, Project) from its row, on v1 and v2.
-  // Both of Gustav's frames draw v2, also where this view draws the Project in v1's form (the side panel).
-  const editChat = (chat: AiConversation) => void openAssistantChatSettingsV2(chat, locale());
+  // A chat of the Project opens its settings from its row, in v1's form of the view (the side panel) and in v2's.
+  const editChat = (chat: AiConversation) => props.editChat(chat);
   const parts = {
     props,
     editChat,

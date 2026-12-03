@@ -9,6 +9,8 @@ mock.module("../rare-dialogs", () => ({
   openAssistantChatSettingsV2: () => Promise.resolve(answer),
   openAssistantPrefsModal: () => Promise.resolve(undefined),
 }));
+// The chat's resting alarms, as Core lists them.
+mock.module("../wakeups", () => ({ restingWakeups: async () => "Der Wecker „Montag 7:00“ ruht, solange der Chat archiviert ist." }));
 // The modules read browser globals as they load.
 const bootstrap = createDomTestHarness();
 const { createAssistantChatDeeds } = await import("./assistant-chat-deeds");
@@ -19,7 +21,7 @@ bootstrap.cleanup();
 
 type Chat = Parameters<ReturnType<typeof createAssistantChatDeeds>["edit"]>[0];
 const chat = { id: "chat01", title: "Angebot Küche", description: "", pinnedAt: null } as Chat;
-const mount = () => {
+const mount = (queued?: number) => {
   const dom = createDomTestHarness();
   const updated: unknown[] = [];
   const archived: unknown[] = [];
@@ -36,7 +38,7 @@ const mount = () => {
             conversations: () => [],
             activeConversationId: () => null,
             archiveBlocker: () => null,
-            queuedMessageCount: () => undefined,
+            queuedMessageCount: () => queued,
             openConversation: async () => true,
             onUpdated: (conversation) => void updated.push(conversation),
             onArchived: (conversation) => void archived.push(conversation),
@@ -97,5 +99,39 @@ test("archiving from the settings asks first and archives only on yes", async ()
   } finally {
     assistantApi.archiveConversation = original;
     await view.cleanup();
+  }
+});
+
+test("the archive question names the queue it discards and the resting alarms, and is red only when something goes", async () => {
+  const archive = mock(async () => undefined);
+  const original = assistantApi.archiveConversation;
+  assistantApi.archiveConversation = archive as never;
+  try {
+    for (const [queued, words, danger] of [
+      [2, "2 wartende Nachrichten werden verworfen.", true],
+      [undefined, "Wartende Nachrichten werden verworfen.", true],
+      [0, null, false],
+    ] as const) {
+      const view = mount(queued);
+      try {
+        const done = view.deeds.archive(chat);
+        await waitFor(() => view.dom.document.querySelector('[role="alertdialog"]') !== null);
+        const question = view.dom.document.querySelector<HTMLElement>('[role="alertdialog"]')!;
+        if (words) expect(question.textContent).toContain(words);
+        else expect(question.textContent).not.toContain("verworfen");
+        expect(question.textContent).toContain("Der Wecker „Montag 7:00“ ruht");
+        const yes = [...question.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+          button.textContent?.includes("Chat archivieren"),
+        )!;
+        expect(yes.hasAttribute("data-danger")).toBe(danger);
+        yes.click();
+        await done;
+      } finally {
+        await view.cleanup();
+      }
+    }
+    expect(archive).toHaveBeenCalledTimes(3);
+  } finally {
+    assistantApi.archiveConversation = original;
   }
 });

@@ -95,6 +95,7 @@ domTest("Add images and Add files open the shared chooser at once, and drops on 
           initialContext={snapshot}
           composer={<div />}
           onOpenConversation={async () => true}
+          editChat={() => {}}
         />
       </AssistantLiveProvider>
     ),

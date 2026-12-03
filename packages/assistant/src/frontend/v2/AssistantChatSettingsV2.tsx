@@ -172,7 +172,8 @@ function ChatSettings(props: { conversation: EditableChat; options: ChatSettings
   const [description, setDescription] = createSignal(initial.description);
   const [pinned, setPinned] = createSignal(initial.pinned);
   const [saving, setSaving] = createSignal(false);
-  const [failed, setFailed] = createSignal(false);
+  /** Why the last save failed, in the server's words when it gave them; null while nothing failed. */
+  const [failed, setFailed] = createSignal<string | null>(null);
   const [tried, setTried] = createSignal(false);
   const changed = () => title() !== initial.title || description() !== initial.description || pinned() !== initial.pinned;
   const nameMissing = () => !title().trim();
@@ -180,7 +181,7 @@ function ChatSettings(props: { conversation: EditableChat; options: ChatSettings
     setTried(true);
     if (saving() || !changed() || nameMissing()) return;
     setSaving(true);
-    setFailed(false);
+    setFailed(null);
     try {
       const conversation = await assistantApi.updateConversation(props.conversation.id, {
         title: title().trim(),
@@ -188,8 +189,8 @@ function ChatSettings(props: { conversation: EditableChat; options: ChatSettings
         pinned: pinned(),
       });
       props.close({ action: "save", conversation });
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      setFailed(error instanceof Error ? error.message : "");
     } finally {
       setSaving(false);
     }
@@ -258,8 +259,10 @@ function ChatSettings(props: { conversation: EditableChat; options: ChatSettings
         checked={pinned()}
         onChange={setPinned}
       />
-      <Show when={failed()}>
-        <Notice tone="bad">{text("The chat could not be saved. Your changes are still here.")}</Notice>
+      <Show when={failed() !== null}>
+        <Notice tone="bad">
+          {text("The chat could not be saved. Your changes are still here.")} {failed()}
+        </Notice>
       </Show>
       <SearchIndex conversationId={props.conversation.id} />
     </Dialog>
