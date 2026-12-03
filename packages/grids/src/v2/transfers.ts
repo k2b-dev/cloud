@@ -167,6 +167,7 @@ export async function createTransfer(input: TransferInput, caller: BaseCaller): 
 
 /** Sequential, idempotent chunks make an interrupted browser upload resumable through nextPart. */
 export async function uploadTransferChunk(id: string, part: number, body: Uint8Array, caller: BaseCaller): Promise<Result<Transfer>> {
+  if (!hasPermission(scopeCap(caller.actor), "write")) return fail(err.forbidden("Import needs a credential that may write."));
   if (!Number.isSafeInteger(part) || part < 0 || !body.byteLength || body.byteLength > TRANSFER_CHUNK_BYTES)
     return fail(err.badInput("An upload chunk has 1 to 1048576 bytes and a nonnegative part number."));
   return sql.begin(async (tx) => {
@@ -196,6 +197,7 @@ export async function uploadTransferChunk(id: string, part: number, body: Uint8A
 }
 
 export async function finishTransferUpload(id: string, caller: BaseCaller): Promise<Result<Transfer>> {
+  if (!hasPermission(scopeCap(caller.actor), "write")) return fail(err.forbidden("Import needs a credential that may write."));
   const authorized = await authorizedTransfer(id, caller);
   if (!authorized.ok) return authorized;
   const [row] = await sql<TransferRow[]>`UPDATE grids.v2_transfers SET status='queued',stage='validate',updated_at=now()
@@ -210,6 +212,8 @@ export async function finishTransferUpload(id: string, caller: BaseCaller): Prom
 export async function cancelTransfer(id: string, caller: BaseCaller): Promise<Result<Transfer>> {
   const authorized = await authorizedTransfer(id, caller);
   if (!authorized.ok) return authorized;
+  if (authorized.data.kind === "import" && !hasPermission(scopeCap(caller.actor), "write"))
+    return fail(err.forbidden("Import needs a credential that may write."));
   const [row] = await sql<TransferRow[]>`UPDATE grids.v2_transfers SET status='cancelled',error=NULL,updated_at=now()
     WHERE id=${id}::uuid AND status IN ('uploading','queued','running') RETURNING *`;
   return row ? ok(transferView(row)) : fail(err.conflict("Only an unfinished transfer can be cancelled."));

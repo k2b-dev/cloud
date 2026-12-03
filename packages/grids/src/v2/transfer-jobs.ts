@@ -233,7 +233,8 @@ export async function startV2Transfers(): Promise<void> {
       onError: async ({ context }) => {
         if (context.attempt < delivery.maxAttempts) return { action: "retry" };
         await sql`UPDATE grids.v2_transfers SET status='failed',error='worker_stopped',updated_at=now()
-      WHERE id=${context.input.id}::uuid AND attempt=${context.input.attempt} AND status IN ('queued','running')`;
+      WHERE id=${context.input.id}::uuid AND attempt=${context.input.attempt}
+        AND (status='queued' OR (status='running' AND updated_at<now()-${CLAIM_MS}*interval '1 millisecond'))`;
         return { action: "dead_letter", reason: "transfer_failed" };
       },
     },

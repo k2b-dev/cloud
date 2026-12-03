@@ -385,6 +385,9 @@ describe("Grids v2 transfers", () => {
         const made = await request(["grids:write"], "", "POST", input);
         expect(made.status).toBe(200);
         const { id } = (await made.json()) as { id: string };
+        expect((await request(["grids:read"], `/${id}/chunks/0`, "PUT", new Uint8Array(512))).status).toBe(403);
+        for (const action of ["finish", "retry", "cancel"])
+          expect((await request(["grids:read"], `/${id}/${action}`, "POST", "{}")).status).toBe(403);
         expect((await request(["grids:write"], `/${id}/chunks/0`, "PUT", new Uint8Array(TRANSFER_CHUNK_BYTES + 1))).status).toBe(413);
         expect(Number((await loadTransfer(id))?.bytes)).toBe(0);
         expect((await request(["grids:write"], `/${id}/cancel`, "POST", "{}")).status).toBe(200);
