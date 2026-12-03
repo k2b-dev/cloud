@@ -18,6 +18,7 @@ import {
   slotComponent,
   usePrimitive,
 } from "./adapter";
+import { type CoreBehaviorMessages, useCoreBehaviorMessages } from "./core-messages";
 import { type BehaviorMessages, useBehaviorMessages } from "./messages";
 
 /** What core announces about a list: results after a search, or a value taken out (a chip). */
@@ -25,12 +26,12 @@ type ListChange = { type: "results"; count: number; loading: boolean } | { type:
 
 /** Core's own list announcements are English only ("3 results"); these come from the render locale. */
 const listAnnouncement =
-  (t: () => BehaviorMessages) =>
+  (t: () => BehaviorMessages, core: () => CoreBehaviorMessages) =>
   (change: ListChange): string =>
     change.type === "removed"
       ? t().listRemoved({ label: change.label })
       : change.loading
-        ? t().loading
+        ? core().loading
         : change.count
           ? t().listResults({ count: change.count })
           : t().listEmpty;
@@ -145,7 +146,7 @@ const valueComponent =
 
 /** A select: one value, or several with `multiple`. */
 export function useSelect(options: () => SelectOptions | MultiSelectOptions): SelectParts {
-  const announcement = listAnnouncement(useBehaviorMessages());
+  const announcement = listAnnouncement(useBehaviorMessages(), useCoreBehaviorMessages());
   const handle = usePrimitive(selectPrimitive, () => ({ ...options(), announcement }));
   prepareLabels(handle);
   return {
@@ -180,7 +181,7 @@ export function useCombobox(
     keepQuery?: boolean;
   },
 ): ComboboxParts {
-  const announcement = listAnnouncement(useBehaviorMessages());
+  const announcement = listAnnouncement(useBehaviorMessages(), useCoreBehaviorMessages());
   const handle = usePrimitive(comboboxPrimitive, () => ({ ...options(), announcement }));
   prepareLabels(handle);
   // Chips are a feature core adds to an instance on demand, as `@ui-sdk/solid` does when it renders them.

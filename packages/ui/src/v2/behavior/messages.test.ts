@@ -9,7 +9,9 @@ const root = mkdtempSync(resolve(tmpdir(), "k2b-ui-v2-messages-tests-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { checkBehaviorMessages } = await import("./messages");
+const { checkCoreBehaviorMessages } = await import("./core-messages");
 
 test("every locale has every behaviour message", () => {
   expect(() => checkBehaviorMessages()).not.toThrow();
+  expect(() => checkCoreBehaviorMessages()).not.toThrow();
 });

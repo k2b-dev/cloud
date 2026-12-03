@@ -12,7 +12,7 @@ import { menuCheckable, menuContextTrigger } from "@ui-sdk/core/renderer";
 import { onCleanup, splitProps } from "solid-js";
 import { type Handle, keyed, type Props, part, popupComponent, type SlotComponent, slotComponent, usePrimitive } from "./adapter";
 import { bindSlot } from "./bind";
-import { useBehaviorMessages } from "./messages";
+import { useCoreBehaviorMessages } from "./core-messages";
 import { holdSheetOpen, type OverlayOptions } from "./overlays";
 
 export type MenuLevelParts = {
@@ -175,7 +175,7 @@ export function useMenuLevels(
   } = () => ({}),
 ): MenuLevelParts {
   // A pending item announces that it is waiting; core's own text is English only.
-  const t = useBehaviorMessages();
+  const t = useCoreBehaviorMessages();
   const choices: Choices = new Map();
   // every choice of the menu and its submenus, with the name of its group (core's details carry it)
   const onValueChange = (value: string, details: { group?: unknown }) => {
