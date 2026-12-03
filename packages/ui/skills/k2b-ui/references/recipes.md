@@ -290,7 +290,7 @@ phone the line takes the place of the way back.
 
 - For a tall head only: a head of one line stays a head `Bar`.
 - The head's facts in the order of their weight: the line keeps the first
-  ones that fit.
+  ones that fit beside the whole name.
 - Pass `actions` in place: the line draws its own copy of them.
 
 ## record-groups.tsx: a record tab with groups
