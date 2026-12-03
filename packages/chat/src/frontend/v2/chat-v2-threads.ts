@@ -1,16 +1,7 @@
-import type { MenuEntry, MenuItem, OnNavigate } from "@k2b/ui/v2";
+import type { MenuChoiceItem, MenuEntry, OnNavigate } from "@k2b/ui/v2";
 import type { chatMessages } from "../../messages";
 import { viewIcon } from "../ChatThreads";
-import {
-  activeThreads,
-  archivedThreads,
-  systemThreadRows,
-  type ThreadList,
-  type ThreadView,
-  threadHref,
-  viewName,
-  viewUnread,
-} from "../threads";
+import { activeThreads, archivedThreads, systemThreadRows, type ThreadList, type ThreadView, viewName, viewUnread } from "../threads";
 import { iconName } from "./ChatListV2";
 
 type Messages = ReturnType<typeof chatMessages.resolve>["t"];
@@ -31,22 +22,19 @@ export const threadMenu = (options: {
   canAdmin: boolean;
   creating: boolean;
   total: number | undefined;
-  onSelect: (view: ThreadView) => OnNavigate;
   /** Opens the chosen part: a choice's entries are options, which follow no link of their own. */
   onChoose: (view: ThreadView) => void;
   onOverview: OnNavigate;
   onCreate: () => void;
 }): MenuEntry[] => {
   const { t } = options;
-  const entry = (view: ThreadView): MenuItem => {
+  const entry = (view: ThreadView): MenuChoiceItem => {
     const unread = view === "all" ? options.unread : viewUnread(view, null, options.threads);
     return {
       label: viewName(view, options.threads, t),
       icon: iconName(viewIcon(view, options.threads)),
       value: view,
       meta: unread > 0 && view !== options.view ? unread.toLocaleString() : undefined,
-      href: threadHref(options.chatId, view, null, options.basePath),
-      onNavigate: options.onSelect(view),
     };
   };
   const open = [

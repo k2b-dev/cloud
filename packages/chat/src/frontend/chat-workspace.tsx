@@ -3623,7 +3623,6 @@ export function ChatWorkspaceView(
     const found = placeFound();
     const list = found?.chat === current.id && found.filter === placeFilter() ? found.list : null;
     const shown = list?.items ?? (openChat()?.threads?.items ?? []).filter((thread) => thread.resource && placeShows(thread));
-    const go = (target: ThreadView) => (navigation: LinkNavigateEvent) => openView(current.id, target, navigation);
     const states: { value: PlaceFilter; label: string }[] = [
       { value: "all", label: t().allThreads },
       { value: "open", label: t().threadsOpen },
@@ -3653,8 +3652,6 @@ export function ChatWorkspaceView(
             label: viewName("general", openChat()?.threads ?? null, t()),
             icon: "messages",
             value: "general",
-            href: listHref(threadHref(current.id, "general")),
-            onNavigate: go("general"),
           },
           ...shown.map((thread) => ({
             label: thread.name,
@@ -3666,8 +3663,6 @@ export function ChatWorkspaceView(
             ]
               .filter(Boolean)
               .join(" · "),
-            href: listHref(threadHref(current.id, thread.id)),
-            onNavigate: go(thread.id),
           })),
         ],
       },
@@ -3785,7 +3780,6 @@ export function ChatWorkspaceView(
                 canAdmin: canCreateThread(),
                 creating: creatingThread(),
                 total: current.summaryCursor == null ? current.threads : undefined,
-                onSelect: (view) => (navigation) => openView(current.id, view, navigation),
                 onChoose: (view) => void openView(current.id, view),
                 onOverview: (navigation) => openOverview(navigation),
                 onCreate: () => void createThread(),
