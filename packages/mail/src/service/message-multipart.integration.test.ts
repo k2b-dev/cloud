@@ -4,6 +4,8 @@ import { sql } from "@k2b/cloud";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
+import { messageHydrationEligibilitySql } from "../message-repair-indexes";
+import { buildMessageRepairIndexes } from "../migrate";
 import type { MailRequestContext } from "./auth";
 import { createMailCommand } from "./commands";
 import { createMailbox } from "./mailboxes";
@@ -144,7 +146,7 @@ suite("Mail multipart source to authorized reader", () => {
       WHERE id = ${fixture.id}::uuid`;
   };
 
-  test("hydration eligibility short-circuits and guards full text trimming behind a prefix check", async () => {
+  test("hydration eligibility and repair pages use partial indexes in a healthy large mailbox, including generic plans", async () => {
     const mailbox = await createMailbox(context, { name: "Eligibility projection budget" });
     if (!mailbox.ok) throw new Error(mailbox.error.message);
     const [template] = await sql`SELECT source_blob_id FROM mail.message_contents WHERE id = ${hydrated[2]!.id}::uuid`;
@@ -159,6 +161,18 @@ suite("Mail multipart source to authorized reader", () => {
     const candidates = await sql<{ id: string }[]>`SELECT mc.id FROM mail.message_contents mc
       WHERE mc.mailbox_id = ${mailbox.data.id}::uuid AND ${missingMessageTextSql(true)}`;
     expect(candidates.map((row) => row.id)).toEqual([ids[3]!]);
+    // Healthy, TOAST-sized texts dominate a normal mailbox. Do not disable seqscan:
+    // the real planner must choose the small candidate indexes on its own.
+    const shortIds = Array.from({ length: 10_001 }, () => testShortId());
+    await sql`INSERT INTO mail.message_contents
+      (short_id, mailbox_id, internal_date, content_hash, size_bytes, source_blob_id, sanitized_html, plain_text, hydration_status)
+      SELECT fixture.short_id, ${mailbox.data.id}::uuid, ${new Date("2026-12-01T10:00:00Z")},
+        repeat(md5(fixture.short_id), 2), 4096, ${template!.source_blob_id}::uuid, '<p>Healthy fixture</p>',
+        (SELECT 'Readable ' || string_agg(md5(fixture.short_id || piece::text), '') FROM generate_series(1, 128) piece), 'complete'
+      FROM jsonb_array_elements_text(${shortIds}::jsonb) AS fixture(short_id)`;
+    expect(await buildMessageRepairIndexes()).toBe("built");
+    expect(await buildMessageRepairIndexes()).toBe("ready");
+    await sql`ANALYZE mail.message_contents`.simple();
     const eligibility = () =>
       getOperatorActionEligibility({
         mailboxId: mailbox.data.id,
@@ -172,18 +186,44 @@ suite("Mail multipart source to authorized reader", () => {
     } finally {
       await meter.close();
     }
-    const plan = JSON.stringify(
-      await sql`EXPLAIN (VERBOSE, FORMAT JSON) SELECT mc.id FROM mail.message_contents mc
-      WHERE mc.mailbox_id = ${mailbox.data.id}::uuid AND ${missingMessageTextSql(true)}`,
-    );
-    // CASE preserves evaluation order in PostgreSQL; an AND alone may be reordered.
-    expect(plan).toContain("CASE WHEN");
-    expect(plan).toContain("octet_length(mc.plain_text)");
-    expect(plan).toContain("btrim(substr(mc.plain_text, 1, 64)");
-    expect(plan).toContain("ELSE (btrim(mc.plain_text,");
     await sql`UPDATE mail.message_contents SET plain_text = '' WHERE id = ${ids[3]!}::uuid`;
     expect((await eligibility()).eligible).toBe(false);
-  });
+    const db = await sql.reserve();
+    try {
+      await db`SET plan_cache_mode = force_generic_plan`.simple();
+      const eligibilityPlan = JSON.stringify(
+        await db`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)
+        ${messageHydrationEligibilitySql(mailbox.data.id)}`,
+      );
+      expect(eligibilityPlan).toContain("message_contents_text_repair_idx");
+      expect(eligibilityPlan).toContain("message_contents_hydration_repair_idx");
+      expect(eligibilityPlan).not.toContain('"Node Type":"Seq Scan"');
+      const lastPlan = JSON.stringify(
+        await db`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)
+        SELECT mc.id, now()::text AS started_at FROM mail.message_contents mc
+        WHERE mc.mailbox_id = ${mailbox.data.id}::uuid AND ${missingMessageTextSql(true)} ORDER BY mc.id DESC LIMIT 1`,
+      );
+      expect(lastPlan).toContain("message_contents_text_repair_idx");
+      const pagePlan = JSON.stringify(
+        await db`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)
+        SELECT mc.id FROM mail.message_contents mc
+        WHERE mc.mailbox_id = ${mailbox.data.id}::uuid
+          AND mc.id > '00000000-0000-0000-0000-000000000000'::uuid
+          AND mc.id <= 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid
+          AND mc.created_at <= now() AND ${missingMessageTextSql(true)} ORDER BY mc.id LIMIT 500`,
+      );
+      expect(pagePlan).toContain("message_contents_text_repair_idx");
+      // Include complete but broken rows, too; the index tracks subsequent writes.
+      await db`UPDATE mail.message_contents SET plain_text = NULL WHERE id = ${ids[3]!}::uuid`;
+      expect((await eligibility()).eligible).toBe(true);
+      await db`UPDATE mail.message_contents SET plain_text = '' WHERE id = ${ids[3]!}::uuid`;
+      await db`UPDATE mail.message_contents SET hydration_status = 'failed', hydration_attempt = 5 WHERE id = ${ids[2]!}::uuid`;
+      expect((await eligibility()).eligible).toBe(true);
+    } finally {
+      await db`RESET plan_cache_mode`.simple();
+      db.release();
+    }
+  }, 60_000);
 
   test("text repair retains the preferred placement when a message has two folder copies", async () => {
     const mailbox = await createMailbox(context, { name: "Preferred placement repair" });

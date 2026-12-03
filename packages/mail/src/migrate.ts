@@ -12,8 +12,10 @@
 import { lazySync, sql } from "@k2b/cloud";
 import { migrateWorkflowAi } from "@k2b/cloud/ai/tasks";
 import { logger } from "@k2b/cloud/services";
+import { ensureConcurrentIndexes } from "@k2b/cloud/services/concurrent-index";
 import { addColumns } from "@k2b/cloud/services/migration-ddl";
 import automationLogSchema from "./automation-log-schema.sql" with { type: "text" };
+import { MESSAGE_REPAIR_INDEXES } from "./message-repair-indexes";
 import { migrateAiDailyBudget } from "./migrate-ai-daily-budget";
 import {
   migrateReplyDrafts,
@@ -48,6 +50,10 @@ const LEGACY_SUGGESTIONS_PER_AUTHOR_VERSION = 4;
 
 const MIGRATION_LOCK_KEY = "cloud.mail.migrations";
 const log = logger("mail:migrate");
+
+// Called only by the non-awaited startup build sequence; never inside migrate().
+export const buildMessageRepairIndexes = (db: SqlClient = sql) =>
+  ensureConcurrentIndexes(MESSAGE_REPAIR_INDEXES, { db, log, purpose: "Mail message repair" });
 
 /** Refuse unsupported legacy or newer schemas before any additions replace shared functions. */
 const assertSupportedSchema = (applied: readonly { version: number; name: string }[]): void => {

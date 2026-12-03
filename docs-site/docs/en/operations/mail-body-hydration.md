@@ -74,8 +74,14 @@ search, previews and agents with the existing maintenance command:
 cld mail repair hydration --mailbox Mail01 --wait
 ```
 
-It scans a finite snapshot by message ID in pages of 500, processes one source
-at a time under the shared memory budget, and reports `textRepaired` and
+The first start builds two small candidate indexes in the background without
+blocking startup or message writes. Construction reads the existing messages
+once and may increase database I/O. Until both indexes are valid, the operations
+page and repair command can take longer. Later checks and repair pages use
+these indexes instead of examining every complete message's text.
+
+The repair command scans a finite snapshot by message ID in pages of 500,
+processes one source at a time under the shared memory budget, and reports `textRepaired` and
 `textFailed` in the command result. It also retains its existing retry behavior
 for incomplete message hydration. No provider connection is needed for complete
 messages with stored sources.

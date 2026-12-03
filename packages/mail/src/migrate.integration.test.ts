@@ -2,7 +2,14 @@ import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { suiteFor } from "../../../scripts/fixtures/test-infra";
 import { newShortId } from "./lib/short-id";
-import { buildBackfillActivityIndex, buildCommandTargetIndex, buildOptionalSearchIndex, migrate } from "./migrate";
+import { MESSAGE_REPAIR_INDEXES } from "./message-repair-indexes";
+import {
+  buildBackfillActivityIndex,
+  buildCommandTargetIndex,
+  buildMessageRepairIndexes,
+  buildOptionalSearchIndex,
+  migrate,
+} from "./migrate";
 import { migrateSharedDrafts } from "./migrate-shared-drafts";
 import { stopDraftDocumentPruning } from "./service/draft-document-log";
 import { migrateDraftDocumentLogPolicy } from "./service/draft-document-log-policy";
@@ -539,6 +546,50 @@ suite("mail baseline schema", () => {
       build.release();
     }
   });
+
+  test("message repair indexes build outside startup and permit writers while an old snapshot holds the build", async () => {
+    await migrate();
+    const snapshot = await sql.reserve();
+    let building: ReturnType<typeof buildMessageRepairIndexes> | undefined;
+    try {
+      await snapshot`BEGIN ISOLATION LEVEL REPEATABLE READ`.simple();
+      await snapshot`SELECT 1`.simple();
+      building = buildMessageRepairIndexes();
+      const deadline = Date.now() + 10_000;
+      let waiting = false;
+      while (Date.now() < deadline) {
+        const [progress] = await sql<{ waiting: boolean }[]>`SELECT EXISTS (
+          SELECT 1 FROM pg_stat_progress_create_index
+          WHERE relid = 'mail.message_contents'::regclass AND phase = 'waiting for old snapshots'
+        ) AS waiting`;
+        if (progress?.waiting) {
+          waiting = true;
+          break;
+        }
+        await Bun.sleep(25);
+      }
+      expect(waiting).toBe(true);
+      await sql.begin(async (tx) => {
+        await tx`SET LOCAL lock_timeout = '2s'`.simple();
+        // The lock every INSERT/UPDATE needs must stay available during construction.
+        await tx`LOCK TABLE mail.message_contents IN ROW EXCLUSIVE MODE`.simple();
+      });
+      const started = performance.now();
+      await migrate();
+      expect(performance.now() - started).toBeLessThan(5_000);
+    } finally {
+      await snapshot`ROLLBACK`.simple();
+      snapshot.release();
+      await building;
+    }
+    expect(await building).toBe("built");
+    expect(await buildMessageRepairIndexes()).toBe("ready");
+    for (const index of MESSAGE_REPAIR_INDEXES) {
+      const [state] = await sql<{ valid: boolean }[]>`SELECT indisvalid AS valid FROM pg_index
+        WHERE indexrelid = to_regclass(${`mail.${index.name}`})`;
+      expect(state?.valid).toBe(true);
+    }
+  }, 30_000);
 
   test("leaves the optional BM25 index to installations with pg_textsearch", async () => {
     const [extension] = await sql<{ installed: boolean }[]>`

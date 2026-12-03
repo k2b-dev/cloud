@@ -3,6 +3,7 @@ import { pipeline } from "node:stream/promises";
 import { lazySync, sql } from "@k2b/cloud";
 import { logger } from "@k2b/cloud/services";
 import { type AttachmentStream, MailParser, type MessageText } from "mailparser";
+import { messageTextRepairCandidate } from "../message-repair-indexes";
 import { withLeaseHeartbeat } from "./lease-heartbeat";
 import { enqueueMailInvalidation, mailLive } from "./live";
 import { createBlobReadable, storeReadableBlob } from "./message-blobs";
@@ -10,19 +11,9 @@ import { deriveMessageText, MAX_HYDRATION_HTML_LENGTH, MESSAGE_TEXT_REPAIR_FAILE
 import { estimateHydrationWorkingSet, withProcessingMemory } from "./processing-memory-budget";
 import { splitSearchText } from "./search-chunks";
 
-// Match String.trim(), including non-ASCII whitespace, in the database predicate too.
-const whitespace =
-  " \t\n\r\v\f\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
-
 /** Queries in this module and the detail reader use the same `mc` alias. */
 export const missingMessageTextSql = (retry = false) => sql`(
-  mc.hydration_status = 'complete' AND mc.source_blob_id IS NOT NULL AND mc.sanitized_html IS NOT NULL
-  AND CASE
-    WHEN mc.plain_text IS NULL THEN true
-    WHEN octet_length(mc.plain_text) = 0 THEN false
-    WHEN btrim(substr(mc.plain_text, 1, 64), ${whitespace}) <> '' THEN false
-    ELSE btrim(mc.plain_text, ${whitespace}) = ''
-  END
+  ${sql.unsafe(messageTextRepairCandidate("mc."))}
   AND (${retry} OR mc.hydration_error_code IS DISTINCT FROM ${MESSAGE_TEXT_REPAIR_FAILED})
 )`;
 
