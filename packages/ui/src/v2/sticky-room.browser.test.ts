@@ -28,7 +28,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (width: number, height: number, run: (page: Page) => Promise<void>) => {
+const withPage = async (width: number, height: number, run: (page: Page) => Promise<void>, split = false) => {
   const phone = width < 768;
   const context = await browser.newContext({ viewport: { width, height }, isMobile: phone, hasTouch: phone });
   const page = await context.newPage();
@@ -38,6 +38,7 @@ const withPage = async (width: number, height: number, run: (page: Page) => Prom
     await page.setContent(
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
+    if (split) await page.evaluate(() => Object.assign(window, { __k2StickySplit: true }));
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
     await settled(page);
@@ -81,10 +82,36 @@ for (const height of [900, 600])
     });
   });
 
-test("390: on a phone the column takes its content's height where the window scrolls, and the details stay within the window", async () => {
+test("390: on a phone the details end at the column's end too, under the banner, once the members scrolled", async () => {
   await withPage(390, 844, async (page) => {
-    const found = await read(page);
-    expect(found.column.height).toBeGreaterThan(200);
-    expect(found.details.bottom - found.details.top).toBeLessThanOrEqual(844);
+    const start = await read(page);
+    expect(start.column.height).toBeGreaterThan(200);
+    await page.evaluate(() => document.querySelector(".k2-canvas")!.closest(".k2-scroll")!.scrollTo({ top: 1500 }));
+    await settled(page);
+    const scrolled = await read(page);
+    // the column scrolls itself: the details' lower end stands in sight, at its end
+    expect(scrolled.details.bottom).toBeLessThanOrEqual(scrolled.column.bottom);
+    expect(scrolled.details.bottom).toBeGreaterThanOrEqual(scrolled.column.bottom - 1);
+    expect(scrolled.details.bottom).toBeLessThanOrEqual(844);
   });
+});
+
+test("900: in a split that wraps under a narrow window, the columns keep their heights and nothing lies over another", async () => {
+  await withPage(
+    900,
+    700,
+    async (page) => {
+      const found = await page.evaluate(() => {
+        const [record, info] = [...document.querySelectorAll<HTMLElement>(".k2-split > .k2-pane")];
+        const one = record!.getBoundingClientRect();
+        const two = info!.getBoundingClientRect();
+        return { wrapped: two.top >= one.bottom - 1, recordHeight: Math.round(one.height), infoHeight: Math.round(two.height) };
+      });
+      expect(found.wrapped).toBe(true);
+      // the record's column follows its content (80 members), the side pane stands under it
+      expect(found.recordHeight).toBeGreaterThan(80 * 40);
+      expect(found.infoHeight).toBeGreaterThan(0);
+    },
+    true,
+  );
 });

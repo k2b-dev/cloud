@@ -6833,16 +6833,27 @@
 }
 /* `sticky`: cut the same, but no scroll box of its own, so a sticky part of the drawing holds on the pane's scroll.
    `--k2-sticky-room` is what the column shows under what sticks at its top, for a part that holds beside a long one:
-   on a wide screen the column measures its own height for it (a size container: its height comes from its pane, never
-   from what it holds), so a banner of the shell above the page takes nothing off it; where the window scrolls (a phone,
-   no container), the window's. */
+   where the column has a height of its own it measures it for it (a size container), so a banner of the shell above
+   the page takes nothing off it; where the column follows its content (a split that wraps, a phone's split), the
+   window's. */
 .k2-ui .k2-canvas[data-sticky] {
   overflow: clip;
   --k2-sticky-room: calc(100cqb - var(--k2-head-stick, 0px));
 }
-@media (min-width: 768px) {
-  .k2-ui .k2-pane > .k2-scroll:has(> .k2-canvas[data-sticky]) {
-    container-type: size;
+/* only a column whose height comes from its place, never from what it holds: a pane of the main column, also as a
+   column of a split; not a pane inside another pane's column, nor a split's column where the split wraps
+   (layout.tsx) or the page scrolls (the phone) */
+.k2-ui
+  :where(
+    .k2-ws-main > .k2-pane > .k2-scroll:has(> .k2-canvas[data-sticky]),
+    .k2-ws-main > .k2-split > .k2-pane > .k2-scroll:has(> .k2-canvas[data-sticky])
+  ) {
+  /* no weight of its own (`:where`), so a split that wraps and the phone take it back */
+  container-type: size;
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-ws-main > .k2-split > .k2-pane > .k2-scroll {
+    container-type: normal;
   }
 }
 /* the end fade of a column gives way to a sticky drawing: a part held at its bottom would be washed out */
