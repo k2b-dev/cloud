@@ -231,6 +231,32 @@ describe("Tabelle", () => {
     }
   }, 60_000);
 
+  test("a table is set up on a computer: no settings on the phone, and its configuration says so there", async () => {
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await open(ALLE, view);
+      try {
+        const settings = tab.getByRole("link", { name: "Tabelle konfigurieren" });
+        await settings.first().waitFor({ state: view === wide ? "visible" : "hidden" });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+      const config = await openV2(view, "/app/grids/v2/werkstatt/rechnungen/konfiguration");
+      try {
+        const hint = config.tab.getByText("Tabellen richtest du am Computer ein.");
+        await hint.waitFor({ state: view === wide ? "hidden" : "visible" });
+        await config.tab
+          .getByRole("heading", { level: 1 })
+          .first()
+          .waitFor({ state: view === wide ? "visible" : "hidden" });
+        if (view === phone) await shoot(config.tab, "config-phone-light-390");
+        expect(config.errors).toEqual([]);
+      } finally {
+        await config.context.close();
+      }
+    }
+  }, 60_000);
+
   test("Ja/Nein groups by its value, with each group's head", async () => {
     const { context, tab, errors } = await open("/app/grids/v2/werkstatt/kunden?group=stammkunde");
     try {

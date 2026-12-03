@@ -149,7 +149,17 @@ export default function TableScreen(props: TableScreenProps) {
             }
             end={
               <>
-                <Button variant="ghost" icon="settings" label={t().configureTable} href={v2Paths.config(props.base.id, props.table.id)} />
+                {/* a table is set up on a computer: on the phone its settings are not offered */}
+                <Canvas label={t().configureTable}>
+                  <span class="gv-desk-deed">
+                    <Button
+                      variant="ghost"
+                      icon="settings"
+                      label={t().configureTable}
+                      href={v2Paths.config(props.base.id, props.table.id)}
+                    />
+                  </span>
+                </Canvas>
                 <Show when={props.table.canWrite}>
                   <Button variant="primary" icon="plus" href={newRecord()} floats>
                     {props.table.recordName}
