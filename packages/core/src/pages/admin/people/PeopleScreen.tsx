@@ -304,7 +304,7 @@ export default function PeopleScreen(props: PeopleScreenProps) {
                   label={t().people}
                   items={entries()}
                   rowKey={(entry) => entry.id}
-                  restoreKey="admin-people"
+                  restoreKey={`admin-people:${source()}`}
                   marked
                   // two lines beside an open account
                   lines={props.open ? 2 : 1}

@@ -178,7 +178,7 @@ export default function GroupsScreen(props: GroupsScreenProps) {
                   label={t().groups}
                   items={entries()}
                   rowKey={(entry) => entry.id}
-                  restoreKey="admin-groups"
+                  restoreKey={`admin-groups:${search()}`}
                   marked
                   // two lines beside an open group
                   lines={props.open ? 2 : 1}

@@ -60,6 +60,8 @@ declare global {
       prepend: (count: number) => void;
       /** Other rows in the same list, as an app shows another page's rows without a new list. */
       show: (start: number, count: number) => void;
+      /** The name of what the list shows (`restoreKey`, "entries" at first). */
+      name: (key: string) => void;
       /** A fresh response: the same rows with the same keys, each a new object. */
       refresh: () => void;
       /** Puts the first row a second time at the start: a repeated key. */
@@ -79,6 +81,7 @@ type Page = { items: readonly Entry[]; nextCursor: string | null };
 
 const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
   const [keyPrefix, setKeyPrefix] = createSignal("");
+  const [placeKey, setPlaceKey] = createSignal("entries");
   const [pagingVersion, setPagingVersion] = createSignal(0);
   const [pruned, setPruned] = createSignal(0);
   const [source, setSource] = createSignal(0);
@@ -126,6 +129,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
       ]);
     },
     show: (start: number, count: number) => setOverride(range(start, start + count)),
+    name: setPlaceKey,
     refresh: () => setOverride(rows().map((row) => ({ ...row }))),
     duplicate: () => setOverride([rows()[0]!, ...rows()]),
     update: (index: number, name: string) => setPatches((before) => new Map([...before, [index, name]])),
@@ -248,7 +252,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
             items={rows()}
             rowKey={rowKey()}
             label="Entries"
-            restoreKey="entries"
+            restoreKey={placeKey()}
             lines={props.lines}
             marked={props.selectable}
             paging={paging()}
@@ -291,7 +295,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
           empty={{ icon: "list", text: "No entries" }}
           label="Entries"
           sticky={props.grid}
-          virtual={props.nonVirtual ? undefined : { restoreKey: "entries", lines: props.lines }}
+          virtual={props.nonVirtual ? undefined : { restoreKey: placeKey(), lines: props.lines }}
           paging={props.pastTree ? undefined : paging()}
           group={
             props.grouped
