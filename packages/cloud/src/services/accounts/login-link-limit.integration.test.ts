@@ -3,11 +3,17 @@ import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
 import "../../../../../scripts/fixtures/authorization-preload";
 import { redis, sql } from "../../runtime/clients";
 import { accountsAppService, LOGIN_LINKS_PER_ACCOUNT, LOGIN_LINKS_PER_ADMINISTRATOR } from "./app";
+import type { AccountsActor } from "./authz";
 import type { AccountsNotificationSender } from "./notification-sender";
 
 const suite = suiteFor("database", "valkey");
 const prefix = `link-limit-${crypto.randomUUID().slice(0, 8)}`;
-const administrator = (name: string) => ({ userId: crypto.randomUUID(), uid: `${prefix}-${name}`, roles: ["admin"], provider: "local" });
+const administrator = (name: string): AccountsActor => ({
+  userId: crypto.randomUUID(),
+  uid: `${prefix}-${name}`,
+  roles: ["admin"],
+  provider: "local",
+});
 const accepted = { id: "test", status: "queued" as const };
 let sent = 0;
 const sender: AccountsNotificationSender = {
@@ -21,7 +27,7 @@ const sender: AccountsNotificationSender = {
   sendAdministrativeMessage: async () => accepted,
 };
 
-const account = async (actor: ReturnType<typeof administrator>, name: string) => {
+const account = async (actor: AccountsActor, name: string) => {
   const created = await accountsAppService.user.create({
     actor,
     processedBy: actor.userId,
@@ -38,8 +44,7 @@ const account = async (actor: ReturnType<typeof administrator>, name: string) =>
   if (!created.ok) throw new Error(created.error.message);
   return created.data.id;
 };
-const link = (actor: ReturnType<typeof administrator>, id: string) =>
-  accountsAppService.user.sendLoginLink({ actor, id, notificationSender: sender });
+const link = (actor: AccountsActor, id: string) => accountsAppService.user.sendLoginLink({ actor, id, notificationSender: sender });
 
 suite("sign-in links an administrator sends", () => {
   beforeAll(async () => {
