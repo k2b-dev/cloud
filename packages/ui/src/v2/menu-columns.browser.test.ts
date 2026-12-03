@@ -152,3 +152,79 @@ test("390: the sheet puts the sections under each other, with a line between eac
     { width: 390, touch: true },
   );
 });
+
+for (const width of [768, 820])
+  test(`${width}: four columns asked, as many as the window has room for: no sideways scroll, rows and line follow`, async () => {
+    await withPage(
+      async (page) => {
+        await open(page, "Mehr in vier Spalten");
+        const box = await page.locator(".k2-menu[data-columns]").evaluate((menu) => {
+          const rect = menu.getBoundingClientRect();
+          return { right: rect.right, scroll: menu.scrollWidth > menu.clientWidth, columns: menu.getAttribute("data-columns") };
+        });
+        expect(box.columns).toBe("3");
+        expect(box.scroll).toBe(false);
+        expect(box.right).toBeLessThanOrEqual(width);
+        expect((await groups(page)).map((group) => group.row)).toEqual(["0", "0", "0", "1"]);
+        expect(await page.locator(".k2-menu[data-columns] > .k2-mgroup[data-row-start]").count()).toBe(1);
+      },
+      { width },
+    );
+  });
+
+test("1440: four columns where there is room", async () => {
+  await withPage(async (page) => {
+    await open(page, "Mehr in vier Spalten");
+    expect(await page.locator(".k2-menu").getAttribute("data-columns")).toBe("4");
+    expect((await groups(page)).map((group) => group.row)).toEqual(["0", "0", "0", "0"]);
+  });
+});
+
+test("Left and Right count every entry for the place, and a disabled one gives way to the next that can be chosen", async () => {
+  await withPage(async (page) => {
+    const focused = () => page.evaluate(() => document.activeElement?.querySelector(".k2-mi-label")?.textContent ?? "");
+    await open(page, "Mehr mit Sperren");
+    await page.getByRole("menuitem", { name: "A3" }).focus();
+    await page.keyboard.press("ArrowRight");
+    expect(await focused()).toBe("B3");
+    // the third place of "Drei" is disabled: the one before it
+    await page.keyboard.press("ArrowRight");
+    expect(await focused()).toBe("C2");
+    await page.keyboard.press("ArrowLeft");
+    expect(await focused()).toBe("B2");
+    // the second place of "Eins" is disabled: the one after it
+    await page.keyboard.press("ArrowLeft");
+    expect(await focused()).toBe("A3");
+    await page.getByRole("menuitem", { name: "A1" }).focus();
+    // the first place of "Zwei" is disabled: the one after it
+    await page.keyboard.press("ArrowRight");
+    expect(await focused()).toBe("B2");
+  });
+});
+
+test("an entry with a description grows to its lines; the next entry stands below it", async () => {
+  await withPage(async (page) => {
+    await open(page, "Mehr mit Sperren");
+    const [first, next] = await Promise.all(
+      ["C1", "C2"].map((name) =>
+        page.getByRole("menuitem", { name: new RegExp(`^${name}`) }).evaluate((entry) => entry.getBoundingClientRect().toJSON()),
+      ),
+    );
+    expect(first!.height).toBeGreaterThan(34);
+    expect(next!.top).toBeGreaterThanOrEqual(first!.bottom);
+  });
+});
+
+test("a bar's folded buttons stand in the columns as a section of their own, not as loose cells", async () => {
+  await withPage(async (page) => {
+    await open(page, "Mehr im Kasten");
+    const children = await page
+      .locator(".k2-menu[data-columns]")
+      .evaluate((menu) => [...menu.children].filter((child) => getComputedStyle(child).display !== "none").map((child) => child.className));
+    expect(children.every((name) => name.includes("k2-mgroup"))).toBe(true);
+    const folded = page.locator(".k2-menu[data-columns] > .k2-mgroup").first();
+    expect(await folded.locator(".k2-mh").count()).toBe(0);
+    expect(await folded.getByRole("menuitem", { name: "Bearbeiten" }).count()).toBe(1);
+    expect((await groups(page)).map((group) => group.row)).toEqual(["0", "0", "1"]);
+  });
+});
