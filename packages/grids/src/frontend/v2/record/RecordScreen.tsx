@@ -14,11 +14,13 @@ import {
   Input,
   Lookup,
   Menu,
+  Notice,
   Pane,
   Popover,
   type RecordFact,
   RecordHead,
   Select,
+  Text,
   UnsavedBar,
   useLocale,
 } from "@k2b/ui/v2";
@@ -73,7 +75,13 @@ export type RecordScreenProps = {
 type Values = Record<string, unknown>;
 
 /** Fields a person writes on the record page; the others Grids computes, assigns or keeps (files come with their upload). */
-const writable = (field: EngineField) => !computed(field) && field.type !== "file" && field.type !== "app" && field.type !== "refsum";
+const writable = (field: EngineField) =>
+  !computed(field) &&
+  field.type !== "file" &&
+  field.type !== "app" &&
+  field.type !== "refsum" &&
+  // the original a reversal cancels: set by the reversal, never by a person (`rules.reversal`)
+  field.name !== "reverses_id";
 
 /**
  * Keys of the draft beside the fields: what a person typed that is not a value yet (a number still being typed, or
@@ -209,9 +217,10 @@ export default function RecordScreen(props: RecordScreenProps) {
       .find((value): value is string => typeof value === "string" && value.trim() !== "");
   const title = () => {
     const stored = row();
-    return stored
-      ? recordTitle(props.table, stored, words().titles)
-      : (draftTitle() ?? t().newRecordTitle({ record: props.table.recordName }));
+    if (!stored) return draftTitle() ?? t().newRecordTitle({ record: props.table.recordName });
+    // a finalised record's number leads its name (`numberOf`): the title is what names it beside the number
+    const sequence = props.table.finalise?.sequence;
+    return recordTitle(props.table, sequence ? { ...stored, [sequence]: null } : stored, words().titles);
   };
   const field = (name: string) => props.table.fields.find((entry) => entry.name === name);
   const setTypedFor = (key: string, text: string | undefined) => {
@@ -436,7 +445,11 @@ export default function RecordScreen(props: RecordScreenProps) {
   };
   /** Codes a second try can mend by itself; everything else needs the person and stands at its place. */
   const transient = (error: unknown) => !(error instanceof RecordsApiError) || error.status >= 500 || error.code === "BASE_RESTORING";
-  const save = async (values: Values) => {
+  /**
+   * What a write sends, after the checks the page makes itself: what was typed and reads as a value is taken, what is
+   * no value or missing stands at its field. False when a problem stands.
+   */
+  const prepare = (): Values | false => {
     setTriedSave(true);
     // what was typed and still reads as a value is taken as if the field had been left
     for (const [key, text] of Object.entries(typed())) {
@@ -476,18 +489,26 @@ export default function RecordScreen(props: RecordScreenProps) {
           (Array.isArray(current[entry.name]) && (current[entry.name] as unknown[]).length === 0)),
     );
     if (missing) return refuse({ message: t().requiredMissing({ field: labelOf(missing) }), field: missing.name });
+    return current;
+  };
+  /** A written record is the page's record; the draft takes what is stored against what was sent. */
+  const written = (saved: Row, sent: Values) => {
+    setRefusal(undefined);
+    setTriedSave(false);
+    setLeft(new Set<string>());
+    setRow(saved);
+    // a field changed while the write ran keeps its change
+    draft.saved(valuesOf(props.table, saved), sent);
+  };
+  const save = async () => {
+    const current = prepare();
+    if (!current) return false;
     try {
       const before = row();
       const saved = before
         ? await recordsApi.update(props.base.id, props.table.id, String(before.id), before.revision as number, outgoing(current))
         : await recordsApi.create(props.base.id, props.table.id, outgoing(current));
-      setRefusal(undefined);
-      setTriedSave(false);
-      setLeft(new Set<string>());
-      setRow(saved);
-      const stored = valuesOf(props.table, saved);
-      // the draft takes what is stored against what was sent: a field changed while the save ran keeps its change
-      draft.saved(stored, current);
+      written(saved, current);
       if (!before) {
         // the new record is stored; a change in between changes this record, never makes a second one. Without such a
         // change the page opens the record's own address; with one it only takes the address, so nothing typed is lost
@@ -517,6 +538,79 @@ export default function RecordScreen(props: RecordScreenProps) {
     onSuccess: () => void swapPage(v2Paths.table(props.base.id, props.table.id), { replace: true }),
     onError: (error) => setRefusal(refused(error)),
   });
+  // ── finalising (mockup 5B): one write saves what changed and finalises at the number the dialog showed
+  const empty = (value: unknown) => value === null || value === undefined || value === "" || (Array.isArray(value) && value.length === 0);
+  /** The dialog: the fields still missing a value, or the number the record takes (and whether it changed meanwhile). */
+  const [finalising, setFinalising] = createSignal<{ missing: string[]; number?: string; changed?: boolean; failed?: boolean }>();
+  /** What the record is in one line for the dialog: its title and its facts. */
+  const summary = () =>
+    [title(), ...facts().map((fact) => valueText(fact, preview()[fact.name], words()))].filter((part) => part !== "").join(" · ");
+  const fieldList = (labels: string[]) => new Intl.ListFormat(locale(), { type: "conjunction" }).format(labels);
+  const readNumber = async (changed = false) => {
+    setFinalising((open) => open && { missing: open.missing });
+    try {
+      const number = await recordsApi.nextNumber(props.base.id, props.table.id);
+      setFinalising((open) => open && { ...open, number, changed });
+    } catch {
+      setFinalising((open) => open && { ...open, failed: true });
+    }
+  };
+  /** Opens the dialog once the values pass the page's own checks; the fields the table requires to finalise are named. */
+  const askFinalise = () => {
+    const current = prepare();
+    if (!current) return;
+    const values = previewRow(props.table, { ...(row() ?? {}), ...current });
+    const missing = (props.table.finalise?.requires ?? [])
+      .map((name) => field(name))
+      .filter((entry): entry is EngineField => entry !== undefined && empty(values[entry.name]))
+      .map(labelOf);
+    setFinalising({ missing });
+    if (!missing.length) void readNumber();
+  };
+  const finalise = mutation.create<{ saved: Row; sent: Values }, string>({
+    mutation: async (number) => {
+      const current = draft.value();
+      const before = row()!;
+      const saved = await recordsApi.update(
+        props.base.id,
+        props.table.id,
+        String(before.id),
+        before.revision as number,
+        outgoing(current),
+        { expectNumber: number },
+      );
+      return { saved, sent: current };
+    },
+    onSuccess: ({ saved, sent }) => {
+      setFinalising(undefined);
+      written(saved, sent);
+    },
+    onError: (error) => {
+      // another record took the number meanwhile: the dialog shows the one it takes now, and asks again
+      if (error instanceof RecordsApiError && error.code === "NUMBER_CHANGED") return void readNumber(true);
+      setFinalising(undefined);
+      refuse(refused(error));
+    },
+  });
+  /** A reversal is a new draft that cancels the finalised record; the page opens it. */
+  const reverse = mutation.create<Row, void>({
+    mutation: async () => {
+      const current = row()!;
+      return recordsApi.reverse(props.base.id, props.table.id, String(current.id), current.revision as number);
+    },
+    onSuccess: (draftRow) => void swapPage(v2Paths.record(props.base.id, props.table.id, String(draftRow.id))),
+    onError: (error) =>
+      setRefusal(error instanceof RecordsApiError && error.code !== "REVERSAL" ? refused(error) : { message: t().reverseFailed }),
+  });
+  /** A finalised record's name leads with its number. */
+  const numberOf = () => {
+    const sequence = props.table.finalise?.sequence;
+    const value = sequence ? row()?.[sequence] : undefined;
+    return final() && typeof value === "string" ? value : undefined;
+  };
+  /** The record's name in its head: a finalised record's number, then its title (mockup 5B "RE-2026-00215 · Mia Lindqvist"). */
+  const heading = () => (numberOf() ? `${numberOf()} · ${title()}` : title());
+
   /** Moves the focus to a field: its input, or the first control of its value (a reference, people, a list). */
   const focusField = (name: string) =>
     (
@@ -679,6 +773,8 @@ export default function RecordScreen(props: RecordScreenProps) {
         : undefined,
     );
     const [open, setOpen] = createSignal(false);
+    /** No picker: the record is locked, or the field is set by Grids (the original of a reversal). */
+    const fixed = () => locked() || !writable(cell.field);
     // the titles the search found, so a pick shows its record's title at once
     const found = new Map<string, string>();
     const current = () => {
@@ -720,7 +816,7 @@ export default function RecordScreen(props: RecordScreenProps) {
             </>
           )}
         </Show>
-        <Show when={!locked()}>
+        <Show when={!fixed()}>
           <Show
             when={current()}
             fallback={
@@ -740,7 +836,7 @@ export default function RecordScreen(props: RecordScreenProps) {
             />
           </Show>
         </Show>
-        <Show when={locked() && !current()}>
+        <Show when={fixed() && !current()}>
           <span class="gv-muted">–</span>
         </Show>
       </dd>
@@ -866,35 +962,54 @@ export default function RecordScreen(props: RecordScreenProps) {
       }
     >
       <Pane
-        label={title()}
+        label={heading()}
         scrollKey={`grids-record-${props.table.id}-${row()?.id ?? "neu"}`}
         // the record's tall head scrolls away with the column and leaves its line: name, facts and deeds (#5379)
         headScrolls
         head={
           <RecordHead
-            name={title()}
+            name={heading()}
             mark={{ icon: "table", color: GRIDS_ACCENT }}
             meta={
-              row()
-                ? t().createdBy({
+              final() && row()?.finalised_at
+                ? t().finalisedBy({
                     record: props.table.recordName,
-                    at: dateText(row()!.created_at, locale(), true, props.timeZone),
-                    by: by(row()!.created_by),
+                    at: dateText(row()!.finalised_at, locale(), true, props.timeZone),
+                    by: by(row()!.finalised_by),
                   })
-                : props.table.name
+                : row()
+                  ? t().createdBy({
+                      record: props.table.recordName,
+                      at: dateText(row()!.created_at, locale(), true, props.timeZone),
+                      by: by(row()!.created_by),
+                    })
+                  : props.table.name
             }
             facts={fresh() ? undefined : headFacts()}
-            // a rule of the table that names no field stands in the head (mockup 5C); a field's problem at the field
+            // a rule of the table that names no field stands in the head (mockup 5C); a field's problem at the field;
+            // a finalised record says it is locked and how it is corrected (mockup 5B)
             note={
               refusal() && !refusal()?.field
                 ? { tone: "bad", icon: "alert-circle", title: t().notSaved, text: refusal()!.message }
-                : undefined
+                : final()
+                  ? { tone: "note", icon: "lock", title: t().locked, text: props.table.reversal ? t().lockedReverse : t().lockedFinal }
+                  : undefined
             }
             actions={
               <>
                 <Show when={!fresh() && !locked()}>
                   <Button icon="trash" busy={remove.loading()} onClick={() => void remove.mutate()}>
                     {t().deleteRecord}
+                  </Button>
+                  <Show when={props.table.finalise}>
+                    <Button icon="lock" onClick={askFinalise}>
+                      {t().finalise}
+                    </Button>
+                  </Show>
+                </Show>
+                <Show when={final() && props.table.reversal && props.table.canWrite}>
+                  <Button icon="arrow-back-up" busy={reverse.loading()} onClick={() => void reverse.mutate()}>
+                    {t().reverse}
                   </Button>
                 </Show>
                 <Menu
@@ -908,12 +1023,13 @@ export default function RecordScreen(props: RecordScreenProps) {
           />
         }
       >
-        <Canvas label={title()}>
+        <Canvas label={heading()}>
           <div class="gv-rec">
             <div class="gv-dbody">
               <div class="gv-dmain">
                 <dl class="gv-fl">
-                  <For each={props.table.fields}>
+                  {/* the original of a reversal shows only on the reversal itself */}
+                  <For each={props.table.fields.filter((entry) => entry.name !== "reverses_id" || !empty(preview()[entry.name]))}>
                     {(entry) => (
                       <>
                         <dt>
@@ -971,6 +1087,59 @@ export default function RecordScreen(props: RecordScreenProps) {
             </div>
           </div>
         </Canvas>
+        <Dialog
+          title={t().finaliseQuestion({ record: props.table.recordName })}
+          meta={summary()}
+          open={finalising() !== undefined}
+          onOpenChange={(open) => {
+            if (!open && !finalise.loading()) setFinalising(undefined);
+          }}
+          foot={
+            <>
+              <Button onClick={() => setFinalising(undefined)} disabled={finalise.loading()}>
+                {finalising()?.missing.length ? t().close : t().cancel}
+              </Button>
+              <Show when={!finalising()?.missing.length}>
+                <Button
+                  variant="primary"
+                  disabled={!finalising()?.number}
+                  busy={finalise.loading()}
+                  onClick={() => {
+                    const number = finalising()?.number;
+                    if (number) void finalise.mutate(number);
+                  }}
+                >
+                  {t().finalise}
+                </Button>
+              </Show>
+            </>
+          }
+        >
+          <Switch>
+            <Match when={finalising()?.missing.length}>
+              <Text type="body">{t().finaliseMissing({ fields: fieldList(finalising()!.missing) })}</Text>
+            </Match>
+            <Match when={finalising()?.failed}>
+              <Notice tone="bad" inset actions={[{ label: t().retry, onClick: () => void readNumber() }]}>
+                {t().nextNumberFailed}
+              </Notice>
+            </Match>
+            <Match when={finalising()?.number}>
+              {(number) => (
+                <>
+                  <Show when={finalising()?.changed}>
+                    <Notice tone="warn" inset>
+                      {t().numberChanged}
+                    </Notice>
+                  </Show>
+                  <Text type="body">
+                    {t().finaliseNumber({ number: number() })} {props.table.reversal ? t().finaliseThenReverse : t().finaliseThenLocked}
+                  </Text>
+                </>
+              )}
+            </Match>
+          </Switch>
+        </Dialog>
         <Dialog
           title={v().editRow({ row: (editing()?.row ?? 0) + 1 })}
           open={editing() !== undefined}
