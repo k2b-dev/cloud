@@ -51,8 +51,11 @@ test("a record's head with actions, a problem, tabs and a switcher hydrates with
     expect(await count("Laufzettel")).toBe(1);
     expect(await count("Weitere Aktionen")).toBe(1);
     expect(await page.getByRole("button", { name: /Allgemein/ }).count()).toBe(1);
+    // each tab once, by its name; the problem's link (a component of its own) once
+    for (const tab of ["Übersicht", "Artikel"]) expect(await page.locator(".k2-ohead-tabs .k2-tab", { hasText: tab }).count()).toBe(1);
     expect(await page.locator(".k2-ohead-tabs .k2-tab").count()).toBe(2);
-    expect(await page.locator(".k2-ohead-problem").textContent()).toContain("Eine Nummer fehlt");
+    expect(await page.locator(".k2-ohead-problem").getByRole("link", { name: "Klären", exact: true }).count()).toBe(1);
+    expect(await page.getByRole("link", { name: "Klären", exact: true }).count()).toBe(1);
     // and the hydrated head still answers: its menu opens
     await page.getByRole("button", { name: "Weitere Aktionen", exact: true }).click();
     await page.getByRole("menuitem", { name: "Stornieren" }).waitFor();

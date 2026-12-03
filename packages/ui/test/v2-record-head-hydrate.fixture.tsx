@@ -1,4 +1,4 @@
-import { Bar, Button, Menu, Pane, RecordHead, Tabs, Workspace } from "../src/v2";
+import { Bar, Button, Menu, Pane, RecordHead, Tabs, Text, Workspace } from "../src/v2";
 
 /**
  * A record's head with every slot that takes JSX, as a pane's head (`actions`, `problem`, `tabs`) and in the start of a
@@ -19,7 +19,11 @@ export const Fixture = () => (
                 <Menu label="Weitere Aktionen" items={[{ label: "Stornieren", icon: "x" }]} />
               </>
             }
-            problem={<>Eine Nummer fehlt</>}
+            problem={
+              <>
+                Eine Nummer fehlt. <Text href="#klaeren">Klären</Text>
+              </>
+            }
             tabs={
               <Tabs
                 label="Bereiche"
