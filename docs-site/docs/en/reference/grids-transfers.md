@@ -138,17 +138,28 @@ The worker uses local concurrency one and global `maxInFlight: 1`. Upload and
 download buffers are at most 1 MiB per chunk. An import's input is bounded by
 `grids.v2_base_bytes` at creation (default 1 GiB); an export uses its source
 namespace's actual quota. Oversized files return 413. The engine rebuilds
-SQLite between private local files, copying and recomputing one row at a time.
+SQLite from private temporary files, copying and checking rows individually.
+The main process writes input one chunk at a time and streams the rebuilt
+file into RSQL. Cancellation terminates the worker before deleting its input,
+output and SQLite sidecars; retry starts again from the Postgres chunks.
+
+Provide a writable disk-backed temporary directory with space for the input,
+rebuilt output and SQLite journal or sorting files. A memory-backed temporary
+directory counts these files against container memory. An abrupt process kill
+can leave disposable scratch files; clean them during container recreation.
+Worker threads share the application's process memory limit. Memory still
+depends on the largest row, schema and SQLite work, so measure representative
+data before increasing the base budget. Reproduce the measured memory peak with
+`bun packages/grids/scripts/transfer-memory.ts` (default 1 GiB fixture;
+`--bytes N` selects a smaller diagnostic budget). The benchmark reports
+process RSS for file-backed validation and rebuilding,
+plus elapsed time and main-thread sampler ticks. Postgres also needs space
+for each owner's two-base artifact budget.
+
 The rebuilt database, including search indexes and derived tables, has the
 same byte budget as the input. If rebuilding exceeds it, validation fails
 with `import_too_large` before installation. The private output has no
 rollback journal; a failed output is discarded and a retry rebuilds it.
-Input and output databases and SQLite's temporary work need local disk space.
-The current worker buffers the complete input, and installation reads the
-complete rebuilt output into memory. Plan memory for those buffers in addition
-to SQLite and the application's normal resident memory; file-backed rebuilding
-alone does not make the worker's memory use constant. Postgres also needs space
-for retained upload and export files.
 
 Private import targets remain protected from orphan collection during upload,
 queued or running jobs, and failed or cancelled retries, until two minutes
@@ -176,11 +187,12 @@ storage failure retryable; it does not reserve disk space against other work.
 
 A Linux/Bun 1.4.4 measurement used a 1,073,655,808-byte SQLite input under the
 default 1 GiB budget, with 60 KiB text rows and no search index. The rebuilt
-file was 1,073,668,096 bytes. Peak process RSS was 5,853,630,464 bytes
-(5.45 GiB), including a 124,407,808-byte baseline; rebuilding took 4.47 seconds
-and the 10 ms main-thread sampler ran 427 times. This is a measured fixture,
+file was 1,073,668,096 bytes. Peak process RSS was 153,432,064 bytes
+(146.3 MiB), including a 125,190,144-byte baseline; rebuilding took 4.42 seconds
+and the 10 ms main-thread sampler ran 435 times. This is a measured fixture,
 not an upper bound: row shape, formulas, history and search indexes change
-memory use and output size. Provision headroom above this peak and measure
+memory use and output size. RSS excludes filesystem cache accounting and
+the disk space occupied by scratch files. Provision headroom and measure
 representative data before increasing the default budget.
 
 RSQL requests use the Grids budgets: 30 seconds per statement, 1 MiB per query

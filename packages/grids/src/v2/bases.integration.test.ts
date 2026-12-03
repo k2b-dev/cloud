@@ -994,9 +994,9 @@ describe("Grids v2 base directory", () => {
       const object = `${id}:g0.${transfer}`;
       targets.push({ id, object, transfer, protected: protectedTarget });
       await sql`INSERT INTO grids.v2_transfers
-        (id, owner, subject, request_key, kind, target_base_id, name, file_name, max_bytes, status, expires_at)
-        VALUES (${transfer}::uuid, ${"account:" + anna.user.id}, '{}'::jsonb, ${testUuid()}::uuid,
-          'import', ${id}::uuid, 'Fixture', 'fixture.sqlite', 1048576, ${status},
+        (id, owner, subject, actor_id, request_key, kind, target_base_id, name, file_name, max_bytes, reserved_bytes, status, expires_at)
+        VALUES (${transfer}::uuid, ${"account:" + anna.user.id}, '{}'::jsonb, ${"account:" + anna.user.id}, ${testUuid()}::uuid,
+          'import', ${id}::uuid, 'Fixture', 'fixture.sqlite', 1048576, 1048576, ${status},
           now() + ${age} * interval '1 second')`;
       await GridsBase.create(host, object, { version: 1, tables: [] }, frozenClock());
     }
