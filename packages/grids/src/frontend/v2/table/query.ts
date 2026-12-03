@@ -20,6 +20,11 @@ import { recordsApi } from "../records-api";
  * the state. Filter and sort keys are the fields' identifiers, so the address keeps its meaning when a label changes.
  */
 
+/** A field's name as a code of the address: list codes hold letters, digits and "-", identifiers "_" instead. */
+export const codeOf = (name: string) => name.replaceAll("_", "-");
+/** The field a code of the address names. */
+export const nameOf = (code: string) => code.replaceAll("-", "_");
+
 /** The record's state as a filter and a group (only for a table that finalises). */
 export const STATE = "state";
 /** The newest records first: the order of a table without one chosen. */
@@ -71,20 +76,20 @@ export const tableQuery = (base: string, table: ViewTable, locale: string, title
     const label = labelOf(field);
     switch (field.type) {
       case "select":
-        fields[field.name] = filter.choice({ label, common: true, options: choiceOptions(field.options) });
+        fields[codeOf(field.name)] = filter.choice({ label, common: true, options: choiceOptions(field.options) });
         break;
       case "boolean":
-        fields[field.name] = filter.bool({ label, labels: { yes: t.yes, no: t.no } });
+        fields[codeOf(field.name)] = filter.bool({ label, labels: { yes: t.yes, no: t.no } });
         break;
       case "date":
-        fields[field.name] = filter.dateRange({ label, common: true });
+        fields[codeOf(field.name)] = filter.dateRange({ label, common: true });
         break;
       case "reference":
-        fields[field.name] = referenceLookup(base, { table: field.table, ...table.tables[field.table] }, label, titles[field.name] ?? {});
+        fields[codeOf(field.name)] = referenceLookup(base, { table: field.table, ...table.tables[field.table] }, label, titles[field.name] ?? {});
         break;
       case "text":
       case "sequence":
-        fields[field.name] = filter.text({ label, op: t.contains });
+        fields[codeOf(field.name)] = filter.text({ label, op: t.contains });
         break;
       case "integer":
       case "decimal":
@@ -98,23 +103,24 @@ export const tableQuery = (base: string, table: ViewTable, locale: string, title
           : field.type === "decimal"
             ? field.unit
             : undefined;
-        fields[field.name] = filter.numberRange({ label, ...(unit ? { unit } : {}) });
+        fields[codeOf(field.name)] = filter.numberRange({ label, ...(unit ? { unit } : {}) });
         break;
       }
     }
   }
-  const sort: Record<string, SortOption> = { [CREATED]: { label: t.created, directions: ["desc", "asc"] } };
+  const sort: Record<string, SortOption> = { [codeOf(CREATED)]: { label: t.created, directions: ["desc", "asc"] } };
   for (const field of table.fields)
-    if (sortable(field)) sort[field.name] = { label: labelOf(field), directions: field.type === "date" ? ["desc", "asc"] : ["asc", "desc"] };
-  sort.updated_at = { label: t.changed, directions: ["desc", "asc"] };
+    if (sortable(field))
+      sort[codeOf(field.name)] = { label: labelOf(field), directions: field.type === "date" ? ["desc", "asc"] : ["asc", "desc"] };
+  sort[codeOf("updated_at")] = { label: t.changed, directions: ["desc", "asc"] };
   const group: Record<string, { label: string }> = {};
   if (table.finalise) group[STATE] = { label: t.state };
-  for (const field of table.fields) if (groupable(field)) group[field.name] = { label: labelOf(field) };
+  for (const field of table.fields) if (groupable(field)) group[codeOf(field.name)] = { label: labelOf(field) };
   return defineListQuery({
     key: `grids.v2.${base}.${table.id}`,
     fields,
     ...(table.search ? { search: { label: t.search } } : {}),
-    sort: { options: sort, default: { field: CREATED, direction: "desc" } },
+    sort: { options: sort, default: { field: codeOf(CREATED), direction: "desc" } },
     ...(Object.keys(group).length ? { group } : {}),
     // the kind of the view ("art=kacheln"), which the tiles and calendar screens of slice 8 read
     pageParams: ["art"],
@@ -137,8 +143,9 @@ const END_OF_DAY = "T~";
 /** The list state as the records API's page query; the offset is the page's first record. */
 export const pageQueryOf = (table: ViewTable, state: TableListState, offset = 0, limit?: number): PageQuery => {
   const filters: PageFilter[] = [];
-  for (const [key, value] of Object.entries(state.filters)) {
+  for (const [code, value] of Object.entries(state.filters)) {
     if (value === undefined) continue;
+    const key = nameOf(code);
     if (key === STATE && Array.isArray(value)) {
       filters.push({ field: STATE, in: value.map((entry) => (entry === "draft" ? "draft" : "final")) });
       continue;
@@ -165,8 +172,8 @@ export const pageQueryOf = (table: ViewTable, state: TableListState, offset = 0,
   return {
     ...(filters.length ? { filters } : {}),
     ...(state.search ? { search: state.search } : {}),
-    sort: state.sort,
-    ...(state.group ? { group: state.group } : {}),
+    sort: { field: nameOf(state.sort.field), direction: state.sort.direction },
+    ...(state.group ? { group: nameOf(state.group) } : {}),
     ...(offset ? { offset } : {}),
     ...(limit ? { limit } : {}),
   };

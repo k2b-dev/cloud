@@ -11,7 +11,7 @@ import { RecordsApiError, recordsApi } from "../records-api";
 import { recordsMessages } from "../records-messages";
 import KindSwitch from "../views/KindSwitch";
 import { viewMessages } from "../views/messages";
-import { pageQueryOf, type TableListState, tableQuery } from "./query";
+import { nameOf, pageQueryOf, type TableListState, tableQuery } from "./query";
 import RecordsTable from "./RecordsTable";
 
 export type TableScreenProps = {
@@ -262,8 +262,8 @@ export default function TableScreen(props: TableScreenProps) {
                 words={words()}
                 rows={rows()}
                 groups={first().groups}
-                grouped={state().group}
-                sorted={state().sort.field}
+                grouped={state().group === undefined ? undefined : nameOf(state().group!)}
+                sorted={nameOf(state().sort.field)}
                 descending={state().sort.direction === "desc"}
                 today={props.today}
                 selected={selected()}

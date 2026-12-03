@@ -41,23 +41,35 @@ export type RecordsTableProps = {
   more?: JSX.Element;
 };
 
-/** Fields a row shows in a cell: everything that reads in one line. Lists, long texts, files and app objects open with the record. */
+/**
+ * Fields a row shows in a cell: everything that reads as one short value. Lists, long texts, files, app objects and
+ * several people open with the record. Which columns a view shows is the view's own setting once views exist (slice 8).
+ */
 export const cellFields = (table: ViewTable) =>
-  table.fields.filter((field) => field.type !== "list" && field.type !== "longtext" && field.type !== "file" && field.type !== "app");
+  table.fields.filter(
+    (field) =>
+      field.type !== "list" &&
+      field.type !== "longtext" &&
+      field.type !== "file" &&
+      field.type !== "app" &&
+      !(field.type === "person" && field.multiple),
+  );
 
 /** The column a row's name and face stand in, its link: the first text or reference, else the first column. */
 const leadOf = (fields: Field[]) => fields.find((field) => field.type === "text" || field.type === "reference") ?? fields[0];
 
 /**
  * The records of a table view, ported from cloud-dev/grids-v2-neu v19 (part 1, `.tbl.tight`) for any table: a box to
- * select, the fields that read in one line as columns in the table's order (the state after the first column of a table
- * that finalises), the row's name with its face as its link, numbers right aligned, the row's deeds at its end under
+ * select, the fields that read in one line as columns in the table's order (the state before the first number of a
+ * table that finalises), the row's name with its face as its link, numbers right aligned, the row's deeds at its end under
  * the pointer. Group rows carry the group's count and the sums of its numbers over the whole group. On the phone each
  * row becomes two lines: the face and name, two quiet values under it, the first amount at its end (part 1, phone). A
  * drawing placed inside the screen's `Canvas`.
  */
 export default function RecordsTable(props: RecordsTableProps) {
   const fields = () => cellFields(props.table);
+  // the state stands before the first number, as in the mockup (Nr., Kunde, Datum, Zustand, Netto …)
+  const stateBefore = () => (props.table.finalise ? (fields().find(numeric) ?? null) : undefined);
   const lead = () => leadOf(fields());
   const year = () => props.today.slice(0, 4);
   // a day of this year as the mockup writes it ("Mo., 30.11."), any other with its year
@@ -204,8 +216,11 @@ export default function RecordsTable(props: RecordsTableProps) {
             />
           </th>
           <For each={fields()}>
-            {(field, index) => (
+            {(field) => (
               <>
+                <Show when={stateBefore() === field}>
+                  <th scope="col">{props.t.state}</th>
+                </Show>
                 <th
                   scope="col"
                   class={numeric(field) ? "gv-num" : undefined}
@@ -217,12 +232,12 @@ export default function RecordsTable(props: RecordsTableProps) {
                     <i class={`ti ti-arrow-${props.descending ? "down" : "up"}`} aria-hidden="true" />
                   </Show>
                 </th>
-                <Show when={index() === 0 && props.table.finalise}>
-                  <th scope="col">{props.t.state}</th>
-                </Show>
               </>
             )}
           </For>
+          <Show when={stateBefore() === null}>
+            <th scope="col">{props.t.state}</th>
+          </Show>
           <th class="gv-w1 gv-acts-h">
             <span class="gv-sr">{props.t.actions}</span>
           </th>
@@ -249,10 +264,9 @@ export default function RecordsTable(props: RecordsTableProps) {
                     />
                   </td>
                   <For each={fields()}>
-                    {(field, column) => (
+                    {(field) => (
                       <>
-                        <Cell field={field} row={row} />
-                        <Show when={column() === 0 && props.table.finalise}>
+                        <Show when={stateBefore() === field}>
                           <td>
                             <span class="gv-state" data-final={final(row) ? "" : undefined}>
                               <Show when={!final(row)}>
@@ -262,9 +276,13 @@ export default function RecordsTable(props: RecordsTableProps) {
                             </span>
                           </td>
                         </Show>
+                        <Cell field={field} row={row} />
                       </>
                     )}
                   </For>
+                  <Show when={stateBefore() === null}>
+                    <td>{final(row) ? props.t.stateFinal : props.t.stateDraft}</td>
+                  </Show>
                   <td>
                     <span class="gv-acts">{props.actions(row, title(row))}</span>
                   </td>

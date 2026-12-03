@@ -64,6 +64,8 @@ export const recordsMessages = i18n.define({
       goTo: ({ field }: { field: string }) => `Go to ${field}`,
       notANumber: "This is not a number.",
       notAValue: ({ row, column }: { row: number; column: string }) => `Row ${row}: ${column} is not a number.`,
+      cellPlaces: ({ row, column, places }: { row: number; column: string; places: number }) =>
+        places === 0 ? `Row ${row}: ${column} takes whole numbers only.` : `Row ${row}: ${column} has at most ${places} decimal places.`,
       tooManyPlaces: ({ places }: { places: number }) =>
         places === 0 ? "Whole numbers only." : places === 1 ? "At most 1 decimal place." : `At most ${places} decimal places.`,
       tooLong: "Too long for a number.",
@@ -71,6 +73,7 @@ export const recordsMessages = i18n.define({
       fixTyped: "Correct the values marked in red first.",
       // refusals of a save
       requiredMissing: ({ field }: { field: string }) => `${field} is required.`,
+      requiredSomewhere: "A required value is missing.",
       notUnique: ({ field }: { field: string }) => `Another record already has this ${field}.`,
       valueRefused: ({ field }: { field: string }) => `${field} does not take this value.`,
       ruleRefused: "A rule of the table does not allow this.",
@@ -80,6 +83,7 @@ export const recordsMessages = i18n.define({
       restoring: "The base is being restored right now. Try again in a moment.",
       needsWrite: "Changing records needs Write on the base.",
       saveFailed: "The record could not be saved. Try again.",
+      rowIncomplete: ({ list }: { list: string }) => `A row in ${list} misses a value its amounts need.`,
     },
     de: {
       yes: "Ja",
@@ -136,12 +140,15 @@ export const recordsMessages = i18n.define({
       goTo: ({ field }: { field: string }) => `Zu ${field}`,
       notANumber: "Das ist keine Zahl.",
       notAValue: ({ row, column }: { row: number; column: string }) => `Zeile ${row}: ${column} ist keine Zahl.`,
+      cellPlaces: ({ row, column, places }: { row: number; column: string; places: number }) =>
+        places === 0 ? `Zeile ${row}: ${column} nimmt nur ganze Zahlen.` : `Zeile ${row}: ${column} hat höchstens ${places} Nachkommastellen.`,
       tooManyPlaces: ({ places }: { places: number }) =>
         places === 0 ? "Nur ganze Zahlen." : places === 1 ? "Höchstens 1 Nachkommastelle." : `Höchstens ${places} Nachkommastellen.`,
       tooLong: "Zu lang für eine Zahl.",
       tooLarge: "Diese Zahl ist zu groß.",
       fixTyped: "Korrigiere zuerst die rot markierten Werte.",
       requiredMissing: ({ field }: { field: string }) => `${field} fehlt noch.`,
+      requiredSomewhere: "Ein Pflichtwert fehlt noch.",
       notUnique: ({ field }: { field: string }) => `Ein anderer Datensatz hat schon diesen Wert in ${field}.`,
       valueRefused: ({ field }: { field: string }) => `${field} nimmt diesen Wert nicht an.`,
       ruleRefused: "Eine Regel der Tabelle lässt das nicht zu.",
@@ -151,6 +158,7 @@ export const recordsMessages = i18n.define({
       restoring: "Die Base wird gerade wiederhergestellt. Versuche es gleich noch einmal.",
       needsWrite: "Datensätze ändern braucht Bearbeiten-Rechte auf der Base.",
       saveFailed: "Der Datensatz konnte nicht gespeichert werden. Versuche es noch einmal.",
+      rowIncomplete: ({ list }: { list: string }) => `In einer Zeile von ${list} fehlt ein Wert, den ihre Beträge brauchen.`,
     },
   },
 });

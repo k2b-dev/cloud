@@ -84,19 +84,21 @@ export async function readRecord(engine: GridsBase, t: Table, id: number): Promi
     params.push(value);
     return "?";
   };
-  const titles = t.fields.flatMap((f) => {
-    if (f.type !== "reference" || typeof row[f.name] !== "number") return [];
-    const target = engine.schema.tables.find((x) => x.name === f.table);
-    const title = target && titleField(target);
-    return title ? [`'${f.name}', (SELECT ${q(title)} FROM ${q(f.table)} WHERE id = ${bind(row[f.name] as number)})`] : [];
-  });
+  // each part binds its values where it stands in the statement, so the parameters keep the statement's order
+  const titles = () =>
+    t.fields.flatMap((f) => {
+      if (f.type !== "reference" || typeof row[f.name] !== "number") return [];
+      const target = engine.schema.tables.find((x) => x.name === f.table);
+      const title = target && titleField(target);
+      return title ? [`'${f.name}', (SELECT ${q(title)} FROM ${q(f.table)} WHERE id = ${bind(row[f.name] as number)})`] : [];
+    });
   const table = t.name;
   const sql = `SELECT json_object(
     'previous', (SELECT min(id) FROM ${q(table)} WHERE id > ${bind(id)}),
     'next', (SELECT max(id) FROM ${q(table)} WHERE id < ${bind(id)}),
     'history', json((SELECT json_group_array(json_object('at', at, 'by', actor, 'op', op)) FROM (SELECT at, actor, op FROM grids_audit WHERE table_name = ${bind(table)} AND row_id = ${bind(id)} ORDER BY id DESC LIMIT ${bind(HISTORY)}))),
     'changes', (SELECT count(*) FROM grids_audit WHERE table_name = ${bind(table)} AND row_id = ${bind(id)}),
-    'titles', json_object(${titles.join(", ")})
+    'titles', json_object(${titles().join(", ")})
   ) AS view`;
   const [raw] = (await engine.store.query(sql, params)).map((r) => r.view);
   const view = JSON.parse(String(raw)) as {

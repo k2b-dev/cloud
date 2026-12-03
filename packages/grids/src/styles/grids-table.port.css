@@ -252,7 +252,10 @@
 }
 .gv-tbl tr:hover .gv-acts,
 .gv-tbl tr[data-selected] .gv-acts,
-.gv-tbl tr:focus-within .gv-acts {
+.gv-tbl tr:focus-within .gv-acts,
+/* an open menu of the row lies in the top layer but inherits the row's visibility: it stays while it is open, also
+   when the pointer leaves the row on its way into the menu */
+.gv-tbl .gv-acts:has([aria-expanded="true"], :popover-open) {
   visibility: visible;
 }
 /* edit shows under the pointer and in the focus; a selected row keeps open and "…" (as the mockup draws it) */

@@ -81,6 +81,10 @@ const valuesOf = (table: ViewTable, row: Row | null): Values =>
 const blank = (fields: ListField[], item: Row) =>
   fields.every((field) => ("formula" in field && field.formula) || item[field.name] === null || item[field.name] === undefined || item[field.name] === "");
 
+/** A list row without its computed columns: the base computes them. */
+const typedOnly = (fields: ListField[], item: Row) =>
+  Object.fromEntries(Object.entries(item).filter(([name]) => !fields.some((field) => field.name === name && "formula" in field && field.formula)));
+
 /** A moment stored in UTC as the wall time of `timeZone` ("2026-11-30T10:15"), and back. */
 const wallOf = (iso: string, timeZone: string) => {
   const parts = Object.fromEntries(
@@ -200,7 +204,16 @@ export default function RecordScreen(props: RecordScreenProps) {
     listItems(list.name).forEach((item, index) => {
       for (const column of list.fields) {
         const text = typed()[`${list.name}:${index}:${column.name}`];
-        if (text !== undefined) found.push({ row: index, column: column.name, text: t().notAValue({ row: index + 1, column: labelOf(column) }) });
+        if (text !== undefined) {
+          const places = column.type === "integer" ? 0 : scaleOf(column);
+          const parsed = parseNumberInput(text, locale(), places);
+          const words = { row: index + 1, column: labelOf(column) };
+          found.push({
+            row: index,
+            column: column.name,
+            text: parsed && !parsed.ok && parsed.reason === "places" ? t().cellPlaces({ ...words, places }) : t().notAValue(words),
+          });
+        }
         else if (
           column.required &&
           (triedSave() || !blank(list.fields, item)) &&
@@ -277,7 +290,7 @@ export default function RecordScreen(props: RecordScreenProps) {
     const label = named && field(named) ? labelOf(field(named)!) : undefined;
     switch (error.code) {
       case "REQUIRED":
-        return { message: label ? t().requiredMissing({ field: label }) : t().saveFailed, ...(named ? { field: named } : {}) };
+        return { message: label ? t().requiredMissing({ field: label }) : t().requiredSomewhere, ...(named ? { field: named } : {}) };
       case "UNIQUE":
         return { message: label ? t().notUnique({ field: label }) : t().saveFailed, ...(named ? { field: named } : {}) };
       case "CHECK": {
@@ -295,8 +308,12 @@ export default function RecordScreen(props: RecordScreenProps) {
         return { message: t().lockedWords };
       case "BASE_RESTORING":
         return { message: t().restoring };
-      default:
+      default: {
+        // a list row the base cannot compute ("LIST_POSITIONEN"): a value its formulas need is missing
+        const list = error.code.startsWith("LIST_") ? field(error.code.slice(5).toLowerCase()) : undefined;
+        if (list) return { message: t().rowIncomplete({ list: labelOf(list) }), field: list.name };
         return { message: error.status === 403 ? t().needsWrite : t().saveFailed };
+      }
     }
   };
   /** The values to send: what changed (all a person filled in, for a new record), lists without their blank rows. */
@@ -306,7 +323,10 @@ export default function RecordScreen(props: RecordScreenProps) {
       if (!fresh() && !draft.changed(entry.name)) continue;
       const value = values[entry.name];
       if (fresh() && (value === null || (Array.isArray(value) && value.length === 0))) continue;
-      out[entry.name] = entry.type === "list" && Array.isArray(value) ? (value as Row[]).filter((item) => !blank(entry.fields, item)) : value;
+      out[entry.name] =
+        entry.type === "list" && Array.isArray(value)
+          ? (value as Row[]).filter((item) => !blank(entry.fields, item)).map((item) => typedOnly(entry.fields, item))
+          : value;
     }
     return out;
   };
@@ -317,6 +337,18 @@ export default function RecordScreen(props: RecordScreenProps) {
         ? t().fixTyped
         : props.table.fields.flatMap((entry) => (entry.type === "list" ? listProblems(entry) : []))[0]?.text;
     if (problem) throw new Error(problem);
+    // the base refuses a missing required value without naming its field: the page names it before sending
+    const missing = props.table.fields.find(
+      (entry) =>
+        entry.required &&
+        writable(entry) &&
+        (values[entry.name] === null || values[entry.name] === undefined || values[entry.name] === "" || (Array.isArray(values[entry.name]) && (values[entry.name] as unknown[]).length === 0)),
+    );
+    if (missing) {
+      const answer = { message: t().requiredMissing({ field: labelOf(missing) }), field: missing.name };
+      setRefusal(answer);
+      throw new Error(answer.message);
+    }
     try {
       const current = row();
       const saved = current
@@ -350,7 +382,12 @@ export default function RecordScreen(props: RecordScreenProps) {
     onError: (error) => setRefusal(refused(error)),
   });
   const recordHref = (id: number) => v2Paths.record(props.base.id, props.table.id, String(id));
-  const focusField = (name: string) => document.getElementById(`gv-f-${name}`)?.focus();
+  /** Moves the focus to a field: its input, or the first control of its value (a reference, people, a list). */
+  const focusField = (name: string) =>
+    (
+      document.getElementById(`gv-f-${name}`) ??
+      document.querySelector<HTMLElement>(`[data-gv-field="${name}"] :is(button, input, [tabindex]):not([disabled])`)
+    )?.focus();
   const by = (id: unknown) => (typeof id === "string" ? personName(id, { people: props.people, deletedPerson: t().deletedPerson, deletedGroup: t().deletedGroup }) : "");
 
   const Value = (cell: { field: EngineField }) => {
@@ -494,7 +531,7 @@ export default function RecordScreen(props: RecordScreenProps) {
     };
     const target = () => ({ table: cell.field.table, ...props.table.tables[cell.field.table] });
     return (
-      <dd>
+      <dd data-gv-field={cell.field.name}>
         <Show when={current()}>
           {(name) => (
             <>
@@ -545,7 +582,7 @@ export default function RecordScreen(props: RecordScreenProps) {
         return principal ? [{ principal, display: { displayName: by(id), ...(person?.avatarHash ? { avatarHash: person.avatarHash } : {}) } }] : [];
       });
     return (
-      <dd>
+      <dd data-gv-field={cell.field.name}>
         <Show
           when={!locked()}
           fallback={
@@ -580,7 +617,7 @@ export default function RecordScreen(props: RecordScreenProps) {
     const nameColumn = () => cell.field.fields.find((column) => column.type === "text");
     const amountColumn = () => [...cell.field.fields].reverse().find((column) => numeric(column));
     return (
-      <dd class="gv-blk">
+      <dd class="gv-blk" data-gv-field={cell.field.name}>
         <ListEditor
           t={v()}
           label={labelOf(cell.field)}
