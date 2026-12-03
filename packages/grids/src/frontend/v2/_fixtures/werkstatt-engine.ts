@@ -369,61 +369,68 @@ export async function serveWerkstatt(
     onView?.(path);
     // `?live=1`: the page follows the base, as Cloud's pages do with the cursor their server read took
     const live = url.searchParams.has("live") ? { liveCursor: "0" } : {};
-    // `?as=read`: the page as a reader of the base sees it
-    if (props && url.searchParams.get("as") === "read") props.table = { ...props.table, canWrite: false };
+    // `?as=read`: a table or record page as a reader of the base sees it (the rules tab carries no `table`)
+    if (props && "table" in props && url.searchParams.get("as") === "read") props.table = { ...props.table, canWrite: false };
     return props ? route.fulfill({ json: { ...props, ...live } }) : route.fulfill({ status: 404, json: { message: "Not found" } });
   });
+  // One route per part of the API, each with its own names: a route registered later answers first (Playwright), so the
+  // records' route comes first and the rules and files take their own addresses after it.
   await tab.route("**/api/grids/v2/bases/werkstatt/tables/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
-    const [table = "", kind, record, field] = url.pathname.split("/").slice(7);
-    if (kind === "files") {
-      if (request.method() === "POST") {
-        // the body is the file, its field and name stand in the address, as in the service
-        const body = new Response(new Uint8Array(request.postDataBuffer() ?? [])).body;
-        const read = await readUpload(body, FIXTURE_FILE_LIMIT);
-        if (!read.ok) return route.fulfill({ status: read.error.status, json: { code: read.error.code, message: read.error.message } });
-        const name = url.searchParams.get("name") ?? "";
-        const fileField = url.searchParams.get("field") ?? "";
-        calls.push({ method: "POST", path: url.pathname, body: { field: fileField, name, size: read.data.bytes.byteLength } });
-        const stored = await storeFile(
-          engine,
-          {
-            table,
-            field: fileField,
-            name,
-            type: (request.headers()["content-type"] ?? "").split(";")[0]!,
-            ...read.data,
-            maxBytes: FIXTURE_FILE_LIMIT,
-          },
-          writer.id,
-        );
-        if (stored.ok) await claims.grant(claimOf(table, fileField, read.data.sha256, writer.id), 60);
-        return route.fulfill(
-          stored.ok
-            ? { json: stored.data }
-            : { status: stored.error.status, json: { code: stored.error.code, message: stored.error.message } },
-        );
-      }
-      const read = await fileOfRecord(engine, { table, record: record ?? "", field: field ?? "" });
-      if (!read.ok) return route.fulfill({ status: read.error.status, json: { message: read.error.message } });
-      return route.fulfill({
-        body: Buffer.from(await new Response(read.data.stream()).arrayBuffer()),
-        headers: { "content-type": read.data.type, "content-disposition": `attachment; filename="${read.data.name}"` },
-      });
-    }
     const body = request.postData() ? JSON.parse(request.postData()!) : null;
-    const [table = "", kind, deed] = url.pathname.split("/").slice(7);
-    if (kind === "rules") {
-      calls.push({ method: request.method(), path: url.pathname, body });
-      const { status, json } = await rulesAnswer(engine, request.method(), table, deed === "preview", body);
-      return route.fulfill({ status, json });
-    }
     // the writes: a page of records and the next number are reads
     const write = request.method() !== "GET" && !(request.method() === "POST" && url.pathname.endsWith("/query"));
     if (write) calls.push({ method: request.method(), path: url.pathname, body });
     if (write) await hold?.();
     const { status, json } = await answer(engine, request.method(), url.pathname, url.searchParams, body, claims, writer);
     return route.fulfill({ status, json });
+  });
+  await tab.route("**/api/grids/v2/bases/werkstatt/tables/*/rules**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const body = request.postData() ? JSON.parse(request.postData()!) : null;
+    const [table = "", , deed] = url.pathname.split("/").slice(7);
+    calls.push({ method: request.method(), path: url.pathname, body });
+    const { status, json } = await rulesAnswer(engine, request.method(), table, deed === "preview", body);
+    return route.fulfill({ status, json });
+  });
+  await tab.route("**/api/grids/v2/bases/werkstatt/tables/*/files**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const [table = "", , record, field] = url.pathname.split("/").slice(7);
+    if (request.method() === "POST") {
+      // the body is the file, its field and name stand in the address, as in the service
+      const body = new Response(new Uint8Array(request.postDataBuffer() ?? [])).body;
+      const read = await readUpload(body, FIXTURE_FILE_LIMIT);
+      if (!read.ok) return route.fulfill({ status: read.error.status, json: { code: read.error.code, message: read.error.message } });
+      const name = url.searchParams.get("name") ?? "";
+      const fileField = url.searchParams.get("field") ?? "";
+      calls.push({ method: "POST", path: url.pathname, body: { field: fileField, name, size: read.data.bytes.byteLength } });
+      const stored = await storeFile(
+        engine,
+        {
+          table,
+          field: fileField,
+          name,
+          type: (request.headers()["content-type"] ?? "").split(";")[0]!,
+          ...read.data,
+          maxBytes: FIXTURE_FILE_LIMIT,
+        },
+        writer.id,
+      );
+      if (stored.ok) await claims.grant(claimOf(table, fileField, read.data.sha256, writer.id), 60);
+      return route.fulfill(
+        stored.ok
+          ? { json: stored.data }
+          : { status: stored.error.status, json: { code: stored.error.code, message: stored.error.message } },
+      );
+    }
+    const read = await fileOfRecord(engine, { table, record: record ?? "", field: field ?? "" });
+    if (!read.ok) return route.fulfill({ status: read.error.status, json: { message: read.error.message } });
+    return route.fulfill({
+      body: Buffer.from(await new Response(read.data.stream()).arrayBuffer()),
+      headers: { "content-type": read.data.type, "content-disposition": `attachment; filename="${read.data.name}"` },
+    });
   });
 }
