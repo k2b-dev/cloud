@@ -1,4 +1,4 @@
-import { createEffect, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, type JSX, onCleanup, onMount, children as resolveChildren, Show } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import { createQuestion, type Question, quietFocus, useDialog } from "./behavior/overlays";
@@ -196,16 +196,28 @@ const DialogRoot = (incoming: DialogProps) => {
       </div>
       <div class="k2-slot" data-slot="foot" ref={foot}>
         <div class="k2-bar">
-          {/* rendered also when empty, so the first change of its words is announced */}
-          <Show when={props.status !== undefined}>
-            <div class="k2-bar-start k2-dialog-status" role="status">
-              {props.status}
-            </div>
-          </Show>
+          <DialogStatus>{props.status}</DialogStatus>
           <div class="k2-bar-end">{props.foot}</div>
         </div>
       </div>
     </dialog.Popup>
+  );
+};
+
+/**
+ * The dialog's status in its foot, made once and only inside the open dialog: a `Show` that read the slot again would
+ * make it again, and one made beside the popup would be made on the server while the dialog is closed (without its
+ * nodes, which a hydrating browser then looks for) and would outlive the dialog's closing.
+ */
+const DialogStatus = (props: { children: JSX.Element }) => {
+  const status = resolveChildren(() => props.children);
+  return (
+    // rendered also when empty, so the first change of its words is announced
+    <Show when={status() !== undefined}>
+      <div class="k2-bar-start k2-dialog-status" role="status">
+        {status()}
+      </div>
+    </Show>
   );
 };
 

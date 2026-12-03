@@ -15,7 +15,7 @@ export const NEW_RECORD = "neu";
 
 /**
  * A record of Grids v2, or a new one (`…/<table>/neu`): the server renders the whole record with its lists, the titles
- * of the records it points to, the people it names, its neighbours and its latest writes; nothing loads after the
+ * of the records it points to, the people it names and its latest writes; nothing loads after the
  * first picture. Reading needs Read on the base; the page offers writing with Write.
  */
 export default ssr<AuthContext>(async (c) => {
@@ -43,7 +43,6 @@ export default ssr<AuthContext>(async (c) => {
         record={view.data.record}
         titles={view.data.titles}
         people={view.data.people}
-        neighbours={view.data.neighbours}
         history={view.data.history}
         changes={view.data.changes}
         timeZone={getDateConfig(c).timeZone ?? "UTC"}

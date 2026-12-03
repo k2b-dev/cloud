@@ -14,7 +14,7 @@ import { createRecord, updateRecord } from "./records";
 import { addTable, changeFields } from "./tables";
 
 // The table and record pages of Grids v2 on rsql: what the server renders for them, with the Postgres statements of a
-// page pinned (DATA-13), the titles of references, the names of people and groups, neighbours and the latest writes.
+// page pinned (DATA-13), the titles of references, the names of people and groups and the latest writes.
 
 const baseTest = testFor("database", "valkey", "rsql");
 
@@ -76,7 +76,7 @@ describe("Grids v2 table and record pages", () => {
     await database?.drop();
   });
 
-  baseTest("a table's page and a record's page: titles, people and groups, neighbours, Verlauf, statements per page", async () => {
+  baseTest("a table's page and a record's page: titles, people and groups, Verlauf, statements per page", async () => {
     const base = must(await createBase({ name: "Ansichten" }, anna.caller));
     created.push(base.id);
     let version = must(await addTable(base.id, { version: base.schemaVersion, name: "Kunden" }, anna.caller)).schemaVersion;
@@ -139,7 +139,6 @@ describe("Grids v2 table and record pages", () => {
 
     const record = must(await recordView(base.id, "auftraege", String(ids[1]), anna.caller));
     expect(record.titles).toEqual({ kunde: "Mia" });
-    expect(record.neighbours).toEqual({ previous: ids[2], next: ids[0] });
     expect(record.history.map((change) => change.op)).toEqual(["update", "insert"]);
     expect(record.changes).toBe(2);
     expect(record.people[`group:${group}`]?.name).toBe("Werkstatt");

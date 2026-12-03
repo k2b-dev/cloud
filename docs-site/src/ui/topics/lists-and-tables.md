@@ -79,7 +79,7 @@ A long list in parts of one kind, such as an activity by day or the members of a
 
 ### VirtualList
 
-For an unbounded list, replace `List` and its `For` with `VirtualList`. Pass the app's flattened rows, including the authorized server page, as `items`, a stable `rowKey`, the row's `lines` (and `marked` for a one-line mark or avatar), and a `restoreKey` unique within the URL. Its children make one `Row`. `group(row)` supplies consecutive groups with `{ key, label, count? }`; their heads stick while their rows scroll. A table uses `virtual={{ restoreKey, lines? }}` instead, alongside its existing `group` or `tree`.
+For an unbounded list, replace `List` and its `For` with `VirtualList`. Pass the app's flattened rows, including the authorized server page, as `items`, a stable `rowKey`, the row's `lines` (and `marked` for a one-line mark or avatar), and a `restoreKey` that names what the list shows. A row is made in one of two ways, and the type allows one of them. `row={(item, index) => …}` is the recommended way for lists with focus, menus or live data: the row is made once for its `rowKey`, as Solid's `Index` does, and reads `item()` and `index()` as they change, so it keeps its focus and an open menu while rows come or go before it or a fresh response brings new objects with the same keys. `children` with `(item, index)` is the simple way: the row is made from its object and its current place, and made again for a new object or another place. Either makes one `Row`. A repeated `rowKey` shows its first row only and warns while developing. `group(row)` supplies consecutive groups with `{ key, label, count? }`; their heads stick while their rows scroll. A table uses `virtual={{ restoreKey, lines? }}` instead, alongside its existing `group` or `tree`.
 
 ```tsx
 import { query } from "@k2b/stdlib/solid";
@@ -87,24 +87,31 @@ import { createMemo } from "solid-js";
 
 const q = query.createInfinite({
   source: () => props.filter,
-  initial: { source: props.filter, pages: [props.firstPage] },
-  loadPage: (filter, { cursor, abortSignal }) => readInvoices({ filter, cursor, signal: abortSignal }),
+  // each page says which filter it answers, so the list is named by what it shows
+  initial: { source: props.filter, pages: [{ ...props.firstPage, filter: props.filter }] },
+  loadPage: async (filter, { cursor, abortSignal }) => ({ ...(await readInvoices({ filter, cursor, signal: abortSignal })), filter }),
   getNextCursor: (page) => page.nextCursor,
 });
 const rows = createMemo(() => q.pages().flatMap((page) => page.items));
+const shown = () => q.pages()[0]?.filter ?? props.filter;
 
 <Table
   label="Invoices"
   rows={rows()}
   rowKey={(invoice) => invoice.id}
   columns={columns}
-  virtual={{ restoreKey: "invoices" }}
+  virtual={{ restoreKey: `invoices:${shown()}` }}
   paging={q}
 />
 // A list uses the same query:
-<VirtualList label="Invoices" items={rows()} rowKey={(invoice) => invoice.id} restoreKey="invoices" paging={q}>
-  {(invoice) => <Row lines={[invoice.name]} href={`/invoices/${invoice.id}`} />}
-</VirtualList>
+<VirtualList
+  label="Invoices"
+  items={rows()}
+  rowKey={(invoice) => invoice.id}
+  restoreKey={`invoices:${shown()}`}
+  paging={q}
+  row={(invoice) => <Row lines={[invoice().name]} href={`/invoices/${invoice().id}`} />}
+/>
 ```
 
 `paging` is `Pick<InfiniteQueryResult<unknown>, "hasMore" | "loadingMore" | "error" | "loadMore">` from `@k2b/stdlib/solid`. The app flattens `q.pages()` into `rows` or `items`, owns deduplication and can update any loaded row. The UI neither stores pages nor owns a cursor. Use `query.createInfinite` for SSR `initial.pages`, cancellation, source changes, coalesced requests and atomic rebuilding on invalidation.
@@ -113,7 +120,7 @@ Loading starts 600 px before the end and is checked again after every page, incl
 
 The server renders the complete first page and the same placeholders as the first client render. Hydration retains the existing visible row elements. After mounting, only the visible rows, four overscan rows on either side, one focused row and one current group head stay mounted. Native table/treegrid roles and row indices, or list positions and total size, describe the full loaded sequence; unknown totals are `-1`. Arrow keys, Home and End reach recycled rows, and scrolling keeps the focused row mounted.
 
-Reload and back store the scroll offset and loaded row count in session storage under the URL and `restoreKey`. They re-request pages sequentially up to that count, reserve the needed scroll space, and restore the offset. No row data or credentials are stored. Entries of the same URL/key share the latest saved position. If the dataset shrank, restoration stops at its new end. If a page fails, restoration stops at the loaded range with the retry row in view. Use a new key for a different dataset; ordinary URL filters already have separate positions.
+Reload and back store the scroll offset and loaded row count in session storage under `restoreKey`, and only under it: the key names what the list shows, so derive it from everything that changes the rows, such as the route, a folder's ID and the filter. Take it from the pages the list shows, not from what the app asked for: while a new filter's first page loads, the query still shows the old pages, and the list keeps their name and their place until the new rows come (as in the example, where each page carries its filter). Two lists, or two states of one list, with the same key share one place; the address does not separate them. When the key changes while the list stands, the list keeps its last look under the old key and comes back to the place stored under the new one. A list that goes, after Back or a page swap that is still loading, keeps its place under its own key, whatever address is shown by then. They re-request pages sequentially up to the stored count, reserve the needed scroll space, and restore the offset. No row data or credentials are stored. If the dataset shrank, restoration stops at its new end. If a page fails, restoration stops at the loaded range with the retry row in view. Session storage keeps the latest 50 places, as far back as a browser's Back history reaches.
 
 Browser find-in-page searches only mounted rows. Offer server-side search or filtering for the whole dataset. Printing and exports must read the full dataset rather than the virtualized DOM. Fixed row shapes are required; do not use wrapping cells or content that grows beyond the declared lines. `Row` titles inside virtual slots stay on one line and end with “…”; their full text still names the row.
 

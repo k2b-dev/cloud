@@ -1390,6 +1390,9 @@ export type ColorInputProps = {
 export const ColorInput = (incoming: ColorInputProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
+  // made once and read from here: a `Show` that read the prop again would make it again, and a hydrating browser
+  // would look for nodes the server never sent
+  const preview = resolveChildren(() => props.preview);
   const field = useField();
   field?.group();
   const t = useControlMessages();
@@ -1435,8 +1438,8 @@ export const ColorInput = (incoming: ColorInputProps) => {
           </color.Slider>
         </picker.Popup>
       </Show>
-      <Show when={props.preview}>
-        <span class="k2-color-preview">{props.preview}</span>
+      <Show when={preview()}>
+        <span class="k2-color-preview">{preview()}</span>
       </Show>
       <Show when={props.swatches?.length}>
         <color.Swatches

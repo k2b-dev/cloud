@@ -703,6 +703,15 @@ value, and typed Cloud resource where applicable. Failed and no-change runs
 remain visible; deleted source chats keep their title snapshot but no longer
 link to the chat.
 
+`GET /api/ai/memory-learning-runs` returns the same runs, newest first, in
+pages of `perPage` (20 by default, at most 50), with `total` and `nextCursor`.
+Page with `before=<nextCursor>`: each page starts after the last run of the
+one before, and runs that arrive meanwhile never shift it. `page=<n>` remains
+for numbered pages, but a new run moves every later page by one entry. A
+request gives one of the two; both together answer 400. `nextCursor` is `null`
+on the last page. A run that starts again after a failure moves to the top,
+because it runs again; a cursor at that run then continues from its new place.
+
 ## Organization instructions
 
 Administrators set **Global instructions** in **Administration > AI**. Cloud

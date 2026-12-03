@@ -30,7 +30,17 @@ export const werkstattSchema: BaseSchema = {
         { name: "e_mail", label: "E-Mail", type: "text", maxLength: 320 },
         { name: "stammkunde", label: "Stammkunde", type: "boolean" },
       ],
-      rules: { search: ["name"] },
+      rules: {
+        search: ["name"],
+        // a rule that names no field: its refusal stands in the record's head
+        checks: [
+          {
+            name: "name_kein_zeichen",
+            when: { op: "ne", args: [{ ref: "name" }, { text: "?" }] },
+            message: "Ein Name ist mehr als ein Fragezeichen.",
+          },
+        ],
+      },
     },
     {
       name: "rechnungen",
@@ -186,7 +196,7 @@ export async function recordProps(engine: GridsBase, path: string) {
   const t = engine.schema.tables.find((x) => x.name === name);
   if (!t) return undefined;
   const table = viewTable(t, engine.schema.tables, engine.schema.version, true);
-  if (record === "neu") return { table, record: null, titles: {}, people: PEOPLE, neighbours: {}, history: [], changes: 0 };
+  if (record === "neu") return { table, record: null, titles: {}, people: PEOPLE, history: [], changes: 0 };
   const read = /^\d+$/.test(record) ? await readRecord(engine, t, Number(record)) : null;
   return read ? { table, ...read, people: PEOPLE } : undefined;
 }
