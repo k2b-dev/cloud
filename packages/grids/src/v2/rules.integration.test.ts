@@ -2,6 +2,8 @@ import { afterAll, beforeAll, describe, expect, setSystemTime } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { User } from "@k2b/cloud/contracts";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
+import { clearIdentityKeyCachesForTest, createIdentityPublicRoutes } from "@k2b/cloud/services/identity";
+import { invalidateIdentityRuntimeConfig } from "@k2b/cloud/services/identity/runtime-config";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import type { Result } from "@k2b/stdlib";
 import { Hono } from "hono";
@@ -65,7 +67,6 @@ const positive: TableRules = {
 const router = new Hono().route("/api/grids/v2/bases", v2BasesApi);
 // Select the final database before the identity authority loads its signing keys.
 const database = testInfra.database && testInfra.nats && testInfra.rsql ? await useMigratedDatabase("grids_v2_rules") : undefined;
-await import("../../../../scripts/fixtures/authorization-preload");
 
 describe("Grids v2 table rules", () => {
   const manager = person("Mia"),
@@ -270,6 +271,16 @@ describe("Grids v2 table rules", () => {
     // The test authority owns signing; Grids owns every request and its RSQL placement.
     clearProcessApplicationId();
     bindProcessApplicationId("core");
+    // A previous file's preload authority may already have stopped in this shared test process.
+    // This test owns its listener and binds every verifier to that listener for its full lifetime.
+    const authority = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: createIdentityPublicRoutes().fetch });
+    const origins = ["CLOUD_CORE_INTERNAL_ORIGIN", "CLOUD_IDENTITY_JWKS_ORIGIN", "CLOUD_OAUTH_JWKS_ORIGIN"] as const;
+    const previous = origins.map((key) => process.env[key]);
+    for (const key of origins) process.env[key] = authority.url.origin;
+    // Core serves OAuth keys on its internal identity route, not the public OAuth path.
+    delete process.env.CLOUD_OAUTH_JWKS_ORIGIN;
+    clearIdentityKeyCachesForTest();
+    invalidateIdentityRuntimeConfig();
     try {
       await withAdminOAuth(
         async ({ userId, readHeaders, writeHeaders }) => {
@@ -325,6 +336,13 @@ describe("Grids v2 table rules", () => {
         { admin: false },
       );
     } finally {
+      await authority.stop(true);
+      origins.forEach((key, index) => {
+        if (previous[index] === undefined) delete process.env[key];
+        else process.env[key] = previous[index];
+      });
+      invalidateIdentityRuntimeConfig();
+      clearIdentityKeyCachesForTest();
       clearProcessApplicationId();
       bindProcessApplicationId("grids");
       setSystemTime(new Date("2026-12-03T12:00:00Z"));
