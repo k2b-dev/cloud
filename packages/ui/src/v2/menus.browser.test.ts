@@ -778,3 +778,24 @@ test("tabs at 390 px whose menu count gains a digit measure again without a resi
     { width: 390 },
   );
 });
+
+// #5312: a narrow window with a mouse (a side panel's frame on a wide screen) shows a menu as a sheet; a click on an
+// entry as soon as it shows chooses it, also while the sheet fades in under reduced motion
+for (const reducedMotion of [true, false])
+  for (const [trigger, role, item, deed] of [
+    ["Weitere Aktionen", "menuitem", "Als Vorlage speichern", "template"],
+    ["Antwort", "menuitemradio", "Allen antworten", "kind:all"],
+  ] as const)
+    test(`a mouse in a narrow window: a click on "${item}" as soon as its sheet shows chooses it${reducedMotion ? ", with reduced motion" : ""}`, async () => {
+      await withPage(
+        async (page) => {
+          await page.getByRole("button", { name: trigger }).first().click();
+          await page.locator(menu).waitFor();
+          expect(await page.locator(menu).getAttribute("data-presentation")).toBe("sheet");
+          await page.getByRole(role, { name: item, exact: true }).click();
+          await closed(page, menu);
+          expect(await deeds(page)).toEqual([deed]);
+        },
+        { width: 390, reducedMotion },
+      );
+    });

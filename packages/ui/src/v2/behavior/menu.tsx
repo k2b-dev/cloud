@@ -81,6 +81,23 @@ const featurePart =
 
 let contextAreas = 0;
 
+/**
+ * Core lets a mouse drag a sheet from anything but its controls, and an entry of a menu (a `div` with a menu role) is no
+ * control to it: a press on an entry started a drag. Caught while the sheet fades in (reduced motion), that drag put
+ * the sheet halfway down, the release landed beside it, and the click closed the menu without choosing (#5312). A
+ * mouse's press on an entry so drags nothing; a touch still swipes the sheet away from anywhere (core's touch path).
+ */
+const entriesHoldStill = (element: HTMLElement) => {
+  element.addEventListener(
+    "pointerdown",
+    (event) => {
+      const entry = event.pointerType !== "touch" && event.target instanceof Element && event.target.closest('[role^="menuitem"]');
+      element.toggleAttribute("data-drawer-no-drag", !!entry);
+    },
+    { capture: true },
+  );
+};
+
 const levelParts = (handle: MenuHandle, choices: Choices): MenuLevelParts => {
   handle.instance.use(menuCheckable);
   const Content = popupComponent(handle, "content");
@@ -91,6 +108,7 @@ const levelParts = (handle: MenuHandle, choices: Choices): MenuLevelParts => {
         {...props}
         ref={(element: HTMLElement) => {
           holdSheetOpen(element);
+          entriesHoldStill(element);
           props.ref?.(element);
         }}
       />
