@@ -32,13 +32,14 @@ export function readListingFacts(input: ListingFactsInput) {
   SELECT page.path, author.actor_user_id AS author_id, links.count::integer AS links
   FROM page
   LEFT JOIN LATERAL (
-    -- Separate branches keep the stable-ID and (root,left(path_after,400)) indexes usable.
+    -- Separate branches keep the stable-ID and destination (coalesce(root_after,root),left(path_after,400)) indexes
+    -- usable. The path branch compares the destination root: a copy across roots stores its source root in root.
     SELECT a.actor_user_id FROM (
       SELECT * FROM filesv2.activity
       WHERE page.item_id<>'' AND item_after_id=page.item_id
       UNION ALL
       SELECT * FROM filesv2.activity
-      WHERE page.item_id='' AND root=${input.root}
+      WHERE page.item_id='' AND coalesce(root_after,root)=${input.root}
         AND left(path_after,400)=left(page.target,400) AND path_after=page.target
     ) a
     WHERE ${input.history} AND a.state='done' AND a.actor_kind='user'
