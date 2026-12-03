@@ -11,7 +11,10 @@ export type VirtualListProps<T> = VirtualOptions & {
   items: readonly T[];
   /** Stable row identity; never an array index or an already rendered element. */
   rowKey: (item: T) => string;
-  /** The same row shape as its children; the primitive owns the corresponding height. */
+  /**
+   * The same row shape as its children; the primitive owns the corresponding height. Each row is exactly that slot: each
+   * of its lines is cut to one line with "…", and with two or three lines a mark or a person is 32 px at every width.
+   */
   lines?: 1 | 2 | 3;
   /** A mark or avatar in a one-line row needs its standard 44 px place. */
   marked?: boolean;

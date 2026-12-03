@@ -188,7 +188,9 @@ export type MarkProps = {
  * and sidebar entry that stands for a thing leads with it (rule: each thing carries its mark). The place sets the
  * size: 20 px in the sidebar and in a sentence, 24 px leading a row or a table's cell, and 32 px there when the list
  * shows pictures of its things (a mark with `image` or `kind`, as files and media are; folders beside them take the
- * same 32). A row that leads with a mark is 44 px; on the phone 56 with a mark of 40. 36 px on a tile.
+ * same 32). A row that leads with a mark is 44 px; on the phone 56 with a mark of 40. A row of two or three lines among
+ * people (a list of conversations) and in a `VirtualList` of two or three lines leads with 32 at every width, as its
+ * people do. 36 px on a tile.
  */
 export const Mark = (props: MarkProps) => <MarkFace {...props} />;
 

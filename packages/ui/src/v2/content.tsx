@@ -414,7 +414,9 @@ export type RowProps = {
   /**
    * … the mark of the thing the row stands for (a base, a file with its thumbnail, a table): its symbol on a tint of
    * its colour, or its picture; 24 px, and 32 px in a list that shows pictures of its things (a mark with `image` or
-   * `kind`); the row is then 44 px, on the phone 56 with a mark of 40 …
+   * `kind`); the row is then 44 px, on the phone 56 with a mark of 40. In a row of two or three lines among people (a
+   * list of conversations) and in a `VirtualList` of two or three lines the face is 32 px at every width, a mark's and
+   * a person's alike, and the row keeps its 52 or 72 px …
    */
   mark?: MarkProps;
   /** … or a person … */
