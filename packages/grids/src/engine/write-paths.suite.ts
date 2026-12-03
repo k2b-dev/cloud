@@ -111,6 +111,19 @@ export function writePathsSuite(host: Host) {
       expect(await base.audit("portion", last)).toEqual(history);
     });
 
+    test("duplicate live identities stay unique errors after the record guard is reinstalled", async () => {
+      const base = await GridsBase.create(host, `wp${n++}`, numbers, frozenClock());
+      const id = await base.insert(anna, "portion", { share: 1 });
+      const insert = `INSERT INTO portion (id, share, created_at, created_by, updated_at, updated_by) VALUES (?, 3, ${STAMPS})`;
+      const history = await base.audit("portion", id);
+      expect(await raw(base, insert, [id])).toBe("unique");
+      await base.store.transaction([{ sql: "DROP TRIGGER grids_portion_record_id" }]);
+      const reopened = await GridsBase.open(base.store, frozenClock());
+      expect(await raw(reopened, insert, [id])).toBe("unique");
+      expect(await reopened.get("portion", id)).toMatchObject({ share: 1 });
+      expect(await reopened.audit("portion", id)).toEqual(history);
+    });
+
     test("opening an older preview file installs its record identity guard", async () => {
       const base = await GridsBase.create(host, `wp${n++}`, numbers, frozenClock());
       const old = await base.insert(anna, "portion", { share: 1 });
