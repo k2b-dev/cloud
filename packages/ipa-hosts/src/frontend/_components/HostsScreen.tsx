@@ -15,6 +15,7 @@ import {
   type NavProps,
   Notice,
   Pane,
+  RecordHead,
   Text,
   useToast,
 } from "@k2b/ui/v2";
@@ -30,14 +31,12 @@ import {
   GroupBody,
   HostBody,
   HostList,
-  HostName,
   type HostsFilter,
   keyless,
   osIcon,
   Port,
   type PortContext,
   place,
-  RecordHead,
   type Section,
   Toolbar,
 } from "./hosts.port";
@@ -449,37 +448,41 @@ export default function HostsScreen(props: HostsScreenProps) {
     // back to the group this host was opened from
     const back = openGroup() ? href({ group: openGroup(), host: null, hostsPage: props.group?.paging.page }) : href({ host: null });
     return (
-      <Pane detail label={host.fqdn} back={{ label: openGroup() ?? t().hosts, href: back }}>
-        <Canvas label={host.fqdn}>
-          <Port accent={props.accent} record label={host.fqdn}>
-            <RecordHead
-              ctx={ctx()}
-              icon={osIcon(host.osVersion)}
-              name={<HostName fqdn={host.fqdn} />}
-              copy={copyButton(host.fqdn, t().copyName)}
-              meta={[host.description, place(host), system(host)].filter(Boolean).join(" · ")}
-              edit={
+      <Pane
+        detail
+        headScrolls
+        label={host.fqdn}
+        back={{ label: openGroup() ?? t().hosts, href: back }}
+        head={
+          <RecordHead
+            mark={{ icon: osIcon(host.osVersion) }}
+            name={host.fqdn}
+            meta={[host.description, place(host), system(host)].filter(Boolean).join(" · ") || undefined}
+            facts={[
+              { label: t().memberOf, value: number(host.memberofHostgroup.length) },
+              { label: t().macAddressesLabel, value: number(host.macAddress.length) },
+              { label: t().sshKeys, value: number(host.sshFingerprints.length), status: keyless(host) ? "warn" : undefined },
+            ]}
+            note={keyless(host) ? { tone: "warn", icon: "key-off", title: t().noKeyTitle, text: t().noKeyText } : undefined}
+            actions={
+              <>
+                {copyButton(host.fqdn, t().copyName)}
                 <Button icon="pencil" onClick={() => editHost(host)}>
                   {t().edit}
                 </Button>
-              }
-              editIcon={<Button icon="pencil" label={t().edit} onClick={() => editHost(host)} />}
-              deeds={
-                <>
-                  <Menu
-                    label={t().moreActionsFor({ name: host.fqdn })}
-                    items={[{ label: t().deleteHost, icon: "trash", danger: true, onClick: () => void deleteHost(host) }]}
-                  />
-                </>
-              }
-              close={<Button variant="ghost" icon="x" label={t().close} href={back} />}
-              figures={[
-                { label: t().memberOf, value: host.memberofHostgroup.length },
-                { label: t().macAddressesLabel, value: host.macAddress.length },
-                { label: t().sshKeys, value: host.sshFingerprints.length, warn: keyless(host) },
-              ]}
-              problem={keyless(host) ? { title: t().noKeyTitle, text: t().noKeyText } : undefined}
-            />
+                <Menu
+                  variant="ghost"
+                  label={t().moreActionsFor({ name: host.fqdn })}
+                  items={[{ label: t().deleteHost, icon: "trash", danger: true, onClick: () => void deleteHost(host) }]}
+                />
+                <Button variant="ghost" icon="x" label={t().close} href={back} closes />
+              </>
+            }
+          />
+        }
+      >
+        <Canvas label={host.fqdn}>
+          <Port accent={props.accent} record label={host.fqdn}>
             <HostBody
               ctx={ctx()}
               host={host}
@@ -614,40 +617,43 @@ export default function HostsScreen(props: HostsScreenProps) {
   const groupRecord = (group: Group & { hostTotal: number }, paging: { page: number; pages: number }) => {
     const back = href({ group: null });
     return (
-      <Pane detail label={group.cn} back={{ label: t().hosts, href: back }}>
-        <Canvas label={group.cn}>
-          <Port accent={props.accent} record label={t().hostgroup}>
-            <RecordHead
-              ctx={ctx()}
-              icon="stack-2"
-              group
-              name={group.cn}
-              meta={group.description ?? t().noDescription}
-              edit={
+      <Pane
+        detail
+        headScrolls
+        label={group.cn}
+        back={{ label: t().hosts, href: back }}
+        head={
+          <RecordHead
+            mark={{ icon: "stack-2", color: props.accent }}
+            name={group.cn}
+            meta={group.description ?? t().noDescription}
+            facts={[
+              { label: t().hosts, value: number(group.hostTotal) },
+              { label: t().nested, value: number(group.hostgroups.length) },
+              {
+                label: t().filterNoKey,
+                value: number(group.hostDetails.filter(keyless).length),
+                status: group.hostDetails.some(keyless) ? "warn" : undefined,
+              },
+            ]}
+            actions={
+              <>
                 <Button icon="pencil" onClick={() => editGroup(group)}>
                   {t().edit}
                 </Button>
-              }
-              editIcon={<Button icon="pencil" label={t().edit} onClick={() => editGroup(group)} />}
-              deeds={
-                <>
-                  <Menu
-                    label={t().moreActionsFor({ name: group.cn })}
-                    items={[{ label: t().deleteGroup, icon: "trash", danger: true, onClick: () => void deleteGroup(group.cn) }]}
-                  />
-                </>
-              }
-              close={<Button variant="ghost" icon="x" label={t().close} href={back} />}
-              figures={[
-                { label: t().hosts, value: group.hostTotal },
-                { label: t().nested, value: group.hostgroups.length },
-                {
-                  label: t().filterNoKey,
-                  value: group.hostDetails.filter(keyless).length,
-                  warn: group.hostDetails.some(keyless),
-                },
-              ]}
-            />
+                <Menu
+                  variant="ghost"
+                  label={t().moreActionsFor({ name: group.cn })}
+                  items={[{ label: t().deleteGroup, icon: "trash", danger: true, onClick: () => void deleteGroup(group.cn) }]}
+                />
+                <Button variant="ghost" icon="x" label={t().close} href={back} closes />
+              </>
+            }
+          />
+        }
+      >
+        <Canvas label={group.cn}>
+          <Port accent={props.accent} record label={t().hostgroup}>
             <GroupBody
               ctx={ctx()}
               group={group}
