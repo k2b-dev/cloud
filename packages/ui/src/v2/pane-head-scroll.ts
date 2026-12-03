@@ -55,10 +55,42 @@ export const watchHeadScroll = (pane: HTMLElement): (() => void) => {
    * pane's (which the line covers), one side at a time; unseen, the whole line is out of reach. Again whenever the focus
    * arrives somewhere: an overlay that held the change gives it back to its deed.
    */
+  /**
+   * The overlay a change waits for, watched only while it waits: it closes or leaves the page without giving the focus
+   * back (the focus falls to the page), and the change follows a frame later, after any focus it does give back.
+   */
+  let held: { overlay: Element; stop: () => void } | undefined;
+  const hold = (overlay: Element | null) => {
+    if (held?.overlay === overlay) return;
+    held?.stop();
+    held = undefined;
+    if (!overlay) return;
+    const check = () => {
+      if (overlay.isConnected && overlay.checkVisibility() && overlay.contains(document.activeElement)) return;
+      hold(null);
+      requestAnimationFrame(settle);
+    };
+    const watch = new MutationObserver(check);
+    watch.observe(overlay, { attributes: true });
+    if (overlay.parentNode) watch.observe(overlay.parentNode, { childList: true });
+    overlay.addEventListener("toggle", check);
+    overlay.addEventListener("close", check);
+    held = {
+      overlay,
+      stop: () => {
+        watch.disconnect();
+        overlay.removeEventListener("toggle", check);
+        overlay.removeEventListener("close", check);
+      },
+    };
+  };
+
   const settle = () => {
     if (!head || !line) return;
-    // an open overlay keeps every side within reach until it gives the focus back
-    const waiting = document.activeElement?.closest(overlays) != null;
+    // an open overlay keeps every side within reach until it gives the focus back, or closes
+    const overlay = document.activeElement?.closest(overlays) ?? null;
+    const waiting = overlay !== null;
+    hold(overlay);
     const rolled = pane.hasAttribute("data-head-rolled");
     const back = line.querySelector<HTMLElement>(".k2-ohead-line-back");
     // the line comes within reach before a deed hands it the focus, and leaves it only after
@@ -148,6 +180,7 @@ export const watchHeadScroll = (pane: HTMLElement): (() => void) => {
     observer?.disconnect();
     changes.disconnect();
     sizes.disconnect();
+    hold(null);
     watched.delete(pane);
     pane.removeAttribute("data-head-rolled");
     pane.removeAttribute("data-head-watched");

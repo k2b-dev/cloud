@@ -394,6 +394,35 @@ for (const width of [1440, 390])
     );
   });
 
+for (const width of [1440, 390])
+  test(`${width}: an overlay that leaves without giving the focus back lets the waiting change follow`, async () => {
+    await withPage(width, "render", async (page) => {
+      // an overlay of the page, outside the pane, holds the focus while the head scrolls away
+      await page.evaluate(() => {
+        const overlay = document.createElement("div");
+        overlay.setAttribute("role", "dialog");
+        overlay.setAttribute("aria-label", "Fremd");
+        overlay.id = "foreign-overlay";
+        const button = document.createElement("button");
+        button.textContent = "Im Overlay";
+        overlay.append(button);
+        document.body.append(overlay);
+        button.focus();
+      });
+      await scrollTo(page, 400);
+      await rolledNow(page, true);
+      // waiting: the line came within reach, the head's deeds stay
+      expect(once(await reachable(page), "Laufzettel")).toBe(2);
+      expect(await page.locator(pane).getAttribute("data-head-held")).toBe("");
+      // the overlay goes, the focus falls to the page: no focus comes back
+      await page.evaluate(() => document.getElementById("foreign-overlay")!.remove());
+      await page.waitForFunction((pane) => !document.querySelector(pane)!.hasAttribute("data-head-held"), pane);
+      await settled(page);
+      expect(once(await reachable(page), "Laufzettel")).toBe(1);
+      expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+    });
+  });
+
 test("a phone's sheet takes no head that scrolls away, on the desktop and the phone, and when the window changes", async () => {
   await withPage(1440, "sheet", async (page) => {
     const look = () =>
