@@ -1,5 +1,5 @@
 import type { BaseSummary, FileEntry, MarkedEntry } from "../../contracts";
-import type { FilesStartProps, StartNews, StartRow } from "./FilesStart.island";
+import type { FilesStartProps, StartNews, StartRow } from "./start-model";
 
 // "Zuletzt" with invented, dense data (cloud-dev/files-v2-mockup v4, image 14): the states the browser test draws.
 export const fixtureNow = "2026-12-02T15:00:00.000Z";
@@ -119,7 +119,8 @@ const props = (patch: Partial<FilesStartProps>): FilesStartProps => ({
   bases,
   issues: [],
   favorites,
-  favoriteCount: 9,
+  // six favorites came, one more than the row: more exist, and their number is known only under "Alle"
+  favoriteCount: null,
   allFavorites: false,
   recent,
   news: others,
@@ -137,6 +138,7 @@ export const startStates: Record<string, () => FilesStartProps> = {
   alle: () =>
     props({
       allFavorites: true,
+      favoriteCount: 9,
       favorites: [
         ...favorites,
         mark("buero", "Personal/Urlaubsplan 2027.xlsx", "2026-11-26T09:00:00Z"),

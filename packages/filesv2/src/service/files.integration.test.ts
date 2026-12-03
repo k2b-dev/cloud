@@ -2440,10 +2440,10 @@ suite("Files service and durable bindings", () => {
       });
       expect(marks?.favorites.map((item) => item.entry.path)).toHaveLength(8);
       expect(marks?.favoriteCount).toBe(8);
-      // a preview of the first row still counts every favorite
+      // a preview checks only its row and one more: more exist, and how many is not known there
       const row = await service.startMarks(testCall(actor), { favoritesLimit: 3 });
       expect(row.favorites).toHaveLength(3);
-      expect(row.favoriteCount).toBe(8);
+      expect(row.favoriteCount).toBeNull();
       // the statements do not grow with the entries: one read of the bindings per list, each storage checked once
       expect(many).toEqual(few);
       expect(many).toHaveLength(START_MARKS_STATEMENTS);
@@ -2451,7 +2451,7 @@ suite("Files service and durable bindings", () => {
       await meter.close();
     }
   });
-  test("the favorites count of the start page counts only what the list may show, also beyond its first row", async () => {
+  test("the favorites count of the start page counts only what the list may show, or is not given", async () => {
     const actor = await user("alice", "ipa");
     directory("freeipa", "users/alice");
     for (let index = 0; index < 6; index++) directory("freeipa", `users/alice/f${index}.txt`, 1001, 2001, "0640", false);
@@ -2466,15 +2466,20 @@ suite("Files service and durable bindings", () => {
     for (let index = 0; index < 6; index++)
       await service.setFavorite(testCall(actor), { baseId: home, path: `f${index}.txt`, favorite: true });
     await service.setFavorite(testCall(actor), { baseId: team, path: "plan.txt", favorite: true });
-    expect((await service.startMarks(testCall(actor), { favoritesLimit: 3 })).favoriteCount).toBe(7);
-    // the group storage is locked by its Unix rights while the membership stays: neither list nor count shows it
-    directory("freeipa", "groups/team", 10001, 999, "0700");
+    expect((await service.startMarks(testCall(actor))).favoriteCount).toBe(7);
+    // the group storage is locked by its Unix rights while owner, group and membership stay: neither list nor count
+    // shows it (the setgid bit stays; only the group loses its rights)
+    directory("freeipa", "groups/team", 10001, 2002, "2700");
     const all = await service.startMarks(testCall(actor));
     expect(all.favorites.map((item) => item.entry.path).sort()).toEqual(["f0.txt", "f1.txt", "f2.txt", "f3.txt", "f4.txt", "f5.txt"]);
     expect(all.favoriteCount).toBe(6);
+    // a preview that holds them all knows their number; a shorter one gives none instead of guessing
+    const fits = await service.startMarks(testCall(actor), { favoritesLimit: 8 });
+    expect(fits.favorites).toHaveLength(6);
+    expect(fits.favoriteCount).toBe(6);
     const preview = await service.startMarks(testCall(actor), { favoritesLimit: 3 });
     expect(preview.favorites).toHaveLength(3);
-    expect(preview.favoriteCount).toBe(6);
+    expect(preview.favoriteCount).toBeNull();
   });
   test("share scopes stop at the first differing folder and shares end with their binding", async () => {
     const actor = await user("alice", "ipa");

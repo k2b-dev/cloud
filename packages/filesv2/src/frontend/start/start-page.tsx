@@ -4,7 +4,7 @@ import type { BaseSummary, FileEntry, MarkedEntry } from "../../contracts";
 import { MARK_LIMITS } from "../../data/marks";
 import type { requestCall } from "../../files-call";
 import { filesService } from "../../service";
-import { FAVORITES_ROW, type FilesStartProps, type StartNews, type StartRow } from "./FilesStart.island";
+import { FAVORITES_ROW, type FilesStartProps, type StartNews, type StartRow } from "./start-model";
 
 /** At most this many changes of others stand beside "Zuletzt"; Activity holds the rest. */
 const NEWS_LIMIT = 8;
@@ -192,7 +192,7 @@ export async function loadStart(
     bases: bases.items,
     issues: bases.issues,
     favorites: marks?.favorites ?? [],
-    favoriteCount: marks?.favoriteCount ?? 0,
+    favoriteCount: marks ? marks.favoriteCount : null,
     allFavorites: options.allFavorites,
     recent: marks ? recentRows(marks.recent, own, bases.items) : null,
     news,

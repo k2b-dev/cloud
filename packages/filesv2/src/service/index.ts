@@ -2919,25 +2919,25 @@ export function createFilesService(
     },
     /**
      * The favorites and the recent entries of the start page in one pass: the person, their storages and each storage
-     * are read and checked once for both lists. With `favoritesLimit`, only that many favorites are sent; every one is
-     * still checked, for their count.
+     * are read and checked once for both lists. With `favoritesLimit`, only that many favorites are checked (the first
+     * row and one more, which says that more exist); their number is then unknown (`null`) unless all of them fit.
      */
     async startMarks(
       call: UserFilesCall,
       options: { favoritesLimit?: number } = {},
-    ): Promise<{ favorites: MarkedEntry[]; favoriteCount: number; recent: MarkedEntry[] }> {
+    ): Promise<{ favorites: MarkedEntry[]; favoriteCount: number | null; recent: MarkedEntry[] }> {
       const actor = call.actor;
       const state = await context(actor);
       const [favoriteRows, recentRows] = await Promise.all([favorites.list(state.self.user.id), recent.list(state.self.user.id)]);
       const ids = [...new Set([...favoriteRows, ...recentRows].map((row) => row.base_id))];
       const bindingsById = new Map((await deps.bindings.byIds(ids)).map((binding) => [binding.id, binding]));
       const scope: MarkScope = { state, bases: new Map(), bindings: bindingsById };
-      // The count is of the favorites this person may read now, so every one passes the same checks as the list
-      // (at most FAVORITE_LIMIT; each storage is checked once). `favoritesLimit` only shortens what is sent.
-      const found = await markedEntries(actor, favoriteRows, undefined, scope);
+      // A count is only ever of favorites that passed the list's own checks, so it is exact or not given at all.
+      const found = await markedEntries(actor, favoriteRows, options.favoritesLimit, scope);
+      const complete = options.favoritesLimit === undefined || found.length < options.favoritesLimit;
       return {
-        favorites: found.slice(0, options.favoritesLimit),
-        favoriteCount: found.length,
+        favorites: found,
+        favoriteCount: complete ? found.length : null,
         recent: await markedEntries(actor, recentRows, undefined, scope),
       };
     },

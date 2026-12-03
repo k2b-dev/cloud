@@ -4,50 +4,12 @@ import { useLocale } from "@k2b/ui";
 import { Avatar, Button, Canvas, Icon, Nav, type NavTreeNode, Notice, navTree, Pane, useToast, Workspace } from "@k2b/ui/v2";
 import { createSignal, For, type JSX, Show } from "solid-js";
 import { apiClient } from "../../api/client";
-import type { BaseSummary, BasesResult, FileEntry, MarkedEntry } from "../../contracts";
+import type { BaseSummary, FileEntry, MarkedEntry } from "../../contracts";
 import { baseLabel } from "../base-label";
 import { type PreviewVariant, previewSource, previewUrl } from "../preview-client";
 import { activityUrl, filesUrl } from "../urls";
 import { type StartMessages, useStartMessages } from "./start-messages";
-
-/** A change someone else made since yesterday, as the server picked it from the first Activity page. */
-export type StartNews = {
-  id: string;
-  actor: { kind: "user" | "visitor" | "system" | "observed"; name: string | null };
-  action: string;
-  name: string;
-  directory: boolean;
-  /** Where the thing is now, for its link; null when it is no longer reachable (moved away, deleted). */
-  target: { baseId: string; path: string } | null;
-  time: string;
-  /** Several uploads into one folder (`name`, `target`) as one line, with the pictures of the first files. */
-  upload?: { baseId: string; files: FileEntry[] };
-};
-
-/** A thing this person opened or changed lately, and what they did with it last: `opened` or the change's deed. */
-export type StartRow = { base: MarkedEntry["base"]; entry: FileEntry; what: string; time: string };
-
-export type FilesStartProps = {
-  bases: BaseSummary[];
-  /** Storage areas that could not be read: they say so above the lists, so a storage never vanishes silently. */
-  issues: BasesResult["issues"];
-  favorites: MarkedEntry[];
-  /** How many favorites there are in storages the person reaches, also when only the first row is shown. */
-  favoriteCount: number;
-  /** The address asked for every favorite (`?favorites=all`); otherwise the first row of them. */
-  allFavorites: boolean;
-  /** null: the list could not be read. */
-  recent: StartRow[] | null;
-  news: StartNews[] | null;
-  /** The person's active links, beside "Freigaben"; null when they could not be counted. */
-  shareCount: number | null;
-  /** The server's time and zone, so the server and the browser show the same days and times. */
-  now: string;
-  timeZone: string;
-};
-
-/** Favorites in the first row; more stand behind "Alle n anzeigen". */
-export const FAVORITES_ROW = 5;
+import { FAVORITES_ROW, type FilesStartProps, type StartNews, type StartRow } from "./start-model";
 
 /** The sign of a thing by its kind: the symbol and colour of `Mark`, the type on its corner. */
 export function entrySign(entry: { name: string; directory: boolean }): { icon: string; color: string; kind?: string } {
@@ -259,7 +221,7 @@ export default function FilesStart(props: FilesStartProps) {
                 t={t()}
                 items={shownFavorites()}
                 more={moreFavorites}
-                count={props.favoriteCount - removed().size}
+                count={props.favoriteCount === null ? null : props.favoriteCount - removed().size}
                 all={props.allFavorites}
                 label={label}
                 onRemove={removeFavorite}
@@ -331,8 +293,8 @@ function Favorites(props: {
   items: MarkedEntry[];
   /** More favorites exist than the first row shows. */
   more: boolean;
-  /** How many favorites there are in all. */
-  count: number;
+  /** How many favorites there are in all; null when only the first row was checked. */
+  count: number | null;
   all: boolean;
   label: (base: MarkedEntry["base"]) => string;
   onRemove: (item: MarkedEntry) => void;
@@ -341,12 +303,14 @@ function Favorites(props: {
     <section class="fz-group" aria-label={props.t.favorites}>
       <h2 class="fz-gh" data-v2="ListGroup">
         {props.t.favorites}
-        <Show when={props.count > 0}>
-          <em>{props.count}</em>
-        </Show>
+        <Show when={props.count}>{(count) => <em>{count()}</em>}</Show>
         <Show when={props.more || (props.all && props.items.length > FAVORITES_ROW)}>
           <a href={props.all ? "/app/filesv2" : "/app/filesv2?favorites=all"}>
-            {props.all ? props.t.showFewerFavorites : props.t.showAllFavorites(props.count)}
+            {props.all
+              ? props.t.showFewerFavorites
+              : props.count === null
+                ? props.t.showAllFavoritesPlain
+                : props.t.showAllFavorites(props.count)}
           </a>
         </Show>
       </h2>

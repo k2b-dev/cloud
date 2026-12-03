@@ -9,7 +9,8 @@ import { current, entry } from "./history-fixtures";
 
 await import("./solid-ssr-preload");
 
-const { default: FilesStart, entrySign, FAVORITES_ROW } = await import("../src/frontend/start/FilesStart.island");
+const { default: FilesStart, entrySign } = await import("../src/frontend/start/FilesStart.island");
+const { FAVORITES_ROW } = await import("../src/frontend/start/start-model");
 const { loadStart, recentRows, startOfYesterday, toNews, toNewsList } = await import("../src/frontend/start/start-page");
 const { leavesWorkspace, parseActivityFilters, showsStart, startRedirect } = await import("../src/frontend/urls");
 
@@ -121,17 +122,23 @@ describe("Zuletzt, the start of Files", () => {
 
   test("the favorites stand as tiles in one row with their pictures, counted, with a way to all of them", () => {
     const favorites = Array.from({ length: FAVORITES_ROW + 1 }, (_, index) => mark(`Projekte/Datei ${index}.pdf`, "2026-12-01T10:00:00Z"));
-    const html = render({ favorites, favoriteCount: 9 });
+    // more than the row: only the row and one more were checked, so neither head nor link carries a number
+    const html = render({ favorites, favoriteCount: null });
     expect(html.match(/class="fz-tile"/g)?.length).toBe(FAVORITES_ROW);
     expect(html).toContain('href="/app/filesv2?favorites=all"');
-    expect(html).toContain("Alle 9 anzeigen");
-    expect(html).toContain("<em>9</em>");
+    expect(bare(html)).toContain(">Alle anzeigen<");
+    expect(bare(html)).not.toMatch(/Favoriten\s*<em>/);
+    // all of them fit the row: the number is exact, and no link is needed
+    const few = render({ favorites: favorites.slice(0, 4), favoriteCount: 4 });
+    expect(bare(few)).toMatch(/Favoriten\s*<em>4<\/em>/);
+    expect(few).not.toContain("favorites=all");
     // a PDF shows its first page from the preview service, versioned; a file the service does not draw keeps its sign
     expect(html).toContain(
       'src="/api/filesv2/bases/b-werk/preview?path=Projekte%2FDatei+0.pdf&amp;rev=fs%3A2026-12-01T10%3A00%3A00Z%3A1024&amp;size=large"',
     );
     expect(render({ favorites: [mark("Aufmaß.dxf", "2026-12-01T10:00:00Z")], favoriteCount: 1 })).not.toContain("/preview?");
-    const all = render({ favorites, favoriteCount: 9, allFavorites: true });
+    const all = render({ favorites, favoriteCount: FAVORITES_ROW + 1, allFavorites: true });
+    expect(bare(all)).toMatch(new RegExp(`Favoriten\\s*<em>${FAVORITES_ROW + 1}</em>`));
     expect(all.match(/class="fz-tile"/g)?.length).toBe(FAVORITES_ROW + 1);
     expect(all).toContain("Weniger anzeigen");
     // only the first row beside "Alle n anzeigen" may give way on the phone; the list of all never hides a favorite

@@ -197,7 +197,8 @@ const shoot = async (page: Page, name: string, width: number) => {
 const expectations: Record<string, (page: Page) => Promise<void>> = {
   zuletzt: async (page) => {
     await page.getByText("Ansicht Front Eiche.jpg").filter({ visible: true }).first().waitFor({ state: "visible" });
-    await page.getByText("Alle 9 anzeigen").filter({ visible: true }).first().waitFor({ state: "visible" });
+    // more favorites than the first row: head and link without a number (the exact one is under "Alle")
+    await page.getByText("Alle anzeigen", { exact: true }).filter({ visible: true }).first().waitFor({ state: "visible" });
     await page.getByText("Gestern").filter({ visible: true }).first().waitFor({ state: "visible" });
     // the photo, the PDF and the spreadsheet of the favorites show their pictures
     await page.waitForFunction(
@@ -216,6 +217,7 @@ const expectations: Record<string, (page: Page) => Promise<void>> = {
   },
   alle: async (page) => {
     await page.getByText("Weniger anzeigen").filter({ visible: true }).first().waitFor({ state: "visible" });
+    expect(await page.locator(".fz-gh em").first().textContent()).toBe("9");
   },
   teilfehler: async (page) => {
     await page.getByText("Ansicht Front Eiche.jpg").filter({ visible: true }).first().waitFor({ state: "visible" });
