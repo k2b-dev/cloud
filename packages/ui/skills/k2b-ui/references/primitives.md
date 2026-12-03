@@ -1609,9 +1609,14 @@ For a button whose only deed is its menu, use `Menu` with words or an
   variables `--k2-bar-bg`, `--k2-bar-ink`, `--k2-bar-quiet` and
   `--k2-bar-bad` for its own controls, light and dark. Its radius stays the
   app's: `--k2-r-control` for its controls and that plus their inset for
-  the bar. `readFloatingBars(page, parts)` from `@k2b/ui/v2/testing` checks
-  one look, contrast and concentric corners in a browser test. A bar docked
-  to an edge does not float and keeps the page's surface.
+  the bar; v2 buttons in it are 32 px. Its words take `--k2-bar-ink` in
+  full, a hovered control or a track `--k2-bar-hover` (a ground that keeps
+  the words' contrast), and a pressed control is filled with the ink, as the
+  filled action. With `k2-floatbar-dock` the bar docks where the app area is
+  narrower than 75rem: the page's surface, words and a line above it, light
+  and dark, and the variables follow. `readFloatingBars(page, parts)` from
+  `@k2b/ui/v2/testing` checks one look, contrast and concentric corners in a
+  browser test.
 - `useToast()`: call it in the component, then
   `toast("In „Lieferanten“ verschoben", { undo: moveBack, status: "ok" })`.
   The returned id goes to `toast.dismiss(id)` to close only that toast without running its action, even before the Workspace loads; gone or unknown ids do nothing.

@@ -294,7 +294,8 @@ test("an empty state's sign has a tone for wrong and for waiting, in the tints o
 });
 
 test("the floating bars fall back to the neutral surface where a browser has no relative colours", () => {
-  const bars = ".k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar)";
+  // @k2b/ui's own bars and an app's floating toolbar (`k2-floatbar`) alike
+  const bars = ".k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar)";
   const plain = declarations(bars);
   // outside `@supports` the light bar is variant C's neutral one, with its own safe ink
   expect([plain.get("--k2-bar-bg"), plain.get("--k2-bar-ink")]).toEqual(["var(--k2-n800)", "var(--k2-n50)"]);

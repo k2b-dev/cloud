@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { readFloatingBars } from "@k2b/ui/v2/testing";
 import { type Browser, type BrowserContextOptions, type Page, devices as playwrightDevices } from "playwright";
-import { browserName, hoverInPlace, launchBrowser } from "../../../../../../ui/test/browser";
+import { browserName, hoverInPlace, launchBrowser, settled } from "../../../../../../ui/test/browser";
 
 const indentLabel = "Indent";
 const outdentLabel = "Outdent";
@@ -101,7 +101,10 @@ const devices: Record<string, BrowserContextOptions> = {
   phone: { ...phone, viewport: { width: 390, height: 844 } },
 };
 
-const open = async (device: BrowserContextOptions, options: { keyboard?: boolean; locale?: string; shell?: boolean } = {}) => {
+const open = async (
+  device: BrowserContextOptions,
+  options: { keyboard?: boolean; locale?: string; shell?: boolean; page?: boolean } = {},
+) => {
   const context = await browser.newContext(device);
   if (options.keyboard) {
     await context.addInitScript(() => {
@@ -127,6 +130,7 @@ const open = async (device: BrowserContextOptions, options: { keyboard?: boolean
   const url = new URL(server.url.href);
   if (options.locale) url.searchParams.set("locale", options.locale);
   if (options.shell) url.searchParams.set("shell", "1");
+  if (options.page) url.searchParams.set("page", "1");
   await page.goto(url.href);
   await page.waitForFunction(() => "toolbarHarness" in window);
   return page;
@@ -192,11 +196,42 @@ for (const width of [1440, 900])
 // and symbol readable on it, concentric. Docked (below 1200 px) the pill is part of the note's edge, not floating.
 const pillParts = {
   bars: ".nb-pill.k2-floatbar, .k2b-toolbar.k2-floatbar",
-  controls: ".k2b-button, .nb-det, .nb-seg",
-  words: ".nb-det-word, .nb-seg a:not([aria-current]) .nb-seg-word, .k2b-toolbar__label",
-  marks: ".k2b-button i, .nb-det i, .nb-seg a:not([aria-current]) i",
+  controls: ".k2b-button, .nb-det, .nb-seg, .k2-btn",
+  words: ".nb-det-word, .nb-seg a:not([aria-current]) .nb-seg-word, .k2b-toolbar__label, .k2-btn .k2-btn-label",
+  marks: ".k2b-button i, .nb-det i, .nb-seg a:not([aria-current]) i, .k2-btn .k2-icon",
   filled: ".nb-seg a[aria-current]",
 };
+/** The contrast of a control's words on its own ground, painted over the bar (a hovered or pressed control). */
+const onOwnGround = (page: Page, selector: string, words: string) =>
+  page.evaluate(
+    ([selector, words]) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const context = canvas.getContext("2d", { willReadFrequently: true })!;
+      const paint = (...layers: string[]) => {
+        context.clearRect(0, 0, 1, 1);
+        for (const layer of ["#ffffff", ...layers]) {
+          context.fillStyle = layer;
+          context.fillRect(0, 0, 1, 1);
+        }
+        return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+      };
+      const luminance = ([r, g, b]: number[]) => {
+        const [x, y, z] = [r!, g!, b!].map((value) => {
+          const c = value / 255;
+          return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * x! + 0.7152 * y! + 0.0722 * z!;
+      };
+      const control = document.querySelector<HTMLElement>(selector)!;
+      const bar = getComputedStyle(control.closest(".k2-floatbar")!).backgroundColor;
+      const ground = paint(bar, getComputedStyle(control).backgroundColor);
+      const ink = paint(bar, getComputedStyle(control).backgroundColor, getComputedStyle(control.querySelector(words) ?? control).color);
+      const [a, b] = [luminance(ground), luminance(ink)].sort((x, y) => y - x);
+      return Math.round(((a! + 0.05) / (b! + 0.05)) * 100) / 100;
+    },
+    [selector, words] as const,
+  );
 const expectFloating = async (page: Page, app: string, theme: "light" | "dark") => {
   const found = await readFloatingBars(page, pillParts);
   expect(found.length).toBeGreaterThan(0);
@@ -231,7 +266,7 @@ for (const [app, theme] of [
   ["#eab308", "dark"],
 ] as const)
   test(`at 1440 px in ${app} ${theme} the floating pill and the bar of a stopped sync wear the floating bars' look`, async () => {
-    const page = await open({ viewport: { width: 1440, height: 800 } }, { shell: true });
+    const page = await open({ viewport: { width: 1440, height: 800 } }, { shell: true, page: true });
     try {
       await page.evaluate(
         ([app, theme]) => {
@@ -242,12 +277,53 @@ for (const [app, theme] of [
       );
       await load(page, fullNote);
       await expectFloating(page, app, theme);
+      // a hovered and a pressed control keep their words readable on their own ground
+      await page.locator(".nb-det").hover();
+      await settled(page);
+      expect({ app, theme, hover: (await onOwnGround(page, ".nb-det", ".nb-det-word")) >= 4.5 }).toEqual({ app, theme, hover: true });
+      await page.locator(".nb-det").evaluate((element) => element.setAttribute("aria-pressed", "true"));
+      await settled(page);
+      expect({ app, theme, pressed: (await onOwnGround(page, ".nb-det", ".nb-det-word")) >= 4.5 }).toEqual({ app, theme, pressed: true });
+      await page.mouse.move(0, 0);
       await page.evaluate(async () => {
         window.toolbarHarness.endSync("RESYNC_REQUIRED", true, true);
         await window.toolbarHarness.settle();
       });
       await page.locator('.k2b-toolbar.k2-floatbar[data-tone="danger"]').waitFor();
       await expectFloating(page, app, theme);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+// Docked (k2-floatbar-dock, below 1200 px) the pill stands on the page's surface with a line above it, light and dark,
+// and every control on it, the v2 ones too, takes the page's words instead of the floating bar's ink.
+for (const [app, theme] of [
+  ["#0f766e", "light"],
+  ["#eab308", "dark"],
+] as const)
+  test(`at 900 px in ${app} ${theme} the docked pill is the page's surface with a line above, every control readable`, async () => {
+    const page = await open({ viewport: { width: 900, height: 800 } }, { shell: true, page: true });
+    try {
+      await page.evaluate(
+        ([app, theme]) => {
+          document.body.style.setProperty("--k2-app", app);
+          if (theme === "dark") document.documentElement.classList.replace("light", "dark");
+        },
+        [app, theme] as const,
+      );
+      await load(page, fullNote);
+      const [pill] = await readFloatingBars(page, { ...pillParts, bars: ".nb-pill.k2-floatbar" });
+      const surface = await page.evaluate(() => {
+        const probe = document.createElement("span");
+        probe.style.background = "var(--k2-surface)";
+        document.querySelector(".nb-note")!.append(probe);
+        const value = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return value;
+      });
+      expect({ ground: pill!.look[0], line: /inset$/.test(pill!.look[2]) }).toEqual({ ground: surface, line: true });
+      expect({ words: pill!.words >= 4.5, marks: pill!.marks >= 3 }).toEqual({ words: true, marks: true });
     } finally {
       await page.context().close();
     }

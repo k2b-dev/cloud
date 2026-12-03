@@ -9215,6 +9215,8 @@
   --k2-bar-quiet: color-mix(in srgb, var(--k2-bar-ink) 80%, var(--k2-bar-bg));
   --k2-bar-bad: color-mix(in srgb, var(--k2-bad) 50%, var(--k2-n50));
   --k2-bar-edge: var(--k2-n800);
+  /* a ground for a hovered control or a track on the bar that keeps its words readable */
+  --k2-bar-hover: color-mix(in srgb, var(--k2-bar-ink) 14%, var(--k2-bar-bg));
   background: var(--k2-bar-bg);
   color: var(--k2-bar-ink);
   box-shadow: 0 0 0 1px var(--k2-bar-edge), var(--k2-float);
@@ -9234,6 +9236,9 @@
     );
     --k2-bar-bad: var(--k2-bar-ink);
     --k2-bar-edge: color-mix(in srgb, var(--k2-bar-bg) 80%, #000000);
+    /* away from the ink (darker under white words, lighter under black ones), so the words keep their contrast */
+    /* shadow-tokens: allow a colour reckoned from the ink's channels, not a shadow */
+    --k2-bar-hover: color-mix(in srgb, var(--k2-bar-bg) 82%, color(from var(--k2-bar-ink) srgb calc(1 - r) calc(1 - g) calc(1 - b)));
   }
 }
 @media screen {
@@ -9263,7 +9268,7 @@
   color: var(--k2-bar-quiet);
 }
 .k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) .k2-btn:not([data-variant="primary"], :disabled):hover {
-  background: color-mix(in srgb, var(--k2-bar-ink) 14%, transparent);
+  background: var(--k2-bar-hover);
 }
 .k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) .k2-btn[data-variant="primary"] {
   border-color: var(--k2-bar-ink);
@@ -9278,6 +9283,44 @@
   .k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) .k2-btn:focus-visible {
     outline: 2px solid Highlight;
     outline-offset: 2px;
+  }
+}
+/* An app's own floating toolbar (`k2-floatbar`) holds controls of 32 px, 6 px inside its 44 px; v2 buttons in it take
+   that size, so its corner stays concentric. */
+.k2-ui .k2-floatbar .k2-btn:not(:is([popover], [role="menu"], [role="dialog"]) .k2-btn) {
+  height: 32px;
+}
+.k2-ui .k2-floatbar .k2-btn[data-icon-only]:not(:is([popover], [role="menu"], [role="dialog"]) .k2-btn) {
+  width: 32px;
+}
+/* A floating toolbar that docks (`k2-floatbar-dock`): where the app area is narrower than 75rem it no longer floats over
+   what it serves but stands at its edge, on the page's surface with a line above it and the page's words, light and
+   dark. Its controls follow, as they read the bar's colours. */
+@container k2b-app-area (max-width: 74.99rem) {
+  .k2-ui .k2-floatbar.k2-floatbar-dock {
+    --k2-bar-bg: var(--k2-surface);
+    --k2-bar-ink: var(--k2-text);
+    --k2-bar-quiet: var(--k2-muted);
+    --k2-bar-bad: var(--k2-bad);
+    --k2-bar-edge: var(--k2-line);
+    --k2-bar-hover: color-mix(in srgb, var(--k2-text) 8%, var(--k2-surface));
+    box-shadow: inset 0 1px 0 var(--k2-line);
+  }
+}
+/* the same in dark, which asks for the floating bars more closely */
+@container k2b-app-area (max-width: 74.99rem) {
+  @media screen {
+    .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-floatbar.k2-floatbar-dock,
+    .k2-ui.dark .k2-floatbar.k2-floatbar-dock,
+    .k2-ui[data-theme="dark"] .k2-floatbar.k2-floatbar-dock {
+      --k2-bar-bg: var(--k2-surface);
+      --k2-bar-ink: var(--k2-text);
+      --k2-bar-quiet: var(--k2-muted);
+      --k2-bar-bad: var(--k2-bad);
+      --k2-bar-edge: var(--k2-line);
+      --k2-bar-hover: color-mix(in srgb, var(--k2-text) 8%, var(--k2-surface));
+      box-shadow: inset 0 1px 0 var(--k2-line);
+    }
   }
 }
 /* the dot of the save bar reads on the surface: the ink in light, the waiting colour mixed into it in dark */
