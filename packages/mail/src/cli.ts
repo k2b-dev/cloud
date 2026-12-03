@@ -2019,7 +2019,10 @@ const everydayCommands = (t: Translate) => {
         if (flags.retry) await readApi(ctx, `${path}/body-request`, jsonRequest("POST", { retry: true }));
         const message = await readApi<MessageDetail>(ctx, path);
         if (printStructured(ctx, withMessagePermalink(ctx, message)))
-          return message.hydrationStatus === "failed" && !message.plainText?.trim() ? 1 : undefined;
+          return (message.hydrationStatus === "failed" || message.hydrationErrorCode === "MIME_TEXT_REPAIR_FAILED") &&
+            !message.plainText?.trim()
+            ? 1
+            : undefined;
         ctx.print(`${t({ en: "Subject", de: "Betreff" })}: ${message.subject}`);
         ctx.print(`${t({ en: "From", de: "Von" })}: ${message.from.map((address) => address.address).join(", ")}`);
         ctx.print(`${t({ en: "To", de: "An" })}: ${message.to.map((address) => address.address).join(", ")}`);
@@ -2029,7 +2032,7 @@ const everydayCommands = (t: Translate) => {
         }
         ctx.print("");
         if (message.plainText?.trim()) ctx.print(message.plainText);
-        else if (message.hydrationStatus === "failed") {
+        else if (message.hydrationStatus === "failed" || message.hydrationErrorCode === "MIME_TEXT_REPAIR_FAILED") {
           ctx.print(t({ en: "[Body could not be loaded]", de: "[Text konnte nicht geladen werden]" }));
           ctx.print(`${t({ en: "Retry", de: "Erneut versuchen" })}: cld mail cat ${args.message} --mailbox ${mailbox.id} --retry`);
           return 1;

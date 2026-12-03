@@ -8,6 +8,9 @@ repairs older complete messages with missing text from their stored source.
 A failed body prints a retry command and exits with status 1; retry only that
 message with `cld mail cat <message-id> --mailbox <mailbox> --retry`. A completed
 message with no text prints `[No text body]`.
+Administrators can repair unopened legacy messages for search and previews with
+`cld mail repair hydration --mailbox <mailbox> --wait`. This scans stored sources
+in bounded pages and preserves conversation state and attachments.
 
 ## Phishing protection
 

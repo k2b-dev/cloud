@@ -56,14 +56,35 @@ A single stored HTML part does not prove that the MIME boundary was misread.
 
 Older messages can have an exact stored source and HTML but no readable text,
 while already marked `complete`. Reading a message repairs that text, its
-stored parts, and its body search index from the exact source. A conversation
+plain-text part, and its body search index from the exact source. A conversation
 read repairs at most one such message per request. The source stays unchanged;
 no provider connection or backfill command is needed. A repaired message with
 no text, such as an empty HTML part, is recorded as empty and is not repaired
 again on every read.
 
-If parsing or text conversion fails, the message retains its source and shows
-the failed state. In Mail, choose **Try again**. In the CLI, retry that message:
+This text repair preserves the message's `complete` status, conversation work
+state, snooze, revision, activity, receipts, HTML and attachments. It does not
+repeat message merging or attachment extraction. Request cancellation also
+cancels a repair waiting for processing memory.
+
+To repair unopened messages for search, previews and agents, an administrator
+can run the existing maintenance command:
+
+```bash
+cld mail repair hydration --mailbox Mail01 --wait
+```
+
+It scans a finite snapshot by message ID in pages of 500, processes one source
+at a time under the shared memory budget, and reports `textRepaired` and
+`textFailed` in the command result. It also retains its existing retry behavior
+for incomplete message hydration. No provider connection is needed for complete
+messages with stored sources.
+
+If parsing or text conversion fails during repair, the message retains its
+source, HTML and `complete` status. `hydrationErrorCode` reports
+`MIME_TEXT_REPAIR_FAILED`; the message stays in its timeline and is not retried
+through the provider scheduler. In Mail, the text error offers **Try again**.
+In the CLI, retry that message:
 
 ```bash
 cld mail cat Messg1 --mailbox Mail01 --retry

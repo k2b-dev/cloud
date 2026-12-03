@@ -26,11 +26,9 @@ import {
   staysInAggregatedViews,
 } from "./folder-display";
 import { FOLLOW_UP_VIEWS, isFollowUpConversation, isOpenConversation } from "./follow-up-scope";
-import { enqueueMailInvalidation, mailLive } from "./live";
 import { mailingListMetadata } from "./mailing-list-metadata";
-import { createBlobReadable } from "./message-blobs";
-import { hydrateMessageFromSource } from "./message-hydration";
 import { parseMessageProtocolFacts } from "./message-protocol";
+import { missingMessageTextSql, repairMessageText } from "./message-text-repair";
 import { OUTBOX_MAX_ATTEMPTS } from "./outbound-delivery";
 import { type MessageRemoteContent, resolveMessagesRemoteContent } from "./remote-content";
 import { assessMessages, attachmentsBlocked, messageLinksDisabled } from "./security";
@@ -1037,6 +1035,7 @@ export type MessageDeliveryState =
   | "needs_attention";
 
 export type MessageDetail = MessageSummary & {
+  hydrationErrorCode?: string | null;
   deletedOnServer: boolean;
   contentType: string | null;
   sizeBytes: number;
@@ -1075,6 +1074,8 @@ export type MessageDetail = MessageSummary & {
 };
 
 type DbMessageDetail = DbMessageSummary & {
+  hydration_error_code: string | null;
+  text_repair_needed: boolean;
   deleted_on_server: boolean;
   content_type: string | null;
   size_bytes: string | number;
@@ -1085,7 +1086,6 @@ type DbMessageDetail = DbMessageSummary & {
   selected_headers: Record<string, unknown> | string;
   protocol_facts: Record<string, unknown> | string;
   source_available: boolean;
-  source_blob_id: string | null;
   delivery_submission_id: string | null;
   delivery_draft_id: string | null;
   delivery_state: MessageDeliveryState | null;
@@ -1114,6 +1114,7 @@ export const messageForwardText = (plainText: string | null, sanitizedHtml: stri
 
 export const mapMessageDetail = (row: DbMessageDetail): MessageDetail => ({
   ...mapMessageSummary(row),
+  hydrationErrorCode: row.hydration_error_code,
   deletedOnServer: row.deleted_on_server,
   contentType: row.content_type,
   sizeBytes: Number(row.size_bytes),
@@ -1204,7 +1205,8 @@ const messageDetailSelect = () => sql`
   mc.size_bytes,
   mc.plain_text,
   mc.sanitized_html,
-  mc.source_blob_id,
+  mc.hydration_error_code,
+  ${missingMessageTextSql()} AS text_repair_needed,
   (
     mc.source_blob_id IS NOT NULL
     AND EXISTS (
@@ -1266,28 +1268,13 @@ const messageDetailDeliveryJoin = () => sql`
   LEFT JOIN mail.outbox_submissions delivery ON delivery.message_id = mc.id
 `;
 
-/** One legacy source per reader request, sharing hydration's claim and memory budget. Healthy
- * snapshots issue no extra SQL. A failed repair stays failed until an explicit body retry. */
-const repairMissingMessageText = async (mailboxId: string, rows: DbMessageDetail[]): Promise<DbMessageDetail[]> => {
-  const legacy = rows.find(
-    (row) =>
-      row.hydration_status === "complete" &&
-      row.source_blob_id &&
-      row.sanitized_html !== null &&
-      (row.plain_text === null || (row.plain_text.length > 0 && !row.plain_text.trim())),
-  );
-  if (!legacy?.source_blob_id) return rows;
-  try {
-    await hydrateMessageFromSource({
-      messageId: legacy.id,
-      source: createBlobReadable(legacy.source_blob_id),
-      repairMissingText: true,
-    });
-  } catch {
-    // Hydration persists and logs the failure. Return that snapshot so the reader offers retry.
-  }
-  await enqueueMailInvalidation(sql, { mailboxId });
-  mailLive.wake();
+/** One legacy source per reader request, using the repair lease and shared memory budget.
+ * Healthy snapshots issue no extra SQL; repair errors require an explicit retry. */
+const repairMissingMessageText = async (mailboxId: string, rows: DbMessageDetail[], signal?: AbortSignal): Promise<DbMessageDetail[]> => {
+  const legacy = rows.find((row) => row.text_repair_needed);
+  if (!legacy) return rows;
+  const state = await repairMessageText({ messageId: legacy.id, signal });
+  if (state === "skipped") return rows;
   const [current] = await sql<DbMessageDetail[]>`
     SELECT ${messageDetailSelect()}
     FROM mail.message_contents mc
@@ -1341,7 +1328,7 @@ export const listConversationMessageDetails = async (params: {
   return attachMessageMetadata(
     params.context,
     params.mailboxId,
-    (await repairMissingMessageText(params.mailboxId, rows)).map(mapMessageDetail),
+    (await repairMissingMessageText(params.mailboxId, rows, params.context.signal)).map(mapMessageDetail),
   );
 };
 
@@ -1373,7 +1360,7 @@ export const getMessage = async (params: {
   const resolved = await attachMessageMetadata(
     params.context,
     params.mailboxId,
-    (await repairMissingMessageText(params.mailboxId, [row])).map(mapMessageDetail),
+    (await repairMissingMessageText(params.mailboxId, [row], params.context.signal)).map(mapMessageDetail),
   );
   return resolved.ok ? ok(resolved.data[0]!) : resolved;
 };

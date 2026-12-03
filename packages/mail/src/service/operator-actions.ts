@@ -10,6 +10,7 @@ import { withShortIdDb } from "../lib/short-id";
 import { isKeptMessage } from "./conversation-keep-rules";
 import { isUnsentOutboundMessage } from "./conversation-timeline";
 import { isInboxFolder, isSentFolder } from "./follow-up-scope";
+import { missingMessageTextSql } from "./message-text-repair";
 import { OPERATOR_RECONCILE_FROM_ATTEMPT } from "./outbound-delivery";
 import { SEARCH_CHUNK_CHARACTERS, SEARCH_CHUNK_OVERLAP_CHARACTERS } from "./search-chunks";
 
@@ -201,12 +202,13 @@ export const getOperatorActionEligibility = async (params: {
   if (params.input.kind === "hydrate_missing") {
     const [messages] = await db<{ count: number }[]>`
       SELECT COUNT(*)::int AS count
-      FROM mail.message_contents
-      WHERE mailbox_id = ${params.mailboxId}::uuid
+      FROM mail.message_contents mc
+      WHERE mc.mailbox_id = ${params.mailboxId}::uuid
         AND (
           hydration_status IN ('envelope', 'headers', 'body', 'failed')
           -- A download whose worker stopped before it saved, as the repair retries it.
           OR (hydration_status = 'hydrating' AND hydration_claimed_at < now() - interval '15 minutes')
+          OR ${missingMessageTextSql(true)}
         )
     `;
     return Number(messages?.count ?? 0) > 0

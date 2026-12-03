@@ -4,9 +4,8 @@ import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { messageVisibleTo } from "./access";
 import { type MailRequestContext, personalPrincipal } from "./auth";
 import { resolveMailExecution } from "./execution";
-import { enqueueMailInvalidation, mailLive } from "./live";
-import { createBlobReadable } from "./message-blobs";
-import { hydrateMessageFromSource } from "./message-hydration";
+import { MESSAGE_TEXT_REPAIR_FAILED } from "./message-text-projection";
+import { repairMessageText } from "./message-text-repair";
 import { canHydrateMessage, enqueueMessageHydration } from "./sync-runtime";
 
 /**
@@ -73,32 +72,18 @@ export const requestMessageBody = async (params: {
       AND ${messageVisibleTo(visibility, sql`mc.id`)}
   `;
   if (!message) return fail(err.notFound("Message"));
-  if (message.hydration_status === "body" || message.hydration_status === "complete") return ok({ state: "loaded", waitedMs: 0 });
-  if (message.hydration_error_code === "MESSAGE_TOO_LARGE") return ok({ state: "unavailable", waitedMs: 0 });
-
-  // A local parse failure needs no provider copy or lease. Explicit retries still share the
-  // mailbox's reader rate limit and hydration's exclusive claim and memory admission.
-  if (message.hydration_status === "failed" && message.source_blob_id && params.retry) {
+  // A local parse failure needs no provider copy. Explicit retries share the mailbox's
+  // reader rate limit, the repair lease and processing-memory admission.
+  if (message.hydration_error_code === MESSAGE_TEXT_REPAIR_FAILED && message.source_blob_id && params.retry) {
     const principal = personalPrincipal(params.context);
     const limit = await requestLimiter.check(`${principal.kind}:${principal.id}:${params.mailboxId}`);
     if (limit.limited) return ok({ state: "limited", waitedMs: 0 });
-    const reset = await sql`
-      UPDATE mail.message_contents SET hydration_attempt = 0
-      WHERE id = ${params.messageId}::uuid AND hydration_status = 'failed'
-    `;
-    if (reset.count === 0) return ok({ state: "requested", waitedMs: 0 });
-    try {
-      await hydrateMessageFromSource({
-        messageId: params.messageId,
-        source: createBlobReadable(message.source_blob_id),
-        repairMissingText: true,
-      });
-    } finally {
-      await enqueueMailInvalidation(sql, { mailboxId: params.mailboxId });
-      mailLive.wake();
-    }
+    // Repair persists its own visible error instead of turning a parse failure into an API error.
+    await repairMessageText({ messageId: params.messageId, retry: true, signal: params.context.signal });
     return ok({ state: "loaded", waitedMs: 0 });
   }
+  if (message.hydration_status === "body" || message.hydration_status === "complete") return ok({ state: "loaded", waitedMs: 0 });
+  if (message.hydration_error_code === "MESSAGE_TOO_LARGE") return ok({ state: "unavailable", waitedMs: 0 });
 
   let restarted = false;
   if (message.hydration_status === "failed") {

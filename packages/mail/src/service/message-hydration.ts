@@ -6,7 +6,6 @@ import { logger } from "@k2b/cloud/services";
 import { toPgUuidArray } from "@k2b/cloud/services/postgres";
 import type { Headers } from "@zone-eu/mailsplit";
 import type { TransactionSQL } from "bun";
-import { convert } from "html-to-text";
 import { type AttachmentStream, MailParser, type MessageText } from "mailparser";
 import sanitizeHtml from "sanitize-html";
 import { bodyReferencedContentIds } from "../content-ids";
@@ -24,6 +23,7 @@ import { createBlobReadable, type StoredBlob, storeReadableBlob } from "./messag
 import { extractMessageProtocolFacts, parseMessageProtocolFacts, readMessageRootHeaders } from "./message-protocol";
 import { parseMessageReceiptSource, recordMessageReceipt } from "./message-receipts";
 import { assessMessageSourceSize } from "./message-source-size";
+import { deriveMessageText, MAX_HYDRATION_HTML_LENGTH } from "./message-text-projection";
 import { estimateHydrationWorkingSet, withProcessingMemory } from "./processing-memory-budget";
 import { splitSearchText } from "./search-chunks";
 import { messageLinkDomains } from "./security-evidence";
@@ -44,7 +44,6 @@ const log = logger("mail:hydration");
 
 // Hydration stops retrying at this attempt count; a permanent failure jumps to it.
 const MAX_HYDRATION_ATTEMPTS = 5;
-const MAX_HYDRATION_HTML_LENGTH = 10 * 1024 * 1024;
 
 /** A message whose hydration failed for good; its envelope still decides the work status. */
 export const isTerminalHydrationFailure = (message: {
@@ -331,21 +330,14 @@ const readReceiptSource = async (blob: StoredBlob): Promise<string | null> => {
   }
 };
 
-const claimMessage = async (
-  messageId: string,
-  claimId: string,
-  repairMissingText: boolean,
-): Promise<ClaimedMessage | "complete" | null> => {
+const claimMessage = async (messageId: string, claimId: string): Promise<ClaimedMessage | "complete" | null> => {
   const [claimed] = await sql<ClaimedMessage[]>`
     WITH candidate AS (
       SELECT id, hydration_status, hydration_attempt, hydration_error_code
       FROM mail.message_contents
       WHERE id = ${messageId}::uuid
-        AND (hydration_status <> 'complete' OR (
-          ${repairMissingText} AND source_blob_id IS NOT NULL AND sanitized_html IS NOT NULL
-          AND (plain_text IS NULL OR plain_text ~ '^[[:space:]]+$')
-        ))
-        AND (hydration_attempt < ${MAX_HYDRATION_ATTEMPTS} OR (${repairMissingText} AND hydration_status = 'complete'))
+        AND hydration_status <> 'complete'
+        AND hydration_attempt < ${MAX_HYDRATION_ATTEMPTS}
         AND (
           hydration_status <> 'hydrating'
           OR hydration_claimed_at < now() - interval '15 minutes'
@@ -355,7 +347,7 @@ const claimMessage = async (
     UPDATE mail.message_contents message
     SET
       hydration_status = 'hydrating',
-      hydration_attempt = CASE WHEN candidate.hydration_status = 'complete' THEN 1 ELSE message.hydration_attempt + 1 END,
+      hydration_attempt = message.hydration_attempt + 1,
       hydration_claim_id = ${claimId}::uuid,
       hydration_claimed_at = now(),
       hydration_error_code = NULL
@@ -831,11 +823,9 @@ export const hydrateMessageFromSource = async (params: {
   claimId?: string;
   transportFence?: MailboxTransportFence;
   signal?: AbortSignal;
-  /** Rebuild a legacy complete message whose HTML has no corresponding text projection. */
-  repairMissingText?: boolean;
 }): Promise<{ status: "hydrated" | "already_complete" | "deduplicated"; sourceHash?: string; canonicalMessageId?: string }> => {
   const claimId = params.claimId ?? randomUUID();
-  const claimed = await claimMessage(params.messageId, claimId, params.repairMissingText === true);
+  const claimed = await claimMessage(params.messageId, claimId);
   if (claimed === "complete") {
     params.source.destroy();
     return { status: "already_complete" };
@@ -886,12 +876,7 @@ export const hydrateMessageFromSource = async (params: {
     const sourceBytes = Math.max(Number(claimed.size_bytes), params.expectedSize ?? 0);
     return await withProcessingMemory(
       {
-        weightBytes:
-          estimateHydrationWorkingSet({
-            sourceBytes,
-            // Legacy MIME metadata may itself be incomplete. Budget its repair from the source.
-            htmlBytes: params.repairMissingText ? sourceBytes : hydrationHtmlBytes(claimed.mime_structure, sourceBytes),
-          }) || 1,
+        weightBytes: estimateHydrationWorkingSet({ sourceBytes, htmlBytes: hydrationHtmlBytes(claimed.mime_structure, sourceBytes) }) || 1,
         label: "hydration",
         signal: AbortSignal.any([...(params.signal ? [params.signal] : []), sourceFailed.signal]),
       },
@@ -962,27 +947,7 @@ export const hydrateMessageFromSource = async (params: {
           }
           await parsePipeline;
 
-          // MailParser deliberately skips HTML-to-text inside multipart/alternative, even when
-          // text/plain is absent or empty. Persist the fallback here so CLI, search and agents
-          // receive the same body as the HTML reader, instead of a permanently missing body.
-          if (!plainText.trim() && originalHtml !== null) {
-            if (originalHtml.length > MAX_HYDRATION_HTML_LENGTH) {
-              throw Object.assign(new Error("Message HTML is too large to convert to text"), { code: "MIME_TEXT_CONVERSION_FAILED" });
-            }
-            try {
-              plainText = storableText(
-                convert(originalHtml, {
-                  wordwrap: false,
-                  // Match MailParser's input limit and its 1000-level HTML conversion depth.
-                  limits: { maxInputLength: MAX_HYDRATION_HTML_LENGTH, maxDepth: 1000 },
-                }),
-              );
-            } catch (cause) {
-              throw Object.assign(new Error("Message HTML could not be converted to text", { cause }), {
-                code: "MIME_TEXT_CONVERSION_FAILED",
-              });
-            }
-          }
+          plainText = deriveMessageText(plainText, originalHtml);
 
           if (plainText) {
             const blob = await storeReadableBlob(readableFromText(plainText), Buffer.byteLength(plainText));
@@ -1041,22 +1006,7 @@ export const hydrateMessageFromSource = async (params: {
             const duplicate = await mergeVerifiedDuplicate({ db: tx, messageId: params.messageId, sourceHash });
             canonicalMessageId = duplicate.canonicalMessageId;
             if (canonicalMessageId) return;
-            // Rebuilding a complete text projection must not replace attachment resource IDs
-            // (or cascade-delete their links). The exact source and its attachment paths are unchanged.
-            const preservedAttachments = params.repairMissingText
-              ? await tx<{ part_path: string }[]>`
-                  SELECT part.part_path FROM mail.message_parts part
-                  JOIN mail.attachments attachment ON attachment.part_id = part.id
-                  WHERE part.message_id = ${params.messageId}::uuid
-                `
-              : [];
-            const preservedAttachmentPaths = new Set(preservedAttachments.map((part) => part.part_path));
-            await tx`
-              DELETE FROM mail.message_parts part WHERE part.message_id = ${params.messageId}::uuid
-                AND (NOT ${params.repairMissingText === true} OR NOT EXISTS (
-                  SELECT 1 FROM mail.attachments attachment WHERE attachment.part_id = part.id
-                ))
-            `;
+            await tx`DELETE FROM mail.message_parts WHERE message_id = ${params.messageId}::uuid`;
             await tx`
         DELETE FROM mail.message_search_chunks
         WHERE message_id = ${params.messageId}::uuid
@@ -1064,7 +1014,6 @@ export const hydrateMessageFromSource = async (params: {
       `;
             await tx`DELETE FROM mail.message_remote_images WHERE message_id = ${params.messageId}::uuid`;
             for (const part of parts) {
-              if (part.attachment && preservedAttachmentPaths.has(part.partPath)) continue;
               const [partRow] = await tx<{ id: string }[]>`
           INSERT INTO mail.message_parts (
             message_id,

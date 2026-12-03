@@ -3086,21 +3086,23 @@ const sourceMessageFixture = {
   attachments: [{ id: ATTACHMENT_ID, filename: "a.pdf", contentType: "application/pdf", sizeBytes: 3, contentId: null, checksum: null }],
 };
 
-test("cat distinguishes a failed body from a known empty body and retries the same message", async () => {
+test.each(["failed", "complete"])("cat distinguishes a text failure with hydration=%s from known empty text", async (hydrationStatus) => {
   let state = "failed";
+  let recover = false;
   const retries: unknown[] = [];
   const server = withMailbox(async (request) => {
     const path = `/api/mail/mailboxes/${MAILBOX_ID}/messages/${MESSAGE_ID}`;
     const url = new URL(request.url);
     if (request.method === "POST" && url.pathname === `${path}/body-request`) {
       retries.push(await request.json());
-      state = "loaded";
+      if (recover) state = "loaded";
       return api({ state: "loaded", waitedMs: 0 });
     }
     if (request.method === "GET" && url.pathname === path)
       return api({
         ...sourceMessageFixture,
-        hydrationStatus: state === "failed" ? "failed" : "complete",
+        hydrationStatus: state === "failed" ? hydrationStatus : "complete",
+        hydrationErrorCode: state === "failed" && hydrationStatus === "complete" ? "MIME_TEXT_REPAIR_FAILED" : null,
         plainText: state === "loaded" ? "Recovered body" : null,
       });
     return api({ error: "Unexpected request" }, { status: 500 });
@@ -3116,11 +3118,16 @@ test("cat distinguishes a failed body from a known empty body and retries the sa
   expect(retries).toEqual([]);
   const structured = await runCli(base, ["--json", ...args]);
   expect(structured.exitCode).toBe(1);
-  expect(JSON.parse(structured.stdout)).toMatchObject({ hydrationStatus: "failed", plainText: null });
+  expect(JSON.parse(structured.stdout)).toMatchObject({ hydrationStatus, plainText: null });
+  const retryFailed = await runCli(base, [...args, "--retry"]);
+  expect(retryFailed.exitCode).toBe(1);
+  expect(retryFailed.stdout).toContain("[Body could not be loaded]");
+  expect(retryFailed.stdout).toContain("--retry");
+  recover = true;
   const recovered = await runCli(base, [...args, "--retry"]);
   expect(recovered.exitCode, recovered.stderr).toBe(0);
   expect(recovered.stdout).toContain("Recovered body");
-  expect(retries).toEqual([{ retry: true }]);
+  expect(retries).toEqual([{ retry: true }, { retry: true }]);
   state = "empty";
   const empty = await runCli(base, args);
   expect(empty.exitCode, empty.stderr).toBe(0);

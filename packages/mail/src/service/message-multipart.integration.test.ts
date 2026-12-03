@@ -5,12 +5,22 @@ import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
 import type { MailRequestContext } from "./auth";
+import { createMailCommand } from "./commands";
 import { createMailbox } from "./mailboxes";
+import { executeMaintenanceCommand } from "./maintenance-runtime";
 import { createBlobReadable, storeReadableBlob } from "./message-blobs";
 import { requestMessageBody } from "./message-body-request";
 import { hydrateMessageFromSource } from "./message-hydration";
 import { inspectMessage } from "./message-inspector";
+import { repairMailboxMessageTexts, repairMessageText } from "./message-text-repair";
 import { getMessage, listConversationMessageDetails } from "./messages";
+import {
+  estimateHydrationWorkingSet,
+  MAIL_PROCESSING_MEMORY_BUDGET_BYTES,
+  processingMemoryState,
+  resetProcessingMemoryHighWater,
+  withProcessingMemory,
+} from "./processing-memory-budget";
 
 const suite = suiteFor("database", "nats", "valkey");
 
@@ -127,7 +137,8 @@ suite("Mail multipart source to authorized reader", () => {
   const legacy = async (fixture: (typeof hydrated)[number], text: string | null = null) => {
     await sql`DELETE FROM mail.message_parts WHERE message_id = ${fixture.id}::uuid AND content_type = 'text/plain'`;
     await sql`DELETE FROM mail.message_search_chunks WHERE message_id = ${fixture.id}::uuid AND source_kind = 'body'`;
-    await sql`UPDATE mail.message_contents SET plain_text = ${text}, hydration_status = 'complete', hydration_attempt = 5
+    await sql`UPDATE mail.message_contents SET plain_text = ${text}, hydration_status = 'complete', hydration_attempt = 5,
+      hydration_error_code = NULL
       WHERE id = ${fixture.id}::uuid`;
   };
 
@@ -185,12 +196,21 @@ suite("Mail multipart source to authorized reader", () => {
     await sql`UPDATE mail.message_contents SET source_blob_id = ${malformed.id}::uuid WHERE id = ${fixture.id}::uuid`;
     const failed = await getMessage({ context, mailboxId, messageId: fixture.id });
     if (!failed.ok) throw new Error(failed.error.message);
-    expect(failed.data.hydrationStatus).toBe("failed");
+    expect(failed.data.hydrationStatus).toBe("complete");
+    expect(failed.data.hydrationErrorCode).toBe("MIME_TEXT_REPAIR_FAILED");
     // Ordinary reads do not repeat failed parsing or spend attempts.
     const [before] = await sql`SELECT hydration_attempt FROM mail.message_contents WHERE id = ${fixture.id}::uuid`;
     await getMessage({ context, mailboxId, messageId: fixture.id });
     const [after] = await sql`SELECT hydration_attempt FROM mail.message_contents WHERE id = ${fixture.id}::uuid`;
     expect(after).toEqual(before);
+    expect(await requestMessageBody({ context, mailboxId, messageId: fixture.id, retry: true })).toMatchObject({
+      ok: true,
+      data: { state: "loaded" },
+    });
+    const stillFailed = await getMessage({ context, mailboxId, messageId: fixture.id });
+    if (!stillFailed.ok) throw new Error(stillFailed.error.message);
+    expect(stillFailed.data.hydrationStatus).toBe("complete");
+    expect(stillFailed.data.hydrationErrorCode).toBe("MIME_TEXT_REPAIR_FAILED");
     await sql`UPDATE mail.message_contents SET source_blob_id = ${valid.id}::uuid WHERE id = ${fixture.id}::uuid`;
     const denied = await requestMessageBody({ context, mailboxId: crypto.randomUUID(), messageId: fixture.id, retry: true });
     expect(denied.ok).toBe(false);
@@ -222,10 +242,10 @@ suite("Mail multipart source to authorized reader", () => {
     }
   });
 
-  test("HTML without text records known empty text and is not repaired on every open", async () => {
+  test.each(["<div></div>", "<p>&nbsp;</p>", "<br><br>"])("HTML %s records known empty text without repeated repair", async (html) => {
     const fixture = hydrated[14]!;
     await legacy(fixture);
-    const source = fixture.source.toString().replace(/<p>[^\r\n]*<\/p>/, "<div></div>");
+    const source = fixture.source.toString().replace(/<p>[^\r\n]*<\/p>/, html);
     const blob = await storeReadableBlob(Readable.from([Buffer.from(source)]));
     await sql`UPDATE mail.message_contents SET source_blob_id = ${blob.id}::uuid WHERE id = ${fixture.id}::uuid`;
     const first = await getMessage({ context, mailboxId, messageId: fixture.id });
@@ -250,10 +270,11 @@ suite("Mail multipart source to authorized reader", () => {
       WHERE id = ${fixture.id}::uuid`;
     const result = await getMessage({ context, mailboxId, messageId: fixture.id });
     if (!result.ok) throw new Error(result.error.message);
-    expect(result.data.hydrationStatus).toBe("failed");
+    expect(result.data.hydrationStatus).toBe("complete");
+    expect(result.data.hydrationErrorCode).toBe("MIME_TEXT_REPAIR_FAILED");
     const inspection = await inspectMessage({ context, mailboxId, messageId: fixture.id });
     if (!inspection.ok) throw new Error(inspection.error.message);
-    expect(inspection.data.hydrationErrorCode).toBe("MIME_TEXT_CONVERSION_FAILED");
+    expect(inspection.data.hydrationErrorCode).toBe("MIME_TEXT_REPAIR_FAILED");
     expect(inspection.data.source.available).toBe(true);
   }, 30_000);
 
@@ -289,4 +310,236 @@ suite("Mail multipart source to authorized reader", () => {
     expect(result.data.plainText).toContain(fixture.token);
     expect(await attachments()).toEqual(before);
   });
+
+  test.each([
+    { status: "done", snooze: null },
+    { status: "waiting", snooze: null },
+    { status: "done", snooze: "2027-01-01T10:00:00Z" },
+  ])("text repair preserves $status, snooze=$snooze, revision and activity", async ({ status, snooze }) => {
+    const fixture = hydrated[0]!;
+    await legacy(fixture);
+    await sql`DELETE FROM mail.conversation_messages WHERE message_id = ${fixture.id}::uuid`;
+    const [conversation] = await sql<{ id: string }[]>`INSERT INTO mail.conversations
+      (short_id, mailbox_id, subject, latest_message_at, work_status, snoozed_until)
+      VALUES (${newShortId()}, ${mailboxId}::uuid, 'Already processed', ${new Date("2026-12-01T10:00:00Z")}, ${status},
+        ${snooze}::timestamptz) RETURNING id`;
+    if (!conversation) throw new Error("Missing fixture conversation");
+    await sql`INSERT INTO mail.conversation_messages (conversation_id, message_id, position, status_covered)
+      VALUES (${conversation.id}::uuid, ${fixture.id}::uuid, 0, NULL)`;
+    const snapshot = () => sql`SELECT to_jsonb(c) AS conversation,
+      (SELECT count(*) FROM mail.activity_events WHERE conversation_id = c.id) AS activity
+      FROM mail.conversations c WHERE id = ${conversation.id}::uuid`;
+    const before = await snapshot();
+    const result = await getMessage({ context, mailboxId, messageId: fixture.id });
+    if (!result.ok) throw new Error(result.error.message);
+    expect(result.data.plainText).toContain(fixture.token);
+    expect(result.data.hydrationStatus).toBe("complete");
+    expect(await snapshot()).toEqual(before);
+  });
+
+  test("six failed text retries preserve the complete timeline and hydration attempt", async () => {
+    const fixture = hydrated[0]!;
+    await legacy(fixture);
+    const blob = await storeReadableBlob(Readable.from([Buffer.from("Broken fixture")]));
+    await sql`DELETE FROM mail.message_part_chunks WHERE blob_id = ${blob.id}::uuid`;
+    const [source] = await sql`SELECT source_blob_id FROM mail.message_contents WHERE id = ${fixture.id}::uuid`;
+    await sql`UPDATE mail.message_contents SET source_blob_id = ${blob.id}::uuid WHERE id = ${fixture.id}::uuid`;
+    const before = await sql`SELECT to_jsonb(c) AS conversation FROM mail.conversations c
+      JOIN mail.conversation_messages cm ON cm.conversation_id = c.id WHERE cm.message_id = ${fixture.id}::uuid`;
+    try {
+      for (let attempt = 0; attempt < 6; attempt++) {
+        expect(await repairMessageText({ messageId: fixture.id, retry: true })).toBe("failed");
+      }
+      const [current] = await sql`SELECT hydration_status, hydration_attempt, hydration_error_code
+        FROM mail.message_contents WHERE id = ${fixture.id}::uuid`;
+      expect(current).toEqual({ hydration_status: "complete", hydration_attempt: 5, hydration_error_code: "MIME_TEXT_REPAIR_FAILED" });
+      expect(
+        await sql`SELECT to_jsonb(c) AS conversation FROM mail.conversations c
+        JOIN mail.conversation_messages cm ON cm.conversation_id = c.id WHERE cm.message_id = ${fixture.id}::uuid`,
+      ).toEqual(before);
+    } finally {
+      await sql`UPDATE mail.message_contents SET source_blob_id = ${source!.source_blob_id}::uuid, hydration_error_code = NULL
+        WHERE id = ${fixture.id}::uuid`;
+    }
+  });
+
+  test("a cancelled reader releases its queued repair claim without changing the message state", async () => {
+    const fixture = hydrated[0]!;
+    await legacy(fixture);
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const held = withProcessingMemory({ weightBytes: MAIL_PROCESSING_MEMORY_BUDGET_BYTES, label: "test-hold" }, async () => {
+      started.resolve();
+      await release.promise;
+    });
+    await started.promise;
+    const controller = new AbortController();
+    const reading = getMessage({ context: { ...context, signal: controller.signal }, mailboxId, messageId: fixture.id });
+    void reading.catch(() => undefined);
+    try {
+      for (let tick = 0; tick < 1000 && processingMemoryState().waiting === 0; tick++) await Bun.sleep(1);
+      expect(processingMemoryState().waiting).toBe(1);
+      controller.abort(new Error("Reader disconnected"));
+      await expect(reading).rejects.toThrow("Reader disconnected");
+      expect(processingMemoryState().waiting).toBe(0);
+      const [current] = await sql`SELECT hydration_status, hydration_attempt, hydration_error_code, hydration_claim_id
+        FROM mail.message_contents WHERE id = ${fixture.id}::uuid`;
+      expect(current).toEqual({ hydration_status: "complete", hydration_attempt: 5, hydration_error_code: null, hydration_claim_id: null });
+    } finally {
+      controller.abort();
+      release.resolve();
+      await held;
+      await reading.catch(() => undefined);
+    }
+    expect(await repairMessageText({ messageId: fixture.id })).toBe("repaired");
+  });
+
+  const messageFromSource = async (source: Buffer, targetMailboxId: string) => {
+    const [message] = await sql<{ id: string }[]>`INSERT INTO mail.message_contents
+      (short_id, mailbox_id, message_id, internal_date, size_bytes, content_hash, hydration_status)
+      VALUES (${newShortId()}, ${targetMailboxId}::uuid, ${`<${newShortId()}@example.test>`}, ${new Date("2026-12-01T10:00:00Z")},
+        ${source.length}, ${newShortId().padEnd(64, "0")}, 'headers') RETURNING id`;
+    if (!message) throw new Error("Missing fixture message");
+    await hydrateMessageFromSource({ messageId: message.id, source: Readable.from([source]) });
+    return { id: message.id, source, token: "Synthetic" };
+  };
+
+  test.each(["apple", "gmx", "ios-nested"])(
+    "rebuilds the sanitized %s structure through the reader and maintenance command",
+    async (kind) => {
+      const outer = "Apple-Mail=_Aa12-34.56";
+      const imageBytes = kind === "gmx" ? Buffer.alloc(5.5 * 1024 * 1024, 0x61) : Buffer.from("synthetic image");
+      const image = [
+        "Content-Type: image/jpeg",
+        'Content-Disposition: attachment; filename="photo.jpg"',
+        "Content-Transfer-Encoding: base64",
+        "",
+        imageBytes
+          .toString("base64")
+          .match(/.{1,76}/g)!
+          .join("\r\n"),
+      ];
+      const html = [
+        "Content-Type: text/html; charset=utf-8",
+        "Content-Transfer-Encoding: quoted-printable",
+        "",
+        `<p>Synthetic ${kind} message. ${"An invented sentence. ".repeat(kind === "apple" ? 200 : 20)}</p>`
+          .match(/.{1,70}/g)!
+          .join("=\r\n"),
+      ];
+      const source = Buffer.from(
+        [
+          `Message-ID: <${newShortId()}@example.test>`,
+          "From: sender@example.test",
+          "To: reader@example.test",
+          "Subject: Synthetic structure",
+          "Date: Tue, 01 Dec 2026 10:00:00 +0000",
+          "Mime-Version: 1.0 (1.0)",
+          `Content-Type: multipart/${kind === "gmx" ? "mixed" : "alternative"};`,
+          ` boundary="${outer}"`,
+          ...(kind === "gmx" ? [] : ["Content-Transfer-Encoding: 7bit"]),
+          "",
+          `--${outer}`,
+          ...(kind === "ios-nested"
+            ? [
+                "Content-Type: text/plain; charset=utf-8",
+                "",
+                "",
+                `--${outer}`,
+                'Content-Type: multipart/mixed; boundary="Mixed.123"',
+                "",
+                "--Mixed.123",
+                ...html,
+                "--Mixed.123",
+                ...image,
+                "--Mixed.123",
+                ...html,
+                "--Mixed.123--",
+              ]
+            : html),
+          ...(kind === "gmx" ? [`--${outer}`, ...image] : []),
+          `--${outer}--`,
+          "",
+        ].join("\r\n"),
+      );
+      const structureMailbox = await createMailbox(context, { name: `Synthetic ${kind}` });
+      if (!structureMailbox.ok) throw new Error(structureMailbox.error.message);
+      const targetMailboxId = structureMailbox.data.id;
+      const fixture = await messageFromSource(source, targetMailboxId);
+      const original = await getMessage({ context, mailboxId: targetMailboxId, messageId: fixture.id });
+      if (!original.ok) throw new Error(original.error.message);
+      expect(original.data.plainText).toContain(`Synthetic ${kind} message.`);
+      const attachmentRows = () => sql`SELECT * FROM mail.attachments WHERE message_id = ${fixture.id}::uuid`;
+      const attachments = await attachmentRows();
+      await legacy(fixture);
+      resetProcessingMemoryHighWater();
+      const repaired = await getMessage({ context, mailboxId: targetMailboxId, messageId: fixture.id });
+      if (!repaired.ok) throw new Error(repaired.error.message);
+      expect(repaired.data.plainText).toContain(`Synthetic ${kind} message.`);
+      expect(await attachmentRows()).toEqual(attachments);
+      if (kind === "gmx")
+        expect(processingMemoryState().largestAloneBytes).toBe(
+          estimateHydrationWorkingSet({ sourceBytes: source.length, htmlBytes: source.length }),
+        );
+      await legacy(fixture);
+      resetProcessingMemoryHighWater();
+      const command = await createMailCommand({
+        context,
+        mailboxId: targetMailboxId,
+        input: { kind: "hydrate_missing", idempotencyKey: `text-${newShortId()}` },
+        enqueue: false,
+      });
+      if (!command.ok) throw new Error(command.error.message);
+      expect(await executeMaintenanceCommand(command.data.id, undefined, { enqueueWork: false })).toBe("confirmed");
+      // Verify the stored index/projection directly: no reader has opened this legacy state.
+      const [stored] = await sql`SELECT plain_text, hydration_status FROM mail.message_contents WHERE id = ${fixture.id}::uuid`;
+      expect(stored?.plain_text).toContain(`Synthetic ${kind} message.`);
+      expect(stored?.hydration_status).toBe("complete");
+      expect(await attachmentRows()).toEqual(attachments);
+      if (kind === "gmx")
+        expect(processingMemoryState().largestAloneBytes).toBe(
+          estimateHydrationWorkingSet({ sourceBytes: source.length, htmlBytes: source.length }),
+        );
+    },
+    60_000,
+  );
+
+  test("background repair traverses keyset pages without opening messages", async () => {
+    const mailbox = await createMailbox(context, { name: "Unopened legacy sources" });
+    if (!mailbox.ok) throw new Error(mailbox.error.message);
+    const [template] = await sql`SELECT source_blob_id, sanitized_html, size_bytes FROM mail.message_contents
+      WHERE id = ${hydrated[1]!.id}::uuid`;
+    const ids = await sql<{ id: string }[]>`INSERT INTO mail.message_contents
+      (short_id, mailbox_id, internal_date, content_hash, size_bytes, source_blob_id, sanitized_html, hydration_status)
+      SELECT substring(md5(index::text), 1, 6), ${mailbox.data.id}::uuid, ${new Date("2026-12-01T10:00:00Z")},
+        md5(index::text) || md5(index::text), ${template!.size_bytes}, ${template!.source_blob_id}::uuid,
+        ${template!.sanitized_html}, 'complete' FROM generate_series(1, 501) index RETURNING id`;
+    expect(ids).toHaveLength(501);
+    let heartbeats = 0;
+    const meter = await meterSql();
+    try {
+      const statements = await meter.during(async () => {
+        expect(
+          await repairMailboxMessageTexts({
+            mailboxId: mailbox.data.id,
+            heartbeat: async () => {
+              heartbeats++;
+            },
+          }),
+        ).toEqual({ textRepaired: 501, textFailed: 0 });
+      });
+      // The meter intentionally keeps only the first 120 characters of each statement.
+      const pages = statements.filter((statement) =>
+        statement.startsWith("SELECT mc.id FROM mail.message_contents mc WHERE mc.mailbox_id"),
+      );
+      expect(pages).toHaveLength(2);
+      expect(heartbeats).toBe(2);
+      const [remaining] = await sql`SELECT count(*)::int AS total,
+        count(*) FILTER (WHERE plain_text IS NULL)::int AS missing FROM mail.message_contents
+        WHERE mailbox_id = ${mailbox.data.id}::uuid`;
+      expect(remaining).toEqual({ total: 501, missing: 0 });
+    } finally {
+      await meter.close();
+    }
+  }, 120_000);
 });
