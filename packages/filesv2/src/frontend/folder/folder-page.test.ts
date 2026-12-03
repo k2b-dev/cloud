@@ -29,13 +29,26 @@ test("every level of a deep folder's way down holds the folder that leads on; de
       if (input.type === "directories") listed.push(at);
       // "a" holds "a/b" only on a later page; "a/b/c" cannot be read
       if (at === "a/b/c" && input.type === "directories") throw new Error("unavailable");
-      const items = at === "a" ? [folder("a/aa"), folder("a/ab")] : at === path ? [] : [folder(`${at ? `${at}/` : ""}${parts[at.split("/").filter(Boolean).length]}`)];
+      const items =
+        at === "a"
+          ? [folder("a/aa"), folder("a/ab")]
+          : at === path
+            ? []
+            : [folder(`${at ? `${at}/` : ""}${parts[at.split("/").filter(Boolean).length]}`)];
       return { base: werkstatt, path: at, items, next: at === "a" ? "cursor" : null, readme: null };
     },
     search: async () => {
       throw new Error("no search");
     },
-    activity: async () => ({ items: [], next: null, visibleCount: 0, batches: [], exhausted: true, scanLimitReached: false, searchLimitReached: false }),
+    activity: async () => ({
+      items: [],
+      next: null,
+      visibleCount: 0,
+      batches: [],
+      exhausted: true,
+      scanLimitReached: false,
+      searchLimitReached: false,
+    }),
     activeShareCount: async () => 0,
     preview: async () => {
       throw new Error("no preview");
@@ -51,7 +64,14 @@ test("every level of a deep folder's way down holds the folder that leads on; de
   const tree = new Map(props!.tree.map(([key, page]) => [key.split("\u0000")[1], page]));
   expect([...tree.keys()]).toEqual(["", "a", "a/b", "a/b/c", "a/b/c/d", "a/b/c/d/e", "a/b/c/d/e/f", "a/b/c/d/e/f/g"]);
   // a level whose first page lacks the way down holds it after its folders, and keeps its own continuation
-  expect(tree.get("a")).toEqual({ items: [{ name: "aa", path: "a/aa" }, { name: "ab", path: "a/ab" }, { name: "b", path: "a/b" }], next: "cursor" });
+  expect(tree.get("a")).toEqual({
+    items: [
+      { name: "aa", path: "a/aa" },
+      { name: "ab", path: "a/ab" },
+      { name: "b", path: "a/b" },
+    ],
+    next: "cursor",
+  });
   // a level that could not be read, and every level below the read ones, holds the way down alone
   expect(tree.get("a/b/c")).toEqual({ items: [{ name: "d", path: "a/b/c/d" }], next: TREE_RESTART });
   expect(tree.get("a/b/c/d/e/f/g")).toEqual({ items: [{ name: "h", path }], next: TREE_RESTART });

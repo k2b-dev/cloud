@@ -77,12 +77,25 @@ export const searchMore: SearchHit[] = [
 /** The second page of the folder, for the tiles' "Weitere laden". */
 export const folderMore: FileEntry[] = [entry("Zuschnitt Wange links.jpg", "2026-11-18T10:00:00Z", "felix", { size: 2_200_000 })];
 /** The things of "Aufmaß" in levels: a first page with more to come, and its second page. */
-export const levelFirst: FileEntry[] = [entry("Skizze Ecke.png", "2026-12-01T09:00:00Z", "felix", { size: 400_000, in: `${folder}/Aufmaß` })];
-export const levelMore: FileEntry[] = [entry("Skizze Wand.png", "2026-12-01T09:30:00Z", "felix", { size: 410_000, in: `${folder}/Aufmaß` })];
+export const levelFirst: FileEntry[] = [
+  entry("Skizze Ecke.png", "2026-12-01T09:00:00Z", "felix", { size: 400_000, in: `${folder}/Aufmaß` }),
+];
+export const levelMore: FileEntry[] = [
+  entry("Skizze Wand.png", "2026-12-01T09:30:00Z", "felix", { size: 410_000, in: `${folder}/Aufmaß` }),
+];
 
 const search = (q: string, items: SearchHit[] | null, next: string | null = null): FilesFolderProps["search"] => ({
   q,
-  result: items && { base: werkstatt, path: folder, items, next, query: q, scope: "tree", total: items.length + (next ? searchMore.length : 0), truncated: false },
+  result: items && {
+    base: werkstatt,
+    path: folder,
+    items,
+    next,
+    query: q,
+    scope: "tree",
+    total: items.length + (next ? searchMore.length : 0),
+    truncated: false,
+  },
 });
 const searched = (q: string) => ({ ...folderSearchQuery("de").reset(), search: q });
 
@@ -92,10 +105,11 @@ export const folderStates: Record<string, () => FilesFolderProps> = {
   "ordner-baum": () => props("tree"),
   // a grid whose folder has a second page
   "ordner-raster-mehr": () =>
-    props("grid", { directory: { base: werkstatt, path: folder, items: folderEntries, next: "p2", actions: { create: true }, readme: null } }),
+    props("grid", {
+      directory: { base: werkstatt, path: folder, items: folderEntries, next: "p2", actions: { create: true }, readme: null },
+    }),
   // levels in an order of the person's own: a folder's things load in the same order
-  "ordner-baum-geaendert": () =>
-    props("tree", { state: { ...folderQuery("de").reset(), sort: { field: "modified", direction: "desc" } } }),
+  "ordner-baum-geaendert": () => props("tree", { state: { ...folderQuery("de").reset(), sort: { field: "modified", direction: "desc" } } }),
   // the way down to the folder stands alone where its folders were not read: they load beside it
   "ordner-tief": () =>
     props("list", {

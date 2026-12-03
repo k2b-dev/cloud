@@ -186,7 +186,8 @@ const open = async (state: string, width: number, height: number) => {
       calls.push(`entries?${url.searchParams}`);
       const at = url.searchParams.get("path") ?? "";
       const after = url.searchParams.get("after");
-      if (failing.delete(`entries:${at}:${after ?? ""}`)) return route.fulfill({ status: 503, contentType: "application/json", body: "{}" });
+      if (failing.delete(`entries:${at}:${after ?? ""}`))
+        return route.fulfill({ status: 503, contentType: "application/json", body: "{}" });
       if (at === folders.folderPath && after === "p2") return json({ items: folders.folderMore, next: null });
       if (at === `${folders.folderPath}/Aufmaß`)
         return json(after === "c2" ? { items: folders.levelMore, next: null } : { items: folders.levelFirst, next: "c2" });
@@ -421,7 +422,8 @@ const liveFolder = async (state: string, width = 1440) => {
   await settled(opened.page);
   return opened;
 };
-const shown = (page: Page, text: string) => page.getByText(text, { exact: true }).filter({ visible: true }).first().waitFor({ state: "visible" });
+const shown = (page: Page, text: string) =>
+  page.getByText(text, { exact: true }).filter({ visible: true }).first().waitFor({ state: "visible" });
 
 test("a search the server could not read asks again, shows its hits with their folders and pages on in its own order", async () => {
   failing.add("search:");

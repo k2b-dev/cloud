@@ -50,7 +50,15 @@ const spies = [
     searched.push(input);
     return { ...directory, items: folders.searchHits, query: input.q ?? "", scope: "tree", total: 3, truncated: false };
   }),
-  spyOn(filesService, "activity").mockResolvedValue({ items: [], next: null, visibleCount: 0, batches: [], exhausted: true, scanLimitReached: false, searchLimitReached: false }),
+  spyOn(filesService, "activity").mockResolvedValue({
+    items: [],
+    next: null,
+    visibleCount: 0,
+    batches: [],
+    exhausted: true,
+    scanLimitReached: false,
+    searchLimitReached: false,
+  }),
   spyOn(filesService, "activeShareCount").mockResolvedValue(0),
 ];
 afterAll(() => {
@@ -75,13 +83,16 @@ const server = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>(
     await next();
   })
   .get("/app/filesv2", ...page);
-const request = (search: URLSearchParams | string) =>
-  server.request(`/app/filesv2?${search}`, { headers: { "accept-language": "de" } });
+const request = (search: URLSearchParams | string) => server.request(`/app/filesv2?${search}`, { headers: { "accept-language": "de" } });
 /** The folder's own parameters of its address, as the island writes them. */
 const own = (layout?: string) => new URLSearchParams({ base: "werkstatt", path: folders.folderPath, ...(layout ? { layout } : {}) });
 
 test("an order, a kind and a layout of the v2 address reach the folder's listing and come back the same", async () => {
-  const state = { ...folderQuery("de").reset(), sort: { field: "modified" as const, direction: "desc" as const }, filters: { type: "files" as const } };
+  const state = {
+    ...folderQuery("de").reset(),
+    sort: { field: "modified" as const, direction: "desc" as const },
+    filters: { type: "files" as const },
+  };
   const search = folderQuery("de").serialize(state, own("grid"));
   const response = await request(search);
   expect(response.status).toBe(200);
@@ -109,7 +120,9 @@ test("values the v2 list does not know fall back to its defaults; a path beyond 
     new URLSearchParams({ base: "werkstatt", path: folders.folderPath, sort: "bogus.sideways", type: "nope", layout: "spiral" }),
   );
   expect(response.status).toBe(200);
-  expect(listed.filter((input) => input.path === folders.folderPath)).toEqual([expect.objectContaining({ sort: "name", order: "asc", type: "all" })]);
+  expect(listed.filter((input) => input.path === folders.folderPath)).toEqual([
+    expect.objectContaining({ sort: "name", order: "asc", type: "all" }),
+  ]);
   expect((await request(new URLSearchParams({ base: "werkstatt", path: "x".repeat(4097) }))).status).toBe(400);
 });
 

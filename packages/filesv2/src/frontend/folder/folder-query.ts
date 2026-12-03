@@ -44,7 +44,10 @@ export const folderSearchQuery = (locale: string) => {
   const { t, declaration, sorts } = shared(locale);
   return defineListQuery({
     ...declaration,
-    sort: { options: { relevance: { label: t.byRelevance, directions: ["desc"] }, ...sorts }, default: { field: "relevance", direction: "desc" } },
+    sort: {
+      options: { relevance: { label: t.byRelevance, directions: ["desc"] }, ...sorts },
+      default: { field: "relevance", direction: "desc" },
+    },
   });
 };
 
@@ -56,7 +59,8 @@ export type FolderListState = ListQueryStateOf<ReturnType<typeof folderSearchQue
 /** The folder's own state: a search's order (relevance) is no folder's, so it falls back to the folder's default. */
 export const folderState = (state: FolderListState): FolderState => ({
   ...state,
-  sort: state.sort.field === "relevance" ? { field: "name", direction: "asc" } : { field: state.sort.field, direction: state.sort.direction },
+  sort:
+    state.sort.field === "relevance" ? { field: "name", direction: "asc" } : { field: state.sort.field, direction: state.sort.direction },
 });
 /** A folder's state as the address holds it, beside a search's. */
 export const listState = (state: FolderState): FolderListState => ({

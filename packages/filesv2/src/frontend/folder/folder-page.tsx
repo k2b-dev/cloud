@@ -115,7 +115,10 @@ export async function loadFolder(
     const read = listed[index];
     if (!read) return [treeKey(base.id, level), { items: [leads], next: TREE_RESTART }];
     const items = read.items.map(({ name, path }) => ({ name, path }));
-    return [treeKey(base.id, level), { items: items.some((item) => item.path === leads.path) ? items : [...items, leads], next: read.next }];
+    return [
+      treeKey(base.id, level),
+      { items: items.some((item) => item.path === leads.path) ? items : [...items, leads], next: read.next },
+    ];
   });
   const readme =
     directory?.readme && !q

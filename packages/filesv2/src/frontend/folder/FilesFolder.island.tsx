@@ -46,7 +46,9 @@ export default function FilesFolder(props: FilesFolderProps) {
   };
   const href = (state: FolderListState, layout: FolderLayout = props.layout, path = props.path) =>
     `/app/filesv2?${
-      state.search ? searchQuery().serialize(state, pageParams(path, layout)) : listQuery().serialize(folderState(state), pageParams(path, layout))
+      state.search
+        ? searchQuery().serialize(state, pageParams(path, layout))
+        : listQuery().serialize(folderState(state), pageParams(path, layout))
     }`;
   /** The list's state without its search, in the folder's own order. */
   const unsearched = () => listState(folderState({ ...props.state, search: undefined }));
@@ -76,7 +78,10 @@ export default function FilesFolder(props: FilesFolderProps) {
           },
           { init: { signal } },
         )
-      : await apiClient.bases[":baseId"].entries.$get({ param: { baseId: props.base.id }, query: { ...listing(), path, ...after } }, { init: { signal } });
+      : await apiClient.bases[":baseId"].entries.$get(
+          { param: { baseId: props.base.id }, query: { ...listing(), path, ...after } },
+          { init: { signal } },
+        );
     if (!response.ok) await apiFailure(response, t().more);
     return response.json();
   };
@@ -206,7 +211,11 @@ export default function FilesFolder(props: FilesFolderProps) {
       title: t().layout,
       items: layouts
         .filter((item) => !(props.search && item === "tree"))
-        .map((item) => ({ label: layoutWord(item), value: item, icon: item === "grid" ? "layout-grid" : item === "tree" ? "list-tree" : "list" })),
+        .map((item) => ({
+          label: layoutWord(item),
+          value: item,
+          icon: item === "grid" ? "layout-grid" : item === "tree" ? "list-tree" : "list",
+        })),
       choice: layout(),
       onChoose: (value: string) => {
         const chosen = layouts.find((item) => item === value);

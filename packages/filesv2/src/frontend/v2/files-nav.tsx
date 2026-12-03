@@ -32,7 +32,9 @@ export function FilesNav(props: {
   bases: readonly BaseSummary[];
   shareCount: number | null;
   /** A page of its own, or the open folder: the tree then shows its way down, already loaded, with it current. */
-  current: FilesPlace | { baseId: string; path: string; pages: readonly (readonly [string, { items: TreeFolder[]; next: string | null }])[] };
+  current:
+    | FilesPlace
+    | { baseId: string; path: string; pages: readonly (readonly [string, { items: TreeFolder[]; next: string | null }])[] };
 }) {
   const t = useStartMessages();
   const locale = useLocale();
@@ -47,7 +49,10 @@ export function FilesNav(props: {
   const loadFolders = async (key: string, after?: string) => {
     const { baseId, path } = splitKey(key);
     const from = after === TREE_RESTART ? undefined : after;
-    const response = await apiClient.bases[":baseId"].entries.$get({ param: { baseId }, query: { path, after: from, type: "directories" } });
+    const response = await apiClient.bases[":baseId"].entries.$get({
+      param: { baseId },
+      query: { path, after: from, type: "directories" },
+    });
     if (!response.ok) throw new Error(String(response.status));
     const page = await response.json();
     setChildren((current) => {
