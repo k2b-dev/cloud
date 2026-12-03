@@ -65,10 +65,7 @@ export default function ToolsScreen(props: {
   );
   const groups = (): NavGroup[] => [
     {
-      items: [
-        { label: t().overview, icon: "layout-grid", href: "/tools", current: !props.tool },
-        { label: toolSearchMessages.resolve([locale()]).t.searchTools, icon: "search", onClick: () => void search() },
-      ],
+      items: [{ label: t().overview, icon: "layout-grid", href: "/tools", current: !props.tool }],
     },
     ...categoryOrder.map((category) => ({
       label: registry().categories[category].label,
@@ -81,7 +78,16 @@ export default function ToolsScreen(props: {
     <>
       <V2WorkspaceNavigation label={open()?.name ?? t().appName} groups={groups()} />
       <Workspace
-        sidebar={<Nav title={t().appName} icon="tools" primary={props.headless ? props.primary : undefined} groups={groups()} />}
+        sidebar={
+          <Nav
+            title={t().appName}
+            icon="tools"
+            // the search of Tools (the Cloud search scoped to Tools) beside the main action at the top (head rule, 29.11.)
+            actions={[{ label: toolSearchMessages.resolve([locale()]).t.searchTools, icon: "search", onClick: () => void search() }]}
+            primary={props.headless ? props.primary : undefined}
+            groups={groups()}
+          />
+        }
         head={
           props.headless ? undefined : (
             <Bar

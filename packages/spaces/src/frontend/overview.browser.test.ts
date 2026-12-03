@@ -246,7 +246,7 @@ describe("the Spaces home on v2", () => {
           });
         }),
       );
-      await tab.locator('[data-k2-part="Nav"]').getByText("Search Spaces", { exact: true }).click();
+      await tab.locator('[data-k2-part="Nav"]').getByRole("button", { name: "Search Spaces", exact: true }).click();
       await tab.waitForFunction(() => (window as unknown as { searchOpened?: boolean }).searchOpened === true);
       expect(opened).toEqual([{ scope: { appId: "spaces", label: "Spaces", icon: "ti ti-layout-kanban" } }]);
       expect(errors).toEqual([]);
