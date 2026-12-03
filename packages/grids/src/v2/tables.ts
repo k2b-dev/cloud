@@ -52,7 +52,7 @@ export type RulesChange = { version: number; rules: TableRules };
 const VERSIONS = 50;
 
 /** Who changes the schema, as the engine stores it. */
-const engineActor = (caller: BaseCaller) => ({ id: actorIdOf(caller.accessSubject) });
+const engineActor = (caller: BaseCaller) => ({ id: actorIdOf(caller.actor) });
 
 /** Engine refusals as answers: what the caller can resolve is a conflict, what the base cannot do now is unavailable. */
 const refused = (error: unknown): Result<never> => {

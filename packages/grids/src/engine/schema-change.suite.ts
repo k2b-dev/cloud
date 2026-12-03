@@ -164,6 +164,23 @@ export function schemaChangeSuite(host: Host) {
       expect((await base.get("entry", id))!.state).toBe("final");
     });
 
+    for (const recreate of [false, true])
+      test(`record IDs retain their history after ${recreate ? "recreating a table" : "deleting its highest record"}`, async () => {
+        const base = await empty();
+        await apply(base, withTables(base.schema.version, customers));
+        const first = await base.insert(anna, "customer", { name: "Mia" });
+        if (recreate) {
+          await apply(base, withTables(base.schema.version));
+          await apply(base, withTables(base.schema.version, customers));
+        } else await base.delete(anna, "customer", first);
+        const history = await base.audit("customer", first);
+        const second = await base.insert(ben, "customer", { name: "Tom" });
+        expect(second).toBeGreaterThan(first);
+        expect(await base.audit("customer", first)).toEqual(history);
+        expect(await base.audit("customer", second)).toHaveLength(1);
+        expect(JSON.parse(String((await base.audit("customer", second))[0]!.after))).toMatchObject({ name: "Tom" });
+      });
+
     test("rules of a table others point to change without rebuilding it", async () => {
       const { base, mia } = await seeded();
       const more = withFields(customers, [
