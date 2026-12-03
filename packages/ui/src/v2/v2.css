@@ -9134,13 +9134,13 @@
   display: flex;
 }
 
-/* The one look of the floating bars (SelectionBar, UnsavedBar, ActionBar; approved mockup cloud-dev/selection-bar v8 and
-   the maintainer's decision of 02.12.): light, the app's colour with a 1 px edge a step darker and the float shadow;
+/* The one look of the floating bars (SelectionBar, UnsavedBar, ActionBar, and an app's own floating toolbar with the
+   class `k2-floatbar`; approved mockup cloud-dev/selection-bar v8 and the maintainer's decision of 02.12.): light, the app's colour with a 1 px edge a step darker and the float shadow;
    dark, a light grey (n600) with the darkest ink (n50). Their words, symbols and keys take the ink that reads on the
    surface, white or black by its luminance, so any app colour keeps 4.5:1; the filled action is that ink with the
    surface's colour as its words. Each bar is concentric: its radius is that of the button in its corner plus the room
    around it (16, 14 or 12 px). */
-.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) {
+.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) {
   /* without relative colours (an older browser) the light bar is the neutral one of the mockup's variant C */
   --k2-bar-bg: var(--k2-n800);
   --k2-bar-ink: var(--k2-n50);
@@ -9155,7 +9155,7 @@
    black above it, so both stand at 4.5:1 or more at the turn (Y 0.179). Only black or white: `sign` picks one, never a
    grey between them near the turn. */
 @supports (color: color(from red srgb r g b)) {
-  .k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) {
+  .k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) {
     --k2-bar-bg: var(--k2-app, var(--k2-blue));
     /* shadow-tokens: allow a colour reckoned from the surface's channels, not a shadow */
     --k2-bar-ink: color(
@@ -9169,45 +9169,45 @@
   }
 }
 @media screen {
-  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar),
-  .k2-ui.dark :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar),
-  .k2-ui[data-theme="dark"] :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) {
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar),
+  .k2-ui.dark :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar),
+  .k2-ui[data-theme="dark"] :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) {
     --k2-bar-bg: var(--k2-n600);
     --k2-bar-ink: var(--k2-n50);
     --k2-bar-bad: color-mix(in srgb, var(--k2-bad) 25%, var(--k2-n50));
     box-shadow: var(--k2-float);
   }
   /* in dark the filled action keeps the page's primary, as the mockup draws it */
-  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) .k2-btn[data-variant="primary"],
-  .k2-ui.dark :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) .k2-btn[data-variant="primary"],
-  .k2-ui[data-theme="dark"] :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) .k2-btn[data-variant="primary"] {
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) .k2-btn[data-variant="primary"],
+  .k2-ui.dark :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) .k2-btn[data-variant="primary"],
+  .k2-ui[data-theme="dark"] :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) .k2-btn[data-variant="primary"] {
     border-color: var(--k2-primary);
     background: var(--k2-primary);
     color: var(--k2-primary-ink);
   }
 }
-.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) .k2-btn:not([data-variant="primary"]) {
+.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) .k2-btn:not([data-variant="primary"]) {
   border-color: transparent;
   background: transparent;
   color: var(--k2-bar-ink);
 }
-.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) .k2-btn:not([data-variant="primary"]) > .k2-icon {
+.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) .k2-btn:not([data-variant="primary"]) > .k2-icon {
   color: var(--k2-bar-quiet);
 }
-.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) .k2-btn:not([data-variant="primary"], :disabled):hover {
+.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) .k2-btn:not([data-variant="primary"], :disabled):hover {
   background: color-mix(in srgb, var(--k2-bar-ink) 14%, transparent);
 }
-.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) .k2-btn[data-variant="primary"] {
+.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) .k2-btn[data-variant="primary"] {
   border-color: var(--k2-bar-ink);
   background: var(--k2-bar-ink);
   color: var(--k2-bar-bg);
 }
-.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) .k2-btn:focus-visible {
+.k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) .k2-btn:focus-visible {
   box-shadow: 0 0 0 2px var(--k2-bar-bg), 0 0 0 4px var(--k2-bar-ink);
 }
 /* with forced colours the shadows are gone: the focus is an outline in the system's colour */
 @media (forced-colors: active) {
-  .k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) .k2-btn:focus-visible {
+  .k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) .k2-btn:focus-visible {
     outline: 2px solid Highlight;
     outline-offset: 2px;
   }

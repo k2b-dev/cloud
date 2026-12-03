@@ -48,12 +48,62 @@
   top: -20px;
   margin: -44px 16px 0;
   padding: 0 6px;
-  border: 1px solid var(--k2-line);
-  border-radius: 22px;
-  background: var(--k2-surface);
-  box-shadow: var(--k2-float);
+  border: 0;
+  /* Its surface, edge, shadow and ink are those of every floating bar (@k2b/ui `k2-floatbar` in the markup). Concentric:
+     the radius of a 32 px control in its corner and the 6 px around it. */
+  border-radius: calc(var(--k2-r-control) + 6px);
   white-space: nowrap;
   pointer-events: auto;
+}
+/* its controls in the control radius, also over @k2b/ui's round pill buttons (the same selector, outside its menus) */
+.nb-note .nb-pill :is(.k2b-button, .nb-room-style, .nb-room-tool, .nb-done),
+.nb-note .nb-pill .k2b-button:not(.k2b-pill :is([popover], [role="menu"], [role="dialog"]) .k2b-button) {
+  border-radius: var(--k2-r-control);
+}
+/* Floating, the controls take the bar's ink: words and symbols, a hover and a pressed state reckoned from it, so they
+   read on any app colour; a menu or panel that opens from the bar keeps its own words. Docked (below) they stay the
+   page's. */
+@container k2b-app-area (min-width: 75rem) {
+  .nb-note .nb-pill :is(.k2b-button, .nb-room-style, .nb-room-tool, .nb-det, .nb-done),
+  .nb-note .nb-pill-tools-room {
+    color: var(--k2-bar-ink);
+  }
+  .nb-note .nb-pill :is(.k2b-button, .nb-room-style, .nb-room-tool, .nb-det) i {
+    color: var(--k2-bar-quiet);
+  }
+  .nb-note .nb-pill :is(.k2b-button, .nb-det):not(:disabled):hover {
+    background: color-mix(in srgb, var(--k2-bar-ink) 14%, transparent);
+  }
+  .nb-note .nb-pill :is(.k2b-button[aria-pressed="true"], .k2b-button[aria-expanded="true"], .nb-det[aria-pressed="true"]) {
+    background: color-mix(in srgb, var(--k2-bar-ink) 22%, transparent);
+    color: var(--k2-bar-ink);
+  }
+  .nb-note .nb-pill :is(.k2b-button, .nb-det, .nb-seg a):focus-visible {
+    outline: 2px solid var(--k2-bar-ink);
+    outline-offset: 2px;
+    box-shadow: none;
+  }
+  .nb-note .nb-pill .nb-sep {
+    background: color-mix(in srgb, var(--k2-bar-ink) 30%, transparent);
+  }
+  .nb-note .nb-pill .nb-seg {
+    background: color-mix(in srgb, var(--k2-bar-ink) 12%, transparent);
+  }
+  .nb-note .nb-pill .nb-seg a {
+    color: var(--k2-bar-quiet);
+  }
+  .nb-note .nb-pill .nb-seg a:hover {
+    color: var(--k2-bar-ink);
+  }
+  /* the view shown: the bar's ink as its ground and the bar's colour as its words, as a floating bar's filled action */
+  .nb-note .nb-pill .nb-seg a[aria-current] {
+    background: var(--k2-bar-ink);
+    color: var(--k2-bar-bg);
+    box-shadow: none;
+  }
+  .nb-note .nb-pill :is([popover], [role="menu"], [role="listbox"], [role="dialog"]) {
+    color: var(--k2-text);
+  }
 }
 .nb-note .nb-pill .nb-pill-tools {
   display: flex;
@@ -139,7 +189,7 @@
   height: 32px;
   padding: 2px;
   box-sizing: border-box;
-  border-radius: 16px;
+  border-radius: var(--k2-r-control);
   background: var(--k2-n100);
 }
 .nb-note .nb-seg a {
@@ -148,7 +198,8 @@
   gap: 6px;
   height: 28px;
   padding: 0 11px;
-  border-radius: 14px;
+  /* concentric in its track: the track's radius less its 2 px */
+  border-radius: calc(var(--k2-r-control) - 2px);
   font: var(--k2-t-row);
   font-weight: 500;
   color: var(--k2-n600);
@@ -177,7 +228,7 @@
   height: 32px;
   padding: 0 12px;
   border: 0;
-  border-radius: 16px;
+  border-radius: var(--k2-r-control);
   background: none;
   font: var(--k2-t-row);
   font-weight: 500;
@@ -235,6 +286,13 @@
 
 /* ── narrower: the pill becomes a bar docked to the note's bottom edge, a line above it, no shadow ── */
 @container k2b-app-area (max-width: 74.99rem) {
+  /* docked it floats no more: the page's surface, words and line, not the floating bar's (asked as closely as the
+     floating bar's look asks for the pill) */
+  .nb-note .nb-pillrow > .nb-pill.k2b-pill {
+    background: var(--k2-surface);
+    color: var(--k2-text);
+    box-shadow: inset 0 1px 0 var(--k2-line);
+  }
   .nb-note .nb-pill.k2b-pill {
     --k2b-pill-control: 34px;
     align-self: stretch;
@@ -285,6 +343,8 @@
     height: 44px;
     margin: -44px 0 0;
     padding: 0 8px;
+  }
+  .nb-note .nb-pillrow > .nb-pill.k2b-pill {
     background: var(--k2-n100);
   }
   /* While the note or the pill has focus, never while the round button has it (it opens the sheet). */
@@ -383,4 +443,31 @@
    the dialog's text edge like the fields and rows around it. The dialog stands outside `.nb-note`. */
 .nb-attach-drop {
   padding-inline: var(--k2-edge);
+}
+
+/* ── the bar of a stopped sync (sync-ended.tsx), which takes the pills' place ── */
+/* It floats as every floating bar does (@k2b/ui `k2-floatbar`): the app's colour in light with the ink that reads on
+   it, its edge and shadow, not the red surface; the stopped state is its words and its sign, in the bar's own colour
+   for what went wrong. Its 1 px edge becomes room inside it (the edge is the floating bar's ring), so its height is the
+   pills' it replaces. Concentric: the radius of its controls and the room around them. */
+.k2b-ui .notebooks-editor-toolbar[data-sync-ended] .k2b-toolbar[data-variant="floating"][data-tone="danger"] {
+  border-width: 0;
+  padding: calc(var(--k2b-pill-inset) + 1px);
+  border-radius: calc(var(--k2-r-control) + var(--k2b-pill-inset) + 1px);
+  background: var(--k2-bar-bg);
+  color: var(--k2-bar-ink);
+}
+.k2b-ui .notebooks-editor-toolbar[data-sync-ended] .k2b-toolbar[data-variant="floating"][data-tone="danger"] .k2b-toolbar__label i {
+  color: var(--k2-bar-bad);
+}
+.k2b-ui .notebooks-editor-toolbar[data-sync-ended] .k2b-toolbar[data-variant="floating"][data-tone="danger"] .k2b-button {
+  border-radius: var(--k2-r-control);
+  color: var(--k2-bar-ink);
+}
+.k2b-ui .notebooks-editor-toolbar[data-sync-ended] .k2b-toolbar[data-variant="floating"][data-tone="danger"] .k2b-button:not(:disabled, [aria-disabled="true"]):hover {
+  background: color-mix(in srgb, var(--k2-bar-ink) 14%, transparent);
+}
+.k2b-ui .notebooks-editor-toolbar[data-sync-ended] .k2b-toolbar[data-variant="floating"][data-tone="danger"] .k2b-button:focus-visible {
+  outline: 2px solid var(--k2-bar-ink);
+  outline-offset: 2px;
 }

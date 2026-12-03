@@ -1589,6 +1589,14 @@ For a button whose only deed is its menu, use `Menu` with words or an
   surface (white or black, 4.5:1 for any app colour), and the filled action
   is that ink with the surface's colour as its words. Each is concentric:
   its radius is that of the button in its corner plus the room around it.
+  An app's own floating toolbar (an editor's formatting pill) takes the
+  same look with the class `k2-floatbar`: surface, edge, shadow and the
+  variables `--k2-bar-bg`, `--k2-bar-ink`, `--k2-bar-quiet` and
+  `--k2-bar-bad` for its own controls, light and dark. Its radius stays the
+  app's: `--k2-r-control` for its controls and that plus their inset for
+  the bar. `readFloatingBars(page, parts)` from `@k2b/ui/v2/testing` checks
+  one look, contrast and concentric corners in a browser test. A bar docked
+  to an edge does not float and keeps the page's surface.
 - `useToast()`: call it in the component, then
   `toast("In „Lieferanten“ verschoben", { undo: moveBack, status: "ok" })`.
   The returned id goes to `toast.dismiss(id)` to close only that toast without running its action, even before the Workspace loads; gone or unknown ids do nothing.

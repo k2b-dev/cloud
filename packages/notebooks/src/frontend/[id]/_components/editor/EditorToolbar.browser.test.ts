@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
+import { readFloatingBars } from "@k2b/ui/v2/testing";
 import { type Browser, type BrowserContextOptions, type Page, devices as playwrightDevices } from "playwright";
 import { browserName, hoverInPlace, launchBrowser } from "../../../../../../ui/test/browser";
 
@@ -186,7 +187,73 @@ for (const width of [1440, 900])
     }
   });
 
-// The note's pill is 44 px with its controls centred in it, on the phone too while the note has focus. The red pill
+// The note's floating pill and the bar of a stopped sync wear the one look of the floating bars (@k2b/ui `k2-floatbar`,
+// the same contract as packages/ui floating-bars.browser.test.ts): light in the app's colour, dark in n600, every word
+// and symbol readable on it, concentric. Docked (below 1200 px) the pill is part of the note's edge, not floating.
+const pillParts = {
+  bars: ".nb-pill.k2-floatbar, .k2b-toolbar.k2-floatbar",
+  controls: ".k2b-button, .nb-det, .nb-seg",
+  words: ".nb-det-word, .nb-seg a:not([aria-current]) .nb-seg-word, .k2b-toolbar__label",
+  marks: ".k2b-button i, .nb-det i, .nb-seg a:not([aria-current]) i",
+  filled: ".nb-seg a[aria-current]",
+};
+const expectFloating = async (page: Page, app: string, theme: "light" | "dark") => {
+  const found = await readFloatingBars(page, pillParts);
+  expect(found.length).toBeGreaterThan(0);
+  for (const one of found) {
+    if (theme === "light") {
+      const painted = await page.evaluate((color) => {
+        const probe = document.createElement("span");
+        probe.style.color = color;
+        document.body.append(probe);
+        const value = getComputedStyle(probe).color;
+        probe.remove();
+        return value;
+      }, app);
+      expect({ app, ground: one.look[0] }).toEqual({ app, ground: painted });
+    }
+    expect({ app, theme, top: Math.round(one.top) }).toEqual({ app, theme, top: Math.round(one.right) });
+    expect({ app, theme, radius: one.radius }).toEqual({ app, theme, radius: one.cornerRadius + Math.round(one.right) });
+    expect({ app, theme, words: one.words >= 4.5, marks: one.marks >= 3, filled: (one.filled ?? 9) >= 4.5 }).toEqual({
+      app,
+      theme,
+      words: true,
+      marks: true,
+      filled: true,
+    });
+  }
+};
+// Notebooks' yellow, a teal and a blue (#0079c9 stands at the turn between black and white ink)
+for (const [app, theme] of [
+  ["#eab308", "light"],
+  ["#0f766e", "light"],
+  ["#0079c9", "light"],
+  ["#eab308", "dark"],
+] as const)
+  test(`at 1440 px in ${app} ${theme} the floating pill and the bar of a stopped sync wear the floating bars' look`, async () => {
+    const page = await open({ viewport: { width: 1440, height: 800 } }, { shell: true });
+    try {
+      await page.evaluate(
+        ([app, theme]) => {
+          document.body.style.setProperty("--k2-app", app);
+          if (theme === "dark") document.documentElement.classList.replace("light", "dark");
+        },
+        [app, theme] as const,
+      );
+      await load(page, fullNote);
+      await expectFloating(page, app, theme);
+      await page.evaluate(async () => {
+        window.toolbarHarness.endSync("RESYNC_REQUIRED", true, true);
+        await window.toolbarHarness.settle();
+      });
+      await page.locator('.k2b-toolbar.k2-floatbar[data-tone="danger"]').waitFor();
+      await expectFloating(page, app, theme);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+// The note's pill is 44 px with its controls centred in it, on the phone too while the note has focus. The bar of a stopped sync
 // that replaces it keeps the same space around its controls on every side (@k2b/ui `--k2b-pill-control` and
 // `--k2b-pill-inset`); the PdfViewer bar has the same 38 px (packages/ui pdf-viewer.browser.test.ts).
 for (const [name, device] of Object.entries(devices))
@@ -969,7 +1036,7 @@ describe.each(Object.entries(devices))("sync ended toolbar layout (%s)", (_name,
             const style = getComputedStyle(row);
             const content = box.width - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
             return {
-              // One red pill spans the row and keeps the floating height; its first action (copy or sign in) stays.
+              // One bar of the stopped state spans the row and keeps the floating height; its first action (copy or sign in) stays.
               spansRow: Math.abs(pillBox.width - content) <= 1,
               // Every control, the wrapped navigation and Details toggles too, has the pill's one round size.
               sameControls: Array.from(pill.querySelectorAll<HTMLElement>(".k2b-button"))
@@ -983,7 +1050,17 @@ describe.each(Object.entries(devices))("sync ended toolbar layout (%s)", (_name,
                 const main = pill.querySelector<HTMLElement>(".k2b-toolbar__label-main")!;
                 return main.scrollWidth <= main.clientWidth;
               })(),
-              red: getComputedStyle(pill).backgroundColor === "rgb(254, 242, 242)",
+              // the floating bars' look (k2-floatbar): its surface is the bar's colour, not a red one
+              floating: (() => {
+                const probe = document.createElement("span");
+                probe.style.background = "var(--k2-bar-bg)";
+                pill.append(probe);
+                const bar = getComputedStyle(probe).backgroundColor;
+                probe.remove();
+                return (
+                  pill.classList.contains("k2-floatbar") && bar !== "rgba(0, 0, 0, 0)" && getComputedStyle(pill).backgroundColor === bar
+                );
+              })(),
               firstShown: first.getClientRects().length > 0,
               pageFits: document.documentElement.scrollWidth <= innerWidth,
               // Phones hide the navigation button (the header's menu takes its place); every shown control fits.
@@ -1006,7 +1083,7 @@ describe.each(Object.entries(devices))("sync ended toolbar layout (%s)", (_name,
             spansRow: true,
             sameControls: true,
             stateWhole: true,
-            red: true,
+            floating: true,
             firstShown: true,
             pageFits: true,
             controlsFit: true,
