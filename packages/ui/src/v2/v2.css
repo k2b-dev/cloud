@@ -10785,24 +10785,24 @@
   min-height: var(--k2-h-row3);
 }
 .k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])) > .k2-row:is([data-mark], [data-avatar]):not([data-lines="1"]) > .k2-row-lead,
-.k2-ui .k2-virtual:not([data-marked]):is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row:is([data-mark], [data-avatar]) > .k2-row-lead {
+.k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row:is([data-mark], [data-avatar]) > .k2-row-lead {
   width: 32px;
 }
 .k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])) > .k2-row:is([data-mark], [data-avatar]):not([data-lines="1"]) > .k2-row-lead > :is(.k2-mk, .k2-av),
-.k2-ui .k2-virtual:not([data-marked]):is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row:is([data-mark], [data-avatar]) > .k2-row-lead > :is(.k2-mk, .k2-av) {
+.k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row:is([data-mark], [data-avatar]) > .k2-row-lead > :is(.k2-mk, .k2-av) {
   width: 32px;
   height: 32px;
 }
 .k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])) > .k2-row[data-mark]:not([data-lines="1"]) > .k2-row-lead > .k2-mk,
-.k2-ui .k2-virtual:not([data-marked]):is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row[data-mark] > .k2-row-lead > .k2-mk {
+.k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row[data-mark] > .k2-row-lead > .k2-mk {
   border-radius: 8px;
 }
 .k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])) > .k2-row[data-mark]:not([data-lines="1"]) > .k2-row-lead > .k2-mk > .k2-icon,
-.k2-ui .k2-virtual:not([data-marked]):is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row[data-mark] > .k2-row-lead > .k2-mk > .k2-icon {
+.k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row[data-mark] > .k2-row-lead > .k2-mk > .k2-icon {
   font-size: 18px;
 }
 .k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])) > .k2-row[data-avatar]:not([data-lines="1"]) > .k2-row-lead > .k2-av,
-.k2-ui .k2-virtual:not([data-marked]):is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row[data-avatar] > .k2-row-lead > .k2-av {
+.k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row[data-avatar] > .k2-row-lead > .k2-av {
   font-size: 12px;
 }
 

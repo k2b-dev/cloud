@@ -74,29 +74,31 @@ const rows = (page: Page) =>
   );
 
 for (const place of places) {
-  test(`${place.name}: every row of a virtual list of two lines is its slot, with one second line and a face of 32`, async () => {
-    await withPage(place, "virtual", async (page) => {
-      const found = await rows(page);
-      console.info("dense virtual", place.name, JSON.stringify(found));
-      expect(found).toHaveLength(6);
-      for (const row of found) {
-        // the declared slot of two lines: 52 px and its line
-        expect(row.slot).toBe(53);
-        expect(row.height).toBe(53);
-        expect(row.face).toEqual([32, 32]);
-        expect(row.faceInside).toBe(true);
-        expect(row.line).toBe(16);
-        expect(row.lineInside).toBe(true);
-        expect(row.cut).toBe(true);
-      }
-      // a code without a break is longer than the line, and so is the sentence beside a narrow column: both are cut at
-      // its end; on the desktop the sentence fits
-      const sentence = place.name !== "1440";
-      expect(found.map((row) => row.longer)).toEqual([sentence, true, false, false, sentence, true]);
-      // every name starts on one edge, a person's and a place's
-      expect(new Set(found.map((row) => row.title)).size).toBe(1);
+  for (const form of ["virtual", "virtual-marked"] as const)
+    test(`${place.name}: every row of a ${form} list of two lines is its slot, with one second line and a face of 32`, async () => {
+      await withPage(place, form, async (page) => {
+        const found = await rows(page);
+        console.info("dense", form, place.name, JSON.stringify(found));
+        expect(found).toHaveLength(6);
+        // the declared slot of two lines: 52 px and its line; a marked list keeps a mark's 56 px on the phone
+        const slot = form === "virtual-marked" && place.name === "390" ? 56 : 53;
+        for (const row of found) {
+          expect(row.slot).toBe(slot);
+          expect(row.height).toBe(slot);
+          expect(row.face).toEqual([32, 32]);
+          expect(row.faceInside).toBe(true);
+          expect(row.line).toBe(16);
+          expect(row.lineInside).toBe(true);
+          expect(row.cut).toBe(true);
+        }
+        // a code without a break is longer than the line, and so is the sentence beside a narrow column: both are cut at
+        // its end; on the desktop the sentence fits
+        const sentence = place.name !== "1440";
+        expect(found.map((row) => row.longer)).toEqual([sentence, true, false, false, sentence, true]);
+        // every name starts on one edge, a person's and a place's
+        expect(new Set(found.map((row) => row.title)).size).toBe(1);
+      });
     });
-  });
 
   test(`${place.name}: in a list of people and places, every face of a row of two lines is 32`, async () => {
     await withPage(place, "mixed", async (page) => {

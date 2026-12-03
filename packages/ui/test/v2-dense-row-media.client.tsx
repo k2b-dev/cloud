@@ -5,7 +5,7 @@ import { List, Pane, Row, VirtualList, Workspace } from "../src/v2";
 declare global {
   interface Window {
     __k2Mounted?: boolean;
-    __denseForm: "virtual" | "mixed" | "things";
+    __denseForm: "virtual" | "virtual-marked" | "mixed" | "things";
   }
 }
 
@@ -43,8 +43,16 @@ render(
   () => (
     <Workspace>
       <Pane label="Chats">
-        {form === "virtual" ? (
-          <VirtualList label="Chats" items={chats} rowKey={(chat) => chat.id} restoreKey="dense-row-media" lines={2}>
+        {form === "virtual" || form === "virtual-marked" ? (
+          // `marked` reserves a mark's place, as a list whose line count changes keeps it: its faces are those of two lines
+          <VirtualList
+            label="Chats"
+            items={chats}
+            rowKey={(chat) => chat.id}
+            restoreKey="dense-row-media"
+            lines={2}
+            marked={form === "virtual-marked"}
+          >
             {(chat) => row(chat)}
           </VirtualList>
         ) : form === "mixed" ? (
