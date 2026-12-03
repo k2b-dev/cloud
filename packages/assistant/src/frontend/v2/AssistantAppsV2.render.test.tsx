@@ -118,4 +118,61 @@ describe("Code list on v2", () => {
     const text = visible(list("fehler"));
     expect(text).toContain("Das Laden ändert nichts an ihnen.");
   });
+
+  // Automationen als Code v5, a-apps: a Code that writes to its own chat names it; a missing chat needs the person.
+  test("a Code's row names its chat after its schedule; a missing chat needs the person, in German and English", () => {
+    const row = (html: string) => html.slice(html.indexOf(">Morgenbriefing<") - 600, html.indexOf(">Wochenbericht Vertrieb<"));
+    const bound = list("chat");
+    expect(visible(row(bound))).toContain("Mo–Fr um 07:00 · in „Morgenbriefing“");
+    // "in" stays with the chat's name: a line never breaks between them.
+    expect(row(bound)).toContain("in\u00a0„Morgenbriefing“");
+    const missing = list("chat-fehlt");
+    for (const part of ["Mo–Fr um 07:00 · Chat fehlt", "Braucht dich"]) expect(visible(row(missing))).toContain(part);
+    expect(row(missing)).toMatch(/data-tone="bad"/);
+    expect(missing).toContain('href="/app/assistant/code/c_brief1"');
+    for (const part of ["· Chat missing", "Needs you"]) expect(visible(row(list("chat-fehlt", "en")))).toContain(part);
+    expect(visible(row(list("chat", "en")))).toContain("· in “Morgenbriefing”");
+  });
+
+  test("a draft without a version says it has no schedule yet, beside its state", () => {
+    const draft = {
+      id: "c_brief1",
+      title: "Morgenbriefing",
+      state: "draft" as const,
+      lastRun: null,
+      automations: [],
+      removedTargets: [],
+      proposedTiming: [],
+      extras: { runs: [], activity: null, failure: null },
+    };
+    const render = (locale: Locale) =>
+      renderToString(() =>
+        createComponent(LocaleProvider, {
+          locale,
+          get children() {
+            return createComponent(CodeList, {
+              onCreateInChat: () => undefined,
+              userId: "fixture",
+              timeZone: fixtures.FIXTURE_TIME_ZONE,
+              initial: { items: [draft], nextCursor: null },
+            });
+          },
+        }),
+      );
+    expect(visible(render("de"))).toContain("Noch ohne Zeitplan");
+    expect(visible(render("de"))).toContain("Noch nicht eingeschaltet");
+    expect(visible(render("en"))).toContain("No schedule yet");
+  });
+
+  // 3d: a status is a result word with its sign; never "Passt", "OK", "Gut" or "Fertig". Nothing technical shows either.
+  test("no state shows a forbidden status word or an identifier", () => {
+    const forbidden = /\b(Passt|OK|Okay|Gut|Fertig)\b/;
+    const technical = /\bc_[a-z0-9]{4,}\b|[0-9a-f]{8}-[0-9a-f]{4}-|\bcron\b|\*\/\d|code\.ts|entrypoint/;
+    for (const locale of ["de", "en"] as const)
+      for (const state of ["normal", "leer", "laedt", "fehler", "lang", "chat", "chat-fehlt"] as const) {
+        const text = visible(list(state, locale));
+        expect(text).not.toMatch(forbidden);
+        expect(text).not.toMatch(technical);
+      }
+  });
 });

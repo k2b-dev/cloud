@@ -281,6 +281,8 @@ type Scene = {
   panel?: { width: number; collapsed: boolean };
   /** Gustav works on a plan of five tasks, and two messages wait in the queue (mockup v2-assistant-panel-tabs, busy). */
   busy?: boolean;
+  /** The Code list's fixture state, such as a Code that writes to its own chat. */
+  apps?: import("../code-overview.fixture").AppsState;
 };
 
 /** The plan Gustav works on in the busy scene: two tasks done, one running, two open (mockup "Aufgaben 2 von 5"). */
@@ -546,7 +548,11 @@ const propsOf = (scene: Scene, url: URL) => {
     ...(url.searchParams.get("approvals") === "1" ? { initialAutomations: scene.waiting ? FIXTURE_AUTOMATIONS : [] } : {}),
     code:
       url.pathname === "/app/assistant/code" || url.searchParams.get("code") === "1"
-        ? { has: true, open: true, page: myAppsFixture(state === "worst" ? "schlimm" : state === "empty" ? "leer" : "normal").initial }
+        ? {
+            has: true,
+            open: true,
+            page: myAppsFixture(scene.apps ?? (state === "worst" ? "schlimm" : state === "empty" ? "leer" : "normal")).initial,
+          }
         : url.pathname.startsWith("/app/assistant/code/")
           ? { has: true, open: true, detail: codeProjectOf(url) }
           : { has: true, open: false },
@@ -1485,6 +1491,40 @@ describe("Assistant on v2", () => {
           await page.waitForURL((url) => !url.searchParams.has("code"));
           expect(errors).toEqual([]);
           expect(unanswered).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
+  // Automationen als Code v5, a-apps: a Code that writes to its own chat names it in its row, inside the row at every
+  // width; a missing chat says it needs the person. (Held by the v1 list's surface test until that list went.)
+  for (const view of [wide, phone])
+    for (const apps of ["chat", "chat-fehlt"] as const)
+      test(`${view.name}: a Code's row names its chat (${apps}) inside the row`, async () => {
+        const { context, page, errors } = await open(view, "/app/assistant/code", { open: false, now: APPS_NOW, apps });
+        try {
+          const row = page.locator('a[href="/app/assistant/code/c_brief1"]:visible').first();
+          await row.waitFor();
+          await settled(page);
+          // The link stands over its row (a table row on wide screens, two lines on the phone); the row carries the words.
+          const line = await row.evaluate((link) => {
+            const element = link.closest("tr, [role=row], li") ?? link.parentElement!;
+            const words = [...element.querySelectorAll("*")].find(
+              (node) => node.children.length === 0 && /in\u00a0„Morgenbriefing“|Chat fehlt/.test(node.textContent ?? ""),
+            );
+            const rect = words?.getBoundingClientRect();
+            return rect ? { right: rect.right, row: element.getBoundingClientRect().right } : null;
+          });
+          expect(line).not.toBeNull();
+          expect(line!.right).toBeLessThanOrEqual(line!.row + 0.5);
+          // The state says it needs the person; on the phone a row shows its state only as an exception, as this one is.
+          if (apps === "chat-fehlt")
+            await page
+              .getByText("Braucht dich")
+              .first()
+              .waitFor({ state: view === phone ? "attached" : "visible" });
+          expect(await layoutProblems(page)).toEqual([]);
+          await shoot(page, `${view.name}-code-list-${apps}`);
+          expect(errors).toEqual([]);
         } finally {
           await context.close();
         }

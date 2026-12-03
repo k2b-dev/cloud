@@ -194,7 +194,7 @@ const BRIEFING = (missing: boolean): CodeOverviewItem => {
   };
 };
 
-/** Props for `AssistantCodeView` in one state; `initial` undefined renders "loading" until the browser read answers. */
+/** Props for the Code list (`v2/AssistantAppsV2`) in one state; `initial` undefined renders "loading" until the browser read answers. */
 export const myAppsFixture = (state: AppsState): { initial: CodeOverviewPage | null | undefined } => {
   if (state === "laedt") return { initial: undefined };
   if (state === "fehler") return { initial: null };

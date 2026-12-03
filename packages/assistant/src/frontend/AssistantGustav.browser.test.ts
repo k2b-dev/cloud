@@ -769,7 +769,7 @@ const appsPane = (page: Page) => page.locator('[data-k2-part="Pane"][aria-label=
 const appRows = (page: Page) =>
   appsPane(page).evaluate((root) =>
     [...root.querySelectorAll<HTMLAnchorElement>('a[href^="/app/assistant/code/"]')]
-      .filter((link) => !link.closest(".assistant-apps__today") && link.getClientRects().length > 0)
+      .filter((link) => link.getClientRects().length > 0)
       // On the phone the link lies over its row of two lines; the row carries the words.
       .map((link) => ((link.closest("tr, [role=row], li") ?? link.parentElement)?.textContent ?? "").replace(/\s+/g, " ").trim()),
   );
