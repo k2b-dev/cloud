@@ -24,6 +24,8 @@ export type RecordsTableProps = {
   table: ViewTable;
   words: ValueWords;
   rows: Row[];
+  /** The view's first page: which columns hold a value is read from it alone, so the columns stay as pages load. */
+  sample: Row[];
   groups: PageGroup[];
   /** The field the rows are grouped by now. */
   grouped?: string;
@@ -70,18 +72,23 @@ const leadOf = (fields: Field[]) => fields.find((field) => field.type === "text"
 export default function RecordsTable(props: RecordsTableProps) {
   // a column without a value on any loaded row says nothing and takes the room of the row's deeds; numbers and running
   // numbers keep theirs ("–" says the value is still to come)
+  // the row's link stands in the first text or reference of the table, always, also when it is empty on a page
+  const lead = createMemo(() => leadOf(cellFields(props.table)));
+  // a column without a value on the view's first page says nothing and takes the room of the row's deeds; numbers and
+  // running numbers keep theirs ("–" says the value is still to come). The view's first page decides, so later pages
+  // never move the columns or the links.
   const fields = createMemo(() =>
     cellFields(props.table).filter(
       (field) =>
+        field === lead() ||
         numeric(field) ||
         field.type === "sequence" ||
         props.grouped === field.name ||
-        props.rows.some((row) => row[field.name] !== null && row[field.name] !== undefined && row[field.name] !== ""),
+        props.sample.some((row) => row[field.name] !== null && row[field.name] !== undefined && row[field.name] !== ""),
     ),
   );
   // the state stands before the first number, as in the mockup (Nr., Kunde, Datum, Zustand, Netto …)
   const stateBefore = () => (props.table.finalise ? (fields().find(numeric) ?? null) : undefined);
-  const lead = () => leadOf(fields());
   const year = () => props.today.slice(0, 4);
   // a day of this year as the mockup writes it ("Mo., 30.11."), any other with its year
   const day = (value: unknown, time?: boolean) => {

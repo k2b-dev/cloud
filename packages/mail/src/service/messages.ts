@@ -28,6 +28,7 @@ import {
 import { FOLLOW_UP_VIEWS, isFollowUpConversation, isOpenConversation } from "./follow-up-scope";
 import { mailingListMetadata } from "./mailing-list-metadata";
 import { parseMessageProtocolFacts } from "./message-protocol";
+import { missingMessageTextSql, repairMessageText } from "./message-text-repair";
 import { OUTBOX_MAX_ATTEMPTS } from "./outbound-delivery";
 import { type MessageRemoteContent, resolveMessagesRemoteContent } from "./remote-content";
 import { assessMessages, attachmentsBlocked, messageLinksDisabled } from "./security";
@@ -1034,6 +1035,7 @@ export type MessageDeliveryState =
   | "needs_attention";
 
 export type MessageDetail = MessageSummary & {
+  hydrationErrorCode?: string | null;
   deletedOnServer: boolean;
   contentType: string | null;
   sizeBytes: number;
@@ -1072,6 +1074,8 @@ export type MessageDetail = MessageSummary & {
 };
 
 type DbMessageDetail = DbMessageSummary & {
+  hydration_error_code: string | null;
+  text_repair_needed: boolean;
   deleted_on_server: boolean;
   content_type: string | null;
   size_bytes: string | number;
@@ -1110,6 +1114,7 @@ export const messageForwardText = (plainText: string | null, sanitizedHtml: stri
 
 export const mapMessageDetail = (row: DbMessageDetail): MessageDetail => ({
   ...mapMessageSummary(row),
+  hydrationErrorCode: row.hydration_error_code,
   deletedOnServer: row.deleted_on_server,
   contentType: row.content_type,
   sizeBytes: Number(row.size_bytes),
@@ -1200,6 +1205,8 @@ const messageDetailSelect = () => sql`
   mc.size_bytes,
   mc.plain_text,
   mc.sanitized_html,
+  mc.hydration_error_code,
+  ${missingMessageTextSql()} AS text_repair_needed,
   (
     mc.source_blob_id IS NOT NULL
     AND EXISTS (
@@ -1261,6 +1268,69 @@ const messageDetailDeliveryJoin = () => sql`
   LEFT JOIN mail.outbox_submissions delivery ON delivery.message_id = mc.id
 `;
 
+/** Single-message reads and repair rereads only: do not append a conversation join.
+ * These seven joins already reach the default join_collapse_limit with mc. A ninth
+ * item can leave mc unbounded; conversation reads must join selected_messages first. */
+export const messageDetailReadQuery = (preferredFolderId?: string | null) => sql`
+  SELECT ${messageDetailSelect()} FROM mail.message_contents mc
+  ${messageSummaryJoins(preferredFolderId)}
+  ${messageDetailAddressJoin()}
+  ${messageDetailAttachmentJoin()}
+  ${messageDetailDeliveryJoin()}
+`;
+
+/** One legacy source per reader request, using the repair lease and shared memory budget.
+ * Healthy snapshots issue no extra SQL; repair errors require an explicit retry. */
+const repairMissingMessageText = async ({
+  mailboxId,
+  rows,
+  visibility,
+  preferredFolderId,
+  signal,
+}: {
+  mailboxId: string;
+  rows: DbMessageDetail[];
+  visibility: MailboxAccess;
+  preferredFolderId?: string | null;
+  signal?: AbortSignal;
+}): Promise<DbMessageDetail[]> => {
+  const legacy = rows.find((row) => row.text_repair_needed);
+  if (!legacy) return rows;
+  const state = await repairMessageText({ messageId: legacy.id, signal });
+  if (state === "skipped") return rows;
+  const [current] = await sql<DbMessageDetail[]>`
+    ${messageDetailReadQuery(preferredFolderId)}
+    WHERE mc.id = ${legacy.id}::uuid AND mc.mailbox_id = ${mailboxId}::uuid
+      AND ${messageVisibleTo(visibility, sql`mc.id`)}
+  `;
+  return current ? rows.map((row) => (row.id === current.id ? current : row)) : rows.filter((row) => row.id !== legacy.id);
+};
+
+export const conversationMessageDetailsQuery = (params: {
+  mailboxId: string;
+  conversationId: string;
+  preferredFolderId?: string | null;
+  limit: number;
+}) => sql`
+    WITH selected_messages AS (
+      SELECT conversation_message.message_id
+      FROM mail.conversation_messages conversation_message
+      JOIN mail.message_contents content ON content.id = conversation_message.message_id
+      WHERE conversation_message.conversation_id = ${params.conversationId}::uuid
+        AND content.mailbox_id = ${params.mailboxId}::uuid
+      ORDER BY content.internal_date DESC, content.id DESC
+      LIMIT ${params.limit}
+    )
+    SELECT ${messageDetailSelect()}
+    FROM selected_messages selected_message
+    JOIN mail.message_contents mc ON mc.id = selected_message.message_id
+    ${messageSummaryJoins(params.preferredFolderId)}
+    ${messageDetailAddressJoin()}
+    ${messageDetailAttachmentJoin()}
+    ${messageDetailDeliveryJoin()}
+    ORDER BY mc.internal_date, mc.id
+`;
+
 export const listConversationMessageDetails = async (params: {
   context: MailRequestContext;
   mailboxId: string;
@@ -1280,26 +1350,25 @@ export const listConversationMessageDetails = async (params: {
   const visible = await requireVisibleConversation(visibility, params.conversationId);
   if (!visible.ok) return visible;
   const limit = Math.min(Math.max(Math.floor(params.limit ?? 50), 1), 100);
-  const rows = await sql<DbMessageDetail[]>`
-    WITH selected_messages AS (
-      SELECT conversation_message.message_id
-      FROM mail.conversation_messages conversation_message
-      JOIN mail.message_contents content ON content.id = conversation_message.message_id
-      WHERE conversation_message.conversation_id = ${params.conversationId}::uuid
-        AND content.mailbox_id = ${params.mailboxId}::uuid
-      ORDER BY content.internal_date DESC, content.id DESC
-      LIMIT ${limit}
-    )
-    SELECT ${messageDetailSelect()}
-    FROM selected_messages selected_message
-    JOIN mail.message_contents mc ON mc.id = selected_message.message_id
-    ${messageSummaryJoins(params.preferredFolderId)}
-    ${messageDetailAddressJoin()}
-    ${messageDetailAttachmentJoin()}
-    ${messageDetailDeliveryJoin()}
-    ORDER BY mc.internal_date, mc.id
-  `;
-  return attachMessageMetadata(params.context, params.mailboxId, rows.map(mapMessageDetail));
+  const rows = await sql<DbMessageDetail[]>`${conversationMessageDetailsQuery({
+    mailboxId: params.mailboxId,
+    conversationId: params.conversationId,
+    preferredFolderId: params.preferredFolderId,
+    limit,
+  })}`;
+  return attachMessageMetadata(
+    params.context,
+    params.mailboxId,
+    (
+      await repairMissingMessageText({
+        mailboxId: params.mailboxId,
+        rows,
+        visibility,
+        preferredFolderId: params.preferredFolderId,
+        signal: params.context.signal,
+      })
+    ).map(mapMessageDetail),
+  );
 };
 
 export const getMessage = async (params: {
@@ -1317,17 +1386,19 @@ export const getMessage = async (params: {
   const visibility = access.data.access;
   if (!visibility) return fail(err.forbidden("Access denied"));
   const [row] = await sql<DbMessageDetail[]>`
-    SELECT ${messageDetailSelect()}
-    FROM mail.message_contents mc
-    ${messageSummaryJoins()}
-    ${messageDetailAddressJoin()}
-    ${messageDetailAttachmentJoin()}
-    ${messageDetailDeliveryJoin()}
+    ${messageDetailReadQuery()}
     WHERE mc.id = ${params.messageId}::uuid AND mc.mailbox_id = ${params.mailboxId}::uuid
       AND ${messageVisibleTo(visibility, sql`mc.id`)}
   `;
   if (!row) return fail(err.notFound("Message"));
-  const resolved = await attachMessageMetadata(params.context, params.mailboxId, [mapMessageDetail(row)]);
+  const rows = await repairMissingMessageText({
+    mailboxId: params.mailboxId,
+    rows: [row],
+    visibility,
+    signal: params.context.signal,
+  });
+  if (!rows.length) return fail(err.notFound("Message"));
+  const resolved = await attachMessageMetadata(params.context, params.mailboxId, rows.map(mapMessageDetail));
   return resolved.ok ? ok(resolved.data[0]!) : resolved;
 };
 

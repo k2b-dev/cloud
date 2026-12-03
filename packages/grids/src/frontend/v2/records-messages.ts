@@ -64,6 +64,7 @@ export const recordsMessages = i18n.define({
       notSaved: "Not saved.",
       goTo: ({ field }: { field: string }) => `Go to ${field}`,
       notANumber: "This is not a number.",
+      notADay: "This is not a day.",
       notAValue: ({ row, column }: { row: number; column: string }) => `Row ${row}: ${column} is not a number.`,
       cellPlaces: ({ row, column, places }: { row: number; column: string; places: number }) =>
         places === 0 ? `Row ${row}: ${column} takes whole numbers only.` : `Row ${row}: ${column} has at most ${places} decimal places.`,
@@ -146,6 +147,7 @@ export const recordsMessages = i18n.define({
       notSaved: "Nicht gespeichert.",
       goTo: ({ field }: { field: string }) => `Zu ${field}`,
       notANumber: "Das ist keine Zahl.",
+      notADay: "Das ist kein Tag.",
       notAValue: ({ row, column }: { row: number; column: string }) => `Zeile ${row}: ${column} ist keine Zahl.`,
       cellPlaces: ({ row, column, places }: { row: number; column: string; places: number }) =>
         places === 0

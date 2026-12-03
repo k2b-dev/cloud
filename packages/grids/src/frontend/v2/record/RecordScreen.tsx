@@ -21,7 +21,7 @@ import {
   UnsavedBar,
   useLocale,
 } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
+import { batch, createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
 import type { Row } from "../../../engine/base";
 import type { Field as EngineField, ListField } from "../../../engine/model";
 import { scaleOf } from "../../../engine/model";
@@ -202,12 +202,25 @@ export default function RecordScreen(props: RecordScreenProps) {
     else next[key] = text;
     draft.set(TYPED, next);
   };
+  /**
+   * What was typed becomes the field's value in one step: in two, the draft would be clean for a moment, the bar would
+   * leave and come again, and a press on it ("Verwerfen" while a field is left) would be lost.
+   */
+  const commit = (key: string, apply: () => void) =>
+    batch(() => {
+      setTypedFor(key, undefined);
+      apply();
+    });
   const placesOf = (entry: EngineField | ListField) => (entry.type === "integer" ? 0 : scaleOf(entry));
   const parseFor = (entry: EngineField | ListField, text: string) =>
     parseNumberInput(text, locale(), placesOf(entry), unitsOf(entry, locale()));
   /** Why what a person typed into a number field and left is no value of it, in words. */
   const typedError = (entry: EngineField) => {
     const text = typed()[entry.name];
+    if (entry.type === "date")
+      return text !== undefined && (left().has(entry.name) || triedSave()) && text.trim() && !parseDay(text, locale())
+        ? t().notADay
+        : undefined;
     const parsed = text === undefined || (!left().has(entry.name) && !triedSave()) ? undefined : parseFor(entry, text);
     if (!parsed || parsed.ok) return undefined;
     return parsed.reason === "places"
@@ -300,8 +313,7 @@ export default function RecordScreen(props: RecordScreenProps) {
         type: (index, text) => setTypedFor(key(index), text),
         set: (index, text) => {
           if (column.type === "text" || column.type === "select") {
-            setTypedFor(key(index), undefined);
-            setItem(list.name, index, { [column.name]: text.trim() ? text : null });
+            commit(key(index), () => setItem(list.name, index, { [column.name]: text.trim() ? text : null }));
             return true;
           }
           const parsed = parseFor(column, text);
@@ -310,8 +322,7 @@ export default function RecordScreen(props: RecordScreenProps) {
             leave(key(index));
             return false;
           }
-          setTypedFor(key(index), undefined);
-          setItem(list.name, index, { [column.name]: parsed?.value ?? null });
+          commit(key(index), () => setItem(list.name, index, { [column.name]: parsed?.value ?? null }));
           return true;
         },
       };
@@ -414,8 +425,12 @@ export default function RecordScreen(props: RecordScreenProps) {
       } else if (entry && numeric(entry)) {
         const parsed = parseFor(entry, text);
         if (!parsed || parsed.ok) {
-          setTypedFor(key, undefined);
-          draft.set(key, parsed?.value ?? null);
+          commit(key, () => draft.set(key, parsed?.value ?? null));
+        }
+      } else if (entry?.type === "date") {
+        const day = parseDay(text, locale());
+        if (day || !text.trim()) {
+          commit(key, () => draft.set(key, day ?? null));
         }
       }
     }
@@ -447,13 +462,17 @@ export default function RecordScreen(props: RecordScreenProps) {
       setLeft(new Set<string>());
       setRow(saved);
       const stored = valuesOf(props.table, saved);
+      // the draft takes what is stored against what was sent: a field changed while the save ran keeps its change
+      draft.saved(stored, current);
       if (!before) {
-        // the new record is stored: the draft takes it before the page opens the record's own address, so leaving
-        // asks nothing, and a change in between would change this record, never make a second one
-        draft.saved(stored);
-        queueMicrotask(() => void swapPage(v2Paths.record(props.base.id, props.table.id, String(saved.id)), { replace: true }));
+        // the new record is stored; a change in between changes this record, never makes a second one. Without such a
+        // change the page opens the record's own address; with one it only takes the address, so nothing typed is lost
+        const address = v2Paths.record(props.base.id, props.table.id, String(saved.id));
+        if (draft.dirty()) history.replaceState(history.state, "", address);
+        else queueMicrotask(() => void swapPage(address, { replace: true }));
       }
-      return stored;
+      // the draft is up to date already: the bar only closes, or stays for the changes made meanwhile
+      return false;
     } catch (error) {
       const answer = refused(error);
       if (transient(error)) throw new Error(answer.message);
@@ -526,8 +545,7 @@ export default function RecordScreen(props: RecordScreenProps) {
                 const parsed = parseFor(cell.field, text);
                 leave(name);
                 if (parsed && !parsed.ok) return setTypedFor(name, text);
-                setTypedFor(name, undefined);
-                draft.set(name, parsed?.value ?? null);
+                commit(name, () => draft.set(name, parsed?.value ?? null));
                 event.currentTarget.value = numberText(cell.field, parsed?.value ?? null, locale());
               }}
             />
@@ -552,11 +570,20 @@ export default function RecordScreen(props: RecordScreenProps) {
               disabled={locked()}
               placeholder="–"
               aria-invalid={invalid()}
-              value={showDay((value() as string | null) ?? "", locale())}
+              aria-describedby={problemOf(cell.field) ? `gv-e-${name}` : undefined}
+              value={typed()[name] ?? showDay((value() as string | null) ?? "", locale())}
+              // a day counts as a change while it is typed; it becomes a value when the field is left
+              onInput={(event) => {
+                setTypedFor(name, event.currentTarget.value);
+                if (refusal()?.field === name) setRefusal(undefined);
+              }}
               onChange={(event) => {
-                const day = parseDay(event.currentTarget.value, locale());
-                if (day || !event.currentTarget.value.trim()) draft.set(name, day ?? null);
-                event.currentTarget.value = showDay((draft.value()[name] as string | null) ?? "", locale());
+                const text = event.currentTarget.value;
+                const day = parseDay(text, locale());
+                leave(name);
+                if (!day && text.trim()) return setTypedFor(name, text);
+                commit(name, () => draft.set(name, day ?? null));
+                event.currentTarget.value = showDay(day ?? "", locale());
               }}
             />
           </dd>

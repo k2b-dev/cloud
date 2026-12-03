@@ -224,6 +224,57 @@ describe("Datensatz", () => {
     }
   }, 60_000);
 
+  test("a change made while a new record is saved stays; the page takes the record's address and saves the change to it", async () => {
+    const own = await werkstattEngine();
+    const calls: Calls = [];
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let holding = false;
+    const { context, tab, errors } = await openV2(wide, `${TABLE}/neu`, (tab) =>
+      serveWerkstatt(tab, own.engine, calls, async () => {
+        if (holding) await held;
+      }),
+    );
+    try {
+      await tab.locator("#gv-f-datum").fill("01.12.2026");
+      await tab.locator("#gv-f-datum").press("Tab");
+      await tab.locator('[data-gv-field="kunde"] button').first().click();
+      await tab.getByRole("searchbox", { name: "Kunde" }).fill("Haus");
+      await tab.getByRole("option", { name: "Haus Bergmann" }).click();
+      holding = true;
+      await bar(tab).getByRole("button", { name: "Speichern" }).click();
+      await tab.locator("#gv-f-bestellnummer").fill("BN-77");
+      holding = false;
+      release();
+      await tab.waitForURL(/\/rechnungen\/\d+$/);
+      await bar(tab).getByText("1 Änderung").waitFor();
+      expect(await tab.locator("#gv-f-bestellnummer").inputValue()).toBe("BN-77");
+      await bar(tab).getByRole("button", { name: "Speichern" }).click();
+      await bar(tab).waitFor({ state: "detached" });
+      expect(calls.map((call) => call.method)).toEqual(["POST", "PATCH"]);
+      expect(calls[1]!.body).toEqual({ revision: 0, values: { bestellnummer: "BN-77" } });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a day being typed is an unsaved change at once; Verwerfen brings the stored day back", async () => {
+    const { context, tab, errors } = await open(mia());
+    try {
+      await tab.locator("#gv-f-datum").fill("01.12.2026");
+      await bar(tab).getByText("1 Änderung").waitFor();
+      await bar(tab).getByRole("button", { name: "Verwerfen" }).click();
+      await bar(tab).waitFor({ state: "detached" });
+      expect(await tab.locator("#gv-f-datum").inputValue()).toBe("30.11.2026");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("a number being typed is an unsaved change at once; Verwerfen clears it", async () => {
     const { context, tab, errors } = await open(mia());
     try {

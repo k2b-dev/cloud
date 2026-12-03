@@ -986,7 +986,7 @@ describe("mail capabilities", () => {
     expect(audit).toHaveBeenCalledTimes(1);
     expect(audit).toHaveBeenCalledWith(
       {
-        context: { actor: context.actor, accessSubject: context.accessSubject, requestId: context.requestId },
+        context: { actor: context.actor, accessSubject: context.accessSubject, requestId: context.requestId, signal: context.signal },
         mailboxId: internalMailboxId,
         conversationId: internalConversationId,
       },
@@ -3129,7 +3129,7 @@ describe("mail capabilities", () => {
     const result = await mailCapabilities.queries["conversation.read"].run({ id: conversationId }, context);
 
     expect(listMessages).toHaveBeenCalledWith({
-      context: { actor: context.actor, accessSubject: context.accessSubject, requestId: context.requestId },
+      context: { actor: context.actor, accessSubject: context.accessSubject, requestId: context.requestId, signal: context.signal },
       mailboxId: internalMailboxId,
       conversationId: internalConversationId,
       limit: 5,

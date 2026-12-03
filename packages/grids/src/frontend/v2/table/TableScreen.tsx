@@ -267,6 +267,7 @@ export default function TableScreen(props: TableScreenProps) {
                 table={props.table}
                 words={words()}
                 rows={rows()}
+                sample={first().rows}
                 groups={first().groups}
                 grouped={state().group === undefined ? undefined : nameOf(state().group!)}
                 sorted={nameOf(state().sort.field)}

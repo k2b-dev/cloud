@@ -540,6 +540,7 @@ const safeAttachmentContentType = (value: string): string =>
     : "application/octet-stream";
 
 const requestContext = (c: Context<MailApiContext>): MailRequestContext => ({
+  signal: c.req.raw.signal,
   actor: c.get("actor"),
   accessSubject: c.get("accessSubject"),
   requestId: c.req.header("x-request-id") ?? null,
