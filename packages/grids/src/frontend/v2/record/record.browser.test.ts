@@ -611,6 +611,33 @@ describe("Datensatz", () => {
     }
   }, 60_000);
 
+  test("Alle N opens the whole history, newest first, a page at a time, down to the record's making", async () => {
+    const own = await werkstattEngine();
+    const id = own.ids.get("re-mia")!;
+    for (let n = 1; n <= 55; n++) {
+      const revision = (await own.engine.get("rechnungen", id))!.revision as number;
+      await own.engine.update({ id: "account:ben" }, "rechnungen", id, { bestellnummer: `BN-${n}` }, { expectRevision: revision });
+    }
+    const { context, tab, errors } = await open(mia(own.ids), wide, own.engine);
+    try {
+      await tab.getByRole("button", { name: "56 insgesamt" }).click();
+      const dialog = tab.getByRole("dialog", { name: "Verlauf" });
+      const rows = dialog.getByRole("listitem").filter({ visible: true });
+      await rows.first().getByText("Ben Roth hat Bestellnummer geändert").waitFor();
+      expect(await rows.count()).toBe(50);
+      await settled(tab);
+      await shoot(tab, "history-all-light-1440");
+      // the next page follows the last one shown; the first write closes the history
+      await dialog.getByRole("button", { name: "Weitere laden" }).click();
+      await dialog.getByText("Anna Roth hat Rechnung angelegt").waitFor();
+      expect(await rows.count()).toBe(56);
+      expect(await dialog.getByRole("button", { name: "Weitere laden" }).filter({ visible: true }).count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("on the phone the rows are a list; a row opens to edit and Fertig applies it", async () => {
     const { context, tab, errors } = await open(mia(), phone);
     try {

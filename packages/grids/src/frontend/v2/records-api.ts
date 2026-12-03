@@ -4,7 +4,7 @@ import { z } from "zod";
 import type v2RecordsApi from "../../api/v2-records";
 import type { Row } from "../../engine/base";
 import type { PageQuery } from "../../engine/page";
-import type { V2RecordPage } from "../../v2/records";
+import type { RecordHistory, V2RecordPage } from "../../v2/records";
 
 /** A refusal of the records API as the screens word it: its code, and the record as it is now after a conflict. */
 export class RecordsApiError extends Error {
@@ -62,6 +62,15 @@ export const recordsApi = {
     return (await response.json()).record;
   },
   /** The number the next finalised record of the table takes, without taking it. */
+  /** A page of a record's history, newest first; `before` is the cursor of the page shown last. */
+  history: async (base: string, table: string, record: string, page: { before?: number; limit: number }): Promise<RecordHistory> => {
+    const response = await client(base, table)[":record"].history.$get({
+      param: { id: base, table, record },
+      query: { order: "newest", limit: String(page.limit), ...(page.before === undefined ? {} : { before: String(page.before) }) },
+    });
+    if (!response.ok) return failed(response);
+    return (await response.json()) as RecordHistory;
+  },
   nextNumber: async (base: string, table: string): Promise<string> => {
     const response = await client(base, table)["next-number"].$get({ param: { id: base, table } });
     if (!response.ok) return failed(response);
