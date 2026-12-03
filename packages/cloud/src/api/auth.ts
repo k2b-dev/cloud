@@ -438,7 +438,8 @@ export const createAuthRoutes = (notificationSender: AuthNotificationSender) =>
         ON CONFLICT (uid) DO UPDATE SET
           source = 'core',
           profile = 'user',
-          admin = true
+          admin = true,
+          account_expires = NULL
         WHERE users.status = 'active'
         RETURNING id, (xmax = 0) AS inserted
       `;

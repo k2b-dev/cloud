@@ -49,6 +49,8 @@ only while active, not expired and able to sign in through an enabled account
 category and a configured sign-in method. The emergency account does not count.
 The reserved local `admin` account cannot receive email sign-in links, so its
 address never counts as a sign-in method, even without the emergency marker.
+Use `ADMIN_LOGIN_TOKEN` for emergency sign-in. This account has no expiry date;
+token sign-in clears any previously stored expiry before creating the session.
 Directory locks and expiry, and signing out everywhere, still take effect; the
 audit records when no usable administrator remains.
 

@@ -71,7 +71,8 @@ suiteFor(
             : path === "account deletion"
               ? await deleteUser({ id: userId, ipaSession: "fixture-session", actor })
               : await sql.begin((tx) => transitionIpaUserToLocal({ userId, targetProfile: "guest", accountExpires: null, db: tx }));
-      if (result) expect(result.ok).toBe(true);
+      if (path === "lifecycle transition") expect(result).toEqual({ accountExpires: null });
+      else expect(result).toMatchObject({ ok: true });
       expect(await sql`SELECT group_name FROM auth.ipa_user_effective_groups WHERE user_id=${userId}::uuid`).toHaveLength(0);
     },
   );

@@ -190,8 +190,8 @@ export const setProfile = async (params: {
 }): Promise<MutationResult<void>> => {
   const result = await writeLocalAccount(
     async (tx) => {
-      const rows = await tx<{ provider: string; profile: UserProfile; is_admin: boolean; mail: string | null }[]>`
-    SELECT provider, profile, is_admin, mail
+      const rows = await tx<{ uid: string; provider: "local" | "ipa"; profile: UserProfile; is_admin: boolean; mail: string | null }[]>`
+    SELECT uid, provider, profile, is_admin, mail
     FROM auth.users
     WHERE id = ${params.id}::uuid
   `;
@@ -214,7 +214,7 @@ export const setProfile = async (params: {
     UPDATE auth.users
     SET ${ordinaryAccountIdentity({ source: "core", profile: params.profile })},
         is_admin = ${admin},
-        account_expires = ${params.accountExpires}
+        account_expires = ${hasReservedEmergencyUid(rows[0]!) ? null : params.accountExpires}
     WHERE id = ${params.id}::uuid
   `;
 
@@ -233,9 +233,12 @@ export const setExpiry = async (params: {
   accountExpires: Date | null;
 }): Promise<MutationResult<void>> => {
   return adminMutation({ action: "accounts.user.set_expiry", actor: params.actor, target: { type: "user", id: params.id } }, async (tx) => {
-    const [row] = await tx`SELECT provider FROM auth.users WHERE id=${params.id}::uuid FOR UPDATE`;
+    const [row] = await tx<{ uid: string; provider: "local" | "ipa" }[]>`
+      SELECT uid,provider FROM auth.users WHERE id=${params.id}::uuid FOR UPDATE`;
     if (!row) return { ok: false, error: "User not found", status: 404 };
     if (row.provider !== "local") return { ok: false, error: "Only local accounts support local expiry changes", status: 400 };
+    if (params.accountExpires !== null && hasReservedEmergencyUid(row))
+      return { ok: false, error: "The emergency admin account cannot have an expiration date.", status: 400 };
     await tx`UPDATE auth.users SET account_expires=${params.accountExpires} WHERE id=${params.id}::uuid`;
     return { ok: true, data: undefined };
   });
