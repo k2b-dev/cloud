@@ -213,6 +213,8 @@ type MenuRootProps = MenuProps & {
   folds?: boolean;
   /** Opens to this side of its button, at its top, as the entries of a fold beside the rail do. */
   side?: "left" | "right";
+  /** The grouping of a list's order (`ListOrder`): on the phone it waits in the filter line's "Ansicht" (v2.css). */
+  grouping?: boolean;
 };
 
 /**
@@ -758,6 +760,7 @@ const MenuRoot = (incoming: MenuRootProps) => {
         data-menu={iconOnly() ? undefined : ""}
         data-floats={props.floats ? "" : undefined}
         data-hosted={props.hosted ? "" : undefined}
+        data-grouping={props.grouping ? "" : undefined}
         aria-label={iconOnly() ? name() : undefined}
         title={iconOnly() ? name() : undefined}
         tabindex={props.pointerOnly ? -1 : undefined}
@@ -892,3 +895,6 @@ export const RailMenu = (props: MenuProps & { side: "left" | "right" }) => <Menu
 
 /** The "…" of a tree place or a media tile (internal, see `MenuRootProps`). */
 export const PointerMenu = (props: MenuProps) => <MenuRoot {...props} pointerOnly />;
+
+/** Internal to @k2b/ui: the grouping menu of `ListOrder`, which the phone's filter line moves into "Ansicht". */
+export const GroupingMenu = (props: MenuProps) => <MenuRoot {...props} grouping />;

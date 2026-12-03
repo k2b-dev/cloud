@@ -62,8 +62,6 @@ export type RecordScreenProps = {
   /** Titles of the records its references point to, by field. */
   titles: Record<string, string>;
   people: Record<string, V2Person>;
-  /** The records above and below in the table's first order, for the head's arrows. */
-  neighbours: { previous?: number; next?: number };
   history: V2RecordChange[];
   changes: number;
   /** The viewer's time zone, for moments. */
@@ -183,6 +181,15 @@ export default function RecordScreen(props: RecordScreenProps) {
   const final = () => row()?.state === "final";
   const locked = () => final() || !props.table.canWrite;
   const preview = createMemo(() => previewRow(props.table, { ...(row() ?? {}), ...draft.value() }));
+  // the titles of the records the references point to, by field and id: those the server read beside the record, and
+  // those picked since, so a saved change of a reference names its new record (no request per field)
+  const [pickedTitles, setPickedTitles] = createSignal<Record<string, Record<string, string>>>({});
+  const referenceTitles = createMemo(() => {
+    const read: Record<string, Record<string, string>> = {};
+    for (const [field, title] of Object.entries(props.titles)) read[field] = { [String(props.record?.[field] ?? "")]: title };
+    for (const [field, picked] of Object.entries(pickedTitles())) read[field] = { ...read[field], ...picked };
+    return read;
+  });
   const words = (): ValueWords => ({
     locale: locale(),
     yes: t().yes,
@@ -191,11 +198,21 @@ export default function RecordScreen(props: RecordScreenProps) {
     deletedPerson: t().deletedPerson,
     deletedGroup: t().deletedGroup,
     timeZone: props.timeZone,
-    titles: Object.fromEntries(Object.entries(props.titles).map(([field, title]) => [field, { [String(row()?.[field] ?? "")]: title }])),
+    titles: referenceTitles(),
     people: named(),
   });
-  const title = () =>
-    fresh() ? t().newRecordTitle({ record: props.table.recordName }) : recordTitle(props.table, preview(), words().titles);
+  // the head is the stored record's identity: its title follows the draft only while the record was never stored
+  const draftTitle = () =>
+    props.table.fields
+      .filter((entry) => entry.type === "text")
+      .map((entry) => draft.value()[entry.name])
+      .find((value): value is string => typeof value === "string" && value.trim() !== "");
+  const title = () => {
+    const stored = row();
+    return stored
+      ? recordTitle(props.table, stored, words().titles)
+      : (draftTitle() ?? t().newRecordTitle({ record: props.table.recordName }));
+  };
   const field = (name: string) => props.table.fields.find((entry) => entry.name === name);
   const setTypedFor = (key: string, text: string | undefined) => {
     const next = { ...typed() };
@@ -500,7 +517,6 @@ export default function RecordScreen(props: RecordScreenProps) {
     onSuccess: () => void swapPage(v2Paths.table(props.base.id, props.table.id), { replace: true }),
     onError: (error) => setRefusal(refused(error)),
   });
-  const recordHref = (id: number) => v2Paths.record(props.base.id, props.table.id, String(id));
   /** Moves the focus to a field: its input, or the first control of its value (a reference, people, a list). */
   const focusField = (name: string) =>
     (
@@ -684,7 +700,11 @@ export default function RecordScreen(props: RecordScreenProps) {
         }}
         onChange={([picked]) => {
           if (refusal()?.field === cell.field.name) setRefusal(undefined);
-          if (picked) setChosen({ id: Number(picked), title: found.get(picked) ?? `#${picked}` });
+          if (picked) {
+            const title = found.get(picked) ?? `#${picked}`;
+            setChosen({ id: Number(picked), title });
+            setPickedTitles((known) => ({ ...known, [cell.field.name]: { ...known[cell.field.name], [picked]: title } }));
+          }
           draft.set(cell.field.name, picked ? Number(picked) : null);
           setOpen(false);
         }}
@@ -872,19 +892,10 @@ export default function RecordScreen(props: RecordScreenProps) {
             }
             actions={
               <>
-                <Show when={!fresh()}>
-                  {/* without a record before or after, the arrow is a dimmed button, not a link without an address */}
-                  <Show when={props.neighbours.previous} fallback={<Button icon="chevron-up" label={t().previous} disabled />}>
-                    {(id) => <Button icon="chevron-up" label={t().previous} href={recordHref(id())} />}
-                  </Show>
-                  <Show when={props.neighbours.next} fallback={<Button icon="chevron-down" label={t().next} disabled />}>
-                    {(id) => <Button icon="chevron-down" label={t().next} href={recordHref(id())} />}
-                  </Show>
-                  <Show when={!locked()}>
-                    <Button icon="trash" busy={remove.loading()} onClick={() => void remove.mutate()}>
-                      {t().deleteRecord}
-                    </Button>
-                  </Show>
+                <Show when={!fresh() && !locked()}>
+                  <Button icon="trash" busy={remove.loading()} onClick={() => void remove.mutate()}>
+                    {t().deleteRecord}
+                  </Button>
                 </Show>
                 <Menu
                   label={t().recordActions}
