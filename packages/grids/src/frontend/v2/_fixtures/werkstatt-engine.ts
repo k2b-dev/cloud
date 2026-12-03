@@ -304,7 +304,14 @@ export async function serveWerkstatt(
         calls.push({ method: "POST", path: url.pathname, body: { field: fileField, name, size: read.data.bytes.byteLength } });
         const stored = await storeFile(
           engine,
-          { table, field: fileField, name, type: (request.headers()["content-type"] ?? "").split(";")[0]!, ...read.data },
+          {
+            table,
+            field: fileField,
+            name,
+            type: (request.headers()["content-type"] ?? "").split(";")[0]!,
+            ...read.data,
+            maxBytes: FIXTURE_FILE_LIMIT,
+          },
           anna.id,
         );
         if (stored.ok) await claims.grant(claimOf(table, fileField, read.data.sha256), 60);

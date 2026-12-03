@@ -24,6 +24,8 @@ const schema: BaseSchema = {
   ],
 };
 const anna = { id: "account:anna" };
+/** The installation's file limit in these tests: 10 MiB, as the admin setting's default. */
+const LIMIT = 10 * 1024 * 1024;
 const open = () => GridsBase.create(new MemoryHost(), "belege", schema, () => "2026-12-03T10:00:00.000Z");
 /** Bytes that differ from block to block, so a block in the wrong place shows. */
 const bytesOf = (size: number) => Uint8Array.from({ length: size }, (_, index) => (index * 7 + Math.floor(index / FILE_CHUNK)) % 251);
@@ -37,7 +39,11 @@ describe("Grids v2 files", () => {
     const base = await open();
     const bytes = bytesOf(FILE_CHUNK * 2 + 17);
     const file = must(
-      await storeFile(base, { table: "belege", field: "scan", name: "Beleg 12.pdf", type: "application/pdf", bytes }, anna.id),
+      await storeFile(
+        base,
+        { maxBytes: LIMIT, table: "belege", field: "scan", name: "Beleg 12.pdf", type: "application/pdf", bytes },
+        anna.id,
+      ),
     );
     expect(file).toMatchObject({ name: "Beleg 12.pdf", type: "application/pdf", size: bytes.byteLength });
     expect(file.ref).toMatch(/^file:[0-9a-f]{64}:Beleg 12\.pdf$/);
@@ -52,12 +58,18 @@ describe("Grids v2 files", () => {
   test("the same bytes under another name are one stored file; an empty file is one empty block", async () => {
     const base = await open();
     const bytes = bytesOf(1000);
-    const first = must(await storeFile(base, { table: "belege", field: "scan", name: "a.txt", type: "text/plain", bytes }, anna.id));
-    const second = must(await storeFile(base, { table: "belege", field: "scan", name: "b.txt", type: "text/plain", bytes }, anna.id));
+    const first = must(
+      await storeFile(base, { maxBytes: LIMIT, table: "belege", field: "scan", name: "a.txt", type: "text/plain", bytes }, anna.id),
+    );
+    const second = must(
+      await storeFile(base, { maxBytes: LIMIT, table: "belege", field: "scan", name: "b.txt", type: "text/plain", bytes }, anna.id),
+    );
     expect(first.ref.split(":")[1]).toBe(second.ref.split(":")[1]!);
     const [files] = await base.store.query("SELECT count(*) AS n FROM grids_files");
     expect(files?.n).toBe(1);
-    const empty = must(await storeFile(base, { table: "belege", field: "scan", name: "leer", type: "", bytes: new Uint8Array() }, anna.id));
+    const empty = must(
+      await storeFile(base, { maxBytes: LIMIT, table: "belege", field: "scan", name: "leer", type: "", bytes: new Uint8Array() }, anna.id),
+    );
     expect(empty.type).toBe("application/octet-stream");
     const id = await base.insert(anna, "belege", { scan: empty.ref });
     const read = must(await fileOfRecord(base, { table: "belege", record: String(id), field: "scan" }));
@@ -66,7 +78,11 @@ describe("Grids v2 files", () => {
 
   test("only a file field takes a file; a record without one has none, and one naming a file the base lacks is refused", async () => {
     const base = await open();
-    const text = await storeFile(base, { table: "belege", field: "titel", name: "x", type: "text/plain", bytes: bytesOf(3) }, anna.id);
+    const text = await storeFile(
+      base,
+      { maxBytes: LIMIT, table: "belege", field: "titel", name: "x", type: "text/plain", bytes: bytesOf(3) },
+      anna.id,
+    );
     expect(text.ok ? 200 : text.error.status).toBe(404);
     const without = await base.insert(anna, "belege", { titel: "ohne" });
     const none = await fileOfRecord(base, { table: "belege", record: String(without), field: "scan" });
@@ -83,7 +99,11 @@ describe("Grids v2 files", () => {
     const claims = memoryClaims();
     const ctx = { baseId: "werkstatt", actor: anna.id, claims };
     const file = must(
-      await storeFile(base, { table: "belege", field: "scan", name: "a.pdf", type: "application/pdf", bytes: bytesOf(10) }, anna.id),
+      await storeFile(
+        base,
+        { maxBytes: LIMIT, table: "belege", field: "scan", name: "a.pdf", type: "application/pdf", bytes: bytesOf(10) },
+        anna.id,
+      ),
     );
     const sha256 = file.ref.split(":")[1]!;
     expect(must(await checkFileRefs(base, table, { titel: "x" }, ctx))).toEqual([]);
@@ -119,7 +139,7 @@ describe("Grids v2 files", () => {
       await stage(actor, input);
       if (++staged === 1) await retire(base.store, "restore-1");
     };
-    const stored = await storeFile(base, { table: "belege", field: "scan", name: "x.bin", type: "", bytes }, anna.id);
+    const stored = await storeFile(base, { maxBytes: LIMIT, table: "belege", field: "scan", name: "x.bin", type: "", bytes }, anna.id);
     expect(stored.ok).toBe(false);
     const [files] = await base.store.query("SELECT count(*) AS n FROM grids_files");
     expect(files?.n).toBe(0);
@@ -129,7 +149,7 @@ describe("Grids v2 files", () => {
     const base = await open();
     const bytes = bytesOf(FILE_CHUNK + 5);
     const sha256 = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
-    await base.stageFileChunk(anna, { sha256, n: 0, bytes: bytes.subarray(0, FILE_CHUNK) });
+    await base.stageFileChunk(anna, { sha256, n: 0, bytes: bytes.subarray(0, FILE_CHUNK), maxBytes: LIMIT });
     const id = await base.insert(anna, "belege", {});
     const none = await fileOfRecord(base, { table: "belege", record: String(id), field: "scan" });
     expect(none.ok ? 200 : none.error.status).toBe(404);
@@ -143,7 +163,7 @@ describe("Grids v2 files", () => {
         )
       ).ok,
     ).toBe(false);
-    const file = must(await storeFile(base, { table: "belege", field: "scan", name: "x.bin", type: "", bytes }, anna.id));
+    const file = must(await storeFile(base, { maxBytes: LIMIT, table: "belege", field: "scan", name: "x.bin", type: "", bytes }, anna.id));
     expect(file.size).toBe(bytes.byteLength);
   });
 
@@ -153,8 +173,8 @@ describe("Grids v2 files", () => {
     const sha256 = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
     // other bytes of the same length, staged under the hash of the real file by someone who knows its hash
     const forged = bytesOf(FILE_CHUNK + 5).map((byte) => byte ^ 0xff);
-    await base.stageFileChunk({ id: "account:ben" }, { sha256, n: 0, bytes: forged.subarray(0, FILE_CHUNK) });
-    const input = { table: "belege", field: "scan", name: "beleg.pdf", type: "application/pdf", bytes };
+    await base.stageFileChunk({ id: "account:ben" }, { sha256, n: 0, bytes: forged.subarray(0, FILE_CHUNK), maxBytes: LIMIT });
+    const input = { table: "belege", field: "scan", name: "beleg.pdf", type: "application/pdf", bytes, maxBytes: LIMIT };
     const refused = await storeFile(base, input, anna.id);
     expect(refused.ok ? "ok" : [refused.error.status, refused.error.code]).toEqual([409, "FILE_CONFLICT"]);
     expect(await base.readFile(sha256)).toBeNull();
@@ -167,7 +187,11 @@ describe("Grids v2 files", () => {
 
   test("a file without a name is refused with its own code", async () => {
     const base = await open();
-    const nameless = await storeFile(base, { table: "belege", field: "scan", name: "/", type: "", bytes: bytesOf(3) }, anna.id);
+    const nameless = await storeFile(
+      base,
+      { maxBytes: LIMIT, table: "belege", field: "scan", name: "/", type: "", bytes: bytesOf(3) },
+      anna.id,
+    );
     expect(nameless.ok ? "ok" : [nameless.error.status, nameless.error.code]).toEqual([400, "FILE_NAME"]);
   });
 

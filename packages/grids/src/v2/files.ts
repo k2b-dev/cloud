@@ -138,10 +138,11 @@ export async function uploadFile(
   const opened = await openBase(baseId, caller, "write");
   if (!opened.ok) return opened;
   if (!fileFieldOf(tableOf(opened.data, input.table), input.field)) return fail(err.notFound("File field"));
-  const read = await readUpload(input.body, await maxFileBytes());
+  const maxBytes = await maxFileBytes();
+  const read = await readUpload(input.body, maxBytes);
   if (!read.ok) return read;
   const actor = actorIdOf(caller.actor);
-  const stored = await storeFile(opened.data, { ...input, ...read.data }, actor);
+  const stored = await storeFile(opened.data, { ...input, ...read.data, maxBytes }, actor);
   if (!stored.ok) return stored;
   // the claim that lets this person set this file in this table's field
   const granted = await (claims ?? valkeyClaims)
@@ -159,7 +160,16 @@ export async function uploadFile(
  */
 export async function storeFile(
   base: GridsBase,
-  input: { table: string; field: string; name: string; type: string; bytes: Uint8Array; sha256?: string },
+  input: {
+    table: string;
+    field: string;
+    name: string;
+    type: string;
+    bytes: Uint8Array;
+    sha256?: string;
+    /** The installation's limit, which the engine holds every block to. */
+    maxBytes: number;
+  },
   actor: string,
 ): Promise<Result<V2File>> {
   if (!fileFieldOf(tableOf(base, input.table), input.field)) return fail(err.notFound("File field"));
@@ -177,7 +187,10 @@ export async function storeFile(
     const chunks = Math.max(1, Math.ceil(input.bytes.byteLength / FILE_CHUNK));
     try {
       for (let n = 0; n < chunks; n++)
-        await base.stageFileChunk({ id: actor }, { sha256, n, bytes: input.bytes.subarray(n * FILE_CHUNK, (n + 1) * FILE_CHUNK) });
+        await base.stageFileChunk(
+          { id: actor },
+          { sha256, n, bytes: input.bytes.subarray(n * FILE_CHUNK, (n + 1) * FILE_CHUNK), maxBytes: input.maxBytes },
+        );
     } catch (error) {
       if (!(error instanceof GridsDbError && error.code === "file_conflict")) throw error;
       await discard(base, actor, sha256, chunks);
@@ -207,9 +220,9 @@ export async function storeFile(
 async function stagedMatch(base: GridsBase, sha256: string, chunks: number) {
   const hash = createHash("sha256");
   for (let n = 0; n < chunks; n++) {
-    const [block] = await base.store.query("SELECT hex(data) AS data FROM grids_file_chunks WHERE sha256 = ? AND n = ?", [sha256, n]);
+    const block = await base.readStagedFileChunk(sha256, n);
     if (!block) return false;
-    hash.update(Buffer.from(String(block.data), "hex"));
+    hash.update(block);
   }
   return hash.digest("hex") === sha256;
 }
