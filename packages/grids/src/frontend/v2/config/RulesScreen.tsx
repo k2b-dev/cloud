@@ -302,12 +302,11 @@ export default function RulesScreen(props: RulesScreenProps) {
                 base={props.base}
                 table={{ ...props.config, schemaVersion: version(), rules: checks().length, fields: props.config.fields.length }}
                 tab="regeln"
+                // the button keeps its place while a check is in the making (no layout shift), only pressable then
                 actions={
-                  <Show when={editing() === undefined}>
-                    <Button icon="plus" onClick={startNew}>
-                      {t().addRule}
-                    </Button>
-                  </Show>
+                  <Button icon="plus" disabled={editing() !== undefined} onClick={startNew}>
+                    {t().addRule}
+                  </Button>
                 }
               />
               <div class="gs-tset gr-tset">
@@ -338,9 +337,7 @@ export default function RulesScreen(props: RulesScreenProps) {
                                 </span>
                                 <div class="gr-main">
                                   <b>{check.message}</b>
-                                  <span class="gr-meta">
-                                    <code>{sentence(check.when, fields(), words())}</code>
-                                  </span>
+                                  <span class="gr-meta gr-sentence">{sentence(check.when, fields(), words())}</span>
                                   <Show when={!draftOf(check.when)}>
                                     <span class="gr-meta">{t().notHere}</span>
                                   </Show>

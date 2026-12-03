@@ -73,14 +73,9 @@
   font-size: 12px;
   color: var(--k2-n500);
 }
-.gr-meta code {
-  font-family: var(--k2-font-mono);
-  font-size: 12px;
+/* the condition in words, in the second colour of the row (no code type: one row has at most two type styles) */
+.gr-sentence {
   color: var(--k2-text-2);
-  background: var(--k2-n50);
-  border-radius: 5px;
-  padding: 1px 6px;
-  overflow-wrap: anywhere;
 }
 .gr-end {
   display: flex;
@@ -96,14 +91,10 @@
   color: var(--k2-n500);
 }
 
-/* the check in the making: a tinted card under the list */
+/* the check in the making: flat on the section's surface, set off by a line like the rows of the list */
 .gr-edit {
-  margin-top: 8px;
-  padding: 14px;
-  border: var(--k2-hairline);
-  border-radius: 10px;
-  /* the mockup's n25 has no token: half way from n50 to the surface */
-  background: color-mix(in srgb, var(--k2-n50) 50%, var(--k2-surface));
+  padding: 12px 0;
+  border-top: var(--k2-hairline-subtle);
 }
 .gr-clause,
 .gr-when-row {

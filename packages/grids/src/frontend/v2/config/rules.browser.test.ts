@@ -46,7 +46,15 @@ describe("Regeln", () => {
       expect(await axeViolations(tab)).toEqual([]);
 
       // a check every invoice breaks: the dry run counts them and the check cannot be added
-      await tab.getByRole("button", { name: "Regel", exact: true }).click();
+      // opening the editor moves nothing in the head: the button stays in its place, only no longer pressable
+      const add = tab.getByRole("button", { name: "Regel", exact: true });
+      const heading = tab.getByRole("heading", { level: 1 });
+      const before = [await heading.boundingBox(), await add.boundingBox()];
+      await add.click();
+      await tab.getByRole("group", { name: "Regel anlegen" }).waitFor();
+      await settled(tab);
+      expect([await heading.boundingBox(), await add.boundingBox()]).toEqual(before);
+      expect(await add.isDisabled()).toBe(true);
       await pick(tab, "Regel: Feld", "Bestellnummer");
       await pick(tab, "Regel: Vergleich", "ist nicht leer");
       await tab.getByRole("textbox", { name: "Meldung" }).fill("Jede Rechnung braucht eine Bestellnummer.");
