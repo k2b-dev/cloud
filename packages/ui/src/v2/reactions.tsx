@@ -4,6 +4,7 @@ import { Failed } from "./failed";
 import { Chip } from "./marks";
 import { Popover } from "./popover";
 import { useReactionMessages } from "./reaction-messages";
+import { safeProps } from "./safe-props";
 
 // The bar never pays for the picker or its index until someone opens it.
 let emojiPicker: Promise<typeof import("./emoji-picker")> | undefined;
@@ -105,7 +106,9 @@ export type ReactionsProps = {
  * "+" chip for a new one. The chips wrap in a narrow place; counts use tabular figures. A press toggles the
  * reader's own reaction; the app adds or removes it and passes the new list.
  */
-export const Reactions = (props: ReactionsProps) => {
+export const Reactions = (incoming: ReactionsProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const t = useReactionMessages();
   const [open, setOpen] = createSignal(false);
   // the chips follow the reactions by key, so a new count keeps the chip (and the focus on it) in place

@@ -2,6 +2,7 @@ import { For, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { linkOr } from "./link";
 import { Spark, type SparkProps } from "./marks";
+import { safeProps } from "./safe-props";
 import type { OnNavigate, Status } from "./types";
 
 /** One figure beside the main one, such as "Läufe 3.482". */
@@ -101,47 +102,51 @@ export type FiguresProps = {
  * with its label and a quiet line under it, optionally its short history beside it and up to three figures at the end,
  * in a band from edge to edge. Only where the figure answers the question the page is for; never as decoration.
  */
-const FiguresBand = (props: FiguresProps) => (
-  <section class="k2-figures" data-k2-part="Figures" aria-label={props.label}>
-    <div class="k2-figures-main">
-      <span class="k2-figures-words">
-        <span class="k2-figures-value k2-t-figure" data-tone={props.tone}>
-          <Show when={props.href !== undefined} fallback={props.value}>
-            <Dynamic
-              component={linkOr(props.href, "span")}
-              class="k2-number-link"
-              href={props.href}
-              onNavigate={props.onNavigate}
-              aria-label={`${props.label}: ${props.value}`}
-            >
-              <span class="k2-number-link-value">{props.value}</span>
-              <span aria-hidden="true">›</span>
-            </Dynamic>
+const FiguresBand = (incoming: FiguresProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
+  return (
+    <section class="k2-figures" data-k2-part="Figures" aria-label={props.label}>
+      <div class="k2-figures-main">
+        <span class="k2-figures-words">
+          <span class="k2-figures-value k2-t-figure" data-tone={props.tone}>
+            <Show when={props.href !== undefined} fallback={props.value}>
+              <Dynamic
+                component={linkOr(props.href, "span")}
+                class="k2-number-link"
+                href={props.href}
+                onNavigate={props.onNavigate}
+                aria-label={`${props.label}: ${props.value}`}
+              >
+                <span class="k2-number-link-value">{props.value}</span>
+                <span aria-hidden="true">›</span>
+              </Dynamic>
+            </Show>
+          </span>
+          <span class="k2-figures-label">{props.label}</span>
+          <Show when={props.meta}>
+            <span class="k2-figures-meta">{props.meta}</span>
           </Show>
         </span>
-        <span class="k2-figures-label">{props.label}</span>
-        <Show when={props.meta}>
-          <span class="k2-figures-meta">{props.meta}</span>
-        </Show>
-      </span>
-      <Show when={props.trend}>
-        {(trend) => (
-          <span class="k2-figures-trend" data-status={trend().status}>
-            <Spark values={trend().values} label={trend().label} max={trend().max} />
-            <span class="k2-figures-span" aria-hidden="true">
-              <span>{trend().from}</span>
-              <span class="k2-figures-what">{trend().label}</span>
-              <span>{trend().to}</span>
+        <Show when={props.trend}>
+          {(trend) => (
+            <span class="k2-figures-trend" data-status={trend().status}>
+              <Spark values={trend().values} label={trend().label} max={trend().max} />
+              <span class="k2-figures-span" aria-hidden="true">
+                <span>{trend().from}</span>
+                <span class="k2-figures-what">{trend().label}</span>
+                <span>{trend().to}</span>
+              </span>
             </span>
-          </span>
-        )}
+          )}
+        </Show>
+      </div>
+      <Show when={props.figures?.length}>
+        <FigureList figures={props.figures ?? []} />
       </Show>
-    </div>
-    <Show when={props.figures?.length}>
-      <FigureList figures={props.figures ?? []} />
-    </Show>
-  </section>
-);
+    </section>
+  );
+};
 
 /** The figures head, and with `Figures.List` its figures alone for a statement a ported screen draws itself. */
 export const Figures = Object.assign(FiguresBand, { List: FigureList });

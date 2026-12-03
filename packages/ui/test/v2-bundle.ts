@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { ownerlessGuard } from "./ownerless-guard";
 
 /**
  * A bundle of a test entry in `packages/ui/test` with Solid's compiler, for the server (`ssr`, an ES module for Bun)
@@ -33,5 +34,6 @@ export const bundleV2Entry = async (entry: string, generate: "ssr" | "dom"): Pro
     ],
   });
   if (!build.success) throw new AggregateError(build.logs, `${entry} bundle failed`);
-  return build.outputs[0]!.text();
+  // the browser's bundle fails its test on a computation without an owner
+  return generate === "dom" ? ownerlessGuard + (await build.outputs[0]!.text()) : build.outputs[0]!.text();
 };

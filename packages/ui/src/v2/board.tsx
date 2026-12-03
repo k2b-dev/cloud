@@ -7,6 +7,7 @@ import { useBoardMessages } from "./board-messages";
 import { ActionButton, Button } from "./button";
 import { Icon } from "./icon";
 import { Mark } from "./marks";
+import { safeProps } from "./safe-props";
 import type { Action, OnNavigate } from "./types";
 
 /** How much of the board a tile takes: small one column, medium two, large two columns and two rows. */
@@ -78,7 +79,9 @@ const LONG_PRESS_MS = 550;
  * high as its content. Arranged (`arrange`), the person moves, sizes, sets and removes tiles; the board keeps no order
  * of its own, `arrange` reports every change.
  */
-export function Board<T extends BoardTile>(props: BoardProps<T>) {
+export function Board<T extends BoardTile>(incoming: BoardProps<T>) {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const t = useBoardMessages();
   const behavior = useBehaviorMessages();
   const byId = createMemo(() => new Map(props.tiles.map((tile) => [tile.id, tile])));
@@ -296,13 +299,15 @@ export const BoardSizes = (props: {
 }) => <SizeChoice {...props} />;
 
 /** The sizes of one tile: S, M, L, one chosen (a radio group). */
-const SizeChoice = (props: {
+const SizeChoice = (incoming: {
   label: string;
   value: BoardSize;
   offered: readonly BoardSize[];
   disabled?: boolean;
   onChange: (size: BoardSize) => void;
 }) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const t = useBoardMessages();
   const choice = useSizeChoice(() => ({
     value: props.value,
