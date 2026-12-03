@@ -32,8 +32,8 @@ export const VIEW_PAGE_PARAMS = ["art", "woche", "nach", "stand"] as const;
 /** Names the list query keeps for itself and the page's own: a field of one of these names sorts and groups, but filters not. */
 const TAKEN = new Set<string>(["view", "q", "sort", "group", STATE, ...VIEW_PAGE_PARAMS]);
 
-/** The newest records first: the order of a table without one chosen. */
-const CREATED = "created_at";
+/** The order a record was made in, newest first: the order of a table without one chosen (no order of its own). */
+const ID = "id";
 
 /** A choice's option as a code of the address, with `%` and the list's separator `,` escaped, and back. */
 const optionCode = (option: string) => option.replaceAll("%", "%25").replaceAll(",", "%2C");
@@ -126,12 +126,11 @@ export const tableQuery = (
       }
     }
   }
-  const sort: Record<string, SortOption> = { [codeOf(CREATED)]: { label: t.created, directions: ["desc", "asc"] } };
+  const sort: Record<string, SortOption> = { [ID]: { label: t.created, directions: ["desc", "asc"] } };
   for (const field of table.fields)
     if (sortable(field))
       sort[codeOf(field.name)] = { label: labelOf(field), directions: field.type === "date" ? ["desc", "asc"] : ["asc", "desc"] };
   sort[codeOf("updated_at")] = { label: t.changed, directions: ["desc", "asc"] };
-  const firstDate = table.fields.find((field) => field.type === "date");
   const group: Record<string, { label: string }> = {};
   if (opts.groups !== false) {
     if (table.finalise) group[STATE] = { label: t.state };
@@ -141,8 +140,8 @@ export const tableQuery = (
     key: `grids.v2.${base}.${table.id}`,
     fields,
     ...(table.search ? { search: { label: t.search } } : {}),
-    // newest first: by the table's first date (the mockup's "Datum ↓"), else by when a record was made
-    sort: { options: sort, default: { field: codeOf(firstDate?.name ?? CREATED), direction: "desc" } },
+    // a table has no order of its own: newest first by id; a manual order is a number field the list sorts by
+    sort: { options: sort, default: { field: ID, direction: "desc" } },
     ...(Object.keys(group).length ? { group } : {}),
     pageParams: VIEW_PAGE_PARAMS,
   });

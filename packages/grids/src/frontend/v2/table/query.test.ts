@@ -30,7 +30,7 @@ describe("tableQuery", () => {
   test("identifiers become address names with '-', numbers are asked scaled, days end with their day", () => {
     const query = tableQuery("b", shown, "de");
     const state = query.parse(
-      new URLSearchParams("preis=10..24.9&lieferung-erwartet=2026-11-01..2026-11-30&sort=lieferung-erwartet"),
+      new URLSearchParams("preis=10..24.9&lieferung-erwartet=2026-11-01..2026-11-30&sort=lieferung-erwartet.desc"),
     ).state;
     expect(pageQueryOf(shown, state)).toEqual({
       filters: [
@@ -39,6 +39,11 @@ describe("tableQuery", () => {
       ],
       sort: { field: "lieferung_erwartet", direction: "desc" },
     });
+  });
+
+  test("a table has no order of its own: without a chosen one, the newest record comes first by its id", () => {
+    const state = tableQuery("b", shown, "de").parse(new URLSearchParams()).state;
+    expect(pageQueryOf(shown, state).sort).toEqual({ field: "id", direction: "desc" });
   });
 
   test("a kind of view without groups declares none", () => {
