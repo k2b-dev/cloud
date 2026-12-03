@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs/promises";
 import { symlink, unlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,5 +29,25 @@ test("startup removes old scratch even with its own reused PID, retaining fresh 
     });
   } finally {
     for (const path of [orphan.input, orphan.output, `${orphan.output}-wal`, unrelated, link]) await unlink(path).catch(() => undefined);
+  }
+});
+
+test("scratch cleanup failure preserves the original error", async () => {
+  const original = new TypeError("original failure");
+  const paths: string[] = [];
+  const unlinkFile = fs.unlink;
+  const cleanup = spyOn(fs, "unlink").mockRejectedValue(Object.assign(new Error("Cleanup denied"), { code: "EACCES" }));
+  try {
+    await expect(
+      withTransferFiles(async ({ input, output }) => {
+        paths.push(input, output);
+        throw original;
+      }),
+    ).rejects.toBe(original);
+    expect(paths).toHaveLength(2);
+    expect(await Bun.file(paths[0]!).exists()).toBe(true);
+  } finally {
+    cleanup.mockRestore();
+    for (const path of paths) await unlinkFile(path).catch(() => undefined);
   }
 });

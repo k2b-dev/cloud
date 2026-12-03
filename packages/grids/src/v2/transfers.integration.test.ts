@@ -1,6 +1,8 @@
 import { Database } from "bun:sqlite";
 import { afterAll, afterEach, beforeAll, describe, expect, setSystemTime, spyOn } from "bun:test";
-import { resolve } from "node:path";
+import * as scratchFs from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { bindProcessSync, getProcessSync, sql, unbindProcessSync } from "@k2b/cloud";
 import { ServiceAccountSchema, type User } from "@k2b/cloud/contracts";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
@@ -16,6 +18,7 @@ import { GridsBase } from "../engine/base";
 import { frozenClock } from "../engine/engine.test-fixture";
 import type { BaseSchema } from "../engine/model";
 import { applySchema } from "../engine/schema-change";
+import { GridsDbError } from "../engine/store";
 import { testUuid } from "../integration-test-utils";
 import { startGridsTestSync } from "../sync-test-utils";
 import { type BaseCaller, grantBaseAccess, revokeBaseAccess } from "./access";
@@ -25,6 +28,7 @@ import { TRANSFER_CHUNK_BYTES, TRANSFER_MAX_RECOVERIES } from "./transfer-contra
 import { checkTransferFile } from "./transfer-file";
 import { reconcileTransfers, runTransfer, startV2Transfers, stopV2Transfers, submitTransfer } from "./transfer-jobs";
 import * as rebuild from "./transfer-rebuild";
+import * as scratch from "./transfer-scratch";
 import {
   cancelTransfer,
   createTransfer,
@@ -656,6 +660,104 @@ describe("Grids v2 transfers", () => {
       created.push(retried.data.baseId);
       expect(retried.data.status).toBe("ready");
     });
+
+  transferTest("a recovery tick removes crash leftovers after a quick restart", async () => {
+    const path = join(tmpdir(), `grids-transfer-${testUuid()}-input.sqlite`);
+    await scratchFs.writeFile(path, "orphan", { mode: 0o600 });
+    const old = new Date("2000-01-01T00:00:00Z");
+    await scratchFs.utimes(path, old, old);
+    try {
+      await reconcileTransfers();
+      expect(await Bun.file(path).exists()).toBe(false);
+    } finally {
+      await scratchFs.unlink(path).catch(() => undefined);
+    }
+  });
+
+  for (const code of ["ENOSPC", "EDQUOT"])
+    transferTest(`${code} writing input leaves a retryable queued transfer`, async () => {
+      const source = await fixture();
+      const imported = await beginImport(await source.base.store.exportFile());
+      const open = scratchFs.open;
+      const writes = spyOn(scratchFs, "open").mockImplementation(async (path, flags, mode) => {
+        const handle = await open(path, flags, mode);
+        if (flags === "r+") spyOn(handle, "writeFile").mockRejectedValue(Object.assign(new Error("Scratch is full"), { code }));
+        return handle;
+      });
+      try {
+        await expect(runTransfer(imported.id, 1, context())).rejects.toBeInstanceOf(GridsDbError);
+        expect(await loadTransfer(imported.id)).toMatchObject({ status: "queued", error: "unavailable" });
+      } finally {
+        writes.mockRestore();
+      }
+    });
+
+  transferTest("scratch sweep failure does not block worker startup", async () => {
+    const sweep = spyOn(scratch, "sweepTransferFiles").mockRejectedValue(new Error("Scratch unavailable"));
+    try {
+      await startV2Transfers();
+      expect(sweep.mock.calls.length).toBeGreaterThanOrEqual(2);
+    } finally {
+      await stopV2Transfers();
+      sweep.mockRestore();
+    }
+  });
+
+  transferTest("orderly drain releases the claim without consuming a stale recovery", async () => {
+    const source = await fixture();
+    const made = await createTransfer({ kind: "export", key: testUuid(), baseId: source.id }, caller);
+    if (!made.ok) throw new Error(made.error.message);
+    const stopped = new AbortController();
+    await expect(
+      runTransfer(made.data.id, 1, {
+        signal: stopped.signal,
+        heartbeat: async () => {
+          stopped.abort(new Error("drain"));
+        },
+      }),
+    ).rejects.toThrow();
+    expect(await loadTransfer(made.data.id)).toMatchObject({ status: "queued", recoveries: 0, run_token: null, dispatched_at: null });
+    await runTransfer(made.data.id, 1, context());
+    expect(await loadTransfer(made.data.id)).toMatchObject({ status: "ready", recoveries: 0 });
+  });
+
+  transferTest("export key replay works while RSQL is unavailable", async () => {
+    const source = await fixture();
+    const input = { kind: "export" as const, key: testUuid(), baseId: source.id };
+    const made = await createTransfer(input, caller);
+    if (!made.ok) throw new Error(made.error.message);
+    // An invalid connection setting also fails any accidental database()/overview request.
+    await writeKey("rsql.url", "https://unavailable.example");
+    await invalidateSettingsCache(["rsql.url"]);
+    try {
+      expect(await createTransfer(input, caller)).toMatchObject({ ok: true, data: { id: made.data.id } });
+    } finally {
+      await writeKey("rsql.url", requireInfraUrl("rsql").replace(/\/+$/, ""));
+      await invalidateSettingsCache(["rsql.url"]);
+    }
+  });
+
+  transferTest("retry reserves the full export bound again and refuses an exhausted owner budget", async () => {
+    const source = await fixture();
+    const made = await createTransfer({ kind: "export", key: testUuid(), baseId: source.id }, caller);
+    if (!made.ok) throw new Error(made.error.message);
+    await runTransfer(made.data.id, 1, context());
+    await sql`UPDATE grids.v2_transfers SET status='failed' WHERE id=${made.data.id}::uuid`;
+    const bytes = 2 * 1024 ** 3 - TRANSFER_CHUNK_BYTES;
+    const other = await createTransfer(
+      { kind: "import", key: testUuid(), name: "Budget", fileName: "budget.sqlite", bytes: 1024 ** 3 },
+      caller,
+    );
+    if (!other.ok) throw new Error(other.error.message);
+    await sql`UPDATE grids.v2_transfers SET reserved_bytes=${bytes} WHERE id=${other.data.id}::uuid`;
+    const denied = await retryTransfer(made.data.id, caller);
+    expect(!denied.ok && denied.error).toMatchObject({ code: "TRANSFER_BUSY", status: 429 });
+    expect((await loadTransfer(made.data.id))?.status).toBe("failed");
+    await sql`UPDATE grids.v2_transfers SET status='expired',reserved_bytes=0 WHERE id=${other.data.id}::uuid`;
+    expect((await retryTransfer(made.data.id, caller)).ok).toBe(true);
+    const retried = await loadTransfer(made.data.id);
+    expect(Number(retried?.reserved_bytes)).toBe(Math.max(TRANSFER_CHUNK_BYTES, Number(retried?.max_bytes)));
+  });
 
   transferTest("an oversized rebuilt search index leaves a visible failure with retained input and retry", async () => {
     const source = await fixture();
