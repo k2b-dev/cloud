@@ -1,5 +1,5 @@
 import type { DropdownAction, DropdownChoice, DropdownItem, DropdownSection } from "@k2b/ui";
-import type { MenuEntry, MenuItem, MenuSection } from "@k2b/ui/v2";
+import type { MenuEntry, MenuGroupSection, MenuItem, MenuSection } from "@k2b/ui/v2";
 
 const iconName = (icon: string | undefined) => icon?.replace(/^ti\s+ti-/, "").replace(/\s.*$/, "") || undefined;
 
@@ -59,3 +59,18 @@ export const mailV2SectionEntries = (items: readonly DropdownItem[], icons: Read
     }
     return [{ title, ...(icon ? { icon } : {}), items: item.items.map(toMenuItem) }];
   });
+
+/**
+ * The rare parts of a long menu as one entry each that opens them beside it (a submenu), after the others and each in a
+ * part of its own without a heading: a menu in columns lays them as one short row along its foot, the phone's sheet as
+ * entries that open a level of their own. Every deed stays; only the frequent parts stand open.
+ */
+export const mailV2RareAsSubmenus = (entries: readonly MenuEntry[], rare: readonly string[]): MenuEntry[] => {
+  const isRare = (entry: MenuEntry): entry is MenuGroupSection =>
+    entry !== "separator" && "title" in entry && entry.choice === undefined && rare.includes(entry.title);
+  const opens = (section: MenuGroupSection): MenuSection => ({
+    title: "",
+    items: [{ label: section.title, ...(section.icon ? { icon: section.icon } : {}), items: section.items }],
+  });
+  return [...entries.filter((entry) => !isRare(entry)), ...entries.filter(isRare).map(opens)];
+};

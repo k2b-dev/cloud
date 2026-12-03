@@ -18,7 +18,7 @@ import { captureMailWorkspaceRefreshError } from "../mail-workspace-refresh";
 import type { MailSummaryTarget } from "./MailSummaryDialogV2";
 import { MailV2TimePicker } from "./MailV2TimePicker";
 import { mailV2LaterTimes, mailV2LaterValue, mailV2TimeZone } from "./mail-v2-later";
-import { mailV2MenuEntries, mailV2SectionEntries } from "./mail-v2-menu";
+import { mailV2MenuEntries, mailV2RareAsSubmenus, mailV2SectionEntries } from "./mail-v2-menu";
 import { mailV2Messages } from "./mail-v2-messages";
 
 /**
@@ -387,7 +387,8 @@ export function createMailV2ReaderMenus(props: {
   return {
     later: laterItems,
     // On the phone "…" also holds "Später anzeigen", with the same times as the head's "Später".
-    // its parts side by side (`Menu columns`), each under its heading with its sign
+    // its frequent parts side by side (`Menu columns`), each under its heading with its sign; the rare ones (the
+    // conversation, links, the rest) open beside it from a short row at its foot, so the menu stays about half a screen
     more: (): MenuEntry[] => {
       const words = t();
       const icons = {
@@ -402,15 +403,17 @@ export function createMailV2ReaderMenus(props: {
         [words.replyBoxPlace]: "layout-navbar",
       };
       const later = (item: MenuItem): MenuItem => (item.onClick === showLaterMark ? showLaterItem(Boolean(item.disabled)) : item);
-      return mailV2SectionEntries(moreItems(), icons).map((entry) =>
-        entry === "separator"
-          ? entry
-          : "title" in entry
-            ? entry.choice === undefined
-              ? { ...entry, items: entry.items.map(later) }
-              : entry
-            : later(entry),
+      const entries = mailV2SectionEntries(moreItems(), icons).map(
+        (entry): MenuEntry =>
+          entry === "separator"
+            ? entry
+            : "title" in entry
+              ? entry.choice === undefined
+                ? { ...entry, items: entry.items.map(later) }
+                : entry
+              : later(entry),
       );
+      return mailV2RareAsSubmenus(entries, [words.conversationSection, words.link, words.other]);
     },
     /** What other apps linked to the open conversation, for the head's "n verknüpft". */
     linked: () => links.items(),

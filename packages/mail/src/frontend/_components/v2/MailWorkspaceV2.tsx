@@ -49,7 +49,7 @@ import MailReaderV2 from "./MailReaderV2";
 import type { MailV2Session } from "./MailReplyV2";
 import MailScheduledListV2 from "./MailScheduledListV2";
 import { copyMailAsText, loadConversationMessages } from "./mail-copy-text-action";
-import { mailV2MenuEntries, mailV2SectionEntries } from "./mail-v2-menu";
+import { mailV2MenuEntries, mailV2RareAsSubmenus, mailV2SectionEntries } from "./mail-v2-menu";
 import { mailV2Messages } from "./mail-v2-messages";
 import { mailV2NavFoot, mailV2NavItems } from "./mail-v2-nav";
 
@@ -141,11 +141,13 @@ export default function MailWorkspaceV2(props: {
       },
     ];
   };
-  // its parts keep their headings ("Schreiben", "Markieren" …), in one column, as in the reader's "…"
-  const conversationMenu = (item: MailListItem): MenuEntry[] =>
-    mailV2SectionEntries(
+  // its parts keep their headings ("Schreiben", "Markieren" …), in one column, and the rare ones open beside it, as in
+  // the reader's "…"
+  const conversationMenu = (item: MailListItem): MenuEntry[] => {
+    const words = c().conversationText();
+    const entries = mailV2SectionEntries(
       mailConversationRowMenuItems({
-        t: c().conversationText(),
+        t: words,
         item,
         canWrite: c().canWrite(),
         currentUserId: props.session.currentUserId,
@@ -175,6 +177,8 @@ export default function MailWorkspaceV2(props: {
       }),
       {},
     );
+    return mailV2RareAsSubmenus(entries, [words.conversationSection, words.link, words.other]);
+  };
   const openRow = (nav: LinkNavigateEvent, item: MailListItem) =>
     c().navigateConversation(nav.href, item, nav.event.detail === 0 ? "keyboard" : "pointer");
   // The head's "…": the open mailbox's rare deeds, v1's mailbox menu (settings, health, details, …), led by pinning and

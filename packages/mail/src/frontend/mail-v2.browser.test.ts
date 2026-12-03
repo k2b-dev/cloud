@@ -387,6 +387,8 @@ describe("Mail on the v2", () => {
 
       const asked = page.waitForRequest((request) => new URL(request.url()).pathname.endsWith("/workspace-detail/Demo01"));
       await row(page, "Holzwerk Brandt").click({ button: "right" });
+      // the rare parts open beside the menu: copying is under "Weitere"
+      await page.getByRole("menuitem", { name: "Weitere", exact: true }).click();
       await page.getByRole("menuitem", { name: "Als Text kopieren" }).click();
       await asked;
       await toastSaid("Kopiert").waitFor();
@@ -421,6 +423,8 @@ describe("Mail on the v2", () => {
     try {
       await page.route("**/workspace-detail/Demo01**", (route) => route.fulfill({ status: 500, json: { error: "invented" } }));
       await row(page, "Holzwerk Brandt").click({ button: "right" });
+      // the rare parts open beside the menu: copying is under "Weitere"
+      await page.getByRole("menuitem", { name: "Weitere", exact: true }).click();
       await page.getByRole("menuitem", { name: "Als Text kopieren" }).click();
       await page.locator("[data-k2b-toast-container] .k2b-toast", { hasText: "Nicht kopiert" }).waitFor();
     } finally {
@@ -480,7 +484,13 @@ describe("Mail on the v2", () => {
         await menu.waitFor();
         await settled(page);
         // the parts keep their headings, each a named group with its sign
-        for (const name of ["Schreiben", "Markieren", "Weitere"]) expect(await menu.getByRole("group", { name }).count()).toBe(1);
+        for (const name of ["Schreiben", "Markieren", "Organisieren"]) expect(await menu.getByRole("group", { name }).count()).toBe(1);
+        // the rare parts are one entry each that opens beside the menu; every deed stays
+        for (const name of ["Unterhaltung", "Verknüpfen", "Weitere"])
+          expect(await menu.getByRole("menuitem", { name, exact: true }).getAttribute("aria-haspopup")).toBe("menu");
+        expect(await menu.getByRole("group", { name: "Weitere" }).count()).toBe(0);
+        // at most about half the window high on the desktop
+        if (width === 1440) expect((await menu.boundingBox())!.height).toBeLessThanOrEqual(450);
         const heads = await menu.locator(".k2-mh").count();
         expect(await menu.locator(".k2-mh-tile").count()).toBe(heads);
         const tops = await menu
@@ -506,6 +516,7 @@ describe("Mail on the v2", () => {
       await page.keyboard.press("Escape");
       await head.getByRole("button", { name: "Weitere Aktionen" }).click();
       await page.getByRole("menuitem", { name: /^Als (un)?gelesen markieren$/ }).waitFor();
+      await page.getByRole("menuitem", { name: "Weitere", exact: true }).click();
       await page.getByRole("menuitem", { name: "Aktivität anzeigen" }).waitFor();
       // "…" holds the rare deeds: what the head shows as a button is not repeated there.
       expect(await page.getByRole("menuitem", { name: "Archivieren" }).count()).toBe(0);
