@@ -126,4 +126,6 @@ an account gets its link and two more while a mail is slow, and one
 administrator can onboard a team in one sitting. A further request gets
 `429 TOO_MANY_REQUESTS`, mails nobody and appears in the audit log as failed.
 Wait for the stated minutes, or create a login token instead. The limits are
-not configurable.
+not configurable. The count lives in Valkey and fails closed: when Valkey
+cannot count a link, Cloud sends none and creates no token. The request gets
+`503 UNAVAILABLE` and appears in the audit log as failed.

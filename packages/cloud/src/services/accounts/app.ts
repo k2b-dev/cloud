@@ -171,13 +171,23 @@ const loginLinksPerAdministrator = ratelimit({
   limit: LOGIN_LINKS_PER_ADMINISTRATOR,
   windowSecs: LOGIN_LINK_WINDOW_SECONDS,
 });
-/** Counts a sign-in link against both budgets; a refusal says when the next one can go. */
+/**
+ * Counts a sign-in link against both budgets; a refusal says when the next one can go. The keys are the ids as Postgres
+ * returns them, so another spelling of the same id counts against the same budget. Fails closed: when the count cannot
+ * be taken, no link goes out.
+ */
 const loginLinkBudget = async (administrator: string, account: string): Promise<ServiceError | null> => {
   for (const [limiter, key] of [
-    [loginLinksPerAdministrator, administrator],
-    [loginLinksPerAccount, account],
+    [loginLinksPerAdministrator, administrator.toLowerCase()],
+    [loginLinksPerAccount, account.toLowerCase()],
   ] as const) {
-    const result = await limiter.check(key);
+    let result: Awaited<ReturnType<typeof limiter.check>>;
+    try {
+      result = await limiter.check(key);
+    } catch (error) {
+      appLog.error("Sign-in link budget unavailable; no link sent", { error: error instanceof Error ? error.message : String(error) });
+      return { code: "UNAVAILABLE", message: "Sign-in links cannot be sent right now. Try again shortly.", status: 503 };
+    }
     if (result.limited)
       return {
         code: "TOO_MANY_REQUESTS",
@@ -891,7 +901,8 @@ export const accountsAppService = {
         target: userTarget(target),
       });
       if (adminError) return adminError;
-      const refused = await loginLinkBudget(config.actor.userId, config.id);
+      // an unknown account is refused below without counting; a known one counts under its stored id
+      const refused = target ? await loginLinkBudget(config.actor.userId, target.id) : null;
       const result = refused ? fail(refused) : fromMutationResult(await users.sendLoginLink(config));
       return recordCompletedMutation({
         action: "accounts.user.send_login_link",
