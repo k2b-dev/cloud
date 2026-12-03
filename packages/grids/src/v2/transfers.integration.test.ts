@@ -632,8 +632,13 @@ describe("Grids v2 transfers", () => {
 
   transferTest("a source quota above the entire owner budget is a size refusal rather than temporary overload", async () => {
     const source = await fixture();
+    const key = testUuid();
+    const existing = await createTransfer({ kind: "export", key, baseId: source.id }, caller);
+    if (!existing.ok) throw new Error(existing.error.message);
     const db = await connectRsql(GRIDS_RSQL_BUDGETS).database(source.id);
     expect((await db.configure(2 * 1024 ** 3 + 1, GRIDS_RSQL_BUDGETS.statementMs)).ok).toBe(true);
+    const replay = await createTransfer({ kind: "export", key, baseId: source.id }, caller);
+    expect(replay.ok && replay.data.id).toBe(existing.data.id);
     const made = await createTransfer({ kind: "export", key: testUuid(), baseId: source.id }, caller);
     expect(!made.ok && made.error).toMatchObject({ status: 413, code: "TOO_LARGE" });
   });
