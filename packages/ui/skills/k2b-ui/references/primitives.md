@@ -1618,7 +1618,11 @@ For a button whose only deed is its menu, use `Menu` with words or an
   the words' contrast), and a pressed control is filled with the ink, as the
   filled action. With `k2-floatbar-dock` the bar docks where the app area is
   narrower than 75rem: the page's surface, words and a line above it, light
-  and dark, and the variables follow. `readFloatingBars(page, parts)` from
+  and dark, and the variables follow. @k2b/ui's own v1 floating controls
+  carry the class too (the Lightbox's actions, zoom and pages and its paging
+  arrows, the PDF viewer's bar), so on a v2 page they wear this look and
+  their v1 buttons its colours; on a v1 page they keep their glass.
+  `readFloatingBars(page, parts)` from
   `@k2b/ui/v2/testing` checks one look, contrast and concentric corners in a
   browser test.
 - `useToast()`: call it in the component, then
