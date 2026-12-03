@@ -4,6 +4,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  DEV,
   For,
   type JSX,
   mergeProps,
@@ -181,8 +182,9 @@ export type MenuProps = TriggerProps & {
   /**
    * The menu leaves the focus where it is, such as a text style in an editor's toolbar: a press on its button or an
    * entry takes no focus, so the caret stays in the text and a phone's keyboard stays open. It opens beside its
-   * button also on the phone, never as a sheet, and a press beside it reaches what it hits. Its button still takes the
-   * keyboard (Tab, Enter, the arrows) as any menu's.
+   * button also on the phone, never as a sheet, and a press beside it reaches what it hits. Only the pointer's way
+   * holds the focus: keys open and walk it as any menu's, also after the pointer opened it. It holds flat menus and
+   * choices; a submenu or a panel takes the focus.
    */
   keepFocus?: boolean;
 };
@@ -476,7 +478,6 @@ const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; 
   const kind = props.kind;
   if (kind === "submenu") {
     const sub = props.level.useSubmenu();
-    const holds = useContext(HoldsFocus);
     let trigger: HTMLElement | undefined;
     // a submenu of a submenu that opened to the left goes on to the left, so it never covers the way it came
     const side = () => (trigger?.closest(".k2-menu")?.getAttribute("data-side") === "left" ? "left" : undefined);
@@ -484,32 +485,13 @@ const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; 
       <>
         <sub.Trigger
           {...shared}
-          // keepFocus, opened by the pointer: hovering opens the submenu and a click or tap toggles it, without focus
-          onPointerMove={(event: PointerEvent) => {
-            if (!holds()) return;
-            event.preventDefault();
-            if (event.pointerType !== "touch") sub.openQuietly(event);
-          }}
-          onClick={(event: MouseEvent) => {
-            if (!holds() || event.detail === 0) return;
-            event.preventDefault();
-            sub.toggleQuietly(event);
-          }}
           ref={(element: HTMLElement) => {
             trigger = element;
           }}
         >
           <EntryFace item={props.item} lead={props.lead} end={<Icon name="chevron-right" />} />
         </sub.Trigger>
-        <sub.Popup
-          class="k2-menu"
-          data-k2-part="Menu"
-          data-keep-focus={holds() ? "" : undefined}
-          {...quietPopup(holds)}
-          side={side()}
-          sideOffset={4}
-          collisionPadding={edgeRoom}
-        >
+        <sub.Popup class="k2-menu" data-k2-part="Menu" side={side()} sideOffset={4} collisionPadding={edgeRoom}>
           <Entries level={sub} entries={props.item.items ?? []} />
         </sub.Popup>
       </>
@@ -601,8 +583,18 @@ const MenuRoot = (incoming: MenuRootProps) => {
   const phone = usePhone();
   // the behaviour reads it from its key and pointer handlers, outside any owner: read here, in the menu's own scope
   const disabled = createMemo(() => props.disabled);
-  // keepFocus: the menu holds the focus where it is only when the pointer opened it; keys open it as any menu's
+  // keepFocus: the menu holds the focus where it is only when the pointer opened it; keys open it as any menu's, and
+  // keys used in a menu the pointer opened hand it back to core's way (its focus in the menu)
   const [quiet, setQuiet] = createSignal(false);
+  const byKeys = (event: KeyboardEvent) => {
+    if (quiet() && ["ArrowDown", "ArrowUp", "Home", "End", "Enter", " "].includes(event.key)) setQuiet(false);
+  };
+  // keepFocus holds flat menus and choices; a submenu or a panel takes the focus as any (tell the author while building)
+  if (DEV && untrack(() => props.keepFocus))
+    createEffect(() => {
+      if (props.items.some((entry) => entry !== "separator" && !isSection(entry) && !!(entry.items || entry.panel)))
+        console.warn("Menu keepFocus holds flat menus and choices only: a submenu or a panel takes the focus.");
+    });
   const level = useMenuLevels(() => ({
     // keepFocus: beside its button also on the phone (a sheet traps the focus), and a press beside it reaches the page
     presentation: phone() && !props.keepFocus ? "sheet" : "popover",
@@ -623,6 +615,7 @@ const MenuRoot = (incoming: MenuRootProps) => {
           if (props.folds) submenus.set(element, () => props.items);
         }}
         disabled={disabled()}
+        onKeyDown={byKeys}
         onClick={(event: MouseEvent) => {
           // keepFocus: a click of the pointer opens it without moving the focus into it; keys open it as any menu's
           if (!props.keepFocus || event.detail === 0) return;
@@ -655,6 +648,7 @@ const MenuRoot = (incoming: MenuRootProps) => {
         data-k2-part="Menu"
         data-keep-focus={quiet() ? "" : undefined}
         {...quietPopup(quiet)}
+        onKeyDown={byKeys}
         side={popup().side}
         align={popup().align}
         sideOffset={popup().offset}
