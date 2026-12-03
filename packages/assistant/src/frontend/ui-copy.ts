@@ -281,6 +281,7 @@ const germanText: Record<string, string> = {
   "Relevant personal facts, preferences, and workflow defaults are added to new turns.":
     "Relevante persönliche Tatsachen, Präferenzen und Abläufe werden neuen Anfragen hinzugefügt.",
   "Remembered approvals": "Gespeicherte Freigaben",
+  "Could not load remembered approvals": "Gespeicherte Freigaben konnten nicht geladen werden",
   "Website approval": "Website-Freigabe",
   "Remove reference": "Referenz entfernen",
   Retired: "Entfernt",

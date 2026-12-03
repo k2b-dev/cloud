@@ -25,7 +25,9 @@
     "hono": "catalog:",
     "hono-openapi": "catalog:",
     "ical-generator": "11.1.3",
+    "ical.js": "2.2.1",
     "solid-js": "catalog:",
+    "windows-iana": "5.1.0",
     "zod": "catalog:"
   },
   "devDependencies": {

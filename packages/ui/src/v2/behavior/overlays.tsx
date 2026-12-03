@@ -12,7 +12,7 @@ import { popover as popoverPrimitive } from "@ui-sdk/core/popover";
 import { type JSX, onCleanup } from "solid-js";
 import { type PartProps, partId, popupComponent, type SlotComponent, slotComponent, usePrimitive } from "./adapter";
 import { bindSlot } from "./bind";
-import { useBehaviorMessages } from "./messages";
+import { useCoreBehaviorMessages } from "./core-messages";
 
 export type OverlayOptions = {
   /** Controlled open state; leave out for an uncontrolled overlay. */
@@ -183,7 +183,7 @@ export const holdSheetOpen = (element: HTMLElement) => {
 
 export function useDialog(options: () => DialogOptions = () => ({})): DialogParts {
   // An async action in the dialog announces that it is waiting; core's own text is English only.
-  const t = useBehaviorMessages();
+  const t = useCoreBehaviorMessages();
   const handle = usePrimitive(dialogPrimitive, () => {
     const { onDismissAttempt, ...given } = options();
     return {
@@ -229,7 +229,7 @@ export type DrawerOptions = OverlayOptions & {
 };
 
 export function useDrawer(options: () => DrawerOptions = () => ({})): DrawerParts {
-  const t = useBehaviorMessages();
+  const t = useCoreBehaviorMessages();
   const handle = usePrimitive(drawerPrimitive, () => ({ ...options(), pendingAnnouncement: t().loading }));
   const Backdrop = popupComponent(handle, "backdrop");
   const Content = popupComponent(handle, "content");
@@ -260,7 +260,7 @@ export type MenuParts = {
 
 /** An action menu: arrows, Home, End, typeahead, Escape and focus return come from core. */
 export function useMenu(options: () => OverlayOptions & { onAction?: (value: string) => void } = () => ({})): MenuParts {
-  const t = useBehaviorMessages();
+  const t = useCoreBehaviorMessages();
   const handle = usePrimitive(menuPrimitive, () => {
     const given = options();
     const onAction = given.onAction;
@@ -344,7 +344,7 @@ export function createQuestion<Payload>(): Question<Payload> {
   return {
     ask: (payload) => confirm(payload),
     useDialog: () => {
-      const t = useBehaviorMessages();
+      const t = useCoreBehaviorMessages();
       const handle = usePrimitive(alertDialogPrimitive, () => ({ controller: confirm.controller, pendingAnnouncement: t().loading }));
       const Backdrop = popupComponent(handle, "backdrop");
       const Content = popupComponent(handle, "content");

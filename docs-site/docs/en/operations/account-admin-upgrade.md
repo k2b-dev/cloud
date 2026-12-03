@@ -52,7 +52,14 @@ address never counts as a sign-in method, even without the emergency marker.
 Use `ADMIN_LOGIN_TOKEN` for emergency sign-in. This account has no expiry date;
 token sign-in clears any previously stored expiry before creating the session.
 Passkeys, Cloud Login and mobile app pairing are unavailable for this reserved
-account. Previously stored passkeys and paired devices no longer authorize
+account. API keys, OAuth authorizations and personal background mandates are
+unavailable too. Existing personal mandates no longer authorize requests. Existing API
+keys and OAuth access or refresh tokens no longer authorize requests. API keys
+remain listed for removal. Use an ordinary administrator account for `cld login`
+and integrations. SSH keys belong only to FreeIPA accounts; the reserved local
+account cannot configure them. A FreeIPA account named `admin` keeps its normal
+credential methods.
+Previously stored passkeys and paired devices no longer authorize
 sign-ins or renew sessions; they remain listed for removal. The account can
 remove its Cloud Login devices directly after a recent token sign-in.
 Existing sessions without a recorded token sign-in end on their next validation.
@@ -61,8 +68,8 @@ sign in again with `ADMIN_LOGIN_TOKEN` after the update.
 Existing OAuth sign-ins for this account also end once during the update.
 App-PWA devices paired from a session without recorded token sign-in no longer work.
 After all replicas have been updated, use **Sign out everywhere** once for the
-reserved local `admin` account. Then sign in again with `ADMIN_LOGIN_TOKEN`, run
-`cld login` again for command-line access, and pair affected App-PWA devices again.
+reserved local `admin` account. Then sign in again with `ADMIN_LOGIN_TOKEN` and
+pair affected App-PWA devices again.
 Directory locks and expiry, and signing out everywhere, still take effect; the
 audit records when no usable administrator remains.
 

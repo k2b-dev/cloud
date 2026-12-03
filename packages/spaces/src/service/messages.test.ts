@@ -31,4 +31,13 @@ describe("Spaces messages", () => {
     expect(english).toBe("The requested Spaces resource was not found");
     expect(german).toBe("Die angeforderte Spaces-Ressource wurde nicht gefunden");
   });
+
+  test("names an unsupported invitation time zone instead of hiding the parser failure", () => {
+    expect(spacesApiErrorMessage(400, "de-CH", "Unsupported calendar time zone: Custom Partner Time")).toBe(
+      "Die Kalender-Zeitzone wird nicht unterstützt: Custom Partner Time",
+    );
+    expect(spacesApiErrorMessage(400, "en", "Unsupported calendar time zone: Custom Partner Time")).toBe(
+      "Unsupported calendar time zone: Custom Partner Time",
+    );
+  });
 });
