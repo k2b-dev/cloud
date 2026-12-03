@@ -1717,10 +1717,11 @@ status row above it never move.
   start). 160 × 120 px, drawn at 1:1 and never stretched, in the app's
   colour and the theme by itself, hidden from assistive technology (the
   sentence says what it means). It goes only into `Empty` or `Failed`
-  through their `illustration`. Their `title` is a heading of level 2;
-  `titleLevel={3}` where the state fills a column under a heading of level
-  2. The strong element keeps 3:1 with any app colour, also yellow or pale
-  grey; in forced colours the picture leaves and the words stay.
+  through their `illustration`. Their `title` is an `h2`; `titleLevel={3}`
+  (or 4) where the state fills a column under a heading of level 2. The
+  strong element keeps 3:1 with any app colour, also yellow or pale grey (a
+  browser without relative colours draws it in `--k2-text`); in forced
+  colours the picture leaves and the words stay.
 
 The rule for illustrations: every empty state, failed state and first
 start of a main page (the page's whole place, such as an empty folder or an

@@ -1,4 +1,5 @@
 import { For, Index, type JSX, children as resolveChildren, Show } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import { ActionButton } from "./button";
 import { custom, Icon } from "./marks";
@@ -65,9 +66,9 @@ export const Empty = (props: EmptyProps) => (
       </span>
     )}
     {props.title && (
-      <span class="k2-state-title" role="heading" aria-level={props.titleLevel ?? 2}>
+      <Dynamic component={`h${props.titleLevel ?? 2}`} class="k2-state-title">
         {props.title}
-      </span>
+      </Dynamic>
     )}
     <span class="k2-state-text">{props.text}</span>
     <Show when={props.action || props.secondary}>

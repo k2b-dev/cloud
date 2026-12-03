@@ -39,13 +39,13 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (body: string, run: (page: Page) => Promise<void>, width = 1440) => {
+const withPage = async (body: string, run: (page: Page) => Promise<void>, width = 1440, sheet = css) => {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   try {
     await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>html, body { margin: 0; } .ti { display: inline-block; width: 1em; height: 1em; }</style></head><body>${body}</body></html>`,
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${sheet}</style><style>html, body { margin: 0; } .ti { display: inline-block; width: 1em; height: 1em; }</style></head><body>${body}</body></html>`,
     );
     await settled(page);
     await run(page);
@@ -133,55 +133,80 @@ test("every role has a colour in light and dark, and follows the app's colour", 
 // and the hard ones, yellow, ochre, pale greys and a pale yellow, whose own ink as text falls under 3:1 in light.
 const appColours = ["", "#0f766e", "#1e1b4b", "#eab308", "#a16207", "#d4d4d8", "#cbd5e1", "#fef08a", "#ffffff"];
 
-test("the one strong element stands 3:1 apart from every place it stands on, with any app colour, in light and dark", async () => {
-  const folder = art("folder");
-  await withPage(
-    appColours
-      .map(
-        (colour) =>
-          `<div style="${colour ? `--k2-app: ${colour}` : ""}"><div class="k2-ui" data-app="${colour || "none"}">${folder}</div><div class="k2-ui" data-theme="dark" data-app="${colour || "none"}">${folder}</div></div>`,
-      )
-      .join(""),
-    async (page) => {
-      const below = await page.evaluate(() => {
-        const channel = (value: number) => {
-          const c = value / 255;
-          return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-        };
-        // a mixed or relative colour computes as `color(srgb …)` or `oklch(…)`: one pixel of a canvas gives its 0–255
-        // channels in any notation, mapped into sRGB as the page paints it
-        const pixel = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
-        const luminance = (colour: string) => {
-          pixel.clearRect(0, 0, 1, 1);
-          pixel.fillStyle = colour;
-          pixel.fillRect(0, 0, 1, 1);
-          const [r = 0, g = 0, b = 0] = pixel.getImageData(0, 0, 1, 1).data;
-          return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
-        };
-        const ratio = (one: string, other: string) => {
-          const [a, b] = [luminance(one), luminance(other)].sort((x, y) => y - x) as [number, number];
-          return (a + 0.05) / (b + 0.05);
-        };
-        return [...document.querySelectorAll<SVGElement>("svg.k2-ill")].flatMap((svg) => {
-          const scope = svg.closest<HTMLElement>(".k2-ui")!;
-          const accent = getComputedStyle(svg.querySelector(".k2-ill-accent")!).stroke;
-          // the places it stands on: the surface (paper), the tint of a front shape and the tint of a back shape
-          const places = {
-            surface: getComputedStyle(scope).getPropertyValue("--k2-surface").trim(),
-            front: getComputedStyle(svg.querySelector(".k2-ill-front")!).fill,
-            back: getComputedStyle(svg.querySelector(".k2-ill-back")!).fill,
+// A browser without relative colours skips the `@supports (color: oklch(from …))` block: the same sheet without it.
+const withoutRelative = (() => {
+  const start = css.indexOf("@supports (color: oklch(from red l c h)) {");
+  let depth = 0;
+  let end = start;
+  for (; end < css.length; end++) {
+    if (css[end] === "{") depth++;
+    if (css[end] === "}" && --depth === 0) break;
+  }
+  return css.slice(0, start) + css.slice(end + 1);
+})();
+const sheets = [
+  ["with relative colours", css],
+  ["without relative colours", withoutRelative],
+] as const;
+
+test("the sheet for a browser without relative colours lacks exactly the clamp", () => {
+  expect(css).toContain("oklch(from");
+  expect(withoutRelative).not.toContain("oklch(from");
+  expect(css.length - withoutRelative.length).toBeLessThan(1000);
+});
+
+for (const [path, sheet] of sheets)
+  test(`the one strong element stands 3:1 apart from every place it stands on, with any app colour, in light and dark, ${path}`, async () => {
+    const folder = art("folder");
+    await withPage(
+      appColours
+        .map(
+          (colour) =>
+            `<div style="${colour ? `--k2-app: ${colour}` : ""}"><div class="k2-ui" data-app="${colour || "none"}">${folder}</div><div class="k2-ui" data-theme="dark" data-app="${colour || "none"}">${folder}</div></div>`,
+        )
+        .join(""),
+      async (page) => {
+        const below = await page.evaluate(() => {
+          const channel = (value: number) => {
+            const c = value / 255;
+            return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
           };
-          const theme = scope.dataset.theme ?? "light";
-          return Object.entries(places).flatMap(([place, colour]) => {
-            const value = ratio(accent, colour);
-            return value >= 3 ? [] : [`${scope.dataset.app} ${theme} on ${place}: ${value.toFixed(2)}:1`];
+          // a mixed or relative colour computes as `color(srgb …)` or `oklch(…)`: one pixel of a canvas gives its 0–255
+          // channels in any notation, mapped into sRGB as the page paints it
+          const pixel = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+          const luminance = (colour: string) => {
+            pixel.clearRect(0, 0, 1, 1);
+            pixel.fillStyle = colour;
+            pixel.fillRect(0, 0, 1, 1);
+            const [r = 0, g = 0, b = 0] = pixel.getImageData(0, 0, 1, 1).data;
+            return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+          };
+          const ratio = (one: string, other: string) => {
+            const [a, b] = [luminance(one), luminance(other)].sort((x, y) => y - x) as [number, number];
+            return (a + 0.05) / (b + 0.05);
+          };
+          return [...document.querySelectorAll<SVGElement>("svg.k2-ill")].flatMap((svg) => {
+            const scope = svg.closest<HTMLElement>(".k2-ui")!;
+            const accent = getComputedStyle(svg.querySelector(".k2-ill-accent")!).stroke;
+            // the places it stands on: the surface (paper), the tint of a front shape and the tint of a back shape
+            const places = {
+              surface: getComputedStyle(scope).getPropertyValue("--k2-surface").trim(),
+              front: getComputedStyle(svg.querySelector(".k2-ill-front")!).fill,
+              back: getComputedStyle(svg.querySelector(".k2-ill-back")!).fill,
+            };
+            const theme = scope.dataset.theme ?? "light";
+            return Object.entries(places).flatMap(([place, colour]) => {
+              const value = ratio(accent, colour);
+              return value >= 3 ? [] : [`${scope.dataset.app} ${theme} on ${place}: ${value.toFixed(2)}:1`];
+            });
           });
         });
-      });
-      expect(below).toEqual([]);
-    },
-  );
-});
+        expect(below).toEqual([]);
+      },
+      1440,
+      sheet,
+    );
+  });
 
 test("in forced colours the picture leaves, and the title, the sentence and the way out stay", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });

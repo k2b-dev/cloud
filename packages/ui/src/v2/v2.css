@@ -11305,6 +11305,7 @@
 .k2-ui .k2-state-title {
   font: var(--k2-t-lead);
   color: var(--k2-text);
+  margin: 0;
   overflow-wrap: anywhere;
 }
 .k2-ui .k2-state:has(> .k2-ill) > .k2-state-text {
@@ -11337,7 +11338,9 @@
   --k2-ill-tint: color-mix(in srgb, var(--k2-ill-hue) 8%, var(--k2-surface));
   --k2-ill-back: color-mix(in srgb, var(--k2-ill-hue) 16%, var(--k2-surface));
   --k2-ill-line: color-mix(in srgb, var(--k2-ill-hue) 25%, var(--k2-line));
-  --k2-ill-ink: var(--k2-app-text);
+  /* the strong element: the strongest neutral ink, which keeps its contrast everywhere; with relative colours, the
+     app's ink held to 3:1 (below) */
+  --k2-ill-ink: var(--k2-text);
   display: block;
   flex: none;
   width: 160px;
@@ -11392,7 +11395,7 @@
 /* The one strong element keeps 3:1 against the surface and the tints it stands on with any app colour, also a yellow,
    an ochre or a pale grey that an app sets alone, without the platform's readable ink: its lightness is held at most
    0.55 in light and at least 0.72 in dark (OKLCH), hue and chroma stay the app's. Measured in illustration.browser.test.
-   A browser without relative colours keeps the app's ink as text. */
+   A browser without relative colours draws it in the strongest neutral ink, --k2-text. */
 @supports (color: oklch(from red l c h)) {
   .k2-ui .k2-ill {
     --k2-ill-ink: oklch(from var(--k2-app-text) min(l, 0.55) c h);

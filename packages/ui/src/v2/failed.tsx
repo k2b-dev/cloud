@@ -1,4 +1,5 @@
 import { createMemo, type JSX } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import { useUiMessages } from "../intl/messages";
 import { Icon } from "./icon";
 
@@ -52,9 +53,9 @@ export const Failed = (props: FailedProps) => {
         </span>
       )}
       {props.title && (
-        <span class="k2-state-title" role="heading" aria-level={props.titleLevel ?? 2}>
+        <Dynamic component={`h${props.titleLevel ?? 2}`} class="k2-state-title">
           {props.title}
-        </span>
+        </Dynamic>
       )}
       <span class="k2-state-text">{props.text}</span>
       {/* the markup of a `Button` with its icon and words, written out: the button module would bring the marks */}
