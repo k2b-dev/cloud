@@ -545,8 +545,11 @@ for (const width of [1440, 390])
             if (await action.evaluate((element) => element === document.activeElement)) break;
           }
           expect(await action.evaluate((element) => element === document.activeElement)).toBe(true);
+          const href = (await action.getAttribute("href")) ?? "";
           await page.keyboard.press("Enter");
-          expect(new URL(page.url()).hash).toBe((await action.getAttribute("href")) ?? "");
+          // following the link lands after the key press returns: wait for the address, then it is the head's
+          await page.waitForURL((url) => url.hash === href);
+          expect(new URL(page.url()).hash).toBe(href);
         },
         width,
       );
