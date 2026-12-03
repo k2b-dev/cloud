@@ -13,20 +13,36 @@ import type {} from "./mount";
 const here = import.meta.dir;
 
 /** The demo's browser bundle: the entry mounts the demo over the server markup in #root. */
-export const demoBundle = async (name: string): Promise<string> => {
+export const demoBundle = async (name: string, { delaySheet = false } = {}): Promise<string> => {
   const { transformAsync } = await import("@babel/core");
   const typescript = (await import("@babel/preset-typescript")).default;
   const solid = (await import("babel-preset-solid")).default;
+  let sheetDelayed = false;
   const build = await Bun.build({
     entrypoints: [resolve(here, `${name}.entry.tsx`)],
     target: "browser",
     format: "iife",
-    // Solid's development build: it warns about a computation without an owner, which the guard makes a page error
+    // Fresh pages parse the fixture again; minify like the production island build (#5310). Minified, Solid's
+    // development build still warns about a computation without an owner, which the guard makes a page error.
+    minify: true,
     conditions: ["browser", "development"],
     plugins: [
       {
         name: "v2-behavior-dom",
         setup(builder) {
+          // Gate the source import before minification; emitted names and whitespace are not a test API.
+          if (delaySheet) {
+            builder.onLoad({ filter: /\/foundation\/popups\/presentation\.js$/ }, async ({ path }) => {
+              const source = await Bun.file(path).text();
+              const sheetImport = 'import("./sheet-presentation.js")';
+              if (sheetDelayed || source.split(sheetImport).length !== 2) throw new Error("Expected one core sheet import to delay");
+              sheetDelayed = true;
+              return {
+                contents: source.replace(sheetImport, `new Promise((done) => { window.__k2LoadSheet = done; }).then(() => ${sheetImport})`),
+                loader: "js",
+              };
+            });
+          }
           builder.onLoad({ filter: /\.tsx$/ }, async ({ path }) => {
             const result = await transformAsync(await Bun.file(path).text(), {
               filename: path,
@@ -42,6 +58,7 @@ export const demoBundle = async (name: string): Promise<string> => {
     ],
   });
   if (!build.success) throw new AggregateError(build.logs, `${name} bundle failed`);
+  if (delaySheet && !sheetDelayed) throw new Error("Core sheet import was not delayed");
   return ownerlessGuard + (await build.outputs[0]!.text());
 };
 

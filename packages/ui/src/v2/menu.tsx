@@ -87,24 +87,53 @@ export type MenuItem = {
 };
 
 /**
- * Entries under a heading, such as "Antwortart". With `choice` the section is one choice: its entries are options,
- * the one whose `value` (or `label`) is `choice` carries the tick, and choosing one closes the menu and calls
- * `onChoose` with its value; choosing the ticked one only closes it. The menu draws a line between a section and what
- * stands around it.
+ * An option of a choice (`MenuChoiceSection`): its words, its look and its `value`. Choosing it calls the section's
+ * `onChoose`, so it has no deed, address, tick, submenu or panel of its own: the menu would drop them without a word,
+ * and the types refuse them, also on entries made elsewhere and handed over.
  */
-export type MenuSection = {
+export type MenuChoiceItem = Omit<MenuItem, "onClick" | "href" | "onNavigate" | "checked" | "page" | "items" | "panel"> & {
+  onClick?: never;
+  href?: never;
+  onNavigate?: never;
+  checked?: never;
+  page?: never;
+  items?: never;
+  panel?: never;
+};
+
+/** What a section of entries and a choice share. */
+type SectionHead = {
   /**
    * The quiet heading over the entries, such as "Sortieren nach". "" leaves it out, for a choice whose entries say
    * enough by themselves (offered times, with the one set now ticked).
    */
   title: string;
+};
+
+/** Entries under a heading, such as "Ablage": each entry does its own deed. */
+export type MenuGroupSection = SectionHead & {
   /** The entries under the heading. */
   items: readonly MenuItem[];
-  /** Makes the section one choice: the value of the chosen entry, which carries the tick. */
-  choice?: string;
-  /** Called with the value of the entry chosen in a section with `choice`; choosing closes the menu. */
-  onChoose?: (value: string) => void;
+  choice?: undefined;
+  onChoose?: never;
 };
+
+/**
+ * A section that is one choice, such as "Antwortart": its entries are options, the one whose `value` (or `label`) is
+ * `choice` carries the tick, and choosing one closes the menu and calls `onChoose` with its value; choosing the ticked
+ * one only closes it.
+ */
+export type MenuChoiceSection = SectionHead & {
+  /** The options. */
+  items: readonly MenuChoiceItem[];
+  /** The value of the chosen option, which carries the tick; "" when none is chosen yet. */
+  choice: string;
+  /** Called with the value of the option chosen; choosing closes the menu. */
+  onChoose: (value: string) => void;
+};
+
+/** Entries under a heading, or one choice. The menu draws a line between a section and what stands around it. */
+export type MenuSection = MenuGroupSection | MenuChoiceSection;
 
 /** An entry, a section of entries under a heading, or a line between groups of entries. */
 export type MenuEntry = MenuItem | MenuSection | "separator";
