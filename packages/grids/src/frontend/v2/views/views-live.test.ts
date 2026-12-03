@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Table } from "../../../engine/model";
-import { refreshReason } from "../_frame/base-live";
+import { recordsGate, refreshReason } from "../_frame/base-live";
 import { latestSave } from "../config/latest-save";
 import type { V2Display } from "./view-model";
 import { movedValues } from "./view-records";
@@ -88,5 +88,53 @@ describe("the display's saves", () => {
     answers.shift()?.();
     await Promise.all([first, last]);
     expect(written).toEqual(["a", "c"]);
+  });
+});
+
+describe("a burst of record changes", () => {
+  test("reads again at most twice, however many batches the live client hands over one after another", async () => {
+    let reads = 0;
+    let arrive = () => {};
+    // the burst's other events arrive while the first batch gathers, as on a busy base
+    const gate = recordsGate(
+      async () => {
+        reads++;
+      },
+      async () => arrive(),
+    );
+    const batches: number[][] = [];
+    const receive = (count: number) => {
+      for (let n = 0; n < count; n += 100) batches.push(Array.from({ length: Math.min(100, count - n) }, () => gate.receive()));
+    };
+    receive(100);
+    arrive = () => {
+      receive(900);
+      arrive = () => {};
+    };
+    // the live client: one batch after the other, each awaited before the next
+    for (let index = 0; index < batches.length; index++) await gate.apply(Math.max(...batches[index]!));
+    expect(batches).toHaveLength(10);
+    expect(reads).toBe(1);
+    // a change that arrives after the read began is read once more
+    receive(1);
+    await gate.apply(Math.max(...batches.at(-1)!));
+    expect(reads).toBe(2);
+  });
+
+  test("a failed read covers nothing: the next batch reads again", async () => {
+    let fail = true;
+    let reads = 0;
+    const gate = recordsGate(
+      async () => {
+        reads++;
+        if (fail) throw new Error("base unavailable");
+      },
+      async () => {},
+    );
+    const first = gate.receive();
+    await expect(gate.apply(first)).rejects.toThrow("base unavailable");
+    fail = false;
+    await gate.apply(first);
+    expect(reads).toBe(2);
   });
 });

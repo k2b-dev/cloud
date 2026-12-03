@@ -138,6 +138,7 @@ export default function ViewScreen(props: ViewScreenProps) {
   let loading: AbortController | undefined;
   const tilesQuery = (state: TableListState) => pageQueryOf(props.table, state);
   const readTiles = async (state: TableListState, opts: { wanted: number; after?: PageCursor; signal?: AbortSignal }) => {
+    if (opts.wanted <= 0) return;
     loading?.abort();
     const controller = new AbortController();
     loading = controller;
@@ -153,7 +154,8 @@ export default function ViewScreen(props: ViewScreenProps) {
   };
   /** A load a person asked for: its failure is a toast, and a newer load replaces it. */
   const load = (state: TableListState, opts: { after?: PageCursor } = {}) =>
-    readTiles(state, { wanted: size(), ...opts }).catch((error: unknown) => {
+    // within the view's bound: the last step reads only what is left, and none once the bound is reached
+    readTiles(state, { wanted: opts.after ? Math.min(size(), TILES_MAX - tiles().length) : size(), ...opts }).catch((error: unknown) => {
       if (!(error instanceof DOMException && error.name === "AbortError"))
         toast(error instanceof Error ? error.message : t().loadFailed, { status: "bad" });
     });
