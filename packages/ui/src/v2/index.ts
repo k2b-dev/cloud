@@ -52,6 +52,7 @@ export {
   RecordHead,
   type RecordHeadProps,
   type RecordId,
+  type RecordNote,
   type StatusFact,
   StatusRow,
   type StatusRowProps,

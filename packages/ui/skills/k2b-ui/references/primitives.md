@@ -627,8 +627,9 @@ Row keys must be unique. For a repeated key, the first row wins and development 
 Unbounded rows use `VirtualList` for a list, or `Table virtual={{ restoreKey, lines? }}` for a table. Both use the same
 ui-sdk virtualizer. `VirtualList` replaces `List`/`For`: `items` is the app's flattened rows, including the server page, `rowKey` is stable,
 `label` names it, `restoreKey` is stable within the URL, `lines` matches the child `Row` (and `marked` reserves its
-one-line mark/avatar), `children(row, index)` makes only mounted rows. `group(row) => { key, label, count? }` groups
-consecutive rows with sticky heads. Ordinary `List` loads none of the virtualization code.
+one-line mark/avatar), `children(row, index)` makes only mounted rows. `group(row) => { key, label, count?, action? }` groups
+consecutive rows with sticky heads; `action` is one quiet text action at the end of the head's line, and a head follows a
+changed label, count or action. Every entry, a head too, is an item of the list and says where it stands among all of them. Ordinary `List` loads none of the virtualization code.
 
 Table selection covers loaded rows only; selecting all loaded rows leaves a mixed header while another page exists.
 
@@ -1412,11 +1413,16 @@ screens. Compact buttons keep 28 px.
   on the dialog's text edge, as the title and the buttons do. An item may carry its `face`
   (`{ avatar }` or `{ mark }`), then it is a row of two lines; with
   `unavailable` it stays in the list, dimmed, with the reason as its line.
+  `single` makes it one choice (one person a form adds, one owner): no box
+  before a value, a tick at its end, and only Enter, Space or a press
+  choose; moving or extending the highlight never does.
 - `RecordHead` as a pane's `head` is the record's own head (the default for a
   record's page): on the app's tint, the sign of 40 px, `name` in 18/600 and
   `meta` (one quiet line), `actions` at the end, `facts: { label, value,
   hint?, status? }[]` (at most four, label over value, 36 px apart, no box;
-  two by two on the phone), `problem` (one line in the waiting tone) and
+  two by two on the phone), `problem` (one line in the waiting tone), `note: { tone, icon, title, text?, action? }`
+  (a problem or a fact to know first: what it is over what follows from it, its one deed at the end, under the words on
+  the phone; `RecordNote`) and
   `tabs` (a `Tabs`, or a `Bar` of tabs and an end) as the head's last line
   on its bottom edge. Put no strip of figures under it.
   In a list with its detail, tabs that switch only the detail's views

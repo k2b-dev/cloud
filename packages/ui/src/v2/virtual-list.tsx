@@ -2,7 +2,7 @@ import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import { useVirtualPaging, useVirtualRows, type VirtualOptions, type VirtualPaging, virtualTailHeight } from "./behavior/virtual";
 import { chooseInRange } from "./content";
 import { Failed } from "./failed";
-import { ListGroup, type ListGroupProps } from "./list-group";
+import { ListGroupHead, type ListGroupProps } from "./list-group";
 import { Loading } from "./states";
 import { useVirtualMessages } from "./virtual-messages";
 
@@ -24,6 +24,28 @@ export type VirtualListProps<T> = VirtualOptions & {
   children: (item: T, index: number) => JSX.Element;
 };
 
+/** Whether a group's head says and does the same: its words, its count and every part of its action, its menu too. */
+const sameHead = (before: ListGroupProps, now: ListGroupProps) => {
+  const [a, b] = [before.action, now.action];
+  return (
+    before.label === now.label &&
+    before.count === now.count &&
+    (a === b ||
+      (a !== undefined &&
+        b !== undefined &&
+        a.label === b.label &&
+        a.href === b.href &&
+        a.icon === b.icon &&
+        a.disabled === b.disabled &&
+        a.busy === b.busy &&
+        a.onClick === b.onClick &&
+        a.onNavigate === b.onNavigate &&
+        a.meta === b.meta &&
+        a.forward === b.forward &&
+        a.items === b.items))
+  );
+};
+
 /** A List for unbounded data. The ordinary List loads none of this component or its behaviour. */
 export const VirtualList = <T,>(props: VirtualListProps<T>) => {
   const t = useVirtualMessages();
@@ -39,8 +61,7 @@ export const VirtualList = <T,>(props: VirtualListProps<T>) => {
       if (group && group.key !== previous) {
         const key = `group:${group.key}`;
         const before = previousEntries.get(key);
-        const entry =
-          before && "group" in before && before.group.label === group.label && before.group.count === group.count ? before : { group };
+        const entry = before && "group" in before && sameHead(before.group, group) ? before : { group };
         kept.set(key, entry);
         out.push(entry);
       }
@@ -144,19 +165,21 @@ export const VirtualList = <T,>(props: VirtualListProps<T>) => {
               <Show when={windowed.gap(index) > 0}>
                 <div class="k2-virtual-gap" role="presentation" aria-hidden="true" style={{ height: `${windowed.gap(index)}px` }} />
               </Show>
-              {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: positions are supplied only for listitem; group heads have none. */}
+              {/* Every entry is an item of the list, a group's head too, and counts in one sequence: "3 of 14" says where
+                  it stands among all that the list holds. */}
               <div
                 class="k2-virtual-item"
-                role={group() ? "presentation" : "listitem"}
+                role="listitem"
                 data-virtual-index={index}
                 data-virtual-key={row()?.key}
                 data-group={group() ? "" : undefined}
                 data-last={index === entries().length - 1 && !continuation()?.hasMore() ? "" : undefined}
-                aria-posinset={row() ? row()!.position + 1 : undefined}
-                aria-setsize={row() ? (continuation()?.hasMore() ? -1 : props.items.length) : undefined}
-                tabindex={-1}
+                aria-posinset={index + 1}
+                aria-setsize={continuation()?.hasMore() ? -1 : entries().length}
+                // a group's head takes no focus; the keys move from row to row
+                tabindex={group() ? undefined : -1}
               >
-                <Show when={group()}>{(head) => <ListGroup label={head().label} count={head().count} />}</Show>
+                <Show when={group()}>{(head) => <ListGroupHead label={head().label} count={head().count} action={head().action} />}</Show>
                 <Show when={row()} keyed>
                   {(entry) => props.children(entry.row, entry.position)}
                 </Show>
@@ -171,7 +194,7 @@ export const VirtualList = <T,>(props: VirtualListProps<T>) => {
       <Show when={continuation()?.hasMore()}>
         <div
           class="k2-virtual-end"
-          role="presentation"
+          role="listitem"
           data-virtual-index={entries().length}
           style={{ height: `${windowed.size(entries().length)}px` }}
           aria-busy={continuation()?.loadingMore() ? "true" : undefined}

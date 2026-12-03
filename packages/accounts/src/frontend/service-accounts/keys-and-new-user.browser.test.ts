@@ -553,7 +553,8 @@ describe("an account's API keys and directory access as record sections", () => 
     const { context, tab, errors } = await open(wide, record, answers);
     try {
       expect(await tab.getByRole("button", { name: /Verzeichniszugriff widerrufen: Jana Berger/ }).count()).toBe(1);
-      await tab.getByRole("combobox").last().fill("Ada");
+      await tab.getByRole("button", { name: "Eintrag hinzufügen", exact: true }).click();
+      await tab.getByRole("searchbox", { name: "Eintrag hinzufügen suchen", exact: true }).fill("Ada");
       await tab.getByRole("option", { name: /Ada Renz/ }).click();
       await tab.getByText(/Verzeichniszugriff konnte nicht geändert werden/).waitFor();
       await tab.getByRole("button", { name: "Änderung wiederholen" }).click();

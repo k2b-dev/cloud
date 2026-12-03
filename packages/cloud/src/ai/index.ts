@@ -438,6 +438,8 @@ export type {
   AiConversation,
   AiConversationCounts,
   AiConversationDraft,
+  AiConversationOwner,
+  AiConversationOwnerInput,
   AiConversationPage,
   AiConversationPlace,
   AiConversationPlaceFilter,
