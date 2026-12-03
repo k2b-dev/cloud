@@ -467,7 +467,10 @@ function filesCommands(locale?: string) {
                   await api(ctx).bases[":baseId"].archive.$post({ param: param(target), json: { paths: [path] } }, { init: { signal } }),
                 )
               : ctx.readJson<DownloadLease>(
-                  await api(ctx).bases[":baseId"].download.$post({ param: param(target), json: { path, intent: "download" } }, { init: { signal } }),
+                  await api(ctx).bases[":baseId"].download.$post(
+                    { param: param(target), json: { path, intent: "download" } },
+                    { init: { signal } },
+                  ),
                 ),
           );
           saved(ctx, result);
