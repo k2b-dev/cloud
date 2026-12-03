@@ -1682,7 +1682,9 @@ For a button whose only deed is its menu, use `Menu` with words or an
   each section an `icon`, put a key in `meta`; a line runs over the whole
   menu between rows of sections, Left and Right move to the entry at the
   same place in the section beside, and the phone's sheet stands the
-  sections under each other. The menu lines up with
+  sections under each other. Columns are for the frequent sections; the
+  rare ones become one entry each with a submenu (`items`) at the menu's
+  foot, so the menu stays at most about half the window high. The menu lines up with
   its button; there is no `align`. On the phone it is a sheet from the
   bottom with entries of 44 px; a submenu is the sheet's next step under
   its entry, which leads back, and a panel is a sheet of its own.
