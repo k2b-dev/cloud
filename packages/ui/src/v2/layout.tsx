@@ -719,6 +719,12 @@ export type PaneProps = {
    */
   center?: boolean;
   /**
+   * A task for a wide screen only, such as setting up a table, which is done on a computer: on the phone the column
+   * shows this one sentence (`Empty` with a screen's sign) in place of its content, under its head and its way back.
+   * Server and phone draw the same; the stylesheet chooses, so nothing moves when the page comes alive.
+   */
+  wideOnly?: string;
+  /**
    * This column is what the page prints, such as the open conversation of a reader: on paper the column alone at its
    * full length, with its head's title and its content, and without the page around it or its controls (buttons,
    * menus, fields, tabs, the way back, chips that only act). Rows and notices stay whole on a page. Paper is light,
@@ -916,6 +922,7 @@ export const Pane = (incoming: PaneProps) => {
       data-side={props.side ? "" : undefined}
       data-wide-back={props.wideBack && props.back ? "" : undefined}
       data-center={props.center ? "" : undefined}
+      data-wide-only={props.wideOnly ? "" : undefined}
       data-head-scrolls={rolls() ? "" : undefined}
       data-print-region={props.print ? "" : undefined}
       style={custom({
@@ -951,6 +958,13 @@ export const Pane = (incoming: PaneProps) => {
         {/* a head that scrolls away stands first in the column, its status after it (`headScrolls`) */}
         <Show when={rolls()}>{slots()}</Show>
         {content()}
+        <Show when={props.wideOnly}>
+          {(sentence) => (
+            <div class="k2-wide-note">
+              <Empty icon="device-desktop" text={sentence()} />
+            </div>
+          )}
+        </Show>
       </div>
     </section>
   );

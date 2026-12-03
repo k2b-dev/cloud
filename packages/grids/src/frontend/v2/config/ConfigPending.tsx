@@ -1,6 +1,5 @@
 import { Canvas, Empty, Pane, useLocale } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
-import DesktopOnly from "../_frame/DesktopOnly.port";
 import GridsV2Frame from "../_frame/GridsV2Frame";
 import { basesApi } from "../bases/api";
 import { frameBase } from "../bases/frame-base";
@@ -49,15 +48,13 @@ export default function ConfigPending(props: { base: Base; config: TableConfig; 
             }
       }
     >
-      <Pane label={t().configTitle({ table: config().name })}>
+      {/* a table is set up on a computer: on the phone one sentence stands in place of the editor */}
+      <Pane label={t().configTitle({ table: config().name })} wideOnly={recordsMessages.resolve([locale()]).t.configOnDesktop}>
         <Canvas label={t().configTitle({ table: config().name })}>
-          {/* a table is set up on a computer: on the phone one sentence stands in place of the editor */}
-          <DesktopOnly hint={recordsMessages.resolve([locale()]).t.configOnDesktop}>
-            <div class="gv-cfg">
-              <ConfigHead locale={locale()} base={base()} table={{ ...config(), fields: config().fields.length }} tab={props.tab} />
-            </div>
-            <Empty icon="hammer" text={t().pendingTab} />
-          </DesktopOnly>
+          <div class="gv-cfg">
+            <ConfigHead locale={locale()} base={base()} table={{ ...config(), fields: config().fields.length }} tab={props.tab} />
+          </div>
+          <Empty icon="hammer" text={t().pendingTab} />
         </Canvas>
       </Pane>
     </GridsV2Frame>
