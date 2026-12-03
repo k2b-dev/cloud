@@ -1812,7 +1812,10 @@ fails or comes within five seconds of its timeout, it prints a trace of every
 step and child process: pid, duration, exit status, output sizes, whether each
 stream ended, and the last output. This shows which step stalled.
 
-The Assistant CLI recovery and local-tool unit suites print
+The Assistant CLI recovery and local-tool unit suites run in private child
+processes so their filesystem module instrumentation cannot leak into other
+package tests. Their parents have a 60-second bound; each real child test keeps
+its existing budget. These suites print
 `[assistant-cli-trace]` only when a test or its setup/cleanup fails or times
 out. The trace keeps the last 128 phase events, elapsed times and a dropped
 count. It includes filesystem calls, numbered handle operations (including
@@ -1820,8 +1823,10 @@ each real `sync()`), stream reads and tool/download phases; it records no
 paths, file contents or request credentials. A cleanup timeout may print its
 trace before the next test or at the end of the file, because Bun can skip
 `onTestFinished` in that case. These diagnostics preserve the existing real
-filesystem operations and test budgets; they do not establish the cause of
-#5354.
+filesystem operations. The added Promise boundaries can shift microtask
+ordering, so green runs with tracing cannot disprove an ordering race in
+#5354. The filesystem instrumentation is guarded against activation outside the
+private child process.
 
 Locally, run the typecheck and the focused tests of each package you touched,
 for example:

@@ -4,6 +4,13 @@ import * as fs from "node:fs/promises";
 const originalFs = { ...fs };
 const LIMIT = 128;
 
+// A restored module mock is still process-wide. Only our private child suites
+// may replace the filesystem exports; never install this in the package run.
+const replaceFs = (factory: () => object) => {
+  if (process.env.ASSISTANT_LOCAL_CLI_CHILD === "1") mock.module("node:fs/promises", factory);
+  else throw new Error("ASSISTANT_CLI_TRACE_REQUIRES_CHILD: run this diagnostic in its private test process");
+};
+
 const createTrace = (scope: string) => {
   const started = performance.now();
   const entries: Array<{ atMs: number; phase: string; event: string }> = [];
@@ -77,13 +84,13 @@ const createTrace = (scope: string) => {
     ] as const)
       Object.assign(observed, { [name]: wrap(`fs.${name}`, originalFs[name]) });
     // Plain forwarding functions allow the suites' own spyOn(open)/failure injections.
-    mock.module("node:fs/promises", () => observed);
+    replaceFs(() => observed);
     const reader = ReadableStreamDefaultReader.prototype;
     const read = reader.read;
     Object.assign(reader, { read: wrap("stream.read", read) });
     restore = () => {
       reader.read = read;
-      mock.module("node:fs/promises", () => originalFs);
+      replaceFs(() => originalFs);
     };
   };
   const finish = () => {
