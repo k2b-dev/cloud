@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
+import { type Accessor, createMemo, createSignal, For, type JSX, Show, untrack } from "solid-js";
 import { useVirtualPaging, useVirtualRows, type VirtualOptions, type VirtualPaging, virtualTailHeight } from "./behavior/virtual";
 import { chooseInRange } from "./content";
 import { Failed } from "./failed";
@@ -24,8 +24,12 @@ export type VirtualListProps<T> = VirtualOptions & {
   group?: (item: T) => ListGroupProps & { key: string };
   /** The app's createInfinite continuation state; items stay app-owned. */
   paging?: VirtualPaging;
-  /** Makes only mounted rows; recycled rows keep no JSX or DOM cache. */
-  children: (item: T, index: number) => JSX.Element;
+  /**
+   * Makes only mounted rows; recycled rows keep no JSX or DOM cache. A mounted row stays by its `rowKey` while rows
+   * before it come or go, so its focus and an open menu stay with it: `index` is its place when it was made, `position`
+   * its place now.
+   */
+  children: (item: T, index: number, position: Accessor<number>) => JSX.Element;
 };
 
 /** Whether a group's head says and does the same: its words, its count and every part of its action, its menu too. */
@@ -56,13 +60,15 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
   const props = safeProps(incoming);
   const t = useVirtualMessages();
   const continuation = createMemo(() => props.paging);
-  type Entry = { row: T; position: number; key: string } | { group: ListGroupProps & { key: string } };
+  type Entry = { row: T; key: string } | { group: ListGroupProps & { key: string } };
+  /** An entry's identity in the list: a row by its `rowKey`, a group's head by its key; never its place. */
+  const identity = (entry: Entry) => ("row" in entry ? `row:${entry.key}` : `group:${entry.group.key}`);
   let previousEntries = new Map<string, Entry>();
   const entries = createMemo(() => {
     const out: Entry[] = [];
     const kept = new Map<string, Entry>();
     let previous: string | undefined;
-    props.items.forEach((row, position) => {
+    props.items.forEach((row) => {
       const group = props.group?.(row);
       if (group && group.key !== previous) {
         const key = `group:${group.key}`;
@@ -74,18 +80,34 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
       previous = group?.key;
       const key = props.rowKey(row);
       const before = previousEntries.get(`row:${key}`);
-      const entry = before && "row" in before && before.row === row && before.position === position ? before : { row, position, key };
+      // the same row stays the same entry wherever it stands, so what draws it stays too
+      const entry = before && "row" in before && before.row === row ? before : { row, key };
       kept.set(`row:${key}`, entry);
       out.push(entry);
     });
     previousEntries = kept;
     return out;
   });
+  /** Where each entry stands now, and each row's place among the rows. */
+  const places = createMemo(() => {
+    const index = new Map<string, number>();
+    const position = new Map<string, number>();
+    let rows = 0;
+    entries().forEach((entry, at) => {
+      index.set(identity(entry), at);
+      if ("row" in entry) position.set(entry.key, rows++);
+    });
+    return { index, position };
+  });
   const [measuredHeight, setMeasuredHeight] = createSignal<number>();
   const height = () => measuredHeight() ?? (props.lines === 3 ? 73 : props.lines === 2 ? 53 : props.marked ? 44 : 40);
   let root: HTMLDivElement | undefined;
   const windowed = useVirtualRows({
     count: () => entries().length,
+    key: (index) => {
+      const entry = entries()[index];
+      return entry ? identity(entry) : undefined;
+    },
     height: (index) => ("group" in entries()[index]! ? 44 : height()),
     endHeight: () => (continuation()?.hasMore() ? virtualTailHeight(height(), paging.failed()) : 0),
     root: () => root,
@@ -100,6 +122,16 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
       if (sample) setMeasuredHeight(sample.getBoundingClientRect().height);
     },
   });
+  /** The entries in the window, by identity; a gap in the data (not loaded yet) by its place. */
+  const shown = createMemo(
+    () =>
+      windowed.indices().map((index) => {
+        const entry = entries()[index];
+        return entry ? identity(entry) : `place:${index}`;
+      }),
+    undefined,
+    { equals: (a, b) => a.length === b.length && a.every((key, at) => key === b[at]) },
+  );
   const paging = useVirtualPaging({
     rows: () => props.items,
     key: (row) => props.rowKey(row),
@@ -155,39 +187,45 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
       aria-label={props.label}
       onKeyDown={move}
     >
-      <For each={windowed.indices()}>
-        {(index) => {
-          const entry = () => entries()[index]!;
+      {/* By identity, not by place: an entry that moves (rows came before it) keeps its element, its focus and an open
+          menu; only entries that come into the window are made. */}
+      <For each={shown()}>
+        {(key) => {
+          const index = () => places().index.get(key) ?? -1;
+          const entry = () => entries()[index()];
           const row = () => {
             const value = entry();
-            return "row" in value ? value : undefined;
+            return value && "row" in value ? value : undefined;
           };
           const group = () => {
             const value = entry();
-            return "group" in value ? value.group : undefined;
+            return value && "group" in value ? value.group : undefined;
           };
           return (
             <>
-              <Show when={windowed.gap(index) > 0}>
-                <div class="k2-virtual-gap" role="presentation" aria-hidden="true" style={{ height: `${windowed.gap(index)}px` }} />
+              <Show when={windowed.gap(index()) > 0}>
+                <div class="k2-virtual-gap" role="presentation" aria-hidden="true" style={{ height: `${windowed.gap(index())}px` }} />
               </Show>
               {/* Every entry is an item of the list, a group's head too, and counts in one sequence: "3 of 14" says where
                   it stands among all that the list holds. */}
               <div
                 class="k2-virtual-item"
                 role="listitem"
-                data-virtual-index={index}
+                data-virtual-index={index()}
                 data-virtual-key={row()?.key}
                 data-group={group() ? "" : undefined}
-                data-last={index === entries().length - 1 && !continuation()?.hasMore() ? "" : undefined}
-                aria-posinset={index + 1}
+                data-last={index() === entries().length - 1 && !continuation()?.hasMore() ? "" : undefined}
+                aria-posinset={index() + 1}
                 aria-setsize={continuation()?.hasMore() ? -1 : entries().length}
                 // a group's head takes no focus; the keys move from row to row
                 tabindex={group() ? undefined : -1}
               >
                 <Show when={group()}>{(head) => <ListGroupHead label={head().label} count={head().count} action={head().action} />}</Show>
                 <Show when={row()} keyed>
-                  {(entry) => props.children(entry.row, entry.position)}
+                  {(entry) => {
+                    const position = () => places().position.get(entry.key) ?? 0;
+                    return props.children(entry.row, untrack(position), position);
+                  }}
                 </Show>
               </div>
             </>

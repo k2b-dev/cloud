@@ -197,14 +197,14 @@ export default function GroupsScreen(props: GroupsScreenProps) {
                   }
                   paging={list}
                 >
-                  {(entry, index) => (
+                  {(entry, _index, position) => (
                     <GroupRow
                       ctx={ctx()}
                       entry={entry}
                       opens={admin()}
                       href={groupsHref(search(), entry.id)}
                       current={props.open?.id === entry.id}
-                      last={lastOf(index)}
+                      last={lastOf(position())}
                     />
                   )}
                 </VirtualList>

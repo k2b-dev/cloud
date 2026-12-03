@@ -318,13 +318,13 @@ export default function PeopleScreen(props: PeopleScreenProps) {
                   }
                   paging={list}
                 >
-                  {(entry, index) => (
+                  {(entry, _index, position) => (
                     <PersonRow
                       ctx={ctx()}
                       entry={entry}
                       href={peopleHref(query(), state(), entry.id)}
                       current={props.open?.id === entry.id}
-                      last={lastOf(index)}
+                      last={lastOf(position())}
                     />
                   )}
                 </VirtualList>
