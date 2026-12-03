@@ -122,7 +122,16 @@ export const folderStates: Record<string, () => FilesFolderProps> = {
     }),
   // a folder whose next page the server no longer takes (409 cursor_invalid): it starts again from the first
   "ordner-alter-cursor": () =>
-    props("list", { directory: { base: werkstatt, path: folder, items: folderEntries.slice(0, 3), next: "stale", actions: { create: true }, readme: null } }),
+    props("list", {
+      directory: {
+        base: werkstatt,
+        path: folder,
+        items: folderEntries.slice(0, 3),
+        next: "stale",
+        actions: { create: true },
+        readme: null,
+      },
+    }),
   // levels open in the address: the server read their first pages, so a reload shows them open again
   "ordner-baum-offen": () => props("tree", { open: [[`${folder}/Aufmaß`, { items: levelFirst, next: "c2" }]] }),
   // a search Files does not take (more than eight words): the folder shows itself whole and says why

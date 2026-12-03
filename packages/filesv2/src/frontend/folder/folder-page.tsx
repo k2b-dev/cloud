@@ -136,7 +136,15 @@ export async function loadFolder(
     Promise.all(
       open.map((path) =>
         service
-          .list(call, { baseId: base.id, path, sort: sort.field === "relevance" ? "name" : sort.field, order: sort.direction, type, groupFolders: true, facts: true })
+          .list(call, {
+            baseId: base.id,
+            path,
+            sort: sort.field === "relevance" ? "name" : sort.field,
+            order: sort.direction,
+            type,
+            groupFolders: true,
+            facts: true,
+          })
           .then((page): FilesFolderProps["open"][number] => [path, { items: page.items, next: page.next }])
           .catch(() => null),
       ),
