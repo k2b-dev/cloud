@@ -18,8 +18,9 @@ import {
 import { extractNamedBlockSummaries, type NamedBlockSummary } from "@k2b/editor/markdown/lib/named-blocks";
 import { clipboard, files } from "@k2b/stdlib/browser";
 import { query } from "@k2b/stdlib/solid";
-import { Button, type DropdownItem, FileDropTarget, InlineGuidance, prompts, ScrollArea, TextInput, toast, useLocale } from "@k2b/ui";
+import { Button, type DropdownItem, InlineGuidance, prompts, ScrollArea, TextInput, toast, useLocale } from "@k2b/ui";
 import { TextEditor } from "@k2b/ui/text-editor";
+import { FileDropTarget } from "@k2b/ui/v2";
 import { type Accessor, createEffect, createSignal, type JSX, on, onCleanup, onMount, Show } from "solid-js";
 import { yCollab, ySyncAnnotation } from "y-codemirror.next";
 import { Awareness } from "y-protocols/awareness";
@@ -1571,12 +1572,12 @@ function EditorInstance(
         <div class="notebook-editor-endgap" aria-hidden="true" />
       </ScrollArea>
       {comments.toolbar(() => scrollPort)}
-      {/* Files dropped anywhere on the note's page upload and land at the cursor. k2b-ui gap: no v2 drop target for
-          files of any kind over a whole page; the v1 one stays. */}
+      {/* Files dropped anywhere on the note's page upload and land at the cursor; while they are dragged, the note's
+          frame shows where they go. */}
       <FileDropTarget
         label={t().dropToInsert}
         disabled={props.readOnly || !deviceReady() || !!syncEnded.ended()}
-        onDrop={(fileList) => void uploadFilesSequentially(fileList)}
+        onFiles={(files) => void uploadFilesSequentially(files)}
       />
       <Show when={tabKeys.indents()}>
         <p id={tabKeys.hintId} class="sr-only">
