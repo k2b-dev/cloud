@@ -356,7 +356,7 @@ for (const [width, height] of [
           scrolled: column.scrollTop > 0,
           gone: element.querySelector(".k2-ohead")!.getBoundingClientRect().bottom <= column.getBoundingClientRect().top + 1,
           // the line with the name is what stands on top at its name
-          line: document.elementFromPoint(name.left + name.width / 2, name.top + name.height / 2)?.closest(".k2-ohead-line") !== null,
+          line: Boolean(document.elementFromPoint(name.left + name.width / 2, name.top + name.height / 2)?.closest(".k2-ohead-line")),
         };
       });
       // the phone's bar stays the way back; whether a line comes there belongs to @k2b/ui

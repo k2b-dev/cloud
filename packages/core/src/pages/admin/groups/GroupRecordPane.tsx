@@ -447,7 +447,10 @@ const GroupBody = (props: {
                   label={t().members}
                   items={entries()}
                   rowKey={(entry) => entry.id}
-                  restoreKey={`admin-group-members:${props.record.id}:${list.pages()[0]?.source ?? search()}`}
+                  // the details have a place of their own: the members only lose their height there (people.port.css)
+                  // and still scroll with the pane, so the members' place stays the one they had, for the way back to
+                  // them, a reload and Back
+                  restoreKey={`admin-group-members:${props.record.id}:${list.pages()[0]?.source ?? search()}${details() ? ":details" : ""}`}
                   marked
                   lines={1}
                   paging={list}

@@ -272,16 +272,16 @@ describe("Gruppen in the Cloud shell", () => {
             details: details.height > 0 ? Math.round(details.top) : null,
             detailsSeen:
               details.height > 0 &&
-              document.elementFromPoint(first.left + first.width / 2, first.top + first.height / 2)?.closest(".pl-ctx") !== null,
+              Boolean(document.elementFromPoint(first.left + first.width / 2, first.top + first.height / 2)?.closest(".pl-ctx")),
             column: Math.round(column.top),
             line: Math.round(box(".k2-ohead-line").bottom),
             tabs: tabs.height > 0 ? Math.round(tabs.top) : null,
             tabsEnd: Math.round(tabs.bottom),
             head: Math.round(head.top),
             gone: box(".k2-ohead").bottom <= column.top + 1,
-            row: under?.closest(".pl-line") !== null,
+            row: Boolean(under?.closest(".pl-line")),
             // the line is what stands on top at its name
-            shown: document.elementFromPoint(name.left + name.width / 2, name.top + name.height / 2)?.closest(".k2-ohead-line") !== null,
+            shown: Boolean(document.elementFromPoint(name.left + name.width / 2, name.top + name.height / 2)?.closest(".k2-ohead-line")),
           };
         });
         // wide, the members' head sticks right under the line; on the phone the parts' tabs stick at the column's top
@@ -486,6 +486,49 @@ describe("Gruppen in the Cloud shell", () => {
       await parts.getByRole("link", { name: "Mitglieder" }).click();
       await tab.getByRole("list", { name: "Mitglieder" }).waitFor();
       expect(new URL(tab.url()).search).toBe("");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a narrow record's members keep their place across the details, a reload and back", async () => {
+    const { context, tab, errors } = await openGroups("", { ...all, open: house }, 1024, page([]), houseRest);
+    try {
+      const column = tab.locator(".k2-pane[data-detail] > .k2-scroll");
+      const parts = tab.getByRole("navigation", { name: "Bereiche der Gruppe" });
+      const members = tab.getByRole("list", { name: "Mitglieder" });
+      await members.getByText("Person 001").waitFor();
+      await column.evaluate((element) => element.scrollTo(0, 1500));
+      await members
+        .getByText(/^Person 03\d$/)
+        .first()
+        .waitFor();
+      await settled(tab);
+      const place = await column.evaluate((element) => element.scrollTop);
+      expect(place).toBeGreaterThan(1000);
+      // the column comes back to the members' place, within a few px (the list restores after its rows are measured)
+      const back = (offset: number) =>
+        tab
+          .waitForFunction(
+            (offset) => Math.abs((document.querySelector(".k2-pane[data-detail] > .k2-scroll")?.scrollTop ?? -1) - offset) <= 4,
+            offset,
+          )
+          .catch(async (error: unknown) => {
+            throw new Error(`the members' place is ${await column.evaluate((element) => element.scrollTop)}, not ${offset}`, { cause: error });
+          });
+      // the details are shorter than the members: the column takes their height, and the members' place stays theirs
+      await parts.getByRole("link", { name: "Details" }).click();
+      await tab.getByRole("heading", { name: "Enthaltene Gruppen" }).waitFor();
+      await settled(tab);
+      await parts.getByRole("link", { name: "Mitglieder" }).click();
+      await members.waitFor();
+      await settled(tab);
+      await back(place);
+      await tab.reload();
+      await members.getByText(/^Person 03\d$/).first().waitFor();
+      await settled(tab);
+      await back(place);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
