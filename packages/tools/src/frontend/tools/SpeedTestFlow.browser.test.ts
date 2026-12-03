@@ -187,7 +187,7 @@ test("a run keeps every region in place, counts down, copies JSON and stops clea
       await expectResultHierarchy(page);
       await expectCleanHistory(page);
       // the arc and the download line take the app's colour from its token (as the shell sets it), the upload stays dashed
-      const colours = await page.evaluate(() => {
+      const appColours = await page.evaluate(() => {
         document.getElementById("app")!.style.setProperty("--k2-app", "#c2410c");
         const stroke = (selector: string) => getComputedStyle(document.querySelector(selector)!);
         return {
@@ -196,7 +196,7 @@ test("a run keeps every region in place, counts down, copies JSON and stops clea
           upload: stroke(".spd-up").strokeDasharray,
         };
       });
-      expect({ arc: colours.arc, download: colours.download, dashed: colours.upload !== "none" }).toEqual({
+      expect({ arc: appColours.arc, download: appColours.download, dashed: appColours.upload !== "none" }).toEqual({
         arc: "rgb(194, 65, 12)",
         download: "rgb(194, 65, 12)",
         dashed: true,

@@ -199,6 +199,9 @@ for (const width of [1440, 390])
       // what the notice pushes below the edge of the scroller is announced by the fade at its end, as in a v2 pane,
       // and the fade goes once the end is in view (engines without scroll timelines show none, as in a v2 pane)
       const scroller = width < 600 ? ".spd-in" : ".spd-main";
+      // a window short enough that the column runs on below its edge
+      await page.setViewportSize({ width, height: 560 });
+      await settled(page);
       const fade = () =>
         page.locator(scroller).evaluate((element) => ({
           overflows: element.scrollHeight > element.clientHeight + 1,
