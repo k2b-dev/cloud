@@ -3524,8 +3524,14 @@ const hydrateJmapSourceBatch = async (params: {
   const loaded = await loadJmapAccountAccess({ remoteResourceId: message.remote_resource_id, signal, transport: params.transport }).catch(
     stopJmapBatch,
   );
-  // An account that cannot run now keeps its bodies as they are.
-  if (loaded.status !== "ready") return none;
+  if (loaded.status !== "ready") {
+    const error = Object.assign(new Error("JMAP account is unavailable for body hydration"), {
+      code: "JMAP_ACCOUNT_UNAVAILABLE",
+      reason: loaded.reason,
+    });
+    log.warn(error.message, { remoteResourceId: message.remote_resource_id, code: error.code, reason: error.reason });
+    throw error;
+  }
   const { access } = loaded;
   const candidates = await jmapHydrationCandidatesQuery(sql, {
     mailboxId: message.mailbox_id,

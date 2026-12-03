@@ -53,6 +53,11 @@ Mail streams each message source from the server into the same parser and
 takes the same turns, priorities, and five attempts. Two JMAP messages with
 identical sources stay two messages: Mail may store the source once, but it
 never merges them into one message as it can for two IMAP copies.
+An unavailable account fails with `JMAP_ACCOUNT_UNAVAILABLE`; its reason is
+logged and the requested message’s job retries with its existing backoff. Invalid
+Session origins,
+download templates and redirects also end the batch without consuming message
+attempts.
 
 ## Text missing from a complete message
 

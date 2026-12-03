@@ -34,6 +34,10 @@ describe("a download that never reached the parser", () => {
     ["a broken connection", new JmapTransportError("JMAP_TRANSPORT")],
     ["an abort", new JmapTransportError("JMAP_ABORTED")],
     ["a changed Session", new JmapError("JMAP_SESSION_CHANGED")],
+    ["a download redirect", new JmapTransportError("JMAP_REDIRECT")],
+    ["a Session redirect", new JmapError("JMAP_REDIRECT")],
+    ["a bad download template", new JmapError("JMAP_DOWNLOAD_TEMPLATE")],
+    ["an invalid Session origin", new JmapError("JMAP_ORIGIN")],
     ["an error from outside the connector", new Error("database unavailable")],
   ] as const) {
     test(`${label} ends the batch without an attempt`, () => {
@@ -54,9 +58,7 @@ describe("a download that never reached the parser", () => {
     ["a forbidden source", new JmapHttpError(403)],
     ["a gone source", new JmapHttpError(410)],
     ["a rejected request", new JmapRequestError("unknown")],
-    ["a redirect", new JmapTransportError("JMAP_REDIRECT")],
     ["a source too large for the budget", new JmapTransportError("JMAP_TOO_LARGE")],
-    ["a bad download template", new JmapError("JMAP_DOWNLOAD_TEMPLATE")],
   ] as const) {
     test(`${label} counts that message's attempt and the batch goes on`, () => {
       expect(classifyJmapSourceFailure(error, now)).toEqual({ kind: "attempt", endsBatch: false });
