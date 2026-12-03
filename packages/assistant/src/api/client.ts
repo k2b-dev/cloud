@@ -51,6 +51,25 @@ const readError = async (response: Pick<Response, "json">, fallback: string): Pr
   return body && typeof body === "object" && "message" in body && typeof body.message === "string" ? body.message : fallback;
 };
 
+/** A refused request with the server's stable code, so a page can say why in its own words and language. */
+export class AssistantApiError extends Error {
+  constructor(
+    message: string,
+    readonly code: string | null,
+  ) {
+    super(message);
+  }
+}
+
+const readFailure = async (response: Pick<Response, "json">, fallback: string) => {
+  const body: unknown = await response.json().catch(() => null);
+  const field = (name: "message" | "code") => {
+    const value: unknown = body && typeof body === "object" ? Reflect.get(body, name) : null;
+    return typeof value === "string" ? value : null;
+  };
+  return new AssistantApiError(field("message") ?? fallback, field("code"));
+};
+
 /** Typed conversation-management facade used by the Assistant UI. */
 export const assistantApi = {
   listChatFiles: async (conversationId: string, signal?: AbortSignal) => {
@@ -406,7 +425,7 @@ export const assistantApi = {
     input: { title: string; description?: string; pinned?: boolean },
   ): Promise<AiConversation> => {
     const response = await client.conversations[":conversationId"].$patch({ param: { conversationId }, json: input });
-    if (!response.ok) throw new Error(await readError(response, "Failed to save chat"));
+    if (!response.ok) throw await readFailure(response, "Failed to save chat");
     return response.json();
   },
 

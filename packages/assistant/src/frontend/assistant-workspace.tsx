@@ -203,7 +203,7 @@ import { quotaText } from "./quota-messages";
 import { openAssistantPrefsModal } from "./rare-dialogs";
 import { finishedPlanShown, shownTasks, type TaskHostChoice, taskHostOpen } from "./task-host";
 import { useAssistantCopy, useAssistantText } from "./ui-copy";
-import { createAssistantChatDeeds } from "./v2/assistant-chat-deeds";
+import { confirmedCount, createAssistantChatDeeds } from "./v2/assistant-chat-deeds";
 import { type ChatPanelActions, ChatPanelV2 } from "./v2/ChatPanelV2";
 import { chatPanelMessages } from "./v2/chat-panel-messages";
 import { type ChatPanelLayout, DEFAULT_CHAT_PANEL } from "./v2/chat-panel-state";
@@ -3840,10 +3840,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     conversations,
     activeConversationId: chat.activeConversationId,
     archiveBlocker,
-    queuedMessageCount: (conversation) =>
-      conversation.id === chat.activeConversationId() && !queuedMessages.loading() && !queuedMessages.stale() && !queuedMessages.error()
-        ? queuedMessages.data()?.length
-        : undefined,
+    queuedMessageCount: (conversation) => (conversation.id === chat.activeConversationId() ? confirmedCount(queuedMessages) : undefined),
     openConversation: openAndFocusConversation,
     onUpdated: updateConversation,
     onArchived: archiveConversation,

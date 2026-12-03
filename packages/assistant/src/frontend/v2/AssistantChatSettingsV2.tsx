@@ -19,7 +19,7 @@ import {
 } from "@k2b/ui/v2";
 import { createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { render } from "solid-js/web";
-import { assistantApi } from "../../api/client";
+import { AssistantApiError, assistantApi } from "../../api/client";
 import { useAssistantText } from "../ui-copy";
 
 /** What the settings show and save: a row of the sidebar carries it, so a row's edit needs no read first. */
@@ -172,8 +172,14 @@ function ChatSettings(props: { conversation: EditableChat; options: ChatSettings
   const [description, setDescription] = createSignal(initial.description);
   const [pinned, setPinned] = createSignal(initial.pinned);
   const [saving, setSaving] = createSignal(false);
-  /** Why the last save failed, in the server's words when it gave them; null while nothing failed. */
+  /** Why the last save failed, said in this page's words for a code it knows (else empty); null while nothing failed. */
   const [failed, setFailed] = createSignal<string | null>(null);
+  const reasons: Record<string, string> = {
+    NOT_FOUND: text("This chat no longer exists."),
+    BAD_INPUT: text("Check the name and the description."),
+    FORBIDDEN: text("You may not change this chat."),
+    UNAUTHENTICATED: text("You are signed out. Sign in again."),
+  };
   const [tried, setTried] = createSignal(false);
   const changed = () => title() !== initial.title || description() !== initial.description || pinned() !== initial.pinned;
   const nameMissing = () => !title().trim();
@@ -190,7 +196,8 @@ function ChatSettings(props: { conversation: EditableChat; options: ChatSettings
       });
       props.close({ action: "save", conversation });
     } catch (error) {
-      setFailed(error instanceof Error ? error.message : "");
+      // The server's own words stay out: they are English and technical. Only a known code adds its reason.
+      setFailed((error instanceof AssistantApiError && error.code && reasons[error.code]) || "");
     } finally {
       setSaving(false);
     }

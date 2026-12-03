@@ -1972,7 +1972,9 @@ describe("Assistant on v2", () => {
       await page.route(`${ORIGIN}/api/ai/conversations/${FIXTURE_OPEN_ID}`, (route) => {
         if (route.request().method() !== "PATCH") return route.fallback();
         saves++;
-        if (saves === 1) return route.fulfill({ status: 422, json: { message: "Der Name darf höchstens 200 Zeichen haben." } });
+        // An unknown code first, then a chat that is gone: the server's words are English and stay out.
+        if (saves === 1) return route.fulfill({ status: 503, json: { code: "BUSY", message: "busy" } });
+        if (saves === 2) return route.fulfill({ status: 404, json: { code: "NOT_FOUND", message: "Conversation not found" } });
         const body = route.request().postDataJSON() as { title: string };
         const chat = fixtureConversations("usual").find((each) => each.id === FIXTURE_OPEN_ID)!;
         return route.fulfill({ json: { ...chat, title: body.title } });
@@ -1990,16 +1992,19 @@ describe("Assistant on v2", () => {
       expect(await dialog.getByRole("button", { name: "Speichern" }).isDisabled()).toBe(true);
       await name.fill("Rechnung 2026-118 geprüft");
       await dialog.getByRole("button", { name: "Speichern" }).click();
-      // The notice says the failure and the server's reason for it.
+      // The notice says the failure in the page's words: alone for a code it does not know, with the reason for one it does.
       const notice = dialog.locator('[data-k2-part="Notice"]');
       await notice.getByText("Der Chat konnte nicht gespeichert werden.", { exact: false }).waitFor();
-      expect(await notice.textContent()).toContain("Der Name darf höchstens 200 Zeichen haben.");
+      expect((await notice.textContent())?.trim()).toBe("Der Chat konnte nicht gespeichert werden. Deine Änderungen sind noch da.");
+      await dialog.getByRole("button", { name: "Speichern" }).click();
+      await notice.getByText("Diesen Chat gibt es nicht mehr.", { exact: false }).waitFor();
+      expect(await notice.textContent()).not.toContain("not found");
       expect(await name.inputValue()).toBe("Rechnung 2026-118 geprüft");
       await settled(page);
       await shoot(page, "1440-chat-settings-failed");
       await dialog.getByRole("button", { name: "Speichern" }).click();
       await dialog.waitFor({ state: "detached" });
-      expect(saves).toBe(2);
+      expect(saves).toBe(3);
       await page.getByText("Chat gespeichert").first().waitFor();
       await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label")?.startsWith("Aktionen für ") ?? false);
       expect(errors).toEqual([]);

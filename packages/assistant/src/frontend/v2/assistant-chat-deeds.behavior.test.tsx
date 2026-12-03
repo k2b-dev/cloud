@@ -13,7 +13,7 @@ mock.module("../rare-dialogs", () => ({
 mock.module("../wakeups", () => ({ restingWakeups: async () => "Der Wecker „Montag 7:00“ ruht, solange der Chat archiviert ist." }));
 // The modules read browser globals as they load.
 const bootstrap = createDomTestHarness();
-const { createAssistantChatDeeds } = await import("./assistant-chat-deeds");
+const { confirmedCount, createAssistantChatDeeds } = await import("./assistant-chat-deeds");
 const { createAssistantLiveHub } = await import("../assistant-live");
 const { assistantApi } = await import("../../api/client");
 const { LocaleProvider } = await import("@k2b/ui");
@@ -133,5 +133,39 @@ test("the archive question names the queue it discards and the resting alarms, a
     expect(archive).toHaveBeenCalledTimes(3);
   } finally {
     assistantApi.archiveConversation = original;
+  }
+});
+
+test("a queue read that refreshes has no confirmed count, so its old empty snapshot never hides the warning", async () => {
+  const read = (state: { loading?: boolean; stale?: boolean; refreshing?: boolean; error?: unknown }, data: readonly unknown[]) => ({
+    loading: () => state.loading ?? false,
+    stale: () => state.stale ?? false,
+    refreshing: () => state.refreshing ?? false,
+    error: () => state.error ?? null,
+    data: () => data,
+  });
+  expect(confirmedCount(read({}, [1, 2]))).toBe(2);
+  expect(confirmedCount(read({}, []))).toBe(0);
+  for (const state of [{ refreshing: true }, { loading: true }, { stale: true }, { error: new Error("x") }])
+    expect(confirmedCount(read(state, []))).toBeUndefined();
+  // Archiving while the empty snapshot refreshes: the question warns and its button is red.
+  const archive = mock(async () => undefined);
+  const original = assistantApi.archiveConversation;
+  assistantApi.archiveConversation = archive as never;
+  const view = mount(confirmedCount(read({ refreshing: true }, [])));
+  try {
+    const done = view.deeds.archive(chat);
+    await waitFor(() => view.dom.document.querySelector('[role="alertdialog"]') !== null);
+    const question = view.dom.document.querySelector<HTMLElement>('[role="alertdialog"]')!;
+    expect(question.textContent).toContain("Wartende Nachrichten werden verworfen.");
+    const yes = [...question.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+      button.textContent?.includes("Chat archivieren"),
+    )!;
+    expect(yes.hasAttribute("data-danger")).toBe(true);
+    yes.click();
+    await done;
+  } finally {
+    assistantApi.archiveConversation = original;
+    await view.cleanup();
   }
 });

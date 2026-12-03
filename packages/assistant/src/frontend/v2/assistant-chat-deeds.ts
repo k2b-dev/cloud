@@ -9,6 +9,18 @@ import { openAssistantChatSettingsV2 } from "../rare-dialogs";
 import { assistantCopyFor } from "../ui-copy";
 import { assistantV2Messages } from "./assistant-v2-messages";
 
+/**
+ * How many entries a read holds, only once the server confirmed it: while the read loads, is stale, refreshes or
+ * failed, an old snapshot could say 0 while messages wait, so the count is unknown and the archive question warns.
+ */
+export const confirmedCount = (read: {
+  loading: () => boolean;
+  stale: () => boolean;
+  refreshing: () => boolean;
+  error: () => unknown;
+  data: () => readonly unknown[] | undefined;
+}) => (read.loading() || read.stale() || read.refreshing() || read.error() ? undefined : read.data()?.length);
+
 export type AssistantChatDeedsOptions = {
   basePath: string;
   locale: () => string;
