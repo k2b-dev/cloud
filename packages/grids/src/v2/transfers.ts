@@ -137,7 +137,7 @@ export async function createTransfer(input: TransferInput, caller: BaseCaller): 
       TransferRow[]
     >`SELECT * FROM grids.v2_transfers WHERE owner=${ownerOf(caller)} AND request_key=${input.key}::uuid`;
     if (existing) {
-      return sameRequest(existing) ? ok(existing) : fail(err.conflict("This request key already names another transfer."));
+      return sameRequest(existing) ? ok(existing) : fail(err.conflict("This request key belongs to another transfer."));
     }
     const source =
       input.kind === "export"
@@ -158,7 +158,7 @@ export async function createTransfer(input: TransferInput, caller: BaseCaller): 
       const [winner] = await tx<
         TransferRow[]
       >`SELECT * FROM grids.v2_transfers WHERE owner=${ownerOf(caller)} AND request_key=${input.key}::uuid`;
-      return winner && sameRequest(winner) ? ok(winner) : fail(err.conflict("This request key already names another transfer."));
+      return winner && sameRequest(winner) ? ok(winner) : fail(err.conflict("This request key belongs to another transfer."));
     }
     return ok(row);
   });
@@ -175,7 +175,7 @@ export async function uploadTransferChunk(id: string, part: number, body: Uint8A
     if (!authorized.ok) return authorized;
     const [row] = await tx<TransferRow[]>`SELECT * FROM grids.v2_transfers WHERE id=${id}::uuid FOR UPDATE`;
     if (!row || row.kind !== "import" || row.status !== "uploading" || row.expires_at <= new Date())
-      return fail(err.conflict("The transfer no longer accepts upload chunks."));
+      return fail(err.conflict("The transfer cannot accept upload chunks."));
     if (part < row.input_chunks) {
       const [old] = await tx<
         { body: Uint8Array }[]
