@@ -63,7 +63,8 @@ the upload bytes and calls these methods on its open `GridsBase`:
   next file exceeding the budget throws `FileMaintenanceBudgetError` with code
   `file_budget`, `requiredBytes` and `details.bytes`, without deleting it. Both
   byte fields name the required maintenance budget. A maintenance service
-  can retry that page with the required bytes, capped by its base storage budget.
+  can retry that page with the required bytes. These bytes are already stored;
+  a quota setting for newly created bases must not cap their cleanup.
   Each complete hash is removed
   atomically, and the budget applies across all selected hashes in that turn.
 
@@ -75,7 +76,7 @@ this context with direct storage writes.
 The engine exports `FILE_CHUNK` from `engine/files.ts`: 393,216 bytes.
 It also exports `FILE_STAGING_IDLE_MS`, the 48-hour inactivity window for
 unfinished uploads. The Grids scheduler derives its cutoff from this constant;
-upload services use the same constant when enforcing a staging lifetime.
+upload services must use the same constant when enforcing a staging lifetime.
 Hex encoding fits one chunk inside the 1 MiB RSQL request and 4 MiB response
 limits. All blocks except the last are full. An empty file has one empty
 block. A partial upload can leave blocks without a published header; those
