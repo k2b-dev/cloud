@@ -1,7 +1,9 @@
 // Recipe: a main page that is empty, failed or opened for the first time, with a spot illustration above its title,
 // sentence and one way out, in the middle of the place. The picture follows the app's colour and the theme by itself;
 // pick the motif that says what the place is, never draw one. Dense lists, toolbars and dialogs keep the round sign.
-import { Bar, Button, Empty, Failed, Illustration, Nav, Pane, Text, Workspace } from "@k2b/ui/v2";
+// The head and the status row stay in every state, so nothing above the place moves; the status row says only the
+// number ("–" where it is unknown) and who shares the folder.
+import { Bar, Button, Empty, Failed, Illustration, Nav, Pane, StatusRow, Text, Workspace } from "@k2b/ui/v2";
 
 type State = "empty" | "failed" | "search" | "locked" | "welcome";
 
@@ -37,7 +39,15 @@ export default function Folder(props: { state?: State }) {
         />
       }
     >
-      <Pane label="Neubau Halle 3">
+      <Pane
+        label="Neubau Halle 3"
+        status={
+          <StatusRow
+            lead={state() === "failed" || state() === "locked" ? "–" : state() === "search" ? "0 Treffer" : "0 Dateien"}
+            facts={state() === "locked" ? [] : [{ before: "Geteilt mit", value: "Team Bau", after: "· 3 Personen" }]}
+          />
+        }
+      >
         {state() === "failed" ? (
           <Failed
             illustration={<Illustration name="error" />}

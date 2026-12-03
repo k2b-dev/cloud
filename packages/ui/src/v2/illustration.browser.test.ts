@@ -216,9 +216,9 @@ test("in forced colours the picture leaves, and the title, the sentence and the 
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body><div class="k2-ui" style="position: fixed; inset: 0; display: flex; flex-direction: column">${empty}</div></body></html>`,
     );
     await settled(page);
-    expect(await page.locator("svg.k2-ill").isVisible()).toBe(false);
+    await page.locator("svg.k2-ill").waitFor({ state: "hidden" });
     for (const words of ["Dieser Ordner ist leer", "Zieh Dateien hierher oder lade sie hoch.", "Hochladen"])
-      expect(await page.getByText(words, { exact: true }).isVisible()).toBe(true);
+      await page.getByText(words, { exact: true }).waitFor({ state: "visible" });
   } finally {
     await page.close();
   }

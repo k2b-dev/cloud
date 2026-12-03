@@ -505,7 +505,9 @@ later loads and their exact shapes, use `mockup/starter.html` and
 
 A main page whose whole place is empty: `Empty` with
 `illustration={<Illustration name="folder" />}`, a `title` ("Dieser Ordner
-ist leer"), one sentence and one way out, in the middle of the pane. Its
+ist leer"), one sentence and one way out, in the middle of the pane, under
+the head and a `StatusRow` with the number ("–" where it is unknown) and
+who shares the folder; both stay in every state. Its
 `states` are `failed` (`Failed` with `error` and "Erneut versuchen"),
 `no results` (`search`), `no access` (`lock`) and `first start`
 (`welcome`).
