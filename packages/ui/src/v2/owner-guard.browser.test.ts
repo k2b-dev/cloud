@@ -47,6 +47,27 @@ for (const presses of [1, 3])
       await page.getByRole("link", { name: "Weiter" }).click();
       await page.getByRole("button", { name: "Filter" }).click();
       expect(await count()).toBe(presses + 3);
+      // a bound button, a menu and a selection bar whose props are conditions
+      const save = page.getByRole("button", { name: "Speichern" });
+      for (let index = 0; index < presses; index++) await save.click();
+      expect(await count()).toBe(2 * presses + 3);
+      const more = page.getByRole("button", { name: "Mehr" });
+      await more.click();
+      await page.getByRole("menuitem", { name: "Kopieren" }).click();
+      expect(await count()).toBe(2 * presses + 4);
+      await more.press("Enter");
+      await page.getByRole("menuitem", { name: "Kopieren" }).waitFor();
+      await page.keyboard.press("Escape");
+      await page.getByRole("menuitem", { name: "Kopieren" }).waitFor({ state: "detached" });
+      // Escape with nothing else open clears the selection; the bar measures again when the condition changes
+      await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined));
+      await page.keyboard.press("Escape");
+      expect(await count()).toBe(2 * presses + 5);
+      await page.evaluate(() => window.__k2Mode?.(false));
+      await settled(page);
+      await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined));
+      await page.keyboard.press("Escape");
+      expect(await count()).toBe(2 * presses + 6);
       await settled(page);
       expect(errors).toEqual([]);
     } finally {

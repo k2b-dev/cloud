@@ -1,5 +1,6 @@
 import { useUiMessages } from "../intl/messages";
 import { Icon } from "./icon";
+import { safeProps } from "./safe-props";
 
 // The error fallback of every island is this state, so its module loads only what it draws: the sign, the sentence and
 // the button, without the button module, the marks and the other states. A module that every island shares is in
@@ -21,7 +22,9 @@ export type FailedProps = {
  * replaces only the data; the selection and the view around it stay. (A connection that retries on its own shows in
  * the status row instead, without a button; something a person must fix is a `Notice` that names the deed.)
  */
-export const Failed = (props: FailedProps) => {
+export const Failed = (incoming: FailedProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const t = useUiMessages();
   let root: HTMLDivElement | undefined;
   return (

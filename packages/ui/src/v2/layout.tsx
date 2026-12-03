@@ -35,6 +35,7 @@ import { BarFold, Menu, type MenuEntry, type MenuItem } from "./menu";
 import { noMemo } from "./no-memo";
 import { useOverlayMessages } from "./overlay-messages";
 import { createPaneFloat, PaneFloatContext } from "./pane-float";
+import { safeProps } from "./safe-props";
 import { Empty, PlaceholderValue } from "./states";
 import { type StatusToolbar, StatusToolbarContext } from "./status-toolbar";
 import { type Action, columnPx, draggable, type OnNavigate, type PaneWidth, type Person, type Status, type Width } from "./types";
@@ -137,29 +138,33 @@ export type SeamProps = {
  * before it has the width `value`; the layout clamps it as it likes, the grip reads the width the column has. Place
  * it between the two columns, as their row's child; its root is one 1 px column of that row.
  */
-export const Seam = (props: SeamProps) => (
-  // its own root, so the seam inside stays an inner part of a primitive (scripts/v2-parts.ts), as in a Pane.Split
-  <div class="k2-seam-host" data-k2-part="Seam">
-    <PaneSeam
-      grip={{
-        label: props.label,
-        width: { min: props.min, default: props.reset },
-        value: () => props.value,
-        onChange: (px) => props.onChange(px),
-        direction: () => 1,
-        measure: (grip) => {
-          // grip → seam → this root, which stands between the two columns of the row
-          const host = grip.parentElement?.parentElement;
-          const column = host?.previousElementSibling;
-          const row = host?.parentElement;
-          if (!column || !row) return undefined;
-          const now = column.getBoundingClientRect().width;
-          return now > 0 ? { now, max: props.max(row) } : undefined;
-        },
-      }}
-    />
-  </div>
-);
+export const Seam = (incoming: SeamProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
+  return (
+    // its own root, so the seam inside stays an inner part of a primitive (scripts/v2-parts.ts), as in a Pane.Split
+    <div class="k2-seam-host" data-k2-part="Seam">
+      <PaneSeam
+        grip={{
+          label: props.label,
+          width: { min: props.min, default: props.reset },
+          value: () => props.value,
+          onChange: (px) => props.onChange(px),
+          direction: () => 1,
+          measure: (grip) => {
+            // grip → seam → this root, which stands between the two columns of the row
+            const host = grip.parentElement?.parentElement;
+            const column = host?.previousElementSibling;
+            const row = host?.parentElement;
+            if (!column || !row) return undefined;
+            const now = column.getBoundingClientRect().width;
+            return now > 0 ? { now, max: props.max(row) } : undefined;
+          },
+        }}
+      />
+    </div>
+  );
+};
 
 /** How much `element` can give: its rendered width above its own minimum. */
 const slackOf = (element: Element) => {
@@ -340,7 +345,9 @@ const HeadBlockContext = createContext<HeadBlock>();
  * is open, so its scroll position and open folds stay. The rule is a `<style>` of the workspace; a page whose content
  * security policy allows no inline style keeps the sidebar as a column.
  */
-export const Workspace = (props: WorkspaceProps) => {
+export const Workspace = (incoming: WorkspaceProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const t = useUiMessages();
   const locale = useLocale();
   const words = () => resolveWorkspaceMessages(locale());
@@ -695,7 +702,9 @@ export type PaneProps = {
 };
 
 /** A column that scrolls. It has no padding and no gutter, so every band in it reaches both edges. */
-export const Pane = (props: PaneProps) => {
+export const Pane = (incoming: PaneProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   // the width the grip beside it gave it; its default until then
   const [size, setSize] = createSignal<number>();
   // what a split inside this column needs beside each other (see `InnerContext`); the column needs the larger of that

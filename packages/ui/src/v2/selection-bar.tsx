@@ -88,9 +88,12 @@ export const SelectionBar = (props: SelectionBarProps) => {
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
   const float = useContext(PaneFloatContext);
   const yielded = () => float?.unsaved() === true;
-  const on = () => props.count > 0 && !yielded();
-  // what its presses read, read in the bar's own scope: a click reads it outside any owner, where an app's condition
-  // (`all={chosen() ? { … } : undefined}`) would make a memo on every read that is never disposed
+  // what its presses, Escape and its measuring read, read in the bar's own scope: a click, a key or a frame reads it
+  // outside any owner, where an app's condition (`all={chosen() ? { … } : undefined}`) would make a memo on every read
+  // that is never disposed
+  const chosen = createMemo(() => props.count);
+  const failed = createMemo(() => props.failure);
+  const on = () => chosen() > 0 && !yielded();
   const all = createMemo(() => props.all);
   const actions = createMemo(() => props.actions);
   const onClear = createMemo(() => props.onClear);
@@ -176,7 +179,7 @@ export const SelectionBar = (props: SelectionBarProps) => {
       own.setAttribute("data-k2-fitted", "");
       // measured: its actions may now take the focus (until then those without room stood out of sight)
       own.querySelector(":scope > .k2-selbar-acts")?.removeAttribute("inert");
-      if (!on() || props.failure) return setShown(Number.POSITIVE_INFINITY);
+      if (!on() || failed()) return setShown(Number.POSITIVE_INFINITY);
       own.setAttribute("data-k2-measuring", "");
       const items = [...own.querySelectorAll<HTMLElement>(":scope > .k2-selbar-acts > .k2-selbar-item")];
       const widths = items.map((item) => item.getBoundingClientRect().width + 2);

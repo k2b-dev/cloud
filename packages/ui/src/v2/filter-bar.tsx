@@ -39,6 +39,7 @@ import { Icon } from "./marks";
 import { ActionMenu, Menu, type MenuEntry, type MenuItem, type MenuSection } from "./menu";
 import { noMemo } from "./no-memo";
 import { Dialog } from "./overlays";
+import { safeProps } from "./safe-props";
 import { useStatusToolbar } from "./status-toolbar";
 import { useToast } from "./toast";
 
@@ -348,7 +349,9 @@ const QuietBar = createContext<Accessor<boolean>>();
  * scrolls sideways and every tap opens the filter sheet. The bar filters nothing itself: it writes the address and
  * tells the app, which loads the list on the server.
  */
-export const FilterBar = <F extends Fields, S extends string, G extends string>(props: FilterBarProps<F, S, G>) => {
+export const FilterBar = <F extends Fields, S extends string, G extends string>(incoming: FilterBarProps<F, S, G>) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const t = useFilterMessages();
   const timeZone = () => props.timeZone ?? "UTC";
   const format = useFormats(timeZone);
@@ -1679,7 +1682,9 @@ export type ListOrderProps<F extends Fields, S extends string, G extends string>
  * Lagerort ▾", each a menu with one choice. A fixed sort is text. On the phone they leave with the status row's
  * filters and stand in the filter bar instead.
  */
-export const ListOrder = <F extends Fields, S extends string, G extends string>(props: ListOrderProps<F, S, G>) => {
+export const ListOrder = <F extends Fields, S extends string, G extends string>(incoming: ListOrderProps<F, S, G>) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const t = useFilterMessages();
   // a choice whose state the address cannot hold is locked in the menu, so a choice never drops the filters
   const change = (edit: (params: URLSearchParams) => void) => {

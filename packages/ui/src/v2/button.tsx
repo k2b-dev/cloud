@@ -162,7 +162,18 @@ export const Button = (props: ButtonProps) => {
   const onNavigate = createMemo(() => props.onNavigate);
   const action = createMemo(() => props.action);
   const onClick = createMemo(() => props.onClick);
-  const busy = () => busyProp() || (["pending", "loading"].includes(props.mutation?.status() ?? "") && !elsewhere());
+  const mutation = createMemo(() => props.mutation);
+  const failed = createMemo(() => props.failed);
+  // what the failure watcher reads, from its press and its reports too
+  const watched = {
+    get mutation() {
+      return mutation();
+    },
+    get failed() {
+      return failed();
+    },
+  };
+  const busy = () => busyProp() || (["pending", "loading"].includes(mutation()?.status() ?? "") && !elsewhere());
   // while another bound button's call runs, this one takes no press (the mutation would drop it) and shows so
   const off = () => disabled() || busy() || elsewhere();
   // Link reads this during a click; keep its condition out of JSX's lazily created memos.
@@ -180,12 +191,12 @@ export const Button = (props: ButtonProps) => {
       active = false;
     });
     onMount(() => {
-      const seen = props.mutation?.settledAt() ?? null;
+      const seen = mutation()?.settledAt() ?? null;
       void import("./button-failure").then(({ watchButtonFailures }) => {
         if (active)
           press = runWithOwner(owner, () =>
             watchButtonFailures(
-              props,
+              watched,
               seen,
               () => active,
               () => (off() ? undefined : element),
@@ -223,7 +234,10 @@ export const Button = (props: ButtonProps) => {
         if (off()) event.preventDefault();
         else {
           if (press) press();
-          else if (props.mutation) early = [props.mutation.settledAt()];
+          else {
+            const bound = mutation();
+            if (bound) early = [bound.settledAt()];
+          }
           action()?.();
           onClick()?.(event);
         }

@@ -35,6 +35,7 @@ import { linkOr } from "./link";
 import { Avatar, custom, Dot, Icon, Mark, type MarkProps } from "./marks";
 import { noMemo } from "./no-memo";
 import { carry } from "./row-drag";
+import { safeProps } from "./safe-props";
 import { Empty, type EmptyProps, Loading, LoadingStatus, PlaceholderRows, PlaceholderValue } from "./states";
 import type { TypeRole } from "./tokens";
 import { useTreeMessages } from "./tree-messages";
@@ -554,7 +555,9 @@ export const RowOpen = (props: {
 export const chooseInRange = new WeakMap<Element, (range: boolean) => void>();
 
 /** One entry: from column edge to column edge, square, also when it opens something. */
-export const Row = (props: RowProps) => {
+export const Row = (incoming: RowProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const inList = useContext(ListContext);
   // Parts passed as JSX are made once and read from here: reading a prop again would make its JSX again.
   const text = createMemo(() => props.lines);
@@ -1062,7 +1065,9 @@ const MORE_ROW = "\u2060more:";
  * `select` or `sticky` it is the large table of Grids: one scroller for head and rows, a sticky head and first column,
  * rows and cells under the pointer, groups as tinted rows.
  */
-export const Table = <T,>(props: TableProps<T>) => {
+export const Table = <T,>(incoming: TableProps<T>) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const virtualWords = useVirtualMessages();
   // Inline JSX configuration getters may create computations; evaluate them under this component’s owner.
   const continuation = createMemo(() => props.paging);

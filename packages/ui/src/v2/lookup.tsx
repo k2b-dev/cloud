@@ -6,6 +6,7 @@ import type { LookupItem } from "./list-query";
 import type { MarkProps } from "./marks";
 import { Avatar, Icon, Mark } from "./marks";
 import { noMemo } from "./no-memo";
+import { safeProps } from "./safe-props";
 import { Empty, Failed } from "./states";
 import type { Person } from "./types";
 
@@ -58,7 +59,9 @@ type Phase = "idle" | "waiting" | "loading" | "done" | "error";
  * What is chosen stands on top under "Gewählt" in every state. The list is the ui-sdk listbox (arrows, Home, End,
  * Space, typeahead); Arrow down in the field moves into it, Arrow up from its first entry back.
  */
-export const Lookup = (props: LookupProps) => {
+export const Lookup = (incoming: LookupProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const t = useFilterMessages();
   const said = useBehaviorMessages();
   const limit = () => Math.min(Math.max(props.limit ?? 8, 1), 50);
