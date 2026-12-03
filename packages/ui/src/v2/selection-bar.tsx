@@ -169,6 +169,8 @@ export const SelectionBar = (props: SelectionBarProps) => {
       // until the first fit (the server's picture, a page not yet alive) v2.css shows only the actions whose whole
       // width has room
       own.setAttribute("data-k2-fitted", "");
+      // measured: its actions may now take the focus (until then those without room stood out of sight)
+      own.querySelector(":scope > .k2-selbar-acts")?.removeAttribute("inert");
       if (!on() || props.failure) return setShown(Number.POSITIVE_INFINITY);
       own.setAttribute("data-k2-measuring", "");
       const items = [...own.querySelectorAll<HTMLElement>(":scope > .k2-selbar-acts > .k2-selbar-item")];
@@ -299,7 +301,8 @@ export const SelectionBar = (props: SelectionBarProps) => {
         </Button>
       </Show>
       <span class="k2-selbar-sep" aria-hidden="true" />
-      <span class="k2-selbar-acts">
+      {/* until the first fit none of its actions takes the focus: one that wrapped out of sight would be reached */}
+      <span class="k2-selbar-acts" inert>
         <Show
           when={props.failure}
           fallback={

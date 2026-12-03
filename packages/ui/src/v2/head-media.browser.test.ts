@@ -360,7 +360,7 @@ for (const column of [900, 760, 640])
       await page.waitForTimeout(50);
       const bar = await page.locator(".k2-bar[data-selecting]").evaluate((element) => {
         const edge = element.getBoundingClientRect();
-        const parts = [...element.querySelectorAll<HTMLElement>(".k2-bar-start > *, .k2-bar-end > *")].filter(
+        const parts = [...element.querySelectorAll<HTMLElement>(".k2-bar-start > *, .k2-bar-end > *, .k2-status-acts > *")].filter(
           (part) => part.getClientRects().length > 0,
         );
         return {
@@ -370,7 +370,7 @@ for (const column of [900, 760, 640])
             .flatMap((part) => [part, ...part.querySelectorAll<HTMLElement>(".k2-btn-label")])
             .filter((part) => part.scrollWidth > part.clientWidth + 1 && getComputedStyle(part).clipPath === "none")
             .map((part) => part.textContent),
-          shown: [...element.querySelectorAll<HTMLElement>(".k2-bar-end > .k2-btn")]
+          shown: [...element.querySelectorAll<HTMLElement>(".k2-bar-end > .k2-btn, .k2-status-acts > .k2-btn")]
             .filter((button) => button.getClientRects().length > 0)
             .map((button) => button.getAttribute("title") ?? button.textContent?.trim()),
         };
@@ -396,7 +396,7 @@ for (const width of [1440, 1024, 390])
           const bar = document.querySelector(".k2-bar[data-selecting]")!;
           const box = bar.getBoundingClientRect();
           const lead = getComputedStyle(bar.querySelector(".k2-status-lead")!);
-          const deeds = [...bar.querySelectorAll<HTMLElement>(".k2-bar-end > .k2-btn")]
+          const deeds = [...bar.querySelectorAll<HTMLElement>(".k2-bar-end > .k2-btn, .k2-status-acts > .k2-btn")]
             .filter((button) => button.getClientRects().length > 0)
             .map((button) => ({
               name: button.getAttribute("aria-label") ?? button.textContent?.trim(),
