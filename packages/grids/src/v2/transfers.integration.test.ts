@@ -558,6 +558,7 @@ describe("Grids v2 transfers", () => {
         begin = resolve;
       });
       const install = spyOn(PlatformHost.prototype, "importFile").mockImplementation(async function (this: PlatformHost, id, file) {
+        expect(file).toBeInstanceOf(ReadableStream);
         begin();
         await Bun.sleep(400);
         return original.call(this, id, file);

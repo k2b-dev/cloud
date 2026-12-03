@@ -1,4 +1,4 @@
-/** Measure the real rebuild RSS in a fresh process, including input and transferred output. */
+/** Measure the file-based rebuild RSS in a fresh process. */
 import { Database } from "bun:sqlite";
 import { unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { bootstrap } from "../src/engine/ddl";
 import type { BaseSchema } from "../src/engine/model";
 import { rebuildTransferFile } from "../src/v2/transfer-rebuild";
+import { withTransferFiles } from "../src/v2/transfer-scratch";
 
 const DEFAULT_BYTES = 1024 ** 3; // grids.v2_base_bytes default; use --bytes for a smaller diagnostic run.
 const schema: BaseSchema = {
@@ -55,23 +56,24 @@ if (mode === "--help") {
   }, 10);
   const started = performance.now();
   try {
-    const file = new Uint8Array(await Bun.file(path).arrayBuffer());
-    const inputBytes = file.byteLength;
-    const output = await rebuildTransferFile(file, budget, new AbortController().signal);
-    peak = Math.max(peak, process.memoryUsage.rss());
-    console.log(
-      JSON.stringify({
-        bun: Bun.version,
-        budget,
-        inputBytes,
-        outputBytes: output.byteLength,
-        baselineRss: baseline,
-        sampledPeakRss: peak,
-        kernelPeakRss: process.resourceUsage().maxRSS * 1024,
-        durationMs: Math.round(performance.now() - started),
-        mainThreadTicks: ticks,
-      }),
-    );
+    await withTransferFiles(async ({ output }) => {
+      const inputBytes = Bun.file(path).size;
+      await rebuildTransferFile(path, output, budget, new AbortController().signal);
+      peak = Math.max(peak, process.memoryUsage.rss());
+      console.log(
+        JSON.stringify({
+          bun: Bun.version,
+          budget,
+          inputBytes,
+          outputBytes: Bun.file(output).size,
+          baselineRss: baseline,
+          sampledPeakRss: peak,
+          kernelPeakRss: process.resourceUsage().maxRSS * 1024,
+          durationMs: Math.round(performance.now() - started),
+          mainThreadTicks: ticks,
+        }),
+      );
+    });
   } finally {
     clearInterval(timer);
   }

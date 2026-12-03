@@ -1,3 +1,4 @@
+import { open } from "node:fs/promises";
 import { lazySync, sql } from "@k2b/cloud";
 import { hasPermission } from "@k2b/cloud/server";
 import { backgroundWork, logger, startRuntimeInterval, stopRuntimeResources } from "@k2b/cloud/services";
@@ -9,6 +10,7 @@ import { GridsDbError } from "../engine/store";
 import { GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { TRANSFER_CHUNK_BYTES, TRANSFER_MAX_RECOVERIES, type TransferCheck } from "./transfer-contracts";
 import { REBUILD_MS, rebuildTransferFile } from "./transfer-rebuild";
+import { withTransferFiles } from "./transfer-scratch";
 import { loadTransfer, publishImportedBase, type TransferRow, transferReadPermission } from "./transfers";
 
 const log = logger("grids:v2-transfers");
@@ -209,46 +211,54 @@ async function importTransfer(row: TransferRow, token: string, signal: AbortSign
     return;
   }
   await checkpoint("validate", [{ code: "is-base", state: "running" }]);
-  // The engine rebuilds a private SQLite file. Its peak input is bounded by the base quota; one transfer runs at a time.
-  const file = new Uint8Array(Number(row.expected_bytes));
-  let offset = 0;
-  for (let part = 0; part < row.input_chunks; part++) {
-    await checkpoint();
-    const [chunk] = await sql<
-      { body: Uint8Array }[]
-    >`SELECT body FROM grids.v2_transfer_chunks WHERE transfer_id=${row.id}::uuid AND side='input' AND part=${part}`;
-    if (!chunk || offset + chunk.body.byteLength > file.byteLength) throw new GridsDbError("Incomplete upload.", "import");
-    file.set(chunk.body, offset);
-    offset += chunk.body.byteLength;
-  }
-  if (offset !== file.byteLength) throw new GridsDbError("Incomplete upload.", "import");
-  const rebuilt = await rebuildTransferFile(file, Number(row.max_bytes), signal);
-  await checkpoint("install", [
-    { code: "is-base", state: "done" },
-    { code: "readable", state: "done" },
-    { code: "sums", state: "running" },
-  ]);
-  const candidate = `${row.target_base_id}:g0.${token}`;
-  await sql`UPDATE grids.v2_transfers SET candidate=${candidate} WHERE id=${row.id}::uuid AND run_token=${token}::uuid AND status='running'`;
-  const installSignal = AbortSignal.any([signal, AbortSignal.timeout(INSTALL_MS)]);
-  const installHost = new PlatformHost(async () => Number(row.max_bytes), installSignal);
-  const imported = await GridsBase.open(await installHost.importFile(candidate, rebuilt), () => row.created_at.toISOString());
-  await verify(imported);
-  // A file's old delivery cursor, restore lock and backup belong to its source installation. No historical event is replayed.
-  await imported.store.transaction([
-    { sql: "DELETE FROM grids_meta WHERE key IN ('retired','backup','expect')" },
-    {
-      sql: "INSERT INTO grids_meta(key,value) VALUES ('events_sent',CAST((SELECT coalesce(max(id),0) FROM grids_audit) AS TEXT)) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-    },
-  ]);
-  const completed: TransferCheck[] = [
-    { code: "is-base", state: "done" },
-    { code: "readable", state: "done" },
-    { code: "sums", state: "done" },
-    { code: "search", state: "done" },
-  ];
-  await checkpoint("publish", completed);
-  await publishImportedBase({ ...row, candidate }, token);
+  await withTransferFiles(async ({ input, output }) => {
+    // Only one Postgres chunk is resident; SQLite and the RSQL upload work from caller-owned files.
+    const file = await open(input, "r+");
+    let offset = 0;
+    try {
+      for (let part = 0; part < row.input_chunks; part++) {
+        await checkpoint();
+        const [chunk] = await sql<
+          { body: Uint8Array }[]
+        >`SELECT body FROM grids.v2_transfer_chunks WHERE transfer_id=${row.id}::uuid AND side='input' AND part=${part}`;
+        if (!chunk || offset + chunk.body.byteLength > Number(row.expected_bytes)) throw new GridsDbError("Incomplete upload.", "import");
+        await file.writeFile(chunk.body);
+        offset += chunk.body.byteLength;
+      }
+    } finally {
+      await file.close();
+    }
+    if (offset !== Number(row.expected_bytes)) throw new GridsDbError("Incomplete upload.", "import");
+    await rebuildTransferFile(input, output, Number(row.max_bytes), signal);
+    await checkpoint("install", [
+      { code: "is-base", state: "done" },
+      { code: "readable", state: "done" },
+      { code: "sums", state: "running" },
+    ]);
+    const candidate = `${row.target_base_id}:g0.${token}`;
+    await sql`UPDATE grids.v2_transfers SET candidate=${candidate} WHERE id=${row.id}::uuid AND run_token=${token}::uuid AND status='running'`;
+    const installSignal = AbortSignal.any([signal, AbortSignal.timeout(INSTALL_MS)]);
+    const installHost = new PlatformHost(async () => Number(row.max_bytes), installSignal);
+    const imported = await GridsBase.open(await installHost.importFile(candidate, Bun.file(output).stream()), () =>
+      row.created_at.toISOString(),
+    );
+    await verify(imported);
+    // A file's old delivery cursor, restore lock and backup belong to its source installation. No historical event is replayed.
+    await imported.store.transaction([
+      { sql: "DELETE FROM grids_meta WHERE key IN ('retired','backup','expect')" },
+      {
+        sql: "INSERT INTO grids_meta(key,value) VALUES ('events_sent',CAST((SELECT coalesce(max(id),0) FROM grids_audit) AS TEXT)) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+      },
+    ]);
+    const completed: TransferCheck[] = [
+      { code: "is-base", state: "done" },
+      { code: "readable", state: "done" },
+      { code: "sums", state: "done" },
+      { code: "search", state: "done" },
+    ];
+    await checkpoint("publish", completed);
+    await publishImportedBase({ ...row, candidate }, token);
+  });
 }
 
 /** Recovery is bounded to one indexed page. Expired artifacts remain a visible expired result. */
