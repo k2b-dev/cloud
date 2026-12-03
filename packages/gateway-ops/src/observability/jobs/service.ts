@@ -2,6 +2,7 @@ import { TRACE_STUCK_AFTER_MS, type TraceCategory, type TraceSourceGroup } from 
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { syncOpsService } from "../sync/runtime";
 import type { SyncOpsCredentials, SyncScheduleRow } from "../sync/service";
+import { scheduleRows } from "../sync/service";
 
 export type JobTraceSource = Omit<TraceSourceGroup, "errorRate">;
 
@@ -243,7 +244,7 @@ export const jobsObservabilityService = {
   listSchedules: async (credentials: SyncOpsCredentials): Promise<{ schedules: SyncScheduleRow[]; warnings: string[] }> => {
     const overview = await syncOpsService.overview(credentials);
     return {
-      schedules: overview.schedules,
+      schedules: scheduleRows(overview),
       warnings: overview.apps
         .filter((app) => app.status === "unavailable")
         .map((app) => `${app.appName}: ${app.error ?? "Sync operations unavailable"}`),

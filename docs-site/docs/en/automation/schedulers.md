@@ -188,7 +188,15 @@ completion rather than acceptance.
 be evaluated. Their `nextRunAt` is absent and `configurationError` explains
 why; otherwise `nextRunAt` is a `Date`. Correct the definition with `create()`
 using the same ID, or remove it with `delete()`. Handle the missing date when
-formatting or sorting inspection results.
+formatting or sorting inspection results. Cloud's fleet API keeps the existing
+`schedules` rows and their string `nextRunAt` unchanged; definitions without a
+next run appear in the additional `invalidSchedules` collection as
+`SyncScheduleProblemView` entries. Both view types are exported from
+`@k2b/cloud/services`.
+
+Weekday ranges must ascend. For Friday through Monday, use the explicit list
+`5,6,0,1` instead of `5-1`. Cloud rejects descending ranges before saving a
+schedule, with a message naming the range and the list alternative.
 
 `handlerAvailable` describes whether this process has the callback.
 It does not describe whether another process can execute the schedule. Cloud

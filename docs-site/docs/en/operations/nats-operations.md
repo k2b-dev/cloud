@@ -387,15 +387,15 @@ reconciliation error event. Explicit reconciliation still fails until the
 index fits.
 
 Scheduler inspection also retains stored definitions whose cron or time zone
-cannot be evaluated. Cloud's Sync schedule API returns `nextRunAt: null` and
-`configurationError` for these entries; valid entries have
-`configurationError: null`. The operations screens and CLI keep the definition
-and its error visible. OAuth credentials without `admin` scope, including
-delegated invocations, see a redacted error. Correct the definition through
-its owning application rather than treating an absent next run as a missing
-schedule. During a mixed-version rollout, old Gateway Ops instances cannot
-parse an invalid schedule from an updated application; its schedule list shows
-as unavailable until Gateway Ops is updated.
+cannot be evaluated. Cloud's Sync schedule API keeps valid definitions in
+`schedules` with the unchanged `SyncScheduleView` contract (`nextRunAt` is a
+string). The additional `invalidSchedules` array contains
+`SyncScheduleProblemView` entries: the definition without a next-run date and
+its `configurationError`. The operations screens and CLI show both. OAuth
+credentials without `admin` scope, including delegated invocations, see a
+redacted error and metadata. Correct invalid definitions through their owning
+application. Older Gateway Ops instances continue reading valid schedules and
+ignore the additional problems array during a rolling upgrade.
 
 ### Remove legacy ephemeral delete markers
 

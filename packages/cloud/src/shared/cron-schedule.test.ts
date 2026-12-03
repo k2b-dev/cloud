@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { visitCronDaySlots } from "./cron-schedule";
+import { normalizeCronSchedule, visitCronDaySlots } from "./cron-schedule";
 
 const slots = (cron: string, from: string, to: string, timezone = "Europe/Berlin") => {
   const found: string[] = [];
@@ -20,4 +20,12 @@ test("a wildcard weekday plans every day, not Sunday alone", () => {
   expect(slots("0 9 * * 0", ...monday)).toEqual([]);
   expect(slots("0 9 * * 7", ...monday)).toEqual([]);
   expect(slots("0 9 * * 1-5", ...monday)).toEqual(["2026-11-16T08:00:00.000Z"]);
+});
+
+test("descending weekday ranges are rejected before scheduling; explicit wraparound lists retain their slots", () => {
+  expect(() => normalizeCronSchedule({ cron: "0 9 * * 5-1", timezone: "UTC" })).toThrow(
+    "cron day-of-week ranges must ascend: 5-1; use a comma-separated list across Sunday",
+  );
+  expect(slots("0 9 * * 5,6,0,1", ...monday)).toEqual(["2026-11-16T08:00:00.000Z"]);
+  expect(slots("0 9 * * 1-7", ...monday)).toEqual(["2026-11-16T08:00:00.000Z"]);
 });

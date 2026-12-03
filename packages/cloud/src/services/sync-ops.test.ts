@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, expectTypeOf, test } from "bun:test";
 import {
   ConflictError,
   type DeadLetter,
@@ -11,6 +11,7 @@ import {
 } from "@k2b/sync";
 import { Hono } from "hono";
 import type { AuthContext } from "../server/middleware/auth";
+import type { SyncScheduleView } from "./index";
 import { createSyncOpsRoutes, type SyncOpsRoutesDependencies } from "./sync-ops";
 
 const ADMIN_ID = "11111111-1111-4111-8111-111111111111";
@@ -335,7 +336,6 @@ describe("sync ops routes", () => {
         timezone: "UTC",
         misfire: "latest",
         nextRunAt: "2026-09-07T10:05:00.000Z",
-        configurationError: null,
         runNumber: 3,
         failureCount: 0,
         lastError: null,
@@ -576,21 +576,49 @@ test("invalid stored schedules remain inspectable without a next run and respect
       kind: "scheduler",
       id: "mail",
       scheduler: {
-        list: async () => [{ ...scheduleInfo("invalid"), nextRunAt: undefined, configurationError: "Invalid time zone: Mars/Olympus" }],
+        list: async () => [
+          scheduleInfo("valid"),
+          { ...scheduleInfo("invalid"), nextRunAt: undefined, configurationError: "Invalid time zone: Mars/Olympus" },
+        ],
         runNow: async () => ({ runId: "run" }),
         awaitRun: async () => ({ completed: true }),
       },
     });
     const response = await json("/schedules");
     expect(response.status).toBe(200);
+    expect(response.body).not.toHaveProperty("schedules.0.configurationError");
+    expect(response.body).not.toHaveProperty("invalidSchedules.0.nextRunAt");
     expect(response.body).toMatchObject({
-      schedules: [
+      schedules: [{ id: "valid", nextRunAt: "2026-09-07T10:05:00.000Z" }],
+      invalidSchedules: [
         {
           id: "invalid",
-          nextRunAt: null,
           configurationError: scopes.includes("admin") ? "Invalid time zone: Mars/Olympus" : "[redacted]",
+          meta: scopes.includes("admin") ? { source: "test" } : null,
         },
       ],
     });
   }
+});
+
+type LegacyScheduleView = {
+  schedulerId: string;
+  id: string;
+  cron: string;
+  timezone: string;
+  misfire: ScheduleInfo["misfire"];
+  nextRunAt: string;
+  runNumber: number;
+  failureCount: number;
+  lastError: string | null;
+  lastRunId: string | null;
+  lastCompletedAt: string | null;
+  handlerAvailable: boolean;
+  createdAt: string;
+  updatedAt: string;
+  meta: ScheduleInfo["meta"] | null;
+};
+
+test("the public schedule view retains its previous required fields and string next run", () => {
+  expectTypeOf<SyncScheduleView>().toEqualTypeOf<LegacyScheduleView>();
 });
