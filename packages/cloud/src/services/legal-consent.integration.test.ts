@@ -409,7 +409,7 @@ suite("first-login legal acceptance (isolated Postgres and Valkey)", () => {
   test("email, FreeIPA, passkey and app API completions all issue restricted sessions despite legacy acceptedAgb", async () => {
     userId = crypto.randomUUID();
     await sql`INSERT INTO auth.users (id, uid, provider, profile) VALUES (${userId}::uuid, ${`api-${userId}`}, 'ipa', 'user')`;
-    const user = await loadCurrentUser({ userId, groupsAdmin: [] });
+    const user = await loadCurrentUser({ userId });
     if (!user) throw new Error("Missing fixture user");
     // Only the external credential proofs are stubbed. The HTTP handlers,
     // issuance, signed sessions, family lookup and consent enforcement are real.

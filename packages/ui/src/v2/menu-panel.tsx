@@ -46,10 +46,13 @@ const MenuPanelEntry = (props: MenuPanelEntryProps) => {
       } else setPlace(undefined);
     }
     if (!next && open()) {
-      entry()?.closest(".k2-menu")?.removeAttribute("data-covered");
+      const menu = entry()?.closest(".k2-menu");
+      menu?.removeAttribute("data-covered");
       requestAnimationFrame(() => {
         const at = document.activeElement;
-        if (!at || at === document.body) entry()?.focus();
+        // WebKit can restore the menu container that held focus when the panel opened.
+        // That is fallback focus, not a move to another entry or control.
+        if (!at || at === document.body || at === menu) entry()?.focus();
       });
     }
     setOpenState(next);

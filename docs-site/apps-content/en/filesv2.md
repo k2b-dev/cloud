@@ -135,7 +135,7 @@ switches between best match, name, date, and size, and to exact names only
 (`match=exact&in=name`). Query, scope, filters, match mode, and order stay in
 the URL, so reload, back, and shared links show the same search; folder sort
 preferences do not apply to searches. While a search runs, the toolbar keeps its
-size and the results area shows placeholder rows of the list's geometry.
+size and the results area shows loading rows of the list's geometry.
 Filegate gives every search a 10-second budget: an exceeded budget shows **This search takes too long** with
 exact-name search (indexed storage) and the way back to the folder, never a
 partial result. Other failures keep the search field and filters and offer a
@@ -407,6 +407,11 @@ Each new document, file created from bytes or a template, and Office save gets i
 own entry. Direct-write responses confirm completion; a lost response remains
 uncertain. Template-created files retain the template reference.
 
+The administration activity view keeps a failed initial read visible until you
+choose **Retry**. If storage names could not be loaded, their retry appears
+in a compact warning beside the activity; the entries and filters remain available.
+The warning stays in place while you retry.
+
 ### Find changes in Activity
 
 **Activity** in the sidebar lists visible history across storage, newest
@@ -509,6 +514,13 @@ includes NAT, VPN and one IPv6 /64 network, such as campus Wi-Fi. Under heavy
 shared use, 429 responses with `Retry-After` on upload routes are expected and
 are not an outage.
 
+Public links open with the entries or received names loaded by the server.
+Opening another folder shows placeholders for the current rows; **Load more**
+keeps the existing entries while the next page loads. Failed reads offer
+**Retry**. A failed received-name refresh keeps the names visible with a compact
+warning and **Try again**; both stay in place during the retry. A failed download
+offers **Try again** for that file or ZIP.
+
 A share is either a download bundle of entries or an upload inbox for one
 folder, always inside one base. Download shares show the current contents,
 including later additions to shared folders. Visitors can browse those folders,
@@ -564,6 +576,10 @@ filter and search. Directory details show the full name, current state, root,
 path, and relevant ownership information. Missing directories can also be
 created from that dialog. The Overview refresh action updates root statistics
 and reloads the view; index rebuilding remains a separate, confirmed action.
+
+If reloading saved versions in the administration fails, the last loaded list
+stays visible with a compact warning and **Try again**. The warning and list
+remain in place during the retry.
 
 Each area has its own enabled state, named Filegate root,
 optional relative prefix, and home, group, and archive subdirectories. The

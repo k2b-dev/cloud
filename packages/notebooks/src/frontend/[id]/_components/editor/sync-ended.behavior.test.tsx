@@ -231,7 +231,8 @@ const mountNoteEditor = async ({
   const dom = createDomTestHarness();
   delegateEvents(["click"], dom.document);
   const previousBindings = new Map<string, PropertyDescriptor | undefined>();
-  for (const name of ["sessionStorage", "HTMLAnchorElement", "PopStateEvent", "Window"] as const) {
+  // NodeFilter: the pill's v2 hint reads its text with a tree walker; the harness binds browser globals one by one.
+  for (const name of ["sessionStorage", "HTMLAnchorElement", "PopStateEvent", "Window", "NodeFilter"] as const) {
     previousBindings.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
     Object.defineProperty(globalThis, name, { configurable: true, value: dom.window[name] });
   }

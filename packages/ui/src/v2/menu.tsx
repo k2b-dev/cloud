@@ -504,6 +504,12 @@ const MenuRoot = (props: MenuRootProps) => {
     return folded.length ? [...folded, "separator", ...props.items] : props.items;
   };
   const [align, setAlign] = createSignal<"start" | "end">("end");
+  // Where the popup opens, as plain reads: the behaviour reads these props from its key handlers, outside any owner,
+  // and a condition written in the JSX would make a memo there on every read.
+  const popup = () =>
+    props.side
+      ? { class: "k2-menu k2-nav-rail-menu", side: props.side, align: "start" as const, offset: 8 }
+      : { class: "k2-menu", side: "bottom" as const, align: align(), offset: 4 };
   const phone = usePhone();
   const level = useMenuLevels(() => ({
     presentation: phone() ? "sheet" : "popover",
@@ -541,11 +547,11 @@ const MenuRoot = (props: MenuRootProps) => {
         <TriggerFace icon={props.icon ?? (iconOnly() ? "dots" : undefined)} label={words()} iconOnly={iconOnly()} chevron={!iconOnly()} />
       </level.Trigger>
       <level.Popup
-        class={props.side ? "k2-menu k2-nav-rail-menu" : "k2-menu"}
+        class={popup().class}
         data-k2-part="Menu"
-        side={props.side ?? "bottom"}
-        align={props.side ? "start" : align()}
-        sideOffset={props.side ? 8 : 4}
+        side={popup().side}
+        align={popup().align}
+        sideOffset={popup().offset}
         collisionPadding={edgeRoom}
       >
         <Entries level={level} entries={items()} />

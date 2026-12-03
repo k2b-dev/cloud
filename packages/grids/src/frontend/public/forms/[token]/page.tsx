@@ -3,8 +3,9 @@ import { MinimalLayout } from "@k2b/cloud/ssr";
 import { toPublicForm } from "../../../../api/form-api-shared";
 import { initialFormRelationLabels } from "../../../../api/form-relation-lookup";
 import { apiMessages } from "../../../../api/messages";
-import { currentActorViewer } from "../../../../api/permissions";
+import { currentActorUserId, currentActorViewer } from "../../../../api/permissions";
 import { toPublicFields } from "../../../../api/public-dto";
+import { publicFormSignature } from "../../../../api/public-form-signature";
 import { ssr } from "../../../../config";
 import { planFormComputedFields } from "../../../../form-computed-fields";
 import { gridsService } from "../../../../service";
@@ -12,6 +13,7 @@ import { materializeFormRenderDefaults } from "../../../../service/form-render-d
 import { resolveGridsMessages } from "../../../messages";
 import { resolvePublicMessages } from "../../messages";
 import { publicOrg } from "../../public-org";
+import EndKeptAttempts from "./EndKeptAttempts.island";
 import { PublicFormScreen, PublicFormUnavailable } from "./PublicFormScreen";
 
 /**
@@ -44,6 +46,7 @@ export default ssr<AuthContext>(async (c) => {
     return () => (
       <MinimalLayout c={c} ui="v2" reception={{ width: "share", align: "middle" }}>
         <PublicFormUnavailable org={org} title={gone.formGoneTitle} text={gone.formGoneText} />
+        <EndKeptAttempts />
       </MinimalLayout>
     );
   }
@@ -114,6 +117,8 @@ export default ssr<AuthContext>(async (c) => {
         fields={fields}
         inlineTargetFields={inlineTargetFields}
         relationLabels={relationLabels}
+        visitor={currentActorUserId(c)}
+        signature={publicFormSignature({ form: safeForm, fields, inlineTargetFields })}
         dateConfig={dateConfig}
       />
     </MinimalLayout>

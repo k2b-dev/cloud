@@ -200,12 +200,19 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
   const messageLine = (
     <Show when={props.error ?? props.hint}>
       {(text) => (
-        <span class="k2-field-message" id={message} data-error={props.error ? "" : undefined} role={props.error ? "alert" : undefined}>
+        <span
+          class="k2-field-message"
+          id={message}
+          data-error={props.error ? "" : undefined}
+          // the hint an error replaces keeps its room, so nothing under the field moves when a save fails
+          data-hint={props.error ? props.hint : undefined}
+          role={props.error ? "alert" : undefined}
+        >
           {/* an error carries its sign before its words, never its colour alone */}
-          <Show when={props.error}>
+          <Show when={props.error} fallback={text()}>
             <Icon name="alert-circle" />
+            <span>{text()}</span>
           </Show>
-          {text()}
         </span>
       )}
     </Show>
@@ -1787,7 +1794,10 @@ export type CheckProps = {
   switch?: boolean;
   /** The box cannot be changed now: dimmed; its words say why. */
   disabled?: boolean;
-  /** Called with the new state when a person changes it. */
+  /**
+   * Called with the new state when a person changes it. With it the caller holds the state: the box shows `checked`
+   * until the caller changes it, so a caller that asks first or refuses keeps the box as it was.
+   */
   onChange?: (checked: boolean) => void;
   /** A quiet line under the words, such as what turning it on does; assistive technology reads it with the box. */
   description?: string;
@@ -1830,8 +1840,15 @@ export const Check = (props: CheckProps) => {
           required={field?.required || undefined}
           disabled={props.disabled}
           onChange={(event) => {
-            setOwn(event.currentTarget.checked);
-            props.onChange?.(event.currentTarget.checked);
+            const input = event.currentTarget;
+            setOwn(input.checked);
+            props.onChange?.(input.checked);
+            // a holder that keeps its state (it asks first, or refuses) keeps the box with it, so the box, its mark and
+            // what assistive technology reads agree; the box follows when the holder's state changes
+            if (props.onChange) {
+              input.checked = checked() === true;
+              input.indeterminate = checked() === "mixed";
+            }
           }}
         />
         <Show

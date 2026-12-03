@@ -9,7 +9,7 @@ import { Link } from "@k2b/ssr/nav";
 import type { SlotName } from "@ui-sdk/core";
 import { menu as menuPrimitive } from "@ui-sdk/core/menu";
 import { menuCheckable, menuContextTrigger } from "@ui-sdk/core/renderer";
-import { splitProps } from "solid-js";
+import { onCleanup, splitProps } from "solid-js";
 import { type Handle, keyed, type Props, part, popupComponent, type SlotComponent, slotComponent, usePrimitive } from "./adapter";
 import { bindSlot } from "./bind";
 import { useBehaviorMessages } from "./messages";
@@ -81,6 +81,40 @@ const featurePart =
 
 let contextAreas = 0;
 
+/**
+ * Core lets a mouse drag a sheet from anything but its controls, and an entry of a menu (a `div` with a menu role) is no
+ * control to it: a press on an entry started a drag. Caught while the sheet fades in (reduced motion), that drag put
+ * the sheet halfway down, the release landed beside it, and the click closed the menu without choosing (#5312). A
+ * mouse's press on an entry so drags nothing; a touch still swipes the sheet away from anywhere (core's touch path).
+ */
+const entriesHoldStill = (element: HTMLElement) => {
+  const doc = element.ownerDocument;
+  // the press ends where its release lands, also beside the sheet, or where the browser takes it away
+  const ends = ["pointerup", "pointercancel", "lostpointercapture"] as const;
+  const free = () => {
+    element.removeAttribute("data-drawer-no-drag");
+    for (const type of ends) doc.removeEventListener(type, free, true);
+  };
+  const press = (event: PointerEvent) => {
+    free();
+    const entry = event.pointerType !== "touch" && event.target instanceof Element && event.target.closest('[role^="menuitem"]');
+    if (!entry) return;
+    element.setAttribute("data-drawer-no-drag", "");
+    for (const type of ends) doc.addEventListener(type, free, true);
+  };
+  element.addEventListener("pointerdown", press, { capture: true });
+  // a menu that closes while pressed (a key, a deed elsewhere) holds nothing
+  const closing = new MutationObserver(() => {
+    if (element.hasAttribute("data-closed") || element.hidden) free();
+  });
+  closing.observe(element, { attributes: true, attributeFilter: ["data-closed", "hidden"] });
+  onCleanup(() => {
+    element.removeEventListener("pointerdown", press, { capture: true });
+    closing.disconnect();
+    free();
+  });
+};
+
 const levelParts = (handle: MenuHandle, choices: Choices): MenuLevelParts => {
   handle.instance.use(menuCheckable);
   const Content = popupComponent(handle, "content");
@@ -91,6 +125,7 @@ const levelParts = (handle: MenuHandle, choices: Choices): MenuLevelParts => {
         {...props}
         ref={(element: HTMLElement) => {
           holdSheetOpen(element);
+          entriesHoldStill(element);
           props.ref?.(element);
         }}
       />

@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeV2Page } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
-import type { Browser, Page } from "playwright";
+import type { Browser, Locator, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../ui/test/browser";
 
 // The access dialog on v2: a person adds someone, changes a level, removes and undoes, switches General, saves in
@@ -168,7 +168,7 @@ describe("the access dialog on v2", () => {
       const foot = () => tab.locator('[data-k2-part="Dialog"] [data-slot="foot"]').boundingBox();
       const before = await foot();
       // the level for new entries is chosen beside the field, before adding
-      await dialog.getByRole("button", { name: /^View/ }).first().click();
+      await dialog.getByRole("button", { name: /^as View/ }).click();
       await tab.getByRole("menuitemradio", { name: /Edit/ }).click();
       await dialog.getByRole("searchbox").fill("noah");
       await dialog.getByRole("button", { name: /Noah Becker/ }).click();
@@ -473,21 +473,59 @@ describe("the access dialog on v2", () => {
 
   // In a notebook (German, as the review sees it): only its owner, nobody found, the handle of a code account, and
   // staged changes. Every empty state is one quiet line; the field's words fit on the phone.
+  // The add field's words fit beside its level, in the size of its text. A placeholder never widens its input, so its
+  // words are measured in the placeholder's font against the room inside the input.
+  const expectAddWordsFit = async (dialog: Locator) => {
+    const field = await dialog.getByRole("searchbox").evaluate((input: HTMLInputElement) => {
+      const style = getComputedStyle(input, "::placeholder");
+      const context = document.createElement("canvas").getContext("2d")!;
+      context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const own = getComputedStyle(input);
+      return {
+        width: Math.ceil(context.measureText(input.placeholder).width),
+        room: input.clientWidth - parseFloat(own.paddingLeft) - parseFloat(own.paddingRight),
+        placeholder: style.fontSize,
+        text: own.fontSize,
+        words: input.placeholder,
+      };
+    });
+    expect(field.width, `${field.words}: ${field.width} px in ${field.room} px`).toBeLessThanOrEqual(field.room);
+    expect(field.placeholder).toBe(field.text);
+    return field.words;
+  };
+
+  test("a dialog open while the window crosses the phone's width takes the add field's words of its new width", async () => {
+    const { context, tab, errors, dialog } = await open(views[0]!, "?notebook&de");
+    try {
+      await row(dialog, "Mia Hoffmann").first().waitFor();
+      expect(await expectAddWordsFit(dialog)).toBe("Person, Gruppe oder Agent hinzufügen");
+      // the words follow the width (they wait for it), then they fit the field at that width
+      const words = (expected: string) =>
+        tab.waitForFunction(
+          (text) => document.querySelector<HTMLInputElement>('[role="dialog"] input[type="search"]')?.placeholder === text,
+          expected,
+        );
+      await tab.setViewportSize({ width: 390, height: 844 });
+      await words("Hinzufügen …");
+      await settled(tab);
+      expect(await expectAddWordsFit(dialog)).toBe("Hinzufügen …");
+      await tab.setViewportSize({ width: 1440, height: 900 });
+      await words("Person, Gruppe oder Agent hinzufügen");
+      await settled(tab);
+      expect(await expectAddWordsFit(dialog)).toBe("Person, Gruppe oder Agent hinzufügen");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
   for (const view of [views[0]!, views[2]!])
     test(`${view.name} px: a notebook's dialog in each state, every empty one a quiet line`, async () => {
       const { context, tab, errors, dialog } = await open(view, "?notebook&de");
       try {
         await row(dialog, "Mia Hoffmann").first().waitFor();
         expect(await dialog.getByText(/Postfach|Base/).count()).toBe(0);
-        // the search field's words fit, in the size of its text
-        const field = await dialog.getByRole("searchbox").evaluate((input: HTMLInputElement) => ({
-          fits: input.scrollWidth <= input.clientWidth,
-          placeholder: getComputedStyle(input, "::placeholder").fontSize,
-          text: getComputedStyle(input).fontSize,
-          words: input.placeholder,
-        }));
-        expect(field.fits, field.words).toBe(true);
-        expect(field.placeholder).toBe(field.text);
+        await expectAddWordsFit(dialog);
         await clean(tab);
         if (shots) await tab.screenshot({ path: join(shots, `03-notebook-${view.name}.png`) });
 

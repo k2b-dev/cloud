@@ -116,3 +116,16 @@ another identifier, such as the OAuth `sub` or the `X-Forwarded-User` username.
 
 Application authors should use [Identity and access](/en/docs/identity).
 Authenticator authors should use the [App approval API](/en/docs/operations/app-approval).
+
+## Sign-in links from an administrator
+
+An administrator can mail a local account a one-time sign-in link. It works
+once and expires after five minutes. Cloud sends at most 3 links per account
+and 30 per administrator in five minutes. The window is the link's lifetime:
+an account gets its link and two more while a mail is slow, and one
+administrator can onboard a team in one sitting. A further request gets
+`429 TOO_MANY_REQUESTS`, mails nobody and appears in the audit log as failed.
+Wait for the stated minutes, or create a login token instead. The limits are
+not configurable. The count lives in Valkey and fails closed: when Valkey
+cannot count a link, Cloud sends none and creates no token. The request gets
+`503 UNAVAILABLE` and appears in the audit log as failed.

@@ -11,6 +11,8 @@ declare global {
     __k2Mounted?: boolean;
     /** Two panes of a split instead of one pane. */
     __k2Split?: boolean;
+    /** A list beside the empty place of its reader, as Mail's list while no mail is open. */
+    __k2EmptyReader?: boolean;
   }
 }
 
@@ -21,13 +23,24 @@ const list = (label: string) => (
   </Pane>
 );
 const split = window.__k2Split === true;
+const reader = window.__k2EmptyReader === true;
 
 const root = document.getElementById("root");
 if (!root) throw new Error("fab room: #root is missing");
 render(
   () => (
-    <Workspace head={<Bar start={<Text type="lead">Liste</Text>} />} primary={{ label: "Ort hinzufügen", icon: "plus" }}>
-      {split ? (
+    <Workspace
+      head={<Bar start={<Text type="lead">Liste</Text>} />}
+      primary={{ label: "Ort hinzufügen", icon: "plus" }}
+      detail={reader ? true : undefined}
+    >
+      {reader ? (
+        <Pane.Split>
+          <Pane label="Posteingang" width={{ min: 320, default: 432 }}>
+            <For each={rows}>{(row) => <Row lines={[`Posteingang · ${row}`]} meta="09:14" />}</For>
+          </Pane>
+        </Pane.Split>
+      ) : split ? (
         <Pane.Split>
           {list("Erste")}
           {list("Zweite")}

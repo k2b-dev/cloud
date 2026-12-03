@@ -2,11 +2,13 @@ import { installAppWorkspaceController, installInputModeController, keyboardPlat
 import { onCleanup, onMount } from "solid-js";
 import { installPanelContextReceiver } from "../browser/panel-context-receiver";
 import { hasPanelLeaveGuard, panelLinkDestination } from "../browser/panel-leave";
+import { watchUserSignOut } from "../browser/user-storage";
 import { syncTimezoneCookie } from "./timezone-cookie";
 
 export default function PanelRuntime(props: { provider?: string; scope?: string }) {
   onMount(() => {
     syncTimezoneCookie(true);
+    onCleanup(watchUserSignOut());
     const disposeInput = installInputModeController();
     // The SSR body hands workspace controller ownership to the page runtime, as Layout's ShellRuntime does. A panel
     // page keeps no workspace layout cookie: the app's own layout must not follow the reader into a narrow panel.

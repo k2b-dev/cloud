@@ -26,6 +26,7 @@ const fixture = async (scenario: string) => {
     const sql = async (parts, ...values) => {
       const query = parts.join("?");
       if (query.includes("CURRENT_TIMESTAMP")) return [{ created_before: cutoff }];
+      if (query.includes("clock_timestamp()")) return [{at:"2026-09-07T12:00:00.123456Z"}];
       if (query.includes("SELECT id, uid")) {
         assert.match(query, /created_at <=/);
         assert.match(query, /ORDER BY id/);
@@ -44,7 +45,7 @@ const fixture = async (scenario: string) => {
       }
       if (query.includes("UPDATE auth.users")) {
         if (failLocalOnce) { failLocalOnce = false; throw new Error("database unavailable"); }
-        users.get(values[1]).account_expires = values[0];
+        users.get(values[2]).account_expires = values[0];
         return [];
       }
       if (query.includes("INSERT INTO auth.user_ipa_data")) { synced.add(values[0]); return []; }
@@ -93,6 +94,9 @@ const fixture = async (scenario: string) => {
     }));
     mock.module(dir + "/../account-model.ts", () => ({ getConfiguredExpiryDays: async () => days }));
     mock.module(dir + "/../freeipa-config.ts", () => ({ getFreeIpaConfig: async () => config }));
+    // These scenarios contain ordinary accounts; policy and lock behavior have database integration coverage.
+    mock.module(dir + "/../accounts/admin-guard.ts",()=>({lockAdmins:async()=>{},listUsableAdmins:async()=>[],
+      losesAdminInvariant:()=>false,withAdminTransaction:async(_change,write)=>sql.begin(write)}));
     mock.module(dir + "/../logging/index.ts", () => ({ logger: () => ({ info() {} }) }));
     const { prepareIpaBackfill, ipaBackfillConfig, processIpaBackfillAccount, declareIpaBackfill } = await import(dir + "/ipa-backfill.ts");
     const pump = { ...ipaBackfillConfig, dispatch: ({ input, item, signal }) => processIpaBackfillAccount({
