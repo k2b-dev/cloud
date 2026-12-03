@@ -164,11 +164,6 @@ export const SELECTION_ALLOWLIST: readonly SelectionAllowance[] = [
     subject: 'class={dropFolderId() === folder.id ? "bg-[var(--ui-selected)]" : undefined}',
     reason: "Control: drop target under a dragged message.",
   },
-  {
-    file: "packages/tools/src/frontend/tools/WebhookTester.island.tsx",
-    subject: 'if (method === "GET") return "bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300";',
-    reason: "Data: HTTP method color; the chip names the method.",
-  },
 ];
 
 const BASELINE = "scripts/checks/selection-tokens.baseline";

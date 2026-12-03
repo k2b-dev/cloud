@@ -24,6 +24,12 @@ but their unclassified reconnect failures keep retrying until Stop.
 
 ## Read diagnostics
 
+Core provides `GET /api/identity` for clients that need the current
+credential's account kind. This additive contract requires an updated Core;
+older servers can return `404`, or `403 app_access_denied` for credentials
+without Core access. It does not change existing login or permission
+rules. See [Request identity](/en/docs/identity/authentication#read-your-current-identity).
+
 ```bash
 cld admin diagnose --json
 cld admin apps status pulse --json
@@ -134,6 +140,13 @@ refuses `admin` scope. Scope approval never replaces a current role or resource
 permission, and actions still require their normal CLI confirmation.
 
 ## Upgrade note
+
+After updating the Assistant CLI module, restart your editors. Terminal and
+editor sessions now share local execution claims and undelivered results in
+the OS user's state folder. Keep that folder when recovering a chat. An older
+`cld` process running alongside the new version does not use these claims and
+can still repeat a local call. See [Assistant in editors](/en/docs/ai/editors#continue-a-session)
+for recovery limits and unknown outcomes.
 
 Update Core, OAuth, Gateway Ops and the affected applications together, then
 update the installed CLI modules with `cld plugins update --all`. Existing

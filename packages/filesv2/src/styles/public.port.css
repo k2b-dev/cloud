@@ -111,6 +111,9 @@
   gap: 8px;
   margin-top: 16px;
 }
+.fp-failed {
+  margin-inline: calc(-1 * var(--k2-edge));
+}
 .fp-path {
   display: flex;
   align-items: center;
@@ -181,6 +184,82 @@ button.fp-row-face:focus-visible {
 .fp-row > :last-child:not(.fp-row-face) {
   color: var(--k2-subtle);
 }
+/* Pending rows use the same face, mark and text slots as the loaded port. */
+.fp-row[data-loading] .fp-mark,
+.fp-loading-end {
+  background: var(--k2-n100);
+}
+.fp-row[data-loading] .fp-mark > *,
+.fp-row[data-loading] > :last-child:not(.fp-row-face) {
+  visibility: hidden;
+}
+.fp-row[data-loading] {
+  position: relative;
+}
+.fp-row[data-loading]::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: calc(50% - 5px);
+  width: 16px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--k2-n100);
+}
+.fp-names .fp-row[data-loading]::after {
+  content: none;
+}
+.fp-row[data-loading] :is(.fp-row-name, .fp-row-meta) {
+  position: relative;
+  color: transparent;
+}
+.fp-row[data-loading] :is(.fp-row-name, .fp-row-meta)::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: calc(50% - 5px);
+  height: 10px;
+  border-radius: 2px;
+  background: var(--k2-n100);
+}
+.fp-row[data-loading] .fp-row-meta::after {
+  right: 35%;
+}
+.fp-loading-end {
+  width: 32px;
+  height: 10px;
+  border-radius: 2px;
+}
+.fp-path[data-loading],
+.fp-more[data-loading] {
+  position: relative;
+  min-height: var(--k2-h-control);
+}
+.fp-path[data-loading] {
+  min-height: var(--k2-h-control-small);
+}
+.fp-path[data-loading] > *,
+.fp-more[data-loading] > * {
+  visibility: hidden;
+}
+.fp-path[data-loading]::after,
+.fp-more[data-loading]::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 5px);
+  width: 64px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--k2-n100);
+}
+.fp-loading-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .fp-empty,
 .fp-hint {
   font: var(--k2-t-meta);
@@ -237,6 +316,10 @@ button.fp-row-face:focus-visible {
 }
 .fp-names {
   margin-top: 20px;
+}
+/* Inset notices carry the shared text-edge allowance; the port already owns its reading-column padding. */
+.fp-feedback {
+  margin-inline: calc(-1 * var(--k2-edge));
 }
 .fp-names > h2,
 .fp-up-head h2 {

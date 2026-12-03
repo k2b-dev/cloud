@@ -431,26 +431,18 @@ export default function HostsScreen(props: HostsScreenProps) {
       </>
     ) : undefined;
 
-  const createGroupRemoval = (fqdn: string, cn: string) =>
-    mutation.create({
-      mutation: async (_: void, { abortSignal }) => {
-        const response = await apiClient[":fqdn"].hostgroups.$delete(
-          { param: { fqdn }, json: { hostgroup: cn } },
-          { init: { signal: abortSignal } },
-        );
-        if (!response.ok) throw new Error(t().notDone);
-        return done();
-      },
-    });
-  const groupRemovals = new Map<string, ReturnType<typeof createGroupRemoval>>();
-  const groupRemoval = (fqdn: string, cn: string) => {
-    const id = JSON.stringify([fqdn, cn]);
-    const existing = groupRemovals.get(id);
-    if (existing) return existing;
-    const created = createGroupRemoval(fqdn, cn);
-    groupRemovals.set(id, created);
-    return created;
-  };
+  // The rows of a host's groups are drawn again with every page; a removal belongs to the screen.
+  const groupRemovals = mutation.keyed((_key: string) => ({
+    mutation: async ([fqdn, cn]: [fqdn: string, cn: string], { abortSignal }) => {
+      const response = await apiClient[":fqdn"].hostgroups.$delete(
+        { param: { fqdn }, json: { hostgroup: cn } },
+        { init: { signal: abortSignal } },
+      );
+      if (!response.ok) throw new Error(t().notDone);
+      return done();
+    },
+  }));
+  const groupRemoval = (fqdn: string, cn: string) => groupRemovals(JSON.stringify([fqdn, cn]));
 
   // ── Records ───────────────────────────────────────────────────────────────────────────────────────────────────
   const hostRecord = (host: IpaHost) => {
@@ -512,7 +504,7 @@ export default function HostsScreen(props: HostsScreenProps) {
                         description: t().removeFromGroupConfirm({ host: host.fqdn, group: cn }),
                         confirm: t().remove,
                       });
-                      if (agreed) void remove.mutate();
+                      if (agreed) void remove.mutate([host.fqdn, cn]);
                     }}
                   >
                     {t().remove}

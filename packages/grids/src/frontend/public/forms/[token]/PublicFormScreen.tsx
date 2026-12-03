@@ -14,6 +14,8 @@ export function PublicFormScreen(props: Omit<ComponentProps<typeof PublicForm>, 
         fields={props.fields}
         inlineTargetFields={props.inlineTargetFields}
         relationLabels={props.relationLabels}
+        visitor={props.visitor}
+        signature={props.signature}
         dateConfig={props.dateConfig}
         recipient={props.org.name}
       />
