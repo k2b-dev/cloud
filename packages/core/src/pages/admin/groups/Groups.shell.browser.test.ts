@@ -10,7 +10,7 @@ import { measureV2Layout } from "@k2b/ui/v2/testing";
 import { Hono } from "hono";
 import type { Browser } from "playwright";
 import { stubRailSnapshot } from "../../../../../../tests/fixtures/rail-snapshot";
-import { launchBrowser, launchHookMs, settled } from "../../../../../ui/test/browser";
+import { launchBrowser, launchHookMs, settled, waitInPage } from "../../../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
 import { axeViolations, buildHarness, openAlive, places, runtime, shellAssets, user } from "../people/directory-shell.test-fixture";
 import type { GroupsScreenProps } from "./GroupsScreen";
@@ -431,6 +431,11 @@ describe("Gruppen in the Cloud shell", () => {
       await request;
       await tab.getByRole("list", { name: "Gruppen" }).getByText("werkstatt").waitFor({ state: "detached" });
       expect(new URL(tab.url()).searchParams.get("q")).toBe("lager");
+      // the list draws its group's head with the found rows, not before them: wait for it, then read it (#5373)
+      await waitInPage(tab, 'the one head "Core" after the search', () => {
+        const shown = [...document.querySelectorAll<HTMLElement>(".k2-list-group")].filter((head) => head.getClientRects().length > 0);
+        return shown.length === 1 && shown[0]?.innerText === "Core\n1";
+      });
       expect(await heads.allInnerTexts()).toEqual(["Core\n1"]);
       const again = tab.waitForRequest(
         (wanted) => new URL(wanted.url()).pathname === "/api/admin/core/groups" && !wanted.url().includes("q="),

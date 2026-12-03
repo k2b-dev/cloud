@@ -543,9 +543,10 @@ test("a list keeps its place after its address changed in place and a reload", a
   });
 });
 
-// A client-side Back shows the address it goes to before the list it leaves is gone: that list's place stays under its
-// own address, and the place of the list the person comes back to stays as it was.
-test("a list left by a client-side Back keeps its place under its own address, not the one it is left for", async () => {
+// A client-side Back shows the address it goes to before the list it leaves is gone, and while the next page loads the
+// person may still click or scroll that list: its place stays under its own address, and the place of the list the
+// person comes back to stays as it was.
+test("a list left by a client-side Back keeps its place under its own address, also while the next page loads", async () => {
   await withPage({ mode: "list", initial: 100, total: 100 }, async (page) => {
     await page.evaluate(() => {
       history.replaceState(null, "", "/list?group=b");
@@ -557,12 +558,15 @@ test("a list left by a client-side Back keeps its place under its own address, n
       const back = new Promise((done) => addEventListener("popstate", done, { once: true }));
       history.back();
       await back;
-      // the router puts the other list in place only after the address changed
-      window.__virtual.remove();
     });
+    // the next page is still loading: the list shown is still the one of "group=a"
+    await page.locator("body").click({ position: { x: 1, y: 1 } });
+    await scroll(page, 2500);
+    // the router puts the other list in place only now
+    await page.evaluate(() => window.__virtual.remove());
     const place = (at: string) => page.evaluate((key) => JSON.parse(sessionStorage.getItem(key) ?? "null")?.entries, at);
     expect(await place("k2-virtual:/list?group=b")).toEqual({ offset: 600, count: 100 });
-    expect((await place("k2-virtual:/list?group=a"))?.offset).toBe(1500);
+    expect((await place("k2-virtual:/list?group=a"))?.offset).toBe(2500);
   });
 });
 
