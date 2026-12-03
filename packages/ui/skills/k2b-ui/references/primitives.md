@@ -1147,7 +1147,13 @@ screens. Compact buttons keep 28 px.
   the text edges: "Dateien hierher ziehen" and "oder Dateien auswählen ·
   hint"; dragged files turn the edge whole in the app's colour and say
   "Zum Anhängen loslassen". On a touch screen it is the framed "Dateien
-  auswählen" and the hint. `FileDropTarget`: the whole page takes files
+  auswählen" and the hint. `choose` (an app's own chooser, such as Cloud's
+  `chooseFiles` for this device or another app) takes the place of the
+  device's file dialog: its files pass `accept`, `maxSize` and `single` as
+  picked ones do, a cancel (`[]`) changes nothing, a second press while it
+  runs asks nothing, and a rejection says "Die Dateien konnten nicht geladen
+  werden." in place of the hint until the next choice (an app that can say
+  more says it itself). `FileDropTarget`: the whole page takes files
   (`label`, `onFiles`, `onReject`, `accept`, `disabled`), such as a note
   that inserts them at the caret; only while files are dragged over the
   window its place (the nearest positioned part) shows a dashed edge with

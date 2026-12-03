@@ -11,12 +11,15 @@ import { transform } from "../../../ssr/src/transform";
 // (entry 486,732). Keep a small margin, plus a separate static-import guard.
 const ENTRY_BUDGET = 500 * 1024;
 const STATIC_BUDGET = 1280 * 1024;
-// The v2 island of the full page and the side panel: v1's closure without v1's frame, plus @k2b/ui v2 and its
-// behaviour layer (measured 1,621,741 bytes on 27.11.2026 with Info, Shared and the discussions on demand; 1,638,646
-// on 03.12.2026 with the panel's own v2 frame; a small margin as above).
-const V2_STATIC_BUDGET = 1616 * 1024;
+// The v2 islands of the full page and of the side panel, each with its own frame: v1's closure without v1's frame,
+// plus @k2b/ui v2 and its behaviour layer (measured 1,621,741 bytes on 27.11.2026 with Info, Shared and the discussions
+// on demand). Since 03.12.2026 each draws the chats as a `VirtualList` and loads only its own frame: on the same base,
+// where the one v2 island measured 1,644,789 bytes, the page measured 1,657,439 (+12,650) and the panel 1,654,101
+// (+9,312); the virtual list, its paging and its states make that. A small margin as above; each island stays within
+// it on its own.
+const V2_STATIC_BUDGET = 1632 * 1024;
 
-for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx"])
+for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", "ChatPanelV2.island.tsx"])
   test(`Chat keeps dialogs, subpages, YAML and dictation outside the initial JS of ${island}`, async () => {
     const directory = await mkdtemp(join(tmpdir(), "chat-bundle-budget-"));
     const entry = resolve(import.meta.dir, island);
@@ -107,12 +110,14 @@ test("the production Chat island entry and its preload closure stay within their
     };
     const v1 = sizes("ChatWorkspace.island.tsx");
     const v2 = sizes("ChatWorkspaceV2.island.tsx");
+    const panel = sizes("ChatPanelV2.island.tsx");
     console.info(
-      `Chat production budget (Bun ${Bun.version}): v1 entry ${v1.entry}/${ENTRY_BUDGET}, static ${v1.static}/${STATIC_BUDGET} bytes; v2 static ${v2.static}/${V2_STATIC_BUDGET} bytes`,
+      `Chat production budget (Bun ${Bun.version}): v1 entry ${v1.entry}/${ENTRY_BUDGET}, static ${v1.static}/${STATIC_BUDGET} bytes; v2 static ${v2.static}/${V2_STATIC_BUDGET}, panel static ${panel.static}/${V2_STATIC_BUDGET} bytes`,
     );
     expect(v1.entry).toBeLessThanOrEqual(ENTRY_BUDGET);
     expect(v1.static).toBeLessThanOrEqual(STATIC_BUDGET);
     expect(v2.static).toBeLessThanOrEqual(V2_STATIC_BUDGET);
+    expect(panel.static).toBeLessThanOrEqual(V2_STATIC_BUDGET);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
