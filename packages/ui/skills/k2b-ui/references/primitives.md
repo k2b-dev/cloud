@@ -240,6 +240,10 @@ before it), `onChange`, `min`, `reset` (the default) and `max(row)` (the
 most now, such as 55 % of the row). The grip of `Workspace` and
 `Pane.Split`: a drag, the arrows (8 px, Shift 64), Home and End, and Enter or
 a double click back to `reset`. Inside `Workspace` use `Pane width` instead.
+`after` gives the width to the column after the seam, such as a preview at
+the end of a `Dialog stage`: it grows as the grip moves to the start. Keep
+the width the person chose for the next time (a cookie the page reads before
+it draws the column), so the column never jumps when it appears.
 
 ### Bar
 
@@ -1484,6 +1488,15 @@ For a button whose only deed is its menu, use `Menu` with words or an
   middle; `wide` makes it 720 px for a list, a table or settings in
   sections (all chats of a project). Below 768 px a sheet from the bottom
   that a swipe down closes, `wide` or not.
+  `stage` is a whole task in columns, such as choosing files (places, a
+  folder, the file in focus): 1120 × 720 px within the window, one fixed
+  size so nothing moves while a folder opens or a preview loads. A column
+  the person widens (a preview at the end) gets a `Seam` with `after`. Its children lay out their columns themselves in one
+  element that fills the body; each column scrolls on its own, and head and
+  foot carry their clear line. On the phone the sheet takes the window's
+  height. `status` is one quiet line at the start of the foot, beside the
+  buttons, announced when it changes: what the choice holds or why the
+  main action waits ("3 Dateien · 1,5 von 25 MB").
   The first field takes the focus (on the sheet the first control that is
   no text field), else the first action of the foot; focus stays inside,
   Escape and the close button close it, focus returns to what opened it.
