@@ -32,8 +32,10 @@ export const VIEW_PAGE_PARAMS = ["art", "woche", "nach", "stand"] as const;
 /** Names the list query keeps for itself and the page's own: a field of one of these names sorts and groups, but filters not. */
 const TAKEN = new Set<string>(["view", "q", "sort", "group", STATE, ...VIEW_PAGE_PARAMS]);
 
-/** The order a record was made in, newest first: the order of a table without one chosen (no order of its own). */
+/** A table has no order of its own: without a chosen one, its newest records come first by id. */
 const ID = "id";
+/** When a record was made: an order a person picks, kept so the addresses that name it keep their meaning. */
+const CREATED = "created_at";
 
 /** A choice's option as a code of the address, with `%` and the list's separator `,` escaped, and back. */
 const optionCode = (option: string) => option.replaceAll("%", "%25").replaceAll(",", "%2C");
@@ -126,7 +128,10 @@ export const tableQuery = (
       }
     }
   }
-  const sort: Record<string, SortOption> = { [ID]: { label: t.created, directions: ["desc", "asc"] } };
+  const sort: Record<string, SortOption> = {
+    [ID]: { label: t.byId, directions: ["desc", "asc"] },
+    [codeOf(CREATED)]: { label: t.created, directions: ["desc", "asc"] },
+  };
   for (const field of table.fields)
     if (sortable(field))
       sort[codeOf(field.name)] = { label: labelOf(field), directions: field.type === "date" ? ["desc", "asc"] : ["asc", "desc"] };

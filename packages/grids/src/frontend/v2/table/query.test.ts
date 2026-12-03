@@ -46,6 +46,11 @@ describe("tableQuery", () => {
     expect(pageQueryOf(shown, state).sort).toEqual({ field: "id", direction: "desc" });
   });
 
+  test("an address that names an order keeps it: the oldest made first stays the oldest made first", () => {
+    const parsed = tableQuery("b", shown, "de").parse(new URLSearchParams("sort=created-at.asc"));
+    expect([pageQueryOf(shown, parsed.state).sort, parsed.issues]).toEqual([{ field: "created_at", direction: "asc" }, []]);
+  });
+
   test("a kind of view without groups declares none", () => {
     expect(tableQuery("b", shown, "de", {}, { groups: false }).parse(new URLSearchParams("group=sorte")).state.group).toBeUndefined();
     expect(tableQuery("b", shown, "de").parse(new URLSearchParams("group=sorte")).state.group).toBe("sorte");

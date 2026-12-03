@@ -18,6 +18,7 @@ export const recordsMessages = i18n.define({
       // filters and order
       contains: "contains",
       created: "Created",
+      byId: "ID",
       changed: "Changed",
       search: "Search",
       // table
@@ -98,6 +99,7 @@ export const recordsMessages = i18n.define({
       without: ({ field }: { field: string }) => `Ohne ${field}`,
       contains: "enthält",
       created: "Angelegt",
+      byId: "ID",
       changed: "Geändert",
       search: "Suchen",
       views: "Ansichten",
