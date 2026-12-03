@@ -330,6 +330,38 @@ for (const width of [1440, 390]) {
   });
 }
 
+for (const width of [1440, 390])
+  test(`${width}: an open menu of a deed closes as the head turns, and its deed's twin takes the focus`, async () => {
+    await withPage(width, "render", async (page) => {
+      const where = () =>
+        page.evaluate(() => {
+          const focused = document.activeElement;
+          return {
+            name: (focused?.getAttribute("aria-label") ?? focused?.textContent ?? "").trim(),
+            place: focused?.closest(".k2-ohead-line") ? "line" : focused?.closest(".k2-ohead") ? "head" : "elsewhere",
+            menus: [...document.querySelectorAll<HTMLElement>("[role='menu']")].filter((menu) => menu.checkVisibility()).length,
+          };
+        });
+      const open = async (side: string) => {
+        await page.locator(`${pane} ${side} .k2-btn[aria-label='Weitere Aktionen']`).focus();
+        await page.keyboard.press("Enter");
+        await page.waitForFunction(() => document.activeElement?.closest("[role='menu']") !== null);
+      };
+      // a menu entry of the head has the focus; the head scrolls away
+      await open(".k2-ohead .k2-ohead-end");
+      await scrollTo(page, 400);
+      await rolledNow(page, true);
+      await settled(page);
+      expect(await where()).toEqual({ name: "Weitere Aktionen", place: "line", menus: 0 });
+      // and back: a menu entry of the line has the focus; the head comes back
+      await open(".k2-ohead-line-end");
+      await scrollTo(page, 0);
+      await rolledNow(page, false);
+      await settled(page);
+      expect(await where()).toEqual({ name: "Weitere Aktionen", place: "head", menus: 0 });
+    });
+  });
+
 test("a phone's sheet takes no head that scrolls away, on the desktop and the phone, and when the window changes", async () => {
   await withPage(1440, "sheet", async (page) => {
     const look = () =>
