@@ -309,6 +309,27 @@ test("on the phone a chat with threads opens its threads first, and a thread ope
   }
 }, 60_000);
 
+// The thread picker and a place's menu are choices: their entries are options, which follow no link of their own, so
+// choosing one opens it through the choice itself; before, choosing did nothing.
+test("choosing a thread in the head's picker opens it, from the keyboard as with a pointer", async () => {
+  const { page, errors, close } = await load(`/app/chat/c/${open}/t/general`, 1440, 900);
+  try {
+    const head = page.locator('[data-k2-part="Pane"][data-detail] [data-slot="head"]');
+    await head.getByRole("button", { name: "General", exact: true }).click();
+    await settled(page);
+    await page.getByRole("menuitemradio", { name: /^Rechnung 4471/ }).press("Enter");
+    await page.waitForURL(new RegExp(`/app/chat/c/${open}/t/${invoice}$`));
+    await head.getByRole("button", { name: "Rechnung 4471", exact: true }).waitFor();
+    await head.getByRole("button", { name: "Rechnung 4471", exact: true }).click();
+    await settled(page);
+    await page.getByRole("menuitemradio", { name: /^General/ }).click();
+    await page.waitForURL(new RegExp(`/app/chat/c/${open}/t/general$`));
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
 // The info is the chat's context column: beside the chat wherever the split holds the chat (400 px) and the info (its
 // default 400 px), and under it only where it does not (Valentin's 1440 px picture had it under the chat: the chat's
 // 560 px and the info's 520 px did not fit the 1,033 px split).

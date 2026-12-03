@@ -3618,6 +3618,8 @@ export function ChatWorkspaceView(
       {
         title: t().systemChats,
         choice: view,
+        // a choice's entries are options, which follow no link of their own
+        onChoose: (value: string) => void openView(current.id, value),
         items: [
           {
             label: viewName("general", openChat()?.threads ?? null, t()),
@@ -3752,6 +3754,7 @@ export function ChatWorkspaceView(
                 creating: creatingThread(),
                 total: current.summaryCursor == null ? current.threads : undefined,
                 onSelect: (view) => (navigation) => openView(current.id, view, navigation),
+                onChoose: (view) => void openView(current.id, view),
                 onOverview: (navigation) => openOverview(navigation),
                 onCreate: () => void createThread(),
               }),
