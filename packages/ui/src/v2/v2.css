@@ -3593,9 +3593,18 @@
   z-index: 2;
   background: var(--k2-surface);
 }
-.k2-ui .k2-table tr[data-more] > td {
+/* also in a table with marks, whose cells stand their line in the middle of the row with padding: the loading rows
+   would stand lower than their room, and the row would grow */
+.k2-ui .k2-table tr[data-more] > td,
+.k2-ui .k2-table[data-marks] tr[data-more] > td {
   padding: 0;
   border: 0;
+}
+/* A row of more holds exactly its room, loading or failed (a level's failure keeps the room it held while loading), so
+   the rows below it never move: the failure's words stand in the middle, its line at the bottom. */
+.k2-ui .k2-table-scroll[data-virtual] tr[data-more] > td > :is(.k2-state, .k2-loading) {
+  height: 100%;
+  overflow: hidden;
 }
 .k2-ui .k2-table-scroll[data-virtual] .k2-table {
   --k2-virtual-row: var(--k2-h-row);
