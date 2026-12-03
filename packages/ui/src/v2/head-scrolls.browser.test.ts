@@ -649,7 +649,9 @@ for (const width of [1440, 390])
         );
       // at the top: the head's deeds; on the phone those at the way back's end, without the one that drops away
       expect(await names()).toEqual(
-        width < 768 ? ["Laufzettel", "Weitere Aktionen"] : ["Archivieren", "Später", "Laufzettel", "Weitere Aktionen"],
+        width < 768
+          ? ["Laufzettel", "Weitere Aktionen"]
+          : ["Archivieren", "Später", "Markieren", "Hinweis", "Laufzettel", "Weitere Aktionen"],
       );
     });
     await withPage(width, "render", async (page) => {
@@ -733,6 +735,37 @@ test("a deed's menu open while the window narrows stays open or closes; then the
     expect(await focusPlace(page)).toEqual({ name: "Weitere Aktionen", place: "line" });
   });
 });
+
+// a menu and a panel that turn into sheets on the phone, and a menu that stays beside its button there (keepFocus)
+for (const [deed, overlay] of [
+  ["Später", "menu"],
+  ["Markieren", "menu"],
+  ["Hinweis", "dialog"],
+] as const)
+  test(`a ${overlay} of a deed that drops away (${deed}) closes when the window narrows, and the focus stays on a deed in sight`, async () => {
+    await withPage(1440, "split", async (page) => {
+      await page.locator(`${pane} .k2-ohead .k2-ohead-end .k2-btn[aria-label='${deed}']`).click();
+      await page.getByRole(overlay).waitFor();
+      await page.setViewportSize({ width: 390, height: 700 });
+      // closed the usual way, not left open beside a button that has gone
+      await page.getByRole(overlay).waitFor({ state: "hidden" });
+      // its deed has gone on the phone, and so has its twin at the way back's end: the focus stands on a control of
+      // the pane in sight and within reach (the way back or the "…"), never on the page or on what has gone
+      await settled(page);
+      expect(
+        await page.evaluate((pane) => {
+          const focused = document.activeElement;
+          return (
+            focused instanceof HTMLElement &&
+            focused.closest(pane) !== null &&
+            focused.matches("a[href], button") &&
+            focused.checkVisibility({ visibilityProperty: true }) &&
+            focused.closest("[inert]") === null
+          );
+        }, pane),
+      ).toBe(true);
+    });
+  });
 
 test("without a way back, a deed of the line that has the focus hands it to the head's when the window narrows", async () => {
   await withPage(1440, "dialog", async (page) => {

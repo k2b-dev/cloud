@@ -2,7 +2,7 @@ import { createEffect, createSignal, type JSX, onCleanup, children as resolveChi
 import { usePopover } from "./behavior/overlays";
 import { useTip } from "./behavior/tip";
 import { OverPage } from "./columns-context";
-import { alignTo, TriggerFace, type TriggerProps } from "./menu";
+import { alignTo, TriggerFace, type TriggerProps, useDropAway } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
 import { usePhone } from "./overlays";
 import { PageLayer } from "./page-layer";
@@ -43,10 +43,24 @@ const Panel = (incoming: PopoverPanelProps) => {
   const phone = usePhone();
   let trigger: HTMLElement | undefined;
   const [align, setAlign] = createSignal<"start" | "end">("start");
+  // a panel that drops away on the phone keeps its open state here (or its caller's), so it can close when the window
+  // turns there
+  const [opened, setOpened] = createSignal(false);
+  useDropAway({
+    drop: () => props.drop,
+    phone,
+    open: () => (props.open !== undefined ? props.open : opened()),
+    close: () => {
+      setOpened(false);
+      props.onOpenChange?.(false);
+    },
+    trigger: () => trigger,
+  });
   const popover = usePopover(() => ({
     presentation: phone() ? "sheet" : "popover",
-    ...(props.open !== undefined ? { open: props.open } : {}),
+    ...(props.open !== undefined ? { open: props.open } : props.drop ? { open: opened() } : {}),
     onOpenChange: (open: boolean) => {
+      setOpened(open);
       if (open) setAlign(alignTo(trigger));
       props.onOpenChange?.(open);
     },

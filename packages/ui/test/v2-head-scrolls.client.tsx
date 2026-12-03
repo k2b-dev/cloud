@@ -1,6 +1,6 @@
 import { hydrate, render } from "solid-js/web";
 import DeliveryRecord from "../skills/k2b-ui/recipes/record-scroll";
-import { attachWorkspaces, Button, Dialog, List, Menu, Pane, RecordHead, Row, Workspace } from "../src/v2";
+import { attachWorkspaces, Button, Dialog, List, Menu, Pane, Popover, RecordHead, Row, Text, Workspace } from "../src/v2";
 
 declare global {
   interface Window {
@@ -117,6 +117,8 @@ else if (window.__headLive === "room" || window.__headLive === "crowded") {
                       Archivieren
                     </Button>
                     <Menu icon="clock" label="Später" drop items={[{ label: "Morgen", icon: "sun" }]} />
+                    <Menu icon="flag" label="Markieren" drop keepFocus items={[{ label: "Wichtig", icon: "star" }]} />
+                    <Popover icon="info-circle" label="Hinweis" title="Hinweis" drop content={<Text>Abholung bis Freitag</Text>} />
                     <Button icon="printer">Laufzettel</Button>
                     <Menu label="Weitere Aktionen" items={[{ label: "Stornieren", icon: "x" }]} />
                   </>

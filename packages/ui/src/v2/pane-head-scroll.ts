@@ -57,6 +57,16 @@ export const watchHeadScroll = (pane: HTMLElement): (() => void) => {
   let head: HTMLElement | null = null;
   let line: HTMLElement | null = null;
   let covered = -1;
+  // once the watch has stopped, nothing that waited for a frame or a microtask runs on
+  let stopped = false;
+  const frames = new Set<number>();
+  const later = (run: () => void) => {
+    const frame = requestAnimationFrame(() => {
+      frames.delete(frame);
+      if (!stopped) run();
+    });
+    frames.add(frame);
+  };
   const phone = matchMedia(phoneQuery);
 
   /**
@@ -77,7 +87,7 @@ export const watchHeadScroll = (pane: HTMLElement): (() => void) => {
     const check = () => {
       if (overlay.isConnected && overlay.checkVisibility() && overlay.contains(document.activeElement)) return;
       hold(null);
-      requestAnimationFrame(settle);
+      later(settle);
     };
     const watch = new MutationObserver(check);
     watch.observe(overlay, { attributes: true });
@@ -104,7 +114,9 @@ export const watchHeadScroll = (pane: HTMLElement): (() => void) => {
       [pane.querySelector<HTMLElement>(":scope > .k2-pane-back"), line?.querySelector<HTMLElement>(".k2-ohead-line-back") ?? null],
     ] as const;
   /** The same deed on the other side: the same place among its deeds. */
-  const twinOf = (deed: Element) => {
+  const twinOf = (deed: Element) => placeOf(deed)?.twin;
+  /** The deed's twin and the side it stands on. */
+  const placeOf = (deed: Element) => {
     for (const [one, other] of sides()) {
       if (!one || !other) continue;
       for (const [from, to] of [
@@ -112,7 +124,7 @@ export const watchHeadScroll = (pane: HTMLElement): (() => void) => {
         [other, one],
       ] as const) {
         const index = deeds(from).indexOf(deed as HTMLElement);
-        if (index >= 0) return deeds(to)[index];
+        if (index >= 0) return { twin: deeds(to)[index], side: to };
       }
     }
     return undefined;
@@ -131,12 +143,14 @@ export const watchHeadScroll = (pane: HTMLElement): (() => void) => {
     if (!deed?.isConnected || reachable(deed)) return;
     const focused = document.activeElement;
     if (focused && focused !== document.body && focused !== deed) return;
-    const twin = twinOf(deed);
-    if (twin && reachable(twin)) twin.focus({ preventScroll: true });
+    // its twin; where that one has gone too (it drops away on the phone), the last deed within reach on its side ("…")
+    const place = placeOf(deed);
+    const target = place?.twin && reachable(place.twin) ? place.twin : place && deeds(place.side).filter(reachable).at(-1);
+    target?.focus({ preventScroll: true });
   };
 
   const settle = () => {
-    if (!head || !line) return;
+    if (stopped || !head || !line) return;
     // an open overlay keeps every side within reach until it gives the focus back, or closes
     const overlay = document.activeElement?.closest(overlays) ?? null;
     const waiting = overlay !== null;
@@ -230,7 +244,7 @@ export const watchHeadScroll = (pane: HTMLElement): (() => void) => {
     observe();
     settle();
     // a browser drops the focus of a deed whose place went away while it next draws, after this: look again then
-    requestAnimationFrame(() => requestAnimationFrame(settle));
+    later(() => later(settle));
   };
   phone.addEventListener("change", turned);
   const sizes = new ResizeObserver(observe);
@@ -258,7 +272,9 @@ export const watchHeadScroll = (pane: HTMLElement): (() => void) => {
     const target = event.target;
     if (target instanceof HTMLElement && twinOf(target)) holder = target;
     else if (!(target instanceof Element && target.closest(overlays))) holder = undefined;
-    queueMicrotask(settle);
+    queueMicrotask(() => {
+      if (!stopped) settle();
+    });
   };
   // a press elsewhere (on the page itself, which takes no focus event) lets the deed go
   const pressed = (event: PointerEvent) => {
@@ -270,6 +286,9 @@ export const watchHeadScroll = (pane: HTMLElement): (() => void) => {
   document.addEventListener("pointerdown", pressed, true);
   pane.setAttribute("data-head-watched", "");
   return () => {
+    stopped = true;
+    for (const frame of frames) cancelAnimationFrame(frame);
+    frames.clear();
     scroll.removeEventListener("focusin", reveal);
     document.removeEventListener("focusin", arrived);
     document.removeEventListener("pointerdown", pressed, true);
@@ -287,5 +306,8 @@ export const watchHeadScroll = (pane: HTMLElement): (() => void) => {
     if (end) end.inert = false;
     const back = pane.querySelector<HTMLElement>(":scope > .k2-pane-back");
     if (back) back.inert = false;
+    head = null;
+    line = null;
+    holder = undefined;
   };
 };
