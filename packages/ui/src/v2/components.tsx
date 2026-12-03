@@ -961,6 +961,10 @@ const statusSign: Record<Status, string> = { ok: "circle-check", warn: "alert-ci
 export const StatusRow = (props: StatusRowProps) => {
   useStatusToolbar();
   const t = useUiMessages();
+  // Made once and kept while entries are chosen (hidden and inert then, not removed), so a filter keeps what it holds
+  // (a pressed toggle, words typed) and a page the server sent with a selection already holds them as it comes alive.
+  const filters = resolveChildren(() => props.filters);
+  const marks = resolveChildren(() => props.marks);
   // The bar's fold watches the row while entries are selected (the actions without room fold into "…" from the end,
   // the way out never), and on the phone (the end that has no room beside the shortened lead folds into one "+n",
   // the last first, which opens what it holds as a menu: a pressed chip is an entry with a check). Wider and without
@@ -985,16 +989,35 @@ export const StatusRow = (props: StatusRowProps) => {
     const narrow = phone();
     if (!bar || !(watch || narrow)) return;
     const fold = watchFold(bar, (entries) => setFolded(entries));
+    // measured: the deeds of a selection may now take the focus (until then those without room stood out of sight)
+    bar.querySelector(":scope > .k2-bar-end > .k2-status-acts")?.removeAttribute("inert");
     onCleanup(() => {
       fold.stop();
       setFolded([]);
     });
   });
-  // The row without a selection. Its filters and marks are made only while it shows: a page whose server sent the
-  // selection makes none of them as it comes alive, so it finds no part the server never sent (hydration).
+  // A deed of the selection that had the focus goes with the selection: the focus goes to the row's first filter, or
+  // to the row, never to the page.
+  let deedFocused = false;
+  createEffect(
+    on(
+      selecting,
+      (now) => {
+        if (now || !bar || !deedFocused) return;
+        deedFocused = false;
+        if (document.activeElement && document.activeElement !== document.body) return;
+        const first = bar.querySelector<HTMLElement>(
+          ":scope > .k2-bar-end :is(button, a[href], input, [tabindex]):not([tabindex='-1'], :disabled)",
+        );
+        if (first) return first.focus();
+        bar.tabIndex = -1;
+        bar.focus();
+      },
+      { defer: true },
+    ),
+  );
+  // The row without a selection: its filters and marks are the ones made above.
   const Plain = () => {
-    const filters = resolveChildren(() => props.filters);
-    const marks = resolveChildren(() => props.marks);
     return (
       <>
         <div class="k2-bar-start">
@@ -1102,7 +1125,16 @@ export const StatusRow = (props: StatusRowProps) => {
     );
   };
   return (
-    <div class="k2-bar" data-k2-part="StatusRow" data-status-row="" data-selecting={selection() ? "" : undefined} ref={bar}>
+    <div
+      class="k2-bar"
+      data-k2-part="StatusRow"
+      data-status-row=""
+      data-selecting={selection() ? "" : undefined}
+      ref={bar}
+      onFocusIn={(event) => {
+        deedFocused = event.target instanceof Element && !!event.target.closest(".k2-status-acts, .k2-status-clear, .k2-bar-fold");
+      }}
+    >
       <Show when={selection()} fallback={<Plain />}>
         {(selection) => (
           <>
@@ -1117,8 +1149,9 @@ export const StatusRow = (props: StatusRowProps) => {
             {/* the actions fold from the end into "…" where they have no room (the bar's fold), the way out never; in a
                 narrow column they keep only their symbols first, the way out its ×; the words stay their names */}
             <div class="k2-bar-end">
-              {/* laid out as its contents; before the first fit it shows only the actions with room (v2.css) */}
-              <span class="k2-status-acts">
+              {/* laid out as its contents; before the first fit it shows only the actions with room (v2.css), and none
+                  of them takes the focus until then: one that wrapped out of sight would be reached */}
+              <span class="k2-status-acts" inert>
                 <For each={selection().actions}>{(action) => <ActionButton action={action} titled />}</For>
               </span>
               <Show when={folded().length > 0}>
@@ -1129,6 +1162,11 @@ export const StatusRow = (props: StatusRowProps) => {
               <span class="k2-status-clear" data-closes="">
                 <ActionButton action={{ icon: "x", ...selection().clear }} variant="text" titled />
               </span>
+            </div>
+            {/* the row's filters and marks, kept while the selection stands */}
+            <div class="k2-status-held" hidden inert>
+              {marks()}
+              {filters()}
             </div>
           </>
         )}

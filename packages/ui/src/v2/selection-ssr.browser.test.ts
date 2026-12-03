@@ -62,6 +62,18 @@ test("dirty with entries chosen: the server's picture is the live one", async ()
   }
 });
 
+/** Whether the deeds in `selector` can take the focus: before the first fit none can, after it they can. */
+const reachable = (page: Page, selector: string) =>
+  page.evaluate((selector) => {
+    const deeds = [...document.querySelectorAll<HTMLElement>(`${selector} .k2-btn`)];
+    return deeds.map((deed) => {
+      deed.focus();
+      const took = document.activeElement === deed;
+      deed.blur();
+      return took;
+    });
+  }, selector);
+
 /** Where the bar's parts lie on each other or out of it: the actions that wrapped out of sight do not count. */
 const overlaps = (page: Page) =>
   page.evaluate(() => {
@@ -104,6 +116,8 @@ for (const width of [1440, 390])
       // the count, at least the first deed, "…" and the way out
       // settled: the server's picture before the page is alive is the subject here
       const server = await overlaps(page);
+      // settled: the server's picture before the page is alive is the subject here
+      expect((await reachable(page, ".k2-selbar-acts")).every((took) => !took)).toBe(true);
       expect(server.found).toEqual([]);
       expect(server.shown).toBeGreaterThanOrEqual(4);
       await page.evaluate(() => Object.assign(window, { __k2SelChosen: true }));
@@ -111,6 +125,7 @@ for (const width of [1440, 390])
       await page.waitForFunction(() => window.__k2Hydrated === true);
       await settled(page);
       expect((await overlaps(page)).found).toEqual([]);
+      expect((await reachable(page, ".k2-selbar-acts")).some((took) => took)).toBe(true);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -160,11 +175,17 @@ for (const width of [1440, 1280])
       expect(await inRow(page)).toEqual([]);
       // settled: the server's picture before the page is alive is the subject here
       expect((await measureV2Layout(page, { root: ".k2-ws" })).problems).toEqual([]);
+      // before the first fit no deed takes the focus: one that wrapped out of sight would be reached
+      const before = await reachable(page, ".k2-status-acts");
+      expect(before.length).toBeGreaterThan(0);
+      expect(before.every((took) => !took)).toBe(true);
       await page.evaluate(() => Object.assign(window, { __k2SelJoined: true }));
       await page.addScriptTag({ content: client });
       await page.waitForFunction(() => window.__k2Hydrated === true);
       await settled(page);
       expect(await inRow(page)).toEqual([]);
+      // measured: the deeds in sight take the focus
+      expect((await reachable(page, ".k2-status-acts")).some((took) => took)).toBe(true);
       expect((await measureV2Layout(page, { root: ".k2-ws" })).problems).toEqual([]);
       expect(errors).toEqual([]);
     } finally {
