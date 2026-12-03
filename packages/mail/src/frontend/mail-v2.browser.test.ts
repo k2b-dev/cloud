@@ -1703,9 +1703,28 @@ describe("Mail on the v2", () => {
             line: getComputedStyle(element.querySelector(".k2-composer-foot")!).borderTopWidth,
             shadow: getComputedStyle(element.querySelector(".k2-composer-foot")!).boxShadow,
             caretAboveFoot: caret !== null && caret.bottom <= foot.top + 1,
+            // no mask or fade lies over the foot: none on the band or any element around it
+            masked: (() => {
+              const found: string[] = [];
+              for (let node: HTMLElement | null = element.querySelector(".k2-composer-foot"); node; node = node.parentElement) {
+                const style = getComputedStyle(node);
+                if (style.maskImage !== "none" || style.getPropertyValue("-webkit-mask-image") !== "none") found.push(node.className);
+              }
+              return found;
+            })(),
+            // the band is the field: the text being written has no ring of its own, the caret shows the focus
+            ring: getComputedStyle(document.activeElement!).outlineStyle,
           };
         }, composer);
-        expect(long).toEqual({ innerScroll: 0, footAtBottom: true, line: "1px", shadow: "none", caretAboveFoot: true });
+        expect(long).toEqual({
+          innerScroll: 0,
+          footAtBottom: true,
+          line: "1px",
+          shadow: "none",
+          caretAboveFoot: true,
+          masked: [],
+          ring: "none",
+        });
         if (shots) await page.screenshot({ path: `${shots}/band-long-light-${width}.png` });
         expect(errorsOf.get(page)).toEqual([]);
       } finally {

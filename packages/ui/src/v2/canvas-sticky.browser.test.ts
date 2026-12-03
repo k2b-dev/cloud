@@ -53,14 +53,16 @@ for (const width of [1440, 390])
             overflow: style.overflowY,
             footAtBottom: Math.abs(foot.bottom - Math.min(view.top + scroller!.clientHeight, innerHeight)) <= 1,
             scrolled: scroller!.scrollTop > 0,
+            // the column's end fade gives way: it would wash out the foot
+            fade: getComputedStyle(scroller!).maskImage,
           };
         });
-      expect(await where()).toEqual({ overflow: "clip", footAtBottom: true, scrolled: false });
+      expect(await where()).toEqual({ overflow: "clip", footAtBottom: true, scrolled: false, fade: "none" });
       // halfway down, the foot still holds at the bottom of the view
       await page.mouse.move(width / 2, 400);
       await page.mouse.wheel(0, 600);
       await page.waitForFunction(() => document.querySelector(".k2-canvas")!.getBoundingClientRect().top < 0);
-      expect(await where()).toEqual({ overflow: "clip", footAtBottom: true, scrolled: true });
+      expect(await where()).toEqual({ overflow: "clip", footAtBottom: true, scrolled: true, fade: "none" });
       expect(errors).toEqual([]);
     } finally {
       await page.close();

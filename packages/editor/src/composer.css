@@ -108,6 +108,11 @@
   font-size: 15.5px;
   line-height: 26px;
 }
+/* The band is the field: the caret shows where one writes, and a ring around the text would draw a box inside it
+   (mockup v4). Only the text loses its ring; every control in the band keeps its own. */
+.k2-ui .k2-composer[data-variant="band"] .k2-composer-write [contenteditable="true"]:focus-visible {
+  outline: none;
+}
 .k2-ui .k2-composer[data-variant="band"] .k2-composer-signature {
   margin-top: 0;
   font-size: 14px;
