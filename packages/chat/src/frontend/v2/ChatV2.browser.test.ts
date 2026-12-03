@@ -777,16 +777,20 @@ test("the list's retry asks the discussions again when they failed, also while m
     await retry.waitFor();
     expect(asked()).toBe(1);
     await retry.click();
-    await list.locator('[data-k2-part="Row"]', { hasText: "Lager Süd" }).waitFor({ state: "attached" });
-    expect(asked()).toBe(2);
-    await toListEnd(page);
-    await list.locator('[data-k2-part="Failed"]').waitFor({ state: "detached" });
-    // and the chats' next page still comes at the end
-    for (let round = 0; round < 10 && (await list.getByText("Bulk 59", { exact: true }).count()) === 0; round++) {
+    // the discussions come, and with the failure gone the chats' next page comes too, before them: the end holds both
+    const discussion = list.locator('[data-k2-part="Row"]', { hasText: "Lager Süd" });
+    const lastChat = list.getByText("Bulk 59", { exact: true });
+    for (let round = 0; round < 20; round++) {
+      // the list's height reads after the retry's rows are in
+      await settled(page);
       await toListEnd(page);
       await settled(page);
+      if ((await discussion.count()) > 0 && (await lastChat.count()) > 0) break;
     }
-    await list.getByText("Bulk 59", { exact: true }).waitFor();
+    await discussion.waitFor({ state: "attached" });
+    await lastChat.waitFor({ state: "attached" });
+    expect(asked()).toBe(2);
+    await list.locator('[data-k2-part="Failed"]').waitFor({ state: "detached" });
     expect(errors).toEqual([]);
   } finally {
     await close();
