@@ -172,7 +172,8 @@ const levelParts = (handle: MenuHandle, choices: Choices): MenuLevelParts => {
     close: () => handle.api.action(undefined),
     toggleQuietly: (event) => {
       if (handle.api.isOpen()) handle.api.hide({ reason: "trigger-press", event, focus: false });
-      else handle.api.show({ focus: "none", event, reason: "trigger-press" });
+      // opened as by hovering: core's popup then places no focus of its own either (a touch would focus the menu)
+      else handle.api.show({ focus: "none", event, by: "hover", reason: "trigger-press" });
     },
   };
 };
