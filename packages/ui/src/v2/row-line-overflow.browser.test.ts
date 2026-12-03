@@ -30,7 +30,7 @@ for (const width of [390, 1440])
       await page.addScriptTag({ content: client });
       await page.waitForFunction(() => window.__k2Mounted === true);
       await settled(page);
-      const found = await page.locator(".k2-row").evaluateAll((rows) =>
+      const found = await page.locator(".k2-list[aria-label='Suchergebnisse'] > .k2-row").evaluateAll((rows) =>
         rows.map((row) => {
           const box = row.getBoundingClientRect();
           const inner = box.right - Number.parseFloat(getComputedStyle(row).paddingRight);
@@ -60,6 +60,24 @@ for (const width of [390, 1440])
       }
       // the code is the only word that breaks inside; the sentence keeps every word whole
       expect(found.map((row) => row.split)).toEqual([1, 1, 1, 0]);
+      // a virtual row keeps its slot: the code does not break there, its line stays one line and is cut with "…"
+      const slots = await page.locator(".k2-virtual-item:not([data-group])").evaluateAll((items) =>
+        items.map((item) => {
+          const row = item.querySelector(".k2-row")!;
+          const line = row.querySelector<HTMLElement>(".k2-row-l2")!;
+          const style = getComputedStyle(line);
+          return {
+            slot: Math.round(item.getBoundingClientRect().height),
+            row: Math.round(row.getBoundingClientRect().height),
+            line: Math.round(line.getBoundingClientRect().height),
+            cut: style.whiteSpace === "nowrap" && style.textOverflow === "ellipsis",
+            inside: line.getBoundingClientRect().right <= row.getBoundingClientRect().right + 0.5,
+          };
+        }),
+      );
+      console.info("row line overflow virtual", width, JSON.stringify(slots));
+      expect(slots).toHaveLength(2);
+      for (const slot of slots) expect(slot).toEqual({ slot: 53, row: 53, line: 16, cut: true, inside: true });
       expect(errors).toEqual([]);
     } finally {
       await page.close();
