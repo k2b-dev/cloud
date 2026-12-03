@@ -157,7 +157,7 @@ const v2TransfersApi = new Hono<AuthContext>()
         headers: {
           "Content-Type": "application/vnd.sqlite3",
           "Content-Length": String(result.data.bytes),
-          "Content-Disposition": `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(result.data.fileName)}`,
+          "Content-Disposition": `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(result.data.fileName.toWellFormed())}`,
           "Cache-Control": "private, no-store",
         },
       });

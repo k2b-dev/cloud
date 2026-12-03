@@ -133,8 +133,10 @@ describe("Grids v2 transfers", () => {
     async () => {
       const source = await fixture();
       const key = testUuid();
-      const first = await createTransfer({ kind: "export", key, baseId: source.id }, caller);
-      const duplicate = await createTransfer({ kind: "export", key, baseId: source.id }, caller);
+      const [first, duplicate] = await Promise.all([
+        createTransfer({ kind: "export", key, baseId: source.id }, caller),
+        createTransfer({ kind: "export", key, baseId: source.id }, caller),
+      ]);
       if (!first.ok || !duplicate.ok) throw new Error("No export");
       expect((await loadTransfer(first.data.id))?.subject).toEqual(caller.accessSubject);
       expect(duplicate.data.id).toBe(first.data.id);
@@ -161,6 +163,14 @@ describe("Grids v2 transfers", () => {
       await runTransfer(imported.id, 1, context());
       const [count] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM grids.v2_bases WHERE id=${result.data.baseId}::uuid`;
       expect(count?.n).toBe(1);
+      await sql`DELETE FROM grids.v2_transfer_chunks WHERE transfer_id=${first.data.id}::uuid`;
+      const lost = await downloadTransfer(first.data.id, caller, new AbortController().signal);
+      if (!lost.ok) throw new Error(lost.error.message);
+      await expect(new Response(lost.data.body).arrayBuffer()).rejects.toThrow("transfer_artifact_missing");
+      expect((await loadTransfer(first.data.id))?.status).toBe("failed");
+      expect((await retryTransfer(first.data.id, caller)).ok).toBe(true);
+      await runTransfer(first.data.id, 2, context());
+      expect((await loadTransfer(first.data.id))?.status).toBe("ready");
     },
     60_000,
   );

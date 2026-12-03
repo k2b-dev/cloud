@@ -121,7 +121,7 @@ async function exportTransfer(row: TransferRow, token: string, signal: AbortSign
   };
   try {
     while (true) {
-      await checkpoint();
+      signal.throwIfAborted();
       const chunk = await reader.read();
       if (chunk.done) break;
       bytes += chunk.value.byteLength;

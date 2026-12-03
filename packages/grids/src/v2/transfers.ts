@@ -125,6 +125,11 @@ export async function createTransfer(input: TransferInput, caller: BaseCaller): 
   if (input.kind === "import" && input.bytes > bytes)
     return fail({ code: "TOO_LARGE", message: "The file exceeds the base storage budget.", status: 413 });
   if (input.kind === "export" && !hasPermission(await basePermission(input.baseId, caller), "read")) return fail(err.notFound("Base"));
+  const sameRequest = (existing: TransferRow) =>
+    existing.kind === input.kind &&
+    (input.kind === "export"
+      ? existing.source_base_id === input.baseId
+      : existing.name === input.name && Number(existing.expected_bytes) === input.bytes && existing.file_name === input.fileName);
   const stored = await sql.begin(async (tx): Promise<Result<TransferRow>> => {
     if (input.kind === "import" && !(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx)))
       return fail(err.forbidden("This account cannot create a base."));
@@ -132,14 +137,7 @@ export async function createTransfer(input: TransferInput, caller: BaseCaller): 
       TransferRow[]
     >`SELECT * FROM grids.v2_transfers WHERE owner=${ownerOf(caller)} AND request_key=${input.key}::uuid`;
     if (existing) {
-      if (
-        existing.kind !== input.kind ||
-        (input.kind === "export"
-          ? existing.source_base_id !== input.baseId
-          : existing.name !== input.name || Number(existing.expected_bytes) !== input.bytes || existing.file_name !== input.fileName)
-      )
-        return fail(err.conflict("This request key already names another transfer."));
-      return ok(existing);
+      return sameRequest(existing) ? ok(existing) : fail(err.conflict("This request key already names another transfer."));
     }
     const source =
       input.kind === "export"
@@ -155,8 +153,13 @@ export async function createTransfer(input: TransferInput, caller: BaseCaller): 
         ${bytes},${input.kind === "import" ? input.bytes : null},${input.kind === "import" ? "uploading" : "queued"},${input.kind === "import" ? "upload" : "snapshot"},
         now() + ${TRANSFER_KEEP_MS} * interval '1 millisecond')
       ON CONFLICT(owner,request_key) DO NOTHING RETURNING *`;
-    // A concurrent submission won; the next request can read and compare it without re-running any effect.
-    if (!row) return fail(err.conflict("The transfer was submitted concurrently. Read the existing transfer."));
+    if (!row) {
+      // READ COMMITTED observes the winner after ON CONFLICT waited for its transaction.
+      const [winner] = await tx<
+        TransferRow[]
+      >`SELECT * FROM grids.v2_transfers WHERE owner=${ownerOf(caller)} AND request_key=${input.key}::uuid`;
+      return winner && sameRequest(winner) ? ok(winner) : fail(err.conflict("This request key already names another transfer."));
+    }
     return ok(row);
   });
   return stored.ok ? ok(transferView(stored.data)) : stored;
