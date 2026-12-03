@@ -49,7 +49,7 @@ const entries = [
   ["Spaces", "spaces/src/frontend/[id]/_components/edit/AccessSection.tsx", "spaces.space", { spaceId: "Targ01" }],
   ["Spaces admin", "spaces/src/frontend/_components/admin-space-actions.ts", "spaces.space", { spaceId: "Targ01" }],
   ["Mail", "mail/src/frontend/_components/MailboxSettings.tsx", "mail.mailbox", { context: { mailbox: { id: "Targ01" } } }],
-  ["Mail admin", "mail/src/frontend/_components/MailAdminMailboxActions.island.tsx", "mail.mailbox", { mailboxId: "Targ01" }],
+  ["Mail admin", "mail/src/frontend/_components/mailbox-access-repair.ts", "mail.mailbox", { mailboxId: "Targ01" }],
   ["Notebooks", "notebooks/src/frontend/[id]/_components/settings/AccessSection.tsx", "notebooks.notebook", { notebook: { id: "Targ01" } }],
   ["Notebooks admin", "notebooks/src/frontend/_components/admin-notebook-actions.ts", "notebooks.notebook", { notebookId: "Targ01" }],
   ["Grids", "grids/src/frontend/_components/permissions/ScopedAccessSection.tsx", "grids.base", { scope: { type: "base", id: "Targ01" } }],

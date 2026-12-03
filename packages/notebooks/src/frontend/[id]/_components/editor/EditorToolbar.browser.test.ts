@@ -1019,11 +1019,14 @@ describe.each(Object.entries(devices))("sync ended toolbar layout (%s)", (_name,
 test("every control icon in the editor toolbar has the same size", async () => {
   const page = await open({ viewport: { width: 1280, height: 800 } });
   try {
-    const sizes = await page.$$eval(".nb-pill .k2b-button > .k2b-button__label > .ti:first-child", (icons) =>
-      icons.filter((icon) => icon.getClientRects().length > 0).map((icon) => `${icon.className}: ${getComputedStyle(icon).fontSize}`),
+    // the editor's own tools (v1 buttons of @k2b/editor) and the pill's v2 comments button
+    const sizes = await page.$$eval(
+      ".nb-pill .k2b-button > .k2b-button__label > .ti:first-child, .nb-pill .k2-btn > .k2-icon:first-child",
+      (icons) =>
+        icons.filter((icon) => icon.getClientRects().length > 0).map((icon) => `${icon.className}: ${getComputedStyle(icon).fontSize}`),
     );
     expect(sizes.length).toBeGreaterThan(8);
-    expect(sizes).toContain("ti ti-message-circle text-sm: 16px");
+    expect(sizes).toContain("ti ti-message-circle k2-icon: 16px");
     expect(sizes.filter((size) => !size.endsWith(": 16px"))).toEqual([]);
   } finally {
     await page.context().close();

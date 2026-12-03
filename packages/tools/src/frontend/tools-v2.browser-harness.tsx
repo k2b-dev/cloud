@@ -15,7 +15,10 @@ import MailtoGenerator from "./tools/MailtoGenerator.island";
 import MarkdownPdf from "./tools/MarkdownPdf.island";
 import PasswordGenerator from "./tools/PasswordGenerator.island";
 import QrCodeGenerator from "./tools/QrCodeGenerator.island";
+import SpeedTest from "./tools/SpeedTest.island";
 import UuidGenerator from "./tools/UuidGenerator.island";
+import WebhookTester from "./tools/WebhookTester.island";
+import { webhookHarness } from "./tools/webhook-tester.harness";
 
 const documentFixture = [
   "# Angebot 2026-0418",
@@ -33,7 +36,8 @@ const documentFixture = [
   "Das Angebot gilt bis zum 31. Dezember 2026. Fragen beantworten wir gern unter https://example.org/kontakt.",
 ].join("\n");
 
-// One Tools screen on v2 per address: `?screen=catalog` (with `q`), or a tool id.
+// One Tools screen on v2 per address: `?screen=catalog` (with `q`), or a tool id. The webhook tester stands at its own
+// address (`/tools/webhooks`, with `?fixture=`), because its links lead there.
 export const v2Screens: Record<string, () => JSX.Element> = {
   catalog: () => <ToolCatalog search={new URL(location.href).searchParams.get("q") ?? ""} />,
   password: () => <PasswordGenerator />,
@@ -46,6 +50,12 @@ export const v2Screens: Record<string, () => JSX.Element> = {
   encryption: () => <EncryptionTool />,
   qr: () => <QrCodeGenerator />,
   "image-converter": () => <ImageConverter />,
+  speedtest: () => <SpeedTest server="https://speedtest.example.test" enabled />,
+  // once per page: a prop getter would build a fresh fixture store (and fetch stand-in) on every read of `data`
+  webhooks: () => {
+    const data = webhookHarness();
+    return <WebhookTester data={data} />;
+  },
   "document-markdown": () => <DocumentMarkdown />,
   // a converted document: an invented quote with a heading, a table (as a Word table converts) and a link.
   "document-result": () => (
@@ -72,8 +82,11 @@ const photoScreens: Record<string, { count: number; mode?: "markup"; reverse?: b
   "image-markup": { count: 2, mode: "markup" },
 };
 
+// the harness's own start: the test bundle (every Tools screen at once) is parsed and evaluated by now, so a screen's
+// time is measured from here
+performance.mark("harness-start");
 const params = new URL(location.href).searchParams;
-const screen = params.get("screen") ?? "catalog";
+const screen = location.pathname === "/tools/webhooks" ? "webhooks" : (params.get("screen") ?? "catalog");
 const photos = photoScreens[screen];
 // an IIFE bundle has no top-level await
 void (async () => {

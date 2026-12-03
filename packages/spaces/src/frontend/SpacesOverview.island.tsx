@@ -282,62 +282,61 @@ export default function SpacesOverview(props: Props) {
   };
   /** The claims a completion here ended (a completion ends any claim): a reopen then names none; a new claim counts again. */
   const [released, setReleased] = createSignal<ReadonlySet<string>>(new Set());
-  const rowActions = (item: WorkRow) => {
-    type Intent = { completed: boolean; held: WorkRow["claim"]; takeover: boolean };
-    const completion = mutation.create({
-      mutation: async ({ completed, held, takeover }: Intent, { abortSignal }) => {
-        await setItemCompleted(
-          {
-            spaceId: item.space,
-            itemId: item.id,
-            completed,
-            ...(held ? { claimId: held.id, ...(takeover ? { force: true as const } : {}) } : {}),
-          },
-          t().actionFailed,
-          abortSignal,
-        );
-        if (held && (completed || takeover)) setReleased((set) => toggle(set, held.id, true));
-        setDone((set) => toggle(set, keyOf(item), completed));
-        toast(completed ? t().completedItem({ title: item.title }) : t().reopenedItem({ title: item.title }), {
-          status: "ok",
-          undo: completed ? () => complete(false) : undefined,
-        });
-      },
-      // The tick and the menu share this row's action. Neither is a bound v2 button.
-      onError: (error, _context, run) => toast(error.message, { status: "bad", retry: () => void run.retry() }),
-    });
-    const complete = async (completed: boolean) => {
-      if (completion.loading()) return;
-      const held = item.claim && !released().has(item.claim.id) ? item.claim : undefined;
-      const name = held?.by;
-      if (
-        name &&
-        !(await confirm({
-          title: t().takeOverTitle,
-          description: completed ? t().takeOverAndComplete({ name }) : t().takeOverAndReopen({ name }),
-          confirm: completed ? t().takeOverAndCompleteAction : t().takeOverAndReopenAction,
-          cancel: t().cancel,
-        }))
-      )
-        return;
-      await completion.mutate({ completed, held, takeover: Boolean(name) });
-    };
-    const claimMutation = mutation.create({
-      mutation: async (_: void, { abortSignal }) => {
-        const response = await apiClient[":id"].items[":itemId"].claim.$post(
-          {
-            param: { id: item.space, itemId: item.id },
-            json: { claimId: crypto.randomUUID() },
-          },
-          { init: { signal: abortSignal } },
-        );
-        if (!response.ok) throw new Error(await readResponseError(response, t().actionFailed));
-        toast(t().onItDone({ title: item.title }), { status: "ok" });
-        void invalidateSpacesData().catch(() => undefined);
-      },
-    });
-    return { completion, complete, claimMutation };
+  // Rows come and go with every refresh; a row's call belongs to the list, so a row drawn again keeps it.
+  type Intent = { item: WorkRow; completed: boolean; held: WorkRow["claim"]; takeover: boolean };
+  const completions = mutation.keyed((_key: string) => ({
+    mutation: async ({ item, completed, held, takeover }: Intent, { abortSignal }) => {
+      await setItemCompleted(
+        {
+          spaceId: item.space,
+          itemId: item.id,
+          completed,
+          ...(held ? { claimId: held.id, ...(takeover ? { force: true as const } : {}) } : {}),
+        },
+        t().actionFailed,
+        abortSignal,
+      );
+      if (held && (completed || takeover)) setReleased((set) => toggle(set, held.id, true));
+      setDone((set) => toggle(set, keyOf(item), completed));
+      toast(completed ? t().completedItem({ title: item.title }) : t().reopenedItem({ title: item.title }), {
+        status: "ok",
+        undo: completed ? () => void complete(item, false) : undefined,
+      });
+    },
+    // The tick and the menu share this row's action. Neither is a bound v2 button.
+    onError: (error, _context, run) => toast(error.message, { status: "bad", retry: () => void run.retry() }),
+  }));
+  const complete = async (item: WorkRow, completed: boolean) => {
+    const completion = completions(keyOf(item));
+    if (completion.loading()) return;
+    const held = item.claim && !released().has(item.claim.id) ? item.claim : undefined;
+    const name = held?.by;
+    if (
+      name &&
+      !(await confirm({
+        title: t().takeOverTitle,
+        description: completed ? t().takeOverAndComplete({ name }) : t().takeOverAndReopen({ name }),
+        confirm: completed ? t().takeOverAndCompleteAction : t().takeOverAndReopenAction,
+        cancel: t().cancel,
+      }))
+    )
+      return;
+    await completion.mutate({ item, completed, held, takeover: Boolean(name) });
   };
+  const claims = mutation.keyed((_key: string) => ({
+    mutation: async (item: WorkRow, { abortSignal }) => {
+      const response = await apiClient[":id"].items[":itemId"].claim.$post(
+        {
+          param: { id: item.space, itemId: item.id },
+          json: { claimId: crypto.randomUUID() },
+        },
+        { init: { signal: abortSignal } },
+      );
+      if (!response.ok) throw new Error(await readResponseError(response, t().actionFailed));
+      toast(t().onItDone({ title: item.title }), { status: "ok" });
+      void invalidateSpacesData().catch(() => undefined);
+    },
+  }));
 
   const fmt = (options: Intl.DateTimeFormatOptions, value: Date, timeZone = "UTC") =>
     new Intl.DateTimeFormat(locale(), { ...options, timeZone }).format(value);
@@ -523,7 +522,8 @@ export default function SpacesOverview(props: Props) {
                           <ul class="xp-lst">
                             <For each={group.entries}>
                               {(entry, index) => {
-                                const actions = rowActions(entry.item);
+                                const completion = completions(keyOf(entry.item));
+                                const claim = claims(keyOf(entry.item));
                                 return (
                                   <>
                                     <Show when={group.key === "today" && index() === nowIndex(group.entries, now())}>
@@ -550,8 +550,8 @@ export default function SpacesOverview(props: Props) {
                                           aria-label={t().completeItem({ title: entry.item.title })}
                                           // a reader may not tick it off: it shows its state, closed; a change on its way waits
                                           disabled={entry.item.readOnly}
-                                          aria-busy={actions.completion.loading() ? "true" : undefined}
-                                          onClick={() => void actions.complete(!isDone(entry.item))}
+                                          aria-busy={completion.loading() ? "true" : undefined}
+                                          onClick={() => void complete(entry.item, !isDone(entry.item))}
                                         >
                                           <Icon name="check" />
                                         </button>
@@ -597,9 +597,9 @@ export default function SpacesOverview(props: Props) {
                                         <Show when={!entry.event && !entry.item.readOnly && !isDone(entry.item)}>
                                           <Button
                                             icon="player-play"
-                                            mutation={actions.claimMutation}
+                                            mutation={claim}
                                             failed={(error) => error.message}
-                                            action={() => actions.claimMutation.mutate()}
+                                            action={() => claim.mutate(entry.item)}
                                           >
                                             {t().onIt}
                                           </Button>
@@ -616,13 +616,13 @@ export default function SpacesOverview(props: Props) {
                                                         {
                                                           label: t().onIt,
                                                           icon: "player-play",
-                                                          onClick: () => actions.claimMutation.mutate(),
+                                                          onClick: () => claim.mutate(entry.item),
                                                         },
                                                       ]),
                                                   {
                                                     label: isDone(entry.item) ? t().reopen : t().complete,
                                                     icon: isDone(entry.item) ? "arrow-back-up" : "check",
-                                                    onClick: () => actions.complete(!isDone(entry.item)),
+                                                    onClick: () => complete(entry.item, !isDone(entry.item)),
                                                   },
                                                 ]
                                               : []),

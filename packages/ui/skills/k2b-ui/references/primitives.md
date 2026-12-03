@@ -976,7 +976,7 @@ screens. Compact buttons keep 28 px.
   Bind `mutation.create()` from `@k2b/stdlib/solid`: `<Button mutation={save} action={() => save.mutate(vars)}>Speichern</Button>`.
   Pending/loading is busy; each new failure reports once in the page toaster (a detached region without Workspace).
   `failed="Nicht gespeichert"` sets the sentence, `failed={(error) => error.message}` shows the server's words; `failed={false}` leaves a fixable error at its place.
-  A row deed that runs on its own (delete, revoke) gets one mutation per row id (kept in a map by id); rows share one only when one call at a time is right (only the pressed button is busy and reports, a press on another row is dropped).
+  A row deed that runs on its own (delete, revoke) gets one mutation per row id (`mutation.keyed` in the list's component); rows share one only when one call at a time is right (only the pressed button is busy and reports, a press on another row is dropped).
   Retry in the toast repeats the failed call with its variables and never runs `action` again; with every bound button
   gone, hidden, disabled or busy it does nothing and says so. Pass the target as variables; a form's save takes none and reads
   its fields when it runs. What follows a success stands in `onSuccess`. An adapter without `failure()` offers no Retry. A submit button binds the same mutation as the form onSubmit.
@@ -1401,8 +1401,10 @@ screens. Compact buttons keep 28 px.
 - `ListOrder`: `query`, `state`, `onChange`; the sort and the grouping in
   words, for `StatusRow filters`.
 - `Lookup`: `label`, `value`, `onChange`, `load`, `resolve?`, `known?`,
-  `limit?`, `minChars?`; values that load while the person types, in a
-  filter (the bar opens it) or in a form. An item may carry its `face`
+  `limit?`, `minChars?`, `placeholder?` (words in the empty search field;
+  its name stays `label`); values that load while the person types, in a
+  filter (the bar opens it) or in a form. Directly in a `Dialog` it stands
+  on the dialog's text edge, as the title and the buttons do. An item may carry its `face`
   (`{ avatar }` or `{ mark }`), then it is a row of two lines; with
   `unavailable` it stays in the list, dimmed, with the reason as its line.
 - `RecordHead` as a pane's `head` is the record's own head (the default for a
