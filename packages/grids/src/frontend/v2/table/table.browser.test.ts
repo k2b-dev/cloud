@@ -242,9 +242,13 @@ describe("Tabelle", () => {
       try {
         await rows(tab).first().waitFor();
         // the face in sight in each record's first cell: one per record, of one size
-        const sizes = await tab.locator(".gv-c-lead .k2-av").evaluateAll((faces) => [
-          ...new Set(faces.filter((face) => face.getClientRects().length > 0).map((face) => Math.round(face.getBoundingClientRect().width))),
-        ]);
+        const sizes = await tab
+          .locator(".gv-c-lead .k2-av")
+          .evaluateAll((faces) => [
+            ...new Set(
+              faces.filter((face) => face.getClientRects().length > 0).map((face) => Math.round(face.getBoundingClientRect().width)),
+            ),
+          ]);
         expect({ view: view.name, sizes }).toEqual({ view: view.name, sizes: [view === phone ? 32 : 24] });
         expect(errors).toEqual([]);
       } finally {
