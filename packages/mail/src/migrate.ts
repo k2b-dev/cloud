@@ -243,7 +243,7 @@ const applyAdditions = async (tx: SqlClient): Promise<void> => {
     CREATE INDEX IF NOT EXISTS hydration_work_unpublished_idx ON mail.hydration_work (queued_at, mailbox_id)
     WHERE job_id IS NOT NULL AND published_at IS NULL
   `.simple();
-  await tx`ALTER TABLE mail.hydration_work ADD COLUMN IF NOT EXISTS probe jsonb`.simple();
+  await addColumns(tx, "mail.hydration_work", { probe: "jsonb" });
   await tx`ALTER TABLE mail.mailboxes ADD COLUMN IF NOT EXISTS draft_edit_mode text NOT NULL DEFAULT 'shared'
     CHECK (draft_edit_mode IN ('lock', 'shared'))`.simple();
   await tx`ALTER TABLE mail.mailboxes ALTER COLUMN draft_edit_mode SET DEFAULT 'shared'`.simple();
