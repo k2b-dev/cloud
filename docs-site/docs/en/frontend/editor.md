@@ -5,7 +5,7 @@ section: Frontend
 order: 885
 description: Place an editor, a toolbar, a bubble menu, and a slash menu on one shared editor state with @k2b/editor.
 tags: [editor, markdown, toolbar, slash-menu]
-updated: 2026-10-30
+updated: 2026-12-03
 ---
 
 # Write with the editor package
@@ -135,6 +135,48 @@ come from v2, so a host's classes on the toolbar cannot change them.
 
 The bubble menu, the slash menu, and the toolbar's menus still open with the
 v1 look, because they open outside the v2 scope.
+
+## Load the editor only to edit
+
+A form that shows Markdown, such as a skill's instructions in a settings
+dialog, often stays unchanged. `MarkdownField` from `@k2b/editor/field` shows
+the text formatted and loads the editor only when a person starts to edit. Its
+entry imports only `Prose` from `@k2b/ui/v2` and the field's own words, so the
+page carries almost nothing of the editor until then. A bundle test pins this.
+
+```tsx
+import { MarkdownField } from "@k2b/editor/field";
+import "@k2b/editor/field.css";
+
+<MarkdownField label="Instructions" value={instructions()} onChange={setInstructions} rows={8} />;
+```
+
+- **Reading.** The first picture, also the server's, is the Markdown as
+  `Prose` in a frame as high as the editor will be. The formatting bar
+  stands there already, dimmed, with "Click to edit".
+- **Starting to edit.** A click, <kbd>Tab</kbd> then <kbd>Enter</kbd> or
+  <kbd>Space</kbd>, or any typed key loads the editor in the same place. The
+  bar says "Loading editor …" meanwhile, and keys typed then arrive in the
+  editor. A click puts the caret at the words clicked; otherwise the caret
+  goes to the end.
+- **No jump.** The frame, the bar (40 px), and the text area (`rows` lines of
+  22 px) keep their height in every state. The editor writes in the type of
+  `Prose`, and the first words stay where they were read.
+- **A failed load.** The bar says "Not loaded" with "Try again"; the text
+  stays as it is. On a phone, the dimmed formats leave the bar to these words.
+  The retry loads the code again.
+
+The editor's code loads once per page and serves every field on it. `disabled`
+shows the text only, and the editor never loads. `placeholder` is what an
+empty field says, and `maxLength` limits the text (100,000 characters by
+default). The field reads its words in the locale of the surrounding
+`LocaleProvider`, in English and German.
+
+The field needs the v2 stylesheet of `@k2b/ui` (`@k2b/ui/v2.css`), its text
+editor styles (`@k2b/ui/styles.css`), the Tabler icons
+(`@k2b/ui/icons/tabler.css`), and `@k2b/editor/field.css`. A Cloud page has
+all but the last; an application imports `@k2b/editor/field.css` in its own
+stylesheet, as Mail does with `@k2b/editor/composer.css`.
 
 ## Dictate into the note
 
