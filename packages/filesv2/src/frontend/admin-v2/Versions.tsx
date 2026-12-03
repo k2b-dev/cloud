@@ -1,11 +1,12 @@
-import { query } from "@k2b/stdlib/solid";
-import { Button, Canvas, Dialog, Icon, Input, Loading, Text, useLocale, useToast } from "@k2b/ui/v2";
-import { createSignal, For, Show } from "solid-js";
+import { mutation, query } from "@k2b/stdlib/solid";
+import { Button, Canvas, Dialog, Failed, Icon, Input, Notice, Text, useLocale, useToast } from "@k2b/ui/v2";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { AdminBrowseResult, FileEntry, FileVersion } from "../../contracts";
-import { fullPath, locator, read } from "./actions";
+import { AdminActionError, fullPath, locator, read } from "./actions";
 import { type AdminClock, useAdminFormat } from "./format";
 import { filesAdminMessages } from "./messages";
+import { pendingLayout } from "./pending-layout";
 
 /**
  * The saved versions of one file, in a dialog (cloud-dev/files-admin-v2 v2, screen 09): when, size, comment and who.
@@ -21,35 +22,55 @@ export default function Versions(props: {
   const t = () => filesAdminMessages.resolve([locale()]).t;
   const f = useAdminFormat(() => props.clock);
   const toast = useToast();
+  const versionSource = createMemo(() => (props.entry ? locator(props.browse, props.entry) : undefined));
   const versions = query.create({
     enabled: () => !!props.entry,
-    source: () =>
-      props.entry
-        ? locator(props.browse, props.entry)
-        : locator(props.browse, { name: "", path: "", directory: false, size: 0, modified: "" }),
-    load: async (source, { abortSignal }) =>
-      read<FileVersion[]>(await apiClient.admin.versions.$get({ query: source }, { init: { signal: abortSignal } }), t().failed),
+    source: versionSource,
+    load: async (source, { abortSignal }) => ({
+      source,
+      items: source
+        ? await read<FileVersion[]>(
+            await apiClient.admin.versions.$get({ query: source }, { init: { signal: abortSignal } }),
+            t().versionsFailed,
+          )
+        : [],
+    }),
   });
-  const [deleting, setDeleting] = createSignal<FileVersion>();
+  const currentVersions = () => (versions.data()?.source === versionSource() ? versions.data()?.items : undefined);
+  const foreground = () => (versions.loading() || versions.refreshing()) && currentVersions() === undefined;
+  const layout = pendingLayout(versionSource, foreground);
+  const pendingCount = () => Math.max(versions.data()?.items.length ?? 0, 1);
+  const readFailed = createMemo<boolean>((failed) => Boolean(versions.error()) || (versions.refreshing() && failed), false);
+  const failedMessage = createMemo<string>((message) => {
+    const error = versions.error();
+    if (!error) return message;
+    return error instanceof AdminActionError && error.message !== t().versionsFailed
+      ? `${t().versionsFailed} ${error.message}`
+      : t().versionsFailed;
+  }, t().versionsFailed);
+  const [deleteTarget, setDeleteTarget] = createSignal<FileVersion>();
   const [typed, setTyped] = createSignal("");
-  const [busy, setBusy] = createSignal(false);
   const path = () => (props.entry ? fullPath(props.browse, props.entry) : "");
-  const remove = async (version: FileVersion) => {
-    if (!props.entry || busy()) return;
-    setBusy(true);
-    try {
-      await read(
-        await apiClient.admin.versions.$delete({ json: { ...locator(props.browse, props.entry), id: version.id, confirmPath: path() } }),
-        t().failed,
-      );
-      setDeleting(undefined);
+  const removal = mutation.create({
+    // The confirmation belongs to this invocation, even after another target opens or this dialog closes.
+    onError: (error, _context, run) => {
+      const retry = async () => {
+        if ((await run.retry()) === "dropped") toast(error.message, { status: "bad", retry });
+      };
+      toast(error.message, { status: "bad", retry });
+    },
+    mutation: async (input: ReturnType<typeof locator> & { id: string; confirmPath: string }, { abortSignal }) => {
+      await read(await apiClient.admin.versions.$delete({ json: input }, { init: { signal: abortSignal } }), t().failed);
+      if (deleteTarget()?.id === input.id) setDeleteTarget(undefined);
       toast(t().done, { status: "ok" });
-      await versions.refresh();
-    } catch (error) {
-      toast(error instanceof Error && error.message ? error.message : t().failed, { status: "bad" });
-    } finally {
-      setBusy(false);
-    }
+      // A closed dialog pauses its query; reopening reads its new source.
+      if (props.entry) await versions.refresh();
+    },
+  });
+  const remove = async (version: FileVersion) => {
+    if (!props.entry) return;
+    if (typed() !== path()) return;
+    await removal.mutate({ ...locator(props.browse, props.entry), id: version.id, confirmPath: typed() });
   };
   return (
     <Dialog
@@ -58,15 +79,15 @@ export default function Versions(props: {
       open={!!props.entry}
       onOpenChange={(open) => {
         if (open) return;
-        setDeleting(undefined);
+        setDeleteTarget(undefined);
         props.onClose();
       }}
       foot={
-        <Show when={deleting()} fallback={<Button onClick={props.onClose}>{t().close}</Button>}>
+        <Show when={deleteTarget()} fallback={<Button onClick={props.onClose}>{t().close}</Button>}>
           {(version) => (
             <>
-              <Button onClick={() => setDeleting(undefined)}>{t().cancel}</Button>
-              <Button variant="primary" busy={busy()} disabled={typed() !== path()} onClick={() => void remove(version())}>
+              <Button onClick={() => setDeleteTarget(undefined)}>{t().cancel}</Button>
+              <Button variant="primary" mutation={removal} failed={false} disabled={typed() !== path()} action={() => remove(version())}>
                 {t().deleteForever}
               </Button>
             </>
@@ -75,48 +96,67 @@ export default function Versions(props: {
       }
     >
       <Canvas label={t().versions}>
-        <div class="fa fa-dlg">
+        <div ref={layout.ref} class="fa fa-dlg">
           <div>
             <div class="fa-t1">{props.entry?.name}</div>
             <code class="fa-muted">{path()}</code>
           </div>
           <p class="fa-hint fa-small">{t().versionsLead}</p>
-          <Show when={!versions.loading() || versions.data()} fallback={<Loading rows={3} />}>
-            <Show
-              when={(versions.data()?.length ?? 0) > 0}
-              fallback={
-                <Show when={versions.error()} fallback={<p class="fa-hint">{t().noVersions}</p>}>
-                  {(error) => (
-                    <div class="fa-notice" role="alert">
-                      <span class="fa-ic">
-                        <Icon name="alert-triangle" />
-                      </span>
-                      <div>
-                        {error().message}{" "}
-                        <Button variant="text" onClick={() => void versions.refresh()}>
-                          {t().tryAgain}
-                        </Button>
-                      </div>
-                    </div>
-                  )}
-                </Show>
-              }
+          <Show when={currentVersions() !== undefined && readFailed()}>
+            <Notice tone="bad" inset actions={[{ label: t().retry, icon: "refresh", onClick: () => void versions.refresh() }]}>
+              {failedMessage()}
+            </Notice>
+          </Show>
+          <Show when={currentVersions() === undefined && versions.error()}>
+            <Failed text={failedMessage()} onRetry={() => void versions.refresh()} />
+          </Show>
+          <Show when={currentVersions()?.length || foreground()}>
+            <Show when={foreground()}>
+              <span class="fa-sr" role="status">
+                {t().loading}
+              </span>
+            </Show>
+            <table
+              class="fa-t"
+              aria-label={t().versions}
+              data-loading={foreground() ? "" : undefined}
+              aria-busy={foreground() ? "true" : undefined}
+              style={{ "min-width": foreground() && layout.shape().width ? `${layout.shape().width}px` : undefined }}
             >
-              <table class="fa-t">
-                <thead>
-                  <tr>
-                    <th>{t().saved}</th>
-                    <th data-num="">{t().size}</th>
-                    <th>{t().comment}</th>
-                    <th>
-                      <span class="fa-sr">{t().actions}</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <For each={versions.data() ?? []}>
+              <Show when={foreground() && layout.shape().columns.length > 0}>
+                <colgroup>
+                  <For each={layout.shape().columns}>{(width) => <col style={{ width: `${width}px` }} />}</For>
+                </colgroup>
+              </Show>
+              <thead>
+                <tr>
+                  <th>{t().saved}</th>
+                  <th data-num="">{t().size}</th>
+                  <th>{t().comment}</th>
+                  <th>
+                    <span class="fa-sr">{t().actions}</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody aria-hidden={foreground() ? "true" : undefined} inert={foreground()}>
+                <Show
+                  when={!foreground()}
+                  fallback={
+                    <For each={Array.from({ length: pendingCount() }, (_, index) => index)}>
+                      {(index) => (
+                        <tr aria-hidden="true" style={{ height: `${layout.shape().heights[index] ?? 40}px` }}>
+                          <td />
+                          <td data-num="" />
+                          <td />
+                          <td data-end="" />
+                        </tr>
+                      )}
+                    </For>
+                  }
+                >
+                  <For each={currentVersions() ?? []}>
                     {(version) => (
-                      <tr data-sel={deleting()?.id === version.id ? "" : undefined}>
+                      <tr data-sel={deleteTarget()?.id === version.id ? "" : undefined}>
                         <td class="fa-tab">
                           {f.when(version.created)}{" "}
                           <Show when={version.pinned}>
@@ -139,23 +179,26 @@ export default function Versions(props: {
                             variant="ghost"
                             icon="trash"
                             label={t().deleteVersion({ when: f.when(version.created) })}
-                            disabled={busy()}
+                            disabled={removal.loading() || foreground()}
                             onClick={() => {
                               setTyped("");
-                              setDeleting(version);
+                              setDeleteTarget(version);
                             }}
                           />
                         </td>
                       </tr>
                     )}
                   </For>
-                </tbody>
-              </table>
-            </Show>
+                </Show>
+              </tbody>
+            </table>
+          </Show>
+          <Show when={currentVersions()?.length === 0}>
+            <p class="fa-hint">{t().noVersions}</p>
           </Show>
         </div>
       </Canvas>
-      <Show when={deleting()}>
+      <Show when={deleteTarget()}>
         {(version) => (
           <>
             <Text tone="bad">

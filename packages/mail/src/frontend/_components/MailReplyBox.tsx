@@ -1006,32 +1006,39 @@ export default function MailReplyBox(props: {
                   </div>
                 }
               >
-                <section
-                  class="mail-reply-box mail-reply-box-pending"
-                  data-mail-reply-box="pending"
-                  aria-label={t().boxLabel}
-                  aria-busy={!loadError() && !noSender()}
+                <Show
+                  when={noSender() && props.frame?.blocked}
+                  fallback={
+                    <section
+                      class="mail-reply-box mail-reply-box-pending"
+                      data-mail-reply-box="pending"
+                      aria-label={t().boxLabel}
+                      aria-busy={!loadError() && !noSender()}
+                    >
+                      <Show
+                        when={loadError() || noSender()}
+                        fallback={
+                          <div class="mail-reply-box-skeleton" aria-hidden="true">
+                            <span />
+                            <span />
+                            <span />
+                          </div>
+                        }
+                      >
+                        <Placeholder
+                          state="error"
+                          variant="compact"
+                          align="left"
+                          title={noSender() ? t().noSender : t().loadFailed}
+                          description={loadError() ?? undefined}
+                          onRetry={noSender() ? props.onExplainSenderUnavailable : () => settle()}
+                        />
+                      </Show>
+                    </section>
+                  }
                 >
-                  <Show
-                    when={loadError() || noSender()}
-                    fallback={
-                      <div class="mail-reply-box-skeleton" aria-hidden="true">
-                        <span />
-                        <span />
-                        <span />
-                      </div>
-                    }
-                  >
-                    <Placeholder
-                      state="error"
-                      variant="compact"
-                      align="left"
-                      title={noSender() ? t().noSender : t().loadFailed}
-                      description={loadError() ?? undefined}
-                      onRetry={noSender() ? props.onExplainSenderUnavailable : () => settle()}
-                    />
-                  </Show>
-                </section>
+                  {(blocked) => <div data-mail-reply-box="blocked">{blocked()()}</div>}
+                </Show>
               </Show>
             </Show>
           }

@@ -40,8 +40,8 @@ export type AdminSnapshot = {
   /** First bounded metadata page, with the same shape on SSR and the client. */
   activityBases?: ActivityBasesPage | null;
   /** Exact metadata for the initial history page and selection, including bindings outside the first page. */
-  activityBaseLabels?: AdminActivityBase[];
-  /** Authorized first history page for these filters; without it the view loads its own. */
+  activityBaseLabels?: AdminActivityBase[] | null;
+  /** Authorized first history page for these filters; null preserves a failed server read until retry. */
   activity?: { filters: AdminActivityFilters; page: ActivityPage } | null;
 };
 export function adminHref(location: AdminLocation, patch: Partial<AdminLocation> = {}) {

@@ -740,6 +740,9 @@ edges. A record whose sections each hold `Facts` gives them `fixedLabels`:
 one label column of 116 px (104 on the phone, a longer label wraps), so
 every value of the record stands on one edge. `quote` shows a person's own
 words (a customer's wish) with a quiet line at their start.
+`total: { label, value }` closes a calculation (net, VAT, gross): the sum
+stands strong under a line, and all values stand at the end of one column
+with their digits under each other. Give amounts only; not with `inline`.
 `copy` adds a copy button with that text; `mono` shows a value read sign by
 sign (a token, a key, an ID) in monospace, broken at any sign and selected
 whole by one click. `inline` puts all on one
@@ -976,7 +979,7 @@ screens. Compact buttons keep 28 px.
   Bind `mutation.create()` from `@k2b/stdlib/solid`: `<Button mutation={save} action={() => save.mutate(vars)}>Speichern</Button>`.
   Pending/loading is busy; each new failure reports once in the page toaster (a detached region without Workspace).
   `failed="Nicht gespeichert"` sets the sentence, `failed={(error) => error.message}` shows the server's words; `failed={false}` leaves a fixable error at its place.
-  A row deed that runs on its own (delete, revoke) gets one mutation per row id (kept in a map by id); rows share one only when one call at a time is right (only the pressed button is busy and reports, a press on another row is dropped).
+  A row deed that runs on its own (delete, revoke) gets one mutation per row id (`mutation.keyed` in the list's component); rows share one only when one call at a time is right (only the pressed button is busy and reports, a press on another row is dropped).
   Retry in the toast repeats the failed call with its variables and never runs `action` again; with every bound button
   gone, hidden, disabled or busy it does nothing and says so. Pass the target as variables; a form's save takes none and reads
   its fields when it runs. What follows a success stands in `onSuccess`. An adapter without `failure()` offers no Retry. A submit button binds the same mutation as the form onSubmit.
@@ -1315,6 +1318,8 @@ screens. Compact buttons keep 28 px.
   head itself is hidden unless it holds a search, which stays as its symbol.
   In an `Inline` with a chip (a folder's sharing) the path behaves the same,
   and on the phone it gives way there too while the chip stays.
+  A head whose start holds only a quiet `Text` (a list's count, "12
+  Gruppen") beside its search gives way on the phone in the same way.
 - `Steps`: `label`, `items: { label, meta?, state: "done" | "now" | "next" | "late"
   }[]`; a way of a few steps, such as a delivery's way inside its `Group`.
   A `late` step requires `reason`: visible words such as “14 days overdue”,
@@ -1484,8 +1489,9 @@ For a button whose only deed is its menu, use `Menu` with words or an
   below 768 px the whole screen. The first text field takes the focus;
   Escape and a press outside close it. Content that takes Escape for a
   step back (`event.preventDefault()` on its own element) keeps it open.
-- `Dialog.confirm({ title, confirm, description?, cancel? })`: resolves
-  `true` when the person agrees. An alert dialog without a close button,
+- `Dialog.confirm({ title, confirm, description?, cancel?, danger? })`:
+  resolves `true` when the person agrees. `danger` makes the agreeing
+  button red, for a deed that destroys ("Endgültig löschen"). An alert dialog without a close button,
   never a sheet; focus starts on the other button, Escape answers no, a
   press outside does nothing. Call it from a menu entry with `void`, so the
   menu closes while it asks. Opened while a modal `<dialog>` is open (a v1

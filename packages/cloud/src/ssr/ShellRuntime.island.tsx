@@ -24,6 +24,7 @@ import { installRefreshNotice } from "../browser/refresh-notice";
 import { importOnDemand } from "../browser/reload";
 import { registerGlobalSearchHost } from "../browser/search-bridge";
 import { attachShellFocusControls, readShellFocus, SHELL_FOCUS_CHANGE_EVENT, toggleShellFocus } from "../browser/shell-focus";
+import { watchUserSignOut } from "../browser/user-storage";
 import {
   ANNOUNCEMENTS_COOKIE,
   ANNOUNCEMENTS_COOKIE_MAX_AGE_SECONDS,
@@ -109,7 +110,10 @@ export default function ShellRuntime(props: ShellRuntimeProps) {
   }
   const locale = useLocale();
   const t = () => platformMessages.resolve([locale()]).t;
-  onMount(() => syncTimezoneCookie(true));
+  onMount(() => {
+    syncTimezoneCookie(true);
+    onCleanup(watchUserSignOut());
+  });
   // A soft refresh that waits for unsaved work says so, with a way to try again.
   onMount(() => {
     if (!document.querySelector(".cloud-app-canvas[data-nav-shell]")) return;

@@ -272,6 +272,11 @@ Resource-bound API keys keep their binding and behave as before.
 
 ## Use an agent from the CLI
 
+Clients can read the server-verified account kind with
+[`GET /api/identity`](/en/docs/identity/authentication#read-your-current-identity).
+The profile name and its stored authentication method are not proof that the
+current request acts as an agent.
+
 `cld admin agents` provisions an agent end to end:
 
 ```bash
