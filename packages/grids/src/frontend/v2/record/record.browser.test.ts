@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page, WebSocketRoute } from "playwright";
-import { launchHookMs, settled } from "../../../../../ui/test/browser";
+import { browserName, launchHookMs, settled } from "../../../../../ui/test/browser";
 import type { GridsBase } from "../../../engine/base";
-import { serveWerkstatt, werkstattEngine } from "../_fixtures/werkstatt-engine";
+import { fileOfRecord } from "../../../v2/files";
+import { memoryClaims, serveWerkstatt, werkstattEngine } from "../_fixtures/werkstatt-engine";
 import {
   axeViolations,
   buildV2Browser,
@@ -415,6 +416,141 @@ describe("Datensatz", () => {
     }
   }, 60_000);
 
+  test("a file the base refuses to set stands at its field in the catalog's words", async () => {
+    const own = await werkstattEngine();
+    const claims = memoryClaims();
+    const { context, tab, errors } = await openV2(wide, mia(own.ids), (tab) =>
+      serveWerkstatt(tab, own.engine, [], undefined, undefined, undefined, claims),
+    );
+    try {
+      const field = tab.locator('[data-gv-field="pdf"]');
+      const [chooser] = await Promise.all([
+        tab.waitForEvent("filechooser"),
+        field.getByRole("button", { name: "Datei hinzufügen" }).click(),
+      ]);
+      await chooser.setFiles({ name: "rechnung-mia.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7 Mia") });
+      await field.getByText("rechnung-mia.pdf").waitFor();
+      // the base has no room for files right now: the page says that, not that the file is too large
+      await tab.route("**/tables/rechnungen/files?**", (route) =>
+        route.request().method() === "POST"
+          ? route.fulfill({ status: 413, json: { code: "FILE_BUDGET", message: "budget" } })
+          : route.fallback(),
+      );
+      const [again] = await Promise.all([tab.waitForEvent("filechooser"), field.getByRole("button", { name: "Ersetzen" }).click()]);
+      await again.setFiles({ name: "noch-eine.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7 2") });
+      await tab.locator("#gv-e-pdf").getByText("Die Base nimmt gerade keine weiteren Dateien an.").waitFor();
+      await tab.unroute("**/tables/rechnungen/files?**");
+      // the upload's claim is gone before the save (it expired): the base refuses the file, the page says why at it
+      await claims.redeem([...claims.keys]);
+      await bar(tab).getByRole("button", { name: "Speichern" }).click();
+      await tab.locator("#gv-e-pdf").getByText("Diese Datei wurde nicht für dieses Feld hochgeladen. Lade sie noch einmal hoch.").waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a file is stored at once, set by the save, and then downloads from its record", async () => {
+    const own = await werkstattEngine();
+    const calls: Calls = [];
+    const { context, tab, errors } = await open(mia(own.ids), wide, own.engine, calls);
+    try {
+      const field = tab.locator('[data-gv-field="pdf"]');
+      const [chooser] = await Promise.all([
+        tab.waitForEvent("filechooser"),
+        field.getByRole("button", { name: "Datei hinzufügen" }).click(),
+      ]);
+      await chooser.setFiles({ name: "rechnung-mia.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7 Mia") });
+      await field.getByText("rechnung-mia.pdf").waitFor();
+      expect(await bar(tab).innerText()).toContain("1 Änderung");
+      await bar(tab).getByRole("button", { name: "Speichern" }).click();
+      await bar(tab).waitFor({ state: "detached" });
+      expect(calls.map((call) => call.method)).toEqual(["POST", "PATCH"]);
+      const ref = (calls[1]!.body as { values: { pdf: string } }).values.pdf;
+      expect(ref).toMatch(/^file:[0-9a-f]{64}:rechnung-mia\.pdf$/);
+      // the stored file downloads from its record; the base holds exactly its bytes
+      const link = field.getByRole("link", { name: "rechnung-mia.pdf" });
+      expect(await link.getAttribute("href")).toBe(`/api/grids/v2/bases/werkstatt/tables/rechnungen/files/${own.ids.get("re-mia")}/pdf`);
+      const stored = await fileOfRecord(own.engine, { table: "rechnungen", record: String(own.ids.get("re-mia")), field: "pdf" });
+      expect(stored.ok).toBe(true);
+      // Playwright's WebKit hands an intercepted multipart body to the test without the file's bytes
+      if (browserName === "chromium")
+        expect(stored.ok && new TextDecoder().decode(await new Response(stored.data.stream()).arrayBuffer())).toBe("%PDF-1.7 Mia");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a file field: empty, with its file, as a reader, and a file that is too large", async () => {
+    // the picture's bytes only reach the fixture's base in Chromium (see the test above)
+    if (browserName !== "chromium") return;
+    const own = await werkstattEngine();
+    const record = own.ids.get("re-mia")!;
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await open(mia(own.ids), view, own.engine);
+      try {
+        const field = tab.locator('[data-gv-field="pdf"]');
+        await field.scrollIntoViewIfNeeded();
+        await settled(tab);
+        await shoot(tab, `file-empty-light-${view.name}`);
+        // too large: the problem stands at the field, nothing is set
+        const [large] = await Promise.all([
+          tab.waitForEvent("filechooser"),
+          field.getByRole("button", { name: "Datei hinzufügen" }).click(),
+        ]);
+        await large.setFiles({ name: "scan.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(1024 * 1024 + 1) });
+        await tab.locator("#gv-e-pdf").getByText("Die Datei ist größer, als diese Cloud annimmt.").waitFor();
+        expect(await bar(tab).count()).toBe(0);
+        // the picture shows the field with its sentence, also on the phone where it stands below the fold
+        await tab.locator("#gv-e-pdf").scrollIntoViewIfNeeded();
+        await settled(tab);
+        await shoot(tab, `file-too-large-light-${view.name}`);
+      } finally {
+        await context.close();
+      }
+      expect(errors).toEqual([]);
+    }
+    // then a file, stored with the record
+    {
+      const { context, tab, errors } = await open(mia(own.ids), wide, own.engine);
+      try {
+        const field = tab.locator('[data-gv-field="pdf"]');
+        const [chooser] = await Promise.all([
+          tab.waitForEvent("filechooser"),
+          field.getByRole("button", { name: "Datei hinzufügen" }).click(),
+        ]);
+        await chooser.setFiles({ name: "rechnung-mia.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7 Mia") });
+        await bar(tab).getByRole("button", { name: "Speichern" }).click();
+        await bar(tab).waitFor({ state: "detached" });
+      } finally {
+        await context.close();
+      }
+      expect(errors).toEqual([]);
+    }
+    expect(typeof (await own.engine.get("rechnungen", record))?.pdf).toBe("string");
+    for (const view of [wide, phone])
+      for (const [as, name] of [
+        ["", "stored"],
+        ["?as=read", "reader"],
+      ] as const) {
+        const { context, tab, errors } = await open(`${mia(own.ids)}${as}`, view, own.engine);
+        try {
+          const field = tab.locator('[data-gv-field="pdf"]');
+          await field.getByRole("link", { name: "rechnung-mia.pdf" }).waitFor();
+          const buttons = await field.getByRole("button").allInnerTexts();
+          expect(buttons.map((text) => text.trim()).filter(Boolean)).toEqual(as ? [] : ["Ersetzen"]);
+          expect(await field.getByRole("button", { name: "Datei aus PDF entfernen" }).count()).toBe(as ? 0 : 1);
+          await field.scrollIntoViewIfNeeded();
+          await settled(tab);
+          await shoot(tab, `file-${name}-light-${view.name}`);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }
+  }, 120_000);
+
   test("the record's head scrolls away and leaves its line; its deeds stand once", async () => {
     for (const view of [wide, phone]) {
       const { context, tab, errors } = await open(mia(), view);
@@ -511,7 +647,10 @@ describe("Datensatz", () => {
         // with them, the dialog names the number the record takes; the values go with the finalising write
         await tab.locator("#gv-f-ust").fill("41,29");
         await tab.locator("#gv-f-brutto").fill("258,61");
-        await tab.locator("#gv-f-brutto").press("Tab");
+        // leaving the field commits it. A Tab would focus the file field below and scroll the full head out of sight: its
+        // line (Pane headScrolls, #5379) then repeats the deeds, as designed, and a name finds the deed twice in the DOM
+        // although only the line's is in sight (the head-scroll test pins that each deed stands once in sight)
+        await tab.locator("#gv-f-brutto").blur();
         const number = await own.engine.nextNumber("rechnungen");
         await tab.getByRole("button", { name: "Finalisieren" }).click();
         await dialog.getByText(number, { exact: true }).waitFor();
@@ -577,7 +716,10 @@ describe("Datensatz", () => {
       const { tab, errors } = first;
       await tab.locator("#gv-f-ust").fill("41,29");
       await tab.locator("#gv-f-brutto").fill("258,61");
-      await tab.locator("#gv-f-brutto").press("Tab");
+      // leaving the field commits it. A Tab would focus the file field below and scroll the full head out of sight: its
+      // line (Pane headScrolls, #5379) then repeats the deeds, as designed, and a name finds the deed twice in the DOM
+      // although only the line's is in sight (the head-scroll test pins that each deed stands once in sight)
+      await tab.locator("#gv-f-brutto").blur();
       await tab.getByRole("button", { name: "Finalisieren" }).click();
       const dialog = tab.getByRole("dialog", { name: "Rechnung finalisieren?" });
       await dialog.getByText(/^RE-2026-\d{5}$/).waitFor();
@@ -611,7 +753,10 @@ describe("Datensatz", () => {
     try {
       await tab.locator("#gv-f-ust").fill("41,29");
       await tab.locator("#gv-f-brutto").fill("258,61");
-      await tab.locator("#gv-f-brutto").press("Tab");
+      // leaving the field commits it. A Tab would focus the file field below and scroll the full head out of sight: its
+      // line (Pane headScrolls, #5379) then repeats the deeds, as designed, and a name finds the deed twice in the DOM
+      // although only the line's is in sight (the head-scroll test pins that each deed stands once in sight)
+      await tab.locator("#gv-f-brutto").blur();
       // the next number answers only when the test lets it
       let answer = () => {};
       const answered = new Promise<void>((resolve) => {
