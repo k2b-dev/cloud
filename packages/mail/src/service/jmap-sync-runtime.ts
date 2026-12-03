@@ -285,7 +285,13 @@ export async function commitJmapAccountBatch(
     return serializeJmapSyncState({
       ...beforeState,
       ...(batch.kind === "mailbox"
-        ? { mailboxState: batch.delta.newState, foldersRepairCount: 0 }
+        ? {
+            mailboxState: batch.delta.newState,
+            foldersRepairCount:
+              batch.delta.created.length + batch.delta.updated.length + batch.delta.destroyedIds.length + batch.delta.notFoundIds.length > 0
+                ? 0
+                : beforeState.foldersRepairCount,
+          }
         : { emailState: batch.delta.newState, mailboxState: batch.mailboxState.newState }),
     });
   };

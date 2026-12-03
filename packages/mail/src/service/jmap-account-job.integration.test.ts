@@ -516,14 +516,14 @@ suite("JMAP account job", () => {
     expect((await health())?.mailbox, "after the committed repair: visible").toBe("degraded");
   }, 60_000);
 
-  for (const counter of ["deleted", "reset", "unreadable"] as const) {
+  for (const counter of ["deleted", "reset", "unreadable", "empty"] as const) {
     test(`folders: a completed repair survives a ${counter} Valkey counter`, async () => {
       await runningScan();
       await drive("scan");
       expect((await state())?.scan, "repair completed").toBeNull();
       const key = `mail:jmap-folders-required:{${source.remoteResourceId}}`;
       if (counter === "deleted") await redis.del(key);
-      else await redis.send("SET", [key, counter === "unreadable" ? "not-a-counter" : "1", "PX", "60000"]);
+      else await redis.send("SET", [key, counter === "unreadable" ? "not-a-counter" : counter === "empty" ? "" : "1", "PX", "60000"]);
       change(message("UNKNOWN-AFTER-REPAIR", "20", { hidden: true }));
       if (counter === "deleted") expect((await turn("delta")).next, "lost counter: one delta first").toMatchObject({ phase: "delta" });
       const failure = await turn("delta").then(
@@ -602,6 +602,22 @@ suite("JMAP account job", () => {
       expect((await health())?.mailbox, "legitimate folder changes never degrade the account").toBe("active");
     }, 60_000);
   }
+
+  test("folders: an empty mailbox continuation preserves repair backoff", async () => {
+    await runningScan();
+    await drive("scan");
+    await sql`UPDATE mail.remote_resources SET sync_state = jsonb_set(sync_state, '{foldersRepairCount}', '2'::jsonb)
+      WHERE id = ${source.remoteResourceId}::uuid`;
+    source.f.controls.transform = ([name, args, id]) =>
+      name === "Mailbox/changes"
+        ? [name, { ...args, created: [], updated: [], destroyed: [], hasMoreChanges: true, newState: "Mailbox:empty-page" }, id]
+        : [name, args, id];
+    expect((await turn("delta")).result, "a bounded empty continuation commits, without real folder progress").toMatchObject({
+      kind: "delta",
+      result: { status: "committed", hasMore: true, stats: { folders: 0 } },
+    });
+    expect((await state())?.foldersRepairCount, "empty pages cannot turn recurring repairs back into a fifteen-minute loop").toBe(2);
+  }, 60_000);
 
   test("folders: repeated full repairs back off beyond the first fifteen-minute window", async () => {
     await runningScan();

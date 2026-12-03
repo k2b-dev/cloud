@@ -126,8 +126,11 @@ const countUp = async (counter: AccountCounter, remoteResourceId: string, unknow
 };
 const readCounter = async (counter: AccountCounter, remoteResourceId: string, unknown: number): Promise<number> => {
   try {
-    const value = Number((await redis.send("GET", [counterKey(counter, remoteResourceId)])) ?? 0);
-    return Number.isSafeInteger(value) && value >= 0 ? value : unknown;
+    const stored = await redis.send("GET", [counterKey(counter, remoteResourceId)]);
+    if (stored === null) return 0;
+    if (typeof stored !== "string" || !/^\d+$/.test(stored)) return unknown;
+    const value = Number(stored);
+    return Number.isSafeInteger(value) ? value : unknown;
   } catch {
     return unknown;
   }
