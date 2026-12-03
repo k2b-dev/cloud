@@ -2376,9 +2376,9 @@
   visibility: hidden;
 }
 /* FileDrop (approved Notebooks proposal of 03.12.): a place to drop or pick files on the column's text edges, a thin
-   dashed edge rounded like a control, "Drag files here" and a quiet "or Choose files · hint". While files are dragged
-   over it its edge is whole in the app's colour over its tint and it says "Release to attach"; on a touch screen it is
-   the framed "Choose files" and the hint. */
+   dashed edge rounded like a control, "Drag files here" and a quiet "or Choose files · hint", evenly apart. While
+   files are dragged over it its edge is whole in the app's colour over its tint and it says "Release to attach". Its
+   one button is a link in the note; on a touch screen, where nothing is dragged, the framed button above the hint. */
 .k2-ui .k2-file-drop {
   margin: 0 var(--k2-edge);
   min-width: 0;
@@ -2401,12 +2401,7 @@
   font-size: 22px;
   color: var(--k2-subtle);
 }
-.k2-ui .k2-file-drop-zone > .k2-icon[data-name="download"],
-.k2-ui .k2-file-drop-release,
-.k2-ui .k2-file-drop-touch {
-  display: none;
-}
-.k2-ui :is(.k2-file-drop-words, .k2-file-drop-release) {
+.k2-ui .k2-file-drop-words {
   font-weight: 500;
 }
 .k2-ui .k2-file-drop-note {
@@ -2418,56 +2413,70 @@
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
 }
+/* the limit keeps its words together ("bis 50 MB je Datei") */
+.k2-ui .k2-file-drop-hint {
+  white-space: nowrap;
+}
+/* the button as a link in the note: no frame, no room of its own, so the note's gaps are even */
 .k2-ui .k2-file-drop-note > .k2-btn {
   height: auto;
   padding: 0;
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
   font: var(--k2-t-meta);
   font-weight: 500;
+  color: var(--k2-text);
 }
-.k2-ui .k2-file-drop-hint {
-  font: var(--k2-t-meta);
-  color: var(--k2-subtle);
+.k2-ui .k2-file-drop-note > .k2-btn:hover {
+  text-decoration: underline;
 }
-.k2-ui .k2-file-drop-zone[data-dragging] {
+.k2-ui .k2-file-drop-note > .k2-btn > .k2-icon {
+  display: none;
+}
+.k2-ui .k2-file-drop-zone[data-over] {
   border-style: solid;
   border-color: var(--k2-app);
   background: var(--k2-app-tint);
 }
-.k2-ui .k2-file-drop-zone[data-dragging] > .k2-icon[data-name="cloud-upload"],
-.k2-ui .k2-file-drop-zone[data-dragging] > .k2-file-drop-words {
-  display: none;
-}
-.k2-ui .k2-file-drop-zone[data-dragging] > .k2-icon[data-name="download"] {
-  display: block;
+.k2-ui .k2-file-drop-zone[data-over] > .k2-icon {
   color: var(--k2-app);
 }
-.k2-ui .k2-file-drop-zone[data-dragging] > .k2-file-drop-release {
-  display: block;
-}
 /* the way to pick keeps its place while the words change, so nothing moves */
-.k2-ui .k2-file-drop-zone[data-dragging] > .k2-file-drop-note {
+.k2-ui .k2-file-drop-zone[data-over] > .k2-file-drop-note {
   visibility: hidden;
 }
 @media (hover: none) and (pointer: coarse) {
-  .k2-ui .k2-file-drop-zone > :is(.k2-file-drop-words, .k2-file-drop-release, .k2-file-drop-note) {
+  .k2-ui .k2-file-drop-zone > .k2-file-drop-words,
+  .k2-ui .k2-file-drop-note > :is(.k2-file-drop-or, .k2-file-drop-dot) {
     display: none;
   }
-  .k2-ui .k2-file-drop-zone > .k2-file-drop-touch {
-    display: flex;
+  .k2-ui .k2-file-drop-note {
     flex-direction: column;
-    align-items: center;
     gap: 6px;
   }
+  /* the framed button of any v2 Button again */
+  .k2-ui .k2-file-drop-note > .k2-btn {
+    height: var(--k2-h-control);
+    padding: 0 12px;
+    border-color: var(--k2-line-control);
+    background: var(--k2-surface);
+    font: var(--k2-t-row);
+    font-weight: 500;
+  }
+  .k2-ui .k2-file-drop-note > .k2-btn:hover {
+    text-decoration: none;
+  }
+  .k2-ui .k2-file-drop-note > .k2-btn > .k2-icon {
+    display: inline-block;
+  }
 }
-/* FileDropTarget: the whole page takes files; only while they are dragged over the window, its place shows a dashed
-   edge in the app's colour over a light tint, 8 px inside, with what a drop does in a pill in its middle */
+/* FileDropTarget: the whole page takes files; only while they are dragged over the window (and it may take them), its
+   place shows a dashed edge in the app's colour over a light tint, 8 px inside, with what a drop does in a pill */
 .k2-ui .k2-file-target {
-  display: contents;
-}
-.k2-ui .k2-file-target-zone {
   display: none;
 }
-.k2-ui .k2-file-target-zone[data-dragging] {
+.k2-ui .k2-file-target[data-dragging] {
   position: absolute;
   inset: 8px;
   z-index: 5;
@@ -2476,10 +2485,7 @@
   border: 2px dashed var(--k2-app);
   border-radius: var(--k2-r-overlay);
   background: color-mix(in srgb, var(--k2-app) 6%, transparent);
-}
-/* a dialog on top takes the drop (its own FileDrop): the page behind it is inert, and its target stays out of sight */
-.k2-ui [inert] .k2-file-target-zone[data-dragging] {
-  display: none;
+  pointer-events: none;
 }
 .k2-ui .k2-file-target-pill {
   display: inline-flex;

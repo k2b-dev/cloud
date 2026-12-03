@@ -1100,10 +1100,13 @@ screens. Compact buttons keep 28 px.
   hint"; dragged files turn the edge whole in the app's colour and say
   "Zum Anhängen loslassen". On a touch screen it is the framed "Dateien
   auswählen" and the hint. `FileDropTarget`: the whole page takes files
-  (`label`, `onFiles`, `accept`, `disabled`), such as a note that inserts
-  them at the caret; only while files are dragged over the window its
-  place (the nearest positioned part) shows a dashed edge with `label` in
-  a pill.
+  (`label`, `onFiles`, `onReject`, `accept`, `disabled`), such as a note
+  that inserts them at the caret; only while files are dragged over the
+  window its place (the nearest positioned part) shows a dashed edge with
+  `label` in a pill. A drop a `FileDrop` took goes to no target; of two
+  targets the innermost that may take it does; one that is disabled, inert
+  or behind a modal dialog takes nothing. Escape, a drag that ends
+  elsewhere or leaves the window, and a hidden page end the edge.
 - `Slider`: a number on a range: `value`, `onChange` (every step),
   `onCommit` (the drag or key press ended: save here), `min`, `max`,
   `step`, `format` (`Intl.NumberFormat` options, such as percent),

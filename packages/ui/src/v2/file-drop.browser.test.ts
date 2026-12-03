@@ -8,19 +8,23 @@ import { sentVsLive } from "../../test/sent-vs-live";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-file-drop.client";
 import type {} from "../../test/v2-file-drop.fixture";
+import type {} from "../../test/v2-file-drop-dialog.client";
 
-// A place to drop or pick files (`FileDrop`) in an attach dialog, and the whole note's page as one (`FileDropTarget`),
-// test/v2-file-drop.fixture.tsx: dragged files turn the place's edge whole and its words to "Zum Anhängen loslassen",
-// a drop or a pick hands the files over, a kind `accept` rules out is rejected; on a touch screen the place is the
-// framed "Dateien auswählen". The page's target shows only while files are dragged over the window. Rendered on the
-// server and hydrated, in Chromium and WebKit.
+// A place to drop or pick files (`FileDrop`) and the page as one (`FileDropTarget`), test/v2-file-drop.fixture.tsx and
+// test/v2-file-drop-dialog.client.tsx: dragged files turn the place's edge whole and its words to release, a drop or a
+// pick hands the files over, a kind `accept` rules out is rejected (wholly or in part); a drag that ends elsewhere
+// (Escape, dragend, a hidden page, leaving the window) ends the edge; of two page targets the innermost active one
+// takes a drop; behind a modal dialog the page takes nothing; at rest nothing shows the app's colour, also in a
+// dialog on the phone. Rendered on the server and hydrated, in Chromium and WebKit.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
-const testCss =
-  "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; } .k2-pane { position: relative; }";
+const app = "#eab308";
+const appRgb = "rgb(234, 179, 8)";
+const testCss = `html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; } .k2-pane { position: relative; } .k2-ui { --k2-app: ${app}; }`;
 
 let browser: Browser;
 let client: string;
+let dialog: string;
 let server: { html: string; script: string };
 const temp = mkdtempSync(resolve(tmpdir(), "k2-v2-file-drop-"));
 beforeAll(async () => {
@@ -28,14 +32,18 @@ beforeAll(async () => {
   await Bun.write(serverFile, await bundleV2Entry("v2-file-drop.server.tsx", "ssr"));
   const { render }: { render: () => { html: string; script: string } } = await import(serverFile);
   server = render();
-  [client, browser] = await Promise.all([bundleV2Entry("v2-file-drop.client.tsx", "dom"), launchBrowser()]);
+  [client, dialog, browser] = await Promise.all([
+    bundleV2Entry("v2-file-drop.client.tsx", "dom"),
+    bundleV2Entry("v2-file-drop-dialog.client.tsx", "dom"),
+    launchBrowser(),
+  ]);
 }, launchHookMs);
 afterAll(async () => {
   await browser?.close();
   rmSync(temp, { recursive: true, force: true });
 });
 
-const withPage = async (phone: boolean, run: (page: Page) => Promise<void>) => {
+const withPage = async (phone: boolean, run: (page: Page) => Promise<void>, inDialog = false) => {
   const context = await browser.newContext(
     phone ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : { viewport: { width: 1440, height: 800 } },
   );
@@ -44,13 +52,18 @@ const withPage = async (phone: boolean, run: (page: Page) => Promise<void>) => {
   const errors = pageErrors(page);
   try {
     await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${server.script}<style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${server.html}</div></body></html>`,
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${inDialog ? "" : server.script}<style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${inDialog ? "" : server.html}</div></body></html>`,
     );
-    await page.evaluate(() => {
-      window.__k2Sent = document.getElementById("root")!.cloneNode(true);
-    });
-    await page.addScriptTag({ content: client });
-    await page.waitForFunction(() => window.__k2Hydrated === true);
+    if (inDialog) {
+      await page.addScriptTag({ content: dialog });
+      await page.waitForFunction(() => window.__k2Mounted === true);
+    } else {
+      await page.evaluate(() => {
+        window.__k2Sent = document.getElementById("root")!.cloneNode(true);
+      });
+      await page.addScriptTag({ content: client });
+      await page.waitForFunction(() => window.__k2Hydrated === true);
+    }
     await settled(page);
     await run(page);
     expect(errors).toEqual([]);
@@ -75,24 +88,35 @@ const drag = (page: Page, selector: string, files: [string, string][], drop = tr
     [selector, files, drop] as const,
   );
 
-const dropped = (page: Page) => page.evaluate(() => window.__k2Files);
+const received = (page: Page) => page.evaluate(() => window.__k2Files);
+const image: [string, string] = ["Foto.jpg", "image/jpeg"];
+const pageTarget = (page: Page) => page.locator('[data-k2-part="FileDropTarget"]').first();
 
 test("1440 px: dragged files turn the edge whole and the words to release; a drop hands them over", async () => {
   await withPage(false, async (page) => {
     const zone = page.locator(".k2-file-drop-zone");
     await page.getByText("Dateien hierher ziehen", { exact: true }).waitFor({ state: "visible" });
-    expect(await zone.getAttribute("data-dragging")).toBeNull();
     await drag(page, ".k2-file-drop-zone", [["Lageplan.png", "image/png"]], false);
     await page.getByText("Zum Anhängen loslassen", { exact: true }).waitFor({ state: "visible" });
-    const look = await zone.evaluate((element) => ({ border: getComputedStyle(element).borderTopStyle }));
-    expect(look.border).toBe("solid");
+    expect(await zone.evaluate((element) => getComputedStyle(element).borderTopStyle)).toBe("solid");
     await drag(page, ".k2-file-drop-zone", [
       ["Angebot.pdf", "application/pdf"],
       ["Lageplan.png", "image/png"],
     ]);
     await page.waitForFunction(() => window.__k2Files.length > 0);
-    expect(await dropped(page)).toEqual(["drop:Angebot.pdf,Lageplan.png"]);
+    // the place took it; the page's targets around it nothing
+    expect(await received(page)).toEqual(["drop:Angebot.pdf,Lageplan.png"]);
     await page.getByText("Dateien hierher ziehen", { exact: true }).waitFor({ state: "visible" });
+  });
+});
+
+test("1440 px: the note's words stand evenly apart: or, the button, the dot, the hint", async () => {
+  await withPage(false, async (page) => {
+    const gaps = await page.locator(".k2-file-drop-note").evaluate((note) => {
+      const parts = [...note.children].filter((part) => part.getClientRects().length > 0).map((part) => part.getBoundingClientRect());
+      return parts.slice(1).map((part, index) => Math.round(part.left - parts[index]!.right));
+    });
+    expect(gaps).toEqual([4, 4, 4]);
   });
 });
 
@@ -100,35 +124,144 @@ test("1440 px: a kind the place does not take is rejected; picking files hands t
   await withPage(false, async (page) => {
     await drag(page, ".k2-file-drop-zone", [["notes.zip", "application/zip"]]);
     await page.waitForFunction(() => window.__k2Files.length > 0);
-    expect(await dropped(page)).toEqual(["reject:notes.zip"]);
+    expect(await received(page)).toEqual(["reject:notes.zip"]);
     await page
       .locator(".k2-file-drop input[type=file]")
       .setInputFiles([{ name: "Rechnung.pdf", mimeType: "application/pdf", buffer: Buffer.from("x") }]);
     await page.waitForFunction(() => window.__k2Files.length > 1);
-    expect(await dropped(page)).toEqual(["reject:notes.zip", "drop:Rechnung.pdf"]);
+    expect(await received(page)).toEqual(["reject:notes.zip", "drop:Rechnung.pdf"]);
   });
 });
 
-test("390 px, touch: the place is the framed button and the hint, without words about dragging", async () => {
+test("390 px, touch: the place is its one button, framed, above the hint, without words about dragging", async () => {
   await withPage(true, async (page) => {
-    const choose = page.locator(".k2-file-drop-touch .k2-btn");
+    const choose = page.locator(".k2-file-drop-note > .k2-btn");
     await choose.waitFor({ state: "visible" });
-    expect(await choose.getAttribute("data-variant")).toBe("secondary");
+    const look = await choose.evaluate((button) => ({
+      framed: getComputedStyle(button).borderTopColor !== "rgba(0, 0, 0, 0)",
+      tall: Math.round(button.getBoundingClientRect().height) >= 32,
+    }));
+    expect(look).toEqual({ framed: true, tall: true });
     await page.getByText("Dateien hierher ziehen", { exact: true }).waitFor({ state: "hidden" });
     await page.locator(".k2-file-drop-hint").waitFor({ state: "visible" });
+    expect(await page.locator(".k2-file-drop .k2-btn").count()).toBe(1);
   });
 });
 
-test("the whole page takes files: its target shows only while files are dragged, a drop anywhere hands them over", async () => {
+for (const phone of [false, true])
+  test(`${phone ? "390 px" : "1440 px"}, at rest in a dialog: nothing shows the app's colour, the dialog's frame holds no focus`, async () => {
+    await withPage(
+      phone,
+      async (page) => {
+        await page.locator(".k2-file-drop").waitFor({ state: "visible" });
+        const found = await page.evaluate((accent) => {
+          const marked = [...document.querySelectorAll<HTMLElement>("body *")].filter((element) => {
+            if (element.getClientRects().length === 0) return false;
+            const style = getComputedStyle(element);
+            const sides = [
+              [style.borderTopColor, style.borderTopWidth],
+              [style.borderRightColor, style.borderRightWidth],
+              [style.borderBottomColor, style.borderBottomWidth],
+              [style.borderLeftColor, style.borderLeftWidth],
+            ];
+            const edged = sides.some(([color, width]) => color === accent && Number.parseFloat(width!) > 0);
+            const outlined = style.outlineStyle !== "none" && Number.parseFloat(style.outlineWidth) > 0;
+            return edged || outlined;
+          });
+          return {
+            marked: marked.map((element) => `${element.tagName}.${element.className}`),
+            frameFocused: document.activeElement?.classList.contains("k2-dialog") ?? false,
+          };
+        }, appRgb);
+        expect(found).toEqual({ marked: [], frameFocused: false });
+      },
+      true,
+    );
+  });
+
+test("behind a modal dialog the page takes nothing: not a drop on the dialog's place, not one beside it", async () => {
+  await withPage(
+    false,
+    async (page) => {
+      await drag(page, ".k2-file-drop-zone", [image]);
+      await page.waitForFunction(() => window.__k2Files.length > 0);
+      await drag(page, ".k2-dialog .k2-text", [image]);
+      await settled(page);
+      expect(await received(page)).toEqual(["drop:Foto.jpg"]);
+      await pageTarget(page).waitFor({ state: "hidden" });
+    },
+    true,
+  );
+});
+
+test("of two page targets the innermost active one takes a drop; one that is off takes nothing and hands it on", async () => {
   await withPage(false, async (page) => {
-    const target = page.locator(".k2-file-target-zone");
-    await target.waitFor({ state: "hidden" });
-    await drag(page, "body", [["Foto.jpg", "image/jpeg"]], false);
-    await page.getByText("Zum Einfügen an der Cursorstelle loslassen", { exact: true }).waitFor({ state: "visible" });
-    await drag(page, ".k2-pane > .k2-scroll", [["Foto.jpg", "image/jpeg"]]);
-    await page.waitForFunction(() => window.__k2Files.some((entry) => entry.startsWith("page:")));
-    expect(await dropped(page)).toContain("page:Foto.jpg");
-    await target.waitFor({ state: "hidden" });
+    const take = async (selector: string) => {
+      await page.evaluate(() => {
+        window.__k2Files.length = 0;
+      });
+      await drag(page, selector, [image]);
+      await settled(page);
+      return received(page);
+    };
+    expect(await take(".zz-box")).toEqual(["box:Foto.jpg"]);
+    expect(await take(".k2-pane > .k2-scroll > .k2-text")).toEqual(["page:Foto.jpg"]);
+    await page.evaluate(() => window.__k2Off.box(true));
+    expect(await take(".zz-box")).toEqual(["page:Foto.jpg"]);
+    await page.evaluate(() => {
+      window.__k2Off.box(false);
+      window.__k2Off.page(true);
+    });
+    expect(await take(".zz-box")).toEqual(["box:Foto.jpg"]);
+  });
+});
+
+test("the page's target rejects the kinds it does not take, wholly or in part", async () => {
+  await withPage(false, async (page) => {
+    // the box is off, so the page takes what lands on the page
+    await page.evaluate(() => window.__k2Off.box(true));
+    await drag(page, ".k2-pane > .k2-scroll > .k2-text", [["Plan.pdf", "application/pdf"]]);
+    await drag(page, ".k2-pane > .k2-scroll > .k2-text", [
+      ["Foto.png", "image/png"],
+      ["Brief.pdf", "application/pdf"],
+    ]);
+    await settled(page);
+    expect(await received(page)).toEqual(["page-reject:Plan.pdf", "page:Foto.png", "page-reject:Brief.pdf"]);
+  });
+});
+
+test("a drag that ends elsewhere ends the edge: Escape, dragend, a hidden page, leaving the window", async () => {
+  await withPage(false, async (page) => {
+    const over = () => drag(page, ".k2-pane > .k2-scroll > .k2-text", [image], false);
+    const shown = () => pageTarget(page).waitFor({ state: "visible" });
+    const gone = () => pageTarget(page).waitFor({ state: "hidden" });
+    await over();
+    await shown();
+    await page.keyboard.press("Escape");
+    await gone();
+    await over();
+    await shown();
+    await page.evaluate(() => window.dispatchEvent(new DragEvent("dragend", { bubbles: true })));
+    await gone();
+    await over();
+    await shown();
+    await page.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+      document.dispatchEvent(new Event("visibilitychange"));
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
+    });
+    await gone();
+    await over();
+    await shown();
+    await page.evaluate(() =>
+      document.body.dispatchEvent(new DragEvent("dragleave", { bubbles: true, clientX: -1, clientY: 300, relatedTarget: null })),
+    );
+    await gone();
+    // the place's own edge too
+    await drag(page, ".k2-file-drop-zone", [image], false);
+    await page.locator(".k2-file-drop-zone[data-over]").waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator(".k2-file-drop-zone[data-over]").waitFor({ state: "detached" });
   });
 });
 
