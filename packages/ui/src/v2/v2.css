@@ -12785,7 +12785,39 @@
 
 /* Code: a command, a line of code or a program's output in monospace, with its copy button at the top right. Words
    break between words only (each word is a span that keeps whole); a word wider than the line scrolls the block
-   sideways; a wrapped line goes on 2ch further in. The copy button's "Kopiert" stands above it, out of the flow. */
+   sideways; a wrapped line goes on 2ch further in. Where the text goes on beyond an edge (a long word to the right, a
+   terminal's further lines below), that edge fades out while there is more, as the end of a column does (`--k2-fade`):
+   a scroll-driven timeline sets the fade, so a block that does not scroll, or stands at its end, shows none. The
+   copy button tells its outcome in its own place (its sign and its name). */
+@property --k2-codeline-fade-x {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --k2-codeline-fade-y {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes k2-codeline-fade-x {
+  0%,
+  99.9% {
+    /* over the copy button's corner too: no word scrolls under it unseen */
+    --k2-codeline-fade-x: calc(var(--k2-h-control-small) + 20px);
+  }
+  100% {
+    --k2-codeline-fade-x: 0px;
+  }
+}
+@keyframes k2-codeline-fade-y {
+  0%,
+  99.9% {
+    --k2-codeline-fade-y: 32px;
+  }
+  100% {
+    --k2-codeline-fade-y: 0px;
+  }
+}
 .k2-ui .k2-codeline {
   position: relative;
   min-width: 0;
@@ -12807,11 +12839,27 @@
   overflow-wrap: normal;
   word-break: normal;
   tab-size: 2;
+  -webkit-mask-image:
+    linear-gradient(to right, #000 calc(100% - var(--k2-codeline-fade-x)), transparent),
+    linear-gradient(#000 calc(100% - var(--k2-codeline-fade-y)), transparent);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(to right, #000 calc(100% - var(--k2-codeline-fade-x)), transparent),
+    linear-gradient(#000 calc(100% - var(--k2-codeline-fade-y)), transparent);
+  mask-composite: intersect;
+  animation:
+    k2-codeline-fade-x linear both,
+    k2-codeline-fade-y linear both;
+  animation-timeline: scroll(self inline), scroll(self block);
 }
 .k2-ui .k2-codeline:has(> .k2-codeline-copy) > .k2-codeline-text {
   padding-right: calc(var(--k2-h-control-small) + 12px);
 }
+/* the ring stands on the block: the text's fade would mask a ring of its own */
 .k2-ui .k2-codeline-text:focus-visible {
+  outline: none;
+}
+.k2-ui .k2-codeline:has(> .k2-codeline-text:focus-visible) {
   outline: 2px solid var(--k2-blue);
   outline-offset: 2px;
 }
@@ -12838,23 +12886,6 @@
   color: var(--k2-ok);
 }
 .k2-ui .k2-codeline-copy[data-said="failed"] > .k2-btn {
-  color: var(--k2-bad);
-}
-/* above the button, as its hint: it covers no code */
-.k2-ui .k2-codeline-said {
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + 4px);
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: var(--k2-surface);
-  box-shadow: 0 0 0 1px var(--k2-line);
-  font: var(--k2-t-meta);
-  font-weight: 500;
-  color: var(--k2-ok);
-  white-space: nowrap;
-}
-.k2-ui .k2-codeline-copy[data-said="failed"] > .k2-codeline-said {
   color: var(--k2-bad);
 }
 /* a terminal: dark in light and dark, its rows high, scrolling */

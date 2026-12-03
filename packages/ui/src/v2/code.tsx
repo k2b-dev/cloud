@@ -28,8 +28,10 @@ const SAID_MS = 2000;
  * A command, a line of code or a program's output in monospace, with a button that copies it. Words break between
  * words only, as a terminal writes them: a path, an address or a flag (`--json`) always stands whole, and a word wider
  * than the line makes the block scroll sideways instead of breaking it, so nothing reads as two words. A line that
- * wraps goes on a little further in, so a wrapped line never looks like a new one. The copy button says "Kopiert" (or
- * "Nicht kopiert") above itself for two seconds and to assistive technology, in the inherited locale.
+ * wraps goes on a little further in, so a wrapped line never looks like a new one. Where it goes on beyond the block's
+ * edge (a long word, a terminal's earlier or later lines), that edge fades out. After a copy the button shows a tick
+ * (or a warning) for two seconds and is named "Kopiert" (or "Nicht kopiert") as its hint; assistive technology hears
+ * it, all in the inherited locale. Nothing floats over the block and nothing moves.
  */
 export const Code = (props: CodeProps) => {
   const lines = () => props.children.split("\n");
@@ -82,18 +84,11 @@ const CopyCode = (props: { text: string; label: string }) => {
   };
   return (
     <span class="k2-codeline-copy" data-said={said()}>
-      <Show when={said()}>
-        {(state) => (
-          // shown above the button, out of the flow: nothing moves; assistive technology hears `announce`
-          <span class="k2-codeline-said" aria-hidden="true">
-            {state() === "copied" ? t().copied : t().notCopied}
-          </span>
-        )}
-      </Show>
+      {/* the outcome in the button's own place: its sign, and its name as its hint; `announce` says it */}
       <Button
         variant="ghost"
         icon={said() === "copied" ? "check" : said() === "failed" ? "alert-triangle" : "copy"}
-        label={`${t().copy}: ${props.label}`}
+        label={said() === "copied" ? t().copied : said() === "failed" ? t().notCopied : `${t().copy}: ${props.label}`}
         onClick={() => void copy()}
       />
     </span>
