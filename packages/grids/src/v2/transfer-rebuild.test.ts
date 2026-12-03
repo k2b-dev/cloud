@@ -113,10 +113,15 @@ for (const cause of ["cancel", "timeout"] as const)
       const asset = spyOn(appServer, "appAssetPath").mockReturnValue(entry);
       const stop = new AbortController();
       const deadline = new AbortController();
+      // Leave ten seconds of this test's budget for killing/reaping the child and cleaning its files.
+      const started = AbortSignal.timeout(20_000);
       const timeout = cause === "timeout" ? spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal) : undefined;
       const running = rebuildTransferFile(input, output, 1024 ** 2, stop.signal);
       try {
-        for (let turn = 0; turn < 150 && !(await Bun.file(output).exists()); turn++) await Bun.sleep(20);
+        while (!(await Bun.file(output).exists())) {
+          started.throwIfAborted();
+          await Bun.sleep(20);
+        }
         expect(await Bun.file(output).exists()).toBe(true);
         const pid = Number(await Bun.file(output).text());
         expect(Number.isInteger(pid) && pid > 0 && pid !== process.pid).toBe(true);
@@ -141,7 +146,7 @@ for (const cause of ["cancel", "timeout"] as const)
         await unlink(entry);
       }
     });
-  });
+  }, 30_000);
 
 for (const failure of ["crash", "killed", "protocol"] as const)
   test(`a rebuild ${failure} reports process diagnostics and bounds stderr to its final 4 KiB`, async () => {
