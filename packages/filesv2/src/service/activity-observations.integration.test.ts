@@ -1017,5 +1017,13 @@ suite("contact observations with real Filegate and private history", () => {
     );
     // the other person's changes, in this storage and in their own, never become rows of this person
     expect(start?.recent?.map((row) => [row.base.id, row.entry.path, row.what])).toEqual([[baseId, "file.txt", "file.edit"]]);
+    // they stand beside it under "Neu von anderen", both of them, and a snapshot is no link there
+    expect(start?.news?.map((item) => [item.name, item.target])).toEqual(
+      expect.arrayContaining([
+        ["theirs.txt", null],
+        ["bob.txt", null],
+      ]),
+    );
+    expect(start?.news?.some((item) => item.name === "file.txt")).toBe(false);
   });
 });

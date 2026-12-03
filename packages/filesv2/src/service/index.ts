@@ -1168,6 +1168,8 @@ export function createFilesService(
     };
     return { ...current, actor, call };
   }
+  /** Stale favorites a preview of the start page may pass over before it stops checking (see `startMarks`). */
+  const STALE_FAVORITES = 4;
   /** Pointers name a binding; only bases the user can still reach are returned, under their current name. */
   /** What one request knows already about the storages its marks point at, so each is read and checked once. */
   type MarkScope = {
@@ -1186,6 +1188,8 @@ export function createFilesService(
     /** Stop once this many entries are authorized; a preview never checks the whole list. */
     limit = Number.POSITIVE_INFINITY,
     scope?: MarkScope,
+    /** Stop after checking this many marks, readable or not, so stale marks cannot stretch a preview. */
+    attempts = Number.POSITIVE_INFINITY,
   ): Promise<MarkedEntry[]> {
     const state = scope?.state ?? (await context(actor));
     const bases = scope?.bases ?? new Map<string, Promise<Awaited<ReturnType<typeof authorizedBase>> | null>>();
@@ -1194,8 +1198,10 @@ export function createFilesService(
       scope?.bindings ??
       new Map((await deps.bindings.byIds([...new Set(rows.map((row) => row.base_id))])).map((binding) => [binding.id, binding]));
     const output: MarkedEntry[] = [];
+    let tried = 0;
     for (const row of rows) {
-      if (output.length >= limit) break;
+      if (output.length >= limit || tried >= attempts) break;
+      tried++;
       const binding = found.get(row.base_id);
       const item = binding && state.candidates.find((candidate) => sameBinding(binding, candidate));
       if (!item || !binding || binding.lifecycle !== "active") continue;
@@ -2932,9 +2938,15 @@ export function createFilesService(
       const ids = [...new Set([...favoriteRows, ...recentRows].map((row) => row.base_id))];
       const bindingsById = new Map((await deps.bindings.byIds(ids)).map((binding) => [binding.id, binding]));
       const scope: MarkScope = { state, bases: new Map(), bindings: bindingsById };
-      // A count is only ever of favorites that passed the list's own checks, so it is exact or not given at all.
-      const found = await markedEntries(actor, favoriteRows, options.favoritesLimit, scope);
-      const complete = options.favoritesLimit === undefined || found.length < options.favoritesLimit;
+      // A preview checks its row, the one more that says more exist, and STALE_FAVORITES marks whose file is gone or
+      // unreadable now. Each check costs Filegate up to three requests (two stats and an ACL), so the start page asks it
+      // at most (row + 1 + 4) x 3 times however long the list; a list with more stale marks shows fewer tiles there.
+      const attempts = options.favoritesLimit === undefined ? undefined : options.favoritesLimit + STALE_FAVORITES;
+      const found = await markedEntries(actor, favoriteRows, options.favoritesLimit, scope, attempts);
+      // A count is only ever of favorites that passed the list's own checks, so it is exact or not given at all:
+      // exact when every mark was checked and fewer than the limit passed.
+      const complete =
+        options.favoritesLimit === undefined || (found.length < options.favoritesLimit && favoriteRows.length <= (attempts ?? 0));
       return {
         favorites: found,
         favoriteCount: complete ? found.length : null,

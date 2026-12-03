@@ -2451,6 +2451,27 @@ suite("Files service and durable bindings", () => {
       await meter.close();
     }
   });
+  test("a preview of the start page checks a bounded number of favorites, however many of them are stale", async () => {
+    const actor = await user("alice", "ipa");
+    directory("freeipa", "users/alice");
+    const names = Array.from({ length: 12 }, (_, index) => `f${String(index).padStart(2, "0")}.txt`);
+    for (const name of names) directory("freeipa", `users/alice/${name}`, 1001, 2001, "0640", false);
+    const baseId = (await service.bases(testCall(actor))).items[0]!.id;
+    for (const name of names) await service.setFavorite(testCall(actor), { baseId, path: name, favorite: true });
+    // the first nine by name are gone since they were marked: stale favorites ahead of the readable ones
+    for (const name of names.slice(0, 9)) nodes.delete(`freeipa:users/alice/${name}`);
+    scopedMetadata.length = 0;
+    const preview = await service.startMarks(testCall(actor), { favoritesLimit: 6 });
+    const checked = new Set(scopedMetadata.flatMap((call) => (/^users\/alice\/f\d+\.txt$/.test(call.path) ? [call.path] : [])));
+    // the row and its one more (6) and four stale marks: ten checked, never all twelve
+    expect(checked.size).toBe(10);
+    expect(preview.favorites.map((item) => item.entry.path)).toEqual(["f09.txt"]);
+    // fewer tiles than the row, and no number: "Alle anzeigen" stays the way to all of them
+    expect(preview.favoriteCount).toBeNull();
+    const all = await service.startMarks(testCall(actor));
+    expect(all.favorites.map((item) => item.entry.path)).toEqual(["f09.txt", "f10.txt", "f11.txt"]);
+    expect(all.favoriteCount).toBe(3);
+  });
   test("the favorites count of the start page counts only what the list may show, or is not given", async () => {
     const actor = await user("alice", "ipa");
     directory("freeipa", "users/alice");
