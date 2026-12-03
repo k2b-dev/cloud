@@ -603,9 +603,11 @@ export async function importBase(
  */
 export async function rebuildImport(
   paths: { input: string; output: string },
-  /** The base's storage budget; a larger file is refused before SQLite opens it. */
+  /** Bounds both the input file and the rebuilt database, including derived indexes. */
   limits: { bytes: number },
 ): Promise<{ file: string; schema: BaseSchema }> {
+  if (!Number.isSafeInteger(limits.bytes) || limits.bytes <= 0)
+    throw new GridsDbError("the import storage budget must be a positive safe integer", "import");
   if ((await stat(paths.input)).size > limits.bytes) throw new GridsDbError("file exceeds the base's storage budget", "import");
   let src: Database;
   try {
@@ -641,6 +643,13 @@ export async function rebuildImport(
     await destination.close();
     const out = new Database(paths.output);
     try {
+      const pageSize = out.query<{ page_size: number }, []>("PRAGMA page_size").get()!.page_size;
+      const pages = Math.floor(limits.bytes / pageSize);
+      if (pages < 1) throw new GridsDbError("rebuilt file exceeds the base's storage budget", "import_too_large");
+      out.run(`PRAGMA max_page_count = ${pages}`);
+      // This is a new, private scratch file, never published before all checks pass. Discard it
+      // after any error: disabling rollback avoids a second database-sized journal or RAM copy.
+      out.run("PRAGMA journal_mode = OFF");
       out.run("PRAGMA foreign_keys = OFF");
       out.run("PRAGMA temp_store = FILE");
       out.run("PRAGMA mmap_size = 0");
@@ -703,19 +712,20 @@ export async function rebuildImport(
           for (const tr of tableTriggers(t, schema)) out.run(tr.sql);
         }
       });
-      try {
-        tx();
-      } catch (e) {
-        if (e instanceof GridsDbError) throw e;
-        // A copied row that breaks a column rule (CHECK, NOT NULL, UNIQUE, type) refuses the whole file.
-        throw new GridsDbError(`imported rows break a rule: ${(e as Error).message}`, "import");
-      }
+      tx();
       out.run("PRAGMA foreign_keys = ON");
       const fk = out.query("PRAGMA foreign_key_check").get();
       if (fk) throw new GridsDbError("broken references in import", "import");
       reindexSearch(out, schema);
       await verifyRows(schema, async (sql, params = []) => out.query(sql).all(...params) as Row[]);
       return { file: paths.output, schema };
+    } catch (e) {
+      if (e instanceof GridsDbError) throw e;
+      // The page limit also applies to FTS rebuilding after the copy transaction.
+      if (e instanceof Error && "code" in e && e.code === "SQLITE_FULL")
+        throw new GridsDbError("rebuilt file exceeds the base's storage budget", "import_too_large");
+      // A copied row that breaks a column rule (CHECK, NOT NULL, UNIQUE, type) refuses the whole file.
+      throw new GridsDbError(`imported rows break a rule: ${(e as Error).message}`, "import");
     } finally {
       out.close();
     }

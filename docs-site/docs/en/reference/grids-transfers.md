@@ -144,6 +144,11 @@ The main process writes input one chunk at a time and streams the rebuilt
 file into RSQL. Cancellation terminates the worker before deleting its input,
 output and SQLite sidecars; retry starts again from the Postgres chunks.
 
+The rebuilt database, including search indexes and derived tables, has the
+same byte budget as the input. If rebuilding exceeds it, validation fails
+with `import_too_large` before installation. The private output has no
+rollback journal; a failed output is discarded and a retry rebuilds it.
+
 Provide a writable disk-backed temporary directory with space for the input,
 rebuilt output and SQLite sorting files. A memory-backed temporary
 directory counts these files against container memory. An abrupt process kill
