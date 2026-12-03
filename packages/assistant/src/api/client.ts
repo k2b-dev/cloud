@@ -515,10 +515,10 @@ export const assistantApi = {
   },
 
   listMemoryLearningRuns: async (
-    input: { page?: number; perPage?: number; signal?: AbortSignal } = {},
+    input: { before?: string; perPage?: number; signal?: AbortSignal } = {},
   ): Promise<AiMemoryLearningRunPage> => {
     const response = await client["memory-learning-runs"].$get(
-      { query: { page: String(input.page ?? 1), perPage: String(input.perPage ?? 20) } },
+      { query: { ...(input.before ? { before: input.before } : {}), perPage: String(input.perPage ?? 20) } },
       { init: { signal: input.signal } },
     );
     if (!response.ok) throw new Error(await readError(response, "Failed to load personalization learning activity"));

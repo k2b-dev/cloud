@@ -154,6 +154,7 @@ export function createMailV2Reply(props: {
 
   const composer = () => (
     <Composer
+      variant="band"
       label={props.text().replyTo({ name: toLabel() })}
       head={
         <>

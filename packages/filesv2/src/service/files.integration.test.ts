@@ -2693,7 +2693,8 @@ suite("Files service and durable bindings", () => {
       expect(row.favorites).toHaveLength(3);
       expect(row.favoriteCount).toBeNull();
       // the statements do not grow with the entries: one read of the bindings per list, each storage checked once
-      expect(many).toEqual(few);
+      // Favorites and recent marks are read in parallel; pin multiplicity, not their arrival order.
+      expect(many.toSorted()).toEqual(few.toSorted());
       expect(many).toHaveLength(START_MARKS_STATEMENTS);
     } finally {
       await meter.close();
