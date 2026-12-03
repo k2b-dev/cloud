@@ -134,8 +134,11 @@ export default function AssistantPrefsV2(props: {
           onSaved: (skill, created) => {
             notify(text(created ? "Skill created" : "Skill saved"), { status: "ok" });
             setSkillsRefresh((value) => value + 1);
-            // A new Skill gets its own address, so reload and Back find it.
-            if (created) props.onSkill?.(skill.id, { replace: true });
+            // A new Skill gets its own address, so reload and Back find it. The address makes the editor anew, with
+            // the stored Skill as its first picture, so what the person writes next lands in the editor that saves.
+            if (!created) return;
+            skillSeed = { skill, access: null, projects: null };
+            props.onSkill?.(skill.id, { replace: true });
           },
           onDeleted: () => {
             setSkillsRefresh((value) => value + 1);
@@ -400,9 +403,11 @@ export default function AssistantPrefsV2(props: {
                     <Match when={props.tab === "skills"}>
                       <Show
                         when={skillEditor()}
+                        keyed
                         fallback={<SkillsTab refreshKey={skillsRefresh()} onOpenEditor={openEditor} initial={takeSkillsSeed()} />}
                       >
-                        {(editor) => <SkillEditorView editor={editor()} />}
+                        {/* keyed: a new editor (another Skill, or a new Skill once saved) comes with its own view */}
+                        {(editor) => <SkillEditorView editor={editor} />}
                       </Show>
                     </Match>
                     <Match when={props.tab === "system-prompt"}>

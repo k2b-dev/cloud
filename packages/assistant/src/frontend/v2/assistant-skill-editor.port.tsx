@@ -84,8 +84,10 @@ export const createSkillEditor = (options: {
     const [access, projects] = await Promise.all([assistantApi.listSkillAccess(skillId), assistantApi.linkedSkillProjects(skillId)]);
     return { skill, access, projects };
   };
-  // `false` while the seed stands or for a new Skill: the first picture reads nothing.
-  const [reads, setReads] = createSignal<number | false>(creating || options.seed ? false : 0);
+  // `false` while the seed stands or for a new Skill: the first picture reads nothing. A seed without the grants of a
+  // Skill the person manages (the Skill just created) shows at once and reads them.
+  const complete = options.seed && (options.seed.skill.permission !== "admin" || options.seed.access !== null);
+  const [reads, setReads] = createSignal<number | false>(creating || complete ? false : 0);
   const [loaded] = createResource(reads, () => read(options.skillId));
   const [current, setCurrent] = createSignal<SkillEditorSeed | undefined>(options.seed);
   // A resource in error throws when read: every read asks for the error first.
