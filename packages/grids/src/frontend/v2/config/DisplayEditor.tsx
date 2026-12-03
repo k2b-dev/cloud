@@ -6,6 +6,7 @@ import { viewMessages } from "../views/messages";
 import type { V2Display } from "../views/view-model";
 import DisplayScreen, { type DisplayScreenProps } from "./DisplayScreen";
 import type { DisplaySettings } from "./display-model";
+import { latestSave } from "./latest-save";
 
 export type DisplayEditorProps = {
   base: Base;
@@ -51,6 +52,8 @@ export default function DisplayEditor(props: DisplayEditorProps) {
       toast(error instanceof Error ? error.message : t().saveFailed, { status: "bad" });
     }
   };
+  // one save at a time, always the newest settings: a slow older answer never lands after a newer one
+  const saveLatest = latestSave(save);
   return (
     <DisplayScreen
       base={props.base}
@@ -62,7 +65,7 @@ export default function DisplayEditor(props: DisplayEditorProps) {
         props.editable
           ? (settings) => {
               clearTimeout(timer);
-              timer = setTimeout(() => void save(settings), SETTLE_MS);
+              timer = setTimeout(() => void saveLatest(settings), SETTLE_MS);
             }
           : undefined
       }

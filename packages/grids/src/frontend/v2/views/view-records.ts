@@ -1,10 +1,11 @@
 import type { Row } from "../../../engine/base";
 import { type Field, scaleOf, type Table } from "../../../engine/model";
-import type { CalendarEntry } from "../calendar/calendar-model";
+import { type CalendarEntry, dayOf } from "../calendar/calendar-model";
 import { decimalText } from "../exact";
 import { v2Paths } from "../paths";
 import type { TileRecord } from "../tiles/tiles-model";
 import type { V2Display } from "./view-model";
+import { momentOf } from "./week";
 
 /**
  * Records of a page as a view shows them: tiles and calendar entries with every value already in the page's words.
@@ -164,4 +165,17 @@ export function entryOf(row: Row, ctx: RecordsContext): CalendarEntry | null {
     ...(typeof row.revision === "number" ? { revision: row.revision } : {}),
     href: v2Paths.record(ctx.baseId, ctx.table.name, String(row.id)),
   };
+}
+
+/**
+ * What a moved or resized entry writes to its record: each of begin and end in its own field's form, the day in the
+ * person's time zone for a day field, the moment to the second for a field with time (the engine stores no fractions).
+ */
+export function movedValues(table: Table, display: V2Display, next: { start: Date; end: Date }, timeZone: string): Row {
+  const write = (name: string | null, date: Date): Row => {
+    const f = fieldOf(table, name);
+    if (f?.type !== "date") return {};
+    return { [f.name]: f.time ? momentOf(date) : dayOf(date.toISOString(), timeZone) };
+  };
+  return { ...write(display.calendar.start, next.start), ...write(display.calendar.end, next.end) };
 }

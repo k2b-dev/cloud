@@ -176,12 +176,24 @@ export const createView = async (baseId: string, table: string, input: ViewInput
   }
 };
 
+/**
+ * A change of a view: what it names replaces, what it leaves out stays, also inside the settings (a new query keeps the
+ * columns); `columns: null` shows every field again.
+ */
+export type ViewChange = { name?: string; kind?: ViewKind; config?: { query?: string; columns?: string[] | null } };
+
+const mergedConfig = (current: ViewConfig, change: ViewChange["config"]): ViewConfig => {
+  if (!change) return current;
+  const { columns, ...rest } = { ...current, ...change };
+  return { ...rest, ...(columns ? { columns } : {}) };
+};
+
 /** Changes a view's name, kind or settings; what the change leaves out stays. Write is required. */
 export const updateView = async (
   baseId: string,
   table: string,
   view: string,
-  change: Partial<ViewInput>,
+  change: ViewChange,
   caller: BaseCaller,
 ): Promise<Result<V2View>> => {
   if (!VIEW_ID.test(view)) return fail(err.notFound("View"));
@@ -194,7 +206,7 @@ export const updateView = async (
     const next: ViewInput = {
       name: change.name ?? current.name,
       kind: change.kind ?? current.kind,
-      config: change.config ?? current.config,
+      config: mergedConfig(current.config, change.config),
     };
     const issue = await viewIssue(base, t, next);
     if (issue) return fail(err.badInput(issue));

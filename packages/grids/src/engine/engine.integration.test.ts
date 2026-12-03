@@ -26,8 +26,8 @@ suiteFor("rsql")("Grids engine on rsql", () => {
     if (!all.ok) return;
     // Bases and their backups share the prefix.
     for (const ns of all.data) if (ns.name.startsWith(prefix)) await client.namespaces.delete(ns.name);
-    // one request per base and backup, well over a hundred of them
-  }, 60_000);
+    // one request per base and backup: 90 namespaces took 2.1 s on the test VM (03.12.2026), over 5 s under load
+  }, 20_000);
   rulesSuite(host);
   sumsSuite(host);
   propertySuite(host);

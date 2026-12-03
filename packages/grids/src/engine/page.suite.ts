@@ -147,13 +147,40 @@ export function pageSuite(host: Host) {
       expect(seen).toHaveLength(9);
     });
 
-    test("a cursor names its group exactly when the page is grouped, and never comes with an offset", async () => {
+    test("a cursor continues only the order it came from, names its group exactly when grouped, and never comes with an offset", async () => {
       const base = await parts();
       const sort = { field: "qty", direction: "asc" } as const;
-      expect(await code(tablePage(base, "part", { sort, offset: 2, after: { sort: 1, id: 1 } }))).toBe("query");
-      expect(await code(tablePage(base, "part", { sort, group: "kind", after: { sort: 1, id: 1 } }))).toBe("query");
-      expect(await code(tablePage(base, "part", { sort, after: { sort: 1, group: "a", id: 1 } }))).toBe("query");
-      expect(await code(tablePage(base, "part", { sort, after: { sort: 1, id: 0 } }))).toBe("query");
+      const cursor = { field: "qty", direction: "asc", sort: 1, id: 1 } as const;
+      expect(await code(tablePage(base, "part", { sort, after: cursor }))).toBe("ok");
+      expect(await code(tablePage(base, "part", { sort, offset: 2, after: cursor }))).toBe("query");
+      // a cursor of another order would skip records silently: another field, direction or grouping is refused
+      expect(await code(tablePage(base, "part", { sort: { field: "name", direction: "asc" }, after: cursor }))).toBe("query");
+      expect(await code(tablePage(base, "part", { sort: { field: "qty", direction: "desc" }, after: cursor }))).toBe("query");
+      expect(await code(tablePage(base, "part", { sort, group: "kind", after: cursor }))).toBe("query");
+      expect(await code(tablePage(base, "part", { sort, after: { ...cursor, groupField: "kind", group: "a" } }))).toBe("query");
+      expect(await code(tablePage(base, "part", { sort, after: { ...cursor, id: 0 } }))).toBe("query");
+    });
+
+    test("a window bounds a date field beside the filters, from inclusive until exclusive", async () => {
+      const base = await GridsBase.create(
+        host,
+        `pw${n++}`,
+        {
+          version: 1,
+          tables: [{ name: "slot", label: "Termine", fields: [{ name: "at", type: "date", time: true }], rules: {} }],
+        },
+        frozenClock(),
+      );
+      for (const at of ["2026-11-29T22:59:59Z", "2026-11-29T23:00:00Z", "2026-12-06T22:59:59Z", "2026-12-06T23:00:00Z"])
+        await base.insert(anna, "slot", { at });
+      const twenty = Array.from({ length: 20 }, () => ({ field: "at", min: "2000-01-01T00:00:00Z" }));
+      const week = await tablePage(base, "slot", {
+        filters: twenty,
+        window: { field: "at", from: "2026-11-29T23:00:00Z", until: "2026-12-06T23:00:00Z" },
+        sort: { field: "at", direction: "asc" },
+      });
+      expect(week.rows.map((row) => row.at)).toEqual(["2026-11-29T23:00:00Z", "2026-12-06T22:59:59Z"]);
+      expect(await code(tablePage(base, "slot", { window: { field: "id", from: "1", until: "2" } }))).toBe("query");
     });
   });
 }

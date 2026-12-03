@@ -4,7 +4,7 @@ import type { Context } from "hono";
 import { ssr } from "../../../config";
 import type { GridsBase, Row } from "../../../engine/base";
 import type { Table } from "../../../engine/model";
-import { cursorOf, type PageCursor, type PageFilter, tablePage } from "../../../engine/page";
+import { cursorOf, type PageCursor, tablePage } from "../../../engine/page";
 import type { BaseCaller } from "../../../v2/access";
 import { getBase, openEngine, type V2Base } from "../../../v2/bases";
 import { people } from "../../../v2/people";
@@ -19,6 +19,7 @@ import ViewScreen from "./ViewScreen.island";
 import type { ViewKind, ViewSummary } from "./view-kind";
 import type { V2Display, V2View } from "./view-model";
 import { entryOf, type RecordsContext, tileOf } from "./view-records";
+import { weekOf, weekWindow } from "./week";
 
 /**
  * A table's address in Grids v2 (`/:baseId/:tableId`) opens one of its views: the saved view the address names
@@ -50,8 +51,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KIND_OF_ART: Record<string, ViewKind> = { tabelle: "table", kacheln: "tiles", kalender: "calendar" };
 /** Tiles per page: four rows of a wide screen's twelve columns, and an even number for the phone's two. */
 export const TILE_PAGE = 48;
-/** Entries of one week a calendar reads: the operational bound of one week's request. */
+/** Entries of one week a calendar reads per request: the operational bound of one week's request. */
 export const WEEK_ENTRIES = 500;
+/** Page parameters the views own beside the list query; `stand=eigen` says the address holds the whole state. */
+const PAGE_PARAMS = ["view", "art", "woche", "nach", "stand"];
 
 /**
  * The view the address opens, read in one request of the base beside the base itself; null for an address that is
@@ -78,9 +81,13 @@ export async function resolveView<E extends AuthContext>(c: Context<E>): Promise
   const kind = wanted === "calendar" && !display.calendar.start ? "table" : wanted;
   const list = tableListQuery(table, locale);
   const viewQuery = view?.config.query ?? "";
-  // the address's own query wins; an address that names only the view opens the view's query
-  const owned = [...params.keys()].some((name) => !["view", "art", "woche", "nach"].includes(name) && !name.startsWith("_"));
-  const state = list.parse(owned ? params : viewQuery).state;
+  // An address that holds the state (`stand=eigen`, or filters of its own) shows it, also emptied; one that names only
+  // the view opens the view's query, and the page then writes that query into the address (ViewScreen). The state keeps
+  // the open view's key, so the filters' address keeps naming the view.
+  const explicit =
+    params.get("stand") === "eigen" || [...params.keys()].some((name) => !PAGE_PARAMS.includes(name) && !name.startsWith("_"));
+  const parsed = list.parse(explicit ? params : viewQuery).state;
+  const state = { ...parsed, view: view?.id };
   return {
     base: base.data,
     frame: frameBase(base.data, basesMessages.resolve([locale]).t.tables),
@@ -107,15 +114,22 @@ const personIds = (table: Table, rows: Row[]) =>
     ),
   ) as string[];
 
-/** The cursor an address names (`nach`), as JSON text; anything else names none. */
+/** The cursor an address names (`nach`), as JSON text; anything else names none. The engine checks its order. */
 const cursorParam = (text: string | null): PageCursor | undefined => {
   if (!text) return undefined;
   try {
     const value = JSON.parse(text) as Partial<PageCursor>;
     const scalar = (v: unknown) => v === null || ["string", "number", "boolean"].includes(typeof v);
-    return typeof value.id === "number" && scalar(value.sort) && (value.group === undefined || scalar(value.group))
-      ? { sort: value.sort ?? null, ...(value.group === undefined ? {} : { group: value.group }), id: value.id }
-      : undefined;
+    if (typeof value.id !== "number" || typeof value.field !== "string" || (value.direction !== "asc" && value.direction !== "desc"))
+      return undefined;
+    if (!scalar(value.sort) || (value.group !== undefined && !scalar(value.group))) return undefined;
+    return {
+      field: value.field,
+      direction: value.direction,
+      ...(typeof value.groupField === "string" ? { groupField: value.groupField, group: value.group ?? null } : {}),
+      sort: value.sort ?? null,
+      id: value.id,
+    };
   } catch {
     return undefined;
   }
@@ -123,18 +137,6 @@ const cursorParam = (text: string | null): PageCursor | undefined => {
 
 /** Whether a view's query narrows the records (anything beside its order). */
 const filters = (query: string | undefined) => [...new URLSearchParams(query ?? "").keys()].some((name) => name !== "sort");
-
-/** The days of the week that holds `day`, Monday first, as `YYYY-MM-DD`. */
-const weekOf = (day: string) => {
-  const date = new Date(`${day}T12:00:00Z`);
-  date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
-  const shift = (days: number) => {
-    const next = new Date(date);
-    next.setUTCDate(next.getUTCDate() + days);
-    return next.toISOString().slice(0, 10);
-  };
-  return { start: shift(0), end: shift(6), before: shift(-1), after: shift(7) };
-};
 
 /**
  * A view of tiles or a calendar, from the records of its first page or its week. `liveCursor`: where the base's live
@@ -193,35 +195,30 @@ export async function viewScreen<E extends AuthContext>(c: Context<E>, opened: O
     );
   }
 
-  // a week: entries that begin from the day before it to the day after it (a moment's day depends on the time zone),
-  // then those whose day in the person's time zone lies in the week
+  // a week: the entries whose begin lies in it, Monday to Sunday in the person's time zone, bounded before the limit;
+  // a week with more than one request holds says how many and loads the rest in bounded steps (ViewScreen)
   const timeZone = getTimeZone(c);
   const now = new Date().toISOString();
   const asked = params.get("woche");
   const week = weekOf(asked && /^\d{4}-\d{2}-\d{2}$/.test(asked) ? asked : dayOf(now, timeZone));
   const start = opened.display.calendar.start!;
-  const range: PageFilter = { field: start, min: week.before, max: `${week.after}~` };
-  const page = await tablePage(opened.engine, opened.table.name, {
+  const weekQuery = {
     ...query,
-    filters: [...(query.filters ?? []).slice(0, 19), range],
-    sort: { field: start, direction: "asc" },
-    group: undefined,
-    limit: WEEK_ENTRIES,
-  });
+    window: weekWindow(opened.table, start, week, timeZone),
+    sort: { field: start, direction: "asc" as const },
+  };
+  const page = await tablePage(opened.engine, opened.table.name, { ...weekQuery, limit: WEEK_ENTRIES });
   const named = await people(personIds(opened.table, page.rows));
-  const entries = page.rows.flatMap((row) => {
-    const entry = entryOf(row, context(page, named));
-    if (!entry) return [];
-    const day = entry.allDay ? entry.start.slice(0, 10) : dayOf(entry.start, timeZone);
-    return day >= week.start && day <= week.end ? [entry] : [];
-  });
+  const entries = page.rows.flatMap((row) => entryOf(row, context(page, named)) ?? []);
+  const last = page.rows.at(-1);
+  const more = last && page.matching > page.rows.length ? { matching: page.matching, next: cursorOf(weekQuery, last) } : undefined;
   return () => (
     <Layout c={c} fullWidth ui="v2" headTitle="page" title={opened.table.label}>
       <ViewScreen
         {...common}
         views={summaries({ total: page.total })}
         kind="calendar"
-        calendar={{ week: week.start, now, timeZone, entries }}
+        calendar={{ week: week.start, now, timeZone, entries, ...(more ? { more } : {}) }}
       />
     </Layout>
   );

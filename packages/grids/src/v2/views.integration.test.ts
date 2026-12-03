@@ -7,13 +7,16 @@ import { Hono } from "hono";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { applySchema } from "../engine/schema-change";
 import { resolveView, viewScreen } from "../frontend/v2/views/page";
+import { movedValues } from "../frontend/v2/views/view-records";
 import { testUuid } from "../integration-test-utils";
 import { type BaseCaller, grantBaseAccess } from "./access";
-import { createBase, deleteBase } from "./bases";
-import { createRecord } from "./records";
+import { createBase, deleteBase, openEngine } from "./bases";
+import { actorIdOf } from "./people";
+import { createRecord, updateRecord } from "./records";
 import { addTable, changeFields } from "./tables";
-import { createView, deleteView, displayTab, listViews, setDisplay, updateView } from "./views";
+import { createView, deleteView, displayTab, listViews, setDisplay, updateView, VIEWS_MAX } from "./views";
 
 const baseTest = testFor("database", "valkey", "rsql");
 
@@ -241,5 +244,168 @@ describe("Grids v2 views and display", () => {
     } finally {
       await meter.close();
     }
+  });
+
+  baseTest("Write saves, renames and removes views but not the display; a rename keeps the columns; a table keeps 50", async () => {
+    const { id } = await workshop();
+    const clara = person(testUuid(), "Clara");
+    await sql`INSERT INTO auth.users (id, uid, provider, profile, display_name, given_name, sn)
+      VALUES (${clara.user.id}::uuid, ${clara.user.uid}, 'local', 'user', ${clara.user.displayName}, ${clara.user.givenname}, ${clara.user.sn})`;
+    must(
+      await grantBaseAccess({ baseId: id, principal: { type: "user", userId: clara.user.id }, permission: "write", caller: anna.caller }),
+    );
+    const mine = must(
+      await createView(
+        id,
+        "teile",
+        { name: "Claras", kind: "table", config: { query: "sort=name.asc", columns: ["name", "bestand"] } },
+        clara.caller,
+      ),
+    );
+    // a new query or name keeps what the change leaves out, the columns too
+    const renamed = must(await updateView(id, "teile", mine.id, { name: "Lager", config: { query: "lagerort=Regal+B" } }, clara.caller));
+    expect(renamed.config).toEqual({ query: "lagerort=Regal+B", columns: ["name", "bestand"] });
+    expect(must(await updateView(id, "teile", mine.id, { config: { columns: null } }, clara.caller)).config).toEqual({
+      query: "lagerort=Regal+B",
+    });
+    const shown = must(await listViews(id, "teile", clara.caller));
+    expect(status(await setDisplay(id, "teile", shown.display, clara.caller))).toBe(403);
+    must(await deleteView(id, "teile", mine.id, clara.caller));
+
+    for (let n = 1; n <= VIEWS_MAX; n++)
+      must(await createView(id, "teile", { name: `Ansicht ${n}`, kind: "table", config: {} }, clara.caller));
+    const full = await createView(id, "teile", { name: "Eine zu viel", kind: "table", config: {} }, clara.caller);
+    expect(full.ok ? "ok" : [full.error.status, full.error.code]).toEqual([409, "VIEWS_FULL"]);
+    expect(must(await listViews(id, "teile", clara.caller)).views).toHaveLength(VIEWS_MAX);
+  });
+
+  baseTest("a moved calendar entry writes what the records API takes; a rule or an older revision refuses it", async () => {
+    const base = must(await createBase({ name: "Termine" }, anna.caller));
+    created.push(base.id);
+    const id = base.id;
+    let version = must(
+      await addTable(id, { version: base.schemaVersion, name: "Termine", recordName: "Termin" }, anna.caller),
+    ).schemaVersion;
+    version = must(
+      await changeFields(
+        id,
+        "termine",
+        {
+          version,
+          fields: [
+            { id: "titel", name: "Titel", type: "text" },
+            { id: "beginn", name: "Beginn", type: "date", time: true },
+            { id: "ende", name: "Ende", type: "date", time: true },
+          ],
+        },
+        anna.caller,
+      ),
+    ).schemaVersion;
+    // a rule of the table: appointments lie before the weekend
+    const engine = must(await openEngine(id));
+    await applySchema(
+      engine,
+      { id: actorIdOf(anna.caller.accessSubject) },
+      {
+        ...engine.schema,
+        tables: engine.schema.tables.map((t) =>
+          t.name === "termine"
+            ? {
+                ...t,
+                rules: {
+                  ...t.rules,
+                  checks: [
+                    {
+                      name: "werktags",
+                      when: { op: "lt", args: [{ ref: "beginn" }, { text: "2026-12-05T00:00:00Z" }] },
+                      message: "Termine liegen vor dem Wochenende.",
+                    },
+                  ],
+                },
+              }
+            : t,
+        ),
+      },
+      { expectVersion: engine.schema.version, backupName: `${id}-werktags` },
+    );
+    const table = must(await openEngine(id)).schema.tables.find((t) => t.name === "termine")!;
+    const display = {
+      ...must(await listViews(id, "termine", anna.caller)).display,
+      calendar: { start: "beginn", end: "ende", color: null },
+    };
+    must(await setDisplay(id, "termine", display, anna.caller));
+    const made = must(
+      await createRecord(id, "termine", { titel: "Inspektion", beginn: "2026-12-01T08:00:00Z", ende: "2026-12-01T09:00:00Z" }, anna.caller),
+    ).record;
+    const record = String(made.id);
+    const revision = Number(made.revision);
+    const at = (start: string, end: string) => ({ start: new Date(start), end: new Date(end) });
+
+    // the browser's moments carry milliseconds; the engine refuses them, so the screen writes them to the second
+    const raw = await updateRecord(
+      id,
+      "termine",
+      record,
+      { revision, values: { beginn: new Date("2026-12-02T10:00:00Z").toISOString() } },
+      anna.caller,
+    );
+    expect(raw.ok ? 200 : raw.error.status).toBe(400);
+    const moved = must(
+      await updateRecord(
+        id,
+        "termine",
+        record,
+        { revision, values: movedValues(table, display, at("2026-12-02T10:00:00.000Z", "2026-12-02T11:30:00.000Z"), "Europe/Berlin") },
+        anna.caller,
+      ),
+    ).record;
+    expect([moved.beginn, moved.ende]).toEqual(["2026-12-02T10:00:00Z", "2026-12-02T11:30:00Z"]);
+
+    const weekend = await updateRecord(
+      id,
+      "termine",
+      record,
+      {
+        revision: Number(moved.revision),
+        values: movedValues(table, display, at("2026-12-05T10:00:00.000Z", "2026-12-05T11:00:00.000Z"), "Europe/Berlin"),
+      },
+      anna.caller,
+    );
+    expect(weekend.ok ? "ok" : [weekend.error.status, weekend.error.code]).toEqual([400, "CHECK"]);
+    const stale = await updateRecord(
+      id,
+      "termine",
+      record,
+      { revision, values: movedValues(table, display, at("2026-12-03T10:00:00.000Z", "2026-12-03T11:00:00.000Z"), "Europe/Berlin") },
+      anna.caller,
+    );
+    expect(stale.ok ? "ok" : [stale.error.status, stale.error.code]).toEqual([409, "RECORD_CHANGED"]);
+  });
+
+  baseTest("an address that names only the view opens its query; one that holds the state shows it, also emptied", async () => {
+    const { id } = await workshop();
+    const regal = must(
+      await createView(id, "teile", { name: "Regal B", kind: "tiles", config: { query: "lagerort=Regal+B" } }, anna.caller),
+    );
+    const seen: { filters?: unknown; view?: string } = {};
+    const pages = new Hono<AuthContext>()
+      .use("*", async (c, next) => {
+        c.set("actor", anna.caller.actor);
+        c.set("accessSubject", anna.caller.accessSubject);
+        await next();
+      })
+      .get("/:baseId/:tableId", async (c) => {
+        const view = await resolveView(c);
+        if (!view || view instanceof Response) return c.text("none", 404);
+        Object.assign(seen, { filters: view.state.filters, view: view.state.view });
+        return c.text("ok");
+      });
+    await pages.request(`/${id}/teile?view=${regal.id}`);
+    expect(seen).toEqual({ filters: { lagerort: ["Regal B"] }, view: regal.id });
+    // the filters removed: the address says it holds the state, so a reload shows no filter and still the view
+    await pages.request(`/${id}/teile?view=${regal.id}&stand=eigen`);
+    expect(seen).toEqual({ filters: {}, view: regal.id });
+    await pages.request(`/${id}/teile?view=${regal.id}&stand=eigen&lagerort=Regal+A`);
+    expect(seen).toEqual({ filters: { lagerort: ["Regal A"] }, view: regal.id });
   });
 });

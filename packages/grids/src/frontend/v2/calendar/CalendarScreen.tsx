@@ -1,5 +1,5 @@
 import { Calendar, type CalendarEvent } from "@k2b/ui";
-import { Canvas, Pane, useLocale } from "@k2b/ui/v2";
+import { Canvas, Notice, Pane, useLocale } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
 import KindSwitch from "../views/KindSwitch";
 import { viewMessages } from "../views/messages";
@@ -31,6 +31,8 @@ export type CalendarScreenProps = {
    * entry where it was, and the message names the rule (wired with the records API, slice 6b).
    */
   onMove?: (id: string, next: { start: Date; end: Date }) => void;
+  /** A week with more entries than one request holds: how many show, and the way to the next ones while allowed. */
+  more?: { text: string; load?: { label: string; onClick: () => void } };
 };
 
 /**
@@ -72,6 +74,13 @@ export default function CalendarScreen(props: CalendarScreenProps) {
 
   return (
     <Pane label={props.table.name} scrollKey={`grids-calendar-${props.view}`}>
+      <Show when={props.more}>
+        {(more) => (
+          <Notice tone="warn" actions={more().load ? [{ label: more().load!.label, onClick: more().load!.onClick }] : undefined}>
+            {more().text}
+          </Notice>
+        )}
+      </Show>
       <Canvas label={props.table.name} height="fill">
         <div class="gc">
           <div class="gc-week">

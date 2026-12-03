@@ -1,6 +1,6 @@
 import { Button, Canvas, Empty, FilterBar, type FilterBarViews, Pane, useLocale } from "@k2b/ui/v2";
 import type { ListQuery, ListQueryField, ListQueryState } from "@k2b/ui/v2/list-query";
-import { Show } from "solid-js";
+import { type JSX, Show } from "solid-js";
 import { viewMessages } from "../views/messages";
 import TileGrid from "./TileGrid";
 import type { TileRecord } from "./tiles-model";
@@ -26,12 +26,14 @@ export type TilesScreenProps<F extends Record<string, ListQueryField>, S extends
   /** Saving the filters and order as the open view, or as a new one. */
   views?: FilterBarViews;
   current?: string;
+  /** The view's head (`ViewBar`): with the filters under it one block with one line, as the mockup's head. */
+  head?: JSX.Element;
 };
 
 /**
  * A table's view as tiles (mockup `cloud-dev/grids-v2-neu` v19, part 2, "Werkstatt › Ersatzteile"): the view's
  * filters in a row of their own (`FilterBar`), then the records as cards with picture, title and up to three fields,
- * as the table's "Darstellung › Kacheln" chose. The head above it is `ViewBar` in the frame's head. The cards are the
+ * as the table's "Darstellung › Kacheln" chose. The head is `ViewBar` in the pane's head, one block with the filters. The cards are the
  * mockup's markup and CSS (`styles/grids-tiles.port.css`).
  */
 export default function TilesScreen<F extends Record<string, ListQueryField>, S extends string, G extends string>(
@@ -45,6 +47,7 @@ export default function TilesScreen<F extends Record<string, ListQueryField>, S 
     <Pane
       label={props.table.name}
       scrollKey={`grids-tiles-${props.view}`}
+      head={props.head}
       status={
         <FilterBar
           query={props.query}

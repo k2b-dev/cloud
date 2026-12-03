@@ -28,18 +28,39 @@ export type PageQuery = {
    * row of the page before gave them. Records written in between do not move what comes next. Not with `offset`.
    */
   after?: PageCursor;
+  /**
+   * The page's own bound on a date field, beside the person's filters and not counted with them: from `from`
+   * (inclusive) until `until` (exclusive), such as the week a calendar shows.
+   */
+  window?: { field: string; from: string; until: string };
   limit?: number;
 };
 
-export type PageCursor = { sort: Scalar; group?: Scalar; id: number };
+/**
+ * Where a page continues: the order it belongs to (sort field and direction, grouping) and the last record's place in
+ * it. A cursor of another order is refused, so it never skips records silently.
+ */
+export type PageCursor = {
+  field: string;
+  direction: "asc" | "desc";
+  groupField?: string;
+  sort: Scalar;
+  group?: Scalar;
+  id: number;
+};
 type Scalar = string | number | boolean | null;
 
 /** Where the next page begins after `row` of a page asked with `query`. */
-export const cursorOf = (query: Pick<PageQuery, "sort" | "group">, row: Row): PageCursor => ({
-  sort: (row[query.sort?.field ?? "id"] ?? null) as Scalar,
-  ...(query.group ? { group: (row[query.group] ?? null) as Scalar } : {}),
-  id: Number(row.id),
-});
+export const cursorOf = (query: Pick<PageQuery, "sort" | "group">, row: Row): PageCursor => {
+  const sort = query.sort ?? { field: "id", direction: "desc" as const };
+  return {
+    field: sort.field,
+    direction: sort.direction,
+    ...(query.group ? { groupField: query.group, group: (row[query.group] ?? null) as Scalar } : {}),
+    sort: (row[sort.field] ?? null) as Scalar,
+    id: Number(row.id),
+  };
+};
 
 export type PageGroup = { key: unknown; count: number; sums: Record<string, number> };
 export type Page = {
@@ -136,6 +157,12 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
     if (!ends.length) refuse("a range names a minimum or a maximum");
     return `(${ends.join(" AND ")})`;
   });
+  if (query.window !== undefined) {
+    const c = col(query.window.field);
+    if (c.kind !== "date") refuse(`${c.name} is no date`);
+    if (!query.window.from || !query.window.until || query.window.from > query.window.until) refuse("a window runs from before until");
+    where.push(`(${q(c.name)} >= ${bind(query.window.from)} AND ${q(c.name)} < ${bind(query.window.until)})`);
+  }
   if (query.search !== undefined) {
     if (!query.search || query.search.length > TEXT_MAX) refuse(`a search has 1 to ${TEXT_MAX} characters`);
     if (!t.rules.search?.length) refuse(`${table} has no search`);
@@ -159,6 +186,8 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
   if (after !== undefined) {
     if (query.offset) refuse("a page continues after a record or at an offset, not both");
     if (!Number.isSafeInteger(after.id) || after.id < 1) refuse("a cursor names a record id");
+    if (after.field !== sortColumn.name || after.direction !== sort.direction || after.groupField !== group?.name)
+      refuse("a cursor continues the order it came from");
     if (!!group !== (after.group !== undefined)) refuse("a cursor names its group exactly when the page is grouped");
     const key = (column: string, asc: boolean, value: Scalar) => {
       keys.push({ expr: `(${q(column)} IS NULL)`, asc: true, value: value === null ? 1 : 0 });

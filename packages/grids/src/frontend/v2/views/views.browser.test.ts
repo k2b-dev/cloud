@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { launchHookMs } from "../../../../../ui/test/browser";
+import { PART_ROWS } from "../_fixtures/views";
 import { axeViolations, expectClean, open, phone, shoot, start, stop, wide } from "../_harness/lane-b.browser-page";
 
 // A real table's views in a real browser (slice 8): engine rows of "Werkstatt › Ersatzteile" and "› Termine" through
@@ -62,4 +63,29 @@ describe("a real table's views", () => {
         await context.close();
       }
     }, 90_000);
+
+  test("a changed filter keeps the view in the address, and back returns to the view's filter", async () => {
+    const { context, tab, errors } = await open(wide, "/app/grids/v2/werkstatt/ersatzteile/view-tiles");
+    try {
+      // the records API, as the base answers: the same parts for any query
+      const answer = { rows: PART_ROWS, total: 642, matching: PART_ROWS.length, groups: [], titles: {}, people: {} };
+      await tab.route("**/api/grids/v2/bases/**", (route) => route.fulfill({ json: answer }));
+      const search = () => new URLSearchParams(new URL(tab.url()).search);
+      await tab.locator("[data-k2-canvas] .gk-grid .gk-card").first().waitFor();
+      // the address that named only the view now holds its state
+      expect([search().get("view"), search().get("stand"), search().get("lagerort")]).toEqual(["1", "eigen", "Regal B"]);
+      await tab.getByRole("button", { name: "Filter Lagerort entfernen" }).click();
+      await tab.waitForFunction(() => !new URLSearchParams(location.search).has("lagerort"));
+      expect([search().get("view"), search().get("stand")]).toEqual(["1", "eigen"]);
+      await tab.goBack();
+      await tab.waitForFunction(() => new URLSearchParams(location.search).get("lagerort") === "Regal B");
+      await tab.getByRole("button", { name: "Filter Lagerort entfernen" }).waitFor();
+      await tab.goForward();
+      await tab.waitForFunction(() => !new URLSearchParams(location.search).has("lagerort"));
+      expect(search().get("view")).toBe("1");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
 });

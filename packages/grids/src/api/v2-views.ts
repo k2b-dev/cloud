@@ -88,7 +88,17 @@ const v2ViewsApi = new Hono<AuthContext>()
       responses: { 200: jsonResponse(ViewSchema, "The view after the change"), ...errors },
     }),
     v("param", ViewParam),
-    v("json", z.object({ name: ViewName.optional(), kind: Kind.optional(), config: ConfigSchema.optional() }).strict()),
+    v(
+      "json",
+      z
+        .object({
+          name: ViewName.optional(),
+          kind: Kind.optional(),
+          // what the change names replaces, the rest stays; `columns: null` shows every field again
+          config: ConfigSchema.extend({ columns: z.array(name).max(200).nullable().optional() }).optional(),
+        })
+        .strict(),
+    ),
     async (c) => {
       const { id, table, view } = c.req.valid("param");
       return respond(c, await updateView(id, table, view, c.req.valid("json"), caller(c)));
