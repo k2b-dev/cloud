@@ -881,7 +881,11 @@ hours (`from`, `to`, `now` from the server, `spans` with `start`, `end`,
 - `Avatar`: a `Person`; the place sets the size. With `image` the picture
   lies over the initials: while it loads and when it fails the initials
   show, and nothing moves. Beside the name (`RecordHead`, a `Button`) the
-  avatar is decoration and says nothing a second time.
+  avatar is decoration and says nothing a second time. A `Row` of two or
+  three lines that a person leads gives the avatar 32 px by itself. Where no
+  v2 place sets its size, such as a ported table whose row has two lines on
+  the phone, `lines={2}` (or 3) says what it leads and takes those 32 px; the
+  port shows the avatar of the lines it has.
 - `Dot`: a small round dot of a state: an unread row, something new behind
   a switcher. `status` is a state, `app` (the app's colour) or `new`;
   `label` names it for assistive technology ("Ungelesen"). Without a label
