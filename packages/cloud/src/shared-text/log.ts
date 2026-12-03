@@ -106,6 +106,8 @@ const define = (
     async ready(): Promise<void> {
       await topic().ready();
       await lifecycleHandle?.().ready();
+      await writer().ready();
+      await admission().ready();
     },
     topic,
     writer,
