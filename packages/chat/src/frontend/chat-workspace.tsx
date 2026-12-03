@@ -3561,7 +3561,8 @@ export function ChatWorkspaceView(
     };
   };
   const v2List = (): ChatListModel => {
-    const restoreKey = `chat-list:${archived() ? "archive" : filter()}`;
+    // names what the list shows: the panel's or the page's list, and which of its views (the place lives under this alone)
+    const restoreKey = `chat-list:${props.embedded ? "panel" : "page"}:${archived() ? "archive" : filter()}`;
     if (archived()) return { rows: listRows(), empty: t().archiveEmpty, paging: listPaging, restoreKey, lead: panelLead() };
     const rest = listRows().filter((row) => row.pinnedRank === null && row.kind !== "system");
     // In the panel the discussion about the host page's place stands first, as "This page"; the list leaves it out.

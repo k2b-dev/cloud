@@ -57,7 +57,7 @@ export type ChatListModel = {
   empty?: string;
   /** The way to more rows at its end, one continuation for the chats' pages and then the discussions'; made once. */
   paging?: VirtualPaging;
-  /** Where the list keeps its scroll for a reload or Back: one per list (all, unread, archive). */
+  /** Names what the list shows, for its scroll on reload and Back: the panel's or the page's list and its view. */
   restoreKey: string;
   /** A row before the chats in the same form, such as the panel's "This page": the place of the host page. */
   lead?: { title: string; line: string; href: string; onNavigate: OnNavigate };
