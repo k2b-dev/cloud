@@ -19,11 +19,13 @@ import {
   tableTriggers,
 } from "./ddl";
 import {
+  auditFileRefs,
   copyFiles,
   FILE_CHUNK,
   FILE_HASH,
   type FileInput,
   type FileMetadata,
+  fileHashSql,
   fileIndexes,
   fileTables,
   fileTableTriggers,
@@ -88,7 +90,7 @@ export class GridsBase {
   /** Open an existing base: its schema is read from the file and checked like any schema from outside. */
   static async open(store: BaseStore, clock: () => string) {
     const [row] = await store.query(
-      "SELECT value, (SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name IN ('grids_context_schema', 'grids_context_retired')) = 2 AS guarded, (SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name GLOB 'grids_*_record_id') AS identities, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'retired') AS retired, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'files' AND value = '1') AS files FROM grids_meta WHERE key = 'schema'",
+      "SELECT value, (SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name IN ('grids_context_schema', 'grids_context_retired')) = 2 AS guarded, (SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name GLOB 'grids_*_record_id') AS identities, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'retired') AS retired, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'files' AND value = '2') AS files FROM grids_meta WHERE key = 'schema'",
     );
     if (!row) throw new GridsDbError("not a Grids base", "not_found");
     // A retired generation is a backup now, or a restore that stopped before the switch: the caller looks again.
@@ -109,8 +111,29 @@ export class GridsBase {
         ...schema.tables.flatMap((t) => [...fileIndexes(t), ...fileTableTriggers(t).map((tr) => tr.sql)]),
       ].map((sql) => ({ sql: sql.replace(/^CREATE (TABLE|INDEX|TRIGGER) /, "CREATE $1 IF NOT EXISTS ") }));
       for (let at = 0; at < statements.length; at += 100) await store.transaction(statements.slice(at, at + 100));
+      // Rebuild expression indexes from the previous preview; their filename and coverage rules changed.
+      for (const t of schema.tables)
+        for (const f of t.fields.filter((f) => f.type === "file"))
+          await store.transaction([
+            { sql: `DROP INDEX IF EXISTS ${q(`grids_${t.name}_${f.name}_file`)}` },
+            { sql: fileIndexes(t).find((sql) => sql.includes(q(`grids_${t.name}_${f.name}_file`)))! },
+          ]);
+      let after = 0;
+      for (;;) {
+        const page = await store.query("SELECT id FROM grids_audit WHERE id > ? ORDER BY id LIMIT 1000", [after]);
+        if (!page.length) break;
+        const last = Number(page.at(-1)!.id);
+        await store.transaction([{ sql: auditFileRefs("a.id > ? AND a.id <= ?"), params: [after, last, after, last] }]);
+        after = last;
+      }
+      // Old staged blocks have no reliable start time. Mark them now rather than guessing an age.
       await store.transaction([
-        { sql: "INSERT INTO grids_meta (key, value) VALUES ('files', '1') ON CONFLICT (key) DO UPDATE SET value = '1'" },
+        {
+          sql: "INSERT OR IGNORE INTO grids_file_uploads SELECT sha256, strftime('%Y-%m-%dT%H:%M:%fZ','now'), 'system:preview-upgrade' FROM grids_file_chunks WHERE NOT EXISTS (SELECT 1 FROM grids_files WHERE grids_files.sha256 = grids_file_chunks.sha256) GROUP BY sha256",
+        },
+      ]);
+      await store.transaction([
+        { sql: "INSERT INTO grids_meta (key, value) VALUES ('files', '2') ON CONFLICT (key) DO UPDATE SET value = '2'" },
       ]);
     }
     return new GridsBase(store, schema, clock);
@@ -164,10 +187,23 @@ export class GridsBase {
   }
 
   /** A bounded block of an unpublished file; services check Write and compute its sha256 before staging. */
-  async stageFileChunk(actor: Actor, input: { sha256: string; n: number; bytes: Uint8Array }) {
-    if (!FILE_HASH.test(input.sha256) || !Number.isSafeInteger(input.n) || input.n < 0 || input.bytes.byteLength > FILE_CHUNK)
+  async stageFileChunk(actor: Actor, input: { sha256: string; n: number; bytes: Uint8Array; maxBytes: number }) {
+    if (
+      !FILE_HASH.test(input.sha256) ||
+      !Number.isSafeInteger(input.maxBytes) ||
+      input.maxBytes < 0 ||
+      !Number.isSafeInteger(input.n) ||
+      input.n < 0 ||
+      input.n >= Math.max(1, Math.ceil(input.maxBytes / FILE_CHUNK)) ||
+      input.bytes.byteLength > FILE_CHUNK ||
+      input.n * FILE_CHUNK + input.bytes.byteLength > input.maxBytes
+    )
       throw new GridsDbError("invalid file block", "file");
     await this.write(GRIDS, actor, [
+      {
+        sql: `INSERT INTO grids_file_uploads (sha256, started_at, started_by) VALUES (?, ${NOW}, ${ACTOR}) ON CONFLICT (sha256) DO NOTHING`,
+        params: [input.sha256],
+      },
       {
         sql: "INSERT INTO grids_file_chunks (sha256, n, data) VALUES (?, ?, unhex(?)) ON CONFLICT (sha256, n) DO NOTHING",
         params: [input.sha256, input.n, Buffer.from(input.bytes).toString("hex")],
@@ -218,6 +254,53 @@ export class GridsBase {
       [sha256, n],
     );
     return row ? new Uint8Array(Buffer.from(String(row.data), "hex")) : null;
+  }
+
+  /** Write-authorized upload service verifies the hash of stored blocks before publication. */
+  async readStagedFileChunk(sha256: string, n: number): Promise<Uint8Array | null> {
+    if (!FILE_HASH.test(sha256) || !Number.isSafeInteger(n) || n < 0) throw new GridsDbError("invalid file block", "file");
+    const [row] = await this.store.query("SELECT hex(data) AS data FROM grids_file_chunks WHERE sha256 = ? AND n = ?", [sha256, n]);
+    return row ? new Uint8Array(Buffer.from(String(row.data), "hex")) : null;
+  }
+
+  /** Maintenance caller chooses an expiry cutoff and coordinates active uploads. One atomic hash batch. */
+  async sweepStagedFiles(actor: Actor, input: { olderThan: string; limit?: number }): Promise<number> {
+    const limit = input.limit ?? PAGE;
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > PAGE_MAX || !Number.isFinite(Date.parse(input.olderThan)))
+      throw new GridsDbError("invalid staged file sweep", "file");
+    const cutoff = new Date(input.olderThan).toISOString();
+    const hashes =
+      "SELECT u.sha256 FROM grids_file_uploads u WHERE u.started_at < ? AND NOT EXISTS (SELECT 1 FROM grids_files f WHERE f.sha256 = u.sha256) ORDER BY u.started_at, u.sha256 LIMIT ?";
+    const results = await this.write(GRIDS, actor, [
+      { sql: `DELETE FROM grids_file_chunks WHERE sha256 IN (${hashes})`, params: [cutoff, limit] },
+      { sql: `DELETE FROM grids_file_uploads WHERE sha256 IN (${hashes})`, params: [cutoff, limit] },
+    ]);
+    return results[1]?.changes ?? 0;
+  }
+
+  /** One page of headers, with indexed live/history reference checks. Locked/history content stays retained. */
+  async collectUnusedFiles(
+    actor: Actor,
+    input: { after?: string; limit?: number } = {},
+  ): Promise<{ after: string | null; removed: number }> {
+    const limit = input.limit ?? PAGE;
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > PAGE_MAX || (input.after !== undefined && !FILE_HASH.test(input.after)))
+      throw new GridsDbError("invalid file collection page", "file");
+    const page = "SELECT sha256 FROM grids_files WHERE sha256 > ? ORDER BY sha256 LIMIT ?";
+    const live = this.schema.tables.flatMap((t) =>
+      t.fields
+        .filter((f) => f.type === "file")
+        .map((f) => `NOT EXISTS (SELECT 1 FROM ${q(t.name)} WHERE (${fileHashSql(q(f.name))}) = grids_files.sha256)`),
+    );
+    const results = await this.write(GRIDS, actor, [
+      { sql: page, params: [input.after ?? "", limit], mode: "query" },
+      {
+        sql: `DELETE FROM grids_files WHERE sha256 IN (${page}) AND locked_at IS NULL AND NOT EXISTS (SELECT 1 FROM grids_file_audit_refs a WHERE a.sha256 = grids_files.sha256) ${live.map((s) => `AND ${s}`).join(" ")}`,
+        params: [input.after ?? "", limit],
+      },
+    ]);
+    const rows = results[0]?.data ?? [];
+    return { after: rows.length === limit ? String(rows.at(-1)!.sha256) : null, removed: results[1]?.changes ?? 0 };
   }
 
   /** Cancelled/failed upload cleanup, one bounded batch for a hash coordinated by the service. Published files are untouched. */
@@ -830,7 +913,8 @@ export async function rebuildImport(
           checkImportCells(src, "grids_files", ["sha256", "type", "size", "chunks", "created_at", "created_by", "locked_at", "locked_by"]);
           copyFiles(src, out);
         }
-        out.run("INSERT INTO grids_meta (key, value) VALUES ('files', '1') ON CONFLICT (key) DO UPDATE SET value = '1'");
+        out.run(auditFileRefs("1"));
+        out.run("INSERT INTO grids_meta (key, value) VALUES ('files', '2') ON CONFLICT (key) DO UPDATE SET value = '2'");
         for (const t of schema.tables) copy(t.name, storedColumns(t));
         // Values only Grids computes (no exact SQL check) are recomputed and must match.
         for (const t of schema.tables) {
