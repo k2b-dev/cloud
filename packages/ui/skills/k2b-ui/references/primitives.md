@@ -1487,8 +1487,9 @@ For a button whose only deed is its menu, use `Menu` with words or an
   below 768 px the whole screen. The first text field takes the focus;
   Escape and a press outside close it. Content that takes Escape for a
   step back (`event.preventDefault()` on its own element) keeps it open.
-- `Dialog.confirm({ title, confirm, description?, cancel? })`: resolves
-  `true` when the person agrees. An alert dialog without a close button,
+- `Dialog.confirm({ title, confirm, description?, cancel?, danger? })`:
+  resolves `true` when the person agrees. `danger` makes the agreeing
+  button red, for a deed that destroys ("Endgültig löschen"). An alert dialog without a close button,
   never a sheet; focus starts on the other button, Escape answers no, a
   press outside does nothing. Call it from a menu entry with `void`, so the
   menu closes while it asks. Opened while a modal `<dialog>` is open (a v1

@@ -1,19 +1,33 @@
 /** Trusted child role. Source is parsed/bundled, never imported into this Bun process. */
 
-import { readFile } from "node:fs/promises";
-import ts from "@typescript/typescript6";
-import { analyzeCode, resolveLocal, runtimeModuleSpecifiers } from "../src/code/checker-analysis";
-import { codeCheckHostSource } from "../src/code/checker-bundle-source";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { CodeCheckRequest, CodeVersionManifest } from "../src/code/checker-contract";
+import { resolveLocal } from "../src/code/checker-imports";
+
+export type CodeBundleRequest = CodeCheckRequest & {
+  entrypoints: CodeVersionManifest["entrypoints"];
+  hostSource: string;
+  imports: Record<string, string[]>;
+};
 
 if (Bun.argv.includes("--help")) {
   console.log("Usage: bun --no-env-file code-check-worker.ts analyze|bundle REQUEST_JSON");
 } else {
-  const request: CodeCheckRequest & { entrypoints: CodeVersionManifest["entrypoints"] } = JSON.parse(await readFile(Bun.argv[3]!, "utf8"));
+  const requestPath = Bun.argv[3]!;
+  const request: CodeBundleRequest = JSON.parse(await readFile(requestPath, "utf8"));
   if (Bun.argv[2] === "analyze") {
-    console.log(JSON.stringify(analyzeCode(request)));
+    // Keep this a separate image file: inlining it lifts its external compiler import into the bundle role too.
+    const analysisPath = join(import.meta.dir, import.meta.path.endsWith(".ts") ? "code-check-analysis.ts" : "check-analysis.js");
+    const { analyzeCode, prepareCodeBundle }: typeof import("./code-check-analysis") = await import(analysisPath);
+    const analysis = analyzeCode(request);
+    if (!analysis.diagnostics.length) {
+      // Prepare while this process already has TypeScript loaded. The bundle phase needs no compiler.
+      const prepared = prepareCodeBundle(request, analysis.entrypoints);
+      await writeFile(requestPath, JSON.stringify(prepared));
+    }
+    console.log(JSON.stringify(analysis));
   } else if (Bun.argv[2] === "bundle") {
-    const hostSource = codeCheckHostSource(request.entrypoints, request.sdk.manifest.mode === "code_run");
     const modules = new Set<string>();
     const build = await Bun.build({
       entrypoints: ["code:host"],
@@ -34,14 +48,14 @@ if (Bun.argv.includes("--help")) {
             });
             builder.onLoad({ filter: /.*/, namespace: "code" }, (args) => {
               const name = args.path === "code:entry" ? request.entry : args.path;
-              if (name === "code:host") return { contents: hostSource, loader: "js" };
+              if (name === "code:host") return { contents: request.hostSource, loader: "js" };
               if (name === "@sdk") return { contents: request.sdk.runtime, loader: "js" };
               modules.add(name);
               const contents = request.files[name];
-              if (contents === undefined) throw new Error("code_missing_source");
+              const dependencies = request.imports[name];
+              if (contents === undefined || dependencies === undefined) throw new Error("code_missing_source");
               // Bun elides unused TS value imports in virtual namespaces even with verbatimModuleSyntax.
               // Explicit side-effect imports preserve the same ESM dependency order used by analysis.
-              const dependencies = runtimeModuleSpecifiers(ts.createSourceFile(name, contents, ts.ScriptTarget.ESNext, false));
               const prefix = dependencies.map((specifier) => `import ${JSON.stringify(specifier)};`).join("");
               const preserved = contents.replace(/^(#![^\n]*(?:\n|$))?/, (shebang) => `${shebang}${prefix}`);
               return { contents: preserved, loader: name.endsWith(".tsx") ? "tsx" : "ts" };

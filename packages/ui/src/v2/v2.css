@@ -5335,6 +5335,12 @@
   border-color: var(--k2-primary-edge, var(--k2-primary));
   color: var(--k2-primary-ink);
 }
+/* the agreeing button of a question before a deed that destroys (Dialog.confirm danger): the colour of wrong */
+.k2-ui .k2-btn[data-variant="primary"][data-danger] {
+  background: var(--k2-bad);
+  border-color: var(--k2-bad);
+  color: var(--k2-surface);
+}
 /* An app whose main colour is the assistant's (appearance.primary "ai", which the platform puts on the page as
    data-k2b-primary): its primary action is plum, never blue. One token; no app brings CSS of its own. */
 .k2-ui:is([data-k2b-primary="ai"] .k2-ui, [data-k2b-primary="ai"]) {
