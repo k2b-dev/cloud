@@ -92,7 +92,8 @@ export async function readRecord(engine: GridsBase, t: Table, id: number): Promi
     t.fields.flatMap((f) => {
       if (f.type !== "reference" || typeof row[f.name] !== "number") return [];
       const target = engine.schema.tables.find((x) => x.name === f.table);
-      const title = target && titleField(target);
+      // the original a reversal cancels is named by its number, also where a text field comes first
+      const title = f.name === "reverses_id" && target?.rules.finalise ? target.rules.finalise.sequenceField : target && titleField(target);
       return title ? [`'${f.name}', (SELECT ${q(title)} FROM ${q(f.table)} WHERE id = ${bind(row[f.name] as number)})`] : [];
     });
   const table = t.name;

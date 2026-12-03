@@ -468,6 +468,35 @@ describe("v2 demo screens keep the mockup", () => {
           }
         }, 30_000);
 
+  // A record's head scrolls away with its page (`Pane headScrolls`): it stands first in the column and goes with it. On
+  // a wide screen the record's own split columns scroll on their own, as in the mockup, so the head stays there; where
+  // the context column moves under the main one the page scrolls as one. The demo is the server's picture alone, so its
+  // line stays unseen and out of reach (the page's script brings it).
+  for (const name of ["accountRecord", "groupRecord"] as const)
+    for (const width of [390] as const)
+      test(`${name} at ${width} px: the head scrolls away with the page`, async () => {
+        const page = await show(name, width);
+        try {
+          const found = await page.evaluate(() => {
+            const pane = document.querySelector<HTMLElement>(".k2-pane[data-head-scrolls]")!;
+            const column = pane.querySelector<HTMLElement>(":scope > .k2-scroll")!;
+            const head = pane.querySelector<HTMLElement>(".k2-ohead")!;
+            const before = head.getBoundingClientRect().top - column.getBoundingClientRect().top;
+            column.scrollTop = column.scrollHeight;
+            const line = getComputedStyle(pane.querySelector(".k2-ohead-line")!);
+            return {
+              first: Math.round(before),
+              scrolls: column.scrollTop > 0,
+              gone: head.getBoundingClientRect().bottom <= column.getBoundingClientRect().top + 1,
+              line: line.visibility,
+            };
+          });
+          expect(found).toEqual({ first: 0, scrolls: true, gone: true, line: "hidden" });
+        } finally {
+          await page.close();
+        }
+      }, 30_000);
+
   // A head with a path and a search (Grids): on the phone the path gives way to the shell's phone bar, the search stays
   // as its symbol at the end of the head.
   test("table at 390 px: the head lets its path go and keeps its search as a symbol", async () => {
