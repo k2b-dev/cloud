@@ -39,7 +39,6 @@ export function Demo() {
   });
   return (
     <Workspace
-      collapsible
       sidebar={
         <Nav
           title="Mail"

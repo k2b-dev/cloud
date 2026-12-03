@@ -1,5 +1,6 @@
-import { Button, Notice, useToast } from "@k2b/ui/v2";
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { query } from "@k2b/stdlib/solid";
+import { Button, Notice } from "@k2b/ui/v2";
+import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { PublicShare, UploadSession } from "../contracts";
 import {
   transferUpload,
@@ -10,8 +11,9 @@ import {
 } from "../upload-transfer";
 import { useBrowserMessages } from "./browser-messages";
 import { apiFailure } from "./file-preview";
+import { useFilesMessages } from "./messages";
 import { PublicUploads } from "./PublicUploads";
-import { PublicDrop, PublicHead, PublicHint, PublicNames, PublicNote, PublicTask } from "./public.port";
+import { PublicDrop, PublicHead, PublicHint, PublicNames, PublicNote, PublicRowsLoading, PublicTask } from "./public.port";
 import { publicClient } from "./public-client";
 import { usePublicMessages } from "./public-messages";
 import { browserUploadKey } from "./upload-key";
@@ -29,44 +31,38 @@ const carriesFiles = (event: DragEvent) => [...(event.dataTransfer?.types ?? [])
  */
 export default function PublicInbox(props: { token: string; share: PublicShare; meta: string }) {
   const b = useBrowserMessages();
+  const t = useFilesMessages();
   const u = useUploadMessages();
   const p = usePublicMessages();
-  const toast = useToast();
   const param = { token: props.token };
-  const [names, setNames] = createSignal(props.share.uploadedNames);
-  const [next, setNext] = createSignal(props.share.next);
-  const [namesLoading, setNamesLoading] = createSignal(false);
-  const namesController = new AbortController();
-  onCleanup(() => namesController.abort());
-  // A refresh asked for during another read runs after it, so names committed meanwhile are not lost.
-  let refreshPending = false;
-  const loadNames = async (append = false) => {
-    if (!props.share.showUploadNames) return;
-    if (namesLoading()) {
-      if (!append) refreshPending = true;
-      return;
-    }
-    setNamesLoading(true);
-    try {
+  const [nameRevision, setNameRevision] = createSignal(0);
+  const [uploadRevision, setUploadRevision] = createSignal(0);
+  const [retryRevision, setRetryRevision] = createSignal(0);
+  const nameSource = createMemo(() => ({ batch: nameRevision(), retry: retryRevision() }));
+  const names = query.createInfinite({
+    source: nameSource,
+    initial: { source: nameSource(), pages: [props.share] },
+    enabled: () => props.share.showUploadNames,
+    loadPage: async (_, { cursor, abortSignal }) => {
       const response = await publicClient.inbox[":token"].api.$get(
-        { param, query: { path: "", ...(append && next() ? { after: next()! } : {}) } },
-        { init: { signal: namesController.signal } },
+        { param, query: { path: "", ...(cursor ? { after: cursor } : {}) } },
+        { init: { signal: abortSignal } },
       );
       if (!response.ok) await apiFailure(response, b().publicLinkUnavailableDescription);
-      const page = await response.json();
-      setNames((current) => (append ? [...current, ...page.uploadedNames] : page.uploadedNames));
-      setNext(page.next);
-    } catch (error) {
-      if (!namesController.signal.aborted)
-        toast(error instanceof Error ? error.message : b().publicLinkUnavailableDescription, { status: "bad" });
-    } finally {
-      setNamesLoading(false);
-      if (refreshPending && !namesController.signal.aborted) {
-        refreshPending = false;
-        void loadNames();
-      }
-    }
-  };
+      return response.json();
+    },
+    getNextCursor: (page: PublicShare) => page.next,
+  });
+  // One first-page read per drained batch, even after pagination. Wait for a current read to settle;
+  // another batch meanwhile coalesces into one later read and does not spend the public page budget per file.
+  createEffect(() => {
+    if (!names.loading() && !names.refreshing() && !names.loadingMore()) setNameRevision(uploadRevision());
+  });
+  const received = () => names.pages().flatMap((page) => page.uploadedNames);
+  // A first-page retry changes source: stale covers the gap before that queued read starts refreshing.
+  const namesFailed = createMemo<boolean>((failed) => Boolean(names.error()) || ((names.refreshing() || names.stale()) && failed), false);
+  const failedMessage = createMemo<string>((message) => names.error()?.message ?? message, b().publicLinkUnavailableDescription);
+  const retryNames = () => setRetryRevision((value) => value + 1);
   const [uploaded, setUploaded] = createSignal<string[]>([]);
   // The same queue as in the workspace: one batch, byte-weighted progress, failed files retried in place.
   const uploads = createUploadQueue<null>({
@@ -131,7 +127,11 @@ export default function PublicInbox(props: { token: string; share: PublicShare; 
     },
   });
   // One name refresh per drained batch: a refresh per file would spend the link's page budget and hold up the queue.
-  onCleanup(uploads.onSettled(() => void loadNames()));
+  onCleanup(
+    uploads.onSettled(() => {
+      if (props.share.showUploadNames) setUploadRevision((value) => value + 1);
+    }),
+  );
   // A file over the limit can never be uploaded, so it is named once at the place it was dropped instead of a row.
   const [tooLarge, setTooLarge] = createSignal<string[]>([]);
   const upload = (files: File[]) => {
@@ -230,15 +230,26 @@ export default function PublicInbox(props: { token: string; share: PublicShare; 
       <Show when={props.share.showUploadNames}>
         <PublicNames
           title={b().publicUploadNames}
-          names={names()}
+          names={received()}
+          status={names.loadingMore() ? t().loadingFiles : undefined}
+          loadingMore={
+            names.loadingMore() ? <PublicRowsLoading rows={Math.max(names.pages().at(-1)?.uploadedNames.length ?? 0, 1)} /> : undefined
+          }
           icon="file"
-          hasMore={!!next()}
+          hasMore={names.hasMore()}
           more={
-            <Button busy={namesLoading()} onClick={() => void loadNames(true)}>
+            <Button busy={names.loadingMore()} disabled={names.loading() || names.refreshing()} onClick={() => void names.loadMore()}>
               {b().moreShares}
             </Button>
           }
         />
+        <Show when={names.pages().length > 0 && namesFailed()}>
+          <div class="fp-feedback">
+            <Notice tone="bad" inset actions={[{ label: b().retry, icon: "refresh", onClick: retryNames }]}>
+              {failedMessage()}
+            </Notice>
+          </div>
+        </Show>
       </Show>
     </PublicTask>
   );

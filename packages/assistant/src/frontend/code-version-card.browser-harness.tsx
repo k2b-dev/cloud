@@ -61,7 +61,7 @@ const model = createMemo(() => {
 const root = document.querySelector<HTMLElement>("#snapshot-root") ?? document.createElement("main");
 root.style.cssText = "max-width: 48rem; margin: 0 auto; padding: 24px 16px";
 if (!root.isConnected) (document.querySelector(".app-accent-scope") ?? document.body).append(root);
-await Promise.all(["400 14px 'IBM Plex Sans'", "500 14px 'IBM Plex Sans'", "16px tabler-icons"].map((font) => document.fonts.load(font)));
+await Promise.all(["400 14px 'Onest'", "500 14px 'Onest'", "16px tabler-icons"].map((font) => document.fonts.load(font)));
 
 /** A version that waits for an admin, until the person withdraws it. */
 const withdrawable = () => {

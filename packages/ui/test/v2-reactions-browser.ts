@@ -109,10 +109,10 @@ export const reactionsBrowser = async () => {
           );
         await page.goto(`http://localhost:${server.port}/`);
         if (options.fonts) {
-          await page.addStyleTag({ url: "http://k2-reactions.test/plex.css" });
+          await page.addStyleTag({ url: "http://k2-reactions.test/onest.css" });
           await page.addStyleTag({ url: "http://k2-reactions.test/tabler.css" });
           await page.evaluate(async () => {
-            await Promise.all(["400 12px", "500 14px", "600 14px"].map((font) => document.fonts.load(`${font} 'IBM Plex Sans'`)));
+            await Promise.all(["400 12px", "500 14px", "600 14px"].map((font) => document.fonts.load(`${font} 'Onest'`)));
             await document.fonts.ready;
           });
         }

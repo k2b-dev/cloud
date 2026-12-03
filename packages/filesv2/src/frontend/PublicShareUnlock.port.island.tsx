@@ -1,3 +1,4 @@
+import { mutation } from "@k2b/stdlib/solid";
 import { Button, Field, Input } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import { PublicPasswordForm } from "./public.port";
@@ -10,29 +11,32 @@ export default function PublicShareUnlock(props: { token: string; kind: "downloa
   const t = useSharePasswordMessages();
   const p = usePublicMessages();
   const [password, setPassword] = createSignal("");
-  const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
-  const submit = async (event: SubmitEvent) => {
-    event.preventDefault();
-    if (busy() || !password()) return;
-    setBusy(true);
-    setError("");
-    try {
-      const response = await publicClient[":kind"][":token"].api.unlock.$post({
-        param: { kind: props.kind === "inbox" ? "inbox" : "s", token: props.token },
-        json: { password: password() },
-      });
-      setPassword("");
-      if (!response.ok) {
-        setError(Number(response.status) === 429 ? t().limited : t().failed);
-        return;
+  const unlock = mutation.create({
+    mutation: async (value: string, { abortSignal }) => {
+      setError("");
+      try {
+        const response = await publicClient[":kind"][":token"].api.unlock.$post(
+          {
+            param: { kind: props.kind === "inbox" ? "inbox" : "s", token: props.token },
+            json: { password: value },
+          },
+          { init: { signal: abortSignal } },
+        );
+        setPassword("");
+        if (!response.ok) throw new Error(Number(response.status) === 429 ? t().limited : t().failed);
+        window.location.reload();
+        return await new Promise<never>(() => {});
+      } catch (error) {
+        const message = error instanceof Error && error.message === t().limited ? t().limited : t().failed;
+        setError(message);
+        throw new Error(message);
       }
-      window.location.reload();
-    } catch {
-      setError(t().failed);
-    } finally {
-      setBusy(false);
-    }
+    },
+  });
+  const submit = (event: SubmitEvent) => {
+    event.preventDefault();
+    if (password()) void unlock.mutate(password());
   };
   return (
     <PublicPasswordForm
@@ -51,12 +55,12 @@ export default function PublicShareUnlock(props: { token: string; kind: "downloa
             maxLength={256}
             spellcheck={false}
             autocapitalize="off"
-            disabled={busy()}
+            disabled={unlock.loading()}
           />
         </Field>
       }
       submit={
-        <Button type="submit" variant="primary" icon="lock-open" busy={busy()}>
+        <Button type="submit" variant="primary" icon="lock-open" mutation={unlock} failed={false}>
           {t().unlock}
         </Button>
       }

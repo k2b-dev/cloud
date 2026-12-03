@@ -64,6 +64,7 @@ import {
   type CapabilityQueryManifest,
   type CapabilityResourceTypeDefinition,
   type CapabilityResourceTypeModel,
+  type CapabilityResult,
   type CapabilitySearchTagDefinition,
   type CapabilityStreamDefinition,
   type CapabilityUniversalSearchDefinition,
@@ -2438,12 +2439,12 @@ export const invokeCompiledCapability = async (params: {
     )
       return invalidProviderError("Stream is outside its declared policy or 24 hour lifetime");
     const validated = validateCapabilityResult(params.compiled, operation, invoked.data, params.onUnexpectedError);
-    return validated.ok
-      ? ({
-          ok: true,
-          data: validated.data,
-        } as CapabilityInvocationResult<unknown>)
-      : { ok: false, error: validated.error };
+    if (!validated.ok) return { ok: false, error: validated.error };
+    const data = validated.data as CapabilityResult<unknown>;
+    // Only a dashboard tile reads what the tile says; a Core that names no tile size may not know the field.
+    if ("widget" in context && context.widget) return { ok: true, data };
+    const { widget: _widget, ...rest } = data;
+    return { ok: true, data: rest };
   } catch (error) {
     if (isServiceError(error)) return normalizeProviderError(error, "Capability threw an invalid service error", params.onUnexpectedError);
     try {

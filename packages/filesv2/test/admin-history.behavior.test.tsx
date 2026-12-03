@@ -189,6 +189,7 @@ describe("Files administration history", () => {
     options: {
       filters?: AdminActivityFilters;
       bases?: ActivityBasesPage | null;
+      baseLabels?: AdminActivityBase[] | null;
       loadBases?: AdminBasesLoader;
       initial?: ActivityPage;
       locale?: string;
@@ -208,6 +209,7 @@ describe("Files administration history", () => {
           timeZone={env.timeZone}
           retentionDays={365}
           bases={options.bases === undefined ? { items: [vertrieb], next: null } : options.bases}
+          baseLabels={options.baseLabels}
           initial={options.initial ? { filters, page: options.initial } : null}
         />
       ),
@@ -223,6 +225,7 @@ describe("Files administration history", () => {
     await history({
       locale,
       filters: { baseId: "freeipa:users:10000000-0000-4000-8000-000000000001" },
+      baseLabels: null,
       loadBases: async () => {
         metadata++;
         throw new Error("POSIX labels must not be queried");
@@ -257,7 +260,10 @@ describe("Files administration history", () => {
     ));
     setFilters({ when: "30", q: "New result" });
     await flush();
-    expect(text()).not.toContain("Old result");
+    expect(dom.root.querySelector('table[data-loading] tbody[aria-hidden="true"]')?.textContent).toBe("");
+    expect(dom.root.textContent).not.toContain("Old result");
+    expect(dom.root.querySelectorAll("table [data-day], .fa-prow[data-loading]").length).toBeGreaterThan(0);
+    expect(dom.root.querySelectorAll('.fa-prow[data-loading][aria-hidden="true"]')).toHaveLength(1);
     expect(dom.root.querySelector('[aria-busy="true"]')).not.toBeNull();
     loads[0]!.reply.reject(new Error("offline"));
     await flush();
@@ -337,20 +343,24 @@ describe("Files administration history", () => {
       "Agent",
     ]);
     expect(rows[4]?.[2]).toBe("Ausgang unklarVerschoben");
-    // The phone list is the same list as Activity, from the same loaded pages.
-    const days = [...dom.root.querySelectorAll(".fa-pday")];
-    const list = [...dom.root.querySelectorAll(".fa-prow")];
+    const phone = [...dom.root.querySelectorAll(".fa-prow")];
+    expect(phone).toHaveLength(5);
+    expect(phone[0]?.textContent).toContain("Läuft");
+    expect(phone[4]?.textContent).toContain("Ausgang unklar");
+    // Both port presentations use these same day groups; browser tests cover the phone viewport.
+    const days = [...table.querySelectorAll("tbody tr[data-day]")];
     expect(days[0]?.textContent).toContain("Heute");
-    expect(list).toHaveLength(5);
-    expect(list[0]?.textContent).toContain("Läuft");
-    expect(list[4]?.textContent).toContain("Ausgang unklar");
   });
 
   test("loads, fails and retries in place with its filters, offers a reset when empty, and recovers an older page", async () => {
     const loads: Load[] = [];
     await history({ loads });
-    expect(dom.root.querySelector('[data-k2-part="Loading"]')).not.toBeNull();
-    expect(dom.root.querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(loads).toHaveLength(0);
+    expect(dom.root.querySelector('[data-k2-part="Failed"]')).not.toBeNull();
+    buttonNamed(dom.root, "Erneut versuchen")!.click();
+    await flush();
+    expect(dom.root.querySelector('table[aria-busy="true"]')).not.toBeNull();
+    expect(dom.root.querySelector('[data-k2-part="Failed"]')).toBeNull();
     expect(loads[0]!.request).toEqual({ from: "2026-09-20T12:30:00.000Z" });
     loads[0]!.reply.reject(new Error("offline"));
     await flush();
@@ -365,7 +375,13 @@ describe("Files administration history", () => {
     expect(text()).toContain("Nichts gefunden");
     expect(text()).toContain("In allen Ablagen gab es mit diesen Filtern in den letzten 30 Tagen nichts.");
     buttonNamed(dom.root, "Filter zurücksetzen")!.click();
+    await flush();
     expect(changes()).toEqual([{}]);
+    expect(dom.root.querySelector('table[aria-busy="true"]')).not.toBeNull();
+    expect(text()).not.toContain("Nichts gefunden");
+    expect(text()).not.toContain("Noch keine Aktivität");
+    loads[2]!.reply.resolve(page([]));
+    await flush();
 
     cleanup();
     dom = createDomTestHarness();
@@ -381,8 +397,13 @@ describe("Files administration history", () => {
     await flush();
     expect(text()).toContain("Ältere Einträge konnten nicht geladen werden.");
     expect(text()).toContain("Entwurf_alt.docx");
+    const strip = dom.root.querySelector('[data-k2-part="Notice"][data-tone="bad"]');
+    const kept = dom.root.querySelector("tbody tr:not([data-day])");
     buttonNamed(dom.root, "Erneut versuchen")!.click();
     await flush();
+    expect(dom.root.querySelector('[data-k2-part="Notice"][data-tone="bad"]')).toBe(strip);
+    expect(dom.root.querySelector("tbody tr:not([data-day])")).toBe(kept);
+    expect(strip?.isConnected).toBe(true);
     older
       .at(-1)!
       .reply.resolve(
@@ -391,6 +412,31 @@ describe("Files administration history", () => {
     await flush();
     expect(text()).toContain("Druckdaten");
     expect(text()).not.toContain("Ältere Einträge konnten nicht geladen werden.");
+  });
+
+  test("load more reserves only the last page's visible rows", async () => {
+    const loads: Load[] = [];
+    await history({
+      loads,
+      initial: page(
+        [
+          entry({ action: "item.trash", before: side("groups/vertrieb/first.pdf", false) }),
+          entry({ action: "item.trash", before: side("groups/vertrieb/second.pdf", false) }),
+        ],
+        "older",
+      ),
+    });
+    buttonNamed(dom.root, "Ältere Einträge laden")!.click();
+    await flush();
+    expect(dom.root.querySelectorAll('table tbody tr[data-loading][aria-hidden="true"]')).toHaveLength(2);
+    loads[0]!.reply.resolve(page([entry({ action: "item.trash", before: side("groups/vertrieb/third.pdf", false) })], "oldest"));
+    await flush();
+    buttonNamed(dom.root, "Ältere Einträge laden")!.click();
+    await flush();
+    expect(dom.root.querySelectorAll('table tbody tr[data-loading][aria-hidden="true"]')).toHaveLength(1);
+    expect(dom.root.querySelectorAll("table tbody tr:not([data-day], [data-loading])")).toHaveLength(3);
+    loads[1]!.reply.resolve(page([]));
+    await flush();
   });
 
   test("visible rows request missing binding metadata directly, without walking the remaining base pages", async () => {
@@ -403,12 +449,20 @@ describe("Files administration history", () => {
     await history({
       locale: "en",
       initial: page([entry({ action: "item.trash", before: archivedSide })]),
+      baseLabels: null,
       bases: { items: [vertrieb], next: vertrieb.bindingId },
       loadBases: (input) => {
         requests.push(input);
         return replies[requests.length - 1]!.promise;
       },
     });
+    expect(requests).toEqual([]);
+    const notice = dom.root.querySelector('[data-k2-part="Notice"]');
+    const table = dom.root.querySelector("table");
+    expect(notice).not.toBeNull();
+    expect(dom.root.querySelector('[data-k2-part="Failed"]')).toBeNull();
+    buttonNamed(dom.root, "Try again")!.click();
+    await flush();
     expect(requests).toEqual([{ bindingIds: later.bindingId }]);
     replies[0]!.reject(new Error("offline"));
     await flush();
@@ -417,12 +471,58 @@ describe("Files administration history", () => {
     expect(text()).toContain("report.pdf");
     buttonNamed(dom.root, "Try again")!.click();
     await flush();
+    expect(dom.root.querySelector('[data-k2-part="Notice"]')).toBe(notice);
+    expect(dom.root.querySelector("table")).toBe(table);
+    expect(table?.textContent).toContain("report.pdf");
+    expect(dom.root.querySelector('[data-k2-part="Loading"]')).toBeNull();
     expect(requests).toEqual([{ bindingIds: later.bindingId }, { bindingIds: later.bindingId }]);
     replies[1]!.resolve({ items: [later], next: null });
     await flush();
     expect(dom.root.querySelector("table")?.textContent).toContain("Current historical team");
     expect(text()).not.toContain("Storage names could not be loaded.");
     expect(requests).toHaveLength(2);
+  });
+
+  test.each(["load more", "filter change"])("new activity pages resolve their missing labels after %s", async (trigger) => {
+    const later = { ...vertrieb, bindingId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", displayName: "Later storage" };
+    const target = side("archive/old-team/report.pdf", false);
+    if (target.visibility !== "full") throw new Error("fixture");
+    target.baseId = later.bindingId;
+    const requests: unknown[] = [];
+    const loads: Load[] = [];
+    activityLoads = loads;
+    basesLoader = async (input) => {
+      requests.push(input);
+      return { items: [later], next: null };
+    };
+    const Activity = await screen();
+    const initialFilters: AdminActivityFilters = { when: "30" };
+    const [filters, setFilters] = createSignal(initialFilters);
+    await mount(() => (
+      <Activity
+        nav={nav}
+        filters={filters()}
+        now={env.now}
+        timeZone={env.timeZone}
+        retentionDays={365}
+        bases={{ items: [vertrieb], next: null }}
+        baseLabels={[vertrieb]}
+        initial={{
+          filters: initialFilters,
+          page: page([entry({ action: "item.trash", before: side("groups/vertrieb/first.pdf", false) })], "older"),
+        }}
+      />
+    ));
+    await flush();
+    expect(requests).toEqual([]);
+    if (trigger === "load more") buttonNamed(dom.root, "Ältere Einträge laden")!.click();
+    else setFilters({ when: "30", q: "report" });
+    await flush();
+    expect(loads).toHaveLength(1);
+    loads[0]!.reply.resolve(page([entry({ action: "item.trash", before: target })]));
+    await flush();
+    expect(requests).toEqual([{ bindingIds: later.bindingId }]);
+    expect(dom.root.querySelector("table")?.textContent).toContain("Later storage");
   });
 
   test.each(["en", "de"])(

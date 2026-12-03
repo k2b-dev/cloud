@@ -26,7 +26,7 @@ for (const kind of ["untitled", "titled"] as const)
           return path === "/"
             ? route.fulfill({
                 contentType: "text/html",
-                body: `<!doctype html><html><head><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>body{margin:0}</style></head><body class="k2-ui">${markup}</body></html>`,
+                body: `<!doctype html><html><head><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>body{margin:0}</style></head><body class="k2-ui">${markup}</body></html>`,
               })
             : route.fulfill({ path: resolve(dist, `.${path}`) });
         });
@@ -70,6 +70,9 @@ for (const kind of ["untitled", "titled"] as const)
         for (const found of metrics) {
           if (found.titled !== (kind === "titled")) continue;
           if (found.titled) {
+            // the sign stands on the title's first line, also when the title wraps (#5238)
+            if (found.icon)
+              expect(Math.abs(found.icon.y + found.icon.height / 2 - (found.title!.y + found.titleLine! / 2))).toBeLessThanOrEqual(0.5);
             if (found.end) {
               if (width >= 768) {
                 for (const deed of found.deeds)

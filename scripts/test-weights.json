@@ -181,7 +181,6 @@
     "@k2b/cloud-app-filesv2 src/styles/selection-colors.browser.test.ts": 3.1,
     "@k2b/cloud-app-gateway src/framing.browser.test.ts": 1.9,
     "@k2b/cloud-app-gateway src/maintenance-game.browser.test.ts": 20.6,
-    "@k2b/cloud-app-gateway-ops src/frontend/RangeTabs.browser.test.ts": 3.9,
     "@k2b/cloud-app-gateway-ops src/observability/_components/OverviewScreen.browser.test.ts": 23.2,
     "@k2b/cloud-app-gateway-ops src/observability/_components/pages-v2.browser.test.ts": 69.2,
     "@k2b/cloud-app-gateway-ops src/observability/_components/services-v2.browser.test.ts": 191.5,

@@ -5,7 +5,7 @@
 ## License
 
 `@k2b/ui` uses AGPL-3.0-or-later, the same license as Cloud. The npm package
-includes the license and the separate notices for IBM Plex and Tabler Icons.
+includes the license and the separate notices for the fonts and Tabler Icons.
 
 ## Install
 
@@ -49,20 +49,20 @@ Use [Primary scope](./primary-scope) to give an AI area plum primary actions, se
 
 ## Fonts and icons
 
-`global.css` includes IBM Plex and the supported Tabler icon font. Applications
+`global.css` includes Onest, Geist Mono and the supported Tabler icon font. Applications
 that provide their own fonts or icons can load component styles and choose the optional assets:
 
 ```ts
 import "@k2b/ui/styles.css";
-import "@k2b/ui/fonts/plex.css";
+import "@k2b/ui/fonts/onest.css";
 import "@k2b/ui/icons/tabler.css";
 ```
 
 Omit either preset when your application already provides that asset.
 
-`@k2b/ui/fonts/onest.css` is the other font preset: Onest for text and Geist
-Mono for code. Load one of the two. Onest has no italic face, so the browser
-slants emphasis. Its figures have different widths; set
+`@k2b/ui/fonts/onest.css` is Onest for text and Geist Mono for code;
+`@k2b/ui/fonts/plex.css` is IBM Plex. Load one of the two. Onest has no italic
+face, so the browser slants emphasis. Its figures have different widths; set
 `font-variant-numeric: tabular-nums` where numbers stand in a column. Local
 fallback faces made from Arial reduce the shift when a late Onest face replaces
 them: in the tested German sentences their width stays within 3 % and their

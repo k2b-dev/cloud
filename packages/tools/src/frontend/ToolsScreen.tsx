@@ -35,6 +35,10 @@ export default function ToolsScreen(props: {
   end?: JSX.Element;
   /** The page's main deed, mirrored for the phone. */
   primary?: Action;
+  /** The views of a tool with more than one (`Tabs`); they stand at the head's start in place of the path. */
+  views?: JSX.Element;
+  /** The width of a detail that opens beside the tool's list, while one is open. */
+  detail?: number;
   /**
    * No head (head rule, 29.11.): a page whose head would only say where it stands. The sidebar's current entry shows
    * the place, the main deed stands at the top of the sidebar, and on the phone it floats; `end` is not shown.
@@ -82,8 +86,9 @@ export default function ToolsScreen(props: {
           props.headless ? undefined : (
             <Bar
               start={
-                // the overview is named by the sidebar's current entry; a tool says where it stands
-                open() ? (
+                // a tool's own views (tabs) or where it stands; the overview is named by the sidebar's current entry
+                props.views ??
+                (open() ? (
                   <Path
                     label={t().appName}
                     items={[
@@ -92,13 +97,14 @@ export default function ToolsScreen(props: {
                       ...(props.item ? [{ label: open()!.name }, { label: props.item }] : [{ label: open()!.name }]),
                     ]}
                   />
-                ) : undefined
+                ) : undefined)
               }
               end={props.end}
             />
           )
         }
         primary={props.primary}
+        detail={props.detail}
       >
         {props.children}
       </Workspace>
