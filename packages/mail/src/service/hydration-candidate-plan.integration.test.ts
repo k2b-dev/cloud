@@ -161,7 +161,14 @@ suite("hydration candidate plan", () => {
       "older readable window",
       {
         retry: false,
-        after: hydrationPosition({ ...boundary, mailbox_id: mailboxId, hydration_attempt: 0, folder_id: null, remote_resource_id: null, jmap: null }),
+        after: hydrationPosition({
+          ...boundary,
+          mailbox_id: mailboxId,
+          hydration_attempt: 0,
+          folder_id: null,
+          remote_resource_id: null,
+          jmap: null,
+        }),
       },
       20,
     );

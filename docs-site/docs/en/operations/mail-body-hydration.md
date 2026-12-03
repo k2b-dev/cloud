@@ -67,6 +67,8 @@ scheduled pass instead of retrying continuously. A message has at most five
 hydration attempts. The minute scheduler remains the recovery path for those
 message failures; it is not required to wake newly imported messages.
 
+JMAP uses the same bounded target discovery. Its account-wide source-batch
+query retains its existing cost when many pending bodies are unreadable.
 No mailbox uses JMAP yet; only tests call the JMAP path. For a JMAP account,
 Mail streams each message source from the server into the same parser and
 takes the same turns, priorities, and five attempts. Two JMAP messages with
@@ -172,7 +174,7 @@ explain time before that commit.
 
 Mail adds `mail.hydration_work` on startup. It holds one scheduling and timing
 row per mailbox and is deleted with that mailbox. The additive `probe` column
-retains IMAP candidate progress and empty-pass recheck times across restarts.
+retains candidate progress and empty-pass recheck times across restarts.
 Each cursor is bound to its job generation; stale cursors left by rollback
 are ignored after roll-forward. New envelope imports commit their hydration
 request in the same transaction. Repeated

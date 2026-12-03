@@ -3390,8 +3390,9 @@ const stopJmapBatch = (error: unknown): never => {
  * The pending bodies one JMAP batch takes, with the Email ID of one readable reference each.
  * Each hydration status costs one probe along
  * `message_contents_hydration_queue_idx` (its status predicate repeated), newest first and at most
- * `limit` long, so a backlog of any size reads about one batch per status. The target message
- * joins on its own. Over that small set: the target first, fresh bodies before ones already tried,
+ * `limit` long. A readable prefix costs about one batch; unreadable bodies before it must also
+ * be inspected, so that case can read the entire pending backlog. The target message joins on
+ * its own. Over that small set: the target first, fresh bodies before ones already tried,
  * newest first. Bodies already tried come only with `takesRetries`. Only folders the active
  * binding can read count, and a message in several folders appears once.
  */
@@ -3654,7 +3655,12 @@ export const hydrateMessageBatch = async (
       const message: HydrationTarget | "unsupported" | null =
         "mailboxId" in ctx.input
           ? candidate?.folder_id && candidate.remote_resource_id
-            ? { ...candidate, folder_id: candidate.folder_id, remote_resource_id: candidate.remote_resource_id, jmap: candidate.jmap === true }
+            ? {
+                ...candidate,
+                folder_id: candidate.folder_id,
+                remote_resource_id: candidate.remote_resource_id,
+                jmap: candidate.jmap === true,
+              }
             : null
           : await requestedHydrationTarget(ctx.input.messageId);
       if (message === "unsupported") {
