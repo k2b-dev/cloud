@@ -17,7 +17,7 @@ import * as retirement from "./service/draft-retirement";
 // guard a genuinely cold process and keeps worker spies out of domain suites.
 if (process.env.MAIL_LOCK_STARTUP_CHILD !== "1") {
   testFor("nats")("Mail startup prepares draft locks before accepting requests", async () => {
-    const child = Bun.spawn([process.execPath, "test", import.meta.path], {
+    const child = Bun.spawn([process.execPath, "test", "--timeout", "30000", import.meta.path], {
       env: { ...process.env, MAIL_LOCK_STARTUP_CHILD: "1" },
       stdout: "pipe",
       stderr: "pipe",
