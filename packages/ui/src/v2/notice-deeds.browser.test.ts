@@ -24,16 +24,21 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (width: number, run: (page: Page) => Promise<void>) => {
+type Case = Window["__k2NoticeCase"];
+const withPage = async (width: number, run: (page: Page) => Promise<void>, which?: Case, warnings: string[] = []) => {
   const phone = width < 768;
   const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: phone, hasTouch: phone });
   const page = await context.newPage();
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
+  page.on("console", (message) => {
+    if (message.type() === "warning") warnings.push(message.text());
+  });
   try {
     await page.setContent(
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
+    if (which) await page.evaluate((value) => Object.assign(window, { __k2NoticeCase: value }), which);
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
     await settled(page);
@@ -107,4 +112,96 @@ test("1440 px: each deed does its own deed", async () => {
       "Verwerfen",
     ]);
   });
+});
+
+/** Where each deed stands against the band's inner edges, and whether its name is cut and still whole in its title. */
+const deedsIn = (page: Page) =>
+  page.evaluate(() => {
+    const band = document.querySelector<HTMLElement>(".k2-notice")!;
+    const box = band.getBoundingClientRect();
+    const style = getComputedStyle(band);
+    const inner = { left: box.left + Number.parseFloat(style.paddingLeft), right: box.right - Number.parseFloat(style.paddingRight) };
+    const words = band.querySelector(".k2-notice-text")!.getBoundingClientRect();
+    return {
+      inner,
+      wordsLeft: Math.round(words.left),
+      wordsBottom: Math.round(words.bottom),
+      page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      deeds: [...band.querySelectorAll<HTMLElement>(".k2-notice-deeds > .k2-btn")].map((deed) => {
+        const at = deed.getBoundingClientRect();
+        const label = deed.querySelector<HTMLElement>(".k2-btn-label")!;
+        return {
+          left: Math.round(at.left),
+          right: Math.round(at.right),
+          top: Math.round(at.top),
+          cut: label.scrollWidth > label.clientWidth,
+          title: deed.getAttribute("title"),
+          name: label.textContent,
+        };
+      }),
+    };
+  });
+
+test("320 px: a deed's long name never runs past the band; it ends in \u2026 and its title says it whole", async () => {
+  await withPage(
+    320,
+    async (page) => {
+      const found = await deedsIn(page);
+      expect(found.page).toBe(0);
+      for (const deed of found.deeds) {
+        expect({ deed: deed.name, inside: deed.left >= found.inner.left - 0.5 && deed.right <= found.inner.right + 0.5 }).toEqual({
+          deed: deed.name,
+          inside: true,
+        });
+        expect(deed.title).toBe(deed.name);
+      }
+      expect(found.deeds.filter((deed) => deed.cut).map((deed) => deed.name)).toContain("Änderungen in diesem Browser wiederherstellen");
+    },
+    "long",
+  );
+});
+
+for (const which of ["short", "long"] as const)
+  test(`390 px: ${which} names stand two to a line, in two columns`, async () => {
+    await withPage(
+      390,
+      async (page) => {
+        const found = await deedsIn(page);
+        const lines = [...new Set(found.deeds.map((deed) => deed.top))];
+        expect(lines.length).toBe(2);
+        for (const top of lines) expect(found.deeds.filter((deed) => deed.top === top).length).toBe(2);
+        // the second column starts at one place on both lines
+        expect(found.deeds[1]!.left).toBe(found.deeds[3]!.left);
+        expect(found.page).toBe(0);
+      },
+      which,
+    );
+  });
+
+for (const width of [1440, 390])
+  test(`${width} px: without a sign the deeds stand on a line of their own under the words, from the inner edge`, async () => {
+    await withPage(
+      width,
+      async (page) => {
+        const found = await deedsIn(page);
+        expect(found.wordsLeft).toBe(Math.round(found.inner.left));
+        expect(Math.min(...found.deeds.map((deed) => deed.left))).toBe(found.wordsLeft);
+        for (const deed of found.deeds) expect(deed.top).toBeGreaterThan(found.wordsBottom);
+      },
+      "bare",
+    );
+  });
+
+test("1440 px: deeds beside a primary say once in development that the deeds replace it", async () => {
+  const warnings: string[] = [];
+  await withPage(
+    1440,
+    async (page) => {
+      // all-forms: the primary is not in the page in any form, the deeds replace it
+      expect(await page.getByRole("button", { name: "Neu laden" }).count()).toBe(0);
+    },
+    "beside",
+    warnings,
+  );
+  expect(warnings.filter((text) => text.startsWith("Notice: `deeds` replace"))).toHaveLength(1);
 });

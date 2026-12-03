@@ -6,6 +6,7 @@ import {
   createMemo,
   createSignal,
   createUniqueId,
+  DEV,
   For,
   Index,
   type JSX,
@@ -1255,11 +1256,19 @@ export type NoticeProps = NoticeBase &
 
 const toneIcon = { note: "note", ai: "sparkles", bad: "alert-circle", warn: "alert-triangle" } as const;
 
+let warnedDeedsBeside = false;
+
 /** A band with a sign, a sentence and its consequence, and at most two deeds (or four under it). The tint is its edge. */
 export const Notice = (props: NoticeProps) => {
   // Read the caller's getter in one owning computation; a child must not re-read cleared failure state during disposal.
   const actions = createMemo((): readonly Action[] => props.actions ?? []);
   const deeds = createMemo((): readonly Action[] => props.deeds ?? []);
+  if (DEV)
+    createEffect(() => {
+      if (warnedDeedsBeside || !deeds().length || !(actions().length || props.primary)) return;
+      warnedDeedsBeside = true;
+      console.warn("Notice: `deeds` replace `actions` and `primary`; give the notice one of them. The deeds show, the others do not.");
+    });
   return (
     <div
       class="k2-notice"
@@ -1292,7 +1301,8 @@ export const Notice = (props: NoticeProps) => {
                 (previous) => deeds()[index()] ?? previous,
                 untrack(() => deeds()[index()]!),
               );
-              return <ActionButton action={deed()} variant={index() === 0 ? "secondary" : "text"} />;
+              // a deed too long for its place ends in "…" and keeps its whole name as its title
+              return <ActionButton action={deed()} variant={index() === 0 ? "secondary" : "text"} titled />;
             }}
           </For>
         </span>

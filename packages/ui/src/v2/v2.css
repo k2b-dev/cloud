@@ -8013,6 +8013,28 @@
   height: var(--k2-h-control-small);
   font: var(--k2-t-row);
   font-weight: 500;
+  /* never wider than its line: a long name ends in "…", its title says it whole */
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+.k2-ui .k2-notice-deeds > .k2-btn > .k2-btn-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* a notice without a sign: its deeds stand on a line of their own across it, from its inner edge */
+.k2-ui .k2-notice[data-bare] > .k2-notice-deeds {
+  grid-column: 1 / -1;
+}
+/* on a phone two to a line, in two columns, whatever the length of their names */
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-notice > .k2-notice-deeds {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    justify-items: start;
+  }
 }
 .k2-ui .k2-notice-deeds > .k2-btn:not([data-variant]) {
   padding-inline: 10px;

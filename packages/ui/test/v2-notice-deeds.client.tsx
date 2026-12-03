@@ -3,17 +3,29 @@ import { LocaleProvider } from "../src/intl/locale";
 import { Notice, Pane, Text, Workspace } from "../src/v2";
 
 // A notice with four deeds over a note (`Notice deeds`, test of src/v2/notice-deeds.browser.test.ts), as a device copy
-// that could not be saved: `window.__k2NoticeDeeds` holds every deed taken.
+// that could not be saved: `window.__k2NoticeDeeds` holds every deed taken. `window.__k2NoticeCase`, set before it
+// mounts, picks other deeds: "short" and "long" names, "bare" (no sign), "beside" (deeds and a primary at once).
 
 declare global {
   interface Window {
     __k2Mounted?: boolean;
     __k2NoticeDeeds: string[];
+    __k2NoticeCase?: "short" | "long" | "bare" | "beside";
   }
 }
 
 window.__k2NoticeDeeds = [];
 const take = (label: string) => ({ label, onClick: () => window.__k2NoticeDeeds.push(label) });
+const names = {
+  short: ["Ja", "Nein", "Später", "OK"],
+  long: [
+    "Änderungen in diesem Browser wiederherstellen",
+    "In diesem Tab weiter bearbeiten und die andere Fassung verwerfen",
+    "Text kopieren",
+    "Verwerfen",
+  ],
+}[window.__k2NoticeCase as "short" | "long"] ?? ["Erneut versuchen", "In diesem Tab bearbeiten", "Text kopieren", "Verwerfen"];
+const [first, second, third, fourth] = names.map(take) as [ReturnType<typeof take>, ReturnType<typeof take>, ReturnType<typeof take>, ReturnType<typeof take>];
 const root = document.getElementById("root");
 if (!root) throw new Error("notice deeds: #root is missing");
 render(
@@ -23,7 +35,9 @@ render(
         <Pane label="Notiz">
           <Notice
             tone="warn"
-            deeds={[take("Erneut versuchen"), take("In diesem Tab bearbeiten"), take("Text kopieren"), take("Verwerfen")]}
+            icon={window.__k2NoticeCase === "bare" ? false : undefined}
+            deeds={[first, second, third, fourth]}
+            {...(window.__k2NoticeCase === "beside" ? { primary: take("Neu laden") } : {})}
           >
             Dieses Gerät konnte deine Änderungen nicht speichern. Eine Kopie liegt noch hier, bis du sie behältst oder
             verwirfst.
