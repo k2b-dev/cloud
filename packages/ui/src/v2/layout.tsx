@@ -721,7 +721,8 @@ export type PaneProps = {
   /**
    * A task for a wide screen only, such as setting up a table, which is done on a computer: on the phone the column
    * shows this one sentence (`Empty` with a screen's sign) in place of its content, under its head and its way back.
-   * Server and phone draw the same; the stylesheet chooses, so nothing moves when the page comes alive.
+   * Server and phone draw the same; the stylesheet chooses, so nothing moves when the page comes alive. Its head stays
+   * above the column (`headScrolls` does not apply), so the phone keeps it while the column gives way.
    */
   wideOnly?: string;
   /**
@@ -838,7 +839,8 @@ export const Pane = (incoming: PaneProps) => {
       </PaneFloatContext.Provider>
     );
   });
-  const rolls = () => scrolling() && Boolean(head());
+  // a task for a wide screen keeps its head above the column: on the phone the column gives way to its sentence
+  const rolls = () => scrolling() && Boolean(head()) && !props.wideOnly;
   // The head and its status, above the column or, for a head that scrolls away, first in it. A head with a toolbar in
   // its bar is one block; any other status keeps its own place under the head (the bar that told the block takes it
   // back when it goes).
@@ -958,14 +960,15 @@ export const Pane = (incoming: PaneProps) => {
         {/* a head that scrolls away stands first in the column, its status after it (`headScrolls`) */}
         <Show when={rolls()}>{slots()}</Show>
         {content()}
-        <Show when={props.wideOnly}>
-          {(sentence) => (
-            <div class="k2-wide-note">
-              <Empty icon="device-desktop" text={sentence()} />
-            </div>
-          )}
-        </Show>
       </div>
+      {/* beside the column, not in it: the column's own order (its last part, a centred start) stays as it is */}
+      <Show when={props.wideOnly}>
+        {(sentence) => (
+          <div class="k2-wide-note">
+            <Empty icon="device-desktop" text={sentence()} />
+          </div>
+        )}
+      </Show>
     </section>
   );
 };
