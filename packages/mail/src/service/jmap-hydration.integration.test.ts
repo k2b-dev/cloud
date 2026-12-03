@@ -17,8 +17,10 @@ import type { JmapEmailSnapshot } from "./connectors/jmap-email";
 import { createJmapFixture, fixtureEmail } from "./connectors/jmap-fixture";
 import type { JmapTransportDependencies } from "./connectors/jmap-transport";
 import { loadJmapAccountAccess } from "./jmap-account-access";
+import * as accountFailure from "./jmap-account-failure";
 import { hydrateJmapSource } from "./jmap-hydration";
 import { syncJmapAccountDelta } from "./jmap-sync-runtime";
+import * as heartbeat from "./lease-heartbeat";
 import { loadMailboxTransportFence } from "./mailbox-transport-fence";
 import { createMailbox } from "./mailboxes";
 import { requestMessageBody } from "./message-body-request";
@@ -30,7 +32,7 @@ import * as syncRuntime from "./sync-runtime";
 const suite = suiteFor("database", "nats", "valkey");
 const at = new Date("2026-11-21T09:00:00Z");
 const password = "fixture-only-password";
-const initial: JmapSyncState = { version: 2, emailState: "Email:0", mailboxState: "Mailbox:0", scan: null };
+const initial: JmapSyncState = { version: 3, foldersRepairedAt: null, emailState: "Email:0", mailboxState: "Mailbox:0", scan: null };
 // Measured in the first gate: the statements of one mailbox batch with 1 and with 5 JMAP messages.
 // 46 per message: the unchanged parser, the transport fence before and after it (as in the IMAP
 // batch) and the message's live invalidation. 11 fixed: target, fence, the loader's two reads,
@@ -567,6 +569,42 @@ suite("JMAP body hydration", () => {
     });
   }, 30_000);
 
+  test("account health: a lost provider lease prevents writing a download login failure", async () => {
+    const s = await setup("lost-auth-lease");
+    await s.arrive([s.email("refused", rfc822(`lost-auth-${suffix}`))]);
+    const id = await s.messageOf("refused");
+    let refused = false;
+    s.f.controls.handle = (request) => {
+      if (!new URL(request.url).pathname.startsWith("/jmap/download/")) return undefined;
+      refused = true;
+      return new Response("", { status: 401 });
+    };
+    const original = heartbeat.withLeaseHeartbeat;
+    const lost = Object.assign(new Error("fixture provider lease lost"), { code: "SYNC_LEASE_LOST" });
+    const lease = spyOn(heartbeat, "withLeaseHeartbeat").mockImplementation((params) =>
+      original({
+        ...params,
+        heartbeat: async (signal) => {
+          if (params.intervalMs === 30_000 && refused) throw lost;
+          await params.heartbeat(signal);
+        },
+      }),
+    );
+    const record = spyOn(accountFailure, "recordJmapAccountFailure");
+    try {
+      const failure = await s.hydrate({ messageId: id }).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      expect(codeOf(failure), "auth write renews its provider lease first").toBe("SYNC_LEASE_LOST");
+      expect(record, "lost lease: no stale health write").not.toHaveBeenCalled();
+      expect((await stateOf(id))?.hydration_attempt, "login failure: no body attempt").toBe(0);
+    } finally {
+      lease.mockRestore();
+      record.mockRestore();
+    }
+  }, 30_000);
+
   /** One resource per case: a timeout opens that resource's breaker, which would turn later cases into SYNC_BUSY. */
   const failureCase = async (label: string, prepare: (s: Fixture) => JmapTransportDependencies | undefined) => {
     const s = await setup(`failure ${label}`);
@@ -706,7 +744,17 @@ suite("JMAP body hydration", () => {
       1,
     );
     answerFor(t.s, { "blob-second": 429 });
-    const failure = await t.rejected();
+    const submit = spyOn(syncRuntime, "submitJmapAccountJob").mockResolvedValue(true);
+    let failure: unknown;
+    try {
+      failure = await t.rejected();
+      expect(
+        submit.mock.calls.map(([input]) => input),
+        "missing source: queue its delta despite the later failure",
+      ).toEqual([{ remoteResourceId: t.s.remoteResourceId, phase: "delta" }]);
+    } finally {
+      submit.mockRestore();
+    }
     expect(codeOf(failure), "throttled: the batch ends").toBe("MAIL_RATE_LIMITED");
     expect(await t.attempts(), "throttled: the missing source counts, the throttled message does not").toEqual({
       first: 1,
@@ -714,6 +762,29 @@ suite("JMAP body hydration", () => {
       third: 0,
     });
     expect((await stateOf(t.ids.first))?.hydration_error_code, "missing: recorded").toBe("MESSAGE_SOURCE_MISSING");
+  }, 30_000);
+
+  test("missing source: queue the delta before throwing the requested body's error", async () => {
+    const t = await threeMessages("missing-then-target-error");
+    t.s.f.emails.splice(
+      t.s.f.emails.findIndex((item) => item.id === "first"),
+      1,
+    );
+    answerFor(t.s, { "blob-second": 410 });
+    const submit = spyOn(syncRuntime, "submitJmapAccountJob").mockResolvedValue(true);
+    try {
+      const failure = await t.s.hydrate({ messageId: t.ids.second }).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      expect(codeOf(failure), "requested source: its original error survives").toBe("JMAP_HTTP");
+      expect(
+        submit.mock.calls.map(([input]) => input),
+        "missing neighbor: delta still queued",
+      ).toEqual([{ remoteResourceId: t.s.remoteResourceId, phase: "delta" }]);
+    } finally {
+      submit.mockRestore();
+    }
   }, 30_000);
 
   test("mid-stream: a broken connection counts that message's attempt and ends the batch", async () => {

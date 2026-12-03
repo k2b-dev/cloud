@@ -96,17 +96,9 @@ export type JmapAccountTurn =
  * Counters of one account that keep a turn from repeating forever, as ephemeral Valkey state that
  * lives for the scan's stall pause after its last change. A lost counter costs only some more turns.
  *
- * `folders-required`: a delta or scan step reported `folders_required` although the account's
- * delta had no folder change.
- *
- * | value | state | next report |
- * |---|---|---|
- * | none | no report | stores 1; the next turn is a delta, which brings the folders |
- * | 1 | one report | stores 2 and starts a repair |
- * | 2 | repair due, not committed yet (`retry`, `superseded`) | starts the repair again |
- * | 3 | repair committed | fails the turn visibly (`JMAP_FOLDERS_UNRESOLVED`) |
- *
- * A committed repair stores 3. Only a delta that brings folder changes forgets the counter.
+ * `folders-required` only chooses when to try the first repair. A committed repair is
+ * remembered in the durable checkpoint: its running scan and the stall window after completion
+ * reject a further report even if the Valkey counter expires or disappears.
  *
  * `delta-required`: scan steps that yielded to a delta since the Email state last moved on. A
  * server whose Email/get state never matches its Email/changes state would otherwise make scan and
@@ -142,7 +134,6 @@ const forgetCounter = (counter: AccountCounter, remoteResourceId: string): Promi
   redis.send("DEL", [counterKey(counter, remoteResourceId)]).catch(() => 0);
 const FOLDERS_REPORTED = 1;
 const FOLDERS_REPAIR_DUE = 2;
-const FOLDERS_REPAIRED = 3;
 const visibleFailure = (code: string, message: string): Error => Object.assign(new Error(message), { code });
 
 const leaseLost = (code: string): boolean => code === "SYNC_LEASE_LOST" || code === "SYNC_JOB_LEASE_LOST";
@@ -302,19 +293,18 @@ export const runJmapAccountJob = async (
         // `folders_required` although the delta has no folder change: the next turn is a delta,
         // which brings the folders; a repetition starts a repair instead.
         const foldersRequired = async (turnResult: JmapAccountTurn): Promise<JmapAccountTurn> => {
-          // Without the counter, repair rather than risk an endless repetition.
+          const repaired = read.state?.foldersRepairedAt;
+          if (read.state?.scan?.reason === "repair" || (repaired && Date.parse(repaired) > read.now.getTime() - JMAP_SCAN_STALL_MS))
+            throw visibleFailure("JMAP_FOLDERS_UNRESOLVED", "JMAP mailboxes stay unknown after a repair");
+          // Before a committed repair, a missing counter can cost another delta, never a repair loop.
           const reports = await readCounter("folders-required", resource, FOLDERS_REPAIR_DUE);
-          if (reports >= FOLDERS_REPAIRED) throw visibleFailure("JMAP_FOLDERS_UNRESOLVED", "JMAP mailboxes stay unknown after a repair");
           if (reports < FOLDERS_REPORTED) {
             await storeCounter("folders-required", resource, FOLDERS_REPORTED);
             after.next = { phase: "delta", delayMs: 0 };
             return turnResult;
           }
           await storeCounter("folders-required", resource, FOLDERS_REPAIR_DUE);
-          const repair = await start("repair");
-          if (repair.kind === "start" && repair.result.status === "committed")
-            await storeCounter("folders-required", resource, FOLDERS_REPAIRED);
-          return repair;
+          return start("repair");
         };
 
         if (route.work === "start") return start("initial");

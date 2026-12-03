@@ -307,7 +307,9 @@ suite("JMAP account job", () => {
   // Before the remaining cases: the hydration runtime finds no earlier account's pending work.
   test("drain: submissions of one account join one turn; stopping waits for it, frees the lease and queues nothing after", async () => {
     source.f.close();
-    source = await setup({ syncState: { version: 2, emailState: "Email:1", mailboxState: "Mailbox:1", scan: null } });
+    source = await setup({
+      syncState: { version: 3, foldersRepairedAt: null, emailState: "Email:1", mailboxState: "Mailbox:1", scan: null },
+    });
     const gate = Promise.withResolvers<void>();
     let entered = 0;
     const loader = spyOn(accountAccess, "loadJmapAccountAccess").mockImplementation(async (params) => {
@@ -470,6 +472,9 @@ suite("JMAP account job", () => {
       kind: "scan",
       result: { status: "delta_required" },
     });
+    await redis.del(`mail:jmap-folders-required:{${source.remoteResourceId}}`);
+    await sql`UPDATE mail.remote_resources SET sync_state = jsonb_set(sync_state, '{scan,startedAt}',
+      to_jsonb('2026-11-20T08:00:00.000Z'::text)) WHERE id = ${source.remoteResourceId}::uuid`;
     const failure = await turn("delta").then(
       () => null,
       (error: unknown) => error,
@@ -477,6 +482,60 @@ suite("JMAP account job", () => {
     expect(codeOf(failure), "a report after the committed repair: the attempt fails").toBe("JMAP_FOLDERS_UNRESOLVED");
     expect((await health())?.mailbox, "after the committed repair: visible").toBe("degraded");
   }, 60_000);
+
+  for (const counter of ["deleted", "reset"] as const) {
+    test(`folders: a completed repair survives a ${counter} Valkey counter`, async () => {
+      await runningScan();
+      await drive("scan");
+      expect((await state())?.scan, "repair completed").toBeNull();
+      const key = `mail:jmap-folders-required:{${source.remoteResourceId}}`;
+      if (counter === "deleted") await redis.del(key);
+      else await redis.send("SET", [key, "1", "PX", "60000"]);
+      change(message("UNKNOWN-AFTER-REPAIR", "20", { hidden: true }));
+      const failure = await turn("delta").then(
+        () => null,
+        (error: unknown) => error,
+      );
+      expect(codeOf(failure), "checkpoint: no second repair after lost ephemeral state").toBe("JMAP_FOLDERS_UNRESOLVED");
+      expect((await state())?.scan, "checkpoint: no new scan").toBeNull();
+      expect((await health())?.mailbox, "failure stays visible").toBe("degraded");
+    }, 60_000);
+  }
+
+  test("folders: a long repair keeps its completion window, then permits a later independent repair", async () => {
+    await runningScan();
+    const old = "2026-11-20T08:00:00.000Z";
+    await sql`UPDATE mail.remote_resources SET sync_state = jsonb_set(jsonb_set(sync_state,
+      '{scan,startedAt}', to_jsonb(${old}::text)), '{foldersRepairedAt}', to_jsonb(${old}::text))
+      WHERE id = ${source.remoteResourceId}::uuid`;
+    await drive("scan");
+    const completed = await state();
+    expect(completed?.foldersRepairedAt, "completion refreshes the durable window").not.toBe(old);
+    await sql`UPDATE mail.remote_resources SET sync_state = jsonb_set(sync_state, '{foldersRepairedAt}', to_jsonb(${old}::text))
+      WHERE id = ${source.remoteResourceId}::uuid`;
+    await redis.del(`mail:jmap-folders-required:{${source.remoteResourceId}}`);
+    change(message("LATER-UNKNOWN", "20", { hidden: true }));
+    expect((await turn("delta")).result, "a later independent folder report can retry").toMatchObject({
+      kind: "delta",
+      result: { status: "superseded", cause: "folders_required" },
+    });
+    expect((await turn("delta")).result, "after the stall window a new repair is allowed").toMatchObject({
+      kind: "start",
+      reason: "repair",
+      result: { status: "committed" },
+    });
+  }, 60_000);
+
+  test("folder scheduler: JMAP folders never become IMAP folder jobs", async () => {
+    await initialize();
+    const folders = await sql<{ id: string }[]>`SELECT id FROM mail.folders WHERE remote_resource_id = ${source.remoteResourceId}::uuid`;
+    expect(folders.length, "guard has real JMAP folders").toBeGreaterThan(0);
+    const due = await syncRuntime.submitDueFolderSyncs(100_000);
+    expect(
+      due.filter((id) => folders.some((folder) => folder.id === id)),
+      "only the account planner may queue JMAP work",
+    ).toEqual([]);
+  });
 
   /** Starts a repair on an initialized account, so a scan runs. */
   const runningScan = async () => {
@@ -794,7 +853,9 @@ suite("JMAP account job", () => {
       const { header, range } = plan();
       source.f.controls.handle = (request) =>
         request.method === "POST" ? new Response("", { status: 429, headers: { "retry-after": header } }) : undefined;
+      const beforeRuns = await runs();
       const limited = await turn("delta");
+      expect(await runs(), "429: the quiet probe leaves no failed run").toEqual(beforeRuns);
       expect(limited, "rate limited: waits, no failure").toMatchObject({
         result: { kind: "deferred", code: "MAIL_RATE_LIMITED" },
         next: { phase: "delta" },

@@ -157,7 +157,7 @@ suiteFor(
         bindingId = crypto.randomUUID();
       const evidence: JmapScopeEvidence = { version: 1, kind: "jmap", origin, accountId };
       const fingerprint = jmapScopeFingerprint(evidence);
-      const initial: JmapSyncState = { version: 2, emailState, mailboxState, scan: null };
+      const initial: JmapSyncState = { version: 3, foldersRepairedAt: null, emailState, mailboxState, scan: null };
       await stage("Database rows", async () => {
         await sql`INSERT INTO mail.mailboxes (id, short_id, name, health)
           VALUES (${mailboxId}::uuid, ${newShortId()}, 'Stalwart hydration', 'active')`;

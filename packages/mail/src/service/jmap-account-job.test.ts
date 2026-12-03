@@ -14,7 +14,8 @@ const scan = (change: Partial<JmapAccountScan> = {}): JmapAccountScan => ({
   ...change,
 });
 const state = (change: Partial<JmapSyncState> = {}): JmapSyncState => ({
-  version: 2,
+  version: 3,
+  foldersRepairedAt: null,
   emailState: "Email:1",
   mailboxState: "Mailbox:1",
   scan: null,

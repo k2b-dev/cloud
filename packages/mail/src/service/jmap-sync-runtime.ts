@@ -28,6 +28,7 @@ import { type JmapTransportDependencies, JmapTransportError } from "./connectors
 import { keepLastKeptPlacements } from "./conversation-keep-rules";
 import { isTrashOrJunkFolder } from "./follow-up-scope";
 import { requestMailboxHydration } from "./hydration-work";
+import { classifyJmapFailure } from "./jmap-failure";
 import { enqueueMailInvalidation, mailLive } from "./live";
 import { type JmapScopeEvidence, jmapScopeFingerprint } from "./provider-identity";
 import { claimFence, ingestEnvelope, SYNC_FOLDER_DATA_ERROR_RECHECK_MS, SYNC_FOLDER_MAX_ATTEMPTS } from "./sync-runtime";
@@ -240,7 +241,8 @@ export async function commitJmapAccountBatch(
   const nextStateAt = (now: Date): JmapSyncState => {
     if (batch.kind === "start")
       return serializeJmapSyncState({
-        version: 2,
+        version: 3,
+        foldersRepairedAt: batch.reason === "repair" ? now.toISOString() : null,
         // A repair keeps the Email state, so the delta still reports every message since then.
         emailState: batch.reason === "repair" ? (beforeState?.emailState ?? null) : batch.start.emailState,
         mailboxState: batch.start.mailboxState,
@@ -256,9 +258,12 @@ export async function commitJmapAccountBatch(
     if (!beforeState) throw new JmapInitialSyncRequiredError();
     if (batch.kind === "scan" || batch.kind === "verify") {
       if (!beforeState.scan) throw new RangeError("JMAP scan batch without a running scan");
+      const scan = nextJmapScan(beforeState.scan, scanOutcome(batch, params.session), now.toISOString());
       return serializeJmapSyncState({
         ...beforeState,
-        scan: nextJmapScan(beforeState.scan, scanOutcome(batch, params.session), now.toISOString()),
+        scan,
+        // A long repair still protects its first post-scan delta for a full stall window.
+        foldersRepairedAt: scan === null && beforeState.scan.reason === "repair" ? now.toISOString() : beforeState.foldersRepairedAt,
       });
     }
     return serializeJmapSyncState({
@@ -692,7 +697,7 @@ async function confirmQuietJmapAccount(params: Account, beforeState: JmapSyncSta
  * confirmed by one statement without a fence or a run, unless a sync command waits for a fresh
  * checkpoint (`awaited`). Any other account claims the fence and then reads its page once, so a
  * completed run covers what the server held when it started; nothing the probe saw is committed.
- * A probe that fails still leaves a failed run, as the IMAP quiet check does, and a state the probe
+ * A probe that fails leaves a failed run except for rate limits, as the IMAP quiet check does, and a state the probe
  * finds rejected reports its axis. Without `quiet`, every pass claims the fence first.
  */
 export async function syncJmapAccountDelta(
@@ -753,7 +758,7 @@ export async function syncJmapAccountDelta(
         params.transport,
       );
     } catch (error) {
-      await recordFailedProbe("JMAP_SYNC_FAILED");
+      if (classifyJmapFailure(error, Date.now())?.kind !== "rate_limited") await recordFailedProbe("JMAP_SYNC_FAILED");
       throw error;
     }
     if ("rejected" in probe) {

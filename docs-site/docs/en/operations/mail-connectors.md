@@ -22,7 +22,16 @@ account, body downloads included, waits as long as the server asks, up to
 15 minutes. A refused login (401) asks for a new login, and a refused account
 (403) asks for a new connection; neither repeats until the connection is checked
 again. Only tests queue this job. Without a queued account job, its worker
-makes no database queries or provider requests.
+makes no database queries or provider requests; startup still provisions its
+NATS consumer. The IMAP folder scheduler excludes JMAP folders.
+
+If a server keeps referring to unknown folders during a repair or in the
+15 minutes after its completion, the job reports `JMAP_FOLDERS_UNRESOLVED`
+and degrades the account instead of restarting the repair. This protection
+survives expired or missing Valkey counters. A rate-limited quiet probe leaves
+no failed sync run. Repair timestamps use the current internal checkpoint
+format (version 3); older test checkpoints are unsupported. No production
+mailbox uses this format yet.
 
 Each provider connection has an empty `jmap_origin` column for the JMAP server
 an operator approves later. Mail sends credentials only to that origin and

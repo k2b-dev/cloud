@@ -5,7 +5,7 @@ section: Operations
 order: 1150
 description: Run multiple application instances and shut them down without losing work.
 tags: [scaling, lifecycle, shutdown]
-updated: 2026-11-21
+updated: 2026-12-03
 ---
 
 # Scaling and shutdown
@@ -251,6 +251,8 @@ The other limits in the table deliberately remain per process:
   shutdown it takes no new turn; a running turn finishes within the worker
   drain, or the drain deadline aborts it, and the lease is released either way.
   An unfinished job comes back from its NATS delivery on another replica.
+  Without queued account jobs the worker makes no database queries or provider
+  requests; starting it still provisions its NATS consumer.
 
 Every replica also opens its own Postgres pool of up to 10 connections, plus
 the extra pools in the table. Live updates allow 16 sockets per viewer on each

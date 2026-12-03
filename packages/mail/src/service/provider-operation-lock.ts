@@ -551,13 +551,12 @@ export const providerLeaseWaitedFor = async (
     .catch(() => false);
 };
 
-// KEYS: places, presence. Reports whether present work other than a folder sync, or its JMAP
-// counterpart the account sync, is in line.
+// KEYS: places, presence. Reports whether present work other than a folder sync is in line.
 const otherWorkWaitsScript = `
   local time = redis.call("TIME")
   local now = (tonumber(time[1]) * 1000) + math.floor(tonumber(time[2]) / 1000)
   for _, waiter in ipairs(redis.call("ZRANGE", KEYS[1], 0, -1)) do
-    if string.sub(waiter, 1, 12) ~= "sync-folder:" and string.sub(waiter, 1, 18) ~= "sync-jmap-account:" then
+    if string.sub(waiter, 1, 12) ~= "sync-folder:" then
       local presentUntil = redis.call("ZSCORE", KEYS[2], waiter)
       if presentUntil and tonumber(presentUntil) >= now then return 1 end
     end

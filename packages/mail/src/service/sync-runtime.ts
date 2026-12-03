@@ -3487,12 +3487,19 @@ const jmapRateLimited = (retryAfterMs: number): Error =>
 // for. A refused login or account is recorded as the account job records it, for the binding and
 // credentials the batch used (`context`, null before the loader read them). Any other failure ends
 // the batch, which runs again with the next turn.
-const stopJmapBatch = async (resource: string, context: JmapAccountFailureContext | null, error: unknown): Promise<never> => {
+const stopJmapBatch = async (
+  resource: string,
+  context: JmapAccountFailureContext | null,
+  error: unknown,
+  assertProviderLeaseActive: () => Promise<void>,
+): Promise<never> => {
   const failure = classifyJmapSourceFailure(error, Date.now());
   if (failure.kind === "rate_limited") throw jmapRateLimited(await extendJmapCooldown(resource, failure.retryAfterMs));
   const account = classifyJmapFailure(error, Date.now());
-  if (context && (account?.kind === "auth_required" || account?.kind === "access_denied"))
+  if (context && (account?.kind === "auth_required" || account?.kind === "access_denied")) {
+    await assertProviderLeaseActive();
     await recordJmapAccountFailure(context, { kind: account.kind });
+  }
   throw error;
 };
 
@@ -3576,6 +3583,7 @@ const hydrateJmapSourceBatch = async (params: {
   assertJobLeaseActive: () => Promise<void>;
   assertProviderLeaseActive: () => Promise<void>;
   setActiveClaim: (claim: { messageId: string; claimId: string } | null) => void;
+  onMissingSources: () => void;
   transport?: JmapTransportDependencies;
 }): Promise<HydrationBatch> => {
   const { message, signal } = params;
@@ -3594,7 +3602,7 @@ const hydrateJmapSourceBatch = async (params: {
     onRead: (read) => {
       context = { remoteResourceId: resource, ...read };
     },
-  }).catch((error: unknown) => stopJmapBatch(resource, context, error));
+  }).catch((error: unknown) => stopJmapBatch(resource, context, error, params.assertProviderLeaseActive));
   if (loaded.status !== "ready") {
     const error = Object.assign(new Error("JMAP account is unavailable for body hydration"), {
       code: "JMAP_ACCOUNT_UNAVAILABLE",
@@ -3635,7 +3643,7 @@ const hydrateJmapSourceBatch = async (params: {
       [...byEmail.keys()],
       signal,
       params.transport,
-    ).catch((error: unknown) => stopJmapBatch(resource, context, error));
+    ).catch((error: unknown) => stopJmapBatch(resource, context, error, params.assertProviderLeaseActive));
     for (const emailId of sources.notFoundIds) {
       const candidate = byEmail.get(emailId);
       if (candidate) missing.push(candidate.id);
@@ -3705,11 +3713,12 @@ const hydrateJmapSourceBatch = async (params: {
     if (missing.length > 0) {
       await params.assertProviderLeaseActive();
       for (const messageId of await recordMissingMessageSources(missing, transportFence)) settled.add(messageId);
+      params.onMissingSources();
     }
   } finally {
     await invalidateSettledConversations(message.mailbox_id, settled);
   }
-  if (ending) await stopJmapBatch(resource, context, ending.error);
+  if (ending) await stopJmapBatch(resource, context, ending.error, params.assertProviderLeaseActive);
   await params.assertProviderLeaseActive();
   await assertMailboxTransportFence(transportFence);
   return { hydrated, settled: settled.size, stopped, missingFromUid: null, targetError, accountDeltaRequired: missing.length > 0 };
@@ -3782,6 +3791,7 @@ export const hydrateMessageBatch = async (
         throw Object.assign(new Error("Mail remote resource is busy"), { code: "SYNC_BUSY", retryAfterMs: turn.retryAfterMs });
       const { lock } = turn;
       let batch: HydrationBatch;
+      let accountDeltaRequired = false;
       const batchStarted = performance.now();
       try {
         if ("mailboxId" in ctx.input && ctx.input.generation) {
@@ -3804,6 +3814,9 @@ export const hydrateMessageBatch = async (
                 assertProviderLeaseActive,
                 setActiveClaim: (claim) => {
                   activeClaim = claim;
+                },
+                onMissingSources: () => {
+                  accountDeltaRequired = true;
                 },
                 transport: options.jmapTransport,
               });
@@ -3955,6 +3968,16 @@ export const hydrateMessageBatch = async (
       } finally {
         const batchMs = performance.now() - batchStarted;
         await releaseProviderLease(lock);
+        // Missing sources stay recorded even if a later download or the requested body fails.
+        // Submit after release, including the exceptional exit, before that error reaches the job.
+        if (accountDeltaRequired) {
+          await submitJmapAccountJob({ remoteResourceId: message.remote_resource_id, phase: "delta" }).catch((error: unknown) => {
+            log.warn("Mail could not queue a JMAP account delta after a missing source", {
+              remoteResourceId: message.remote_resource_id,
+              code: normalizeSyncErrorCode(error),
+            });
+          });
+        }
         if ("mailboxId" in ctx.input && ctx.input.generation) {
           await recordHydrationBatchTime(message.mailbox_id, batchMs).catch(() => {
             log.warn("Mail hydration batch timing could not be recorded", { mailboxId: message.mailbox_id });
@@ -3972,15 +3995,7 @@ export const hydrateMessageBatch = async (
       }
       // The JMAP account job runs the delta that shows whether a missing Email is gone. A lost
       // submission only waits for the account's next turn: the missing source is recorded.
-      if (batch.accountDeltaRequired) {
-        await submitJmapAccountJob({ remoteResourceId: message.remote_resource_id, phase: "delta" }).catch((error: unknown) => {
-          log.warn("Mail could not queue a JMAP account delta after a missing source", {
-            remoteResourceId: message.remote_resource_id,
-            code: normalizeSyncErrorCode(error),
-          });
-        });
-        return { hydrated: batch.hydrated, accountDeltaRequired: true };
-      }
+      if (batch.accountDeltaRequired) return { hydrated: batch.hydrated, accountDeltaRequired: true };
       return { hydrated: batch.hydrated };
     },
   });
@@ -4438,7 +4453,8 @@ export const submitDueFolderSyncs = async (limit = DUE_FOLDER_SYNCS_PER_RUN): Pr
     FROM mail.folders f
     JOIN mail.remote_resources rr ON rr.id = f.remote_resource_id
     JOIN mail.mailboxes m ON m.id = rr.mailbox_id
-    WHERE f.selected_for_sync = true
+    WHERE rr.connector_kind = 'imap_smtp'
+      AND f.selected_for_sync = true
       AND f.discovery_state = 'active'
       AND f.sync_status <> 'excluded'
       AND m.sync_enabled = true
