@@ -328,9 +328,8 @@
   /* While the note or the pill has focus, never while the round button has it (it opens the sheet). */
   .nb-note .notebook-editor-frame:focus-within .nb-fab:not(:focus-within) + .nb-pill.k2b-pill,
   .nb-note .notebook-editor-frame:focus-within .nb-pillrow > .nb-pill.k2b-pill:first-child,
-  /* a menu of the pill stands outside the note while open; the pill stays under it, and for the frame in which a v2
-     menu of it hands the focus back to its button (EditorToolbar.tsx) */
-  .nb-note .nb-pillrow > .nb-pill.k2b-pill:is(:has([aria-expanded="true"]), [data-holding]) {
+  /* a menu of the pill stands outside the note while open; the pill stays under it */
+  .nb-note .nb-pillrow > .nb-pill.k2b-pill:has([aria-expanded="true"]) {
     display: flex;
   }
   .nb-note .nb-pill-page,

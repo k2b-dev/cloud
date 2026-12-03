@@ -1,5 +1,5 @@
-import { announce, Button, FileDropTarget, Menu, Notice, Popover, Tools } from "@k2b/ui/v2";
-import { children, createEffect, For, type JSX, onMount, Show } from "solid-js";
+import { announce, Button, FileDropTarget, Notice, Popover, Tools } from "@k2b/ui/v2";
+import { children, createEffect, type JSX, onMount, Show } from "solid-js";
 
 /**
  * The v2 controls of the note editor. The editor itself is drawing (the note's pill, the offer of an empty note, the
@@ -90,48 +90,4 @@ const EditorNoticeBand = (props: {
  */
 export const NoteDropTarget = (props: { label: string; disabled: boolean; onFiles: (files: File[]) => void }) => (
   <FileDropTarget label={props.label} disabled={props.disabled} onFiles={(files) => props.onFiles(files)} />
-);
-
-/**
- * The pill's text style: a choice in a menu that leaves the focus in the note (`Menu keepFocus`). A press or a tap
- * opens it and picks a style while the caret, the selection and a phone's keyboard stay; keys on its button still move
- * the focus into it. Its name is "<title>: <current>": the title names the menu, the style shows, and every style's
- * words share one grid cell, so the widest sets the width and a new style never moves a button.
- */
-export const TextStyleMenu = (props: {
-  /** The menu's name and its section's heading, such as "Text style". */
-  title: string;
-  /** The words of the style now, one of `labels`. */
-  current: string;
-  /** The words of every style the button can show. */
-  labels: readonly string[];
-  /** The value of the style chosen now. */
-  choice: string;
-  /** The styles to choose, with the key that sets each. */
-  options: readonly { value: string; label: string; keys?: string }[];
-  onChoose: (value: string) => void;
-}) => (
-  <Menu
-    keepFocus
-    variant="ghost"
-    items={[
-      {
-        title: props.title,
-        choice: props.choice,
-        onChoose: (value) => props.onChoose(value),
-        items: props.options.map((option) => ({ value: option.value, label: option.label, meta: option.keys })),
-      },
-    ]}
-  >
-    <span class="sr-only">{`${props.title}: `}</span>
-    <span class="notebooks-editor-toolbar__style">
-      <For each={props.labels}>
-        {(label) => (
-          <span data-current={label === props.current ? "true" : undefined} aria-hidden={label !== props.current}>
-            {label}
-          </span>
-        )}
-      </For>
-    </span>
-  </Menu>
 );
