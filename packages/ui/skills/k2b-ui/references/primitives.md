@@ -696,7 +696,8 @@ onOpen }` makes each row open its entry. A column's `mark(row)` leads its
 cell with the thing's `Mark` (a base's symbol 24 px; a file's thumbnail
 or type 32, and every mark of that table with it; the table's rows are
 then 44 px, as the mockup's lists), its
-`avatar(row)` with a person (the name in the cell names it); `phone(row)`
+`avatar(row)` with a person (where the cell's words hold the name, the avatar is
+decoration; where they say only when, it carries the name for screen readers); `phone(row)`
 takes a `mark` as well.
 
 A large table (Grids, a work list) adds, all optional: `rowKey(row)` (needed
