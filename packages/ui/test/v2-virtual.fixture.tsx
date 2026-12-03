@@ -242,6 +242,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
   });
   /** One list row from its row and its place, read as they change (`row`) or as they were made (`children`). */
   const listRow = (row: () => Entry, index: () => number) => {
+    state.renderedCells++;
     const made = () => (
       <Row
         lines={props.lines === 2 ? [row().name, props.showIndex ? `Place ${index()}` : "Second line"] : [row().name]}
@@ -337,7 +338,10 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
           select={
             props.selectable ? { selected: selected(), onChange: setSelected, all: "All entries", row: (row) => row.name } : undefined
           }
-          phone={(row) => ({ lines: [row.name, "Second line"] })}
+          phone={(row) => {
+            state.renderedCells++;
+            return { lines: [row.name, "Second line"] };
+          }}
           tree={
             props.mode === "tree"
               ? {
