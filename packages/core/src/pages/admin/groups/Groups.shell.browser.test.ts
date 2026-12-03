@@ -515,7 +515,9 @@ describe("Gruppen in the Cloud shell", () => {
             offset,
           )
           .catch(async (error: unknown) => {
-            throw new Error(`the members' place is ${await column.evaluate((element) => element.scrollTop)}, not ${offset}`, { cause: error });
+            throw new Error(`the members' place is ${await column.evaluate((element) => element.scrollTop)}, not ${offset}`, {
+              cause: error,
+            });
           });
       // the details are shorter than the members: the column takes their height, and the members' place stays theirs
       await parts.getByRole("link", { name: "Details" }).click();
@@ -526,7 +528,10 @@ describe("Gruppen in the Cloud shell", () => {
       await settled(tab);
       await back(place);
       await tab.reload();
-      await members.getByText(/^Person 03\d$/).first().waitFor();
+      await members
+        .getByText(/^Person 03\d$/)
+        .first()
+        .waitFor();
       await settled(tab);
       await back(place);
       expect(errors).toEqual([]);
