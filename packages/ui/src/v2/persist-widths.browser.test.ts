@@ -97,6 +97,39 @@ for (const virtual of [false, true])
       }
     });
 
+for (const attached of [false, true])
+  test(`${attached ? "attached server frame" : "hydrated island"}: a double click and Enter put the widths back and forget them, so the next page starts from the defaults`, async () => {
+    const { page, errors, load } = await open(attached, false);
+    try {
+      const defaults = await geometry(page);
+      const grips = ['.k2-grip[aria-label="Orders"]', '.k2-cgrip[aria-label="Item"]'];
+      for (const selector of grips) {
+        const box = await page.locator(selector).boundingBox();
+        if (!box) throw new Error(`Missing grip ${selector}`);
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(box.x + box.width / 2 + 72, box.y + box.height / 2, { steps: 4 });
+        await page.mouse.up();
+        await settled(page);
+      }
+      expect(await load()).not.toEqual(defaults);
+      // the pane's grip by a double click, the column's by Enter
+      await page.locator(grips[0]!).dblclick();
+      await page.locator(grips[1]!).focus();
+      await page.keyboard.press("Enter");
+      await settled(page);
+      expect(await geometry(page)).toEqual(defaults);
+      for (const name of ["k2_widths_orders", "k2_widths_order-lines"]) {
+        const kept: unknown = JSON.parse(decodeURIComponent((await storedCookie(page, name))?.value ?? "[]"));
+        expect(Array.isArray(kept) && kept.every((value) => value === null)).toBe(true);
+      }
+      expect(await load()).toEqual(defaults);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
 test("malformed cookies fall back to both defaults before hydration", async () => {
   const { page, load, errors } = await open(false);
   try {

@@ -278,6 +278,14 @@ const bindGrip = (grip: HTMLElement): GripHandle | undefined => {
         place.write(next);
         if (key) writeWidthCookie(key, Number(retained?.dataset.k2WidthIndex), next);
       },
+      // back to the default, and a kept width is forgotten
+      onReset: () => {
+        const px = pixels(grip.dataset.reset);
+        setValue(px);
+        place.write(px);
+        const key = place.retained?.dataset.k2WidthKey;
+        if (key) writeWidthCookie(key, Number(place.retained?.dataset.k2WidthIndex), null);
+      },
       // a seam that narrows its column to a rail says the rail as its minimum and keeps the column's own in data-min
       min: () => pixels(grip.dataset.min ?? grip.getAttribute("aria-valuemin")),
       reset: () => pixels(grip.dataset.reset),
