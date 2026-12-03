@@ -435,6 +435,32 @@ test("table tree with a selection: the boxes are no Tab stops; Space on the focu
   });
 });
 
+test("a level's row of more holds exactly its room while loading, also in a table with marks", async () => {
+  await withPage(async (page) => {
+    await page.evaluate(() => {
+      window.__holdMore = true;
+    });
+    await row(page, "Fotos").focus();
+    await page.keyboard.press("ArrowRight");
+    await tableEnd(page);
+    const more = grid(page).locator("tr[data-more]");
+    await more.waitFor();
+    for (const marks of [false, true]) {
+      // a table with marks gives its cells padding to stand their line in the middle; the row of more takes none, so
+      // its loading rows fill its room and the row does not grow
+      await grid(page).evaluate((element, marks) => {
+        (element.closest(".k2-table") ?? element.querySelector(".k2-table"))!.toggleAttribute("data-marks", marks);
+      }, marks);
+      const room = await more.evaluate((element) => {
+        const inner = element.querySelector("td")!.firstElementChild!.getBoundingClientRect();
+        const box = element.getBoundingClientRect();
+        return { inner: [inner.top, inner.bottom], row: [box.top, box.bottom] };
+      });
+      expect([marks, room.inner]).toEqual([marks, room.row]);
+    }
+  });
+});
+
 test("a failed 'Weitere laden' says so on its row and tries again on Enter (table and nav)", async () => {
   await withPage(async (page) => {
     await page.evaluate(() => {
