@@ -5,7 +5,7 @@ section: Work
 order: 140
 description: Structured data with bases, Views, Forms, Custom Apps, documents, and workflows.
 tags: [grids, tables, workflows]
-updated: 2026-12-01
+updated: 2026-12-03
 ---
 
 # Grids
@@ -445,6 +445,19 @@ newest first: pass `before=42` for the next page, and `after` is refused there
 1–1000; `next: null` marks the end. A full final page may supply a cursor whose
 following page is empty. A request exceeding the base's response-size budget
 returns HTTP 413; retry with a smaller limit.
+
+`GET …/records/:record/changes` reads the same writes as summaries, newest
+first, without stored values, so a page stays small whatever the record holds.
+It requires Read and remains available after deletion. It returns
+`{ "entries": [...], "people": {...}, "next": 42 }`; pass `before=42` for the
+next page. `limit` defaults to 50 and permits 1–100; `next: null` marks the
+end. Each entry has its ID, timestamp, actor (`by`, named in `people`),
+operation, `finalised` and, for an update, the columns it changed in `changed`.
+`changed` names at most 8 columns and `more` counts the rest. Columns that
+every write changes, such as the revision, and the state are not among them.
+`finalised` is true for the update that finalised the record, a reversal draft
+included, however many columns it changed; it is derived from the state before
+and after the write.
 Record IDs are not reused after deletion, after removing and recreating a
 table with the same name, or after a backup restore. A restore keeps the IDs of
 records it brings back and reserves every ID issued by the generation it
