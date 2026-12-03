@@ -172,6 +172,7 @@ const AttachmentFilesListDataSchema = z
   .strict();
 
 const requestContext = (context: CapabilityExecutionContext): MailRequestContext => ({
+  signal: context.signal,
   actor: context.actor,
   accessSubject: context.accessSubject,
   requestId: context.requestId,

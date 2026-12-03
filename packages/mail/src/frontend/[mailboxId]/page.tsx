@@ -32,6 +32,7 @@ export default ssr<AuthContext>(async (c) => {
     const user = actor.kind === "user" ? actor.user : actor.delegatedUser;
     if (!user) return ssr.error(c, 403);
     const context: MailRequestContext = {
+      signal: c.req.raw.signal,
       actor,
       accessSubject: c.get("accessSubject"),
       requestId: c.req.header("x-request-id") ?? null,

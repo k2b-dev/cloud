@@ -12,6 +12,7 @@ import {
   buildCommandTargetIndex,
   buildDraftRemoteIdIndex,
   buildFolderIdentityIndexes,
+  buildMessageRepairIndexes,
   buildOpenConversationIndex,
   buildOptionalSearchIndex,
   buildProviderMessageIndex,
@@ -69,6 +70,7 @@ const result = await app.start({
       // the next start: concurrent expression builds can wait on each other's snapshots.
       void (async () => {
         await buildRuntimeHistoryIndexes();
+        if ((await buildMessageRepairIndexes()) === "busy") return;
         if ((await buildBackfillActivityIndex()) === "busy") return;
         if ((await buildCommandTargetIndex()) === "busy") return;
         if ((await buildProviderMessageIndex()) === "busy") return;
