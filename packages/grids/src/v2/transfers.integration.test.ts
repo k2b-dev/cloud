@@ -146,6 +146,41 @@ describe("Grids v2 transfers", () => {
     return finished.data;
   };
 
+  transferTest("create and list transfers use the access subject as owner for users and service actors", async () => {
+    const accountId = testUuid();
+    await sql`INSERT INTO auth.service_accounts(id,name,kind) VALUES(${accountId}::uuid,'Transfer owner fixture','standalone')`;
+    const account = ServiceAccountSchema.parse({
+      id: accountId,
+      name: "Transfer owner fixture",
+      kind: "standalone",
+      status: "active",
+      delegatedUserId: null,
+      appId: null,
+      resourceType: null,
+      resourceId: null,
+      createdBy: null,
+      createdAt: "2026-12-03T12:00:00Z",
+    });
+    const machine: BaseCaller = {
+      actor: { kind: "service_account", serviceAccount: account, delegatedUser: null, scopes: ["grids:write"] },
+      accessSubject: { type: "service_account", serviceAccountId: accountId },
+    };
+    try {
+      for (const owner of [caller, machine]) {
+        const made = await createTransfer({ kind: "import", key: testUuid(), name: "Owner", fileName: "base.sqlite", bytes: 1 }, owner);
+        if (!made.ok) throw new Error(made.error.message);
+        expect((await loadTransfer(made.data.id))?.owner).toBe(owner === caller ? `account:${anna.id}` : `service_account:${accountId}`);
+        const listed = await listTransfers(owner);
+        expect(listed.ok && listed.data.some((transfer) => transfer.id === made.data.id)).toBe(true);
+        expect((await getTransfer(made.data.id, owner)).ok).toBe(true);
+        expect(await getTransfer(made.data.id, actor(ben))).toMatchObject({ ok: false, error: { status: 404 } });
+      }
+    } finally {
+      await sql`DELETE FROM grids.v2_transfers WHERE owner=${`service_account:${accountId}`}`;
+      await sql`DELETE FROM auth.service_accounts WHERE id=${accountId}::uuid`;
+    }
+  });
+
   transferTest("publication uses SQL expiry even when the caller snapshot still has time left", async () => {
     const id = testUuid();
     const target = testUuid();

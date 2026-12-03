@@ -1,7 +1,7 @@
-import { constants, Database } from "bun:sqlite";
-import { open, stat, unlink } from "node:fs/promises";
+import { Database } from "bun:sqlite";
+import { open, stat, statfs, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   AUDIT_ID,
   bootstrap,
@@ -1081,17 +1081,14 @@ export async function rebuildImport(
       if (e instanceof GridsDbError) throw e;
       // The page limit also applies to FTS rebuilding after the copy transaction.
       if (e instanceof Error && "code" in e && e.code === "SQLITE_FULL") {
-        // Bun fileControl requires an eight-byte argument buffer; SQLite writes one int.
-        const errno = new Int32Array(2);
-        const hasErrno = out.fileControl(constants.SQLITE_FCNTL_LAST_ERRNO, errno) === 0;
-        const used = out.query<{ page_count: number }, []>("PRAGMA page_count").get()!.page_count;
-        const max = out.query<{ max_page_count: number }, []>("PRAGMA max_page_count").get()!.max_page_count;
-        // SQLITE_FULL may roll back newly allocated pages before this catch (FTS does).
-        // The VFS retains ENOSPC for a physical full disk; a quota failure performs no failed I/O.
-        if (hasErrno && errno[0] !== 0) throw new GridsDbError("the import scratch filesystem is full", "unavailable");
-        if (used >= max || (hasErrno && errno[0] === 0))
-          throw new GridsDbError("rebuilt file exceeds the base's storage budget", "import_too_large");
-        throw new GridsDbError("the import scratch filesystem is full", "unavailable");
+        // SQLite clears LAST_ERRNO on ENOSPC and can roll back allocated pages before SQLITE_FULL.
+        // Require measured headroom on both output and temporary filesystems before blaming the quota.
+        const filesystems = await Promise.all([statfs(dirname(paths.output), { bigint: true }), statfs(tmpdir(), { bigint: true })]).catch(
+          () => null,
+        );
+        if (!filesystems || filesystems.some(({ bavail, bsize }) => bavail * bsize < BigInt(limits.bytes)))
+          throw new GridsDbError("the import scratch filesystem has insufficient or unknown free space", "unavailable");
+        throw new GridsDbError("rebuilt file exceeds the base's storage budget", "import_too_large");
       }
       // A copied row that breaks a column rule (CHECK, NOT NULL, UNIQUE, type) refuses the whole file.
       throw new GridsDbError(`imported rows break a rule: ${(e as Error).message}`, "import");
