@@ -851,6 +851,28 @@ const cellText = (value: CellValue): string => {
   return value !== null && typeof value === "object" && "lines" in value ? value.lines.map(text).join(" ") : text(value);
 };
 
+/**
+ * The words of a text for comparing names: composed alike (NFC, so "José" typed either way is one word), split at
+ * whatever is no letter, mark or digit (spaces of any kind, punctuation), and lowered without a locale, so the server
+ * and every browser lower alike.
+ */
+const nameWords = (text: string): string[] =>
+  text
+    .normalize("NFC")
+    .toLowerCase()
+    .split(/[^\p{L}\p{M}\p{N}]+/u)
+    .filter(Boolean);
+
+/** Whether the person's whole name stands in the words, word for word: "Anna" is not in "Hanna Berg". */
+const holdsName = (words: string, name: string): boolean => {
+  const wanted = nameWords(name);
+  const found = nameWords(words);
+  if (!wanted.length) return false;
+  for (let start = 0; start + wanted.length <= found.length; start += 1)
+    if (wanted.every((word, offset) => found[start + offset] === word)) return true;
+  return false;
+};
+
 export type Column<T> = {
   /** The head of the column. */
   title: string;
@@ -1795,8 +1817,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     // the avatar is decoration where the cell's words already hold the person's name; else it carries the name for
     // assistive technology, so "heute, 09:42" in a column of changes still says who changed it (#5364)
     const named = createMemo(() => {
-      const name = person()?.name.trim().toLocaleLowerCase();
-      return !!name && cellText(value()).toLocaleLowerCase().includes(name);
+      const name = person()?.name;
+      return !!name && holdsName(cellText(value()), name);
     });
     return (
       <Show when={Boolean(mark() || person())} fallback={lines}>
