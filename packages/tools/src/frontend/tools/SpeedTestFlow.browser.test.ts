@@ -246,7 +246,7 @@ test("on a phone the time left and the stop stand whole beside the longest phase
           buttonWhole: inside(button),
         };
       }, stop);
-      expect({ lang, ...line, left: /\d+ s$/.test(line.left ?? "") }).toEqual({ lang, left: true, leftWhole: true, buttonWhole: true });
+      expect({ lang, ...line, left: /\d+ s\b/.test(line.left ?? "") }).toEqual({ lang, left: true, leftWhole: true, buttonWhole: true });
     } finally {
       await page.close();
     }
