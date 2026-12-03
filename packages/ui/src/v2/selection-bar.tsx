@@ -73,7 +73,8 @@ const wake = (part: HTMLElement) => {
  * on it, "…" and "Aufheben" with Escape, at the bottom of its pane in the middle, in the shape of the `UnsavedBar`; on
  * the phone across the pane above the safe area and the keyboard, in place of the floating main action. Put it last
  * in the `Pane` of the list, also while nothing is chosen: the room of the bar stays at the end of the list, so the
- * last entry stands above it scrolled to the end and nothing moves when it comes.
+ * last entry stands above it scrolled to the end and nothing moves when it comes. In a `Dialog` put it last in the
+ * dialog's content: it measures the dialog, not the pane around it, and stands above the dialog's foot.
  *
  * - The bar measures its pane: below 600 px the actions keep their symbols; what still has no room goes whole into
  *   "…" from the end, before the rare deeds (`more`). The count and the way out never go.
@@ -147,6 +148,8 @@ export const SelectionBar = (props: SelectionBarProps) => {
     if (!bar) return;
     const own = bar;
     const pane = own.closest<HTMLElement>(".k2-pane") ?? own.parentElement ?? own;
+    // the room the bar stands in: its pane, or the body of a dialog it stands in (a pane may hold the dialog)
+    const place = own.closest<HTMLElement>(".k2-pane, .k2-dialog-body") ?? pane;
 
     // the views and filters of the list rest while entries are chosen
     createEffect(() => {
@@ -188,8 +191,8 @@ export const SelectionBar = (props: SelectionBarProps) => {
         ? 0
         : Number.parseFloat(getComputedStyle(own).getPropertyValue("--k2-selbar-button")) + 2;
       own.removeAttribute("data-k2-measuring");
-      // 12 px from the pane's edges, as the UnsavedBar
-      const room = pane.clientWidth - 24;
+      // 12 px from the edges of its pane or dialog, as the UnsavedBar
+      const room = place.clientWidth - 24;
       let fits = items.length;
       let need = whole;
       while (fits > 0 && need > room + 0.5) {
@@ -205,7 +208,7 @@ export const SelectionBar = (props: SelectionBarProps) => {
       frame = requestAnimationFrame(fit);
     };
     const sizes = new ResizeObserver(later);
-    sizes.observe(pane);
+    sizes.observe(place);
     onCleanup(() => {
       sizes.disconnect();
       cancelAnimationFrame(frame);
