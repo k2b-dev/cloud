@@ -14,7 +14,8 @@ The Grids v2 delete endpoints move drafts and bases to the trash. Open
 **Trash** in the base sidebar to list deleted drafts, choose their table and
 restore them. The **Drafts** and **Deleted bases** tabs switch between the
 two lists. The drafts tab keeps table selection in a menu below it.
-**Deleted bases** remains reachable when no active base remains. Each entry names who deleted it and
+**Deleted bases** remains reachable when no active base remains; the drafts tab
+is then hidden. Each entry names who deleted it and
 when. Manage grants access to **Delete permanently**, which asks for
 confirmation and remains unavailable without a working retention guard.
 
@@ -49,8 +50,14 @@ insufficient access 403, unavailable entries 404 and unavailable storage or
 purge guards 503. Restoration can return a rule refusal with its current
 record or field details.
 
-Failures stay visible with refresh and retry actions. After a successful
-mutation, the UI reads the authorized page again. An interrupted base purge
+Action results appear as toasts without shifting the list. A successful
+restore offers a link to the entry. Rule refusals (400) show the server message
+and offer **Adjust table rules**, which opens the table settings; they offer
+no retry. Retry is available for unavailable storage (503), network failures,
+`PURGE_GUARD_UNAVAILABLE` and `PURGE_PENDING`. Changed, missing or forbidden
+entries offer a list refresh. Unknown refusal codes keep the server message.
+The UI reads the authorized page again after each action. Read failures with
+existing data appear inline with a retry action. An interrupted base purge
 returns `PURGE_PENDING` (409): continue with the same deletion UUID; once
 purging has started the base cannot be restored.
 

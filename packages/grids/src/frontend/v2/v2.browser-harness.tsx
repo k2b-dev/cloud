@@ -44,7 +44,7 @@ render(
       {baseId === "papierkorb" || (base && tableId === "-" && area === "papierkorb") ? (
         <TrashScreen
           base={baseId === "papierkorb" ? undefined : base}
-          bases={SWITCHER}
+          bases={params.has("no-active") ? [] : SWITCHER}
           draftsBase={params.get("base") ?? undefined}
           draftsTable={params.get("table") ?? undefined}
           table={baseId === "papierkorb" ? undefined : { ...TRASH_TABLE, name: params.get("table") ?? TRASH_TABLE.name }}

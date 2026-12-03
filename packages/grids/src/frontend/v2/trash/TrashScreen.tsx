@@ -16,6 +16,7 @@ import {
   Tabs,
   Text,
   useLocale,
+  useToast,
   Workspace,
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show } from "solid-js";
@@ -45,8 +46,7 @@ export default function TrashScreen(props: TrashScreenProps) {
   const locale = useLocale();
   const t = () => trashMessages.resolve([locale()]).t;
   const [enabled, setEnabled] = createSignal(props.page !== null);
-  const [success, setSuccess] = createSignal<{ entry: TrashEntry; operation: "restore" | "purge" }>();
-  const [writeFailure, setWriteFailure] = createSignal<{ name: string; error: unknown; retry: () => Promise<unknown> }>();
+  const toast = useToast();
   const source = () => `${props.base?.id ?? "bases"}/${props.table?.name ?? ""}/${props.after ?? ""}`;
   const items = query.create({
     source,
@@ -86,12 +86,28 @@ export default function TrashScreen(props: TrashScreenProps) {
     ) => changeTrash(props.base?.id, props.table?.name, entry, operation, abortSignal),
     onSuccess: (_done, context) => {
       if (!context) return;
-      setWriteFailure(undefined);
-      setSuccess(context);
+      toast(context.operation === "restore" ? t().restored({ name: context.entry.name }) : t().purged({ name: context.entry.name }), {
+        status: "ok",
+        action: context.operation === "restore" ? { label: t().open, href: entryHref(context.entry) } : undefined,
+      });
       void items.refresh();
     },
-    onError: (error, context, run) => {
-      setWriteFailure({ name: context?.entry.name ?? t().trash, error, retry: run.retry });
+    onError: (error, _context, run) => {
+      const ruleRefusal = error instanceof TrashError && error.status === 400;
+      const retryable =
+        error instanceof TrashError
+          ? error.code === "PURGE_PENDING" || error.code === "PURGE_GUARD_UNAVAILABLE" || error.status === 503
+          : error instanceof TypeError;
+      toast(errorText(error), {
+        status: "bad",
+        retry: retryable ? run.retry : undefined,
+        action:
+          ruleRefusal && props.base && props.table
+            ? { label: t().adjustRules, href: v2Paths.config(props.base.id, props.table.name, "regeln") }
+            : ruleRefusal || retryable
+              ? undefined
+              : { label: t().refresh, onClick: retryRead },
+      });
       void items.refresh();
     },
   }));
@@ -99,11 +115,12 @@ export default function TrashScreen(props: TrashScreenProps) {
     if (!(error instanceof TrashError)) return t().writeFailed;
     if (error.code === "PURGE_PENDING") return t().pending;
     if (error.code === "PURGE_GUARD_UNAVAILABLE") return t().guard;
+    if (error.status === 400) return error.message || t().writeFailed;
     if (error.status === 403) return t().forbidden;
-    if (error.status === 409) return /HOLD|RETENTION/.test(error.code) ? t().held : t().changed;
-    return error.status === 404 ? t().changed : t().writeFailed;
+    if (error.status === 409 && error.code === "RECORD_CHANGED") return t().changed;
+    return error.status === 404 ? t().changed : error.message || t().writeFailed;
   };
-  const draftsBase = () => props.base?.id ?? props.draftsBase ?? props.bases[0]?.id;
+  const draftsBase = () => props.base?.id ?? (props.bases.length ? (props.draftsBase ?? props.bases[0]?.id) : undefined);
   const draftsTable = () => props.table?.name ?? props.draftsTable;
   const draftsPath = () => {
     const base = draftsBase();
@@ -133,7 +150,7 @@ export default function TrashScreen(props: TrashScreenProps) {
             <Tabs
               label={t().trash}
               items={[
-                { label: t().drafts, href: draftsPath(), current: !!props.base },
+                ...(draftsBase() ? [{ label: t().drafts, href: draftsPath(), current: !!props.base }] : []),
                 { label: t().bases, href: v2Paths.trashBases(undefined, draftsBase(), draftsTable()), current: !props.base },
               ]}
             />
@@ -155,31 +172,6 @@ export default function TrashScreen(props: TrashScreenProps) {
       <Prose>
         <Text type="meta">{props.base ? t().draftHint : t().basesHint}</Text>
       </Prose>
-      <Show when={success()}>
-        {(done) => (
-          <Notice
-            tone="note"
-            title={done().operation === "restore" ? t().restored({ name: done().entry.name }) : t().purged({ name: done().entry.name })}
-            actions={done().operation === "restore" ? [{ label: t().open, href: entryHref(done().entry) }] : undefined}
-          >
-            {""}
-          </Notice>
-        )}
-      </Show>
-      <Show when={writeFailure()}>
-        {(failure) => (
-          <Notice
-            tone="bad"
-            title={t().actionFailed({ name: failure().name })}
-            actions={[
-              { label: t().refresh, icon: "refresh", onClick: retryRead },
-              { label: t().retry, onClick: () => void failure().retry() },
-            ]}
-          >
-            {errorText(failure().error)}
-          </Notice>
-        )}
-      </Show>
       <Show when={items.data() && readFailed()}>
         <Notice tone="bad" title={t().failed} actions={[{ label: t().retry, onClick: retryRead }]}>
           {""}

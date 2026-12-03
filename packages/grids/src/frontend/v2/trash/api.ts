@@ -8,14 +8,23 @@ export class TrashError extends Error {
   constructor(
     readonly code: string,
     readonly status: number,
+    message: string,
+    readonly details?: Record<string, unknown>,
   ) {
-    super(code);
+    super(message);
   }
 }
 type Reply = { ok: boolean; status: number; json(): Promise<unknown> };
 const failure = async (response: Reply): Promise<never> => {
-  const body = z.object({ code: z.string() }).safeParse(await response.json().catch(() => undefined));
-  throw new TrashError(body.success ? body.data.code : "REQUEST_FAILED", response.status);
+  const body = z
+    .object({ code: z.string(), message: z.string(), details: z.record(z.string(), z.unknown()).optional() })
+    .safeParse(await response.json().catch(() => undefined));
+  throw new TrashError(
+    body.success ? body.data.code : "REQUEST_FAILED",
+    response.status,
+    body.success ? body.data.message : "",
+    body.success ? body.data.details : undefined,
+  );
 };
 const checked = async (response: Reply): Promise<void> => {
   if (!response.ok) await failure(response);

@@ -162,31 +162,35 @@ describe("Grids v2 trash", () => {
   }, 60_000);
 
   test("restoring sends the displayed revision once and reconciles the authorized list", async () => {
-    const page = trashFixture();
-    let calls: Call[] = [];
-    const { context, tab, errors } = await openV2(wide, RECORDS, async (tab) => {
-      calls = await serve(tab, page);
-    });
-    try {
-      const entry = page.entries[0]!;
-      await row(tab, entry.name)
-        .getByRole("button", { name: /^Wiederherstellen:/ })
-        .click();
-      await tab.getByText(`„${entry.name}“ wurde wiederhergestellt.`, { exact: true }).waitFor();
-      await row(tab, entry.name).waitFor({ state: "detached" });
-      expect(calls.filter((call) => call.method === "POST")).toEqual([
-        {
-          method: "POST",
-          path: `/api/grids/v2/trash/bases/${WERKSTATT_BASE.id}/tables/rechnungen/records/1/restore`,
-          query: "",
-          body: { revision: 3 },
-        },
-      ]);
-      expect(calls.filter((call) => call.method === "GET")).toHaveLength(1);
-      expect(await tab.getByRole("link", { name: "Wiederhergestellten Eintrag öffnen" }).getAttribute("href")).toBe(`${HOME}/rechnungen/1`);
-      expect(errors).toEqual([]);
-    } finally {
-      await context.close();
+    for (const view of [wide, phone]) {
+      const page = trashFixture();
+      let calls: Call[] = [];
+      const { context, tab, errors } = await openV2(view, RECORDS, async (tab) => {
+        calls = await serve(tab, page);
+      });
+      try {
+        const entry = page.entries[0]!;
+        await row(tab, entry.name)
+          .getByRole("button", { name: /^Wiederherstellen:/ })
+          .click();
+        await tab.getByText(`„${entry.name}“ wurde wiederhergestellt.`, { exact: true }).waitFor();
+        await row(tab, entry.name).waitFor({ state: "detached" });
+        expect(calls.filter((call) => call.method === "POST")).toEqual([
+          {
+            method: "POST",
+            path: `/api/grids/v2/trash/bases/${WERKSTATT_BASE.id}/tables/rechnungen/records/1/restore`,
+            query: "",
+            body: { revision: 3 },
+          },
+        ]);
+        expect(calls.filter((call) => call.method === "GET")).toHaveLength(1);
+        expect(await tab.getByRole("link", { name: "Öffnen", exact: true }).getAttribute("href")).toBe(`${HOME}/rechnungen/1`);
+        await expectClean(tab);
+        await shoot(tab, `trash-restored-light-${view.name}`);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
     }
   }, 60_000);
 
@@ -218,6 +222,110 @@ describe("Grids v2 trash", () => {
       expect(writes).toHaveLength(2);
       expect(writes[0]).toEqual(writes[1]);
       expect(writes[0]?.query).toBe("?revision=3");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("restore rule refusals keep the server message, explain table settings and offer no retry", async () => {
+    for (const [view, code] of [
+      [wide, "REQUIRED"],
+      [phone, "CHECK"],
+      [phone, "UNIQUE"],
+    ] as const) {
+      const page = trashFixture();
+      const message = `Die Regel ${code} verhindert die Wiederherstellung.`;
+      let calls: Call[] = [];
+      const { context, tab, errors } = await openV2(view, RECORDS, async (tab) => {
+        calls = await serve(tab, page, (call) =>
+          call.method === "POST" ? { status: 400, json: { code, message, details: { field: "title" } } } : undefined,
+        );
+      });
+      try {
+        const entry = page.entries[0]!;
+        const before = await row(tab, entry.name).boundingBox();
+        await row(tab, entry.name)
+          .getByRole("button", { name: /^Wiederherstellen:/ })
+          .click();
+        const toast = tab.locator(".k2-toast").filter({ hasText: message });
+        await toast.waitFor();
+        expect(await toast.locator(".k2-toast-text").innerText()).toBe(message);
+        expect(await toast.getByRole("link", { name: "Tabellenregeln anpassen", exact: true }).getAttribute("href")).toBe(
+          `/app/grids/v2/${WERKSTATT_BASE.id}/rechnungen/konfiguration/regeln`,
+        );
+        expect(await toast.getByRole("button", { name: "Erneut versuchen", exact: true }).count()).toBe(0);
+        expect(await toast.getByRole("button", { name: "Aktualisieren", exact: true }).count()).toBe(0);
+        expect(await tab.locator(".k2-notice").count()).toBe(0);
+        expect((await row(tab, entry.name).boundingBox())?.y).toBe(before?.y);
+        expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
+        await expectClean(tab);
+        await shoot(tab, `trash-rule-${code.toLowerCase()}-light-${view.name}`);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 120_000);
+
+  test("non-retryable refusals only refresh and unknown codes keep the server message", async () => {
+    for (const [status, code, message] of [
+      [403, "FORBIDDEN", "Nicht erlaubt"],
+      [404, "NOT_FOUND", "Nicht mehr vorhanden"],
+      [409, "RECORD_CHANGED", "Geändert"],
+      [409, "FUTURE_REFUSAL", "Diese Aktion ist derzeit durch eine andere Prüfung gesperrt."],
+    ] as const) {
+      const page = trashFixture();
+      const { context, tab, errors } = await openV2(phone, RECORDS, async (tab) => {
+        await serve(tab, page, (call) => (call.method === "POST" ? { status, json: { code, message } } : undefined));
+      });
+      try {
+        await row(tab, page.entries[0]!.name)
+          .getByRole("button", { name: /^Wiederherstellen:/ })
+          .click();
+        const toast = tab.locator(".k2-toast");
+        await toast.waitFor();
+        expect(await toast.getByRole("button", { name: "Erneut versuchen", exact: true }).count()).toBe(0);
+        await toast.getByRole("button", { name: "Aktualisieren", exact: true }).waitFor();
+        if (code === "FUTURE_REFUSAL") expect(await toast.innerText()).toContain(message);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 120_000);
+
+  test("network and storage failures offer retry without moving the list", async () => {
+    for (const network of [false, true]) {
+      const page = trashFixture();
+      const { context, tab, errors } = await openV2(phone, RECORDS, async (tab) => {
+        await serve(tab, page, (call) =>
+          call.method === "POST" ? { status: 503, json: { code: "UNAVAILABLE", message: "Speicher nicht erreichbar." } } : undefined,
+        );
+        if (network) await tab.route(`${origin}/api/grids/v2/trash/**/restore`, (route) => route.abort("failed"));
+      });
+      try {
+        const entry = page.entries[0]!;
+        const before = await row(tab, entry.name).boundingBox();
+        await row(tab, entry.name)
+          .getByRole("button", { name: /^Wiederherstellen:/ })
+          .click();
+        await tab.locator(".k2-toast").getByRole("button", { name: "Erneut versuchen", exact: true }).waitFor();
+        expect((await row(tab, entry.name).boundingBox())?.y).toBe(before?.y);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 90_000);
+
+  test("deleted bases hide the drafts tab when no active base remains", async () => {
+    const { context, tab, errors } = await openV2(phone, `${BASES}?no-active&base=${WERKSTATT_BASE.id}`);
+    try {
+      const tabs = tab.getByRole("navigation", { name: "Papierkorb", exact: true });
+      expect(await tabs.getByRole("link", { name: "Entwürfe", exact: true }).count()).toBe(0);
+      await tabs.getByRole("link", { name: "Gelöschte Bases", exact: true }).waitFor();
+      await shoot(tab, "trash-no-active-light-390");
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -271,9 +379,7 @@ describe("Grids v2 trash", () => {
         .click();
       await row(tab, entry.name).waitFor({ state: "detached" });
       expect(calls.find((call) => call.method === "POST")?.body).toEqual(entry.version);
-      expect(await tab.getByRole("link", { name: "Wiederhergestellten Eintrag öffnen" }).getAttribute("href")).toBe(
-        `/app/grids/v2/${entry.id}`,
-      );
+      expect(await tab.getByRole("link", { name: "Öffnen", exact: true }).getAttribute("href")).toBe(`/app/grids/v2/${entry.id}`);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -297,7 +403,7 @@ describe("Grids v2 trash", () => {
       const dialog = await purge(tab, entry.name);
       expect(await dialog.innerText()).toContain("alle ihre Datensätze, Sicherungen und Generationen");
       await dialog.getByRole("button", { name: "Endgültig löschen", exact: true }).click();
-      await row(tab, entry.name).getByText("Das Löschen wurde begonnen.", { exact: false }).waitFor();
+      await row(tab, entry.name).getByText("Das Löschen wurde begonnen", { exact: false }).waitFor();
       expect(
         await row(tab, entry.name)
           .getByRole("button", { name: /^Wiederherstellen:/ })

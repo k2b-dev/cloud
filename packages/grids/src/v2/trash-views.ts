@@ -1,6 +1,6 @@
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { BaseCaller } from "./access";
-import { getBase, listBases, listTrashedBases, openBase, type TrashBase, type V2Base, type V2BaseListItem } from "./bases";
+import { getBase, listBases, listTrashedBases, openEngine, type TrashBase, type V2Base, type V2BaseListItem } from "./bases";
 import { people, type V2Person } from "./people";
 import { listTrashedRecords, type TrashRecord } from "./records";
 import type { TrashPage, TrashPageInput } from "./trash-contracts";
@@ -35,9 +35,10 @@ export async function trashRecordsPage(
   input: { table?: string; after?: string },
   caller: BaseCaller,
 ): Promise<Result<TrashRecordsView>> {
-  const base = await getBase(baseId, caller);
+  const base = await getBase(baseId, caller, { activity: false });
   if (!base.ok) return base;
-  const opened = await openBase(baseId, caller, "read");
+  // getBase already authorized this caller; no second permission check to read its schema.
+  const opened = await openEngine(baseId);
   if (!opened.ok) return opened;
   const selected = input.table ? opened.data.schema.tables.find((item) => item.name === input.table) : opened.data.schema.tables[0];
   if (input.table && !selected) return fail(err.notFound("Table not found."));
@@ -56,7 +57,7 @@ export async function trashRecordsPage(
   ]);
   if (page && !page.ok && page.error.status !== 503) return page;
   return ok({
-    base: { ...base.data, activity: [] },
+    base: base.data,
     bases: bases.ok ? bases.data : [],
     table,
     page: page ? (page.ok ? page.data : null) : { entries: [], next: null },
