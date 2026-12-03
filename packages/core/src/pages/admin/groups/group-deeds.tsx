@@ -183,13 +183,38 @@ export function NewGroupDialog(props: {
   const [members, setMembers] = createSignal<string[]>([]);
   const [managers, setManagers] = createSignal<string[]>([]);
   const [error, setError] = createSignal<string | null>(null);
+  // the group once it stands, and whom it could not take in yet: the dialog stays open for them
+  const [made, setMade] = createSignal<string | null>(null);
+  const [refused, setRefused] = createSignal<{ role: "members" | "managers"; key: string; reason: string }[]>([]);
+  const names = new Map<string, string>();
+  const load = (kinds: readonly Entry["type"][]): LookupLoad => {
+    const inner = props.load(kinds);
+    return (query, context) =>
+      inner(query, context).then((result) => {
+        for (const item of result.items) names.set(item.value, item.label);
+        return result;
+      });
+  };
   const short = () =>
     name()
       .trim()
       .toLowerCase()
       .replace(/[_ ]/g, "-")
       .replace(/[^a-z0-9-]/g, "");
+  /** Adds the entries to the group that stands; whoever is there already counts as added. */
+  const fill = async (id: string, entries: { role: "members" | "managers"; key: string }[]) => {
+    const left: { role: "members" | "managers"; key: string; reason: string }[] = [];
+    for (const entry of entries) {
+      const result = await addEntry(id, entry.role, entryOf(entry.key));
+      if (!result.ok && result.status !== 409) left.push({ ...entry, reason: result.message });
+    }
+    setRefused(left);
+    if (left.length === 0) props.close(id);
+  };
   const submit = async () => {
+    const id = made();
+    // the group stands already: only whom it could not take in is tried again
+    if (id) return fill(id, refused());
     if (!short()) return setError(props.t.nameNeeded);
     if (description().length > DESCRIPTION_MAX) return setError(props.t.descriptionTooLong);
     setError(null);
@@ -200,50 +225,80 @@ export function NewGroupDialog(props: {
     }).catch(() => null);
     const body = (await response?.json().catch(() => null)) as { id?: string; message?: string } | null;
     if (!response?.ok || !body?.id) return setError(body?.message ?? props.t.notDone);
-    const id = body.id;
-    // the group stands; whoever could not be added is named on its record by their absence, and the person adds them there
-    for (const key of members()) await addEntry(id, "members", entryOf(key));
-    for (const key of managers()) await addEntry(id, "managers", entryOf(key));
-    props.close(id);
+    setMade(body.id);
+    await fill(body.id, [
+      ...members().map((key) => ({ role: "members" as const, key })),
+      ...managers().map((key) => ({ role: "managers" as const, key })),
+    ]);
   };
   // one call at a time; the button turns busy while it runs
   const sending = mutation.create({ mutation: (_: void) => submit(), onError: () => setError(props.t.notDone) });
   const busy = sending.loading;
+  // once the group stands, leaving opens it, also with entries still missing
+  const leave = () => props.close(made());
   return (
     <Dialog
       title={props.t.newGroup}
       open
       onOpenChange={(open) => {
-        if (!open && !busy()) props.close(null);
+        if (!open && !busy()) leave();
       }}
       foot={
         <>
-          <Button onClick={() => props.close(null)} disabled={busy()}>
-            {props.t.cancel}
+          <Button onClick={leave} disabled={busy()}>
+            {made() ? props.t.openNewGroup : props.t.cancel}
           </Button>
-          <Button variant="primary" icon="check" mutation={sending} failed={false} action={() => void sending.mutate()}>
-            {props.t.createGroup}
+          <Button
+            variant="primary"
+            icon={made() ? "refresh" : "check"}
+            mutation={sending}
+            failed={false}
+            action={() => void sending.mutate()}
+          >
+            {made() ? props.t.tryAgain : props.t.createGroup}
           </Button>
         </>
       }
     >
-      <Field name="name" label={props.t.name} hint={short() && short() !== name().trim() ? props.t.storedAs({ name: short() }) : undefined}>
-        <Input value={name()} onInput={setName} />
-      </Field>
-      <Field name="description" label={props.t.purpose} optional={props.t.optional}>
-        <Input value={description()} onInput={setDescription} />
-      </Field>
-      <Field name="members" label={props.t.members} optional={props.t.optional}>
-        <Lookup label={props.t.members} value={members()} onChange={setMembers} load={props.load(["user", "group", "service_account"])} />
-      </Field>
-      <Field name="managers" label={props.t.managers} optional={props.t.optional} hint={props.t.managersHint}>
-        <Lookup
-          label={props.t.managers}
-          value={managers()}
-          onChange={setManagers}
-          load={props.load(["user", "group", "service_account"])}
-        />
-      </Field>
+      <Show
+        when={made()}
+        fallback={
+          <>
+            <Field
+              name="name"
+              label={props.t.name}
+              hint={short() && short() !== name().trim() ? props.t.storedAs({ name: short() }) : undefined}
+            >
+              <Input value={name()} onInput={setName} />
+            </Field>
+            <Field name="description" label={props.t.purpose} optional={props.t.optional}>
+              <Input value={description()} onInput={setDescription} />
+            </Field>
+            <Field name="members" label={props.t.members} optional={props.t.optional}>
+              <Lookup label={props.t.members} value={members()} onChange={setMembers} load={load(["user", "group", "service_account"])} />
+            </Field>
+            <Field name="managers" label={props.t.managers} optional={props.t.optional} hint={props.t.managersHint}>
+              <Lookup
+                label={props.t.managers}
+                value={managers()}
+                onChange={setManagers}
+                load={load(["user", "group", "service_account"])}
+              />
+            </Field>
+          </>
+        }
+      >
+        <Notice tone="warn" icon="alert-triangle" title={props.t.madeNotAll({ group: short() })}>
+          {refused()
+            .map((entry) =>
+              props.t.refusedFor({
+                name: `${names.get(entry.key) ?? entry.key} (${entry.role === "members" ? props.t.asMember : props.t.asManager})`,
+                reason: entry.reason,
+              }),
+            )
+            .join(" ")}
+        </Notice>
+      </Show>
       <Show when={error()}>
         {(text) => (
           <Notice tone="bad" icon="alert-circle">

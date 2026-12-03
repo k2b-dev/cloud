@@ -65,13 +65,24 @@ export function NewPersonDialog(props: {
   const [invite, setInvite] = createSignal(true);
   const [tried, setTried] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
+  // the account once it stands while its welcome mail did not go out: the dialog stays open to send a sign-in link
+  const [unwelcomed, setUnwelcomed] = createSignal<string | null>(null);
   const missing = (value: string) => (tried() && !value.trim() ? t().required : undefined);
   const mailMissing = () => tried() && kind() === "guest" && !email().trim();
   const submit = async () => {
+    const id = unwelcomed();
+    if (id) {
+      setError(null);
+      const sent = await personDeed("POST", `/${id}/login-link`, undefined, t().notDone);
+      if (sent.ok) props.close(id);
+      else setError(sent.message);
+      return;
+    }
     setTried(true);
     if (!givenname().trim() || !sn().trim() || mailMissing()) return;
     setError(null);
-    const answer = await personDeed<{ id: string }>(
+    const welcome = invite() && Boolean(email().trim());
+    const answer = await personDeed<{ id: string; invited: boolean }>(
       "POST",
       "",
       {
@@ -81,12 +92,14 @@ export function NewPersonDialog(props: {
         ...(email().trim() ? { email: email().trim() } : {}),
         ...(groups().length ? { groupIds: groups() } : {}),
         ...(lastDay() ? { lastDay: lastDay() } : {}),
-        invite: invite() && Boolean(email().trim()),
+        invite: welcome,
       },
       t().notDone,
     );
-    if (answer.ok) props.close(answer.data.id);
-    else setError(answer.message);
+    if (!answer.ok) return setError(answer.message);
+    // no silent end: a welcome mail that did not go out is said, with the way to send a sign-in link instead
+    if (welcome && !answer.data.invited) return setUnwelcomed(answer.data.id);
+    props.close(answer.data.id);
   };
   // one call at a time; the button turns busy while it runs
   const sending = mutation.create({ mutation: (_: void) => submit(), onError: () => setError(t().notDone) });
@@ -96,50 +109,65 @@ export function NewPersonDialog(props: {
       title={kind() === "guest" ? t().newGuest : t().newPerson}
       open
       onOpenChange={(open) => {
-        if (!open && !busy()) props.close(null);
+        if (!open && !busy()) props.close(unwelcomed());
       }}
       foot={
         <>
-          <Button onClick={() => props.close(null)} disabled={busy()}>
-            {t().cancel}
+          <Button onClick={() => props.close(unwelcomed())} disabled={busy()}>
+            {unwelcomed() ? t().openAccount : t().cancel}
           </Button>
-          <Button variant="primary" icon="check" mutation={sending} failed={false} action={() => void sending.mutate()}>
-            {kind() === "guest" ? t().createGuest : t().createPerson}
+          <Button
+            variant="primary"
+            icon={unwelcomed() ? "mail" : "check"}
+            mutation={sending}
+            failed={false}
+            action={() => void sending.mutate()}
+          >
+            {unwelcomed() ? t().sendLink : kind() === "guest" ? t().createGuest : t().createPerson}
           </Button>
         </>
       }
     >
-      <Choice
-        name="kind"
-        label={t().kind}
-        value={kind()}
-        onChange={(value) => setKind(value === "guest" ? "guest" : "person")}
-        options={[
-          { value: "person", label: t().personOfHouse },
-          { value: "guest", label: t().guestFromOutside },
-        ]}
-      />
-      <Field name="givenname" label={t().givenname} error={missing(givenname())}>
-        <Input value={givenname()} onInput={setGivenname} />
-      </Field>
-      <Field name="sn" label={t().sn} error={missing(sn())}>
-        <Input value={sn()} onInput={setSn} />
-      </Field>
-      <Field
-        name="email"
-        label={t().email}
-        optional={kind() === "guest" ? undefined : t().optional}
-        error={mailMissing() ? t().required : undefined}
+      <Show
+        when={!unwelcomed()}
+        fallback={
+          <Notice tone="warn" icon="mail-off" title={t().welcomeNotSent({ name: `${givenname().trim()} ${sn().trim()}` })}>
+            {t().welcomeNotSentText({ email: email().trim() })}
+          </Notice>
+        }
       >
-        <Input type="email" value={email()} onInput={setEmail} />
-      </Field>
-      <Field name="groups" label={t().groups} optional={t().optional}>
-        <Lookup label={t().groups} value={groups()} onChange={setGroups} load={props.loadGroups} />
-      </Field>
-      <Field name="lastDay" label={t().ends} optional={t().optional} hint={kind() === "guest" ? t().guestEndHint : t().endHint}>
-        <DateInput value={lastDay()} onInput={setLastDay} timeZone={props.timeZone} placeholder={t().noEnd} />
-      </Field>
-      <Check label={t().sendInvite} checked={invite() && Boolean(email().trim())} disabled={!email().trim()} onChange={setInvite} />
+        <Choice
+          name="kind"
+          label={t().kind}
+          value={kind()}
+          onChange={(value) => setKind(value === "guest" ? "guest" : "person")}
+          options={[
+            { value: "person", label: t().personOfHouse },
+            { value: "guest", label: t().guestFromOutside },
+          ]}
+        />
+        <Field name="givenname" label={t().givenname} error={missing(givenname())}>
+          <Input value={givenname()} onInput={setGivenname} />
+        </Field>
+        <Field name="sn" label={t().sn} error={missing(sn())}>
+          <Input value={sn()} onInput={setSn} />
+        </Field>
+        <Field
+          name="email"
+          label={t().email}
+          optional={kind() === "guest" ? undefined : t().optional}
+          error={mailMissing() ? t().required : undefined}
+        >
+          <Input type="email" value={email()} onInput={setEmail} />
+        </Field>
+        <Field name="groups" label={t().groups} optional={t().optional}>
+          <Lookup label={t().groups} value={groups()} onChange={setGroups} load={props.loadGroups} />
+        </Field>
+        <Field name="lastDay" label={t().ends} optional={t().optional} hint={kind() === "guest" ? t().guestEndHint : t().endHint}>
+          <DateInput value={lastDay()} onInput={setLastDay} timeZone={props.timeZone} placeholder={t().noEnd} />
+        </Field>
+        <Check label={t().sendInvite} checked={invite() && Boolean(email().trim())} disabled={!email().trim()} onChange={setInvite} />
+      </Show>
       <Failure text={error()} />
     </Dialog>
   );

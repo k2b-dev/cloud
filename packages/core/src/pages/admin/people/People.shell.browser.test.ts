@@ -391,6 +391,44 @@ describe("Personen in the Cloud shell", () => {
     }
   }, 180_000);
 
+  test("a welcome mail that did not go out is said, and a sign-in link goes out instead", async () => {
+    const { context, tab, errors } = await openPeople("", { ...all }, 1440, page([]), {
+      "/api/accounts/entities": DIRECTORY,
+    });
+    const made = "0193f2a4-71c8-7000-8000-000000000999";
+    try {
+      await tab.route("**/api/admin/core/people", (route) =>
+        route.request().method() === "POST"
+          ? route.fulfill({
+              status: 201,
+              contentType: "application/json",
+              body: JSON.stringify({ id: made, uid: "jana.berg", invited: false }),
+            })
+          : route.fallback(),
+      );
+      const link = tab.waitForRequest(
+        (wanted) => wanted.method() === "POST" && wanted.url().endsWith(`/api/admin/core/people/${made}/login-link`),
+      );
+      await tab.route(`**/api/admin/core/people/${made}/login-link`, (route) =>
+        route.fulfill({ status: 200, contentType: "application/json", body: "null" }),
+      );
+      await tab.getByRole("button", { name: "Neue Person" }).first().click();
+      const dialog = tab.getByRole("dialog", { name: "Neue Person" });
+      await dialog.getByRole("textbox", { name: "Vorname" }).fill("Jana");
+      await dialog.getByRole("textbox", { name: "Nachname" }).fill("Berg");
+      await dialog.getByRole("textbox", { name: /E-Mail/ }).fill("jana.berg@holzwerk.example");
+      await dialog.getByRole("button", { name: "Person anlegen" }).click();
+      // no silent end: the account stands, the mail did not go out, and the dialog offers the link
+      await dialog.getByText("Jana Berg ist angelegt, aber die Willkommensmail ging nicht raus").waitFor();
+      await dialog.getByRole("button", { name: "Anmeldelink senden" }).click();
+      await link;
+      await dialog.waitFor({ state: "hidden" });
+      expect(errors.filter((error) => !error.includes("404"))).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("a long list mounts what is in view, loads the next page while scrolling and keeps each account once", async () => {
     const rows = many(230);
     const { context, tab, errors } = await openPeople(

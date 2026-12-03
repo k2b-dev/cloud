@@ -340,6 +340,45 @@ describe("Gruppen in the Cloud shell", () => {
     }
   }, 180_000);
 
+  test("a new group that could not take everyone in stays open, names who is missing and adds them on a second try", async () => {
+    const { context, tab, errors } = await openGroups("", all, 1440, page(groups), membersPage([]), {
+      "/api/accounts/entities": DIRECTORY,
+    });
+    const made = "0193f2a4-71c8-7000-9000-000000000999";
+    const adds: number[] = [];
+    try {
+      // the group stands; Hannah is refused once, then taken in
+      await tab.route("**/api/admin/core/groups", (route) =>
+        route.request().method() === "POST"
+          ? route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ id: made }) })
+          : route.fallback(),
+      );
+      await tab.route(`**/api/admin/core/groups/${made}/members`, (route) => {
+        adds.push(adds.length);
+        return adds.length === 1
+          ? route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ message: "Keine Berechtigung." }) })
+          : route.fulfill({ status: 201, contentType: "application/json", body: "{}" });
+      });
+      await tab.getByRole("button", { name: "Neue Gruppe" }).first().click();
+      const dialog = tab.getByRole("dialog", { name: "Neue Gruppe" });
+      await dialog.getByRole("textbox", { name: "Gruppe" }).fill("Einkauf");
+      await dialog
+        .getByRole("option", { name: /Hannah Stein/ })
+        .first()
+        .click();
+      await dialog.getByRole("button", { name: "Gruppe anlegen" }).click();
+      // no silent end: the dialog says the group stands and who is missing, and why
+      await dialog.getByText("einkauf ist angelegt, aber nicht alle sind dabei").waitFor();
+      expect(await dialog.textContent()).toContain("Hannah Stein (Mitglied): Keine Berechtigung.");
+      await dialog.getByRole("button", { name: "Erneut versuchen" }).click();
+      await dialog.waitFor({ state: "hidden" });
+      expect(adds).toHaveLength(2);
+      expect(errors.filter((error) => !error.includes("404"))).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("a narrow record shows its members or its details, and the address says which", async () => {
     const { context, tab, errors } = await openGroups("", { ...all, open: workshop }, 1024);
     try {

@@ -74,6 +74,13 @@ databaseSuite()("notification catalog schema recovery with Bun SQL", () => {
         [ada!.id]: ["browser"],
         [ben!.id]: ["browser"],
       });
+      // Ada resets the moved kind to its default; a restart registers again and must not bring the old choice back
+      await sql`DELETE FROM notifications.preferences WHERE user_id = ${ada!.id}::uuid AND definition_id = ${`${to}.deviceRevoked`}`;
+      await registerNotificationDefinitions(to, moved);
+      const [reset] = await sql<{ count: number }[]>`
+        SELECT COUNT(*)::int AS count FROM notifications.preferences
+        WHERE user_id = ${ada!.id}::uuid AND definition_id = ${`${to}.deviceRevoked`}`;
+      expect(reset!.count).toBe(0);
     } finally {
       await sql`DELETE FROM notifications.definitions WHERE app_id IN (${from}, ${to})`;
       await sql`DELETE FROM auth.users WHERE uid LIKE ${`moved-%-${tag}`}`;
