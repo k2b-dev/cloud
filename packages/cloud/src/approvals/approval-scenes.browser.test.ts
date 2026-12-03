@@ -14,7 +14,9 @@ const ui = resolve(import.meta.dir, "../../../ui");
  * that loads only on use (diagrams, maps, formulas, PDF) stays out of the page unless a scene uses it: in one file the
  * page read 9.3 MB of script before its first frame, about two of a test's five seconds in WebKit (#5382).
  */
-const buildHarness = async (entrypoint = resolve(import.meta.dir, "approval-scenes.browser-harness.tsx")): Promise<Map<string, ArrayBuffer>> => {
+const buildHarness = async (
+  entrypoint = resolve(import.meta.dir, "approval-scenes.browser-harness.tsx"),
+): Promise<Map<string, ArrayBuffer>> => {
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
@@ -119,7 +121,8 @@ const open = async (scene: string, width: number, theme: "light" | "dark" = "lig
     if (path === "/tabler.woff2") return route.fulfill({ path: icons.font });
     if (path === "/api/approvals/counts") return route.fulfill({ json: { total: 1, apps: { spaces: 1 } } });
     if (path !== "/") return route.fulfill({ status: 404 });
-    const script = new URL(route.request().url()).searchParams.get("scene") === "review-admin" ? "/admin-harness/entry.js" : "/harness/entry.js";
+    const script =
+      new URL(route.request().url()).searchParams.get("scene") === "review-admin" ? "/admin-harness/entry.js" : "/harness/entry.js";
     return route.fulfill({
       contentType: "text/html",
       body: `<!doctype html><html lang="de" class="${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>${SCENE_CSS}</style></head><body class="k2b-ui${theme === "dark" ? " k2b-dark dark" : ""}"><script type="module" src="${script}"></script></body></html>`,
@@ -173,6 +176,29 @@ const shot = async (page: Page, name: string) => {
 };
 
 const noOverflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+/** The bytes of script a page reads before it runs: the entry and the chunks it imports, not those it loads on use. */
+const startingScript = (files: Map<string, ArrayBuffer>) => {
+  const seen = new Set<string>();
+  const visit = (name: string) => {
+    const file = files.get(name);
+    if (!file || seen.has(name)) return;
+    seen.add(name);
+    const text = new TextDecoder().decode(file);
+    for (const [, chunk] of text.matchAll(/(?:^|[;\n}])\s*import\s*(?:[^("'`]*?from\s*)?["']\.\/([\w.-]+\.js)["']/g)) visit(chunk!);
+  };
+  visit("entry.js");
+  return [...seen].reduce((sum, name) => sum + files.get(name)!.byteLength, 0);
+};
+
+// One file of 9.3 MB took about two of a test's five seconds in WebKit before the scene's first frame (#5382); 3 MB
+// keeps that under one second. Diagrams, maps, formulas and PDF come only with a scene that uses them.
+test("each scene starts with its harness's own code, at most 3 MB; the rest loads on use", () => {
+  for (const files of [harness, adminHarness]) {
+    expect(files.size).toBeGreaterThan(1);
+    expect(startingScript(files)).toBeLessThan(3_000_000);
+  }
+});
 
 describe("Approval scenes", () => {
   for (const theme of ["light", "dark"] as const)
