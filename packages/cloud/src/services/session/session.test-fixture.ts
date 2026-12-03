@@ -57,7 +57,10 @@ afterAll(async () => {
 });
 
 /** Durable web-session evidence for service tests; no signed token or running authority is needed. */
-export const createTestBrowserSignIn = async (userId: string): Promise<{ userId: string; sid: string }> => {
+export const createTestBrowserSignIn = async (
+  userId: string,
+  method: SignInMethod | null = null,
+): Promise<{ userId: string; sid: string }> => {
   const sid = crypto.randomUUID();
   await sql.begin(async (tx) => {
     await tx`INSERT INTO auth.signing_keys
@@ -66,8 +69,8 @@ export const createTestBrowserSignIn = async (userId: string): Promise<{ userId:
       VALUES ('session', 'retired', ${sid}, '{}'::jsonb, 'test', 'test',
         now() - interval '2 days', now() - interval '2 days', now() - interval '1 day',
         now() - interval '1 day', now() - interval '1 hour')`;
-    const [row] = await tx`INSERT INTO auth.session_families (sid, user_id, auth_epoch, signing_kid, issued_at, expires_at)
-      SELECT ${sid}::uuid, id, auth_epoch, ${sid}, now(), now() + interval '1 hour'
+    const [row] = await tx`INSERT INTO auth.session_families (sid, user_id, auth_epoch, signing_kid, issued_at, expires_at, sign_in_method)
+      SELECT ${sid}::uuid, id, auth_epoch, ${sid}, now(), now() + interval '1 hour', ${method}
       FROM auth.users WHERE id = ${userId}::uuid RETURNING sid`;
     if (!row) throw new Error("Browser session fixture user was not found");
   });
