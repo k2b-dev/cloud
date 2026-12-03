@@ -18,7 +18,7 @@ import { captureMailWorkspaceRefreshError } from "../mail-workspace-refresh";
 import type { MailSummaryTarget } from "./MailSummaryDialogV2";
 import { MailV2TimePicker } from "./MailV2TimePicker";
 import { mailV2LaterTimes, mailV2LaterValue, mailV2TimeZone } from "./mail-v2-later";
-import { mailV2MenuEntries } from "./mail-v2-menu";
+import { mailV2MenuEntries, mailV2SectionEntries } from "./mail-v2-menu";
 import { mailV2Messages } from "./mail-v2-messages";
 
 /**
@@ -387,10 +387,31 @@ export function createMailV2ReaderMenus(props: {
   return {
     later: laterItems,
     // On the phone "…" also holds "Später anzeigen", with the same times as the head's "Später".
-    more: (): MenuEntry[] =>
-      mailV2MenuEntries(moreItems()).map((entry) =>
-        entry !== "separator" && "onClick" in entry && entry.onClick === showLaterMark ? showLaterItem(Boolean(entry.disabled)) : entry,
-      ),
+    // its parts side by side (`Menu columns`), each under its heading with its sign
+    more: (): MenuEntry[] => {
+      const words = t();
+      const icons = {
+        [words.draftTag]: "pencil",
+        [words.respond]: "arrow-back-up",
+        [words.followUp]: "user-check",
+        [words.mark]: "bookmark",
+        [words.organize]: "folders",
+        [words.conversationSection]: "messages",
+        [words.link]: "link",
+        [words.other]: "dots",
+        [words.replyBoxPlace]: "layout-navbar",
+      };
+      const later = (item: MenuItem): MenuItem => (item.onClick === showLaterMark ? showLaterItem(Boolean(item.disabled)) : item);
+      return mailV2SectionEntries(moreItems(), icons).map((entry) =>
+        entry === "separator"
+          ? entry
+          : "title" in entry
+            ? entry.choice === undefined
+              ? { ...entry, items: entry.items.map(later) }
+              : entry
+            : later(entry),
+      );
+    },
     /** What other apps linked to the open conversation, for the head's "n verknüpft". */
     linked: () => links.items(),
     /** Writing the open conversation's summary, also from the summary's own "Bearbeiten". */

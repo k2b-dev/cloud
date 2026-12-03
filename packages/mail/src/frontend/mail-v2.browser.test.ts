@@ -467,6 +467,33 @@ describe("Mail on the v2", () => {
   }, 60_000);
 
   // v1's menus, built by the same shared parts: no button in the reader stands there without doing something.
+  test("the reader's More lays its parts side by side, each under its heading with its sign; the phone's sheet in one column", async () => {
+    for (const width of [1440, 390]) {
+      const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, width);
+      try {
+        const head = page.locator('[data-k2-part="Pane"][data-detail] > [data-slot="head"]');
+        await head.getByRole("button", { name: "Weitere Aktionen" }).click();
+        const menu = page.locator('.k2-menu[data-columns="3"]');
+        await menu.waitFor();
+        await settled(page);
+        // the parts keep their headings, each a named group with its sign
+        for (const name of ["Markieren", "Weitere"]) expect(await menu.getByRole("group", { name }).count()).toBe(1);
+        const heads = await menu.locator(".k2-mh").count();
+        expect(await menu.locator(".k2-mh-tile").count()).toBe(heads);
+        const tops = await menu
+          .locator(":scope > .k2-mgroup")
+          .evaluateAll((groups) => groups.map((group) => Math.round(group.getBoundingClientRect().top)));
+        // side by side on the desktop, under each other in the phone's sheet
+        if (width === 1440) expect(new Set(tops.slice(0, 3)).size).toBe(1);
+        else expect(tops).toEqual([...tops].sort((a, b) => a - b).filter((top, index, all) => all.indexOf(top) === index));
+        await page.keyboard.press("Escape");
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }
+  }, 60_000);
+
   test("the reader's Later and More and each message's More offer v1's entries", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
     try {

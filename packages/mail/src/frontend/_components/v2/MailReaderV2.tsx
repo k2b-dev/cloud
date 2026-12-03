@@ -558,7 +558,7 @@ export default function MailReaderV2(props: {
                   <Button variant="ghost" icon="trash" label={props.text.delete} onClick={() => run("trash")} />
                 </Show>
                 <Menu icon="clock" label={props.text.later} items={menus.later()} />
-                <Menu items={menus.more()} />
+                <Menu items={menus.more()} columns={3} />
               </>
             }
             // the phone's one head row: Erledigt as its sign, and "…", which holds archive, delete and Later there
@@ -573,7 +573,7 @@ export default function MailReaderV2(props: {
                     disabled={c().completion.loading()}
                   />
                 </Show>
-                <Menu items={menus.more()} />
+                <Menu items={menus.more()} columns={3} />
               </>
             }
             close={
