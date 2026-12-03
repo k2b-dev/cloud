@@ -103,6 +103,68 @@ suite("mail durable hydration wake", () => {
     await finishMailboxHydration(next!, false, "next");
   });
 
+  test("a cursor survives publication, a crash and redelivery; a late completion cannot replace it", async () => {
+    const work = await requestMailboxHydration(sql, await mailbox(), { retry: true, foreground: true });
+    const probe = { retry: false, after: { date: "2026-01-01 10:00:00.123456+00", id: crypto.randomUUID() } };
+    await beginMailboxHydration(work, "first");
+    await finishMailboxHydration(work, true, "first", { probe, retryBodies: true, foregroundBodies: true });
+    let next: typeof work | undefined;
+    await publishPendingHydrationWork(async (row) => {
+      next = row;
+    }, work.mailbox_id);
+    if (!next) throw new Error("continuation was not published");
+    expect(next.job_id).not.toBe(work.job_id);
+    const expected = { retryBodies: true, foregroundBodies: true, probe };
+    expect(await beginMailboxHydration(next, "crashed")).toEqual(expected);
+    expect(await beginMailboxHydration(next, "redelivery")).toEqual(expected);
+    await finishMailboxHydration(next, true, "crashed", { probe: { retry: true } });
+    expect(await beginMailboxHydration(next, "still-owned")).toEqual(expected);
+    await finishMailboxHydration(next, false, "still-owned");
+  });
+
+  test.each([false, true])("a new request resets a saved or in-flight cursor (in-flight: %s)", async (inFlight) => {
+    const work = await requestMailboxHydration(sql, await mailbox());
+    const probe = { retry: false, after: { date: "2026-01-01 10:00:00.123456+00", id: crypto.randomUUID() } };
+    await beginMailboxHydration(work, "first");
+    if (!inFlight) await finishMailboxHydration(work, true, "first", { probe });
+    const requested = await requestMailboxHydration(sql, work.mailbox_id, { foreground: true });
+    if (inFlight) await finishMailboxHydration(work, true, "first", { probe });
+    const [next] = await sql<
+      (typeof work)[]
+    >`SELECT mailbox_id, job_id FROM mail.hydration_work WHERE mailbox_id = ${work.mailbox_id}::uuid`;
+    if (!next) throw new Error("request was lost");
+    expect(await beginMailboxHydration(next, "new-request")).toEqual({ retryBodies: false, foregroundBodies: true });
+    if (!inFlight) expect(next.job_id).toBe(requested.job_id);
+    await finishMailboxHydration(next, false, "new-request");
+  });
+
+  test("periodic recovery republishes active progress without a trailing request, and idle recovery starts a retry pass", async () => {
+    const work = await requestMailboxHydration(sql, await mailbox());
+    const probe = { retry: false, after: { date: "2026-01-01 10:00:00.123456+00", id: crypto.randomUUID() } };
+    await beginMailboxHydration(work, "first");
+    await finishMailboxHydration(work, true, "first", { probe });
+    let next: typeof work | undefined;
+    await publishPendingHydrationWork(async (row) => {
+      next = row;
+    }, work.mailbox_id);
+    if (!next) throw new Error("continuation missing");
+    expect(await requestMailboxHydration(sql, work.mailbox_id, { retry: true, resume: true })).toEqual(next);
+    const republished: string[] = [];
+    await publishPendingHydrationWork(async (row) => {
+      republished.push(row.job_id);
+    }, work.mailbox_id);
+    expect(republished).toEqual([next.job_id]);
+    expect(await beginMailboxHydration(next, "recovered")).toEqual({ retryBodies: false, foregroundBodies: false, probe });
+    await finishMailboxHydration(next, false, "recovered");
+    const [idle] = await sql<
+      { job_id: string | null }[]
+    >`SELECT job_id FROM mail.hydration_work WHERE mailbox_id = ${work.mailbox_id}::uuid`;
+    expect(idle?.job_id).toBeNull();
+    const retried = await requestMailboxHydration(sql, work.mailbox_id, { retry: true, resume: true });
+    expect(await beginMailboxHydration(retried, "idle-recovery")).toEqual({ retryBodies: true, foregroundBodies: false });
+    await finishMailboxHydration(retried, false, "idle-recovery");
+  });
+
   test("rolling back the domain transaction rolls back the wake", async () => {
     const mailboxId = await mailbox();
     await expect(

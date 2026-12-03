@@ -357,14 +357,14 @@ suite("mail body hydration scheduling", () => {
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const finishing = spyOn(hydrationWork, "finishMailboxHydration").mockImplementation(async (work, more, deliveryId) => {
+    const finishing = spyOn(hydrationWork, "finishMailboxHydration").mockImplementation(async (work, more, deliveryId, continuation) => {
       if (work.mailbox_id === fixture.mailboxId && !reached) {
         reached = true;
         // The provider lease is free and the pending-body query has already returned. The old
         // NATS key is still claimed, exactly where a plain coalesced submission loses the wake.
         await gate;
       }
-      await finish(work, more, deliveryId);
+      await finish(work, more, deliveryId, continuation);
     });
     try {
       await withDownloadsHeld(async () => {
@@ -387,6 +387,67 @@ suite("mail body hydration scheduling", () => {
       release();
       finishing.mockRestore();
     }
+  });
+
+  test.each(["rights", "selection"] as const)(
+    "bounded windows reach older readable bodies behind folders excluded by %s",
+    async (excludedBy) => {
+      const fixture = await createSyncedMailbox(`cursor-${excludedBy}`);
+      await stopHydrationRuntime();
+      let older = "";
+      let hiddenIds: string[] = [];
+      try {
+        await deliver(fixture, 61);
+        const rows = await sql<
+          { id: string }[]
+        >`SELECT id FROM mail.message_contents WHERE mailbox_id = ${fixture.mailboxId}::uuid ORDER BY internal_date DESC`;
+        older = rows.at(-1)!.id;
+        hiddenIds = rows.slice(0, -1).map((row) => row.id);
+        const [hidden] = await sql<
+          { id: string }[]
+        >`INSERT INTO mail.folders (short_id, remote_resource_id, stable_key, name, selected_for_sync)
+        VALUES (${newShortId()}, ${fixture.resourceId}::uuid, 'Hidden:10', 'Hidden', ${excludedBy !== "selection"}) RETURNING id`;
+        await sql`INSERT INTO mail.binding_folder_refs (binding_id, folder_id, remote_path, uid_validity, effective_rights)
+        VALUES (${fixture.bindingId}::uuid, ${hidden!.id}::uuid, 'Hidden', 10, ${excludedBy === "rights" ? [] : ["read"]}::text[])`;
+        await sql`UPDATE mail.remote_message_refs SET folder_id = ${hidden!.id}::uuid
+        WHERE message_id = ANY(${toPgUuidArray(hiddenIds)}::uuid[])`;
+      } finally {
+        await startHydrationRuntime();
+      }
+      await waitFor(async () => (await hydrationState(older))?.hydration_status === "complete");
+      expect(fetched.filter((id) => hiddenIds.includes(id))).toEqual([]);
+      expect((await hydrationState(hiddenIds[0]!))?.hydration_attempt).toBe(0);
+      // Another requirement starts at the top after eligibility changes; no minute tick is running.
+      await sql`UPDATE mail.remote_message_refs SET folder_id = ${fixture.folderId}::uuid
+      WHERE message_id = ANY(${toPgUuidArray(hiddenIds)}::uuid[])`;
+      await enqueueMailboxHydration(fixture.mailboxId);
+      await waitFor(async () => (await unhydrated([fixture])) === 0);
+    },
+  );
+
+  test("the minute scheduler preserves an active cursor instead of restarting its unreadable prefix", async () => {
+    const fixture = await createSyncedMailbox("cursor-minute-tick");
+    await stopHydrationRuntime();
+    try {
+      await deliver(fixture, 1);
+      const [work] = await sql<hydrationWork.MailboxHydrationWork[]>`SELECT mailbox_id, job_id FROM mail.hydration_work
+        WHERE mailbox_id = ${fixture.mailboxId}::uuid`;
+      if (!work) throw new Error("missing durable generation");
+      await hydrationWork.beginMailboxHydration(work, "fixture");
+      const probe = { retry: false, after: { date: "2026-01-01 10:00:00+00", id: crypto.randomUUID() } };
+      await hydrationWork.finishMailboxHydration(work, true, "fixture", { probe });
+      const before =
+        await sql`SELECT job_id, probe, requested_again_at FROM mail.hydration_work WHERE mailbox_id = ${fixture.mailboxId}::uuid`;
+      await submitDueHydrationWork();
+      expect(
+        await sql`SELECT job_id, probe, requested_again_at FROM mail.hydration_work WHERE mailbox_id = ${fixture.mailboxId}::uuid`,
+      ).toEqual(before);
+      // Actual new work still starts at the top, unlike the timer.
+      await enqueueMailboxHydration(fixture.mailboxId);
+    } finally {
+      await startHydrationRuntime();
+    }
+    await waitFor(async () => (await unhydrated([fixture])) === 0);
   });
 
   test("four occupied provider workers leave the next mailbox queued, then serve it when one place is free", async () => {

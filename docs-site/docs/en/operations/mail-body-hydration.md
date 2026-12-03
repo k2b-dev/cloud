@@ -5,7 +5,7 @@ section: Operations
 order: 1196
 description: Distinguish body queue wait, provider contention, and delayed message discovery.
 tags: [mail, operations, synchronization]
-updated: 2026-11-01
+updated: 2026-12-03
 ---
 
 # Diagnose delayed Mail content
@@ -42,6 +42,16 @@ can take longer than a few seconds.
 Opening a reader does not create a separate job. The arrival already requests
 its first batch at this priority; a job per reader would add competing provider
 work.
+
+IMAP candidate discovery checks source eligibility for at most 20 pending
+bodies per worker turn. Unreadable copies and folders excluded from
+synchronization advance a durable cursor; they do not hide older readable
+messages. A turn that only advances the cursor acquires no provider lease.
+Each database probe does bounded work, but traversing a whole unreadable
+backlog still requires multiple turns. New hydration requests restart
+discovery at the newest body. The minute recovery scheduler republishes an
+active pass while preserving its progress. Explicit requests for a single body
+still address that message directly.
 
 A body that has already failed or returned no source waits for a subsequent
 scheduled pass instead of retrying continuously. A message has at most five
@@ -141,11 +151,13 @@ explain time before that commit.
 ## Upgrade and recovery
 
 Mail adds `mail.hydration_work` on startup. It holds one scheduling and timing
-row per mailbox and is deleted with that mailbox. New envelope imports commit
-their hydration request in the same transaction. Repeated requests merge;
-a request made while the current job finishes gets a new job generation.
-A bounded publisher pass retries unpublished generations every second and
-recovers them after restart. No new environment setting is required.
+row per mailbox and is deleted with that mailbox. The additive `probe` column
+retains IMAP candidate progress across generations and restarts. New envelope
+imports commit their hydration request in the same transaction. Repeated
+requests merge; a request made while the current job finishes gets a new job
+generation. A bounded publisher pass retries unpublished generations every
+second and recovers them after restart. No new environment setting is
+required.
 
 Include this table in the existing Mail database backup. Rollback leaves the
 additive table in place; an older Mail image uses its former scheduler and
