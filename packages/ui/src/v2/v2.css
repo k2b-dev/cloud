@@ -9343,6 +9343,26 @@
     width: 32px;
   }
 }
+/* An app's own floating toolbar placed last in a pane (`Pane` > its column) stands where the ActionBar stands: in the
+   column's flow at its end, sticking 22 px above the bottom in the middle (16 px and the safe area on the phone). While
+   the column is long it floats over the rows; scrolled to the end the last row stands whole above it, because its own
+   height and room are the column's end. It takes that room only while it is there, and its coming moves nothing in
+   sight (bar-room.browser.test). */
+.k2-ui .k2-scroll > .k2-floatbar {
+  position: sticky;
+  bottom: 22px;
+  z-index: 3;
+  flex: none;
+  align-self: center;
+  max-width: calc(100% - 24px);
+  margin: auto 0 22px;
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-scroll > .k2-floatbar {
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    margin-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+}
 /* A floating toolbar that docks (`k2-floatbar-dock`): where the app area is narrower than 75rem it no longer floats over
    what it serves but stands at its edge, on the page's surface with a line above it and the page's words, light and
    dark. Its controls follow, as they read the bar's colours. */
