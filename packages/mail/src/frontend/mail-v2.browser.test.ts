@@ -73,7 +73,6 @@ const open = async (path: string, width = 1440, height = width < 768 ? 844 : 900
   await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
   await page.goto(`${server.url}${path}`);
   await waitForMailV2(page);
-  await settled(page);
   return page;
 };
 /** A conversation of the list (the reader's message heads are rows too). */
@@ -91,6 +90,7 @@ describe("Mail on the v2", () => {
     test(`keeps the mockup at ${width} px`, async () => {
       const page = await open(path, width);
       try {
+        await settled(page);
         expect(await layoutProblems(page)).toEqual([]);
         const boxes = await page.evaluate((parts) => {
           const ws = document.querySelector("[data-k2-workspace]")!.getBoundingClientRect();
@@ -1165,6 +1165,7 @@ describe("Mail on the v2", () => {
             placeholder: style && { size: style.fontSize, line: style.lineHeight, family: style.fontFamily, color: style.color },
           };
         });
+      await settled(page);
       const resting = await row();
       await page.locator(".k2-composer-start").click();
       await page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first().waitFor();
