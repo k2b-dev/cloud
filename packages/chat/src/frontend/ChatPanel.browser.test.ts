@@ -23,6 +23,8 @@ const newContext = async (options: BrowserContextOptions = {}) => {
 };
 // A resource's discussion names the resource in the head's subtitle; its title is the open part, such as All threads.
 const shows = (header: ReturnType<Page["locator"]>, name: string) => header.getByText(name).filter({ visible: true }).first();
+// The head line of the pane in front (Chat's panel on v2): the way back, the name, the chat's deeds.
+const DETAIL_HEAD = '[data-k2-part="Pane"][data-detail] [data-slot="head"]';
 // Failure diagnostics never replace the failure they describe: a panel that is gone is reported, not awaited.
 const diagnose = async (read: () => Promise<unknown>) =>
   console.error(await read().catch((error: unknown) => `Diagnostics unavailable: ${error instanceof Error ? error.message : error}`));
@@ -145,7 +147,7 @@ for (const width of [1440, 390]) {
       await page.waitForFunction(() => document.documentElement.dataset.fixtureReady === "true");
       await page.locator("#open-chat").click();
       const panel = page.frameLocator("[data-cloud-panel-frame]");
-      const header = panel.locator(".chat-conversation__header");
+      const header = panel.locator(DETAIL_HEAD);
       await shows(header, "Lager Ost").waitFor();
       await panel.locator('html[data-fixture-ready="true"]').waitFor();
       expect(new URL(chatFrame().url()).pathname).toBe(`/app/chat/panel/c/${shelf}`);
@@ -158,17 +160,18 @@ for (const width of [1440, 390]) {
         mkdirSync(process.env.PANEL_SCREENSHOTS, { recursive: true });
         await page.screenshot({ path: resolve(process.env.PANEL_SCREENSHOTS, `chat-resource-light-${width}.png`), animations: "disabled" });
       }
-      // "All chats" switches chats inside the panel; the list neither searches nor starts chats.
+      // "All chats", the way back at the start of the head line, switches chats inside the panel. The list's head has
+      // "For you", the search and "New chat"; the place of the host page stands first in the list, as "This page".
       const allChats = header.getByRole("link", { name: "All chats", exact: true });
       await allChats.focus();
       await page.keyboard.press("Enter");
       const otherRow = panel.locator(`a[href="/app/chat/panel/c/${other}"]:visible`);
       await otherRow.waitFor();
-      expect(await panel.locator('input[type="search"]').count()).toBe(0);
-      expect(await panel.getByText("New chat", { exact: true }).count()).toBe(0);
-      expect(await panel.getByText("For you", { exact: true }).count()).toBe(0);
-      const back = panel.getByRole("link", { name: "Chat about Lager Ost", exact: true });
+      expect(await panel.getByRole("button", { name: "New chat", exact: true }).count()).toBe(1);
+      expect(await panel.getByRole("link", { name: "For you", exact: true }).count()).toBe(1);
+      const back = panel.locator(`a[href="/app/chat/panel/c/${shelf}"]:visible`);
       await back.waitFor();
+      expect(await panel.locator('[data-k2-part="Row"]', { hasText: "This page" }).count()).toBe(1);
       if (process.env.PANEL_SCREENSHOTS)
         await page.screenshot({
           path: resolve(process.env.PANEL_SCREENSHOTS, `chat-resource-list-light-${width}.png`),
@@ -176,6 +179,8 @@ for (const width of [1440, 390]) {
         });
       await otherRow.click();
       await shows(header, "Project planning").waitFor();
+      // From another chat the way back leads to the list, where "This page" leads to the place's discussion again.
+      await allChats.click();
       await back.click();
       await shows(header, "Lager Ost").waitFor();
       expect(new URL(chatFrame().url()).pathname).toBe(`/app/chat/panel/c/${shelf}`);
@@ -203,16 +208,18 @@ for (const width of [1440, 390]) {
         (path) => document.querySelector<HTMLIFrameElement>("[data-cloud-panel-frame]")?.contentWindow?.location.pathname === path,
         `/app/chat/panel/c/${yard}`,
       );
-      // Away from the resource's discussion, a host move only changes where the icon leads.
+      // Away from the resource's discussion, a host move only changes where "This page" leads.
       await header.getByRole("link", { name: "All chats", exact: true }).click();
       await otherRow.click();
       await shows(header, "Project planning").waitFor();
       await move("Shelf-7", shared.seq + 2);
-      await header.getByRole("link", { name: "Chat about Lager Ost", exact: true }).waitFor();
+      await settled(page);
       expect(new URL(chatFrame().url()).pathname).toBe(`/app/chat/panel/c/${other}`);
+      await header.getByRole("link", { name: "All chats", exact: true }).click();
+      await panel.locator(`a[href="/app/chat/panel/c/${shelf}"]:visible`).waitFor();
       // A place without a discussion leaves no way back to a stale one.
       await move("Unknown-1", shared.seq + 3);
-      await header.getByRole("link", { name: /^Chat about/ }).waitFor({ state: "detached" });
+      await panel.locator('[data-k2-part="Row"]', { hasText: "This page" }).waitFor({ state: "detached" });
       await page.evaluate(() => {
         document.documentElement.classList.remove("light");
         document.documentElement.classList.add("dark");
@@ -249,7 +256,7 @@ for (const width of [1440, 390]) {
       await page.waitForFunction(() => document.documentElement.dataset.fixtureReady === "true");
       await page.locator("#open-chat").click();
       const panel = page.frameLocator("[data-cloud-panel-frame]");
-      await shows(panel.locator(".chat-conversation__header"), "Lager Ost").waitFor();
+      await shows(panel.locator(DETAIL_HEAD), "Lager Ost").waitFor();
       await panel.locator('html[data-fixture-ready="true"]').waitFor();
       await page.goto(fixture.url + "app/fixture/board/Bay-9");
       await page.waitForFunction(() => document.documentElement.dataset.fixtureReady === "true");
@@ -330,7 +337,8 @@ for (const known of [true, false]) {
         new MutationObserver((records) => {
           for (const record of records)
             for (const node of record.addedNodes)
-              if (node instanceof Element && (node.matches(".chat-list-page") || node.querySelector(".chat-list-page"))) seen.lists++;
+              if (node instanceof Element && (node.matches('[data-k2-part="List"]') || node.querySelector('[data-k2-part="List"]')))
+                seen.lists++;
         }).observe(document.body, { childList: true, subtree: true });
       });
       // The shell then shares the place by message, as it does once the reader allowed it.
@@ -347,10 +355,10 @@ for (const known of [true, false]) {
       // Until the discussion is found, the panel shows it loading, with its way back, not the list it is about to leave.
       const loading = panel.locator('.chat-resource-start[aria-busy="true"]');
       await loading.waitFor();
-      expect(await loading.getByRole("link", { name: "All chats" }).count()).toBe(1);
+      expect(await panel.locator(DETAIL_HEAD).getByRole("link", { name: "All chats" }).count()).toBe(1);
       release();
       if (known) {
-        await shows(panel.locator(".chat-conversation__header"), "Lager Ost").waitFor();
+        await shows(panel.locator(DETAIL_HEAD), "Lager Ost").waitFor();
         await page.waitForFunction(
           (path) => document.querySelector<HTMLIFrameElement>("[data-cloud-panel-frame]")?.contentWindow?.location.pathname === path,
           `/app/chat/panel/c/${shelf}`,
@@ -412,7 +420,7 @@ test("Chat follows only the latest host place when earlier places answer late", 
     await page.waitForFunction(() => document.documentElement.dataset.fixtureReady === "true");
     await page.locator("#open-chat").click();
     const panel = page.frameLocator("[data-cloud-panel-frame]");
-    const header = panel.locator(".chat-conversation__header");
+    const header = panel.locator(DETAIL_HEAD);
     await shows(header, "Lager Ost").waitFor();
     await panel.locator('html[data-fixture-ready="true"]').waitFor();
     // The panel takes context messages once its receiver is in place, which it marks as the shell's controller reads it;
@@ -1051,7 +1059,10 @@ for (const provider of ["chat", "assistant"] as const) {
       if (provider === "assistant") await page.locator('[data-cloud-panel-provider="assistant"]').click();
       else await panel.locator(`a[href="/app/chat/panel/c/${id}"]:visible`).click();
       await panel.locator('html[data-fixture-ready="true"]').waitFor();
-      const notice = panel.getByText(provider === "chat" ? "Draft could not be kept in this tab" : "Draft not saved yet", { exact: true });
+      // The list behind the open chat says it too; the reader sees the open chat's.
+      const notice = panel
+        .getByText(provider === "chat" ? "Draft could not be kept in this tab" : "Draft not saved yet", { exact: true })
+        .filter({ visible: true });
       await notice.waitFor();
       // The composer locks once the draft store has failed, which can land after the fixture is ready.
       await panel.locator('textarea:not([aria-hidden="true"]):disabled').waitFor();
@@ -1750,11 +1761,7 @@ for (const historyFailure of [false, true]) {
       expect(
         await panel.locator("html").evaluate(() => [location.pathname, (window as Window & { chatTraversals?: string[] }).chatTraversals]),
       ).toEqual([`/app/chat/panel/c/${id}`, []]);
-      // The same archive action is visible in a wide full view; a narrow panel keeps it in the list.
-      const archive = panel.locator('a[href="/app/chat/panel/archive"]').first();
-      await archive.evaluate((element: HTMLAnchorElement) => element.click());
-      expect(await archive.getAttribute("aria-current")).not.toBe("page");
-      expect(await panel.locator("html").evaluate(() => location.search)).toBe("");
+      // The panel shows one pane at a time: the archive is a view of the list's head, behind that refused way back.
       await page.locator("[data-cloud-panel-close]").click();
       expect(await page.locator("[data-cloud-panel-frame]").count()).toBe(1);
       await page.locator('[data-cloud-panel-provider="second"]').click();
@@ -2452,7 +2459,8 @@ test("Chat keeps storage recovery visible when retry still cannot read the draft
     await page.locator("#open-chat").click();
     const panel = page.frameLocator("[data-cloud-panel-frame]");
     await panel.locator(`a[href="/app/chat/panel/c/${id}"]:visible`).click();
-    const notice = panel.getByText("Draft could not be kept in this tab", { exact: true });
+    // The list behind the open chat says it too; the reader sees the open chat's.
+    const notice = panel.getByText("Draft could not be kept in this tab", { exact: true }).filter({ visible: true });
     const composer = panel.locator('textarea:not([aria-hidden="true"])');
     await notice.waitFor();
     await panel.getByRole("button", { name: "Try again", exact: true }).click();

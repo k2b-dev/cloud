@@ -63,7 +63,7 @@ import { createChatCommands } from "./chat-commands";
 import { ChatInfoPanel, ChatSearch, ChatThreadColumn, ChatThreadsPage, DiscoverChannels, ForYou } from "./chat-deferred-views";
 import * as v1Dialogs from "./chat-dialog-openers";
 import { ChatDraftConflict, chatDrafts } from "./chat-drafts";
-import { messageTime, sameDay } from "./chat-format";
+import { lastMessageLine, messageTime, sameDay } from "./chat-format";
 import type { DraftQuote } from "./chat-quote-selection";
 import { createChatSearch } from "./chat-search-state";
 import { type ChatSend, createAttachmentUpload, createChatSends, createChatSendsApi } from "./chat-sends";
@@ -3495,6 +3495,14 @@ export function ChatWorkspaceView(
     const more = moreChats();
     if (archived()) return { rows: listRows(), empty: t().archiveEmpty, more: more ? [more] : [] };
     const rest = listRows().filter((row) => row.pinnedRank === null && row.kind !== "system");
+    // In the panel the discussion about the host page's place stands first, as "This page"; the list leaves it out.
+    const here = props.embedded ? resourceChat()?.id : undefined;
+    if (here)
+      return {
+        rows: [...pinnedRows(), ...rest, ...systemRows()].filter((row) => row.id !== here),
+        empty: hasMore() || listLoading() ? undefined : filter() === "unread" ? t().noUnreadChats : t().noneYet,
+        more: more ? [more] : [],
+      };
     const systemMore = Object.values(systemList.page()?.cursors ?? {}).some(Boolean);
     return {
       rows: [...pinnedRows(), ...rest, ...systemRows()],
@@ -3582,10 +3590,11 @@ export function ChatWorkspaceView(
         onNavigate: (navigation: LinkNavigateEvent) => openView(current.id, "general", navigation),
       };
     // A place has no directory of its own in v2 (its route leads to the place): its stream leads back to the chats.
-    if (props.v2 && current?.kind === "system") return { label: t().chats, href: listHref(), onNavigate: backToList };
+    if (props.v2 && current?.kind === "system")
+      return { label: props.embedded ? t().panelAllChats : t().chats, href: listHref(), onNavigate: backToList };
     return backToThreadDirectory() && route().chatId
       ? { label: t().backToThreads, href: listHref(threadsPageHref(route().chatId!)), onNavigate: backToThreads }
-      : { label: t().chats, href: listHref(), onNavigate: backToList };
+      : { label: props.embedded ? t().panelAllChats : t().chats, href: listHref(), onNavigate: backToList };
   };
   /**
    * A place's head menu (v2): what to show (all, open, done, unread), its General stream and its discussions in that
@@ -3766,7 +3775,7 @@ export function ChatWorkspaceView(
     key,
     label: name,
     head: { name },
-    back: { label: t().chats, href: listHref(), onNavigate: backToList },
+    back: { label: props.embedded ? t().panelAllChats : t().chats, href: listHref(), onNavigate: backToList },
     content,
   });
   const v2Detail = (): ChatDetailV2 | null => {
@@ -3838,7 +3847,7 @@ export function ChatWorkspaceView(
           avatar: threads.channel ? undefined : { name: threads.title },
           ids: [{ value: t().members({ count: threads.memberCount }) }],
         },
-        back: { label: t().chats, href: listHref(), onNavigate: backToList },
+        back: { label: props.embedded ? t().panelAllChats : t().chats, href: listHref(), onNavigate: backToList },
         buttons: [
           ...(canCreateThread()
             ? [
@@ -3887,9 +3896,172 @@ export function ChatWorkspaceView(
         head: { name: t().threadUnavailable },
         drawing: false,
       };
+    // The panel's discussion about the host page's place while nobody has written there: ready, the first message
+    // starts it. While a place shared after the panel loaded is located, the same frame waits with its way back.
+    const start = pendingResource();
+    if (start)
+      return {
+        ...pageDetail("resource", t().aboutResource({ title: start.title }), () => (
+          <ResourceChatStart
+            framed
+            title={start.title}
+            canWrite={start.canWrite}
+            listHref={listHref(basePath)}
+            onBack={backToList}
+            onStart={startResourceChat}
+          />
+        )),
+        head: { name: start.title, kinds: [V2.chatV2Messages.resolve([locale()]).t.thisPage] },
+      };
+    if (followPending())
+      return {
+        ...pageDetail("resource-loading", t().chats, () => (
+          <ResourceChatStart
+            framed
+            loading
+            title=""
+            canWrite={false}
+            listHref={listHref(basePath)}
+            onBack={(navigation) => {
+              setFollowPending(false);
+              return backToList(navigation);
+            }}
+            onStart={startResourceChat}
+          />
+        )),
+        head: { name: "" },
+      };
     return null;
   };
   const V2 = props.v2;
+  // The list's view in the panel's head: everything the full page's sidebar offers, as one menu.
+  const panelView = () => {
+    const nav = v2Nav();
+    const entries = [...nav.groups[0]!.items.filter((item) => item.href !== `${basePath}/for-you`), ...nav.foot];
+    const current = archiveOn() ? "archive" : unreadOn() ? "unread" : "all";
+    return {
+      label: current === "archive" ? t().archive : current === "unread" ? t().unreadChats : t().panelAllChats,
+      items: [
+        {
+          title: t().filterChats,
+          choice: current,
+          items: [
+            { label: t().panelAllChats, icon: "messages", value: "all", href: listHref(basePath), onNavigate: backToList },
+            ...entries.map((item) => ({
+              label: item.label,
+              icon: item.icon,
+              value: item.icon === "mail" ? "unread" : item.icon === "archive" ? "archive" : item.label,
+              meta: "count" in item && item.count ? String(item.count) : undefined,
+              href: item.href,
+              onNavigate: item.onNavigate,
+            })),
+          ],
+        },
+        "separator",
+        { label: t().markAllRead, icon: "checks", onClick: () => void readAll() },
+      ] satisfies MenuEntry[],
+    };
+  };
+  const infoModel = () => {
+    const current = conversation();
+    if (panel() !== "info" || !current) return null;
+    const admin = current.kind !== "system" && current.permission === "admin";
+    // The chat's own deeds, as v1's Info has them in its head's "…".
+    const menu: MenuEntry[] =
+      current.kind === "system"
+        ? []
+        : [
+            ...(admin ? [{ label: t().discoverySettings, icon: "compass", onClick: () => void editDiscovery() }] : []),
+            ...(current.permission !== "read" ? [{ label: t().editDetails, icon: "pencil", onClick: editDetails }] : []),
+            ...(admin && !current.channel ? [{ label: t().newThread, icon: "hash", onClick: () => void createThread() }] : []),
+            ...(current.member && (current.channel || current.memberCount > 1)
+              ? [
+                  {
+                    label: current.channel ? t().unsubscribe : t().leaveChat,
+                    icon: current.channel ? "bell-off" : "logout",
+                    danger: true,
+                    onClick: () => void (current.channel ? unsubscribe() : leaveChat()),
+                  },
+                ]
+              : []),
+          ];
+    // On the phone and in the panel the info is the page; its way back names the chat it returns to.
+    return {
+      close: { label: v2t().closeInfo, onClick: () => closeInfo() },
+      back: { label: current.title, onClick: () => closeInfo() },
+      menu,
+    };
+  };
+  if (V2 && props.embedded) {
+    /** The place of the host page as the first row of the panel's list, and how its discussion opens. */
+    const panelHere = () => {
+      const target = resourceChat();
+      if (!target) return null;
+      const row = resourceChatExists(target) ? rows().find((entry) => entry.id === target.id) : undefined;
+      return {
+        title: target.title,
+        line: row?.lastMessage ? lastMessageLine(row, props.viewerId, locale()) : V2.chatV2Messages.resolve([locale()]).t.noDiscussionYet,
+        href: listHref(resourceChatPath(target, basePath)),
+        onNavigate: openResourceChat,
+      };
+    };
+    const v2ListContent = () => (
+      <Show
+        when={!searchQuery().trim()}
+        fallback={
+          <V2.ChatSearchV2
+            search={chatSearch}
+            basePath={basePath}
+            active={{ chatId: openChat()?.id ?? null, view: openChat()?.view ?? "all" }}
+            context={rowsContext}
+            known={(hit) => rows().find((row) => row.id === hit.id) ?? hit}
+            onThread={(chatId, thread) => (navigation) => openView(chatId, thread, navigation)}
+            onSystem={(ref) => void openSystem(ref)}
+          />
+        }
+      >
+        <Show when={rows().length > 0 && !listError()}>
+          <V2.ChatDeviceNoticeV2 notice={deviceNotice()} onNotice={setDeviceNotice} dateConfig={props.dateConfig} now={now} />
+        </Show>
+        <V2.ChatListV2 list={v2List} context={rowsContext} />
+      </Show>
+    );
+    return (
+      <V2.ChatPanelFrameV2
+        view={panelView()}
+        forYou={{
+          label: t().forYou,
+          icon: "at",
+          href: listHref(`${basePath}/for-you`),
+          onNavigate: showForYou,
+          count: forYouUnread() || undefined,
+        }}
+        here={panelHere}
+        newChat={{ label: t().newChat, icon: "message-plus", onClick: () => void newChat() }}
+        search={{
+          get value() {
+            return searchQuery();
+          },
+          onInput: setSearchQuery,
+          onKeyDown: (event) => {
+            if (event.key !== "Escape" || !searchQuery()) return;
+            event.preventDefault();
+            event.stopPropagation();
+            setSearchQuery("");
+          },
+        }}
+        list={{
+          get notices() {
+            return v2Notices();
+          },
+          content: v2ListContent(),
+        }}
+        detail={v2Detail}
+        info={infoModel}
+        infoContent={() => infoView(V2.ChatInfoPaneV2)}
+      />
+    );
+  }
   if (V2)
     return (
       <V2.ChatFrameV2
@@ -3934,36 +4106,7 @@ export function ChatWorkspaceView(
           ),
         }}
         detail={v2Detail}
-        info={() => {
-          const current = conversation();
-          if (panel() !== "info" || !current) return null;
-          const admin = current.kind !== "system" && current.permission === "admin";
-          // The chat's own deeds, as v1's Info has them in its head's "…".
-          const menu: MenuEntry[] =
-            current.kind === "system"
-              ? []
-              : [
-                  ...(admin ? [{ label: t().discoverySettings, icon: "compass", onClick: () => void editDiscovery() }] : []),
-                  ...(current.permission !== "read" ? [{ label: t().editDetails, icon: "pencil", onClick: editDetails }] : []),
-                  ...(admin && !current.channel ? [{ label: t().newThread, icon: "hash", onClick: () => void createThread() }] : []),
-                  ...(current.member && (current.channel || current.memberCount > 1)
-                    ? [
-                        {
-                          label: current.channel ? t().unsubscribe : t().leaveChat,
-                          icon: current.channel ? "bell-off" : "logout",
-                          danger: true,
-                          onClick: () => void (current.channel ? unsubscribe() : leaveChat()),
-                        },
-                      ]
-                    : []),
-                ];
-          // On the phone the info is the page; its way back names the chat it returns to.
-          return {
-            close: { label: v2t().closeInfo, onClick: () => closeInfo() },
-            back: { label: current.title, onClick: () => closeInfo() },
-            menu,
-          };
-        }}
+        info={infoModel}
         infoContent={() => infoView(V2.ChatInfoPaneV2)}
       />
     );
