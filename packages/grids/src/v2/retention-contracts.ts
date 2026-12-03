@@ -8,11 +8,14 @@ const Revision = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const Stamp = z.string().datetime({ offset: true });
 
 /** null disables destruction eligibility; it never means zero days. */
-export const RetentionPolicyInputSchema = z.object({ revision: Revision, minimumDays: RetentionDaysSchema.nullable() }).strict();
+export const RetentionPolicyInputSchema = z
+  .object({ tableId: z.string().uuid(), revision: Revision, minimumDays: RetentionDaysSchema.nullable() })
+  .strict();
 export type RetentionPolicyInput = z.infer<typeof RetentionPolicyInputSchema>;
 export const RetentionPolicySchema = z
   .object({
     baseId: z.string().uuid(),
+    tableId: z.string().uuid(),
     table: RetentionTableSchema,
     minimumDays: RetentionDaysSchema.nullable(),
     revision: Revision,
@@ -24,7 +27,7 @@ export type RetentionPolicy = z.infer<typeof RetentionPolicySchema>;
 
 export const HoldScopeSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("base") }).strict(),
-  z.object({ type: z.literal("table"), table: RetentionTableSchema }).strict(),
+  z.object({ type: z.literal("table"), table: RetentionTableSchema, tableId: z.string().uuid() }).strict(),
 ]);
 /** Caller-chosen UUID makes a lost create response safely replayable. Scope and reason never change. */
 export const HoldInputSchema = z.object({ id: z.string().uuid(), scope: HoldScopeSchema, reason: Reason }).strict();
@@ -53,7 +56,7 @@ export const RetentionPageInputSchema = z
 export type RetentionPageInput = z.input<typeof RetentionPageInputSchema>;
 export const HoldPageInputSchema = RetentionPageInputSchema.extend({
   status: z.enum(["all", "active", "released"]).default("active"),
-  table: RetentionTableSchema.optional(),
+  tableId: z.string().uuid().optional(),
 });
 export type HoldPageInput = z.input<typeof HoldPageInputSchema>;
 export type RetentionPage<T> = { entries: T[]; next: string | null };

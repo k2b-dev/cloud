@@ -1,18 +1,24 @@
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { ServiceAccountSchema, type User } from "@k2b/cloud/contracts";
+import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { gridsCapabilities } from "../capabilities";
 import { GridsBase } from "../engine/base";
 import { frozenClock } from "../engine/engine.test-fixture";
 import { applySchema } from "../engine/schema-change";
+import * as lifetimes from "../engine/table-lifetimes";
+import { activeTableIdentity, tableLifetimes } from "../engine/table-lifetimes";
 import { testUuid } from "../integration-test-utils";
 import { type BaseCaller, grantBaseAccess } from "./access";
-import { createBase, deleteBase, openBase } from "./bases";
+import { createBase, deleteBase, openBase, restoreBackup } from "./bases";
 import { createHold, getRetentionPolicy, listHolds, listRetentionPolicies, releaseHold, setRetentionPolicy } from "./retention";
+import type { RetentionPolicyInput } from "./retention-contracts";
 import { defineRetentionSchema } from "./retention-schema";
+import { addTable, removeTable } from "./tables";
 
 const retentionTest = testFor("database", "valkey", "rsql");
 const person = (name: string): User => ({
@@ -50,6 +56,7 @@ describe("Grids v2 retention foundations", () => {
     database = await useMigratedDatabase("grids_v2_retention");
     clearProcessApplicationId();
     bindProcessApplicationId("grids");
+    createAppEventTestHarness("grids", gridsCapabilities);
     const url = new URL(requireInfraUrl("rsql"));
     await writeKey("rsql.url", url.toString().replace(/\/+$/, ""));
     await writeKey("rsql.api_token", process.env.RSQL_API_TOKEN ?? "cloud-code-test-token");
@@ -85,34 +92,128 @@ describe("Grids v2 retention foundations", () => {
       },
       { expectVersion: 1, backupName: "retention-fixture" },
     );
+    identities.set(made.data.id, new Map((await tableLifetimes(engine.store)).entries.map((table) => [table.name, table.id])));
     return made.data.id;
   };
+  const identities = new Map<string, Map<string, string>>();
+  const identity = (baseId: string, table: string) => identities.get(baseId.toLowerCase())?.get(table) ?? testUuid();
+  const getPolicy = (baseId: string, table: string, caller: BaseCaller) => getRetentionPolicy(baseId, identity(baseId, table), caller);
+  const setPolicy = (baseId: string, table: string, input: Omit<RetentionPolicyInput, "tableId">, caller: BaseCaller) =>
+    setRetentionPolicy(baseId, table, { ...input, tableId: identity(baseId, table) }, caller);
 
-  retentionTest("one table period has no default, disables without losing its revision, and rejects stale writes", async () => {
-    const id = await fixture();
-    expect(await getRetentionPolicy(id, "entry", caller)).toMatchObject({ ok: true, data: null });
-    expect(await listRetentionPolicies(id, {}, caller)).toMatchObject({ ok: true, data: { entries: [], next: null } });
-    const first = await setRetentionPolicy(id, "entry", { revision: 0, minimumDays: 30 }, caller);
-    expect(first).toMatchObject({ ok: true, data: { table: "entry", minimumDays: 30, revision: 1, updatedBy: `account:${anna.id}` } });
-    expect(await getRetentionPolicy(id, "other", caller)).toMatchObject({ ok: true, data: null });
-    expect(await setRetentionPolicy(id, "entry", { revision: 1, minimumDays: null }, caller)).toMatchObject({
-      ok: true,
-      data: { minimumDays: null, revision: 2 },
-    });
-    expect(await setRetentionPolicy(id, "entry", { revision: 0, minimumDays: 1 }, caller)).toMatchObject({
+  retentionTest(
+    "remove and add with the same name inherits neither policy nor hold history, and restore selects its original policy",
+    async () => {
+      const id = await fixture();
+      const first = identity(id, "entry");
+      const held = { ...holdInput(), scope: { type: "table" as const, table: "entry", tableId: first } };
+      expect((await setPolicy(id, "entry", { revision: 0, minimumDays: 30 }, caller)).ok).toBe(true);
+      expect((await createHold(id, held, caller)).ok).toBe(true);
+      expect((await releaseHold(id, held.id, { reason: "Allow schema replacement" }, caller)).ok).toBe(true);
+      expect((await removeTable(id, "entry", { version: 2 }, caller)).ok).toBe(true);
+      const added = await addTable(id, { version: 3, name: "entry" }, caller);
+      expect(added).toMatchObject({ ok: true, data: { id: "entry" } });
+      const opened = await openBase(id, caller, "admin");
+      if (!opened.ok) throw new Error(opened.error.message);
+      const second = await activeTableIdentity(opened.data.store, "entry");
+      expect(second).not.toBe(first);
+      expect(await getRetentionPolicy(id, second, caller)).toMatchObject({ ok: true, data: null });
+      expect(await getRetentionPolicy(id, first, caller)).toMatchObject({ ok: true, data: { tableId: first, minimumDays: 30 } });
+      expect(await listHolds(id, { tableId: second, status: "all" }, caller)).toMatchObject({ ok: true, data: { entries: [] } });
+      expect(await listHolds(id, { tableId: first, status: "all" }, caller)).toMatchObject({
+        ok: true,
+        data: { entries: [{ id: held.id, scope: { tableId: first } }] },
+      });
+      expect(await createHold(id, { ...held, id: testUuid() }, caller)).toMatchObject({ ok: false, error: { status: 409 } });
+      expect(await setRetentionPolicy(id, "entry", { tableId: first, revision: 1, minimumDays: 1 }, caller)).toMatchObject({
+        ok: false,
+        error: { status: 409 },
+      });
+      expect(await createHold(id, { ...held, scope: { ...held.scope, tableId: second } }, caller)).toMatchObject({
+        ok: false,
+        error: { status: 409 },
+      });
+      expect(await createHold(id, held, caller)).toMatchObject({
+        ok: true,
+        data: { scope: { tableId: first }, releasedAt: expect.any(String) },
+      });
+      expect((await setRetentionPolicy(id, "entry", { tableId: second, revision: 0, minimumDays: 60 }, caller)).ok).toBe(true);
+      expect((await restoreBackup(id, { version: 4, before: 3 }, caller)).ok).toBe(true);
+      const restored = await openBase(id, caller, "admin");
+      if (!restored.ok) throw new Error(restored.error.message);
+      expect(await activeTableIdentity(restored.data.store, "entry")).toBe(first);
+      expect(await setRetentionPolicy(id, "entry", { tableId: second, revision: 1, minimumDays: 1 }, caller)).toMatchObject({
+        ok: false,
+        error: { status: 409 },
+      });
+      expect(await getRetentionPolicy(id, first, caller)).toMatchObject({ ok: true, data: { minimumDays: 30, revision: 1 } });
+      expect(await getRetentionPolicy(id, second, caller)).toMatchObject({ ok: true, data: { minimumDays: 60, revision: 1 } });
+    },
+  );
+
+  retentionTest("table identities cannot cross bases or fall back to a reused name", async () => {
+    const id = await fixture(),
+      other = await fixture();
+    const tableId = identity(id, "entry");
+    expect((await setPolicy(id, "entry", { revision: 0, minimumDays: 30 }, caller)).ok).toBe(true);
+    expect(await getRetentionPolicy(other, tableId, caller)).toMatchObject({ ok: true, data: null });
+    expect(await setRetentionPolicy(other, "entry", { tableId, revision: 0, minimumDays: 30 }, caller)).toMatchObject({
       ok: false,
       error: { status: 409 },
     });
-    expect(await setRetentionPolicy(id, "entry", { revision: 2, minimumDays: 60 }, caller)).toMatchObject({
+    expect(await createHold(other, { ...holdInput(), scope: { type: "table", table: "entry", tableId } }, caller)).toMatchObject({
+      ok: false,
+      error: { status: 409 },
+    });
+    expect(await getRetentionPolicy(id, "entry", caller)).toMatchObject({ ok: false, error: { status: 400 } });
+    expect(await createHold(id, { ...holdInput(), scope: { type: "table", table: "entry", tableId: "entry" } }, caller)).toMatchObject({
+      ok: false,
+      error: { status: 400 },
+    });
+    expect((await setRetentionPolicy(id, "entry", { tableId: tableId.toUpperCase(), revision: 1, minimumDays: 60 }, caller)).ok).toBe(true);
+    expect(await getRetentionPolicy(id, tableId, caller)).toMatchObject({ ok: true, data: { tableId, minimumDays: 60, revision: 2 } });
+  });
+
+  retentionTest("an unavailable incarnation reader never commits a table policy or hold", async () => {
+    const id = await fixture();
+    const reader = spyOn(lifetimes, "activeTableIdentity").mockRejectedValue(new Error("unavailable incarnation"));
+    try {
+      expect(await setPolicy(id, "entry", { revision: 0, minimumDays: 30 }, caller)).toMatchObject({ ok: false, error: { status: 503 } });
+      expect(
+        await createHold(id, { ...holdInput(), scope: { type: "table", table: "entry", tableId: identity(id, "entry") } }, caller),
+      ).toMatchObject({ ok: false, error: { status: 503 } });
+    } finally {
+      reader.mockRestore();
+    }
+    expect(await getPolicy(id, "entry", caller)).toMatchObject({ ok: true, data: null });
+    expect(await listHolds(id, { status: "all" }, caller)).toMatchObject({ ok: true, data: { entries: [] } });
+  });
+
+  retentionTest("one table period has no default, disables without losing its revision, and rejects stale writes", async () => {
+    const id = await fixture();
+    expect(await getPolicy(id, "entry", caller)).toMatchObject({ ok: true, data: null });
+    expect(await listRetentionPolicies(id, {}, caller)).toMatchObject({ ok: true, data: { entries: [], next: null } });
+    const first = await setPolicy(id, "entry", { revision: 0, minimumDays: 30 }, caller);
+    expect(first).toMatchObject({ ok: true, data: { table: "entry", minimumDays: 30, revision: 1, updatedBy: `account:${anna.id}` } });
+    expect(await getPolicy(id, "other", caller)).toMatchObject({ ok: true, data: null });
+    expect(await setPolicy(id, "entry", { revision: 1, minimumDays: null }, caller)).toMatchObject({
+      ok: true,
+      data: { minimumDays: null, revision: 2 },
+    });
+    expect(await setPolicy(id, "entry", { revision: 0, minimumDays: 1 }, caller)).toMatchObject({
+      ok: false,
+      error: { status: 409 },
+    });
+    expect(await setPolicy(id, "entry", { revision: 2, minimumDays: 60 }, caller)).toMatchObject({
       ok: true,
       data: { minimumDays: 60, revision: 3 },
     });
-    expect(await setRetentionPolicy(id, "missing", { revision: 0, minimumDays: 30 }, caller)).toMatchObject({
+    expect(await setPolicy(id, "missing", { revision: 0, minimumDays: 30 }, caller)).toMatchObject({
       ok: false,
       error: { status: 404 },
     });
     for (const minimumDays of [0, -1, 0.5, 36_501])
-      expect(await setRetentionPolicy(id, "other", { revision: 0, minimumDays }, caller)).toMatchObject({
+      expect(await setPolicy(id, "other", { revision: 0, minimumDays }, caller)).toMatchObject({
         ok: false,
         error: { status: 400 },
       });
@@ -126,8 +227,8 @@ describe("Grids v2 retention foundations", () => {
       const grant = await grantBaseAccess({ baseId: id, principal: { type: "user", userId: ben.id }, permission, caller });
       expect(grant.ok).toBe(true);
       expect((await listHolds(id, {}, callerOf(ben))).ok).toBe(true);
-      expect((await getRetentionPolicy(id, "entry", callerOf(ben))).ok).toBe(true);
-      expect(await setRetentionPolicy(id, "entry", { revision: 0, minimumDays: 30 }, callerOf(ben))).toMatchObject({
+      expect((await getPolicy(id, "entry", callerOf(ben))).ok).toBe(true);
+      expect(await setPolicy(id, "entry", { revision: 0, minimumDays: 30 }, callerOf(ben))).toMatchObject({
         ok: false,
         error: { status: 403 },
       });
@@ -176,15 +277,16 @@ describe("Grids v2 retention foundations", () => {
   retentionTest("lists use bounded exclusive cursors, filter before LIMIT and include base holds for a table", async () => {
     const id = await fixture();
     for (const table of ["entry", "other", "third"])
-      expect((await setRetentionPolicy(id, table, { revision: 0, minimumDays: 20 }, caller)).ok).toBe(true);
+      expect((await setPolicy(id, table, { revision: 0, minimumDays: 20 }, caller)).ok).toBe(true);
     const first = await listRetentionPolicies(id, { limit: 2 }, caller);
     if (!first.ok || !first.data.next) throw new Error("Missing policy cursor");
-    expect(first.data.entries.map((p) => p.table)).toEqual(["entry", "other"]);
+    const ordered = [...identities.get(id)!.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+    expect(first.data.entries.map((p) => p.tableId)).toEqual(ordered.slice(0, 2).map(([, tableId]) => tableId));
     // Removing the cursor's row does not make the next page depend on its continued existence.
-    await sql`DELETE FROM grids.v2_retention_policies WHERE base_id=${id}::uuid AND table_name='other'`;
+    await sql`DELETE FROM grids.v2_retention_policies WHERE base_id=${id}::uuid AND table_id=${first.data.entries[1]!.tableId}::uuid`;
     expect(await listRetentionPolicies(id, { after: first.data.next, limit: 2 }, caller)).toMatchObject({
       ok: true,
-      data: { entries: [{ table: "third" }], next: null },
+      data: { entries: [{ tableId: ordered[2]![1] }], next: null },
     });
     expect(await listRetentionPolicies(await fixture(), { after: first.data.next }, caller)).toMatchObject({
       ok: false,
@@ -194,17 +296,23 @@ describe("Grids v2 retention foundations", () => {
     for (const limit of [0, 1001]) expect(await listHolds(id, { limit }, caller)).toMatchObject({ ok: false, error: { status: 400 } });
     expect(await listHolds(id, { after: "not-a-cursor" }, caller)).toMatchObject({ ok: false, error: { status: 400 } });
     const baseHold = holdInput(),
-      tableHold = { ...holdInput(), scope: { type: "table" as const, table: "entry" } };
-    for (const input of [baseHold, tableHold, { ...holdInput(), scope: { type: "table" as const, table: "other" } }])
+      tableHold = { ...holdInput(), scope: { type: "table" as const, table: "entry", tableId: identity(id, "entry") } };
+    for (const input of [
+      baseHold,
+      tableHold,
+      { ...holdInput(), scope: { type: "table" as const, table: "other", tableId: identity(id, "other") } },
+    ])
       expect((await createHold(id, input, caller)).ok).toBe(true);
-    expect(await createHold(id, { ...holdInput(), scope: { type: "table", table: "missing" } }, caller)).toMatchObject({
-      ok: false,
-      error: { status: 404 },
-    });
-    const a = await listHolds(id, { table: "entry", limit: 1 }, caller);
+    expect(await createHold(id, { ...holdInput(), scope: { type: "table", table: "missing", tableId: testUuid() } }, caller)).toMatchObject(
+      {
+        ok: false,
+        error: { status: 404 },
+      },
+    );
+    const a = await listHolds(id, { tableId: identity(id, "entry"), limit: 1 }, caller);
     if (!a.ok || !a.data.next) throw new Error("Missing hold cursor");
     await releaseHold(id, a.data.entries[0]!.id, { reason: "Release cursor row" }, caller);
-    const b = await listHolds(id, { table: "entry", limit: 1, after: a.data.next }, caller);
+    const b = await listHolds(id, { tableId: identity(id, "entry"), limit: 1, after: a.data.next }, caller);
     if (!b.ok) throw new Error(b.error.message);
     expect([...a.data.entries, ...b.data.entries].map((h) => h.id).sort()).toEqual([baseHold.id, tableHold.id].sort());
     expect(b.data.next).toBeNull();
@@ -238,15 +346,18 @@ describe("Grids v2 retention foundations", () => {
 
   retentionTest("concurrent policy updates serialize and exactly one expected revision wins", async () => {
     const id = await fixture();
-    const results = await Promise.all([10, 20].map((minimumDays) => setRetentionPolicy(id, "entry", { revision: 0, minimumDays }, caller)));
+    const results = await Promise.all([10, 20].map((minimumDays) => setPolicy(id, "entry", { revision: 0, minimumDays }, caller)));
     expect(results.filter((r) => r.ok)).toHaveLength(1);
     expect(results.filter((r) => !r.ok && r.error.status === 409)).toHaveLength(1);
-    expect(await getRetentionPolicy(id, "entry", caller)).toMatchObject({ ok: true, data: { revision: 1 } });
+    expect(await getPolicy(id, "entry", caller)).toMatchObject({ ok: true, data: { revision: 1 } });
   });
 
-  retentionTest("a manager whose grant changes while waiting for the base lock cannot write", async () => {
+  retentionTest("a policy waiting for the base lock rechecks the table incarnation after a schema replacement", async () => {
     const id = await fixture();
-    expect((await grantBaseAccess({ baseId: id, principal: { type: "user", userId: ben.id }, permission: "admin", caller })).ok).toBe(true);
+    const tableId = identity(id, "entry");
+    const opened = await openBase(id, caller, "admin");
+    if (!opened.ok) throw new Error(opened.error.message);
+    const engine = opened.data;
     const holder = await sql.reserve();
     let waiting: ReturnType<typeof setRetentionPolicy> | undefined;
     let held = false;
@@ -256,7 +367,54 @@ describe("Grids v2 retention foundations", () => {
       const [backend] = await holder<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
       if (!backend) throw new Error("Missing lock holder");
       await holder`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE`;
-      waiting = setRetentionPolicy(id, "entry", { revision: 0, minimumDays: 30 }, callerOf(ben));
+      waiting = setRetentionPolicy(id, "entry", { tableId, revision: 0, minimumDays: 30 }, caller);
+      const deadline = AbortSignal.timeout(20_000);
+      while (true) {
+        deadline.throwIfAborted();
+        await holder`SELECT pg_stat_clear_snapshot()`;
+        const [state] = await holder<{ blocked: boolean }[]>`SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+          WHERE ${backend.pid}=ANY(pg_blocking_pids(pid)) AND query LIKE 'SELECT id FROM grids.v2_bases%') AS blocked`;
+        if (state?.blocked) break;
+        await Bun.sleep(10);
+      }
+      const original = engine.schema.tables;
+      await applySchema(
+        engine,
+        { id: `account:${anna.id}` },
+        { ...engine.schema, tables: original.filter((t) => t.name !== "entry") },
+        { expectVersion: 2, backupName: "retention-race-removed" },
+      );
+      await applySchema(
+        engine,
+        { id: `account:${anna.id}` },
+        { ...engine.schema, tables: original },
+        { expectVersion: 3, backupName: "retention-race-added" },
+      );
+      await holder`COMMIT`;
+      held = false;
+      expect(await waiting).toMatchObject({ ok: false, error: { status: 409 } });
+      expect(await getRetentionPolicy(id, tableId, caller)).toMatchObject({ ok: true, data: null });
+      expect(await listRetentionPolicies(id, {}, caller)).toMatchObject({ ok: true, data: { entries: [] } });
+    } finally {
+      if (held) await holder`ROLLBACK`;
+      holder.release();
+      await waiting?.catch(() => undefined);
+    }
+  });
+
+  retentionTest("a manager whose grant changes while waiting for the base lock cannot write", async () => {
+    const id = await fixture();
+    expect((await grantBaseAccess({ baseId: id, principal: { type: "user", userId: ben.id }, permission: "admin", caller })).ok).toBe(true);
+    const holder = await sql.reserve();
+    let waiting: ReturnType<typeof setPolicy> | undefined;
+    let held = false;
+    try {
+      await holder`BEGIN`;
+      held = true;
+      const [backend] = await holder<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      if (!backend) throw new Error("Missing lock holder");
+      await holder`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE`;
+      waiting = setPolicy(id, "entry", { revision: 0, minimumDays: 30 }, callerOf(ben));
       const deadline = AbortSignal.timeout(20_000);
       while (true) {
         deadline.throwIfAborted();
@@ -271,7 +429,7 @@ describe("Grids v2 retention foundations", () => {
       await holder`COMMIT`;
       held = false;
       expect(await waiting).toMatchObject({ ok: false, error: { status: 403 } });
-      expect(await getRetentionPolicy(id, "entry", caller)).toMatchObject({ ok: true, data: null });
+      expect(await getPolicy(id, "entry", caller)).toMatchObject({ ok: true, data: null });
     } finally {
       if (held) await holder`ROLLBACK`;
       holder.release();
@@ -283,12 +441,12 @@ describe("Grids v2 retention foundations", () => {
     const id = await fixture();
     await sql`ALTER TABLE events.outbox ADD CONSTRAINT retention_outbox_failure CHECK (kind<>'live') NOT VALID`.simple();
     try {
-      await expect(setRetentionPolicy(id, "entry", { revision: 0, minimumDays: 30 }, caller)).rejects.toThrow();
+      await expect(setPolicy(id, "entry", { revision: 0, minimumDays: 30 }, caller)).rejects.toThrow();
       await expect(createHold(id, holdInput(), caller)).rejects.toThrow();
     } finally {
       await sql`ALTER TABLE events.outbox DROP CONSTRAINT retention_outbox_failure`.simple();
     }
-    expect(await getRetentionPolicy(id, "entry", caller)).toMatchObject({ ok: true, data: null });
+    expect(await getPolicy(id, "entry", caller)).toMatchObject({ ok: true, data: null });
     expect(await listHolds(id, { status: "all" }, caller)).toMatchObject({ ok: true, data: { entries: [] } });
     const [events] = await sql<
       { n: number }[]
@@ -401,17 +559,22 @@ describe("Grids v2 retention foundations", () => {
 
   retentionTest("DATA-13: each policy read and each bounded list takes two SQL statements", async () => {
     const id = await fixture();
-    await setRetentionPolicy(id, "entry", { revision: 0, minimumDays: 30 }, caller);
+    await setPolicy(id, "entry", { revision: 0, minimumDays: 30 }, caller);
+    await setPolicy(id, "other", { revision: 0, minimumDays: 30 }, caller);
     await createHold(id, holdInput(), caller);
     await createHold(id, holdInput(), caller);
     const first = await listHolds(id, { limit: 1 }, caller);
     if (!first.ok || !first.data.next) throw new Error("Missing metered hold cursor");
+    const policy = await listRetentionPolicies(id, { limit: 1 }, caller);
+    if (!policy.ok || !policy.data.next) throw new Error("Missing metered policy cursor");
     const meter = await meterSql();
     try {
       for (const read of [
-        () => getRetentionPolicy(id, "entry", caller),
+        () => getPolicy(id, "entry", caller),
         () => listRetentionPolicies(id, {}, caller),
+        () => listRetentionPolicies(id, { after: policy.data.next ?? undefined }, caller),
         () => listHolds(id, {}, caller),
+        () => listHolds(id, { tableId: identity(id, "entry") }, caller),
         () => listHolds(id, { after: first.data.next ?? undefined }, caller),
         () => listHolds(id, { status: "released" }, caller),
       ]) {

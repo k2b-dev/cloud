@@ -197,22 +197,6 @@ the sum of parent and rebuild-subprocess RSS, sampled every 10 ms on Linux,
 plus elapsed time and main-thread sampler ticks. Postgres also needs space
 for each owner's two-base artifact budget.
 
-A Linux/Bun 1.4.4 measurement used a 1,073,655,808-byte SQLite input under the
-default 1 GiB budget, with 60 KiB text rows and no search index. The rebuilt
-file was 1,073,668,096 bytes. Sampled combined parent and child RSS peaked at
-208,306,176 bytes (198.7 MiB), with a 130,396,160-byte parent baseline;
-rebuilding took 5.32 seconds and the main-thread sampler ran 503 times.
-Summed RSS can count shared pages more than once; it is not a container-memory
-measurement. This is a measured fixture,
-not an upper bound: row shape, formulas, history and search indexes change
-memory use and output size. RSS excludes filesystem cache accounting and
-the disk space occupied by scratch files. Provision headroom and measure
-representative data before increasing the default budget.
-
-The same row shape under a 32 MiB budget used a 33,468,416-byte input and
-peaked at 206,548,992 bytes combined RSS (197.0 MiB), taking 0.39 seconds.
-Both sizes therefore had a similar combined memory peak for this fixture.
-
 Private import targets remain protected from orphan collection during upload,
 queued or running jobs, and failed or cancelled retries, until two minutes
 after expiry. Publication locks the transfer and checks expiry in SQL, then

@@ -2,7 +2,7 @@
 title: Grids v2 retention groundwork
 navTitle: Grids retention
 section: Reference
-order: 546
+order: 549
 description: Understand the stored table policies and preservation holds before integrating destruction guards.
 tags: [grids, retention, holds]
 updated: 2026-12-03
@@ -17,11 +17,15 @@ jobs yet. Stored holds alone do not enforce protection on the existing
 engine's delete, schema-change, backup-cleanup or restore paths. Enable those
 controls only after every affected path uses the shared guards.
 
-Table protection also requires a stable engine table identity. The current
-UI table ID is a reusable table name, so it cannot safely bind retention or
-holds across removal and recreation. This integration is blocked until the
-engine provides a persistent table incarnation. Use a base-wide hold for
-historical contents of removed tables once enforcement is integrated.
+Policies and table holds use the engine's persistent table-incarnation UUID,
+scoped to their base. Names remain display and route keys. Removing a table
+and creating another with the same name gives the new table a new UUID; it
+inherits no policy or hold history. Backup restore and verified import retain
+the incarnation catalog. A restore selects the policy for the restored UUID;
+an import into another base does not copy that base's policies or holds.
+Use a base-wide hold for historical contents of removed tables once
+enforcement is integrated. Unknown historical provenance never permits
+destruction; see [Table incarnations](grids-table-incarnations.md).
 
 ## Store one period per table
 
@@ -30,6 +34,14 @@ absent policy or `minimumDays: null` means destruction must stay blocked.
 Changing a policy requires its current revision; a stale revision returns
 409. Disabling a policy keeps its revision, so an older request cannot
 overwrite a later disable/re-enable cycle.
+
+Policy DTOs include `tableId` and the stored table name. Reads address the
+UUID; policy mutations also supply the route name and verify their match
+against the current engine under the base lock. A stale UUID returns 409,
+even if the replacement table has the same name or revision. Removed
+incarnations retain their stored policy, but cannot receive a new policy
+until they are active again. An unavailable identity reader refuses the
+mutation with 503.
 
 The engine integration must apply this single period to draft records from
 their authoritative deletion time, historical audit images from the event
@@ -45,7 +57,10 @@ and release require Manage and a nonempty reason of at most 1,000 characters.
 The caller supplies a UUID for repeatable creation. Replaying the same
 creation returns that hold, including its released state; it never creates
 a replacement or reactivates a released hold. Reusing the ID for a different
-request returns 409. Release keeps the original actor, time and reason and
+request, including a different table UUID, returns 409. Table scopes contain
+both `tableId` and the table name; creating one verifies the active UUID under
+the base lock. Replaying a historical hold retains its original incarnation.
+Release keeps the original actor, time and reason and
 adds its own. Its history survives physical removal of the base or actors.
 
 Read grants allow listing policies and holds. Manage is checked again after
@@ -68,10 +83,10 @@ write rolls back the domain change.
 
 Lists default to 100 entries and accept at most 1,000. They return an opaque,
 exclusive `next` cursor and read one extra entry to detect another page.
-Policy pages sort by table identifier; hold pages sort by `(created_at, id)`.
+Policy pages sort by incarnation UUID; hold pages sort by `(created_at, id)`.
 Hold cursors retain Postgres timestamp precision, including microseconds,
-and remain usable after the cursor hold is released. A table hold
-list includes base-wide holds that also cover that table. Authorization and
+and remain usable after the cursor hold is released. A `tableId` hold filter
+matches only that incarnation and includes base-wide holds. Authorization and
 filtering precede the page limit. Each authorized policy read or list uses
 two Postgres statements; ordinary live delivery adds no SQL.
 
