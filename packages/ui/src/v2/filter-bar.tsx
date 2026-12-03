@@ -651,7 +651,8 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
     const over = () => root!.scrollWidth > root!.clientWidth + 1;
     if (!over()) return;
     root.setAttribute("data-tight", "");
-    if (over()) root.setAttribute("data-crowded", "");
+    // one statement never gives way to the count, which would say less: it shortens in its place, with its ×
+    if (over() && shown().length > 1) root.setAttribute("data-crowded", "");
   };
   onMount(() => {
     if (!root || typeof ResizeObserver === "undefined") return;
@@ -683,6 +684,8 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
       data-variant={props.variant}
       data-tail={hasTail() ? "" : undefined}
       data-quiet={quiet() ? "" : undefined}
+      // one statement shortens in its place on a tight phone line instead of giving way to the count
+      data-single={shown().length === 1 ? "" : undefined}
       data-view={props.display?.length ? "" : undefined}
       role="group"
       aria-label={t().filters}

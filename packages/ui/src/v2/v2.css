@@ -12522,6 +12522,12 @@
   .k2-ui .k2-fbar[data-crowded] > .k2-fbar-flow {
     display: none;
   }
+  /* one statement in a tight line shortens in its place, with its × (the count would say less) */
+  .k2-ui .k2-fbar[data-tight][data-single] > .k2-fbar-flow,
+  .k2-ui .k2-fbar[data-tight][data-single] > .k2-fbar-flow > .k2-fbar-item {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
   .k2-ui .k2-fbar[data-tight] .k2-fbar-add .k2-btn > .k2-btn-label {
     position: absolute;
     width: 1px;

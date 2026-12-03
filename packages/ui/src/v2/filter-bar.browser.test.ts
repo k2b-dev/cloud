@@ -675,7 +675,7 @@ test("at the length limit, presets and sorts that would not fit are locked where
   );
 });
 
-test("phone: names that come later and no longer fit hand the line to the count", async () => {
+test("phone: names that come later and no longer fit shorten the one statement in its place, never past the line", async () => {
   await withPage(
     "consignor=c-1001,c-1002,c-1003",
     async (page) => {
@@ -694,9 +694,14 @@ test("phone: names that come later and no longer fit hand the line to the count"
       await settled(page);
       expect(await crowded()).toBe(false);
       await page.evaluate(() => window.__releaseNames?.());
-      // the names are longer than the line: the count takes its place, and nothing stands outside the line
-      await page.waitForFunction(() => document.querySelector(".k2-fbar")?.hasAttribute("data-crowded") === true);
+      // the names are longer than the line: the bar measures again, the one statement shortens with its × (the count
+      // would say less), and nothing stands outside the line
+      await page.waitForFunction(() => document.querySelector(".k2-fbar")?.hasAttribute("data-tight") === true);
+      expect(await crowded()).toBe(false);
       expect(await page.locator(".k2-fbar").evaluate((bar) => bar.scrollWidth <= bar.clientWidth + 1)).toBe(true);
+      const statement = page.locator(".k2-fbar-item .k2-stmt-b").first();
+      expect(await statement.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+      await page.locator(".k2-fbar-item .k2-stmt-x").first().waitFor({ state: "visible" });
     },
     { width: 700, touch: true, before: (page) => page.evaluate(() => (window.__holdNames = true)) },
   );
