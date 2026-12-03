@@ -64,7 +64,7 @@ describe("a real table's views", () => {
       }
     }, 90_000);
 
-  test("a changed filter keeps the view in the address, and back returns to the view's filter", async () => {
+  test("a changed or reset filter keeps the view in the address, and back returns to the view's filter", async () => {
     const { context, tab, errors } = await open(wide, "/app/grids/v2/werkstatt/ersatzteile/view-tiles");
     try {
       // the records API, as the base answers: the same parts for any query
@@ -83,6 +83,10 @@ describe("a real table's views", () => {
       await tab.goForward();
       await tab.waitForFunction(() => !new URLSearchParams(location.search).has("lagerort"));
       expect(search().get("view")).toBe("1");
+      // "Zurücksetzen" returns to the view's own filter and keeps naming the view, so a reload opens the same view
+      await tab.getByRole("button", { name: "Zurücksetzen" }).click();
+      await tab.waitForFunction(() => new URLSearchParams(location.search).get("lagerort") === "Regal B");
+      expect([search().get("view"), search().get("stand")]).toEqual(["1", "eigen"]);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

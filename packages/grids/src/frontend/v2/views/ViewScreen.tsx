@@ -1,8 +1,9 @@
 import { type FilterBarViews, ListOrder, useLocale, useToast } from "@k2b/ui/v2";
 import type { SavedListView, ViewStore } from "@k2b/ui/v2/list-query";
 import { createMemo, createSignal, onCleanup, onMount } from "solid-js";
+import type { Row } from "../../../engine/base";
 import type { Table } from "../../../engine/model";
-import { cursorOf, type PageCursor } from "../../../engine/page";
+import { cursorOf, type PageCursor, type PageQuery } from "../../../engine/page";
 import GridsV2Frame from "../_frame/GridsV2Frame";
 import CalendarScreen from "../calendar/CalendarScreen";
 import type { CalendarEntry } from "../calendar/calendar-model";
@@ -50,6 +51,8 @@ const ART: Record<ViewKind, string> = { table: "tabelle", tiles: "kacheln", cale
 export const WEEK_MAX = 2000;
 /** Entries one request of a week reads, as the server's first one. */
 const WEEK_STEP = 500;
+/** Tiles one view shows at most, loaded 48 at a time: the bound a live change reads again. */
+export const TILES_MAX = 2000;
 
 /**
  * A table's view as tiles or as a calendar, on the base's frame with the views' head (slice 8). The server renders the
@@ -72,7 +75,8 @@ export default function ViewScreen(props: ViewScreenProps) {
   const [next, setNext] = createSignal(props.tiles?.next);
   const [entries, setEntries] = createSignal(props.calendar?.entries ?? []);
   const tablePath = v2Paths.table(props.base.id, props.table.name);
-  const viewState = () => list().parse(props.viewQuery).state;
+  // the view's own state, which "Zurücksetzen" returns to: it names the view, so the address it writes keeps it
+  const viewState = (): TableListState => ({ ...list().parse(props.viewQuery).state, ...(props.view ? { view: props.view } : {}) });
   const size = () => props.tiles?.size ?? 48;
 
   const savedKind = () => props.views.find((view) => view.id === props.view)?.kind ?? "table";
@@ -100,30 +104,59 @@ export default function ViewScreen(props: ViewScreenProps) {
     titles,
   });
 
-  // the tiles: a state's first page, then the pages after it
-  let loading: AbortController | undefined;
-  const load = async (state: TableListState, opts: { limit?: number; after?: PageCursor } = {}) => {
-    loading?.abort();
-    const controller = new AbortController();
-    loading = controller;
-    const query = pageQueryOf(props.table, state);
-    try {
+  /**
+   * Pages of a query from its start or after a cursor, until `wanted` records are read or none is left, in steps of
+   * `step`: one request for a next page, a few for reading again what shows. Failures reach the caller.
+   */
+  const readPages = async (query: PageQuery, opts: { wanted: number; step: number; after?: PageCursor; signal?: AbortSignal }) => {
+    const rows: Row[] = [];
+    const people: RecordsContext["people"] = {};
+    const titles: RecordsContext["titles"] = {};
+    let after = opts.after;
+    let matching = 0;
+    let more = true;
+    while (more && rows.length < opts.wanted) {
       const page = await viewsApi.page(
         props.base.id,
         props.table.name,
-        { ...query, ...(opts.after ? { after: opts.after } : {}), limit: opts.limit ?? size() },
+        { ...query, ...(after ? { after } : {}), limit: Math.min(opts.step, opts.wanted - rows.length) },
         t().loadFailed,
-        controller.signal,
+        opts.signal,
       );
-      const records = page.rows.map((row) => tileOf(row, context(page.people, page.titles)));
-      setTiles((current) => (opts.after ? [...current, ...records] : records));
-      setMatching(page.matching);
+      rows.push(...page.rows);
+      Object.assign(people, page.people);
+      for (const [field, named] of Object.entries(page.titles)) titles[field] = { ...titles[field], ...named };
+      matching = page.matching;
       const last = page.rows.at(-1);
-      setNext(last ? cursorOf(query, last) : undefined);
-    } catch (error) {
-      if (!controller.signal.aborted) toast(error instanceof Error ? error.message : t().loadFailed, { status: "bad" });
+      after = last ? cursorOf(query, last) : undefined;
+      more = last !== undefined && page.rows.length === Math.min(opts.step, opts.wanted - (rows.length - page.rows.length));
     }
+    return { rows, matching, context: context(people, titles), next: more ? after : undefined };
   };
+
+  // the tiles: a state's first page, the pages after it, and a live change reads again as many as show
+  let loading: AbortController | undefined;
+  const tilesQuery = (state: TableListState) => pageQueryOf(props.table, state);
+  const readTiles = async (state: TableListState, opts: { wanted: number; after?: PageCursor; signal?: AbortSignal }) => {
+    loading?.abort();
+    const controller = new AbortController();
+    loading = controller;
+    opts.signal?.addEventListener("abort", () => controller.abort());
+    const read = await readPages(tilesQuery(state), { ...opts, step: Math.min(opts.wanted, 1000), signal: controller.signal });
+    if (controller.signal.aborted) return;
+    const records = read.rows.map((row) => tileOf(row, read.context));
+    setTiles((current) =>
+      opts.after ? [...current, ...records.filter((tile) => !current.some((shown) => shown.id === tile.id))] : records,
+    );
+    setMatching(read.matching);
+    setNext(read.next);
+  };
+  /** A load a person asked for: its failure is a toast, and a newer load replaces it. */
+  const load = (state: TableListState, opts: { after?: PageCursor } = {}) =>
+    readTiles(state, { wanted: size(), ...opts }).catch((error: unknown) => {
+      if (!(error instanceof DOMException && error.name === "AbortError"))
+        toast(error instanceof Error ? error.message : t().loadFailed, { status: "bad" });
+    });
   const change = (next: TableListState) => {
     setState({ ...next, ...(props.view ? { view: props.view } : {}) });
     void load(next);
@@ -190,45 +223,52 @@ export default function ViewScreen(props: ViewScreenProps) {
     }
   };
 
-  // the week: its first request again (a live change), or the entries after the last one shown ("Weitere laden")
+  // the week: the entries after the last one shown ("Weitere laden"), one load at a time and within the week's bound;
+  // a live change reads again as many as show, in steps of one request, and replaces them together
   const [weekMatching, setWeekMatching] = createSignal(props.calendar?.more?.matching ?? 0);
   const [weekNext, setWeekNext] = createSignal(props.calendar?.more?.next);
-  const loadWeek = async (opts: { after?: PageCursor; signal?: AbortSignal }) => {
+  let weekQueue: Promise<unknown> = Promise.resolve();
+  const weekQuery = (): PageQuery | undefined => {
     const calendar = props.calendar;
     const start = props.display.calendar.start;
-    if (!calendar || !start) return;
-    const query = {
+    if (!calendar || !start) return undefined;
+    return {
       ...pageQueryOf(props.table, state()),
       group: undefined,
       window: weekWindow(props.table, start, weekOf(calendar.week), calendar.timeZone),
-      sort: { field: start, direction: "asc" as const },
+      sort: { field: start, direction: "asc" },
     };
-    try {
-      const page = await viewsApi.page(
-        props.base.id,
-        props.table.name,
-        { ...query, ...(opts.after ? { after: opts.after } : {}), limit: WEEK_STEP },
-        t().loadFailed,
-        opts.signal,
-      );
-      const read = page.rows.flatMap((row) => entryOf(row, context(page.people, page.titles)) ?? []);
-      setEntries((items) => (opts.after ? [...items, ...read] : read));
-      setWeekMatching(page.matching);
-      const last = page.rows.at(-1);
-      setWeekNext(last && page.matching > page.rows.length ? cursorOf(query, last) : undefined);
-    } catch (error) {
-      if (!opts.signal?.aborted) toast(error instanceof Error ? error.message : t().loadFailed, { status: "bad" });
-    }
   };
+  const readWeek = async (opts: { more: boolean; signal?: AbortSignal }) => {
+    const query = weekQuery();
+    if (!query) return;
+    const shown = entries().length;
+    const wanted = opts.more ? Math.min(WEEK_STEP, WEEK_MAX - shown) : Math.min(Math.max(shown, WEEK_STEP), WEEK_MAX);
+    if (wanted <= 0 || (opts.more && !weekNext())) return;
+    const read = await readPages(query, { wanted, step: WEEK_STEP, ...(opts.more ? { after: weekNext() } : {}), signal: opts.signal });
+    if (opts.signal?.aborted) return;
+    const found = read.rows.flatMap((row) => entryOf(row, read.context) ?? []);
+    setEntries((items) => (opts.more ? [...items, ...found.filter((entry) => !items.some((item) => item.id === entry.id))] : found));
+    setWeekMatching(read.matching);
+    setWeekNext(read.next);
+  };
+  /** One week load at a time: a second "Weitere laden" while one runs waits for it and then reads after it. */
+  const loadWeek = (opts: { more: boolean; signal?: AbortSignal }): Promise<void> => {
+    const run = weekQueue.then(() => readWeek(opts));
+    weekQueue = run.catch(() => undefined);
+    return run;
+  };
+  const loadMoreWeek = () =>
+    loadWeek({ more: true }).catch((error: unknown) => toast(error instanceof Error ? error.message : t().loadFailed, { status: "bad" }));
 
   // a moved entry changes its record's begin and end; a refusal leaves it where it was, with the rule's words
-  const move = async (id: string, next: { start: Date; end: Date }) => {
-    const entry = entries().find((item) => item.id === id);
+  // with the revision the entry had when it was taken, so a change by someone else meanwhile is refused, not overwritten
+  const move = async (id: string, next: { start: Date; end: Date }, revision: number | undefined) => {
     const calendar = props.calendar;
-    if (!entry || entry.revision === undefined || !calendar || !props.display.calendar.start) return;
+    if (revision === undefined || !calendar || !props.display.calendar.start) return;
     try {
       const values = movedValues(props.table, props.display, next, calendar.timeZone);
-      const record = await viewsApi.move(props.base.id, props.table.name, id, entry.revision, values, t().moveFailed);
+      const record = await viewsApi.move(props.base.id, props.table.name, id, revision, values, t().moveFailed);
       // the record as the base wrote it, read as any entry: begin, end and revision come from it
       const moved = entryOf(record, context({}, {}));
       setEntries((items) => items.map((item) => (item.id === id && moved ? { ...moved, title: item.title, meta: item.meta } : item)));
@@ -289,10 +329,12 @@ export default function ViewScreen(props: ViewScreenProps) {
               records: props.table.name,
               // a record of the table changed: what shows now, again (the tiles loaded so far, the week); the fields or
               // the base changed: the page again, so the schema it reads is the one the person may see now
+              // a failed read reaches the live client, which shows it and does not move on past these changes
               refresh: async (signal, reason) => {
                 if (reason !== "records") location.reload();
-                else if (props.kind === "tiles") await load(state(), { limit: Math.min(Math.max(tiles().length, size()), 1000) });
-                else await loadWeek({ signal });
+                else if (props.kind === "tiles")
+                  await readTiles(state(), { wanted: Math.min(Math.max(tiles().length, size()), TILES_MAX), signal });
+                else await loadWeek({ more: false, signal });
               },
             }
       }
@@ -315,7 +357,9 @@ export default function ViewScreen(props: ViewScreenProps) {
           shown={matching()}
           more={(() => {
             const after = next();
-            return after && tiles().length < matching() ? address(state(), { nach: JSON.stringify(after) }) : undefined;
+            return after && tiles().length < matching() && tiles().length < TILES_MAX
+              ? address(state(), { nach: JSON.stringify(after) })
+              : undefined;
           })()}
           onMore={() => void load(state(), { after: next() })}
         />
@@ -337,11 +381,11 @@ export default function ViewScreen(props: ViewScreenProps) {
             return {
               text: t().weekMore({ shown, all }),
               ...(weekNext() && entries().length < WEEK_MAX
-                ? { load: { label: t().weekLoadMore, onClick: () => void loadWeek({ after: weekNext() }) } }
+                ? { load: { label: t().weekLoadMore, onClick: () => void loadMoreWeek() } }
                 : {}),
             };
           })()}
-          onMove={props.writable ? (id, next) => void move(id, next) : undefined}
+          onMove={props.writable ? (id, next, revision) => void move(id, next, revision) : undefined}
         />
       )}
     </GridsV2Frame>
