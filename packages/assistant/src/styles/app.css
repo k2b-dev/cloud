@@ -1065,9 +1065,6 @@
 
 /* All chats: search and one filter share a row where both fit; on phones each takes a full row, so the search is
    never squeezed beside the filter. */
-.assistant-all-chats-filters { display: flex; flex-wrap: wrap; gap: .5rem; align-items: start; }
-.assistant-all-chats-filters > :first-child { flex: 999 1 16rem; min-width: 0; }
-.assistant-all-chats-filters > :last-child { flex: 1 1 13rem; min-width: 0; }
 
 .assistant-code-block__actions .ti-moustache {
   color: var(--ui-app-accent-text);

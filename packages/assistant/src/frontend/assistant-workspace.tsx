@@ -203,6 +203,7 @@ import { quotaText } from "./quota-messages";
 import { openAssistantPrefsModal } from "./rare-dialogs";
 import { finishedPlanShown, shownTasks, type TaskHostChoice, taskHostOpen } from "./task-host";
 import { useAssistantCopy, useAssistantText } from "./ui-copy";
+import { confirmedCount, createAssistantChatDeeds } from "./v2/assistant-chat-deeds";
 import { type ChatPanelActions, ChatPanelV2 } from "./v2/ChatPanelV2";
 import { chatPanelMessages } from "./v2/chat-panel-messages";
 import { type ChatPanelLayout, DEFAULT_CHAT_PANEL } from "./v2/chat-panel-state";
@@ -3572,6 +3573,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
             </div>
           }
           onOpenConversation={openAndFocusConversation}
+          editChat={(chat) => void chatDeeds.edit(chat)}
         />
       )}
     </Show>
@@ -3828,10 +3830,26 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
 
   const archiveBlocker = (conversation: Pick<AiConversation, "id" | "runStatus">) =>
     assistantArchiveBlocker(conversation, conversation.id === chat.activeConversationId() ? chat.activeTurn() : null);
+  // One chat's deeds for every place that offers them: the sidebar's and the head's "…" and a Project's chat rows, in
+  // the page and in the side panel.
+  const chatDeeds = createAssistantChatDeeds({
+    basePath,
+    locale,
+    live: liveHub,
+    projects,
+    conversations,
+    activeConversationId: chat.activeConversationId,
+    archiveBlocker,
+    queuedMessageCount: (conversation) => (conversation.id === chat.activeConversationId() ? confirmedCount(queuedMessages) : undefined),
+    openConversation: openAndFocusConversation,
+    onUpdated: updateConversation,
+    onArchived: archiveConversation,
+  });
   return {
     liveHub,
     basePath,
     conversations,
+    chatDeeds,
     props,
     sidebar,
     chat,

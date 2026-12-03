@@ -2008,12 +2008,95 @@ describe("Assistant on v2", () => {
     }
   }, 90_000);
 
-  test("a chat is renamed in its settings from its row's menu in the sidebar", async () => {
+  // The chat's settings are a v2 dialog: its name, description and pin, how search finds it. A failed save keeps the
+  // dialog with the reason; the saved chat says so, and the focus goes back to the chat's menu.
+  test("a chat is renamed in its v2 settings from its row's menu, a failed save stays with its reason", async () => {
     const { context, page, errors } = await open(wide, "/app/assistant");
     try {
+      let saves = 0;
+      await page.route(`${ORIGIN}/api/ai/conversations/*/enrichment`, (route) =>
+        route.fulfill({
+          json: {
+            status: { enrichedAt: FIXTURE_NOW, dirty: false, keywords: ["Rechnung", "Angebot", "Montage"] },
+            runs: [
+              {
+                id: "run1",
+                status: "ok",
+                trigger: "auto",
+                modelId: "m",
+                durationMs: 1840,
+                keywordsCount: 3,
+                titleUpdated: false,
+                error: null,
+                createdAt: FIXTURE_NOW,
+              },
+            ],
+          },
+        }),
+      );
+      await page.route(`${ORIGIN}/api/ai/conversations/${FIXTURE_OPEN_ID}`, (route) => {
+        if (route.request().method() !== "PATCH") return route.fallback();
+        saves++;
+        // An unknown code first, then a chat that is gone: the server's words are English and stay out.
+        if (saves === 1) return route.fulfill({ status: 503, json: { code: "BUSY", message: "busy" } });
+        if (saves === 2) return route.fulfill({ status: 404, json: { code: "NOT_FOUND", message: "Conversation not found" } });
+        const body = route.request().postDataJSON() as { title: string };
+        const chat = fixtureConversations("usual").find((each) => each.id === FIXTURE_OPEN_ID)!;
+        return route.fulfill({ json: { ...chat, title: body.title } });
+      });
       await openChatMenu(page);
       await page.getByRole("menuitem", { name: "Chat bearbeiten …" }).click();
-      await page.getByRole("textbox", { name: "Name" }).waitFor();
+      const dialog = page.locator('[data-k2-part="Dialog"]');
+      await dialog.getByRole("heading", { name: "Chat-Einstellungen" }).waitFor();
+      // The chat's menu closed as the settings opened; it does not wait open behind them.
+      await page.getByRole("menu").waitFor({ state: "detached" });
+      const name = dialog.getByRole("textbox", { name: "Name" });
+      await dialog.getByText("Rechnung", { exact: true }).waitFor();
+      await settled(page);
+      await shoot(page, "1440-chat-settings");
+      expect(await dialog.getByRole("button", { name: "Speichern" }).isDisabled()).toBe(true);
+      await name.fill("Rechnung 2026-118 geprüft");
+      await dialog.getByRole("button", { name: "Speichern" }).click();
+      // The notice says the failure in the page's words: alone for a code it does not know, with the reason for one it does.
+      const notice = dialog.locator('[data-k2-part="Notice"]');
+      await notice.getByText("Der Chat konnte nicht gespeichert werden.", { exact: false }).waitFor();
+      expect((await notice.textContent())?.trim()).toBe("Der Chat konnte nicht gespeichert werden. Deine Änderungen sind noch da.");
+      await dialog.getByRole("button", { name: "Speichern" }).click();
+      await notice.getByText("Diesen Chat gibt es nicht mehr.", { exact: false }).waitFor();
+      expect(await notice.textContent()).not.toContain("not found");
+      expect(await name.inputValue()).toBe("Rechnung 2026-118 geprüft");
+      await settled(page);
+      await shoot(page, "1440-chat-settings-failed");
+      await dialog.getByRole("button", { name: "Speichern" }).click();
+      await dialog.waitFor({ state: "detached" });
+      expect(saves).toBe(3);
+      await page.getByText("Chat gespeichert").first().waitFor();
+      await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label")?.startsWith("Aktionen für ") ?? false);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a Project's chat is archived from its settings after a red question that names the discarded queue", async () => {
+    const { context, page, errors, posted } = await open(wide, "/app/assistant?project=Prj03", { open: false });
+    try {
+      const pane = page.locator('[data-k2-part="Pane"][aria-label="Buchhaltung 2026"]');
+      await pane.getByRole("button", { name: "Aktionen für „Rechnung 2026-118 prüfen“" }).click();
+      await page.getByRole("menuitem", { name: "Rechnung 2026-118 prüfen bearbeiten" }).click();
+      const dialog = page.locator('[data-k2-part="Dialog"]');
+      await dialog.getByRole("heading", { name: "Chat-Einstellungen" }).waitFor();
+      await dialog.getByRole("button", { name: "Weitere Aktionen" }).click();
+      await page.getByRole("menuitem", { name: "Chat archivieren" }).click();
+      // Its queue is not known here, so the question says waiting messages go, and its button is red.
+      const question = page.getByRole("alertdialog");
+      await question.getByText("Wartende Nachrichten werden verworfen.", { exact: false }).waitFor();
+      const yes = question.getByRole("button", { name: "Chat archivieren" });
+      expect(await yes.getAttribute("data-danger")).toBe("");
+      await yes.click();
+      await question.waitFor({ state: "detached" });
+      await page.getByText("Chat archiviert").first().waitFor();
+      expect(posted.filter((entry) => /^\/api\/ai\/conversations\/[^/]+\/archive$/.test(entry.path))).toHaveLength(1);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

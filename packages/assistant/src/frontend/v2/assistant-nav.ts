@@ -165,7 +165,8 @@ export function createAssistantNav(options: AssistantNavOptions) {
     const open = options.openContext && conversation.id === options.activeConversationId() ? options.openContext : null;
     return [
       ...(open ? [{ label: v2().inThisChat, icon: "layout-list", onClick: () => open() }, "separator" as const] : []),
-      { label: v2().editChat, icon: "pencil", onClick: () => options.editConversation(conversation) },
+      // The menu closes as the settings open; it never waits behind them for their answer.
+      { label: v2().editChat, icon: "pencil", onClick: () => void options.editConversation(conversation) },
       { label: text("Chat details"), icon: "info-circle", onClick: () => options.showDetails(conversation) },
       {
         label: conversation.pinnedAt ? v2().unpinChat : v2().pinChat,
