@@ -1732,16 +1732,23 @@ its required version must reach the configured age, or the upstream dependency
 range must be corrected. The check stays failed because consumer validation is
 incomplete. It does not retry, skip validation, or relax the age policy.
 
-The Cloud consumer install uses `scripts/ci-install.ts` with its isolated
-environment and captured output. In CI (`CI=true`), it gets two minutes per
-attempt and one retry only after exceeding that total-time limit. Local runs
-keep the existing 300-second limit and do not retry. A CI retry removes that consumer's partial `node_modules`, retaining
-the tarballs, manifest, age policy and download cache. Ordinary failures,
-including age blocks, fail immediately. Eight recent green packed jobs measured
-p50 1.50 s and p95/max 5.60 s from the install label to the next step, including
-the intervening isolation checks. Other packed commands keep their existing
-bounds. After exhausting the permitted attempts, the error explicitly names
-the install stall and preserves the captured Bun output.
+Both packed-consumer installs use `scripts/ci-install.ts` with captured
+output. In CI (`CI=true`), each attempt gets two minutes and one retry only
+after exceeding that total-time limit. Local installs get 300 seconds and do
+not retry. A CI retry removes only that consumer's partial `node_modules`,
+retaining the tarballs, manifest, age policy and download cache. Ordinary
+failures, including age blocks, fail immediately. Eight recent green packed
+jobs measured p50 1.50 s and p95/max 5.60 s from the install label to the next
+step, including the intervening isolation checks. After exhausting the
+permitted attempts, the error names the install stall and preserves the
+captured Bun output.
+
+UI pack, extraction and runtime-smoke commands have a 120-second native
+process timeout with forced termination. Recent green UI packed checks took
+about 10 seconds for the whole check, so this reuses the measured CI install
+bound with ample headroom. A timeout reports `PACKED_CONSUMER_COMMAND_TIMEOUT`,
+the command, working directory and captured output. Cloud commands keep their
+existing bounds.
 
 The release checks parse with the `release-please` root devDependency, which
 `bun install` provides, so they need no download. The `release-please-version`

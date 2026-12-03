@@ -1,21 +1,11 @@
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { packedConsumerCommandError } from "../../../scripts/fixtures/packed-consumer-command";
+import { installPackedConsumer, runPackedConsumerCommand as run } from "../../../scripts/fixtures/packed-consumer-command";
 import { v1Leaks } from "./v2-sheet-v1-leaks";
 
 const packageRoot = resolve(import.meta.dir, "..");
 const temporaryRoot = mkdtempSync(join(tmpdir(), "k2b-ui-packed-consumer-"));
-
-const run = (cmd: string[], cwd: string, env = process.env): string => {
-  const result = Bun.spawnSync({ cmd, cwd, env, stdout: "pipe", stderr: "pipe" });
-  const stdout = result.stdout.toString();
-  const stderr = result.stderr.toString();
-  if (result.exitCode !== 0) {
-    throw packedConsumerCommandError({ cmd, code: result.exitCode, stdout, stderr });
-  }
-  return stdout;
-};
 
 try {
   const packDir = join(temporaryRoot, "pack");
@@ -124,7 +114,12 @@ try {
     throw new Error("bunfig.toml no longer sets install.minimumReleaseAge");
   }
   await Bun.write(join(consumer, "bunfig.toml"), `[install]\n${releaseAgePolicy.join("\n")}\n`);
-  run([process.execPath, "install", "--ignore-scripts", "--registry=https://registry.npmjs.org"], consumer);
+  await installPackedConsumer({
+    cmd: [process.execPath, "install", "--ignore-scripts", "--registry=https://registry.npmjs.org"],
+    cwd: consumer,
+    env: process.env,
+    label: "Install packed @k2b/ui consumer",
+  });
 
   const serverSmoke = `
     const resolved = import.meta.resolve("@k2b/ui");

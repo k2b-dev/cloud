@@ -1,8 +1,8 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, spyOn, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, watch, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { installPackedConsumer, packedConsumerCommandError } from "./packed-consumer-command";
+import { installPackedConsumer, packedConsumerCommandError, runPackedConsumerCommand } from "./packed-consumer-command";
 
 const blocked = "error: No version matching ^7.29.16 for @babel/traverse (blocked by minimum-release-age: 259200)";
 const install = ["/usr/local/bin/bun", "install", "--ignore-scripts", "--registry=https://registry.npmjs.org"];
@@ -160,4 +160,47 @@ ${failure ? `console.error(${JSON.stringify(failure)}); process.exit(3);` : ""}
       }
     }
   }
+});
+
+describe("packed artifact command bounds", () => {
+  test("terminates a hanging child with a named timeout instead of blocking the shard", () => {
+    const spawn = Bun.spawnSync;
+    // Fail before launching an unbounded child on the old implementation. The fixed
+    // path uses Bun's actual timeout and forced kill, without a test sleep or retry.
+    const call = spyOn(Bun, "spawnSync").mockImplementation((options) => {
+      expect("timeout" in options && options.timeout).toBe(100);
+      expect("killSignal" in options && options.killSignal).toBe("SIGKILL");
+      return spawn(options);
+    });
+    const cmd = [process.execPath, "-e", 'process.on("SIGTERM", () => {}); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0)'];
+    try {
+      expect(() => runPackedConsumerCommand(cmd, tmpdir(), process.env, 100)).toThrow(
+        `PACKED_CONSUMER_COMMAND_TIMEOUT: ${cmd.join(" ")} exceeded 100 ms`,
+      );
+    } finally {
+      call.mockRestore();
+    }
+  });
+
+  test("keeps stdout and stderr with the timeout diagnostic", () => {
+    const spawn = Bun.spawnSync;
+    const call = spyOn(Bun, "spawnSync").mockImplementation(() => ({
+      ...spawn([process.execPath, "-e", 'console.log("partial output"); console.error("registry stalled"); process.exit(1)']),
+      exitedDueToTimeout: true,
+    }));
+    try {
+      expect(() => runPackedConsumerCommand(["npm", "pack"], tmpdir())).toThrow(
+        /PACKED_CONSUMER_COMMAND_TIMEOUT: npm pack exceeded 120000 ms[\s\S]*partial output\n\nregistry stalled/,
+      );
+    } finally {
+      call.mockRestore();
+    }
+  });
+
+  test("keeps successful output and ordinary command failures distinct from timeouts", () => {
+    expect(runPackedConsumerCommand([process.execPath, "-e", 'console.log("packed")'], tmpdir())).toBe("packed\n");
+    expect(() => runPackedConsumerCommand([process.execPath, "-e", 'console.error("broken package"); process.exit(3)'], tmpdir())).toThrow(
+      "failed (3)\n\nbroken package",
+    );
+  });
 });

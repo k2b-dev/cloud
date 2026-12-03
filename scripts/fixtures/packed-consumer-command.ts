@@ -53,3 +53,15 @@ export const packedConsumerCommandError = ({
       failure,
   );
 };
+
+/** Run a packed artifact check outside the workspace while preserving child diagnostics. */
+export const runPackedConsumerCommand = (cmd: string[], cwd: string, env = process.env, timeoutMs = INSTALL_LIMIT_MS): string => {
+  const result = Bun.spawnSync({ cmd, cwd, env, stdout: "pipe", stderr: "pipe", timeout: timeoutMs, killSignal: "SIGKILL" });
+  const stdout = result.stdout.toString();
+  const stderr = result.stderr.toString();
+  if (result.exitedDueToTimeout) {
+    throw new Error(`PACKED_CONSUMER_COMMAND_TIMEOUT: ${cmd.join(" ")} exceeded ${timeoutMs} ms (cwd: ${cwd}).\n${stdout}\n${stderr}`);
+  }
+  if (result.exitCode !== 0) throw packedConsumerCommandError({ cmd, code: result.exitCode, stdout, stderr });
+  return stdout;
+};
