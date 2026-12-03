@@ -20,7 +20,8 @@ export const demoBundle = async (name: string): Promise<string> => {
     entrypoints: [resolve(here, `${name}.entry.tsx`)],
     target: "browser",
     format: "iife",
-    conditions: ["browser"],
+    // Solid's development build: it warns about a computation without an owner, which `pageErrors` fails on
+    conditions: ["browser", "development"],
     plugins: [
       {
         name: "v2-behavior-dom",
