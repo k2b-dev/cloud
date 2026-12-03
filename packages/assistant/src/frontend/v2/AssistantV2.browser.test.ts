@@ -1411,7 +1411,69 @@ describe("Assistant on v2", () => {
         const dialog = page.locator("dialog[open], [role=dialog]").last();
         await dialog.getByRole("button", { name: "Abbrechen", exact: true }).click();
         await dialog.getByRole("searchbox", { name: "Skills durchsuchen" }).or(dialog.getByLabel("Skills durchsuchen")).first().waitFor();
-        expect(await dialog.getByText("angebote-pruefen", { exact: false }).count()).toBeGreaterThan(0);
+        await dialog.locator('[data-skill="skill-0"]').waitFor();
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  // The Skill link's dialog keeps the focus as it moves between the editor and the list, can be closed from the list,
+  // and asks before Escape throws away a change, on the page and in the side panel.
+  for (const [view, path] of [
+    [wide, "/app/assistant"],
+    [panelViews[1]!, "/app/assistant/panel"],
+  ] as const)
+    test(`${view.name}: a Skill's link keeps the focus between editor and list, closes from the list, and Escape asks first`, async () => {
+      const { context, page, errors } = await open(view, `${path}?skill=skill-0`, {});
+      try {
+        let saves = 0;
+        await page.route(`${ORIGIN}/api/ai/skills/skill-0`, (route) => {
+          if (route.request().method() !== "PUT") return route.fallback();
+          saves++;
+          const body = route.request().postDataJSON() as { name: string; description: string; instructions: string };
+          return route.fulfill({
+            json: { skill: { ...FIXTURE_SKILLS[0], ...body, revision: 2, extraFrontmatter: {}, references: [] } },
+          });
+        });
+        const dialog = page.locator("dialog[open], [role=dialog]").last();
+        const name = dialog.locator("input").first();
+        await page.waitForFunction(() =>
+          [...document.querySelectorAll<HTMLInputElement>("dialog input, [role=dialog] input")].some(
+            (field) => field.value === "angebote-pruefen",
+          ),
+        );
+        // Escape with a change asks first; keeping the change keeps the editor and the words.
+        await name.fill("angebote-pruefen-neu");
+        await page.keyboard.press("Escape");
+        const question = page
+          .getByRole("alertdialog")
+          .or(page.locator("dialog[open]").filter({ hasText: "Ungespeicherte Änderungen" }))
+          .last();
+        await question.getByText("Ungespeicherte Änderungen verwerfen?").waitFor();
+        await question.getByRole("button", { name: "Abbrechen" }).click();
+        await question.waitFor({ state: "detached" });
+        expect(await name.inputValue()).toBe("angebote-pruefen-neu");
+        // Cancel (after discarding the change) leads to the list, with the focus on the Skill that was open.
+        await dialog.getByRole("button", { name: "Abbrechen", exact: true }).click();
+        await page.getByRole("button", { name: "Verwerfen" }).click();
+        await page.waitForFunction(() => document.activeElement?.getAttribute("data-skill") === "skill-0");
+        // The list's Skill opens the editor again, with the focus in its first field.
+        await page.locator('[data-skill="skill-0"]').click();
+        await page.waitForFunction(
+          () => document.activeElement?.tagName === "INPUT" && (document.activeElement as HTMLInputElement).value === "angebote-pruefen",
+        );
+        // Save leads to the list too, with the focus on the saved Skill.
+        await name.fill("angebote-pruefen");
+        const description = dialog.locator("textarea, input").nth(1);
+        await description.fill("Prüft jedes Angebot vor dem Versand.");
+        // The editor's own button, not the Markdown toolbar's "Speichern".
+        await dialog.getByRole("button", { name: "Skill speichern", exact: true }).click();
+        await page.waitForFunction(() => document.activeElement?.getAttribute("data-skill") === "skill-0");
+        expect(saves).toBe(1);
+        // The list has its own close button; the page stays.
+        await dialog.getByRole("button", { name: "Schließen", exact: true }).click();
+        await page.locator('[data-skill="skill-0"]').waitFor({ state: "detached" });
+        await page.locator(".k2b-chat-composer").waitFor({ state: "visible" });
         expect(errors).toEqual([]);
       } finally {
         await context.close();
