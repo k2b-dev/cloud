@@ -7,6 +7,7 @@
 @import "./code-policy.port.css";
 @import "./code-approvals.port.css";
 @import "./code-page-reception.port.css";
+@import "./people.port.css";
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* AdminLayout owns scrolling; this report grows with its tables. */

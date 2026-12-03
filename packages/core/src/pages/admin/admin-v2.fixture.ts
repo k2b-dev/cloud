@@ -17,10 +17,17 @@ const groups = (current: string, sections: NavProps["groups"][number]["items"] =
       items: [
         ...item("Grundeinstellungen", "adjustments", "/admin/base"),
         ...item("Speicher", "database", "/admin/storage"),
-        ...item("Anmeldung & Sicherheit", "shield-lock", "/admin/signin"),
         ...item("Ausgehende Mail", "mail", "/admin/outgoing-mail"),
         ...item("Ankündigungen", "speakerphone", "/admin/announcements"),
         ...item("KI", "sparkles", "/admin/ai"),
+      ],
+    },
+    {
+      label: "Anmeldung",
+      items: [
+        ...item("Personen", "users", "/admin/people"),
+        ...item("Gruppen", "users-group", "/admin/groups"),
+        ...item("Einstellungen", "shield-lock", "/admin/signin"),
       ],
     },
     {
