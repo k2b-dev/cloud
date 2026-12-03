@@ -432,12 +432,13 @@ export const createAuthRoutes = (notificationSender: AuthNotificationSender) =>
         // admin), silently bypassing the intent of the emergency endpoint.
         await sql.begin(async (tx) => {
           const [created] = await tx<{ id: string; inserted: boolean }[]>`
-        INSERT INTO auth.users (uid, provider, profile, admin, emergency_admin, given_name, sn, display_name)
-        VALUES (${EMERGENCY_ADMIN_UID}, 'local', 'user', true, true, 'Admin', '', 'Admin')
+        INSERT INTO auth.users (uid, source, profile, admin, emergency_admin, given_name, sn, display_name)
+        VALUES (${EMERGENCY_ADMIN_UID}, 'core', 'user', true, true, 'Admin', '', 'Admin')
         ON CONFLICT (uid) DO UPDATE SET
-          provider = 'local',
+          source = 'core',
           profile = 'user',
           admin = true
+        WHERE users.status = 'active'
         RETURNING id, (xmax = 0) AS inserted
       `;
           if (created?.inserted)

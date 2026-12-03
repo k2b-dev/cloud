@@ -1,7 +1,7 @@
 import { CloudAvatar } from "@k2b/cloud/account/ui";
-import { Button, TextInput } from "@k2b/ui";
 import { type JSX, Show } from "solid-js";
 import { SuggestionDiff } from "./CommentCard";
+import { CommentAction, CommentField, CommentTools } from "./comment-controls";
 import type { CommentsUi } from "./comments-ui";
 
 /**
@@ -53,15 +53,13 @@ export function CommentComposer(props: { ui: CommentsUi; ref?: (element: HTMLEle
             <b>{t().you}</b>
           </div>
           <div class="notebook-comment__compose">
-            <TextInput
-              icon={false}
-              multiline
-              lines={3}
-              aria-label={t().commentLabel}
+            <CommentField
+              label={t().commentLabel}
               placeholder={t().write}
+              rows={3}
               value={current().body}
               disabled={current().saving}
-              onValueChange={(body: string) => update({ body })}
+              onInput={(body) => update({ body })}
             />
             <Show
               when={current().suggestion !== null}
@@ -72,14 +70,13 @@ export function CommentComposer(props: { ui: CommentsUi; ref?: (element: HTMLEle
                 </button>
               }
             >
-              <TextInput
-                icon={false}
-                multiline
-                lines={2}
+              <CommentField
+                shownLabel
                 label={t().replaceWith}
+                rows={2}
                 value={current().suggestion ?? ""}
                 disabled={current().saving}
-                onValueChange={(suggestion: string) => update({ suggestion })}
+                onInput={(suggestion) => update({ suggestion })}
               />
               <p class="notebook-comment__diff" aria-live="polite">
                 <Show when={changed()} fallback={<span class="notebook-comment__hint">{t().diffHint}</span>}>
@@ -94,12 +91,16 @@ export function CommentComposer(props: { ui: CommentsUi; ref?: (element: HTMLEle
             </Show>
             <div class="notebook-comment__row">
               <span class="notebook-comment__hint">⌘↵</span>
-              <Button size="sm" variant="ghost" disabled={current().saving} onClick={() => props.ui.cancelDraft()}>
-                {t().cancel}
-              </Button>
-              <Button size="sm" loading={current().saving} disabled={!ready()} onClick={() => void props.ui.saveDraft()}>
-                {current().saving ? t().saving : current().failed ? t().retry : t().comment}
-              </Button>
+              <CommentTools>
+                <CommentAction label={t().cancel} disabled={current().saving} onClick={() => props.ui.cancelDraft()} />
+                <CommentAction
+                  primary
+                  label={current().failed ? t().retry : t().comment}
+                  busy={current().saving}
+                  disabled={!ready()}
+                  onClick={() => void props.ui.saveDraft()}
+                />
+              </CommentTools>
             </div>
           </div>
         </section>

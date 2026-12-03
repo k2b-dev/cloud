@@ -28,5 +28,6 @@ Built-in widgets move to Queries one app at a time. A moved tile keeps its key,
 size and place on every board, also on one saved before sizes existed. A
 dashboard that was already open asks for a reload in a moved tile. Update Core
 with the app: a Core from before capability widgets does not find the moved
-tile. Notebooks' recent notes and Venue's today have moved; the endpoints
-`/api/notebooks/widget/recent` and `/api/venue/widget/today` are gone.
+tile. Notebooks' recent notes, the current weather and Venue's today have moved;
+the endpoints `/api/notebooks/widget/recent`, `/api/weather/widget/current` and
+`/api/venue/widget/today` are gone.

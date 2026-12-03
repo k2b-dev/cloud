@@ -3,7 +3,7 @@ import { useLocale } from "../intl/locale";
 import type { RailFold, RailLook } from "./columns-context";
 import { countIn, type NavItem } from "./components";
 import { type MenuItem, RailMenu } from "./menu";
-import { keepSidebar } from "./rail-base";
+import { keepSidebar } from "./rail-keep";
 import { railWords } from "./rail-messages";
 import type { Action } from "./types";
 

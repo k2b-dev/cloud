@@ -1,5 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { addColumns } from "@k2b/cloud/services/migration-ddl";
+import { migrateAccountSources } from "./account-sources";
 import { migrateAppBootstrap } from "./app-bootstrap";
 import { migrateAppKeys } from "./app-keys";
 import { migrateAppMigration } from "./app-migration";
@@ -1306,6 +1307,7 @@ export const migrate = async (): Promise<void> => {
     END $$;
   `.simple();
   console.log("  ✓ auth upgrade-safe ALTERs applied");
+  await migrateAccountSources();
 };
 
 export const migrateBrowserSessionCutover = async (): Promise<void> => {
