@@ -81,6 +81,7 @@ export const GridsV2LiveEventSchema = z.discriminatedUnion("type", [
     })
     .strict(),
   z.object({ type: z.enum(["v2.schema.changed", "v2.base.restored"]), version: z.number().int().positive() }).strict(),
+  z.object({ type: z.literal("v2.retention.changed") }).strict(),
 ]);
 
 export const GridsLiveEventSchema = z.union([

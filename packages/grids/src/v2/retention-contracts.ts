@@ -1,0 +1,59 @@
+import { z } from "zod";
+
+/** Same day range as Grids' existing retention contract; no default period. */
+export const RetentionDaysSchema = z.number().int().min(1).max(36_500);
+export const RetentionTableSchema = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/);
+const Reason = z.string().trim().min(1).max(1000);
+const Revision = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+const Stamp = z.string().datetime({ offset: true });
+
+/** null disables destruction eligibility; it never means zero days. */
+export const RetentionPolicyInputSchema = z.object({ revision: Revision, minimumDays: RetentionDaysSchema.nullable() }).strict();
+export type RetentionPolicyInput = z.infer<typeof RetentionPolicyInputSchema>;
+export const RetentionPolicySchema = z
+  .object({
+    baseId: z.string().uuid(),
+    table: RetentionTableSchema,
+    minimumDays: RetentionDaysSchema.nullable(),
+    revision: Revision,
+    updatedAt: Stamp,
+    updatedBy: z.string(),
+  })
+  .strict();
+export type RetentionPolicy = z.infer<typeof RetentionPolicySchema>;
+
+export const HoldScopeSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("base") }).strict(),
+  z.object({ type: z.literal("table"), table: RetentionTableSchema }).strict(),
+]);
+/** Caller-chosen UUID makes a lost create response safely replayable. Scope and reason never change. */
+export const HoldInputSchema = z.object({ id: z.string().uuid(), scope: HoldScopeSchema, reason: Reason }).strict();
+export type HoldInput = z.infer<typeof HoldInputSchema>;
+export const ReleaseHoldInputSchema = z.object({ reason: Reason }).strict();
+export type ReleaseHoldInput = z.infer<typeof ReleaseHoldInputSchema>;
+export const HoldSchema = z
+  .object({
+    id: z.string().uuid(),
+    baseId: z.string().uuid(),
+    scope: HoldScopeSchema,
+    reason: Reason,
+    createdAt: Stamp,
+    createdBy: z.string(),
+    releasedAt: Stamp.nullable(),
+    releasedBy: z.string().nullable(),
+    releaseReason: Reason.nullable(),
+  })
+  .strict();
+export type Hold = z.infer<typeof HoldSchema>;
+
+/** Match the base/trash pagination budget: default 100, at most 1,000 entries. */
+export const RetentionPageInputSchema = z
+  .object({ after: z.string().min(1).max(512).optional(), limit: z.number().int().min(1).max(1000).default(100) })
+  .strict();
+export type RetentionPageInput = z.input<typeof RetentionPageInputSchema>;
+export const HoldPageInputSchema = RetentionPageInputSchema.extend({
+  status: z.enum(["all", "active", "released"]).default("active"),
+  table: RetentionTableSchema.optional(),
+});
+export type HoldPageInput = z.input<typeof HoldPageInputSchema>;
+export type RetentionPage<T> = { entries: T[]; next: string | null };
