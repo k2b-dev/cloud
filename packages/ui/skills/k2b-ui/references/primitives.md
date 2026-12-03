@@ -1413,6 +1413,9 @@ screens. Compact buttons keep 28 px.
   on the dialog's text edge, as the title and the buttons do. An item may carry its `face`
   (`{ avatar }` or `{ mark }`), then it is a row of two lines; with
   `unavailable` it stays in the list, dimmed, with the reason as its line.
+  `single` makes it one choice (one person a form adds, one owner): no box
+  before a value, a tick at its end, and only Enter, Space or a press
+  choose; moving or extending the highlight never does.
 - `RecordHead` as a pane's `head` is the record's own head (the default for a
   record's page): on the app's tint, the sign of 40 px, `name` in 18/600 and
   `meta` (one quiet line), `actions` at the end, `facts: { label, value,
