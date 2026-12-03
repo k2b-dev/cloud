@@ -2375,6 +2375,134 @@
 .k2-ui .k2-sh:has(> .k2-sh-end > .k2-sh-search[data-open]) :is(h2, h3, .k2-icon, .k2-stile, .k2-sh-count, .k2-sh-meta, .k2-btn):not(.k2-sh-search-field *) {
   visibility: hidden;
 }
+/* FileDrop (approved Notebooks proposal of 03.12.): a place to drop or pick files on the column's text edges, a thin
+   dashed edge rounded like a control, "Drag files here" and a quiet "or Choose files · hint", evenly apart. While
+   files are dragged over it its edge is whole in the app's colour over its tint and it says "Release to attach". Its
+   one button is a link in the note; on a touch screen, where nothing is dragged, the framed button above the hint. */
+.k2-ui .k2-file-drop {
+  margin: 0 var(--k2-edge);
+  min-width: 0;
+}
+.k2-ui .k2-file-drop-zone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 24px 16px;
+  border: 1px dashed color-mix(in srgb, var(--k2-text) 22%, var(--k2-surface));
+  border-radius: var(--k2-r-control);
+  text-align: center;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.k2-ui .k2-file-drop-zone > .k2-icon {
+  width: 22px;
+  height: 22px;
+  font-size: 22px;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-file-drop-words {
+  font-weight: 500;
+}
+.k2-ui .k2-file-drop-note {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+/* the limit keeps its words together ("bis 50 MB je Datei") */
+.k2-ui .k2-file-drop-hint {
+  white-space: nowrap;
+}
+/* the button as a link in the note: no frame, no room of its own, so the note's gaps are even */
+.k2-ui .k2-file-drop-note > .k2-btn {
+  height: auto;
+  padding: 0;
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+  font: var(--k2-t-meta);
+  font-weight: 500;
+  color: var(--k2-text);
+}
+.k2-ui .k2-file-drop-note > .k2-btn:hover {
+  text-decoration: underline;
+}
+.k2-ui .k2-file-drop-note > .k2-btn > .k2-icon {
+  display: none;
+}
+.k2-ui .k2-file-drop-zone[data-over] {
+  border-style: solid;
+  border-color: var(--k2-app);
+  background: var(--k2-app-tint);
+}
+.k2-ui .k2-file-drop-zone[data-over] > .k2-icon {
+  color: var(--k2-app);
+}
+/* the way to pick keeps its place while the words change, so nothing moves */
+.k2-ui .k2-file-drop-zone[data-over] > .k2-file-drop-note {
+  visibility: hidden;
+}
+@media (hover: none) and (pointer: coarse) {
+  .k2-ui .k2-file-drop-zone > .k2-file-drop-words,
+  .k2-ui .k2-file-drop-note > :is(.k2-file-drop-or, .k2-file-drop-dot) {
+    display: none;
+  }
+  .k2-ui .k2-file-drop-note {
+    flex-direction: column;
+    gap: 6px;
+  }
+  /* the framed button of any v2 Button again */
+  .k2-ui .k2-file-drop-note > .k2-btn {
+    height: var(--k2-h-control);
+    padding: 0 12px;
+    border-color: var(--k2-line-control);
+    background: var(--k2-surface);
+    font: var(--k2-t-row);
+    font-weight: 500;
+  }
+  .k2-ui .k2-file-drop-note > .k2-btn:hover {
+    text-decoration: none;
+  }
+  .k2-ui .k2-file-drop-note > .k2-btn > .k2-icon {
+    display: inline-block;
+  }
+}
+/* FileDropTarget: the whole page takes files; only while they are dragged over the window (and it may take them), its
+   place shows a dashed edge in the app's colour over a light tint, 8 px inside, with what a drop does in a pill */
+.k2-ui .k2-file-target {
+  display: none;
+}
+.k2-ui .k2-file-target[data-dragging] {
+  position: absolute;
+  inset: 8px;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--k2-app);
+  border-radius: var(--k2-r-overlay);
+  background: color-mix(in srgb, var(--k2-app) 6%, transparent);
+  pointer-events: none;
+}
+.k2-ui .k2-file-target-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: var(--k2-surface);
+  box-shadow:
+    0 0 0 1px var(--k2-line),
+    var(--k2-float);
+  font: var(--k2-t-row);
+  font-weight: 500;
+}
+.k2-ui .k2-file-target-pill > .k2-icon {
+  color: var(--k2-app);
+}
 /* A section that can fold: its content stands in a body without a box of its own, so its rhythm and lines are those of
    any section; folded, the body is out of the page and the head stands alone above the section's line. The chevron
    points down while the section is open and turns while it is folded. */

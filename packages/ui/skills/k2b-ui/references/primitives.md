@@ -1111,6 +1111,21 @@ screens. Compact buttons keep 28 px.
   default a square picture as a data URL; upload and return a URL for
   large files), `accept`, `round` (a person's picture), `disabled`. A
   dropped or pasted file counts as chosen.
+- `FileDrop`: a place to drop or pick files of any kind, such as in an
+  attach dialog: `onFiles(files)`, `onReject(files)` (what `accept` or
+  `maxSize` ruled out), `accept`, `maxSize`, `single` (one file; several by
+  default), `hint` ("bis 50 MB je Datei"), `disabled`. A thin dashed edge on
+  the text edges: "Dateien hierher ziehen" and "oder Dateien auswählen ·
+  hint"; dragged files turn the edge whole in the app's colour and say
+  "Zum Anhängen loslassen". On a touch screen it is the framed "Dateien
+  auswählen" and the hint. `FileDropTarget`: the whole page takes files
+  (`label`, `onFiles`, `onReject`, `accept`, `disabled`), such as a note
+  that inserts them at the caret; only while files are dragged over the
+  window its place (the nearest positioned part) shows a dashed edge with
+  `label` in a pill. A drop a `FileDrop` took goes to no target; of two
+  targets the innermost that may take it does; one that is disabled, inert
+  or behind a modal dialog takes nothing. Escape, a drag that ends
+  elsewhere or leaves the window, and a hidden page end the edge.
 - `Slider`: a number on a range: `value`, `onChange` (every step),
   `onCommit` (the drag or key press ended: save here), `min`, `max`,
   `step`, `format` (`Intl.NumberFormat` options, such as percent),
