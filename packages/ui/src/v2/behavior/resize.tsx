@@ -7,7 +7,7 @@
 import { bindDrag } from "@ui-sdk/core";
 import { type Accessor, createSignal, onCleanup, onMount } from "solid-js";
 import { isServer } from "solid-js/web";
-import { useBehaviorMessages } from "./messages";
+import { useCoreBehaviorMessages } from "./core-messages";
 
 const STEP_PX = 8;
 const LARGE_STEP_PX = 64;
@@ -75,7 +75,7 @@ export type GripOptions = {
  * stays the grip's.
  */
 export function useGrip(options: GripOptions) {
-  const t = useBehaviorMessages();
+  const t = useCoreBehaviorMessages();
   const [seen, setSeen] = createSignal<{ now: number; max: number }>();
   const [dragging, setDragging] = createSignal(false);
   let grip: HTMLElement | undefined;
