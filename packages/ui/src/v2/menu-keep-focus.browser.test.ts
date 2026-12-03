@@ -83,6 +83,56 @@ for (const phone of [false, true])
     });
   });
 
+for (const phone of [false, true])
+  test(`${phone ? "390 px, touch" : "1440 px, mouse"}: a choice and an entry of a submenu are chosen, the text keeps the focus`, async () => {
+    await withPage(phone, async (page) => {
+      const press = (name: string, role: "button" | "menuitem" | "menuitemradio") =>
+        phone ? page.getByRole(role, { name, exact: true }).tap() : page.getByRole(role, { name, exact: true }).click();
+      // a choice
+      await press("Textstil", "button");
+      await page.getByRole("menu").first().waitFor({ state: "visible" });
+      if (!phone) await page.getByRole("menuitemradio", { name: "Eng" }).hover();
+      await press("Eng", "menuitemradio");
+      await page.getByRole("menu").first().waitFor({ state: "hidden" });
+      // a submenu: hovered open with the mouse, tapped open on the phone
+      await press("Textstil", "button");
+      await page.getByRole("menu").first().waitFor({ state: "visible" });
+      if (phone) await press("Mehr", "menuitem");
+      else await page.getByRole("menuitem", { name: "Mehr" }).hover();
+      await page.getByRole("menuitem", { name: "Zitat" }).waitFor({ state: "visible" });
+      expect(await page.locator(".k2-menu[data-keep-focus]").count()).toBe(2);
+      await press("Zitat", "menuitem");
+      await page.getByRole("menu").first().waitFor({ state: "hidden" });
+      await settled(page);
+      expect(await page.evaluate(() => window.__k2Styles)).toEqual(["Abstand eng", "Zitat"]);
+      expect(await textHoldsFocus(page)).toEqual({ focused: "Notiz", blurs: 0 });
+    });
+  });
+
+test("1440 px: opened by the keys, the menu keeps core's way: the mouse over another entry does not change what Enter chooses", async () => {
+  await withPage(false, async (page) => {
+    await page.getByRole("button", { name: "Textstil" }).focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("menu").waitFor({ state: "visible" });
+    await page.keyboard.press("ArrowDown");
+    // the pointer marks another entry as core does (it follows the pointer); no second mark from the look alone
+    await page.getByRole("menuitem", { name: "Überschrift 2" }).hover();
+    await settled(page);
+    const marked = await page.evaluate(() => {
+      const fill = (element: Element) => getComputedStyle(element).backgroundColor;
+      const items = [...document.querySelectorAll<HTMLElement>('.k2-menu [role="menuitem"]')];
+      const plain = fill(items.find((item) => item.textContent?.trim() === "Text")!);
+      return items.filter((item) => fill(item) !== plain).map((item) => item.textContent?.trim());
+    });
+    expect(marked.length).toBeLessThanOrEqual(1);
+    const active = await page.evaluate(() => document.activeElement?.textContent?.trim());
+    expect(marked.length === 0 || marked[0] === active).toBe(true);
+    await page.keyboard.press("Enter");
+    await page.getByRole("menu").waitFor({ state: "hidden" });
+    expect(await page.evaluate(() => window.__k2Styles)).toEqual([active ?? ""]);
+  });
+});
+
 test("1440 px, keyboard: the menu's button takes Enter, the arrows walk the menu, Enter chooses, Escape brings the focus back", async () => {
   await withPage(false, async (page) => {
     const active = () => page.evaluate(() => document.activeElement?.textContent?.trim());

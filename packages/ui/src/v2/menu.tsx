@@ -321,6 +321,7 @@ const Section = (props: { level: MenuLevelParts; section: MenuSection; name: str
   // The choice arrives through the menu, never through the group alone: core does not call the group's handler when
   // it does not hold the group at that moment, and the choice would end in its own memory (#4361).
   onCleanup(props.level.onChoice(props.name, (value) => props.section.onChoose?.(value)));
+  const holds = useContext(HoldsFocus);
   return (
     <props.level.RadioGroup name={props.name} value={props.section.choice} aria-labelledby={headingId()} class="k2-mgroup">
       {heading}
@@ -329,6 +330,7 @@ const Section = (props: { level: MenuLevelParts; section: MenuSection; name: str
           const item = () => props.section.items.find((each) => valueOf(each) === value) ?? { label: value };
           return (
             <props.level.RadioItem
+              {...quietEntry(holds)}
               group={props.name}
               value={value}
               label={item().label}
@@ -428,14 +430,31 @@ export const EntryFace = (props: { item: MenuItem; lead: boolean; end?: JSX.Elem
  * A menu that leaves the focus where it is (`Menu keepFocus`): the pointer moves over its entries and presses them
  * without core's roving focus. An author's handler runs before core's and its `preventDefault` skips core's (adapter).
  */
-const HoldsFocus = createContext(false);
-const holdStill = (event: Event) => event.preventDefault();
+const HoldsFocus = createContext<Accessor<boolean>>(() => false);
+/** The pointer's handlers of a menu's popup: while it holds the focus, leaving it or pressing its padding takes none. */
+const quietPopup = (holds: Accessor<boolean>) => ({
+  onPointerLeave: (event: Event) => {
+    if (holds()) event.preventDefault();
+  },
+  onPointerDown: (event: Event) => {
+    if (holds()) event.preventDefault();
+  },
+});
+/** The pointer's handlers of an entry: while the menu holds the focus, its hover and press take none. */
+const quietEntry = (holds: Accessor<boolean>) => ({
+  onPointerMove: (event: Event) => {
+    if (holds()) event.preventDefault();
+  },
+  onPointerDown: (event: Event) => {
+    if (holds()) event.preventDefault();
+  },
+});
 
 /** One entry of one kind (submenu, tick, link, deed); its words and states follow the data. */
 const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; value: string; lead: boolean }) => {
   const shared = {
-    // keepFocus: no focus from hovering or pressing an entry; its click still chooses it
-    ...(useContext(HoldsFocus) ? { onPointerMove: holdStill, onPointerDown: holdStill } : {}),
+    // keepFocus, opened by the pointer: no focus from hovering or pressing an entry; its click still chooses it
+    ...quietEntry(useContext(HoldsFocus)),
     class: "k2-mi",
     get "data-danger"() {
       return props.item.danger ? "" : undefined;
@@ -457,6 +476,7 @@ const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; 
   const kind = props.kind;
   if (kind === "submenu") {
     const sub = props.level.useSubmenu();
+    const holds = useContext(HoldsFocus);
     let trigger: HTMLElement | undefined;
     // a submenu of a submenu that opened to the left goes on to the left, so it never covers the way it came
     const side = () => (trigger?.closest(".k2-menu")?.getAttribute("data-side") === "left" ? "left" : undefined);
@@ -464,13 +484,32 @@ const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; 
       <>
         <sub.Trigger
           {...shared}
+          // keepFocus, opened by the pointer: hovering opens the submenu and a click or tap toggles it, without focus
+          onPointerMove={(event: PointerEvent) => {
+            if (!holds()) return;
+            event.preventDefault();
+            if (event.pointerType !== "touch") sub.openQuietly(event);
+          }}
+          onClick={(event: MouseEvent) => {
+            if (!holds() || event.detail === 0) return;
+            event.preventDefault();
+            sub.toggleQuietly(event);
+          }}
           ref={(element: HTMLElement) => {
             trigger = element;
           }}
         >
           <EntryFace item={props.item} lead={props.lead} end={<Icon name="chevron-right" />} />
         </sub.Trigger>
-        <sub.Popup class="k2-menu" data-k2-part="Menu" side={side()} sideOffset={4} collisionPadding={edgeRoom}>
+        <sub.Popup
+          class="k2-menu"
+          data-k2-part="Menu"
+          data-keep-focus={holds() ? "" : undefined}
+          {...quietPopup(holds)}
+          side={side()}
+          sideOffset={4}
+          collisionPadding={edgeRoom}
+        >
           <Entries level={sub} entries={props.item.items ?? []} />
         </sub.Popup>
       </>
@@ -562,12 +601,15 @@ const MenuRoot = (incoming: MenuRootProps) => {
   const phone = usePhone();
   // the behaviour reads it from its key and pointer handlers, outside any owner: read here, in the menu's own scope
   const disabled = createMemo(() => props.disabled);
+  // keepFocus: the menu holds the focus where it is only when the pointer opened it; keys open it as any menu's
+  const [quiet, setQuiet] = createSignal(false);
   const level = useMenuLevels(() => ({
     // keepFocus: beside its button also on the phone (a sheet traps the focus), and a press beside it reaches the page
     presentation: phone() && !props.keepFocus ? "sheet" : "popover",
     ...(props.keepFocus ? { modal: false } : {}),
     onOpenChange: (open: boolean) => {
       if (open) setAlign(alignTo(trigger));
+      else setQuiet(false);
     },
   }));
   return (
@@ -585,6 +627,7 @@ const MenuRoot = (incoming: MenuRootProps) => {
           // keepFocus: a click of the pointer opens it without moving the focus into it; keys open it as any menu's
           if (!props.keepFocus || event.detail === 0) return;
           event.preventDefault();
+          setQuiet(true);
           level.toggleQuietly(event);
         }}
         onPointerDown={(event: PointerEvent) => {
@@ -610,15 +653,14 @@ const MenuRoot = (incoming: MenuRootProps) => {
       <level.Popup
         class={popup().class}
         data-k2-part="Menu"
-        data-keep-focus={props.keepFocus ? "" : undefined}
-        onPointerLeave={props.keepFocus ? holdStill : undefined}
-        onPointerDown={props.keepFocus ? holdStill : undefined}
+        data-keep-focus={quiet() ? "" : undefined}
+        {...quietPopup(quiet)}
         side={popup().side}
         align={popup().align}
         sideOffset={popup().offset}
         collisionPadding={edgeRoom}
       >
-        <HoldsFocus.Provider value={!!props.keepFocus}>
+        <HoldsFocus.Provider value={quiet}>
           <Entries level={level} entries={items()} />
         </HoldsFocus.Provider>
       </level.Popup>

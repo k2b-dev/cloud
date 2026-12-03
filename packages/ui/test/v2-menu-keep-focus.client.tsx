@@ -3,7 +3,8 @@ import { LocaleProvider } from "../src/intl/locale";
 import { Menu, Pane, Workspace } from "../src/v2";
 
 // A note's text and its toolbar's text style menu (`Menu keepFocus`, test of src/v2/menu-keep-focus.browser.test.ts):
-// `window.__k2Styles` is every style chosen, `window.__k2TextBlurs` every time the text lost the focus.
+// it holds three styles, a submenu "Mehr" and a choice "Abstand". `window.__k2Styles` is every style chosen,
+// `window.__k2TextBlurs` every time the text lost the focus.
 
 declare global {
   interface Window {
@@ -26,10 +27,25 @@ render(
             <Menu
               keepFocus
               label="Textstil"
-              items={["Text", "Überschrift 1", "Überschrift 2"].map((label) => ({
-                label,
-                onClick: () => window.__k2Styles.push(label),
-              }))}
+              items={[
+                ...["Text", "Überschrift 1", "Überschrift 2"].map((label) => ({
+                  label,
+                  onClick: () => window.__k2Styles.push(label),
+                })),
+                {
+                  label: "Mehr",
+                  items: ["Zitat", "Code"].map((label) => ({ label, onClick: () => window.__k2Styles.push(label) })),
+                },
+                {
+                  title: "Abstand",
+                  choice: "normal",
+                  onChoose: (value: string) => window.__k2Styles.push(`Abstand ${value}`),
+                  items: [
+                    { label: "Eng", value: "eng" },
+                    { label: "Normal", value: "normal" },
+                  ],
+                },
+              ]}
             >
               Textstil
             </Menu>

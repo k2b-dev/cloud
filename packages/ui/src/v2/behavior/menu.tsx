@@ -63,6 +63,8 @@ export type MenuLevelParts = {
    * the first entry.
    */
   toggleQuietly: (event: Event) => void;
+  /** Opens the menu (a submenu from hovering its entry) without moving the focus, as `toggleQuietly`; open, it stays. */
+  openQuietly: (event: Event) => void;
 };
 
 /** The receivers of a menu's choices, by the name of their radio group; one for a menu and its submenus. */
@@ -174,6 +176,9 @@ const levelParts = (handle: MenuHandle, choices: Choices): MenuLevelParts => {
       if (handle.api.isOpen()) handle.api.hide({ reason: "trigger-press", event, focus: false });
       // opened as by hovering: core's popup then places no focus of its own either (a touch would focus the menu)
       else handle.api.show({ focus: "none", event, by: "hover", reason: "trigger-press" });
+    },
+    openQuietly: (event) => {
+      if (!handle.api.isOpen()) handle.api.show({ focus: "none", event, by: "hover", reason: "trigger-hover" });
     },
   };
 };
