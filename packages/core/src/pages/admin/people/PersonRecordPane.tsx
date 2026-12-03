@@ -227,6 +227,7 @@ export default function PersonRecordPane(props: {
                                     description: t().deleteConsequences({ groups: record().groups.length }),
                                     confirm: t().deleteForGood,
                                     cancel: t().cancel,
+                                    danger: true,
                                   });
                                   if (!agreed) return;
                                   const answer = await personDeed("DELETE", `/${record().id}`, undefined, t().notDone);
@@ -313,6 +314,7 @@ const Groups = (props: { record: PersonRecord; add: () => void; refused: (text: 
                           description: t().removeFromGroupText,
                           confirm: t().remove,
                           cancel: t().cancel,
+                          danger: true,
                         });
                         if (!agreed) return;
                         const result = await removeEntry(group.id, "members", me());
@@ -370,6 +372,7 @@ const SignIn = (props: {
               description: t().removeDeviceText,
               confirm: t().remove,
               cancel: t().cancel,
+              danger: true,
             });
             if (!agreed) return;
             const answer = await personDeed("DELETE", `/${props.record.id}/devices/${kind}/${entry.id}`, undefined, t().notDone);

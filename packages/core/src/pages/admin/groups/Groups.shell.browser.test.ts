@@ -268,6 +268,7 @@ describe("Gruppen in the Cloud shell", () => {
       await tab.getByRole("button", { name: "Anika Weber entfernen" }).click();
       const asked = tab.getByRole("alertdialog").or(tab.getByRole("dialog", { name: "Anika Weber aus Werkstatt entfernen?" }));
       await asked.waitFor();
+      expect(await asked.getByRole("button", { name: "Entfernen" }).getAttribute("data-danger")).toBe("");
       await asked.getByRole("button", { name: "Entfernen" }).click();
       // the members are read again in place: Anika is gone, the count says 13, and the page did not load anew
       await tab.getByRole("list", { name: "Mitglieder" }).getByText("Anika Weber").waitFor({ state: "detached" });
@@ -312,6 +313,7 @@ describe("Gruppen in the Cloud shell", () => {
           await tab.getByRole("menuitem", { name: "Gruppe löschen" }).click();
           const removal = tab.getByRole("dialog", { name: "Werkstatt löschen?" }).or(tab.getByRole("alertdialog"));
           await shot("gruppe-loeschen", removal);
+          expect(await removal.getByRole("button", { name: "Endgültig löschen" }).getAttribute("data-danger")).toBe("");
           await close(removal);
         }
         expect(errors).toEqual([]);

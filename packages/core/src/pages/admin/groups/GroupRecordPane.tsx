@@ -170,6 +170,7 @@ export default function GroupRecordPane(props: {
                                     }),
                                     confirm: t().deleteForGood,
                                     cancel: t().cancel,
+                                    danger: true,
                                   });
                                   if (!agreed) return;
                                   const result = await deed("DELETE", `/${record().id}`, undefined, t().notDone);
@@ -291,7 +292,7 @@ const removal =
     done: () => void,
   ) =>
   async () => {
-    if (!(await Dialog.confirm(question))) return;
+    if (!(await Dialog.confirm({ ...question, danger: true }))) return;
     const result = await run();
     if (result.ok) done();
     else failed(result.message);

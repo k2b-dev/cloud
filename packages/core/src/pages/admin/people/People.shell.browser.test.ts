@@ -309,6 +309,8 @@ describe("Personen in the Cloud shell", () => {
       await tab.getByRole("button", { name: "Löschen", exact: true }).click();
       const asked = tab.getByRole("dialog", { name: "Tom Oswald löschen?" }).or(tab.getByRole("alertdialog"));
       await asked.waitFor();
+      // Deleting cannot be taken back: the agreeing button is red.
+      expect(await asked.getByRole("button", { name: "Endgültig löschen" }).getAttribute("data-danger")).toBe("");
       const removal = tab.waitForRequest((wanted) => wanted.method() === "DELETE" && wanted.url().endsWith(`/api/admin/core/people/${id}`));
       await asked.getByRole("button", { name: "Endgültig löschen" }).click();
       await removal;
