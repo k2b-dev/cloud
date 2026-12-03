@@ -44,17 +44,28 @@
   white-space: nowrap;
   overflow: hidden;
 }
+/* Where the line is short the server gives way first, then the phase is cut; the time left and the start stay whole. */
 .spd-lead {
+  display: flex;
+  min-width: 0;
+  flex: 0 1 auto;
   font-size: 13px;
   font-weight: 600;
   color: var(--k2-text);
-  flex: none;
-  max-width: 70%;
+}
+.spd-phase {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.spd-left {
+  flex: none;
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+}
 .spd-server {
   min-width: 0;
+  flex: 0 1000 auto;
   overflow: hidden;
   text-overflow: ellipsis;
 }

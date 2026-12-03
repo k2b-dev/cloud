@@ -108,7 +108,8 @@ const expectCleanHistory = async (page: Page) => {
   }
   expect(result.ramp.length).toBeGreaterThan(0);
   expect(Math.min(...result.download.map(([x]) => x))).toBeGreaterThan(Math.min(...result.ramp.map(([x]) => x)));
-  expect(result.rampStroke).toBeLessThanOrEqual(result.measured);
+  // the ramp-up is no part of the result: strictly thinner than the measured lines
+  expect(result.rampStroke).toBeLessThan(result.measured);
 };
 
 /** The end of the time axis in seconds, as its label says. */
@@ -138,6 +139,13 @@ test("the durations read in full in German and English, on a phone and a wide pa
           clipped: false,
         })),
       );
+      // the two durations stand on one line, as one quiet control
+      const row = await page.locator('.spd-meas [data-k2-part="SegmentedControl"]').evaluate((node) => ({
+        lines: new Set([...node.querySelectorAll(".k2-seg-item")].map((item) => Math.round(item.getBoundingClientRect().top))).size,
+        height: node.getBoundingClientRect().height,
+      }));
+      expect(row.lines).toBe(1);
+      expect(row.height).toBeLessThan(48);
     } finally {
       await page.close();
     }
@@ -157,12 +165,35 @@ test("a run keeps every region in place, counts down, copies JSON and stops clea
       expect(await lead(page)).toMatch(/noch ca\. \d+ s/);
       expect(await terminal(page).textContent()).toMatch(/noch ca\. \d+ s/);
       expect(await geometry(page)).toEqual(initial);
+      // the ramp-up is excluded from the result and stays neutral: a grey of the page, never a series colour
+      const colours = await course(page).evaluate((chart) => {
+        const probe = document.createElement("span");
+        probe.style.color = "var(--k2-n400)";
+        chart.append(probe);
+        const neutral = getComputedStyle(probe).color;
+        probe.remove();
+        const stroke = (selector: string) => {
+          const line = chart.querySelector(selector);
+          return line ? getComputedStyle(line).stroke : null;
+        };
+        return { neutral, ramp: stroke(".spd-ramp"), download: stroke(".spd-down") };
+      });
+      expect(colours.ramp).toBe(colours.neutral);
+      expect(colours.download).not.toBe(colours.neutral);
       await page.clock.runFor(14_000);
       await settled(page);
       expect(await lead(page)).toMatch(/^Fertig nach/);
       expect(await geometry(page)).toEqual(initial);
       await expectResultHierarchy(page);
       await expectCleanHistory(page);
+      // the reading is the page's figure: large in the gauge, its label readable
+      const gaugeFonts = await page.locator(".spd-gauge").evaluate((element) =>
+        [...element.querySelectorAll<SVGTextElement>("text")].map((text) => ({
+          value: text.classList.contains("spd-value"),
+          pixels: parseFloat(getComputedStyle(text).fontSize) * (text.getScreenCTM()?.a ?? 0),
+        })),
+      );
+      expect(gaugeFonts.every((font) => font.pixels >= (font.value ? 40 : 12))).toBe(true);
       await page.getByRole("button", { name: "--json", exact: true }).click();
       expect(await terminal(page).textContent()).toContain('"loaded_latency_ms"');
       expect(await page.getByRole("button", { name: "Ergebnis kopieren", exact: true }).isEnabled()).toBe(true);
@@ -178,6 +209,9 @@ test("a run keeps every region in place, counts down, copies JSON and stops clea
       expect(await terminal(page).textContent()).toContain("Messung gestoppt. Du kannst sie erneut starten.");
       expect(await geometry(page)).toEqual(initial);
       expect((await figureValues(page))[0]).toBe("— Mbit/s");
+      // the gauge forgets the stopped run: no arc, no figure of it
+      expect(await page.locator(".spd-gauge .spd-arc").count()).toBe(0);
+      expect(await page.locator(".spd-gauge .spd-value").textContent()).toBe("—");
       expect(await terminal(page).textContent()).toContain("Download: — Mbit/s");
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       expect(errors).toEqual([]);
@@ -186,6 +220,38 @@ test("a run keeps every region in place, counts down, copies JSON and stops clea
     }
   }
 }, 60_000);
+
+test("on a phone the time left and the stop stand whole beside the longest phase, in German and English", async () => {
+  for (const [lang, phase, stop] of [
+    ["de", "Upload wird gemessen", "Stoppen"],
+    ["en", "Measuring upload", "Stop"],
+  ] as const) {
+    const page = await open("idle", 390, lang);
+    try {
+      await page.getByRole("button", { name: lang === "de" ? "Test starten" : "Start test", exact: true }).click();
+      for (let step = 0; step < 40 && !((await lead(page)) ?? "").includes(phase); step++) await page.clock.runFor(250);
+      await settled(page);
+      const line = await page.evaluate((name) => {
+        const inside = (element: Element | null) => {
+          if (!element) return false;
+          const rect = element.getBoundingClientRect();
+          const box = document.querySelector(".spd-line")!.getBoundingClientRect();
+          return rect.width > 0 && rect.left >= box.left - 0.5 && rect.right <= box.right + 0.5 && rect.right <= innerWidth + 0.5;
+        };
+        const left = document.querySelector<HTMLElement>(".spd-left");
+        const button = [...document.querySelectorAll("button")].find((each) => each.textContent?.trim() === name) ?? null;
+        return {
+          left: left?.textContent?.replace(/^\s*·\s*/, ""),
+          leftWhole: inside(left) && (left?.scrollWidth ?? 1) <= (left?.clientWidth ?? 0) + 1,
+          buttonWhole: inside(button),
+        };
+      }, stop);
+      expect({ lang, ...line, left: /\d+ s$/.test(line.left ?? "") }).toEqual({ lang, left: true, leftWhole: true, buttonWhole: true });
+    } finally {
+      await page.close();
+    }
+  }
+}, 45_000);
 
 test("offline, disabled, network failure, retry and the test limit say why and the start recovers", async () => {
   for (const scenario of ["offline", "disabled", "error", "retry", "429"]) {

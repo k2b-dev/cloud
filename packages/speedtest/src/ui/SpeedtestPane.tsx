@@ -65,8 +65,6 @@ export default function SpeedtestPane(
   const lead = () => {
     const result = s.result();
     if (s.state() === "done" && result && !s.copyFailed()) return t().doneAfter({ seconds: seconds(result.duration_ms) });
-    // while it runs the phase with the time left, also on the phone, where the note at the end leaves
-    if (s.running()) return s.status();
     return s.phaseLabel();
   };
   const modeLabel = () => (s.mode() === "quick" ? t().quick : t().accurate);
@@ -98,6 +96,8 @@ export default function SpeedtestPane(
             </Show>
           }
           lead={lead()}
+          // while it runs the time left stands beside the phase, also on the phone, where the note at the end leaves
+          left={s.running() ? t().remaining({ seconds: s.remaining() }) : undefined}
           serverLabel={t().server}
           server={s.server()}
           note={t().atMost({ mode: modeLabel() })}

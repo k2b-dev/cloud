@@ -100,6 +100,8 @@ export const SpeedtestView = (props: {
   notice?: JSX.Element;
   /** What happens now; the live region of the measurement. */
   lead: string;
+  /** While a test runs, the time left: it stays whole beside the phase, also on the phone. */
+  left?: string;
   serverLabel: string;
   server: string;
   /** The mode's limit while idle or done, the time left while running. */
@@ -145,7 +147,15 @@ export const SpeedtestView = (props: {
       {props.notice}
       <div class="spd-line">
         <span class="spd-lead" role="status">
-          {props.lead}
+          <span class="spd-phase">{props.lead}</span>
+          <Show when={props.left}>
+            {(left) => (
+              <span class="spd-left">
+                <span aria-hidden="true"> · </span>
+                {left()}
+              </span>
+            )}
+          </Show>
         </span>
         <span class="spd-server">
           {props.serverLabel} <b>{props.server}</b>
