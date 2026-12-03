@@ -29,6 +29,7 @@ import { ActionButton, CopyButton } from "./button";
 import { type Column, ColumnsContext, type DetailEmpty, InnerContext, type Rail, RailContext, type RailLook } from "./columns-context";
 import { RowOpen } from "./content";
 import { MarkCheck } from "./controls";
+import { HeadScrollsContext } from "./head-scrolls";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
 import { BarFold, Menu, type MenuEntry, type MenuItem } from "./menu";
@@ -82,6 +83,9 @@ const SeamGrip = (props: { grip: SeamGrip }) => {
     reset: () => props.grip.width.default,
     get rest() {
       return props.grip.rest;
+    },
+    get onReset() {
+      return props.grip.onReset;
     },
     direction: () => props.grip.direction(),
     measure: (element) => props.grip.measure(element),
@@ -657,6 +661,18 @@ export type PaneProps = {
    */
   ownHead?: boolean;
   /**
+   * The head scrolls away with the column: for a record's page whose `RecordHead` (the pane's `head`) is tall, with its
+   * facts. The full head stands first in the column and scrolls like the rest; once no more of it is in sight than its
+   * line, that line fades in over the pane's top (56 px; 44 px on the phone, in the place of the way back): its sign,
+   * its name, its problem's sign, its facts as far as they fit (from the first) and the same deeds. The head's `tabs`
+   * stick under the line. Nothing changes its height, so nothing moves while it scrolls. The server draws the full head
+   * and the line unseen and out of reach; while it shows, its deeds are there to press and to reach with the Tab key,
+   * and what repeats the head is hidden from assistive technology. A fact repeats in the line only with a text or a
+   * number as its value. Not for a pane whose content scrolls itself (a large table), and not in a phone's sheet
+   * (`phone="sheet"`), whose head stays where its grip is.
+   */
+  headScrolls?: boolean;
+  /**
    * The way back shows on a wide screen too: for a page that stands in the place of another one, not beside a list,
    * such as a discussion in the place of its room's stream ("‹ Frühlingsausstellung").
    */
@@ -783,6 +799,10 @@ export const Pane = (incoming: PaneProps) => {
   ));
   // the head's bar takes the toolbar between its start and its end, and says what it made of it
   const [block, setBlock] = createSignal<string>();
+  // a head that scrolls away draws its line with the pane's way back (`headScrolls`); not in a phone's sheet, whose head
+  // is its grip's place and stays
+  const scrolls = { back: () => props.back };
+  const scrolling = () => props.headScrolls === true && !(props.detail === true && props.phone === "sheet" && props.back !== undefined);
   const head = resolveChildren(() => {
     let taken = false;
     const claim: HeadBlock = () => {
@@ -800,10 +820,30 @@ export const Pane = (incoming: PaneProps) => {
     };
     return (
       <PaneFloatContext.Provider value={float}>
-        <HeadBlockContext.Provider value={claim}>{props.head}</HeadBlockContext.Provider>
+        <HeadScrollsContext.Provider value={scrolling() ? scrolls : undefined}>
+          <HeadBlockContext.Provider value={claim}>{props.head}</HeadBlockContext.Provider>
+        </HeadScrollsContext.Provider>
       </PaneFloatContext.Provider>
     );
   });
+  const rolls = () => scrolling() && Boolean(head());
+  // The head and its status, above the column or, for a head that scrolls away, first in it. A head with a toolbar in
+  // its bar is one block; any other status keeps its own place under the head (the bar that told the block takes it
+  // back when it goes).
+  const slots = () => (
+    <>
+      <Show when={head()}>
+        <div class="k2-slot" data-slot="head" data-block={block()}>
+          {head()}
+        </div>
+      </Show>
+      <Show when={status() && block() === undefined}>
+        <div class="k2-slot" data-slot="status">
+          {status()}
+        </div>
+      </Show>
+    </>
+  );
   let section: HTMLElement | undefined;
   const sheet = () => props.detail === true && props.phone === "sheet" && props.back !== undefined;
   // `phone="sheet"`: the detail watches the phone's sheet (pane-sheet.ts), loaded only for such a detail
@@ -869,6 +909,7 @@ export const Pane = (incoming: PaneProps) => {
       data-side={props.side ? "" : undefined}
       data-wide-back={props.wideBack && props.back ? "" : undefined}
       data-center={props.center ? "" : undefined}
+      data-head-scrolls={rolls() ? "" : undefined}
       data-print-region={props.print ? "" : undefined}
       style={custom({
         "--k2-pane-w": props.width ? `${size() ?? columnPx(props.width)}px` : undefined,
@@ -898,19 +939,10 @@ export const Pane = (incoming: PaneProps) => {
       {/* A head and its status row are one block (look rule 30): no line between them, close together, and where
           the pane is wide, or the head has no start, the status row joins the head's row. Decided while the parts are
           made, the same on the server. */}
-      <Show when={head()}>
-        <div class="k2-slot" data-slot="head" data-block={block()}>
-          {head()}
-        </div>
-      </Show>
-      {/* a head with a toolbar in its bar is one block; any other status keeps its own place under the head (the bar
-          that told the block takes it back when it goes) */}
-      <Show when={status() && block() === undefined}>
-        <div class="k2-slot" data-slot="status">
-          {status()}
-        </div>
-      </Show>
+      <Show when={!rolls()}>{slots()}</Show>
       <div class="k2-scroll" data-scroll-preserve={props.scrollKey}>
+        {/* a head that scrolls away stands first in the column, its status after it (`headScrolls`) */}
+        <Show when={rolls()}>{slots()}</Show>
         {content()}
       </div>
     </section>
@@ -1012,6 +1044,9 @@ const SplitBody = (props: {
       width,
       value: () => moving.size?.() ?? width.default,
       onChange: (px) => moving.resize?.(px),
+      // where the width is kept (`persist`): back to the default, and the kept width is forgotten; elsewhere Enter puts
+      // the default back within the room there is
+      onReset: moving.persistence ? () => moving.resize?.(undefined) : undefined,
       rest: width.narrow === undefined ? undefined : { on: () => moving.size?.() === undefined, back: () => moving.resize?.(undefined) },
       direction: () => (moving === right ? -1 : 1),
       measure: () => {

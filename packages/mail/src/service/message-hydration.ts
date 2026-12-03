@@ -23,6 +23,7 @@ import { createBlobReadable, type StoredBlob, storeReadableBlob } from "./messag
 import { extractMessageProtocolFacts, parseMessageProtocolFacts, readMessageRootHeaders } from "./message-protocol";
 import { parseMessageReceiptSource, recordMessageReceipt } from "./message-receipts";
 import { assessMessageSourceSize } from "./message-source-size";
+import { deriveMessageText, MAX_HYDRATION_HTML_LENGTH } from "./message-text-projection";
 import { estimateHydrationWorkingSet, withProcessingMemory } from "./processing-memory-budget";
 import { splitSearchText } from "./search-chunks";
 import { messageLinkDomains } from "./security-evidence";
@@ -886,7 +887,7 @@ export const hydrateMessageFromSource = async (params: {
           skipHtmlToText: false,
           skipTextToHtml: true,
           skipImageLinks: true,
-          maxHtmlLengthToParse: 10 * 1024 * 1024,
+          maxHtmlLengthToParse: MAX_HYDRATION_HTML_LENGTH,
           checksumAlgo: "sha256",
         });
         const parts: HydratedPart[] = [];
@@ -945,6 +946,8 @@ export const hydrateMessageFromSource = async (params: {
             }
           }
           await parsePipeline;
+
+          plainText = deriveMessageText(plainText, originalHtml);
 
           if (plainText) {
             const blob = await storeReadableBlob(readableFromText(plainText), Buffer.byteLength(plainText));
@@ -1107,7 +1110,8 @@ export const hydrateMessageFromSource = async (params: {
             await tx`
         UPDATE mail.message_contents
         SET
-          plain_text = ${plainText || null},
+          -- Empty text after successful HTML conversion is a known empty body, not an unloaded one.
+          plain_text = ${plainText || (sanitizedHtml !== null ? "" : null)},
           sanitized_html = ${sanitizedHtml},
           selected_headers = selected_headers || ${storableValue(selectedHeaders(headers))}::jsonb,
           protocol_facts = ${protocolFacts}::jsonb,

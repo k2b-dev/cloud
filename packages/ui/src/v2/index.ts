@@ -143,6 +143,9 @@ export { FilterBar, type FilterBarProps, type FilterBarViews, ListOrder, type Li
 export { HeadSearch } from "./head-search";
 // A year of days as a picture: what happened per day, in tones of one colour.
 export { Heat, type HeatDay, type HeatProps } from "./heat";
+// spot illustrations above the sentence of a main page's Empty or Failed: a module of its own, so a page without one
+// loads none of them
+export { Illustration, type IllustrationName, type IllustrationProps } from "./illustration";
 export {
   Band,
   type BandProps,
@@ -231,6 +234,7 @@ export { PaneName, type PaneNameProps } from "./pane-name";
 export { Popover, type PopoverPanelProps, type PopoverProps, type PopoverTipProps } from "./popover";
 // Reactions to a thing: a chip per emoji with its count, and "+".
 export { type Reaction, type ReactionChoices, type ReactionPicker, Reactions, type ReactionsProps } from "./reactions";
+export { SectionSearch, type SectionSearchProps } from "./section-search";
 // a few values side by side, one chosen (a format, a unit): a module of its own, so a page without it loads none of it
 export { SegmentedControl, type SegmentedControlProps, type SegmentOption } from "./segmented";
 // The floating bar of what is chosen in a list: its count, its deeds, "…" and "Aufheben".

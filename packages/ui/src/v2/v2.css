@@ -2345,6 +2345,36 @@
   align-items: center;
   margin-right: -8px;
 }
+/* The search of a section's head (`SectionSearch`): its magnifier stands at the start of the head's end; open, its field
+   lies over the head's row from the head's text edge to its end, as high as a control, on the section's surface, so
+   the head keeps its height and nothing below moves. */
+.k2-ui .k2-sh {
+  position: relative;
+}
+.k2-ui .k2-sh-search {
+  display: flex;
+}
+.k2-ui .k2-sh-search-field {
+  position: absolute;
+  z-index: 1;
+  inset: 8px calc(var(--k2-edge) - 8px) 0 var(--k2-edge);
+  display: flex;
+  align-items: center;
+  background: var(--k2-surface);
+}
+.k2-ui .k2-sh-search-field > .k2-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* "Clear" is its own: the browser's second cross stays away */
+.k2-ui .k2-sh-search-field input::-webkit-search-cancel-button {
+  display: none;
+}
+/* what the open field covers is out of sight and out of the keyboard's way, in its place, so nothing moves: the
+   head's symbol, title, count and note, its deeds, the fold and the magnifier, never the field's own parts */
+.k2-ui .k2-sh:has(> .k2-sh-end > .k2-sh-search[data-open]) :is(h2, h3, .k2-icon, .k2-stile, .k2-sh-count, .k2-sh-meta, .k2-btn):not(.k2-sh-search-field *) {
+  visibility: hidden;
+}
 /* A section that can fold: its content stands in a body without a box of its own, so its rhythm and lines are those of
    any section; folded, the body is out of the page and the head stands alone above the section's line. The chevron
    points down while the section is open and turns while it is folded. */
@@ -8227,6 +8257,201 @@
   }
 }
 
+/* A head that scrolls away (`Pane headScrolls`; mockup warenfluss/waren-app-grob v46, approved as a v2 pattern on
+   03.12.): the record's head stands first in the column and scrolls with it; its line (56 px, 44 on the phone) stands
+   over the pane's top, unseen and out of reach until no more of the head is in sight than the line covers
+   (`data-head-rolled`, pane-head-scroll.ts), and then fades in, 140 ms, without moving anything; the head's tabs stick
+   under the line.
+   The head keeps the height it has as a fixed head: the tabs follow the block instead of standing on its edge. */
+.k2-ui .k2-pane[data-head-scrolls] {
+  position: relative;
+  --k2-head-line: var(--k2-h-head);
+  /* where the tabs stick: under the line, less what stands above the column (a way back on a wide screen) */
+  --k2-head-stick: var(--k2-head-line);
+}
+.k2-ui .k2-pane[data-head-scrolls][data-wide-back] {
+  --k2-head-stick: calc(var(--k2-head-line) - var(--k2-h-tabs));
+}
+/* the focus never lands behind the line or the tabs */
+.k2-ui .k2-pane[data-head-scrolls] > .k2-scroll {
+  scroll-padding-top: var(--k2-head-stick);
+}
+.k2-ui .k2-pane[data-head-scrolls] > .k2-scroll:has(> [data-slot="head"] > .k2-ohead-tabs) {
+  scroll-padding-top: calc(var(--k2-head-stick) + 36px);
+}
+.k2-ui .k2-pane[data-head-scrolls] > .k2-scroll > [data-slot="head"] > :is(.k2-ohead, .k2-ohead-tabs) {
+  flex: none;
+}
+.k2-ui .k2-ohead:has(+ .k2-ohead-tabs[data-sticks]) {
+  padding-bottom: 10px;
+  border-bottom: 0;
+}
+.k2-ui .k2-ohead-tabs[data-sticks] {
+  position: sticky;
+  top: var(--k2-head-stick);
+  z-index: 2;
+  height: 36px;
+  margin: 0;
+  padding: 0 var(--k2-edge);
+  background: var(--k2-app-tint);
+  /* the head's line, inside: the open tab's mark lies on it as before */
+  box-shadow: inset 0 -1px var(--k2-line);
+}
+.k2-ui .k2-ohead[data-sign] + .k2-ohead-tabs[data-sticks] {
+  padding-left: calc(var(--k2-edge) + 54px);
+}
+.k2-ui .k2-ohead-line {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 3;
+  box-sizing: border-box;
+  height: var(--k2-head-line);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 0 var(--k2-edge);
+  background: var(--k2-app-tint);
+  /* unseen it is out of reach as well (and `inert` from the server on): it goes once its fade has ended */
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 140ms ease,
+    visibility 0s linear 140ms;
+}
+/* without tabs under it, the line ends on the head's line */
+.k2-ui [data-slot="head"]:not(:has(> .k2-ohead-tabs)) > .k2-ohead-line {
+  box-shadow: inset 0 -1px var(--k2-line);
+}
+.k2-ui .k2-pane[data-head-rolled] > .k2-scroll > [data-slot="head"] > .k2-ohead-line {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+  transition:
+    opacity 140ms ease,
+    visibility 0s;
+}
+/* a line that holds the focus of an open overlay (its menu, its dialog) stays within reach until the overlay gives it
+   back, also when the head has come back meanwhile (pane-head-scroll.ts) */
+.k2-ui .k2-pane[data-head-held] > .k2-scroll > [data-slot="head"] > .k2-ohead-line {
+  visibility: visible;
+}
+@media (prefers-reduced-motion: reduce) {
+  .k2-ui .k2-ohead-line,
+  .k2-ui .k2-pane[data-head-rolled] > .k2-scroll > [data-slot="head"] > .k2-ohead-line {
+    transition: none;
+  }
+}
+/* the sign in the 40 px of the head's sign, so the name and the tabs start on one edge */
+.k2-ui .k2-ohead-line > :is(.k2-av, .k2-mk) {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-inline: 6px 10px;
+  font-size: 11px;
+}
+.k2-ui .k2-ohead-line > .k2-mk {
+  border-radius: 7px;
+}
+.k2-ui .k2-ohead-line > .k2-mk > .k2-icon {
+  font-size: 16px;
+}
+.k2-ui .k2-ohead-line-name {
+  flex: 0 1 auto;
+  min-width: 6ch;
+  max-width: 60%;
+  font: 600 15px/20px var(--k2-font);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.k2-ui .k2-ohead-line-sign {
+  flex: none;
+  display: grid;
+  color: var(--k2-warn-ink);
+}
+.k2-ui .k2-ohead-line-sign[data-tone="bad"] {
+  color: var(--k2-bad);
+}
+.k2-ui .k2-ohead-line-sign > .k2-icon {
+  font-size: 16px;
+}
+/* the quiet line and the facts as far as they fit: what has no room goes whole, from the last (a second row of
+   their own that the line does not show); the name and the deeds stay */
+.k2-ui .k2-ohead-line-facts {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 20px;
+  height: 20px;
+  overflow: hidden;
+  margin-left: 4px;
+}
+.k2-ui .k2-ohead-line-fact {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
+  white-space: nowrap;
+}
+.k2-ui .k2-ohead-line-meta {
+  font: var(--k2-t-meta);
+  color: var(--k2-muted);
+}
+.k2-ui .k2-ohead-line-label {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-ohead-line-value {
+  font: var(--k2-t-row);
+  font-weight: 500;
+}
+/* the pane's way back, where the pane shows one: the line stands over it */
+.k2-ui .k2-ohead-line-back {
+  display: none;
+}
+.k2-ui .k2-pane[data-wide-back] .k2-ohead-line-back {
+  display: contents;
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-pane[data-head-scrolls] {
+    --k2-head-line: var(--k2-h-tabs);
+  }
+  /* on the phone the line takes the place of the way back: one bar, never two */
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) {
+    --k2-head-stick: 0px;
+  }
+  .k2-ui .k2-ohead:has(+ .k2-ohead-tabs[data-sticks]) {
+    padding-bottom: 12px;
+  }
+  .k2-ui .k2-ohead[data-sign] + .k2-ohead-tabs[data-sticks] {
+    padding-left: var(--k2-edge);
+  }
+  .k2-ui .k2-ohead-line {
+    gap: 4px;
+    padding-left: 4px;
+    box-shadow: inset 0 -1px var(--k2-line);
+  }
+  .k2-ui .k2-ohead-line > :is(.k2-av, .k2-mk, .k2-ohead-line-facts) {
+    display: none;
+  }
+  .k2-ui .k2-ohead-line-name {
+    max-width: none;
+  }
+  .k2-ui .k2-ohead-line-back {
+    display: contents;
+  }
+  /* one way back: the line's close × gives way to its way back, as the head's does */
+  .k2-ui .k2-pane:has(> .k2-pane-back) .k2-ohead-line-end > [data-closes] {
+    display: none;
+  }
+}
+.k2-ui .k2-ohead-line:not(:has(> .k2-ohead-line-back)) {
+  padding-left: var(--k2-edge);
+}
+
 /* Record: the identity in a head */
 .k2-ui .k2-record-name {
   font: var(--k2-t-lead);
@@ -10473,7 +10698,8 @@
   /* a detail with its way back has one way back: its head's close x (`Button closes`) leaves the head here; a sheet
      keeps its x and the workspace's head behind it, as its way back gives way instead */
   .k2-ui .k2-pane[data-detail]:not([data-phone="sheet"]):has(> .k2-pane-back) > [data-slot="head"] > .k2-bar > .k2-bar-end > [data-closes],
-  .k2-ui .k2-pane[data-detail]:not([data-phone="sheet"]):has(> .k2-pane-back) > [data-slot="head"] > .k2-ohead > .k2-ohead-top > .k2-ohead-end > [data-closes] {
+  .k2-ui .k2-pane[data-detail]:not([data-phone="sheet"]):has(> .k2-pane-back) > [data-slot="head"] > .k2-ohead > .k2-ohead-top > .k2-ohead-end > [data-closes],
+  .k2-ui .k2-pane[data-detail]:not([data-phone="sheet"]):has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead > .k2-ohead-top > .k2-ohead-end > [data-closes] {
     display: none;
   }
   /* while a detail with its way back is the page, the head of the workspace (its views) gives way: the way back is
@@ -11286,6 +11512,140 @@
 .k2-ui .k2-sign[data-tone="warn"] {
   background: var(--k2-warn-tint);
   color: var(--k2-warn-ink);
+}
+/* With an illustration (a main page that is empty, failed or opened for the first time, approved set "Spot-Illustrationen
+   v3"): the picture, a title, one sentence and the way out stand in the middle of the place, across and in the
+   height, as a control of full height; the place grows with taller content, so nothing is cut away above. */
+.k2-ui .k2-state:has(> .k2-ill) {
+  flex: 1 0 auto;
+  align-self: stretch;
+  align-items: center;
+  justify-content: center;
+  max-width: none;
+  padding: 32px var(--k2-edge) 48px;
+  text-align: center;
+}
+.k2-ui .k2-state:has(> .k2-ill) > .k2-ill {
+  margin-bottom: 4px;
+}
+.k2-ui .k2-state-title {
+  font: var(--k2-t-lead);
+  color: var(--k2-text);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.k2-ui .k2-state:has(> .k2-ill) > .k2-state-text {
+  max-width: 340px;
+  font: var(--k2-t-body);
+  color: var(--k2-muted);
+}
+.k2-ui .k2-state:has(> .k2-ill) > .k2-btn,
+.k2-ui .k2-state:has(> .k2-ill) > .k2-state-ways {
+  margin-top: 8px;
+}
+.k2-ui .k2-state:has(> .k2-ill) > .k2-btn,
+.k2-ui .k2-state:has(> .k2-ill) > .k2-state-ways > .k2-btn {
+  height: var(--k2-h-control);
+}
+.k2-ui .k2-state:has(> .k2-ill) > .k2-state-ways {
+  justify-content: center;
+}
+@media not all and (min-width: 768px) {
+  /* on the phone it stands a little above the middle, clear of a floating button */
+  .k2-ui .k2-state:has(> .k2-ill) {
+    padding-bottom: 80px;
+  }
+  /* the main action the floating button repeats (`Empty action floats`) leaves the state, as it leaves a head: one main
+     action per screen; ways with nothing else leave with it */
+  .k2-ui .k2-state-ways > [data-floats],
+  .k2-ui .k2-state-ways:not(:has(> :not([data-floats]))) {
+    display: none;
+  }
+}
+/* Spot illustration: 160 × 120 at 1:1, never stretched. Five roles, each mixed from the app's colour (the blue of v2
+   without one) in the theme's surface and line: tint (front shapes), back (back shapes and marks, stronger), paper
+   (sheets), line (every contour) and the accent, the app's ink as text, for the one strong element. */
+.k2-ui .k2-ill {
+  --k2-ill-hue: var(--k2-app, var(--k2-blue));
+  --k2-ill-tint: color-mix(in srgb, var(--k2-ill-hue) 8%, var(--k2-surface));
+  --k2-ill-back: color-mix(in srgb, var(--k2-ill-hue) 16%, var(--k2-surface));
+  --k2-ill-line: color-mix(in srgb, var(--k2-ill-hue) 25%, var(--k2-line));
+  /* the strong element: the strongest neutral ink, which keeps its contrast everywhere; with relative colours, the
+     app's ink held to 3:1 (below) */
+  --k2-ill-ink: var(--k2-text);
+  display: block;
+  flex: none;
+  width: 160px;
+  height: 120px;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+@media screen {
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-ill,
+  .k2-ui.dark .k2-ill,
+  .k2-ui[data-theme="dark"] .k2-ill {
+    --k2-ill-tint: color-mix(in srgb, var(--k2-ill-hue) 12%, var(--k2-surface));
+    --k2-ill-back: color-mix(in srgb, var(--k2-ill-hue) 24%, var(--k2-surface));
+    --k2-ill-line: color-mix(in srgb, var(--k2-ill-hue) 40%, var(--k2-line));
+  }
+}
+.k2-ui .k2-ill-back {
+  fill: var(--k2-ill-back);
+}
+.k2-ui .k2-ill-tint {
+  fill: var(--k2-ill-tint);
+}
+.k2-ui .k2-ill-front {
+  fill: var(--k2-ill-tint);
+  stroke: var(--k2-ill-line);
+  stroke-width: 2;
+}
+.k2-ui .k2-ill-paper {
+  fill: var(--k2-surface);
+  stroke: var(--k2-ill-line);
+  stroke-width: 2;
+}
+.k2-ui .k2-ill-edge {
+  stroke: var(--k2-ill-line);
+  stroke-width: 2;
+}
+.k2-ui .k2-ill-text {
+  stroke: var(--k2-ill-line);
+  stroke-width: 3;
+}
+.k2-ui .k2-ill-dot {
+  fill: var(--k2-ill-line);
+}
+.k2-ui .k2-ill-accent {
+  stroke: var(--k2-ill-ink);
+  stroke-width: 4;
+}
+.k2-ui .k2-ill-spark {
+  fill: var(--k2-ill-ink);
+}
+/* The one strong element keeps 3:1 against the surface and the tints it stands on with any app colour, also a yellow,
+   an ochre or a pale grey that an app sets alone, without the platform's readable ink: its lightness is held at most
+   0.55 in light and at least 0.72 in dark (OKLCH), hue and chroma stay the app's. Measured in illustration.browser.test.
+   A browser without relative colours draws it in the strongest neutral ink, --k2-text. */
+@supports (color: oklch(from red l c h)) {
+  .k2-ui .k2-ill {
+    --k2-ill-ink: oklch(from var(--k2-app-text) min(l, 0.55) c h);
+  }
+  @media screen {
+    .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-ill,
+    .k2-ui.dark .k2-ill,
+    .k2-ui[data-theme="dark"] .k2-ill {
+      --k2-ill-ink: oklch(from var(--k2-app-text) max(l, 0.72) c h);
+    }
+  }
+}
+/* Forced colours: the picture is decoration and its tones would merge into one system colour; it leaves, and the
+   title, the sentence and the way out stand alone in the system's colours. */
+@media (forced-colors: active) {
+  .k2-ui .k2-ill {
+    display: none;
+  }
 }
 /* Loading: square placeholders, each exactly one text line of its place high (20 in a row, 16 for a quiet line), so a
    placeholder row is as high as the row that replaces it; the bar of 12 px sits in the middle of that line */
