@@ -104,7 +104,7 @@ const paints = (page: Page, scope: string) =>
       return roles;
     });
 
-test("every role has a colour in light and dark, follows the app's colour, and the strong element stands 3:1 apart", async () => {
+test("every role has a colour in light and dark, and follows the app's colour", async () => {
   const motif = names.map(art).join("");
   await withPage(
     `<div class="k2-ui" id="light">${motif}</div>
