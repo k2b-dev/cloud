@@ -214,7 +214,7 @@ describe("Grids v2 › bases", () => {
     try {
       const calls = await api(tab, () => ({}));
       const zone = tab.getByRole("group", { name: "Gefahrenbereich" });
-      expect(await zone.innerText()).toContain("Löscht die Base mit ihren 6 Tabellen und allen Datensätzen darin.");
+      expect(await zone.innerText()).toContain("Verschiebt die Base mit ihren 6 Tabellen und allen Datensätzen darin in den Papierkorb.");
       await zone.getByRole("button", { name: "Base löschen" }).click();
       const question = tab.getByRole("alertdialog", { name: "Werkstatt löschen?" });
       await question.getByRole("button", { name: "Abbrechen" }).click();

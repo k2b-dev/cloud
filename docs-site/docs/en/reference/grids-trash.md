@@ -10,9 +10,49 @@ updated: 2026-12-03
 
 # Grids v2 trash contract
 
-The Grids v2 delete endpoints move drafts and bases to the trash. Explicit
-trash reads, recovery and permanent deletion use the internal services below;
-this page does not announce additional HTTP routes or UI controls.
+The Grids v2 delete endpoints move drafts and bases to the trash. Open
+**Trash** in the base sidebar to list deleted drafts, choose their table and
+restore them. The **Drafts** and **Deleted bases** tabs switch between the
+two lists. The drafts tab keeps table selection in a menu below it.
+**Deleted bases** remains reachable when no active base remains. Each entry names who deleted it and
+when. Manage grants access to **Delete permanently**, which asks for
+confirmation and remains unavailable without a working retention guard.
+
+## HTTP routes
+
+All routes below are relative to `/api/grids/v2/trash`, require authentication
+and return 404 when `grids.v2_preview` is disabled. Normal resource readers
+continue to exclude deleted entries.
+
+| Method and path | Permission | Input |
+| --- | --- | --- |
+| `GET /bases` | Read on each returned base | `after`, `limit` query |
+| `GET /bases/:id` | Read | — |
+| `POST /bases/:id/restore` | Manage | JSON `{ deletionId }` |
+| `DELETE /bases/:id` | Manage | `deletionId` query |
+| `GET /bases/:id/tables/:table/records` | Read | `after`, `limit` query |
+| `GET /bases/:id/tables/:table/records/:record` | Read | — |
+| `POST /bases/:id/tables/:table/records/:record/restore` | Write | JSON `{ revision }` |
+| `DELETE /bases/:id/tables/:table/records/:record` | Manage | `revision` query |
+
+Lists return `{ entries, next }`. Base pages also return a batched `people`
+map; record entries include their actor names. `next` is an exclusive opaque
+cursor. The UI requests at most 100 entries per page and keeps the selected
+table and cursor in its URL. Draft trash lives at
+`/app/grids/v2/:id/-/papierkorb`; the `-` segment cannot be a table name.
+Deleted bases live at `/app/grids/v2/papierkorb`; the optional `base` and
+`table` queries preserve the drafts tab's return destination. That destination
+enforces its own access checks.
+Mutation inputs come from the displayed entry;
+a stale revision or deletion UUID returns 409. Authentication returns 401,
+insufficient access 403, unavailable entries 404 and unavailable storage or
+purge guards 503. Restoration can return a rule refusal with its current
+record or field details.
+
+Failures stay visible with refresh and retry actions. After a successful
+mutation, the UI reads the authorized page again. An interrupted base purge
+returns `PURGE_PENDING` (409): continue with the same deletion UUID; once
+purging has started the base cannot be restored.
 
 ## Delete and recover
 

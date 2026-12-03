@@ -1,0 +1,306 @@
+import { mutation, query } from "@k2b/stdlib/solid";
+import {
+  Bar,
+  Button,
+  Dialog,
+  Empty,
+  Failed,
+  List,
+  Loading,
+  Menu,
+  Nav,
+  Notice,
+  Pane,
+  Prose,
+  Row,
+  Tabs,
+  Text,
+  useLocale,
+  Workspace,
+} from "@k2b/ui/v2";
+import { createMemo, createSignal, For, Show } from "solid-js";
+import GridsV2Frame, { TRASH } from "../_frame/GridsV2Frame";
+import type { BaseLink, BaseView } from "../bases/api";
+import { frameBase } from "../bases/frame-base";
+import { basesMessages } from "../bases/messages";
+import { GRIDS_V2_BASE, v2Paths } from "../paths";
+import { dateText } from "../record-values";
+import { changeTrash, readBaseTrash, readRecordTrash, TrashError } from "./api";
+import { trashMessages } from "./messages";
+import type { TrashEntry, TrashTable, TrashView } from "./model";
+
+export type TrashScreenProps = {
+  base?: BaseView;
+  bases: BaseLink[];
+  draftsBase?: string;
+  draftsTable?: string;
+  table?: TrashTable;
+  page: TrashView | null;
+  after?: string;
+  timeZone: string;
+};
+
+/** SSR supplies one page; the address owns table/cursor and every mutation keeps its revision/deletion fence. */
+export default function TrashScreen(props: TrashScreenProps) {
+  const locale = useLocale();
+  const t = () => trashMessages.resolve([locale()]).t;
+  const [enabled, setEnabled] = createSignal(props.page !== null);
+  const [success, setSuccess] = createSignal<{ entry: TrashEntry; operation: "restore" | "purge" }>();
+  const [writeFailure, setWriteFailure] = createSignal<{ name: string; error: unknown; retry: () => Promise<unknown> }>();
+  const source = () => `${props.base?.id ?? "bases"}/${props.table?.name ?? ""}/${props.after ?? ""}`;
+  const items = query.create({
+    source,
+    initial: { source: source(), data: props.page },
+    enabled,
+    load: (_source, { abortSignal }) =>
+      props.base && !props.table
+        ? Promise.resolve({ entries: [], next: null })
+        : props.base && props.table
+          ? readRecordTrash(props.base.id, props.table, props.base.permission, props.after, abortSignal)
+          : readBaseTrash(props.after, abortSignal),
+  });
+  const readFailed = createMemo<boolean>((failed) => !!items.error() || (items.refreshing() && failed), false);
+  const retryRead = () => {
+    setEnabled(true);
+    void items.refresh();
+  };
+  const actions = mutation.keyed((_id: string) => ({
+    onBefore: async (intent: { entry: TrashEntry; operation: "restore" | "purge" }, { cancel }) => {
+      const { entry, operation } = intent;
+      if (
+        operation === "purge" &&
+        !(await Dialog.confirm({
+          title: t().purgeQuestion({ name: entry.name }),
+          description: props.base ? t().purgeRecord : t().purgeBase,
+          confirm: t().purge,
+          cancel: t().cancel,
+          danger: true,
+        }))
+      )
+        return cancel();
+      return intent;
+    },
+    mutation: (
+      { entry, operation }: { entry: TrashEntry; operation: "restore" | "purge" },
+      { abortSignal }: { abortSignal: AbortSignal },
+    ) => changeTrash(props.base?.id, props.table?.name, entry, operation, abortSignal),
+    onSuccess: (_done, context) => {
+      if (!context) return;
+      setWriteFailure(undefined);
+      setSuccess(context);
+      void items.refresh();
+    },
+    onError: (error, context, run) => {
+      setWriteFailure({ name: context?.entry.name ?? t().trash, error, retry: run.retry });
+      void items.refresh();
+    },
+  }));
+  const errorText = (error: unknown) => {
+    if (!(error instanceof TrashError)) return t().writeFailed;
+    if (error.code === "PURGE_PENDING") return t().pending;
+    if (error.code === "PURGE_GUARD_UNAVAILABLE") return t().guard;
+    if (error.status === 403) return t().forbidden;
+    if (error.status === 409) return /HOLD|RETENTION/.test(error.code) ? t().held : t().changed;
+    return error.status === 404 ? t().changed : t().writeFailed;
+  };
+  const draftsBase = () => props.base?.id ?? props.draftsBase ?? props.bases[0]?.id;
+  const draftsTable = () => props.table?.name ?? props.draftsTable;
+  const draftsPath = () => {
+    const base = draftsBase();
+    return base ? v2Paths.trash(base, draftsTable()) : GRIDS_V2_BASE;
+  };
+  const tableItems = () => {
+    const base = props.base;
+    return base
+      ? base.tables.map((table) => ({
+          label: table.label,
+          href: v2Paths.trash(base.id, table.name),
+          page: table.name === props.table?.name,
+        }))
+      : [];
+  };
+  const path = (after?: string) =>
+    props.base ? v2Paths.trash(props.base.id, props.table?.name, after) : v2Paths.trashBases(after, draftsBase(), draftsTable());
+  const entryHref = (entry: TrashEntry) =>
+    props.base && props.table ? v2Paths.record(props.base.id, props.table.name, entry.id) : v2Paths.base(entry.id);
+  const body = () => (
+    <Pane
+      label={t().trash}
+      print
+      head={
+        <Bar
+          start={
+            <Tabs
+              label={t().trash}
+              items={[
+                { label: t().drafts, href: draftsPath(), current: !!props.base },
+                { label: t().bases, href: v2Paths.trashBases(undefined, draftsBase(), draftsTable()), current: !props.base },
+              ]}
+            />
+          }
+        />
+      }
+      status={
+        props.base ? (
+          <Bar
+            start={
+              <Menu label={t().table} disabled={!props.base.tables.length} items={tableItems()}>
+                {props.base.tables.find((table) => table.name === props.table?.name)?.label ?? t().table}
+              </Menu>
+            }
+          />
+        ) : undefined
+      }
+    >
+      <Prose>
+        <Text type="meta">{props.base ? t().draftHint : t().basesHint}</Text>
+      </Prose>
+      <Show when={success()}>
+        {(done) => (
+          <Notice
+            tone="note"
+            title={done().operation === "restore" ? t().restored({ name: done().entry.name }) : t().purged({ name: done().entry.name })}
+            actions={done().operation === "restore" ? [{ label: t().open, href: entryHref(done().entry) }] : undefined}
+          >
+            {""}
+          </Notice>
+        )}
+      </Show>
+      <Show when={writeFailure()}>
+        {(failure) => (
+          <Notice
+            tone="bad"
+            title={t().actionFailed({ name: failure().name })}
+            actions={[
+              { label: t().refresh, icon: "refresh", onClick: retryRead },
+              { label: t().retry, onClick: () => void failure().retry() },
+            ]}
+          >
+            {errorText(failure().error)}
+          </Notice>
+        )}
+      </Show>
+      <Show when={items.data() && readFailed()}>
+        <Notice tone="bad" title={t().failed} actions={[{ label: t().retry, onClick: retryRead }]}>
+          {""}
+        </Notice>
+      </Show>
+      <Show
+        when={props.base && !props.table}
+        fallback={
+          <Show
+            when={items.data()}
+            fallback={
+              items.loading() || items.refreshing() ? (
+                <Loading rows={3} lines={2} lead="mark" />
+              ) : (
+                <Failed text={t().failed} onRetry={retryRead} />
+              )
+            }
+          >
+            {(page) => (
+              <>
+                <Show when={page().entries.length} fallback={<Empty icon="trash" text={t().empty} />}>
+                  <List label={props.base ? t().records : t().bases}>
+                    <For each={page().entries}>
+                      {(entry) => {
+                        const action = actions(entry.id);
+                        const by = () =>
+                          entry.person?.name && entry.person.name !== entry.deletedBy
+                            ? entry.person.name
+                            : entry.deletedBy.startsWith("service_account:")
+                              ? t().machine
+                              : t().unknown;
+                        return (
+                          <Row
+                            strong
+                            mark={{ icon: entry.icon, color: entry.color }}
+                            lines={[entry.name, t().deleted({ at: dateText(entry.deletedAt, locale(), true, props.timeZone), by: by() })]}
+                            states={entry.purgeStarted ? <Text type="meta">{t().pending}</Text> : undefined}
+                            end={
+                              <>
+                                <Show when={entry.restore}>
+                                  <Button
+                                    icon="restore"
+                                    label={`${t().restore}: ${entry.name}`}
+                                    variant="text"
+                                    mutation={action}
+                                    action={() => action.mutate({ entry, operation: "restore" })}
+                                    failed={false}
+                                  />
+                                </Show>
+                                <Show when={entry.purge}>
+                                  <Menu
+                                    label={`${t().more}: ${entry.name}`}
+                                    disabled={action.loading()}
+                                    items={[
+                                      {
+                                        label: t().purge,
+                                        icon: "trash",
+                                        danger: true,
+                                        disabled: action.loading(),
+                                        onClick: () => void action.mutate({ entry, operation: "purge" }),
+                                      },
+                                    ]}
+                                  />
+                                </Show>
+                              </>
+                            }
+                          />
+                        );
+                      }}
+                    </For>
+                  </List>
+                </Show>
+                <Show when={props.after || page().next}>
+                  <Bar
+                    start={
+                      props.after ? (
+                        <Button variant="text" href={path()}>
+                          {t().first}
+                        </Button>
+                      ) : undefined
+                    }
+                    end={
+                      page().next ? (
+                        <Button variant="text" href={path(page().next ?? undefined)}>
+                          {t().next}
+                        </Button>
+                      ) : undefined
+                    }
+                  />
+                </Show>
+              </>
+            )}
+          </Show>
+        }
+      >
+        <Empty icon="table" text={t().noTables} />
+      </Show>
+    </Pane>
+  );
+  return props.base ? (
+    <GridsV2Frame base={frameBase(props.base, basesMessages.resolve([locale()]).t.tables)} bases={props.bases} current={TRASH}>
+      {body()}
+    </GridsV2Frame>
+  ) : (
+    <Workspace
+      sidebar={
+        <Nav
+          title="Grids"
+          icon="table"
+          groups={[
+            {
+              items: [
+                { label: t().overview, icon: "arrow-left", href: GRIDS_V2_BASE },
+                { label: t().bases, icon: "trash", current: true, href: v2Paths.trashBases() },
+              ],
+            },
+          ]}
+        />
+      }
+    >
+      {body()}
+    </Workspace>
+  );
+}

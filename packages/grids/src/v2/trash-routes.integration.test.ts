@@ -1,0 +1,194 @@
+import { afterAll, beforeAll, describe, expect, setSystemTime } from "bun:test";
+import { sql } from "@k2b/cloud";
+import { ServiceAccountSchema } from "@k2b/cloud/contracts";
+import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
+import { serviceAccountCredentials } from "@k2b/cloud/services";
+import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
+import { ok, type Result } from "@k2b/stdlib";
+import { Hono } from "hono";
+import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
+import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
+import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import v2TrashApi from "../api/v2-trash";
+import { gridsCapabilities } from "../capabilities";
+import { applySchema } from "../engine/schema-change";
+import { testUuid } from "../integration-test-utils";
+import type { BaseCaller } from "./access";
+import { createBase, deleteBase, getTrashedBase, openEngine } from "./bases";
+import { PlatformHost } from "./platform-store";
+import { createRecord, deleteRecord, getTrashedRecord } from "./records";
+import { installPurgeGuard } from "./trash-contracts";
+import { trashBasesPage, trashBasesScreenPage, trashRecordsPage } from "./trash-views";
+
+const routeTest = testFor("database", "valkey", "rsql");
+const must = <T>(result: Result<T>): T => {
+  if (!result.ok) throw new Error(result.error.message);
+  return result.data;
+};
+const router = new Hono().route("/api/grids/v2/trash", v2TrashApi);
+
+describe("Grids v2 trash HTTP", () => {
+  let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
+  const accountId = crypto.randomUUID();
+  const account = ServiceAccountSchema.parse({
+    id: accountId,
+    name: "Trash API fixture",
+    kind: "standalone",
+    status: "active",
+    delegatedUserId: null,
+    appId: null,
+    resourceType: null,
+    resourceId: null,
+    createdBy: null,
+    createdAt: "2026-12-03T12:00:00Z",
+  });
+  const caller: BaseCaller = {
+    actor: { kind: "service_account", serviceAccount: account, delegatedUser: null, scopes: ["grids:admin"] },
+    accessSubject: { type: "service_account", serviceAccountId: accountId },
+  };
+  const tokens = new Map<string, string>();
+  const ids: string[] = [];
+  beforeAll(async () => {
+    if (!testInfra.database || !testInfra.rsql || !testInfra.valkey) return;
+    setSystemTime(new Date("2026-12-03T12:00:00Z"));
+    database = await useMigratedDatabase("grids_v2_trash_routes");
+    clearProcessApplicationId();
+    bindProcessApplicationId("grids");
+    createAppEventTestHarness("grids", gridsCapabilities);
+    await sql`INSERT INTO auth.service_accounts(id,name,kind) VALUES(${accountId}::uuid,'Trash API fixture','standalone')`;
+    const url = new URL(requireInfraUrl("rsql"));
+    await writeKey("rsql.url", url.toString().replace(/\/+$/, ""));
+    await writeKey("rsql.api_token", process.env.RSQL_API_TOKEN ?? "cloud-code-test-token");
+    await writeKey("rsql.allowed_targets", [url.hostname]);
+    await writeKey("grids.v2_preview", true);
+    await invalidateSettingsCache(["rsql.url", "rsql.api_token", "rsql.allowed_targets", "grids.v2_preview"]);
+    for (const scope of ["read", "write", "admin"])
+      tokens.set(
+        scope,
+        must(await serviceAccountCredentials.createApiToken({ serviceAccountId: accountId, name: scope, scopes: [`grids:${scope}`] }))
+          .token,
+      );
+  }, 120_000);
+  afterAll(async () => {
+    installPurgeGuard();
+    if (database) {
+      const host = new PlatformHost(async () => 64 * 1024 * 1024);
+      for (const id of ids) await host.remove(id).catch(() => undefined);
+      clearProcessApplicationId();
+      await database.drop();
+      setSystemTime();
+    }
+  }, 120_000);
+  const request = (scope: string, path: string, method = "GET", body?: unknown) =>
+    router.request(`/api/grids/v2/trash${path}`, {
+      method,
+      headers: {
+        authorization: `Bearer ${tokens.get(scope)}`,
+        "x-forwarded-for": uniqueCallerAddress(),
+        "content-type": "application/json",
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  const fixture = async () => {
+    const base = must(await createBase({ name: "Trash API" }, caller));
+    ids.push(base.id);
+    const engine = must(await openEngine(base.id));
+    await applySchema(
+      engine,
+      { id: `service_account:${accountId}` },
+      { version: 1, tables: [{ name: "entries", label: "Entries", fields: [{ name: "title", type: "text" }], rules: {} }] },
+      { expectVersion: 1, backupName: "trash_api_fixture" },
+    );
+    const record = must(await createRecord(base.id, "entries", { title: "Draft" }, caller));
+    const id = String(record.record.id);
+    must(await deleteRecord(base.id, "entries", id, { revision: Number(record.record.revision) }, caller));
+    const trashed = must(await getTrashedRecord(base.id, "entries", id, caller));
+    return { base: base.id, id, revision: Number(trashed.record.revision), path: `/bases/${base.id}/tables/entries/records` };
+  };
+
+  routeTest("real token routes enforce Read, Write and Manage and retain the purge guard", async () => {
+    const item = await fixture();
+    expect((await request("read", `${item.path}?limit=1`)).status).toBe(200);
+    expect((await request("read", `${item.path}/${item.id}/restore`, "POST", { revision: item.revision })).status).toBe(403);
+    expect((await request("write", `${item.path}/${item.id}?revision=${item.revision}`, "DELETE")).status).toBe(403);
+    installPurgeGuard();
+    const refused = await request("admin", `${item.path}/${item.id}?revision=${item.revision}`, "DELETE");
+    expect(refused.status).toBe(503);
+    expect(await refused.json()).toMatchObject({ code: "PURGE_GUARD_UNAVAILABLE" });
+    expect((await request("write", `${item.path}/${item.id}/restore`, "POST", { revision: item.revision })).status).toBe(200);
+    expect((await request("admin", `${item.path}/${item.id}/restore`, "POST", { revision: item.revision })).status).toBe(404);
+  });
+
+  routeTest("record pagination and revision fences survive HTTP and allow a guarded purge", async () => {
+    const item = await fixture();
+    const next = must(await createRecord(item.base, "entries", { title: "Second" }, caller));
+    must(await deleteRecord(item.base, "entries", String(next.record.id), { revision: Number(next.record.revision) }, caller));
+    const first = await request("read", `${item.path}?limit=1`);
+    const page = await first.json();
+    expect(page.entries).toHaveLength(1);
+    expect(typeof page.next).toBe("string");
+    const following = await request("read", `${item.path}?limit=1&after=${encodeURIComponent(page.next)}`);
+    expect((await following.json()).entries).toHaveLength(1);
+    expect((await request("read", `${item.path}?limit=1001`)).status).toBe(400);
+    expect((await request("read", `${item.path}?after=invalid`)).status).toBe(400);
+    expect((await request("write", `${item.path}/${item.id}/restore`, "POST", { revision: item.revision - 1 })).status).toBe(409);
+    installPurgeGuard(async () => ok());
+    expect((await request("admin", `${item.path}/${item.id}?revision=${item.revision}`, "DELETE")).status).toBe(200);
+    expect((await request("read", `${item.path}/${item.id}`)).status).toBe(404);
+    installPurgeGuard();
+  });
+
+  routeTest("base trash names actors in a batch, requires Manage and fences the deletion stamp", async () => {
+    const item = await fixture();
+    must(await deleteBase(item.base, caller));
+    const deleted = must(await getTrashedBase(item.base, caller));
+    const meter = await meterSql();
+    try {
+      const statements = await meter.during(async () => {
+        const page = must(await trashBasesPage(caller, { limit: 1 }));
+        expect(page.entries).toHaveLength(1);
+        expect(page.people[`service_account:${accountId}`]?.name).toBe("Trash API fixture");
+      });
+      expect(statements).toHaveLength(2);
+      const screen = await meter.during(async () => {
+        const view = must(await trashBasesScreenPage(caller, { limit: 1 }));
+        expect(view.page.entries).toHaveLength(1);
+        expect(view.bases.length).toBeLessThanOrEqual(1);
+      });
+      expect(screen).toHaveLength(3);
+    } finally {
+      await meter.close();
+    }
+    const path = `/bases/${item.base}`;
+    expect((await request("read", "/bases?limit=1")).status).toBe(200);
+    expect((await request("write", `${path}/restore`, "POST", { deletionId: deleted.deletion.deletionId })).status).toBe(403);
+    expect((await request("admin", `${path}/restore`, "POST", { deletionId: testUuid() })).status).toBe(409);
+    expect((await request("admin", `${path}?deletionId=${deleted.deletion.deletionId}`, "DELETE")).status).toBe(503);
+    expect((await request("admin", `${path}/restore`, "POST", { deletionId: deleted.deletion.deletionId })).status).toBe(200);
+    must(await deleteBase(item.base, caller));
+    expect((await request("admin", `${path}?deletionId=${deleted.deletion.deletionId}`, "DELETE")).status).toBe(409);
+    const fresh = must(await getTrashedBase(item.base, caller));
+    installPurgeGuard(async () => ok());
+    const purged = await request("admin", `${path}?deletionId=${fresh.deletion.deletionId}`, "DELETE");
+    expect(purged.status).toBe(200);
+    expect((await request("read", path)).status).toBe(404);
+    installPurgeGuard();
+  });
+
+  routeTest("SSR trash data is one bounded authorized read with a fixed SQL budget", async () => {
+    const item = await fixture();
+    const meter = await meterSql();
+    try {
+      const statements = await meter.during(async () => {
+        const view = must(await trashRecordsPage(item.base, { table: "entries" }, caller));
+        expect(view.page?.entries).toHaveLength(1);
+        expect(view.table?.fields).toEqual([{ name: "title", type: "text" }]);
+        expect(view.base.activity).toEqual([]);
+      });
+      expect(statements).toHaveLength(7);
+    } finally {
+      await meter.close();
+    }
+  });
+});

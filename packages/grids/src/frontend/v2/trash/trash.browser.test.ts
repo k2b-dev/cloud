@@ -1,0 +1,346 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import type { Page } from "playwright";
+import { launchHookMs } from "../../../../../ui/test/browser";
+import { WERKSTATT_BASE } from "../_fixtures/bases";
+import { largeTrashFixture, rawTrashFixture, trashFixture } from "../_fixtures/trash";
+import {
+  axeViolations,
+  buildV2Browser,
+  expectClean,
+  openV2,
+  origin,
+  phone,
+  shoot,
+  startV2Browser,
+  stopV2Browser,
+  v2BuildMs,
+  wide,
+} from "../v2.browser-fixture";
+import type { TrashView } from "./model";
+
+beforeAll(buildV2Browser, v2BuildMs);
+beforeAll(() => startV2Browser(process.env.GRIDS_V2_SHOTS), launchHookMs);
+afterAll(stopV2Browser);
+
+const HOME = `/app/grids/v2/${WERKSTATT_BASE.id}`;
+const RECORDS = `${HOME}/-/papierkorb`;
+const BASES = "/app/grids/v2/papierkorb";
+type Call = { method: string; path: string; query: string; body: unknown };
+const serve = async (tab: Page, initial: TrashView, answer?: (call: Call) => { status: number; json: unknown } | undefined) => {
+  let page = initial;
+  const calls: Call[] = [];
+  await tab.route(`${origin}/api/grids/v2/trash/**`, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const call = {
+      method: request.method(),
+      path: url.pathname,
+      query: url.search,
+      body: request.postData() ? (request.postDataJSON() as unknown) : null,
+    };
+    calls.push(call);
+    const response = answer?.(call);
+    if (response) return route.fulfill(response);
+    if (call.method === "GET") return route.fulfill({ json: rawTrashFixture(page) });
+    const id = call.path.split("/").at(-1) === "restore" ? call.path.split("/").at(-2) : call.path.split("/").at(-1);
+    page = { ...page, entries: page.entries.filter((entry) => entry.id !== id) };
+    return route.fulfill({ json: null });
+  });
+  return calls;
+};
+const row = (tab: Page, name: string) => tab.locator(".k2-row").filter({ has: tab.getByText(name, { exact: true }) });
+const purge = async (tab: Page, name: string) => {
+  await tab.getByRole("button", { name: `Weitere Aktionen: ${name}`, exact: true }).click();
+  await tab.getByRole("menuitem", { name: "Endgültig löschen", exact: true }).click();
+  return tab.getByRole("alertdialog");
+};
+
+describe("Grids v2 trash", () => {
+  test("initial data, long names, missing people and both trash lists fit the shell at 1440, 1024 and 390", async () => {
+    for (const view of [wide, { ...wide, width: 1024, name: "1024" }, phone]) {
+      for (const [address, motif] of [
+        [RECORDS, "trash-records"],
+        [BASES, "trash-bases"],
+        [`${RECORDS}?worst`, "trash-worst"],
+      ] as const) {
+        const page = trashFixture(address === BASES, "admin", address.includes("worst"));
+        let calls: Call[] = [];
+        const { context, tab, errors } = await openV2(view, address, async (tab) => {
+          calls = await serve(tab, page);
+        });
+        try {
+          expect(await tab.getByText(page.entries[0]!.name, { exact: true }).count()).toBe(1);
+          expect(calls).toEqual([]);
+          expect(await tab.locator('[data-k2-part="Loading"]').count()).toBe(0);
+          expect(await tab.getByRole("button", { name: "Aktualisieren", exact: true }).count()).toBe(0);
+          expect(
+            await tab
+              .getByRole("navigation", { name: "Papierkorb", exact: true })
+              .getByRole("link", { name: "Entwürfe", exact: true })
+              .count(),
+          ).toBe(1);
+          expect(
+            await tab
+              .getByRole("navigation", { name: "Papierkorb", exact: true })
+              .getByRole("link", { name: "Gelöschte Bases", exact: true })
+              .count(),
+          ).toBe(1);
+          expect(
+            await tab
+              .locator(".k2-list > .k2-row")
+              .last()
+              .evaluate((element) => getComputedStyle(element).borderBottomWidth),
+          ).toBe("0px");
+          const gap = await tab.locator(".k2-prose .k2-text").evaluate((element) => {
+            const pane = element.closest(".k2-pane");
+            const toolbar = pane?.querySelector('[data-slot="status"]') ?? pane?.querySelector('[data-slot="head"]');
+            if (!toolbar) throw new Error("Trash toolbar missing");
+            return element.getBoundingClientRect().top - toolbar.getBoundingClientRect().bottom;
+          });
+          expect(gap).toBeGreaterThanOrEqual(16);
+          if (view.touch) {
+            const restore = row(tab, page.entries[0]!.name).getByRole("button", { name: /^Wiederherstellen:/ });
+            expect(await restore.innerText()).toBe("");
+            expect((await restore.boundingBox())?.width).toBeLessThanOrEqual(48);
+            expect((await row(tab, page.entries[0]!.name).locator(".k2-row-l1").boundingBox())?.width).toBeGreaterThan(200);
+          }
+          await expectClean(tab);
+          expect(await axeViolations(tab, "#root")).toEqual([]);
+          await shoot(tab, `${motif}-light-${view.name}`);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }
+    }
+  }, 180_000);
+
+  test("trash tabs keep the base and table selection in the address", async () => {
+    const { context, tab, errors } = await openV2(phone, RECORDS);
+    try {
+      await tab.getByRole("button", { name: "Rechnungen", exact: true }).click();
+      await tab.getByRole("menuitem", { name: "Kunden", exact: true }).click();
+      await tab.waitForURL(`${origin}${RECORDS}?table=kunden`);
+      await tab
+        .getByRole("navigation", { name: "Papierkorb", exact: true })
+        .getByRole("link", { name: "Gelöschte Bases", exact: true })
+        .click();
+      await tab.waitForURL(`${origin}${BASES}?base=${WERKSTATT_BASE.id}&table=kunden`);
+      await tab.getByRole("navigation", { name: "Papierkorb", exact: true }).getByRole("link", { name: "Entwürfe", exact: true }).click();
+      await tab.waitForURL(`${origin}${RECORDS}?table=kunden`);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a thousand deleted drafts keep the initial payload and DOM at one hundred rows", async () => {
+    const { context, tab, errors } = await openV2(phone, `${RECORDS}?huge`, async (tab) => {
+      await tab.addInitScript(() => {
+        const observer = new MutationObserver(() => {
+          // all-forms: Readiness includes every DOM row, including those below the viewport.
+          if (document.querySelectorAll(".k2-row").length !== 100) return;
+          performance.mark("trash-ready");
+          observer.disconnect();
+        });
+        observer.observe(document, { childList: true, subtree: true });
+      });
+    });
+    try {
+      // all-forms: This asserts the DOM bound, including rows below the viewport.
+      expect(await tab.locator(".k2-row").count()).toBe(100);
+      expect(await tab.getByRole("link", { name: "Nächste Seite", exact: true }).getAttribute("href")).toContain("after=100");
+      expect(await tab.evaluate(() => performance.getEntriesByName("trash-ready")[0]?.startTime)).toBeLessThan(1500);
+      await expectClean(tab);
+      await tab.locator(".k2-row").last().scrollIntoViewIfNeeded();
+      await tab.locator(".k2-row").last().waitFor({ state: "visible" });
+      expect(errors).toEqual([]);
+      console.info("Trash full-page payload bytes", new TextEncoder().encode(JSON.stringify(largeTrashFixture())).byteLength);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("restoring sends the displayed revision once and reconciles the authorized list", async () => {
+    const page = trashFixture();
+    let calls: Call[] = [];
+    const { context, tab, errors } = await openV2(wide, RECORDS, async (tab) => {
+      calls = await serve(tab, page);
+    });
+    try {
+      const entry = page.entries[0]!;
+      await row(tab, entry.name)
+        .getByRole("button", { name: /^Wiederherstellen:/ })
+        .click();
+      await tab.getByText(`„${entry.name}“ wurde wiederhergestellt.`, { exact: true }).waitFor();
+      await row(tab, entry.name).waitFor({ state: "detached" });
+      expect(calls.filter((call) => call.method === "POST")).toEqual([
+        {
+          method: "POST",
+          path: `/api/grids/v2/trash/bases/${WERKSTATT_BASE.id}/tables/rechnungen/records/1/restore`,
+          query: "",
+          body: { revision: 3 },
+        },
+      ]);
+      expect(calls.filter((call) => call.method === "GET")).toHaveLength(1);
+      expect(await tab.getByRole("link", { name: "Wiederhergestellten Eintrag öffnen" }).getAttribute("href")).toBe(`${HOME}/rechnungen/1`);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("permanent deletion requires confirmation, preserves its fence and leaves guard failure retryable", async () => {
+    const page = trashFixture();
+    let calls: Call[] = [];
+    let deny = true;
+    const { context, tab, errors } = await openV2(phone, RECORDS, async (tab) => {
+      calls = await serve(tab, page, (call) =>
+        call.method === "DELETE" && deny ? { status: 503, json: { code: "PURGE_GUARD_UNAVAILABLE", message: "Unavailable" } } : undefined,
+      );
+    });
+    try {
+      const entry = page.entries[0]!;
+      let dialog = await purge(tab, entry.name);
+      expect(await dialog.innerText()).toContain("Historische Audit-Inhalte und Sicherungen");
+      await dialog.getByRole("button", { name: "Abbrechen", exact: true }).click();
+      expect(calls).toEqual([]);
+      dialog = await purge(tab, entry.name);
+      await shoot(tab, "trash-confirm-light-390");
+      await dialog.getByRole("button", { name: "Endgültig löschen", exact: true }).click();
+      await tab.getByText("Endgültiges Löschen ist derzeit nicht verfügbar.", { exact: false }).waitFor();
+      await row(tab, entry.name).waitFor();
+      await shoot(tab, "trash-error-light-390");
+      deny = false;
+      await tab.getByRole("button", { name: "Erneut versuchen", exact: true }).click();
+      await row(tab, entry.name).waitFor({ state: "detached" });
+      const writes = calls.filter((call) => call.method === "DELETE");
+      expect(writes).toHaveLength(2);
+      expect(writes[0]).toEqual(writes[1]);
+      expect(writes[0]?.query).toBe("?revision=3");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("empty and failed reads have explicit states and recovery; readers get no mutation controls", async () => {
+    const reader = await openV2(phone, `${RECORDS}?as=read`);
+    try {
+      expect(await reader.tab.getByRole("button", { name: /^Wiederherstellen:/ }).count()).toBe(0);
+      expect(await reader.tab.getByRole("button", { name: /Weitere Aktionen:/ }).count()).toBe(0);
+      await expectClean(reader.tab);
+    } finally {
+      await reader.context.close();
+    }
+    for (const state of ["empty", "failed"]) {
+      let calls: Call[] = [];
+      const opened = await openV2(wide, `${RECORDS}?${state}`, async (tab) => {
+        calls = await serve(tab, trashFixture());
+      });
+      try {
+        await opened.tab
+          .getByText(state === "empty" ? "Der Papierkorb ist leer." : "Der Papierkorb konnte nicht geladen werden. Versuche es erneut.", {
+            exact: true,
+          })
+          .waitFor();
+        expect(calls).toEqual([]);
+        await shoot(opened.tab, `trash-${state}-light-1440`);
+        if (state === "failed") {
+          await opened.tab.getByRole("button", { name: "Erneut versuchen", exact: true }).click();
+          await opened.tab.getByText(trashFixture().entries[0]!.name, { exact: true }).waitFor();
+          expect(calls).toHaveLength(1);
+        }
+        expect(opened.errors).toEqual([]);
+      } finally {
+        await opened.context.close();
+      }
+    }
+  }, 120_000);
+
+  test("deleted bases use their deletion stamp and restoration opens the base", async () => {
+    const page = trashFixture(true);
+    let calls: Call[] = [];
+    const { context, tab, errors } = await openV2(wide, BASES, async (tab) => {
+      calls = await serve(tab, page);
+    });
+    try {
+      const entry = page.entries[0]!;
+      await row(tab, entry.name)
+        .getByRole("button", { name: /^Wiederherstellen:/ })
+        .click();
+      await row(tab, entry.name).waitFor({ state: "detached" });
+      expect(calls.find((call) => call.method === "POST")?.body).toEqual(entry.version);
+      expect(await tab.getByRole("link", { name: "Wiederhergestellten Eintrag öffnen" }).getAttribute("href")).toBe(
+        `/app/grids/v2/${entry.id}`,
+      );
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a started base purge is visible, cannot be restored and continues with the same deletion stamp", async () => {
+    const page = trashFixture(true);
+    const entry = page.entries[0]!;
+    let first = true;
+    let calls: Call[] = [];
+    const { context, tab, errors } = await openV2(wide, BASES, async (tab) => {
+      calls = await serve(tab, page, (call) => {
+        if (call.method !== "DELETE" || !first) return;
+        first = false;
+        page.entries[0] = { ...entry, purgeStarted: true, restore: false };
+        return { status: 409, json: { code: "PURGE_PENDING", message: "Continue purge" } };
+      });
+    });
+    try {
+      const dialog = await purge(tab, entry.name);
+      expect(await dialog.innerText()).toContain("alle ihre Datensätze, Sicherungen und Generationen");
+      await dialog.getByRole("button", { name: "Endgültig löschen", exact: true }).click();
+      await row(tab, entry.name).getByText("Das Löschen wurde begonnen.", { exact: false }).waitFor();
+      expect(
+        await row(tab, entry.name)
+          .getByRole("button", { name: /^Wiederherstellen:/ })
+          .count(),
+      ).toBe(0);
+      await tab.getByRole("button", { name: "Erneut versuchen", exact: true }).click();
+      await row(tab, entry.name).waitFor({ state: "detached" });
+      const writes = calls.filter((call) => call.method === "DELETE");
+      expect(writes).toHaveLength(2);
+      expect(writes[0]).toEqual(writes[1]);
+      expect(writes[0]?.query).toBe(`?deletionId=${"deletionId" in entry.version ? entry.version.deletionId : ""}`);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a cursor remains in the URL and read retry shows a bounded loading state until the page arrives", async () => {
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let query = "";
+    const { context, tab, errors } = await openV2(phone, `${RECORDS}?failed&table=kunden&after=opaque`, async (tab) => {
+      await tab.route(`${origin}/api/grids/v2/trash/**`, async (route) => {
+        query = new URL(route.request().url()).search;
+        await gate;
+        await route.fulfill({ json: rawTrashFixture(trashFixture()) });
+      });
+    });
+    try {
+      await tab.getByRole("button", { name: "Erneut versuchen", exact: true }).click();
+      await tab.locator('[data-k2-part="Loading"]').waitFor();
+      expect(new URL(tab.url()).searchParams.get("after")).toBe("opaque");
+      release?.();
+      await tab.getByText(trashFixture().entries[0]!.name, { exact: true }).waitFor();
+      expect(new URLSearchParams(query).get("after")).toBe("opaque");
+      expect(new URLSearchParams(query).get("limit")).toBe("100");
+      expect(await tab.getByRole("link", { name: "Erste Seite", exact: true }).getAttribute("href")).toBe(`${RECORDS}?table=kunden`);
+      expect(errors).toEqual([]);
+    } finally {
+      release?.();
+      await context.close();
+    }
+  }, 60_000);
+});
