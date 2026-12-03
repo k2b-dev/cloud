@@ -96,7 +96,8 @@ describe("Chat v2 server render", () => {
       // the pin is a badge on the pinned chat's face (Valentin, v8), not a mark beside its name
       expect(html).toMatch(new RegExp(`class="k2-row-badge"[^>]*><i[^>]*aria-label="${t.pinnedChats}"`));
       expect(html.match(new RegExp(`aria-label="${t.pinnedChats}"`, "g"))?.length).toBe(1);
-      expect(html.match(/data-k2-part="List"/g)?.length).toBe(1);
+      // one list, virtual: only the rows in sight are drawn, on the server the first ones
+      expect(html.match(/data-k2-part="VirtualList"/g)?.length).toBe(1);
       expect(html).not.toContain('data-k2-part="Section"');
       // The first render has its data: no loading placeholder and no busy region.
       expect(html).not.toContain('data-k2-part="Loading"');

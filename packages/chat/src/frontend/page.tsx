@@ -6,7 +6,7 @@ import { ssr } from "../config";
 import { chatMessages } from "../messages";
 import { chatRequestContext, oauthAllowsWrites } from "../request-context";
 import { chatService, loadChatView } from "../service";
-
+import ChatPanelV2 from "./ChatPanelV2.island";
 import type { ChatWorkspaceProps } from "./ChatWorkspace.island";
 import ChatWorkspaceV2 from "./ChatWorkspaceV2.island";
 import { chatTitle } from "./chat-title";
@@ -124,7 +124,7 @@ export default ssr<AuthContext>(async (c) => {
   if (embedded)
     return () => (
       <PanelLayout c={c} ui="v2" title={title ?? t.appName}>
-        <ChatWorkspaceV2 {...workspace} />
+        <ChatPanelV2 {...workspace} />
       </PanelLayout>
     );
   return () => (

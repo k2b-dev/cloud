@@ -644,3 +644,43 @@ test("the list keeps its shape with the worst names and counts", async () => {
     }
   }
 }, 120_000);
+
+// Every unbounded list is virtual: the chats are a `VirtualList` of two-line rows, so the page draws only the rows in
+// sight, and the list's end loads the next page by itself (the server sends 50 at a time).
+test("the chat list draws only the rows in sight and loads the next page at its end", async () => {
+  const end = harness.now();
+  for (let index = 0; index < 120; index++)
+    harness.addChat({
+      members: [nora],
+      name: `Bulk ${String(index).padStart(3, "0")}`,
+      count: 1,
+      end: new Date(end.getTime() - (200 + index) * 60_000),
+    });
+  const { page, errors, close } = await load("/app/chat", 1440, 900);
+  try {
+    const list = page.locator('[data-k2-part="VirtualList"]');
+    await list.waitFor();
+    const drawn = () => page.locator('[data-k2-part="VirtualList"] [data-k2-part="Row"]').count();
+    expect(await drawn()).toBeLessThan(40);
+    // Scroll to the end until the oldest chat arrives: the next pages load at the end, without a button.
+    const oldest = page.locator('[data-k2-part="Row"]', { hasText: "Bulk 119" });
+    for (let round = 0; round < 20 && (await oldest.count()) === 0; round++) {
+      await list.evaluate((element) => {
+        let scroller = element.parentElement;
+        while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+        scroller?.scrollTo({ top: scroller.scrollHeight });
+      });
+      await settled(page);
+    }
+    await oldest.waitFor();
+    expect(await drawn()).toBeLessThan(40);
+    // every row keeps the list's 52 px (and its line): a long preview never makes it taller
+    const heights = await page
+      .locator('[data-k2-part="VirtualList"] > .k2-virtual-item:not([data-group])')
+      .evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().height)));
+    expect(new Set(heights)).toEqual(new Set([53]));
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 120_000);

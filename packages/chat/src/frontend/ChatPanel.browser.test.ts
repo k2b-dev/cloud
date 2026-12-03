@@ -418,7 +418,10 @@ for (const known of [true, false]) {
         new MutationObserver((records) => {
           for (const record of records)
             for (const node of record.addedNodes)
-              if (node instanceof Element && (node.matches('[data-k2-part="List"]') || node.querySelector('[data-k2-part="List"]')))
+              if (
+                node instanceof Element &&
+                (node.matches('[data-k2-part="VirtualList"]') || node.querySelector('[data-k2-part="VirtualList"]'))
+              )
                 seen.lists++;
         }).observe(document.body, { childList: true, subtree: true });
       });

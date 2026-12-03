@@ -3506,38 +3506,38 @@ export function ChatWorkspaceView(
     if (chat()?.status === "no-access") found.delete(chat()!.id);
     return [...found.values()];
   };
-  const moreChats = () =>
-    hasMore()
-      ? { label: t().showMoreChats, icon: "dots", disabled: listLoading() || listPending(), onClick: () => void more() }
-      : undefined;
+  /**
+   * The list's way to more as one continuation (v2's `VirtualList` loads it at its end): the chats' next page first,
+   * then the discussions about places. Made once, so the list keeps its paging state across live changes.
+   */
+  const systemHasMore = () => Object.values(systemList.page()?.cursors ?? {}).some(Boolean);
+  const listPaging = {
+    hasMore: () => hasMore() || (!archived() && systemHasMore()),
+    loadingMore: () => listLoading() || listPending() || systemList.status() === "loading",
+    error: () => {
+      const message = listError();
+      return message ? new Error(message) : null;
+    },
+    loadMore: async () => {
+      if (hasMore()) await more();
+      else if (!archived() && systemHasMore()) await systemList.load(true);
+    },
+  };
   /**
    * The one list (Valentin, v8): no headings and no lines between kinds. The pinned chats on top, then the chats and
-   * channels in the server's order (last activity), then the discussions about places, each source with its own way
-   * to more.
+   * channels in the server's order (last activity), then the discussions about places.
    */
   const v2List = (): ChatListModel => {
-    const more = moreChats();
-    if (archived()) return { rows: listRows(), empty: t().archiveEmpty, more: more ? [more] : [] };
+    const restoreKey = `chat-list:${archived() ? "archive" : filter()}`;
+    if (archived()) return { rows: listRows(), empty: t().archiveEmpty, paging: listPaging, restoreKey };
     const rest = listRows().filter((row) => row.pinnedRank === null && row.kind !== "system");
     // In the panel the discussion about the host page's place stands first, as "This page"; the list leaves it out.
     const here = props.embedded ? resourceChat()?.id : undefined;
-    const systemMore = Object.values(systemList.page()?.cursors ?? {}).some(Boolean);
     return {
       rows: [...pinnedRows(), ...rest, ...systemRows()].filter((row) => row.id !== here),
       empty: hasMore() || listLoading() ? undefined : filter() === "unread" ? t().noUnreadChats : t().noneYet,
-      more: [
-        ...(more ? [more] : []),
-        ...(systemMore
-          ? [
-              {
-                label: v2t().moreDiscussions,
-                icon: "dots",
-                disabled: systemList.status() === "loading",
-                onClick: () => void systemList.load(true),
-              },
-            ]
-          : []),
-      ],
+      paging: listPaging,
+      restoreKey,
     };
   };
   const v2Notices = (): ChatListNotice[] => {
@@ -4009,7 +4009,8 @@ export function ChatWorkspaceView(
       menu,
     };
   };
-  if (V2 && props.embedded) {
+  const PanelFrame = V2?.ChatPanelFrameV2;
+  if (V2 && props.embedded && PanelFrame) {
     /** The place of the host page as the first row of the panel's list, and how its discussion opens. */
     const panelHere = () => {
       const target = resourceChat();
@@ -4044,7 +4045,7 @@ export function ChatWorkspaceView(
       </Show>
     );
     return (
-      <V2.ChatPanelFrameV2
+      <PanelFrame
         view={panelView()}
         forYou={{
           label: t().forYou,
@@ -4079,9 +4080,10 @@ export function ChatWorkspaceView(
       />
     );
   }
-  if (V2)
+  const PageFrame = V2?.ChatFrameV2;
+  if (V2 && PageFrame)
     return (
-      <V2.ChatFrameV2
+      <PageFrame
         nav={v2Nav()}
         newChat={{ label: t().newChat, icon: "message-plus", onClick: () => void newChat() }}
         search={{

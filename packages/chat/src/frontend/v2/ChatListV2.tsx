@@ -14,6 +14,8 @@ import {
   Row,
   Section,
   useLocale,
+  VirtualList,
+  type VirtualPaging,
 } from "@k2b/ui/v2";
 import { type Accessor, createMemo, For, type JSX, Match, Show, Switch } from "solid-js";
 import type { z } from "zod";
@@ -53,8 +55,10 @@ export type ChatListModel = {
   rows: readonly Conversation[];
   /** Shown in place of the rows when there are none. */
   empty?: string;
-  /** The ways to more rows, such as the next page of chats and of discussions; at its end. */
-  more: readonly Action[];
+  /** The way to more rows at its end, one continuation for the chats' pages and then the discussions'; made once. */
+  paging?: VirtualPaging;
+  /** Where the list keeps its scroll for a reload or Back: one per list (all, unread, archive). */
+  restoreKey: string;
 };
 
 /** What a row shows of its unread state: the count, a dot for a chat marked unread without new messages, or nothing. */
@@ -123,26 +127,29 @@ export function ChatRowV2(props: { row: Conversation; context: ChatRowsContext }
 
 /**
  * Chat's list on v2: one list without headings, the pinned chats on top, then the chats and channels by their last
- * activity, then the discussions about places. The ways to more rows close it.
+ * activity, then the discussions about places. It has no end: only the rows in sight are drawn (`VirtualList`, two
+ * lines, 52 px), and its end loads more, the chats first, then the discussions.
  */
 export default function ChatListV2(props: { list: Accessor<ChatListModel>; context: ChatRowsContext }): JSX.Element {
   // Rows stay by their ID while the live list replaces their data, so a row keeps its focus, its open menu and its
-  // place when its count or last message changes.
+  // place when its count or last message changes: the list holds the IDs, and each drawn row reads its chat by its ID.
   const ids = createMemo(() => props.list().rows.map((row) => row.id), undefined, { equals: sameKeys });
   const byId = createMemo(() => new Map(props.list().rows.map((row) => [row.id, row])));
   return (
     <Show when={ids().length > 0} fallback={<Show when={props.list().empty}>{(empty) => <Row lines={[empty()]} />}</Show>}>
-      <List label={props.context.label}>
-        <For each={ids()}>
-          {(id) => {
-            const row = createMemo<Conversation>((previous) => byId().get(id) ?? previous, byId().get(id)!);
-            return <ChatRowV2 row={row()} context={props.context} />;
-          }}
-        </For>
-        <For each={props.list().more}>
-          {(more) => <Row icon={more.icon ?? "dots"} lines={[more.label]} onOpen={() => more.onClick?.()} />}
-        </For>
-      </List>
+      <VirtualList
+        label={props.context.label}
+        items={ids()}
+        rowKey={(id) => id}
+        restoreKey={props.list().restoreKey}
+        lines={2}
+        paging={props.list().paging}
+      >
+        {(id) => {
+          const row = createMemo<Conversation>((previous) => byId().get(id) ?? previous, byId().get(id)!);
+          return <ChatRowV2 row={row()} context={props.context} />;
+        }}
+      </VirtualList>
     </Show>
   );
 }

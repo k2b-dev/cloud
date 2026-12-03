@@ -15,8 +15,9 @@ import {
 } from "@k2b/ui/v2";
 import { type Accessor, createEffect, For, type JSX, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { chatMessages } from "../../messages";
-import { type ChatDetailV2, type ChatFrameV2Props, type ChatHeadButton, HeadButtons } from "./ChatFrameV2";
+import type { ChatDetailV2, ChatFrameV2Props } from "./ChatFrameV2";
 import { CHAT_COLOR } from "./ChatListV2";
+import { type ChatHeadButton, HeadButtons } from "./chat-head-buttons";
 import { chatV2Messages } from "./chat-v2-messages";
 
 /** Chat's own drawing (history and composer) fills the pane; its history scrolls inside. */
