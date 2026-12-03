@@ -176,7 +176,13 @@ export default function RecordsTable(props: RecordsTableProps) {
       <Match when={cell.field === lead()}>
         <td class="gv-c-lead">
           <a class="gv-cust" href={props.recordHref(cell.row.id as number)}>
-            <Avatar name={text(cell.field, cell.row) || title(cell.row)} decorative />
+            {/* the face leads one line on a wide screen and two on the phone (32 px there): the port's stylesheet shows one */}
+            <span class="gv-face-one">
+              <Avatar name={text(cell.field, cell.row) || title(cell.row)} decorative />
+            </span>
+            <span class="gv-face-two">
+              <Avatar name={text(cell.field, cell.row) || title(cell.row)} decorative lines={2} />
+            </span>
             <span class="gv-cust-main">
               <span class="gv-cust-nm">{text(cell.field, cell.row) || title(cell.row)}</span>
               {/* the phone's second line */}

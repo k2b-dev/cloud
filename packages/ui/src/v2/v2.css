@@ -3237,7 +3237,8 @@
   width: 32px;
 }
 .k2-ui .k2-row[data-avatar][data-lines="2"] > .k2-row-lead > .k2-av,
-.k2-ui .k2-row[data-avatar][data-lines="3"] > .k2-row-lead > .k2-av {
+.k2-ui .k2-row[data-avatar][data-lines="3"] > .k2-row-lead > .k2-av,
+.k2-ui .k2-av[data-lines] {
   width: 32px;
   height: 32px;
   font-size: 12px;
