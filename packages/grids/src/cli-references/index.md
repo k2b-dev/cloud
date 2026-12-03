@@ -2012,6 +2012,7 @@ workflow-launchers list|create|update|delete|invoke
 workflow-runs list|get|cancel|steps|documents|download-documents|preview-export|confirm-export|file|download-file
 workflow-emails list
 records atomic|correction-draft|close
+v2 records ls|show|create|update|finalize|next-number|history
 documents capture|issue|confirm
 ```
 
