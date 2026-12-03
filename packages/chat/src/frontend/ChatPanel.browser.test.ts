@@ -451,6 +451,21 @@ for (const width of [1440, 390]) {
           .filter({ visible: true })
           .count(),
       ).toBe(1);
+      // the list's rows part as in the full page: a subtle line from their text on, none under the last
+      const parted = await panel.locator('[data-k2-part="VirtualList"] > .k2-virtual-item').evaluateAll((items) =>
+        items.map((item) => {
+          const row = item.querySelector<HTMLElement>(".k2-row")!;
+          const line = getComputedStyle(row, "::after");
+          return [
+            item.hasAttribute("data-last"),
+            getComputedStyle(row).borderBottomWidth,
+            line.content === "none" ? "none" : line.borderBottomWidth,
+          ];
+        }),
+      );
+      expect(parted.map(([last, row, line]) => (last ? line : `${row}/${line}`))).toEqual(
+        parted.map(([last]) => (last ? "none" : "0px/1px")),
+      );
       if (process.env.PANEL_SCREENSHOTS)
         await page.screenshot({
           path: resolve(process.env.PANEL_SCREENSHOTS, `chat-resource-list-light-${width}.png`),

@@ -645,6 +645,22 @@ test("the list keeps its shape with the worst names and counts", async () => {
   }
 }, 120_000);
 
+// A chat's preview is what the reader sees of its last message: plain text, never Markdown's marks, also for a message
+// that arrives live (the list computes it from the message as the server does).
+test("a chat's preview shows a message's words without Markdown marks, also when it arrives live", async () => {
+  const { page, errors, close } = await load("/app/chat", 1440, 900);
+  try {
+    const row = page.locator('[data-k2-part="Row"]', { hasText: "Lieferung KW 49" }).first();
+    await row.waitFor();
+    harness.receive(open, tobias, "Bitte **heute** prüfen: `A-12` und [die Liste](https://example.org/liste)");
+    await row.getByText("Bitte heute prüfen: A-12 und die Liste", { exact: false }).waitFor();
+    expect(await row.textContent()).not.toMatch(/\*\*|`|\]\(/);
+    expect(errors).toEqual([]);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
 // Every unbounded list is virtual: the chats are a `VirtualList` of two-line rows, so the page draws only the rows in
 // sight, and the list's end loads the next page by itself (the server sends 50 at a time).
 test("the chat list draws only the rows in sight and loads the next page at its end", async () => {
@@ -679,6 +695,20 @@ test("the chat list draws only the rows in sight and loads the next page at its 
       .locator('[data-k2-part="VirtualList"] > .k2-virtual-item:not([data-group])')
       .evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().height)));
     expect(new Set(heights)).toEqual(new Set([53]));
+    // rows part with a subtle line from their text on (mockup v7), the last one with none
+    const lines = await page.locator('[data-k2-part="VirtualList"] > .k2-virtual-item:not([data-group])').evaluateAll((items) =>
+      items.map((item) => {
+        const row = item.querySelector<HTMLElement>(".k2-row")!;
+        const line = getComputedStyle(row, "::after");
+        return {
+          last: item.hasAttribute("data-last"),
+          row: getComputedStyle(row).borderBottomWidth,
+          line: line.content === "none" || line.display === "none" ? "none" : line.borderBottomWidth,
+        };
+      }),
+    );
+    expect(lines.filter((entry) => !entry.last).every((entry) => entry.row === "0px" && entry.line === "1px")).toBe(true);
+    expect(lines.filter((entry) => entry.last).every((entry) => entry.line === "none")).toBe(true);
     expect(errors).toEqual([]);
   } finally {
     await close();
