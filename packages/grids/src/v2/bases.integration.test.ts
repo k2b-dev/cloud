@@ -1345,6 +1345,17 @@ describe("Grids v2 base directory", () => {
       expect(offered.length).toBeGreaterThan(0);
       expect(offered.length).toBeLessThan(COUNT);
       expect(offered.slice(0, 2).map((item) => String(item.title).slice(0, 4))).toEqual(["000<", "001<"]);
+      // Postgres per picker search: the same statements for one title as for as many as the answer holds
+      const meter = await meterSql();
+      try {
+        const count = async (work: () => Promise<unknown>) => (await meter.during(work)).length;
+        const few = await count(() => recordTitles(id, "notizen", { search: "001", limit: 5 }, anna.caller));
+        const many = await count(() => recordTitles(id, "notizen", { limit: 1000 }, anna.caller));
+        expect(few).toBeGreaterThan(0);
+        expect(many).toBe(few);
+      } finally {
+        await meter.close();
+      }
       expect((await deleteBase(id, anna.caller)).ok).toBe(true);
     },
     120_000,
