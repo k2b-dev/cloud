@@ -9,6 +9,8 @@ declare global {
     __codeShown: (shown: boolean) => void;
     /** What the block "Wechselnd" said of its copies, through `onCopy`. */
     __codeCopies: boolean[];
+    /** The block "Wechselnd" goes away in its own answer to a copy, as a page that moves on after copying does. */
+    __codeTakeAway?: boolean;
   }
 }
 
@@ -44,12 +46,21 @@ render(
         <Section title="Befehl mit langer Adresse">
           <Code label="Befehl mit langer Adresse">{long}</Code>
         </Section>
+        <Section title="Leer">
+          <Code label="Leer">{""}</Code>
+        </Section>
         <Section title="Leerzeilen">
           <Code label="Leerzeilen">{"erste\n\ndritte\n"}</Code>
         </Section>
         <Show when={shown()}>
           <Section title="Wechselnd">
-            <Code label="Wechselnd" onCopy={(copied) => window.__codeCopies.push(copied)}>
+            <Code
+              label="Wechselnd"
+              onCopy={(copied) => {
+                window.__codeCopies.push(copied);
+                if (window.__codeTakeAway) setShown(false);
+              }}
+            >
               {"cld files upload ./bericht.pdf"}
             </Code>
           </Section>

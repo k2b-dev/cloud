@@ -1184,7 +1184,11 @@ screens. Compact buttons keep 28 px.
 - `Code`: `label`, `children` (the text, one line or several), `copy?`
   (`{ text, label }` for another text than the code, such as a command
   beside its output, or `false`), `terminal?: { rows }` (a program's output:
-  dark, `rows` lines high, scrolling). A command or a line of code in
+  dark, `rows` lines high, scrolling), `onCopy?: (copied) => void` (for the
+  app's own state: `true` when the clipboard took the text, `false` when it
+  refused it; once per press, when the clipboard has answered; a copy that a
+  later press overtook, or that answers after the block went away, calls
+  nothing). A command or a line of code in
   monospace with its copy button at the top right. Words break between
   words only: a path, an address or a flag stays whole, a word wider than
   the line scrolls the block sideways; a wrapped line goes on 2ch further

@@ -20,8 +20,10 @@ export type CodeProps = {
   /** A program's output: dark, `rows` lines high, scrolling by pointer and keys. */
   terminal?: { rows: number };
   /**
-   * What came of a copy, for the app's own state, such as the help to select the text by hand where copying failed;
-   * the button itself already shows and says it.
+   * What came of a copy, for the app's own state, such as the help to select the text by hand where copying failed:
+   * `true` when the clipboard took the text, `false` when it refused it (no clipboard, no permission). Called once per
+   * press of the copy button, when the clipboard has answered; a copy that a later press overtook, or that answers
+   * after the block went away, calls nothing. The button itself already shows and says the outcome.
    */
   onCopy?: (copied: boolean) => void;
 };
@@ -71,7 +73,7 @@ export const Code = (props: CodeProps) => {
         <For each={lines()}>
           {(line, index) => (
             // the empty line after a closing line end draws nothing: the code ends with its line end
-            <span class="k2-codeline-line" data-end={line === "" && index() === lines().length - 1 ? "" : undefined}>
+            <span class="k2-codeline-line" data-end={line === "" && index() > 0 && index() === lines().length - 1 ? "" : undefined}>
               {/* each word whole in a span of its own: a browser would also break after a hyphen ("--json") */}
               <For each={line.split(/(\s+)/).filter((part) => part !== "")}>
                 {(part) => (/^\s+$/.test(part) ? part : <span class="k2-codeline-word">{part}</span>)}
@@ -114,6 +116,8 @@ const CopyCode = (props: { text: string; label: string; onCopy: (copied: boolean
     if (gone || run !== latest) return;
     setSaid(done ? "copied" : "failed");
     props.onCopy(done);
+    // the app may take the block away in its answer: then nothing more is said or kept
+    if (gone || run !== latest) return;
     announce(`${done ? t().copied : t().notCopied}: ${props.label}`, { assertive: !done });
     clearTimeout(timer);
     timer = setTimeout(() => setSaid(), SAID_MS);

@@ -19,8 +19,16 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (width: number, run: (page: Page) => Promise<void>, lang = "de", scheme: "light" | "dark" = "light") => {
+const withPage = async (
+  width: number,
+  run: (page: Page) => Promise<void>,
+  lang = "de",
+  scheme: "light" | "dark" = "light",
+  clock = false,
+) => {
   const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: scheme });
+  // the page's timers are the test's: a timer that runs on shows within a stretch of that clock
+  if (clock) await page.clock.install();
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
   try {
@@ -312,3 +320,41 @@ test("the terminal's copy button reads on its dark ground in every state, light 
       scheme,
     );
 }, 30_000);
+
+test("an empty code keeps one line, and its button stands inside the block", async () => {
+  await withPage(390, async (page) => {
+    const found = await block(page, "Leer").evaluate((code) => {
+      const box = code.getBoundingClientRect();
+      const line = code.querySelector(".k2-codeline-line")!.getBoundingClientRect();
+      const button = code.querySelector(".k2-codeline-copy .k2-btn")!.getBoundingClientRect();
+      return {
+        line: Math.round(line.height),
+        inside: button.top >= box.top - 0.5 && button.bottom <= box.bottom + 0.5,
+        text: code.querySelector("pre")!.textContent,
+      };
+    });
+    expect(found).toEqual({ line: 20, inside: true, text: "" });
+  });
+});
+
+test("a block that goes away in its own answer to a copy says nothing more and keeps nothing running", async () => {
+  await withPage(
+    1440,
+    async (page) => {
+      await page.evaluate(() => {
+        window.__codeTakeAway = true;
+        for (const region of document.querySelectorAll("[data-k2-news]")) region.textContent = "";
+      });
+      await clip(page, false);
+      await block(page, "Wechselnd").locator(".k2-codeline-copy .k2-btn").click();
+      await block(page, "Wechselnd").waitFor({ state: "detached" });
+      // past the two seconds of "Kopiert" and the burst of the page's news: nothing runs on, nothing is said
+      await page.clock.runFor(3_000);
+      expect(await page.evaluate(() => window.__codeCopies)).toEqual([true]);
+      expect(await news(page)).not.toContain("Wechselnd");
+    },
+    "de",
+    "light",
+    true,
+  );
+}, 15_000);
