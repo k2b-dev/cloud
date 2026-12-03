@@ -1,5 +1,5 @@
 import type { DropdownItem } from "@k2b/ui";
-import type { MenuEntry, MenuItem } from "@k2b/ui/v2";
+import type { MenuChoiceItem, MenuEntry, MenuItem } from "@k2b/ui/v2";
 import type { Accessor, JSX } from "solid-js";
 
 /**
@@ -28,7 +28,7 @@ export type MailReplyFrameMenu = { label: () => string; items: () => MenuEntry[]
 export type MailReplyFrameChoice = {
   label: () => string;
   value: () => string;
-  options: () => MenuItem[];
+  options: () => MenuChoiceItem[];
   choose: (value: string) => void;
   disabled?: () => boolean;
 };

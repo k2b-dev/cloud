@@ -196,8 +196,11 @@ export {
 // Overlays: a menu, a popover (panel or tip) and toasts; their behaviour comes from the behaviour layer.
 export {
   Menu,
+  type MenuChoiceItem,
+  type MenuChoiceSection,
   type MenuContextProps,
   type MenuEntry,
+  type MenuGroupSection,
   type MenuItem,
   type MenuPanel,
   type MenuProps,

@@ -1,7 +1,7 @@
 import { importOnDemand } from "@k2b/cloud/browser/reload";
 import type { DateContext } from "@k2b/stdlib";
 import { announce, type DropdownAction, type DropdownItem, toast, useLocale } from "@k2b/ui";
-import { type MenuEntry, type MenuItem, menuPanel } from "@k2b/ui/v2";
+import { type MenuChoiceItem, type MenuEntry, type MenuItem, menuPanel } from "@k2b/ui/v2";
 import { createComponent, createMemo, createSignal, onCleanup } from "solid-js";
 import type { ConversationContentSummary } from "../../../service/conversation-summary";
 import type { MailboxController } from "../../mail-workspace";
@@ -126,15 +126,15 @@ export function createMailV2ReaderMenus(props: {
       choose(at);
     };
     const times = mailV2LaterTimes(props.dateConfig, v2Text(), Date.now());
-    const offered = times.map(
-      (time): MenuItem => ({ label: time.label, ...(time.meta ? { meta: time.meta } : {}), value: time.at, onClick: () => pick(time.at) }),
-    );
+    // the offered times as options; without a time set each is a deed of its own
+    const options = times.map((time): MenuChoiceItem => ({ label: time.label, ...(time.meta ? { meta: time.meta } : {}), value: time.at }));
+    const offered = times.map((time, index): MenuItem => ({ ...options[index]!, onClick: () => pick(time.at) }));
     // With a time set, the offered times are one choice: the one that is set carries the tick, another replaces it
     // and closes the menu, the ticked one only closes it.
     const set = current && Date.parse(current) > Date.now() ? Date.parse(current) : null;
-    const chosen = set === null ? undefined : offered.find((time) => time.value && Date.parse(time.value) === set)?.value;
+    const chosen = set === null ? undefined : options.find((time) => time.value && Date.parse(time.value) === set)?.value;
     return [
-      ...(set === null ? offered : [{ title: "", items: offered, choice: chosen ?? "", onChoose: (at: string) => pick(at) }]),
+      ...(set === null ? offered : [{ title: "", items: options, choice: chosen ?? "", onChoose: (at: string) => pick(at) }]),
       "separator",
       {
         label: v2Text().laterPick,
