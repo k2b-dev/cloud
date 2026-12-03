@@ -19,6 +19,7 @@ import { applySchema } from "../engine/schema-change";
 import { type BaseCaller, grantBaseAccess } from "./access";
 import { createBase, deleteBase, openEngine } from "./bases";
 import { deliverChanges } from "./changes";
+import { uploadFile } from "./files";
 import { createRecord, deleteRecord, getRecord, nextRecordNumber, recordHistory, reverseRecord, updateRecord } from "./records";
 
 const finalTest = testFor("database", "valkey", "rsql");
@@ -148,6 +149,16 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
       headers: { authorization: `Bearer ${credential}`, "content-type": "application/json", "x-forwarded-for": uniqueCallerAddress() },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
+  // a file field takes only a file uploaded to the base for it by the writer, once per upload (`checkFileRefs`): each
+  // write sets a document of its own bytes, so concurrent writes never share an upload
+  const upload = async (baseId: string, name: string, caller: BaseCaller = manager) =>
+    must(
+      await uploadFile(
+        baseId,
+        { table: "entries", field: "document", name, type: "application/pdf", body: new Response(name).body },
+        caller,
+      ),
+    ).ref;
 
   finalTest("fields, file and finalisation commit together; refusals consume neither a number nor an audit row", async () => {
     const id = await base();
@@ -157,12 +168,14 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
       updateRecord(id, "entries", record, { revision: 0, values: patch, options }, manager);
     const missing = await update({});
     expect(!missing.ok && missing.error.code).toBe("REQUIRED_BEFORE_FINALISE");
-    const invalid = await update({ amount: 4, document: "file:one.pdf" });
-    expect(status(invalid)).toBe(400);
+    const one = await upload(id, "one.pdf");
+    const invalid = await update({ amount: 4, document: one });
+    expect(!invalid.ok && invalid.error.code).toBe("CHECK");
     expect(must(await nextRecordNumber(id, "entries", manager)).number).toBe("N-0001");
     expect(must(await recordHistory(id, "entries", record, {}, manager)).entries).toHaveLength(1);
-    const final = must(await update({ document: "file:one.pdf" })).record;
-    expect(final).toMatchObject({ state: "final", number: "N-0001", document: "file:one.pdf", revision: 1 });
+    // the refused write left the upload unused, so it still sets the file
+    const final = must(await update({ document: one })).record;
+    expect(final).toMatchObject({ state: "final", number: "N-0001", document: one, revision: 1 });
     expect(must(await nextRecordNumber(id, "entries", manager)).number).toBe("N-0002");
     for (const result of [
       await updateRecord(id, "entries", record, { revision: 1, values: { title: "changed" } }, manager),
@@ -175,15 +188,16 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
   finalTest("competing number previews lose atomically; concurrent finalising leaves no gaps", async () => {
     const id = await base();
     const drafts = await Promise.all(Array.from({ length: 8 }, () => createRecord(id, "entries", values, manager).then(must)));
+    const documents = await Promise.all(drafts.map((_, i) => upload(id, `entry-${i}.pdf`)));
     const competing = await Promise.all(
-      drafts.slice(0, 2).map(({ record }) =>
+      drafts.slice(0, 2).map(({ record }, i) =>
         updateRecord(
           id,
           "entries",
           idOf(record),
           {
             revision: 0,
-            values: { document: "file:one.pdf" },
+            values: { document: documents[i] },
             options: { finalize: true, expectNumber: "N-0001" },
           },
           manager,
@@ -192,16 +206,17 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
     );
     expect(competing.filter((r) => r.ok)).toHaveLength(1);
     expect(competing.filter((r) => !r.ok).map((r) => !r.ok && r.error.code)).toEqual(["NUMBER_CHANGED"]);
-    const remaining = drafts.filter(({ record }, i) => i >= 2 || !competing[i]!.ok);
+    // the loser's upload stayed unused: it sets its document now
+    const remaining = drafts.flatMap(({ record }, i) => (i >= 2 || !competing[i]!.ok ? [{ record, document: documents[i] }] : []));
     const finals = await Promise.all(
-      remaining.map(({ record }) =>
+      remaining.map(({ record, document }) =>
         updateRecord(
           id,
           "entries",
           idOf(record),
           {
             revision: 0,
-            values: { document: "file:one.pdf" },
+            values: { document },
             options: { finalize: true },
           },
           manager,
@@ -230,7 +245,7 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
         id,
         "entries",
         record,
-        { revision: 0, values: { document: "file:original.pdf" }, options: { finalize: true } },
+        { revision: 0, values: { document: await upload(id, "original.pdf") }, options: { finalize: true } },
         manager,
       ),
     );
@@ -241,7 +256,7 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
         id,
         "entries",
         record,
-        { revision: 1, values: { title: "Storno", document: "file:reversal.pdf", reverses_id: 999 } },
+        { revision: 1, values: { title: "Storno", document: await upload(id, "reversal.pdf"), reverses_id: 999 } },
         manager,
       ),
     ).record;
@@ -293,6 +308,7 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
         ).length,
       ).toBe(2);
       const draft = must(await createRecord(id, "entries", values, manager)).record;
+      const document = await upload(id, "one.pdf");
       expect(
         (
           await meter.during(async () => {
@@ -303,7 +319,7 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
                 idOf(draft),
                 {
                   revision: 0,
-                  values: { document: "file:one.pdf" },
+                  values: { document },
                   options: { finalize: true },
                 },
                 manager,
@@ -356,9 +372,15 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
     expect((await call(id, "GET", "/next-number")).status).toBe(200);
     expect((await call(id, "PATCH", path, { revision: 0, values: {}, options: { expectNumber: "N-0001" } })).status).toBe(400);
     expect((await call(id, "PATCH", path, { revision: 0, values: {}, options: { finalize: true } }, readToken)).status).toBe(403);
+    const uploaded = await router.request(`/api/grids/v2/bases/${id}/tables/entries/files?field=document&name=one.pdf`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/pdf", "x-forwarded-for": uniqueCallerAddress() },
+      body: "one",
+    });
+    expect(uploaded.status).toBe(200);
     const issued = await call(id, "PATCH", path, {
       revision: 0,
-      values: { document: "file:one.pdf" },
+      values: { document: z.object({ ref: z.string() }).parse(await uploaded.json()).ref },
       options: { finalize: true, expectNumber: "N-0001" },
     });
     expect(issued.status).toBe(200);
@@ -394,7 +416,7 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
         id,
         "entries",
         idOf(draft),
-        { revision: 0, values: { document: "file:one.pdf" }, options: { finalize: true } },
+        { revision: 0, values: { document: await upload(id, "one.pdf") }, options: { finalize: true } },
         manager,
       ),
     );
@@ -441,7 +463,7 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
         id,
         "entries",
         idOf(row),
-        { revision: 0, values: { document: "file:one.pdf" }, options: { finalize: true } },
+        { revision: 0, values: { document: await upload(id, "one.pdf", caller) }, options: { finalize: true } },
         caller,
       ),
     ).record;
