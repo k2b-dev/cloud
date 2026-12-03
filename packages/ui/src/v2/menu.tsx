@@ -178,6 +178,13 @@ export type MenuProps = TriggerProps & {
    * head lets it go there, so the head's start keeps the room. Elsewhere it stays.
    */
   hosted?: boolean;
+  /**
+   * The menu leaves the focus where it is, such as a text style in an editor's toolbar: a press on its button or an
+   * entry takes no focus, so the caret stays in the text and a phone's keyboard stays open. It opens beside its
+   * button also on the phone, never as a sheet, and a press beside it reaches what it hits. Its button still takes the
+   * keyboard (Tab, Enter, the arrows) as any menu's.
+   */
+  keepFocus?: boolean;
 };
 
 /**
@@ -547,16 +554,58 @@ const MenuRoot = (incoming: MenuRootProps) => {
   // the behaviour reads it from its key and pointer handlers, outside any owner: read here, in the menu's own scope
   const disabled = createMemo(() => props.disabled);
   const level = useMenuLevels(() => ({
-    presentation: phone() ? "sheet" : "popover",
+    presentation: phone() && !props.keepFocus ? "sheet" : "popover",
+    ...(props.keepFocus ? { modal: false } : {}),
     onOpenChange: (open: boolean) => {
       if (open) setAlign(alignTo(trigger));
     },
   }));
+  // keepFocus: a press of the pointer on an entry takes no focus (its click still chooses), and while it lasts the
+  // button cannot take the focus either: core hands the focus back to the button when an entry closes the menu
+  const holdFocus = (event: PointerEvent) => {
+    if (!props.keepFocus || event.button !== 0) return;
+    event.preventDefault();
+    if (!trigger || !(event.target instanceof Element) || !event.target.closest('[role^="menuitem"]')) return;
+    const button = trigger;
+    button.inert = true;
+    const free = () => {
+      button.inert = false;
+      for (const type of ends) button.ownerDocument.removeEventListener(type, later, true);
+    };
+    // after the click that the press ends in (or none), when core has closed the menu
+    const later = () => setTimeout(free);
+    const ends = ["click", "pointercancel"] as const;
+    for (const type of ends) button.ownerDocument.addEventListener(type, later, true);
+  };
   return (
     <>
       <level.Trigger
         ref={(element: HTMLElement) => {
           trigger = element;
+          // keepFocus: the pointer's press takes no focus and its click opens the menu without moving the focus into it,
+          // before core's own press (which opens on a touch's press with the focus on the menu, and on a click with the
+          // focus on the first entry); keys open it as any menu's
+          if (props.keepFocus) {
+            element.addEventListener(
+              "pointerdown",
+              (event) => {
+                if (event.button !== 0) return;
+                event.stopImmediatePropagation();
+                event.preventDefault();
+              },
+              { capture: true },
+            );
+            element.addEventListener(
+              "click",
+              (event) => {
+                if (event.detail === 0 || disabled()) return;
+                event.stopImmediatePropagation();
+                event.preventDefault();
+                level.toggleQuietly(event);
+              },
+              { capture: true },
+            );
+          }
           // An action's entries are registered here, as the button is made, not in `onMount`: a bar around it (a
           // `StatusRow`) starts its fold in its own `onMount`, which Solid runs before its children's, so its first
           // measure would find no entries and fold this menu as a plain deed. The map lets go of them with the button.
@@ -564,6 +613,7 @@ const MenuRoot = (incoming: MenuRootProps) => {
         }}
         disabled={disabled()}
         onPointerDown={(event: PointerEvent) => {
+          holdFocus(event);
           // A sheet can cover its trigger before release; open on click so that release cannot dismiss it.
           if (phone() && event.button === 0 && event.pointerType !== "touch") event.preventDefault();
         }}
@@ -584,6 +634,7 @@ const MenuRoot = (incoming: MenuRootProps) => {
       <level.Popup
         class={popup().class}
         data-k2-part="Menu"
+        onPointerDown={holdFocus}
         side={popup().side}
         align={popup().align}
         sideOffset={popup().offset}
