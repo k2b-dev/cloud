@@ -65,6 +65,8 @@ const fromNav = (groups: readonly NavGroup[], foot: readonly NavItem[]): V2Navig
     const common = {
       id,
       label: item.label,
+      // the whole name where the words alone do not say it, such as an admin section named like another entry
+      ...(item.spokenLabel ? { spokenLabel: item.spokenLabel } : {}),
       ...(item.hint ? { description: item.hint } : {}),
       ...(item.icon ? { icon: `ti ti-${item.icon}` } : {}),
       ...(item.count !== undefined ? { badge: item.count } : {}),

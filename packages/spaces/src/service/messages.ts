@@ -223,8 +223,6 @@ const catalog = i18n.define({
       importKeep: "Keep",
       importUpdate: "Update",
 
-      widgetTitle: "Today",
-      widgetSpaceTitle: ({ space }: { space: string }) => `Today · ${space}`,
       widgetEmptyTitle: "Nothing on today",
       widgetEmptySubtitle: "No events scheduled and no open tasks",
       widgetOverdue: "overdue",
@@ -459,8 +457,6 @@ const catalog = i18n.define({
       importKeep: "beibehalten",
       importUpdate: "aktualisieren",
 
-      widgetTitle: "Heute",
-      widgetSpaceTitle: ({ space }: { space: string }) => `Heute · ${space}`,
       widgetEmptyTitle: "Heute steht nichts an",
       widgetEmptySubtitle: "Keine Termine und keine offenen Aufgaben",
       widgetOverdue: "überfällig",

@@ -1,6 +1,6 @@
-import { sql } from "@k2b/cloud";
-import { type AuthContext, getDateConfig, getLocale } from "@k2b/cloud/server";
+import { type AuthContext, auth, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { appApproval, coreSettings, geoip, linuxIdentities } from "@k2b/cloud/services";
+import { listAdminSources } from "@k2b/cloud/services/accounts/admin-sources";
 import { formatDateTime } from "@k2b/cloud/shared";
 import { AdminLayout } from "@k2b/cloud/ssr";
 import { z } from "zod";
@@ -43,9 +43,7 @@ const formSection = (section: FormSection, group: string, sections: (locale: str
       section === "signin" ? appApproval.config(false).catch(() => null) : Promise.resolve(undefined),
       // The block shows its own error with a retry when the status cannot be read; the page still renders.
       section === "signin" ? geoip.status(user).catch(() => null) : Promise.resolve(undefined),
-      section === "freeipa"
-        ? sql<{ may_set_admin: boolean }[]>`SELECT may_set_admin FROM auth.sources WHERE id='freeipa'`
-        : Promise.resolve([]),
+      section === "freeipa" ? listAdminSources(auth.getAuthority(c)) : Promise.resolve(null),
     ]);
     const shown = sections(locale, documentationBase);
     const keys = new Set(shown.flatMap((item) => item.keys));
@@ -55,7 +53,8 @@ const formSection = (section: FormSection, group: string, sections: (locale: str
         <SigninFormScreen
           nav={signinNav(c, locale, section)}
           section={section}
-          sourceManagedAdmins={source[0]?.may_set_admin === true}
+          sourceManagedAdmins={source?.sources.some((item) => item.id === "freeipa" && item.maySetAdmin) === true}
+          adminSource={source?.sources.some((item) => item.id === "freeipa") ? source : undefined}
           documentationHref={guide(documentationBase, section)}
           groups={[group]}
           sections={shown}

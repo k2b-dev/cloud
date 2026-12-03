@@ -89,6 +89,30 @@ describe("Sign-in & security on the server", () => {
     expect(html).not.toContain("arrow-back-up");
     noLoader(html);
   });
+  test("the administrator switch and its held administrators are in the first response", () => {
+    const html = render(
+      () =>
+        createComponent(SigninFormScreen, {
+          nav,
+          section: "freeipa",
+          groups: ["freeipa"],
+          sections: [],
+          entries: [],
+          adminSource: {
+            sources: [{ id: "freeipa", maySetAdmin: true }],
+            protectedReports: [{ id: "bbbbbbbb-0000-4000-8000-00000000000b", source: "freeipa", uid: "bert", displayName: "Bert Basis" }],
+            noneLeft: false,
+            upgradePending: false,
+          },
+        }),
+      "de",
+    );
+    expect(html).toContain("FreeIPA darf Administratoren bestimmen");
+    expect(html).toContain('role="switch"');
+    expect(html).toContain("1 Administrator gehalten");
+    expect(html).toContain('href="/admin/people/bbbbbbbb-0000-4000-8000-00000000000b"');
+    noLoader(html);
+  });
   test("operations hide the FreeIPA job when the integration is off and lead each job to its logs", () => {
     const operations = (freeIpaEnabled: boolean) => render(() => createComponent(OperationsScreen, { nav, freeIpaEnabled }));
     expect(operations(false)).not.toContain("FreeIPA account expiry");
