@@ -64,16 +64,17 @@ describe("Grids v2 files", () => {
     expect((await new Response(read.stream()).arrayBuffer()).byteLength).toBe(0);
   });
 
-  test("only a file field takes a file; a record without one, or naming a file the base lacks, has none", async () => {
+  test("only a file field takes a file; a record without one has none, and one naming a file the base lacks is refused", async () => {
     const base = await open();
     const text = await storeFile(base, { table: "belege", field: "titel", name: "x", type: "text/plain", bytes: bytesOf(3) }, anna.id);
     expect(text.ok ? 200 : text.error.status).toBe(404);
     const without = await base.insert(anna, "belege", { titel: "ohne" });
     const none = await fileOfRecord(base, { table: "belege", record: String(without), field: "scan" });
     expect(none.ok ? 200 : none.error.status).toBe(404);
-    const foreign = await base.insert(anna, "belege", { scan: `file:${"0".repeat(64)}:fremd.pdf` });
-    const missing = await fileOfRecord(base, { table: "belege", record: String(foreign), field: "scan" });
-    expect(missing.ok ? 200 : missing.error.status).toBe(404);
+    // the engine refuses a record that names a file the base lacks
+    await expect(base.insert(anna, "belege", { scan: `file:${"0".repeat(64)}:fremd.pdf` })).rejects.toMatchObject({
+      code: "file_missing",
+    });
   });
 
   test("a record write sets a file only with its origin bound: an upload for this person and field, or the reference it had", async () => {
@@ -81,7 +82,9 @@ describe("Grids v2 files", () => {
     const table = base.schema.tables[0]!;
     const claims = memoryClaims();
     const ctx = { baseId: "werkstatt", actor: anna.id, claims };
-    const file = must(await storeFile(base, { table: "belege", field: "scan", name: "a.pdf", type: "application/pdf", bytes: bytesOf(10) }, anna.id));
+    const file = must(
+      await storeFile(base, { table: "belege", field: "scan", name: "a.pdf", type: "application/pdf", bytes: bytesOf(10) }, anna.id),
+    );
     const sha256 = file.ref.split(":")[1]!;
     expect(must(await checkFileRefs(base, table, { titel: "x" }, ctx))).toEqual([]);
     // a known hash alone, as from a deleted record's history, sets no file
@@ -130,7 +133,16 @@ describe("Grids v2 files", () => {
     const id = await base.insert(anna, "belege", {});
     const none = await fileOfRecord(base, { table: "belege", record: String(id), field: "scan" });
     expect(none.ok ? 200 : none.error.status).toBe(404);
-    expect((await checkFileRefs(base, base.schema.tables[0]!, { scan: `file:${sha256}:x.bin` }, { baseId: "b", actor: anna.id, claims: memoryClaims() })).ok).toBe(false);
+    expect(
+      (
+        await checkFileRefs(
+          base,
+          base.schema.tables[0]!,
+          { scan: `file:${sha256}:x.bin` },
+          { baseId: "b", actor: anna.id, claims: memoryClaims() },
+        )
+      ).ok,
+    ).toBe(false);
     const file = must(await storeFile(base, { table: "belege", field: "scan", name: "x.bin", type: "", bytes }, anna.id));
     expect(file.size).toBe(bytes.byteLength);
   });

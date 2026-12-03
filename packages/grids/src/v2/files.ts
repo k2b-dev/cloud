@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
 import { createRedis } from "@k2b/cloud";
+import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
 import type { RedisClient } from "bun";
 import { app } from "../config";
 import type { GridsBase, Row } from "../engine/base";
@@ -24,6 +24,7 @@ import { actorIdOf } from "./people";
  */
 
 export { FILE_CHUNK };
+
 const REF = /^file:([0-9a-f]{64}):(.+)$/;
 const NAME_MAX = 200;
 /** What the browser may say about a file's type (at most 129 characters); anything else is stored as plain bytes. */
@@ -158,8 +159,8 @@ export async function storeFile(
   const sha256 = input.sha256 ?? createHash("sha256").update(input.bytes).digest("hex");
   const type = TYPE.test(input.type) ? input.type.toLowerCase() : "application/octet-stream";
   const stored = async () => {
-    const [header] = await base.store.query("SELECT type, size FROM grids_files WHERE sha256 = ?", [sha256]);
-    return header ? { ref: `file:${sha256}:${name}`, name, type: String(header.type), size: Number(header.size) } : undefined;
+    const header = await base.readFile(sha256);
+    return header ? { ref: `file:${sha256}:${name}`, name, type: header.type, size: header.size } : undefined;
   };
   try {
     const known = await stored();
@@ -168,7 +169,7 @@ export async function storeFile(
     for (let n = 0; n < chunks; n++)
       await base.stageFileChunk({ id: actor }, { sha256, n, bytes: input.bytes.subarray(n * FILE_CHUNK, (n + 1) * FILE_CHUNK) });
     try {
-      await base.publishFile({ id: actor }, { sha256, name, type, size: input.bytes.byteLength, chunks });
+      await base.publishFile({ id: actor }, { sha256, type, size: input.bytes.byteLength, chunks });
     } catch (error) {
       // the same bytes published meanwhile by another upload are the same file
       if (!(error instanceof GridsDbError && error.code === "file_immutable")) throw error;
@@ -244,12 +245,13 @@ export async function checkFileRefs(
     const before = ctx.current ? await ctx.current() : null;
     const fresh = parsed.filter((entry) => before?.[entry.field] !== entry.ref);
     if (!fresh.length) return ok([]);
-    const hashes = fresh.map((entry) => entry.sha256);
-    const found = await base.store.query(`SELECT sha256 FROM grids_files WHERE sha256 IN (${hashes.map(() => "?").join(", ")})`, hashes);
-    const known = new Set(found.map((row) => String(row.sha256)));
-    const missing = fresh.find((entry) => !known.has(entry.sha256));
+    // one read per file field the write sets (a table has few)
+    const headers = await Promise.all(fresh.map((entry) => base.readFile(entry.sha256)));
+    const missing = fresh.find((_, index) => !headers[index]);
     if (missing) return fail({ code: "FILE_MISSING", message: `${missing.field} names a file this base does not have.`, status: 400 });
-    const keys = fresh.map((entry) => claimKey({ baseId: ctx.baseId, actor: ctx.actor, table: table.name, field: entry.field, sha256: entry.sha256 }));
+    const keys = fresh.map((entry) =>
+      claimKey({ baseId: ctx.baseId, actor: ctx.actor, table: table.name, field: entry.field, sha256: entry.sha256 }),
+    );
     const held = await (ctx.claims ?? valkeyClaims).held(keys).catch(() => keys.map(() => false));
     const unclaimed = fresh.find((_, index) => !held[index]);
     if (unclaimed)
@@ -287,27 +289,24 @@ export async function fileOfRecord(base: GridsBase, input: { table: string; reco
     const parts = typeof row?.[input.field] === "string" ? REF.exec(row[input.field] as string) : null;
     if (!parts) return fail(err.notFound("File"));
     const [, sha256 = "", name = ""] = parts;
-    const [stored] = await base.store.query("SELECT type, size, chunks FROM grids_files WHERE sha256 = ?", [sha256]);
+    const stored = await base.readFile(sha256);
     if (!stored) return fail(err.notFound("File"));
-    const chunks = Number(stored.chunks);
+    const chunks = stored.chunks;
     let n = 0;
     return ok({
       ref: parts[0],
       name,
-      type: String(stored.type),
-      size: Number(stored.size),
+      type: stored.type,
+      size: stored.size,
       stream: () =>
         new ReadableStream<Uint8Array>({
           async pull(controller) {
             if (n >= chunks) return controller.close();
-            const [block] = await base.store.query("SELECT hex(data) AS data FROM grids_file_chunks WHERE sha256 = ? AND n = ?", [
-              sha256,
-              n,
-            ]);
+            const block = await base.readFileChunk(sha256, n);
             n++;
             // a missing block ends the download visibly, never with a shorter file that looks whole
             if (!block) return controller.error(new Error("a block of the file is missing"));
-            controller.enqueue(new Uint8Array(Buffer.from(String(block.data), "hex")));
+            controller.enqueue(block);
           },
         }),
     });

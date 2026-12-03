@@ -96,7 +96,11 @@ describe("Grids v2 files", () => {
     // 2.5 MiB: more than two rsql requests of 1 MiB, also after hex
     const bytes = Uint8Array.from({ length: 2.5 * 1024 * 1024 }, (_, index) => (index * 31 + (index >> 12)) % 256);
     const file = must(
-      await uploadFile(base.id, { table: "belege", field: "scan", name: "scan.pdf", type: "application/pdf", body: new Response(bytes).body }, anna.caller),
+      await uploadFile(
+        base.id,
+        { table: "belege", field: "scan", name: "scan.pdf", type: "application/pdf", body: new Response(bytes).body },
+        anna.caller,
+      ),
     );
     const record = must(await createRecord(base.id, "belege", { titel: "Taxi", scan: file.ref }, anna.caller)).record;
     must(
@@ -109,11 +113,15 @@ describe("Grids v2 files", () => {
     expect(new Uint8Array(await new Response(read.stream()).arrayBuffer())).toEqual(bytes);
     // a reader is refused before a byte of the body is read
     let touched = false;
-    const body = new ReadableStream<Uint8Array>({
-      pull() {
-        touched = true;
+    // no queue of its own (highWaterMark 0): the stream is pulled only when someone reads it
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull() {
+          touched = true;
+        },
       },
-    });
+      { highWaterMark: 0 },
+    );
     const denied = await uploadFile(base.id, { table: "belege", field: "scan", name: "x", type: "", body }, ben.caller);
     expect(touched).toBe(false);
     expect(denied.ok ? 200 : denied.error.status).toBe(403);
@@ -123,7 +131,15 @@ describe("Grids v2 files", () => {
     const copied = await createRecord(base.id, "belege", { titel: "Kopie", scan: file.ref }, anna.caller);
     expect(copied.ok ? 200 : [copied.error.status, copied.error.code]).toEqual([403, "FILE_UNCLAIMED"]);
     // The record keeps its file when it changes something else.
-    must(await updateRecord(base.id, "belege", String(record.id), { revision: Number(record.revision), values: { titel: "Taxi 2", scan: file.ref } }, anna.caller));
+    must(
+      await updateRecord(
+        base.id,
+        "belege",
+        String(record.id),
+        { revision: Number(record.revision), values: { titel: "Taxi 2", scan: file.ref } },
+        anna.caller,
+      ),
+    );
     // Without Read the file does not exist for the caller.
     const hidden = await readFile(base.id, { table: "belege", record: String(record.id), field: "scan" }, carl.caller);
     expect(hidden.ok ? 200 : hidden.error.status).toBe(404);

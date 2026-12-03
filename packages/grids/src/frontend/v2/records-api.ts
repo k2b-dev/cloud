@@ -1,7 +1,6 @@
 import type { LookupItem } from "@k2b/ui/v2/list-query";
 import { hc } from "hono/client";
 import { z } from "zod";
-import type v2FilesApi from "../../api/v2-files";
 import type v2RecordsApi from "../../api/v2-records";
 import type { Row } from "../../engine/base";
 import type { PageQuery } from "../../engine/page";
@@ -27,9 +26,6 @@ const RefusalSchema = z
 
 const client = (base: string, table: string) =>
   hc<typeof v2RecordsApi>(`/api/grids/v2/bases/${encodeURIComponent(base)}/tables/${encodeURIComponent(table)}/records`);
-
-const files = (base: string, table: string) =>
-  hc<typeof v2FilesApi>(`/api/grids/v2/bases/${encodeURIComponent(base)}/tables/${encodeURIComponent(table)}/files`);
 
 const failed = async (response: { status: number; statusText: string; json: () => Promise<unknown> }): Promise<never> => {
   const body = RefusalSchema.parse(await response.json().catch(() => ({})));
@@ -64,9 +60,15 @@ export const recordsApi = {
     if (!response.ok) return failed(response);
   },
   /** Stores a file for a file field and answers its reference, which the record's next save sets. */
-  upload: async (base: string, table: string, field: string, file: File): Promise<{ ref: string; name: string; type: string; size: number }> => {
+  upload: async (
+    base: string,
+    table: string,
+    field: string,
+    file: File,
+  ): Promise<{ ref: string; name: string; type: string; size: number }> => {
     // the body is the file itself, read by the server as it arrives; its name and field stand in the address
-    const url = files(base, table).index.$url({ param: { id: base, table }, query: { field, name: file.name } });
+    // a plain address: the typed client's `$url` needs an absolute origin, which a page's relative API path has not
+    const url = `/api/grids/v2/bases/${encodeURIComponent(base)}/tables/${encodeURIComponent(table)}/files?${new URLSearchParams({ field, name: file.name })}`;
     const response = await fetch(url, {
       method: "POST",
       body: file,
