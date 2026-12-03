@@ -183,13 +183,19 @@ suite("public account identity reads against isolated Postgres", () => {
       return found && { names: found.people.map((person) => person.name), total: found.total };
     };
     expect(await names(service.groupPeople(actor, workshop))).toEqual({ names: ["colleague", "helper", "reader"], total: 3 });
-    expect(await names(service.groupPeople(actor, workshop, 2))).toEqual({ names: ["colleague", "helper"], total: 3 });
+    // a display name shows where there is one; without one the username, never the mail address
+    await db`UPDATE auth.users SET display_name='Ada Kollegin', mail='ada@example.test' WHERE id=${colleague.user.id}::uuid`;
+    await db`UPDATE auth.users SET display_name=NULL, mail='helper@example.test' WHERE id=${helper.user.id}::uuid`;
+    const named = await service.groupPeople(actor, workshop);
+    expect(named?.people.map((person) => person.name)).toEqual(["Ada Kollegin", "helper", "reader"]);
+    expect(JSON.stringify(named)).not.toContain("@example.test");
+    expect(await names(service.groupPeople(actor, workshop, 2))).toEqual({ names: ["Ada Kollegin", "helper"], total: 3 });
     // a group the reader is not in says nothing, not even that it holds anyone
     expect(await service.groupPeople(actor, foreign)).toBeNull();
     await expect(service.groupPeople(actor, "not-a-group")).rejects.toMatchObject({ code: "invalid_group_id" });
     // an expired account is no face of the group
     await db`UPDATE auth.users SET account_expires=now() - interval '1 day' WHERE id=${helper.user.id}::uuid`;
-    expect(await names(service.groupPeople(actor, workshop))).toEqual({ names: ["colleague", "reader"], total: 2 });
+    expect(await names(service.groupPeople(actor, workshop))).toEqual({ names: ["Ada Kollegin", "reader"], total: 2 });
     // however many people the group holds, the same statements: the reader and their settings, then the people
     for (let index = 0; index < 20; index++) {
       const extra = await user(`extra-${index}`);

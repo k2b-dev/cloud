@@ -345,8 +345,9 @@ export const createAccountIdentityService = (injectedDb?: typeof sql, upstreamId
     },
     /**
      * The first people of a group the actor belongs to, by name, and how many people it holds in all, for faces beside
-     * the group (such as its storage): members of nested groups of the same provider once, an expired account not at
-     * all, in one statement however large the group. Only a group the actor belongs to answers; any other is `null`, so
+     * the group (such as its storage), named as everywhere (the display name, else the username; never a mail address):
+     * members of nested groups of the same provider once, an expired account not at all. The people and their total
+     * are one statement however large the group; the whole call costs the same few as every read of this service. Only a group the actor belongs to answers; any other is `null`, so
      * it never tells about a group the actor is not in, not even that it is empty. At most `GROUP_PEOPLE_PREVIEW`
      * people; an ID that is not a UUID fails with `invalid_group_id`.
      */
@@ -368,7 +369,8 @@ export const createAccountIdentityService = (injectedDb?: typeof sql, upstreamId
           JOIN auth.groups child ON child.id = gg.child_group_id
           WHERE child.provider = w.provider
         ), members AS (
-          SELECT DISTINCT u.id, COALESCE(NULLIF(u.display_name, ''), u.mail, u.uid) AS name
+          -- the name the platform shows everywhere (as resolveDisplayNames): never a mail address
+          SELECT DISTINCT u.id, COALESCE(NULLIF(u.display_name, ''), u.uid) AS name
           FROM wanted w JOIN auth.user_groups_v2 ug ON ug.group_id = w.group_id
           JOIN auth.users u ON u.id = ug.user_id AND (u.account_expires IS NULL OR u.account_expires > now())
         )
