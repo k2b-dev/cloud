@@ -189,11 +189,14 @@ export const createMenuModel = (options: {
 /**
  * The same menu as v2 `Menu` entries: blank first (its key as hint), then the templates per kind with what they fill in,
  * then "Create template…". k2b-ui gap: a v2 menu has no search; with many templates the sections stay one long list.
+ * With `columns` and templates, the blank entries and "Create template…" stand in a section "New", and every section
+ * has its sign, for a menu that lays them side by side (`createMenuColumns`).
  */
 export const createMenuEntries = (options: {
   kind: CreateMenuKind;
   templates: readonly SpaceItemTemplate[];
   shortcuts?: boolean;
+  columns?: boolean;
   t: Messages;
   locale: string;
   choose: (choice: CreateMenuChoice) => void;
@@ -216,27 +219,37 @@ export const createMenuEntries = (options: {
       ? [
           {
             title: kind !== "calendar" ? t.createMenuTemplates : of === "event" ? t.createMenuEventTemplates : t.createMenuTaskTemplates,
-            items: templatesOf(of).map((template) => ({
-              label: template.name,
-              icon: templateIcon(template).replace(/^ti\s+ti-/, ""),
-              meta: templateHint(template, t, options.locale) || undefined,
-              onClick: () => choose({ type: "template", template }),
-            })),
+            icon: options.columns ? (kind !== "calendar" ? "template" : of === "event" ? "calendar-event" : "checkbox") : undefined,
+            items: templatesOf(of).map((template) => {
+              const hint = templateHint(template, t, options.locale) || undefined;
+              return {
+                label: template.name,
+                icon: templateIcon(template).replace(/^ti\s+ti-/, ""),
+                // in a column the hint goes under the name: the column is too narrow for both on one line
+                ...(options.columns ? { description: hint } : { meta: hint }),
+                onClick: () => choose({ type: "template", template }),
+              };
+            }),
           },
         ]
       : [],
   );
   const createKind: ItemTemplateKind = kind === "task" ? "task" : "event";
   const full = templatesOf(createKind).length >= MAX_ITEM_TEMPLATES_PER_KIND;
-  return [
-    ...blanks,
-    ...sections,
-    {
-      label: t.createMenuCreateTemplate,
-      icon: "template",
-      disabled: full,
-      meta: full ? t.createMenuLimit({ count: MAX_ITEM_TEMPLATES_PER_KIND }) : undefined,
-      onClick: () => choose({ type: "create-template", kind: createKind }),
-    },
-  ];
+  const createTemplate: MenuItem = {
+    label: t.createMenuCreateTemplate,
+    icon: "template",
+    disabled: full,
+    meta: full ? t.createMenuLimit({ count: MAX_ITEM_TEMPLATES_PER_KIND }) : undefined,
+    onClick: () => choose({ type: "create-template", kind: createKind }),
+  };
+  if (options.columns && sections.length)
+    return [{ title: t.createMenuNew, icon: "plus", items: [...blanks, createTemplate] }, ...sections];
+  return [...blanks, ...sections, createTemplate];
+};
+
+/** How many columns a "+" menu lays its sections in: one per section, two or three; one list without templates. */
+export const createMenuColumns = (entries: readonly MenuEntry[]): number | undefined => {
+  const count = entries.filter((entry) => entry !== "separator" && "title" in entry).length;
+  return count >= 2 ? Math.min(3, count) : undefined;
 };

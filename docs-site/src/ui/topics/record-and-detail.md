@@ -20,7 +20,7 @@ The deliveries of the same customer. A `Band` in a tone carries the one statemen
 
 ## A head that scrolls away
 
-A record with a tall head, its facts and its problem: with `Pane headScrolls` the head stands first in the column and scrolls with it. Once it has gone, its line stays over the pane's top: the sign, the name, the problem's sign, the facts that fit and the same deeds, and the tabs stick under it. Nothing jumps, because the head never changes its height. On the phone the line takes the place of the way back. Scroll the example.
+A record with a tall head, its facts and its problem: with `Pane headScrolls` the head stands first in the column and scrolls with it. Once it has gone, its line stays over the pane's top: the sign, the name, the facts that fit and the same deeds, with no sign of a problem or a note beside the name, and the tabs stick under it. Nothing jumps, because the head never changes its height. On the phone the line takes the place of the way back. Scroll the example.
 
 <Example recipe="record-scroll" height="640" default="Delivery" />
 

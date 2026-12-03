@@ -187,7 +187,7 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   page whose `RecordHead` is tall (its facts, its problem). The full head
   stands first in the column; once no more of it is in sight than its
   line, that line fades in over the pane's top (56 px; 44 px on the phone
-  in the place of the way back): the sign, the name, the problem's sign,
+  in the place of the way back): the sign, the name (no sign of a problem or a note beside it),
   the quiet line and the facts that fit (from the first; the rest goes
   whole), and the same deeds (on the phone their symbols). The name wins
   over the facts: they take only the room it leaves, and the name is cut
@@ -1137,7 +1137,13 @@ screens. Compact buttons keep 28 px.
   the text edges: "Dateien hierher ziehen" and "oder Dateien auswählen ·
   hint"; dragged files turn the edge whole in the app's colour and say
   "Zum Anhängen loslassen". On a touch screen it is the framed "Dateien
-  auswählen" and the hint. `FileDropTarget`: the whole page takes files
+  auswählen" and the hint. `choose` (an app's own chooser, such as Cloud's
+  `chooseFiles` for this device or another app) takes the place of the
+  device's file dialog: its files pass `accept`, `maxSize` and `single` as
+  picked ones do, a cancel (`[]`) changes nothing, a second press while it
+  runs asks nothing, and a rejection says "Die Dateien konnten nicht geladen
+  werden." in place of the hint until the next choice (an app that can say
+  more says it itself). `FileDropTarget`: the whole page takes files
   (`label`, `onFiles`, `onReject`, `accept`, `disabled`), such as a note
   that inserts them at the caret; only while files are dragged over the
   window its place (the nearest positioned part) shows a dashed edge with
@@ -1419,7 +1425,11 @@ screens. Compact buttons keep 28 px.
   `actions` (≤ 2 text buttons; `disabled` on one that cannot be taken
   now, and the sentence says why), `primary` (the one thing to do, such as
   "Neu laden": a framed button after one quiet text button at most; it is
-  no primary of the page), children (the sentence and its
+  no primary of the page), or `deeds` (one to four, for a state with
+  several ways out, such as a device copy that could not be saved: on a
+  line of their own under the words, on their edge, all of one size, the
+  first framed and the others quiet; two to a line on a phone; the band
+  then has as much room above and below as at its side), children (the sentence and its
   consequence), `inset` (a card in a reading column: on the text edges,
   framed in its tone, rounded; such as "Kurz gesagt" or an internal note
   above a conversation; `icon={false}` drops the sign, its words then start
@@ -1645,7 +1655,8 @@ For a button whose only deed is its menu, use `Menu` with words or an
   submenu or panel, such as a reminder's time: at the end in the app's
   colour and part of the entry's name; it takes the place of `meta`); or
   `"separator"` between groups; or a section `{ title, items }` under a
-  quiet heading. A section with `choice` and `onChoose` is one choice
+  quiet heading, with an optional `icon` (a small tile in the app's colour
+  before the heading). A section with `choice` and `onChoose` is one choice
   (reply kind, sender, order): its entries are options (`value`, else
   `label`), the chosen one carries the tick, choosing another closes the
   menu and calls `onChoose`, choosing the ticked one only closes it. A
@@ -1654,7 +1665,15 @@ For a button whose only deed is its menu, use `Menu` with words or an
   `href`, `onNavigate`, `onClick`, `checked`, submenu or panel (the types
   refuse them): views that are pages are links in a plain section, the
   open one with `page`. Lines around sections and before the
-  first `danger` entry come by themselves. The menu lines up with
+  first `danger` entry come by themselves. `columns` (2 to 4) lays the sections side by
+  side, for a menu of three or more sections of a few entries each, such as
+  an order's or an article's "…" (approved look A, cloud/menu-fancy): give
+  each section an `icon`, put a key in `meta`; a line runs over the whole
+  menu between rows of sections, Left and Right move to the entry at the
+  same place in the section beside, and the phone's sheet stands the
+  sections under each other. Columns are for the frequent sections; the
+  rare ones become one entry each with a submenu (`items`) at the menu's
+  foot, so the menu stays at most about half the window high. The menu lines up with
   its button; there is no `align`. On the phone it is a sheet from the
   bottom with entries of 44 px; a submenu is the sheet's next step under
   its entry, which leads back, and a panel is a sheet of its own.

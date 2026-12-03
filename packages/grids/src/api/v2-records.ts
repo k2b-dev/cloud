@@ -145,7 +145,10 @@ const v2RecordsApi = new Hono<AuthContext>()
       tags: ["Grids v2:Record"],
       summary: "Read one page of a record's stored history, also after deletion (Read)",
       responses: {
-        200: jsonResponse(HistoryAnswer, "History, oldest first; next is the exclusive cursor for the following page"),
+        200: jsonResponse(
+          HistoryAnswer,
+          "History, oldest first (`after`) or with `order=newest` newest first (`before`); next is the exclusive cursor for the following page",
+        ),
         ...errors,
       },
     }),
@@ -154,7 +157,9 @@ const v2RecordsApi = new Hono<AuthContext>()
       "query",
       z
         .object({
+          order: z.enum(["oldest", "newest"]).optional(),
           after: z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+          before: z.coerce.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional(),
           limit: z.coerce.number().int().min(1).max(1000).optional(),
         })
         .strict(),
