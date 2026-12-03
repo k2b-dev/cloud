@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { launchHookMs, settled } from "../../../../../ui/test/browser";
 import type { GridsBase } from "../../../engine/base";
-import { serveWerkstatt, werkstattEngine } from "../_fixtures/werkstatt-engine";
+import { serveWerkstatt, werkstattEngine, werkstattSchema } from "../_fixtures/werkstatt-engine";
 import {
   axeViolations,
   buildV2Browser,
@@ -42,8 +42,13 @@ const ALLE = `${TABLE}?group=state`;
 const words = async (locator: { innerText: () => Promise<string> }) => (await locator.innerText()).replace(/[\u00A0\u202F]/g, " ");
 const table = (tab: Page) => tab.locator("table.gv-tbl");
 const rows = (tab: Page) => table(tab).locator("tbody tr:not(.gv-grp, .gv-more)");
+/** The shell names the table on the phone, as `table/page.tsx` gives it (`headTitle="page"`). */
+const shellOf = (address: string) => {
+  const label = werkstattSchema.tables.find((t) => t.name === address.split(/[/?]/)[5])?.label;
+  return label ? { title: label, headTitle: "page" as const } : undefined;
+};
 const open = (address: string, view = wide, engine = werkstatt.engine, calls?: { method: string; path: string; body: unknown }[]) =>
-  openV2(view, address, (tab) => serveWerkstatt(tab, engine, calls));
+  openV2(view, address, (tab) => serveWerkstatt(tab, engine, calls), shellOf(address));
 
 describe("Tabelle", () => {
   test("groups the records by state with the groups' counts and sums, and pages the rest from the records API", async () => {
