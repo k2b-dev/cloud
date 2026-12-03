@@ -5,6 +5,7 @@ import type { BaseSchema, TableRules } from "../../../engine/model";
 import { type PageQuery, tablePage } from "../../../engine/page";
 import { applySchema, previewSchema } from "../../../engine/schema-change";
 import { GridsDbError } from "../../../engine/store";
+import { checkFileRefs, fileOfRecord, readUpload, storeFile, type UploadClaims } from "../../../v2/files";
 import type { V2Person } from "../../../v2/people";
 import { personIds, readRecord } from "../../../v2/record-views";
 import { fieldsOfTable } from "../../../v2/schema-map";
@@ -20,6 +21,26 @@ import { CUSTOMERS, INVOICES } from "./rechnungen";
  */
 
 export const BASE = "werkstatt";
+
+/** Upload claims in memory, as Valkey keeps them for the service (`v2/files.ts`). */
+export const memoryClaims = (): UploadClaims & { keys: Set<string> } => {
+  const keys = new Set<string>();
+  return {
+    keys,
+    grant: async (key) => {
+      keys.add(key);
+    },
+    held: async (wanted) => wanted.map((key) => keys.has(key)),
+    redeem: async (used) => {
+      for (const key of used) keys.delete(key);
+    },
+  };
+};
+/** The claim key of an upload, as the service writes it. */
+export const claimOf = (table: string, field: string, sha256: string, actor = "account:anna") =>
+  `grids:v2:upload:${BASE}:${actor}:${table}:${field}:${sha256}`;
+/** The largest file the fixture's base takes: 1 MiB, standing in for the admin setting `grids.max_file_size_mb`. */
+export const FIXTURE_FILE_LIMIT = 1024 * 1024;
 
 export const werkstattSchema: BaseSchema = {
   version: 1,
@@ -262,12 +283,31 @@ export async function rulesAnswer(engine: GridsBase, method: string, table: stri
 }
 
 /** What a request of the records API changes or answers, by the engine (the Read/Write checks are the service's). */
-async function answer(engine: GridsBase, method: string, path: string, search: URLSearchParams, body: unknown, writer = anna) {
+async function answer(
+  engine: GridsBase,
+  method: string,
+  path: string,
+  search: URLSearchParams,
+  body: unknown,
+  claims: UploadClaims,
+  writer = anna,
+) {
   const [table = "", , record, deed] = path.split("/").slice(7);
   const values = (body as { values?: Row })?.values ?? {};
   try {
     if (method === "POST" && record === "query")
       return { status: 200, json: { ...(await tablePage(engine, table, body as PageQuery)), people: PEOPLE } };
+    const t = engine.schema.tables.find((x) => x.name === table);
+    const refs =
+      t && ((method === "POST" && deed === undefined) || method === "PATCH")
+        ? await checkFileRefs(engine, t, values, {
+            baseId: BASE,
+            actor: writer.id,
+            claims,
+            ...(method === "PATCH" ? { current: () => engine.get(table, Number(record)) } : {}),
+          })
+        : undefined;
+    if (refs && !refs.ok) return { status: refs.error.status, json: { code: refs.error.code, message: refs.error.message } };
     if (method === "POST" && deed === undefined) {
       const id = await engine.insert(writer, table, values);
       return { status: 200, json: { record: await engine.get(table, id) } };
@@ -315,6 +355,8 @@ export async function serveWerkstatt(
   onView?: (path: string) => void,
   /** Who writes: Anna, who made every record, unless a test writes as someone the record does not name yet. */
   writer = anna,
+  /** Who may set which uploaded file, as Valkey holds it for the service. */
+  claims: UploadClaims = memoryClaims(),
 ) {
   await tab.route("**/__grids-view/**", async (route) => {
     const url = new URL(route.request().url());
@@ -327,23 +369,68 @@ export async function serveWerkstatt(
     onView?.(path);
     // `?live=1`: the page follows the base, as Cloud's pages do with the cursor their server read took
     const live = url.searchParams.has("live") ? { liveCursor: "0" } : {};
+    // `?as=read`: a table or record page as a reader of the base sees it (the rules tab carries no `table`)
+    if (props && "table" in props && url.searchParams.get("as") === "read") props.table = { ...props.table, canWrite: false };
     return props ? route.fulfill({ json: { ...props, ...live } }) : route.fulfill({ status: 404, json: { message: "Not found" } });
   });
+  // One route per part of the API, each with its own names: a route registered later answers first (Playwright), so the
+  // records' route comes first and the rules and files take their own addresses after it.
   await tab.route("**/api/grids/v2/bases/werkstatt/tables/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     const body = request.postData() ? JSON.parse(request.postData()!) : null;
-    const [table = "", kind, deed] = url.pathname.split("/").slice(7);
-    if (kind === "rules") {
-      calls.push({ method: request.method(), path: url.pathname, body });
-      const { status, json } = await rulesAnswer(engine, request.method(), table, deed === "preview", body);
-      return route.fulfill({ status, json });
-    }
     // the writes: a page of records and the next number are reads
     const write = request.method() !== "GET" && !(request.method() === "POST" && url.pathname.endsWith("/query"));
     if (write) calls.push({ method: request.method(), path: url.pathname, body });
     if (write) await hold?.();
-    const { status, json } = await answer(engine, request.method(), url.pathname, url.searchParams, body, writer);
+    const { status, json } = await answer(engine, request.method(), url.pathname, url.searchParams, body, claims, writer);
     return route.fulfill({ status, json });
+  });
+  await tab.route("**/api/grids/v2/bases/werkstatt/tables/*/rules**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const body = request.postData() ? JSON.parse(request.postData()!) : null;
+    const [table = "", , deed] = url.pathname.split("/").slice(7);
+    calls.push({ method: request.method(), path: url.pathname, body });
+    const { status, json } = await rulesAnswer(engine, request.method(), table, deed === "preview", body);
+    return route.fulfill({ status, json });
+  });
+  await tab.route("**/api/grids/v2/bases/werkstatt/tables/*/files**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const [table = "", , record, field] = url.pathname.split("/").slice(7);
+    if (request.method() === "POST") {
+      // the body is the file, its field and name stand in the address, as in the service
+      const body = new Response(new Uint8Array(request.postDataBuffer() ?? [])).body;
+      const read = await readUpload(body, FIXTURE_FILE_LIMIT);
+      if (!read.ok) return route.fulfill({ status: read.error.status, json: { code: read.error.code, message: read.error.message } });
+      const name = url.searchParams.get("name") ?? "";
+      const fileField = url.searchParams.get("field") ?? "";
+      calls.push({ method: "POST", path: url.pathname, body: { field: fileField, name, size: read.data.bytes.byteLength } });
+      const stored = await storeFile(
+        engine,
+        {
+          table,
+          field: fileField,
+          name,
+          type: (request.headers()["content-type"] ?? "").split(";")[0]!,
+          ...read.data,
+          maxBytes: FIXTURE_FILE_LIMIT,
+        },
+        writer.id,
+      );
+      if (stored.ok) await claims.grant(claimOf(table, fileField, read.data.sha256, writer.id), 60);
+      return route.fulfill(
+        stored.ok
+          ? { json: stored.data }
+          : { status: stored.error.status, json: { code: stored.error.code, message: stored.error.message } },
+      );
+    }
+    const read = await fileOfRecord(engine, { table, record: record ?? "", field: field ?? "" });
+    if (!read.ok) return route.fulfill({ status: read.error.status, json: { message: read.error.message } });
+    return route.fulfill({
+      body: Buffer.from(await new Response(read.data.stream()).arrayBuffer()),
+      headers: { "content-type": read.data.type, "content-disposition": `attachment; filename="${read.data.name}"` },
+    });
   });
 }

@@ -21,7 +21,10 @@ const entry = (item: NavItem) => ({
   count: item.badge,
 });
 
-/** Accounts' sections in a v2 sidebar: search, everyone's entries, then the administration's for administrators. */
+/**
+ * Accounts' sections in a v2 sidebar: everyone's entries, then the administration's for administrators. The search of
+ * Accounts (the Cloud search scoped to Accounts) is a symbol beside the main action at the top (head rule, 29.11.).
+ */
 export default function AccountsNav(props: Props) {
   const messages = useAccountsMessages();
   const search = createAccountsSearch();
@@ -30,9 +33,10 @@ export default function AccountsNav(props: Props) {
     <Nav
       title={messages().accounts}
       icon="users-group"
+      actions={[{ label: messages().searchAccounts, icon: "search", onClick: search }]}
       primary={props.primary}
       groups={[
-        { items: [{ label: messages().searchAccounts, icon: "search", onClick: search }, ...items.general().map(entry)] },
+        { items: items.general().map(entry) },
         ...(props.isAdmin === false ? [] : [{ label: messages().admin, items: items.admin().map(entry) }]),
       ]}
     />
