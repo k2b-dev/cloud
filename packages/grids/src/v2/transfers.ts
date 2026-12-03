@@ -163,7 +163,7 @@ export async function createTransfer(input: TransferInput, caller: BaseCaller): 
     const [usage] = await tx<{ open: number; bytes: string }[]>`SELECT
       count(*) FILTER(WHERE status IN ('uploading','queued','running'))::int AS open,
       coalesce(sum(reserved_bytes),0)::text AS bytes FROM grids.v2_transfers
-      WHERE owner=${ownerOf(caller)} AND expires_at>now() AND status<>'expired'`;
+      WHERE owner=${ownerOf(caller)} AND reserved_bytes>0 AND expires_at>now() AND status<>'expired'`;
     if (!usage || usage.open >= TRANSFER_OWNER_SLOTS || Number(usage.bytes) + reservation > TRANSFER_OWNER_SLOTS * bytes)
       return fail({
         code: "TRANSFER_BUSY",

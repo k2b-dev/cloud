@@ -54,6 +54,10 @@ export async function defineTransferSchema(db: SQL): Promise<void> {
     { name: "v2_transfers_pending", definition: "(updated_at,id) WHERE status IN ('queued','running')" },
     { name: "v2_transfers_owner", definition: "(owner,created_at DESC,id DESC)" },
     { name: "v2_transfers_expiry", definition: "(expires_at,id) WHERE status <> 'expired'" },
+    {
+      name: "v2_transfers_owner_budget",
+      definition: "(owner,expires_at) INCLUDE (status,reserved_bytes) WHERE reserved_bytes>0 AND status<>'expired'",
+    },
     { name: "v2_transfers_source", definition: "(source_base_id,id) WHERE kind = 'export'" },
     {
       name: "v2_transfers_private_target",

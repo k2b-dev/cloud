@@ -195,6 +195,10 @@ memory use and output size. RSS excludes filesystem cache accounting and
 the disk space occupied by scratch files. Provision headroom and measure
 representative data before increasing the default budget.
 
+The same row shape under a 32 MiB budget used a 33,468,416-byte input and
+peaked at 153,255,936 bytes RSS (146.2 MiB), taking 0.29 seconds. Both sizes
+therefore had a similar process memory peak for this fixture.
+
 RSQL requests use the Grids budgets: 30 seconds per statement, 1 MiB per query
 response and 120 seconds per export/import request. The server may apply
 lower import and stall limits; see
