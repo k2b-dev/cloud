@@ -1,8 +1,9 @@
 import { Bar, Button, Menu, Pane, RecordHead, Tabs, Text, Workspace } from "../src/v2";
 
 /**
- * A record's head with every slot that takes JSX, as a pane's head (`actions`, `problem`, `tabs`) and in the start of a
- * head bar (`switcher`), made on the server and hydrated (src/v2/record-head-hydration.browser.test.ts, #5378).
+ * A record's head with every slot that takes JSX, as a pane's head (`actions`, `problem`, `tabs`), as the head of a pane
+ * whose head scrolls away (its line has its own deeds) and in the start of a head bar (`switcher`), made on the server
+ * and hydrated (src/v2/record-head-hydration.browser.test.ts, #5378).
  */
 export const Fixture = () => (
   <Workspace>
@@ -30,6 +31,31 @@ export const Fixture = () => (
                 items={[
                   { label: "Übersicht", current: true },
                   { label: "Artikel", count: 34 },
+                ]}
+              />
+            }
+          />
+        }
+      />
+      <Pane
+        label="Auftrag"
+        headScrolls
+        head={
+          <RecordHead
+            name="Auftrag A-2612-00007"
+            facts={[{ label: "Stand", value: "in Arbeit" }]}
+            actions={<Button icon="tag">Etikett</Button>}
+            problem={
+              <>
+                Ein Preis fehlt. <Text href="#pruefen">Prüfen</Text>
+              </>
+            }
+            tabs={
+              <Tabs
+                label="Teile"
+                items={[
+                  { label: "Positionen", current: true },
+                  { label: "Verlauf", count: 3 },
                 ]}
               />
             }
