@@ -12013,6 +12013,10 @@
   min-width: 0;
   flex: none;
 }
+/* nothing to filter now (`off`): the bar keeps its place, unseen, so the head does not move when the list comes */
+.k2-ui .k2-fbar[data-off] {
+  visibility: hidden;
+}
 .k2-ui .k2-fbar-flow {
   display: flex;
   flex-wrap: wrap;
