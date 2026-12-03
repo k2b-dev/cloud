@@ -837,7 +837,9 @@ entry (a row's line, a comment drawn in a `Canvas`) it takes none of its
 own and starts on the entry's text edge. Opening a pane under its head (a
 page of Markdown), it keeps the edge's air above its first words; in a
 dialog or a sheet it stands on the title's edge. Put it there directly, no
-wrapper and no `Section`.
+wrapper and no `Section`. Markdown a person may edit in a form, such as
+instructions in a settings dialog, is a `MarkdownField` from
+`@k2b/editor/field`: it reads as `Prose` and loads the editor only to edit.
 
 ### Inline
 
@@ -1116,6 +1118,21 @@ screens. Compact buttons keep 28 px.
   default a square picture as a data URL; upload and return a URL for
   large files), `accept`, `round` (a person's picture), `disabled`. A
   dropped or pasted file counts as chosen.
+- `FileDrop`: a place to drop or pick files of any kind, such as in an
+  attach dialog: `onFiles(files)`, `onReject(files)` (what `accept` or
+  `maxSize` ruled out), `accept`, `maxSize`, `single` (one file; several by
+  default), `hint` ("bis 50 MB je Datei"), `disabled`. A thin dashed edge on
+  the text edges: "Dateien hierher ziehen" and "oder Dateien auswählen ·
+  hint"; dragged files turn the edge whole in the app's colour and say
+  "Zum Anhängen loslassen". On a touch screen it is the framed "Dateien
+  auswählen" and the hint. `FileDropTarget`: the whole page takes files
+  (`label`, `onFiles`, `onReject`, `accept`, `disabled`), such as a note
+  that inserts them at the caret; only while files are dragged over the
+  window its place (the nearest positioned part) shows a dashed edge with
+  `label` in a pill. A drop a `FileDrop` took goes to no target; of two
+  targets the innermost that may take it does; one that is disabled, inert
+  or behind a modal dialog takes nothing. Escape, a drag that ends
+  elsewhere or leaves the window, and a hidden page end the edge.
 - `Slider`: a number on a range: `value`, `onChange` (every step),
   `onCommit` (the drag or key press ended: save here), `min`, `max`,
   `step`, `format` (`Intl.NumberFormat` options, such as percent),
@@ -1204,6 +1221,23 @@ screens. Compact buttons keep 28 px.
 
 ## Components
 
+- `Code`: `label`, `children` (the text, one line or several), `copy?`
+  (`{ text, label }` for another text than the code, such as a command
+  beside its output, or `false`), `terminal?: { rows }` (a program's output:
+  dark, `rows` lines high, scrolling), `onCopy?: (copied) => void` (for the
+  app's own state: `true` when the clipboard took the text, `false` when it
+  refused it; once per press, when the clipboard has answered; a copy that a
+  later press overtook, or that answers after the block went away, calls
+  nothing). A command or a line of code in
+  monospace with its copy button at the top right. Words break between
+  words only: a path, an address or a flag stays whole, a word wider than
+  the line scrolls the block sideways; a wrapped line goes on 2ch further
+  in. Where the text goes on beyond an edge (right, below), that edge
+  fades. After a copy the button shows a tick (a warning when it failed)
+  for two seconds and is named "Kopiert"/"Nicht kopiert" as its hint;
+  assistive technology hears it; nothing floats, nothing moves. Its text
+  takes the keys (a ring on the block). Not a code to compare at a glance
+  (`CodeFigure`), not a token in a list of values (`Facts mono copy`).
 - `CodeFigure`: `value`, `label`, `group?` (signs per group, 3 by default).
   A code a person compares with another screen or types elsewhere, such as
   the code a sign-in by app shows on both devices: large, monospaced, in
