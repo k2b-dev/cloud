@@ -52,6 +52,9 @@ export const showsStart = (params: URLSearchParams) =>
 /** The views that exist: the old workspace draws activity and edit, v2 pages trash and shares; "recent" leads to Activity on the server. */
 const WORKSPACE_VIEWS = ["activity", "shares", "trash", "edit", "recent"];
 
+/** A storage or one of its folders, as the v2 folder page shows it: no view, no open file. */
+export const showsFolder = (params: URLSearchParams) => Boolean(params.get("base")) && !params.get("view") && !params.get("file");
+
 /** The v2 page an address shows besides "Zuletzt": the trash (of the storage it names, or the person's own) or their shares. */
 export const v2View = (params: URLSearchParams): "trash" | "shares" | null => {
   const view = params.get("view");

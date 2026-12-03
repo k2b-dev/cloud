@@ -5,22 +5,12 @@ import { filesService } from "../../service";
 import { FilesError } from "../../service/errors";
 import { previewRevision } from "../preview-client";
 import { startOfYesterday, toNewsList } from "../start/start-page";
-import {
-  type FilesFolderProps,
-  FOLDER_SORTS,
-  FOLDER_VIEWS,
-  type FolderSort,
-  type FolderTreePages,
-  type FolderView,
-  README_SHOWN,
-  TREE_LEVELS,
-} from "./folder-model";
+import { type FilesFolderProps, FOLDER_LAYOUTS, type FolderLayout, type FolderTreePages, README_SHOWN, TREE_LEVELS } from "./folder-model";
+import type { FolderListState } from "./folder-query";
 
 type FolderService = Pick<typeof filesService, "bases" | "list" | "search" | "activity" | "activeShareCount" | "preview">;
 
 const treeKey = (baseId: string, path: string) => `${baseId}\u0000${path}`;
-const pick = <T extends string>(value: string | undefined, allowed: readonly T[], fallback: T): T =>
-  allowed.includes(value as T) ? (value as T) : fallback;
 
 /** The start of a README as text, from the preview service; null while it is drawn, or when it cannot be read. */
 async function readmeText(call: ReturnType<typeof requestCall>, service: FolderService, base: BaseSummary, entry: FileEntry) {
@@ -42,11 +32,8 @@ export async function loadFolder(
   options: {
     baseId: string;
     path: string;
-    q: string;
-    view?: string;
-    sort?: string;
-    order?: string;
-    self: string | null;
+    state: FolderListState;
+    layout?: string;
     now: string;
     timeZone: string;
   },
@@ -55,26 +42,35 @@ export async function loadFolder(
   const bases = await service.bases(call);
   const base = bases.items.find((item) => item.id === options.baseId && item.status === "existing");
   if (!base) return null;
-  const view: FolderView = pick(options.view, FOLDER_VIEWS, "list");
-  const sort: FolderSort = pick(options.sort, FOLDER_SORTS, "name");
-  const order = options.order === "desc" ? "desc" : "asc";
+  const layout: FolderLayout = FOLDER_LAYOUTS.find((item) => item === options.layout) ?? "list";
+  const sort = options.state.sort ?? { field: "name", direction: "asc" };
+  const type = options.state.filters.type ?? "all";
+  const q = options.state.search?.trim() ?? "";
   const since = startOfYesterday(new Date(options.now), options.timeZone).toISOString();
   // the folder's way down from its storage, for the tree: its storage and each folder above it (at most TREE_LEVELS)
   const parts = options.path.split("/").filter(Boolean);
   const levels = parts.slice(0, TREE_LEVELS).map((_, index) => parts.slice(0, index).join("/"));
   const [directory, search, news, shareCount, tree] = await Promise.all([
     service
-      .list(call, { baseId: base.id, path: options.path, sort, order, groupFolders: true, facts: true })
+      .list(call, {
+        baseId: base.id,
+        path: options.path,
+        sort: sort.field,
+        order: sort.direction,
+        type,
+        groupFolders: true,
+        facts: true,
+      })
       .catch((error: unknown): DirectoryResult | null => {
         // a folder that does not exist or may not be read is no page of its own: the old page says so
         if ((error instanceof FilesError || error instanceof FilegateError) && [403, 404].includes(error.status)) throw error;
         return null;
       }),
-    options.q
+    q
       ? service
-          .search(call, { baseId: base.id, path: options.path, q: options.q, scope: "tree", facts: true })
-          .then((result) => ({ q: options.q, result }))
-          .catch(() => ({ q: options.q, result: null }))
+          .search(call, { baseId: base.id, path: options.path, q, scope: "tree", facts: true })
+          .then((result) => ({ q, result }))
+          .catch(() => ({ q, result: null }))
       : Promise.resolve(null),
     service
       .activity(call, { baseId: base.id, path: options.path, scope: "folder", from: since })
@@ -91,7 +87,7 @@ export async function loadFolder(
     ),
   ]);
   const readme =
-    directory?.readme && !options.q
+    directory?.readme && !q
       ? await readmeText(call, service, base, directory.readme)
           .then((text) => (text === null ? null : { entry: directory.readme!, text }))
           .catch(() => null)
@@ -107,9 +103,8 @@ export async function loadFolder(
     news,
     readme,
     tree: tree.flatMap((page) => (page ? [page] : [])),
-    view,
-    sort,
-    order,
+    state: options.state,
+    layout,
     now: options.now,
     timeZone: options.timeZone,
   };

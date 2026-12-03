@@ -31,7 +31,9 @@ export function FilesNav(props: {
   bases: readonly BaseSummary[];
   shareCount: number | null;
   /** A page of its own, or the open folder: the tree then shows its way down, already loaded, with it current. */
-  current: FilesPlace | { baseId: string; path: string; pages: readonly (readonly [string, { items: FileEntry[]; next: string | null }])[] };
+  current:
+    | FilesPlace
+    | { baseId: string; path: string; pages: readonly (readonly [string, { items: FileEntry[]; next: string | null }])[] };
 }) {
   const t = useStartMessages();
   const locale = useLocale();
@@ -107,9 +109,7 @@ export function FilesNav(props: {
           tree: navTree({
             label: t().folders,
             items: tree(),
-            ...(folder
-              ? { current: treeKey(folder.baseId, folder.path), expanded: (folder.pages ?? []).map(([key]) => key) }
-              : {}),
+            ...(folder ? { current: treeKey(folder.baseId, folder.path), expanded: (folder.pages ?? []).map(([key]) => key) } : {}),
             load: (key) => loadFolders(key),
             loadMore: (key) => {
               const next = key ? children().get(key)?.next : null;

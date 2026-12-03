@@ -1,11 +1,10 @@
 import type { BaseSummary, BasesResult, DirectoryResult, FileEntry, SearchResult } from "../../contracts";
 import type { StartNews } from "../start/start-model";
+import type { FolderListState } from "./folder-query";
 
-/** How the folder lays out its things: rows, tiles, or levels. */
-export const FOLDER_VIEWS = ["list", "grid", "tree"] as const;
-export type FolderView = (typeof FOLDER_VIEWS)[number];
-export const FOLDER_SORTS = ["name", "modified", "size"] as const;
-export type FolderSort = (typeof FOLDER_SORTS)[number];
+/** How the folder lays out its things: rows, tiles, or levels (`layout` in the address; rows without it). */
+export const FOLDER_LAYOUTS = ["list", "grid", "tree"] as const;
+export type FolderLayout = (typeof FOLDER_LAYOUTS)[number];
 
 /** The folders the sidebar's tree starts with, by tree key: the open folder's way down from its storage. */
 export type FolderTreePages = [key: string, page: { items: FileEntry[]; next: string | null }][];
@@ -27,9 +26,9 @@ export type FilesFolderProps = {
   /** The text of the folder's README, at most its start; null without one or when it could not be read. */
   readme: { entry: FileEntry; text: string } | null;
   tree: FolderTreePages;
-  view: FolderView;
-  sort: FolderSort;
-  order: "asc" | "desc";
+  /** What the address asked of the list: its kind filter, search and order (`folderQuery`). */
+  state: FolderListState;
+  layout: FolderLayout;
   /** The server's time and zone, so the server and the browser show the same days and times. */
   now: string;
   timeZone: string;

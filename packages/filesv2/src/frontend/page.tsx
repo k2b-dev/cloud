@@ -20,6 +20,9 @@ import { SEARCH_REQUEST_SECONDS } from "../service/search";
 import { browserMessages } from "./browser-messages";
 import { browseOptions, parsePreferences, viewFor } from "./browser-preferences";
 import { directoryPageCount, directoryPages } from "./directory-pages";
+import FilesFolder from "./folder/FilesFolder.island";
+import { loadFolder } from "./folder/folder-page";
+import { folderQuery } from "./folder/folder-query";
 import { activityRequest, itemHistoryRequest, itemHistorySource, movedEntry } from "./history-requests";
 import { filesMessages } from "./messages";
 import { filesPageScope } from "./page-scope";
@@ -33,7 +36,7 @@ import { loadStart } from "./start/start-page";
 import { snapshotTitle } from "./trail";
 import FilesTrash from "./trash/FilesTrash.island";
 import { loadTrash } from "./trash/trash-page";
-import { activityUrl, filesUrl, parseActivityFilters, showsOverview, showsStart, startRedirect, v2View } from "./urls";
+import { activityUrl, filesUrl, parseActivityFilters, showsFolder, showsOverview, showsStart, startRedirect, v2View } from "./urls";
 import Workspace from "./Workspace.island";
 import type { DirectoryView, WorkspaceSnapshot } from "./workspace-state";
 
@@ -146,6 +149,31 @@ export default ssr<AuthContext>(async (c) => {
           title={[{ title: t.files }, { title: startMessages.resolve([getLocale(c)]).t.shares }]}
         >
           <FilesShares {...shared} />
+        </Layout>
+      );
+  }
+  // a storage or one of its folders is a v2 page of its own; an address it cannot serve falls back to the old page
+  if (showsFolder(new URL(c.req.url).searchParams) && requestedBase) {
+    const params = new URL(c.req.url).searchParams;
+    const folder = await loadFolder(requestCall(c), {
+      baseId: requestedBase,
+      path: c.req.query("path") ?? "",
+      state: folderQuery(getLocale(c)).parse(params).state,
+      layout: c.req.query("layout"),
+      now: new Date().toISOString(),
+      timeZone: getTimeZone(c),
+    }).catch(() => null);
+    if (folder)
+      return () => (
+        <Layout
+          c={c}
+          fullWidth
+          fullPage
+          ui="v2"
+          headTitle="page"
+          title={[{ title: t.files }, { title: folder.path.split("/").filter(Boolean).at(-1) ?? folder.base.name }]}
+        >
+          <FilesFolder {...folder} />
         </Layout>
       );
   }

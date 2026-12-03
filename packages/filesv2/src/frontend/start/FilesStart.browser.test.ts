@@ -23,6 +23,8 @@ const { default: FilesTrash } = await import("../trash/FilesTrash.island");
 const { default: FilesShares } = await import("../shares/FilesShares.island");
 const fixtures = await import("./files-start.fixture");
 const pages = await import("../v2/files-pages.fixture");
+const { default: FilesFolder } = await import("../folder/FilesFolder.island");
+const folders = await import("../folder/files-folder.fixture");
 const settings = await import("@k2b/cloud/server/middleware/settings");
 const consent = await import("@k2b/cloud/ssr/panel-consent");
 const spies = [
@@ -82,7 +84,9 @@ const server = new Hono<Env>()
                 ? "Papierkorb"
                 : c.req.query("state")?.startsWith("freigabe")
                   ? "Freigaben"
-                  : "Zuletzt",
+                  : c.req.query("state")?.startsWith("ordner")
+                    ? "Küche Lindqvist"
+                    : "Zuletzt",
             },
           ],
           get children() {
@@ -91,6 +95,8 @@ const server = new Hono<Env>()
             if (trash) return createComponent(FilesTrash, trash());
             const shares = pages.sharesStates[name];
             if (shares) return createComponent(FilesShares, shares());
+            const folder = folders.folderStates[name];
+            if (folder) return createComponent(FilesFolder, folder());
             const state = fixtures.startStates[name] ?? fixtures.startStates.zuletzt!;
             return createComponent(FilesStart, state());
           },
@@ -110,7 +116,8 @@ beforeAll(async () => {
   css =
     (await build.outputs[0]!.text()) +
     (await Bun.file(resolve(import.meta.dir, "../../../../ui/src/v2/v2.css")).text()) +
-    (await Bun.file(resolve(import.meta.dir, "../../styles/start.port.css")).text());
+    (await Bun.file(resolve(import.meta.dir, "../../styles/start.port.css")).text()) +
+    (await Bun.file(resolve(import.meta.dir, "../../styles/art.port.css")).text());
   fonts =
     (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "https://files.test/fonts/") +
     (await Bun.file(resolve(uiDist, "tabler.css")).text()).replace(/\.\/(tabler-icons-[\w-]+\.woff2)(\?[^)]*)?/, "https://files.test/$1");
@@ -274,8 +281,24 @@ for (const state of Object.keys(expectations))
       }
     }, 60_000);
 
-/** What the trash and the shares must show (images 19 and 18), beyond the layout rules. */
+/** What a folder, the trash and the shares must show (images 01, 19 and 18), beyond the layout rules. */
 const pageExpectations: Record<string, (page: Page, width: number) => Promise<void>> = {
+  ordner: async (page, width) => {
+    await page.getByText("Ansicht Front Eiche.jpg").filter({ visible: true }).first().waitFor({ state: "visible" });
+    if (width >= 600) {
+      await page
+        .getByText(/^13 Einträge · /)
+        .first()
+        .waitFor({ state: "visible" });
+      await page.getByText("heute, 09:42").filter({ visible: true }).first().waitFor({ state: "visible" });
+    }
+  },
+  "ordner-raster": async (page) => {
+    await page.getByText("Ansicht Front Eiche.jpg").filter({ visible: true }).first().waitFor({ state: "visible" });
+  },
+  "ordner-baum": async (page) => {
+    await page.getByText("Fotos Baustelle").filter({ visible: true }).first().waitFor({ state: "visible" });
+  },
   papierkorb: async (page, width) => {
     await page.getByText("Papierkorb von Werkstatt").first().waitFor({ state: "visible" });
     await page.getByText("Alter Entwurf.pdf").filter({ visible: true }).first().waitFor({ state: "visible" });
@@ -313,7 +336,7 @@ for (const state of Object.keys(pageExpectations))
     [1440, 900],
     [390, 844],
   ] as const)
-    test(`the trash and the shares keep the v2 rules at ${width} px (${state})`, async () => {
+    test(`a folder, the trash and the shares keep the v2 rules at ${width} px (${state})`, async () => {
       const { page, context, errors } = await open(state, width, height);
       try {
         await pageExpectations[state]!(page, width);
