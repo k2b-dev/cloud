@@ -4,13 +4,6 @@
 packages/assistant/src/frontend/AssistantChatSidebar.tsx | untitled | error instanceof Error ? error.message : String(error)
 packages/assistant/src/frontend/AssistantChatSidebar.tsx | untitled | error instanceof Error ? error.message : String(error)
 packages/assistant/src/frontend/AssistantChatSidebar.tsx | untitled | error instanceof Error ? error.message : String(error)
-packages/assistant/src/frontend/AssistantPrefsModals.tsx | untitled | copy().approvalAgain({ title: approval.title })
-packages/assistant/src/frontend/AssistantPrefsModals.tsx | untitled | error instanceof Error ? error.message : text("Failed to save AI preferences")
-packages/assistant/src/frontend/AssistantPrefsModals.tsx | untitled | text("Personalization added")
-packages/assistant/src/frontend/AssistantPrefsModals.tsx | untitled | text("Personalization deleted")
-packages/assistant/src/frontend/AssistantPrefsModals.tsx | untitled | text("Personalization settings saved")
-packages/assistant/src/frontend/AssistantPrefsModals.tsx | untitled | text("Personalization updated")
-packages/assistant/src/frontend/AssistantPrefsModals.tsx | untitled | text(memory.priority === "pinned" ? "Personalization unpinned" : "Personalization pinned")
 packages/assistant/src/frontend/AssistantProjectSettingsDialog.tsx | untitled | text("Project saved")
 packages/assistant/src/frontend/AssistantProjectView.tsx | untitled | error instanceof Error ? error.message : String(error)
 packages/assistant/src/frontend/AssistantProjectView.tsx | untitled | success

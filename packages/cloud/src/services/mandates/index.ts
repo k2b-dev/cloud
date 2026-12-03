@@ -7,6 +7,7 @@ import { CapabilityAppIdSchema } from "../../contracts/capabilities";
 import { sql } from "../../runtime/clients";
 import { isAccountCategoryAllowed } from "../account-category-policy";
 import { accountLockedSql } from "../account-lock";
+import { hasReservedEmergencyUid, reservedEmergencyIdentitySql } from "../accounts/identity";
 import { audit } from "../audit";
 import { requireRegisteredAppAccess, resolveIssuanceAuthority } from "../identity/issue-invocation";
 import { logger } from "../logging";
@@ -207,24 +208,28 @@ const mapMandate = (row: MandateRow): Mandate => ({
   revokeReason: row.revoke_reason,
 });
 
-const selectMandate = () => sql`
+const selectMandate = (extra = sql``) => sql`
   SELECT id, subject_kind, subject_user_id, subject_service_account_id,
     owner_app_id, workload_type, workload_id, policy, state, revision, expires_at,
     confirmed_at, confirmation_deadline,
     created_by_user_id, created_at, updated_at, revoked_at, revoked_by_user_id,
-    revoked_by_app_id, revoke_reason
+    revoked_by_app_id, revoke_reason ${extra}
   FROM auth.mandates
 `;
 
-const validSubject = async (subject: MandateSubject, db: SQL): Promise<boolean> => {
+const reservedSubjectDenied = () =>
+  fail({ code: "SIGN_IN_METHOD_UNAVAILABLE", status: 403, message: "This sign-in method is unavailable for this account." });
+
+const checkSubject = async (subject: MandateSubject, db: SQL): Promise<Result<void>> => {
   if (subject.type === "user") {
-    const [row] = await db<{ provider: "local" | "ipa"; profile: "guest" | "user" }[]>`
-        SELECT provider, profile FROM auth.users
+    const [row] = await db<{ uid: string; provider: "local" | "ipa"; profile: "guest" | "user" }[]>`
+        SELECT uid, provider, profile FROM auth.users
         WHERE id = ${subject.id}::uuid
           AND (account_expires IS NULL OR account_expires > now())
           AND NOT ${accountLockedSql(sql`${subject.id}::uuid`)}
     `;
-    return !!row && (await isAccountCategoryAllowed(row, db));
+    if (row && hasReservedEmergencyUid(row)) return reservedSubjectDenied();
+    return row && (await isAccountCategoryAllowed(row, db)) ? ok(undefined) : fail(err.forbidden("Mandate subject is not active"));
   }
   const [row] = await db<{ active: boolean }[]>`
     SELECT EXISTS (
@@ -234,7 +239,7 @@ const validSubject = async (subject: MandateSubject, db: SQL): Promise<boolean> 
         AND status = 'active'
     ) AS active
   `;
-  return row?.active === true;
+  return row?.active === true ? ok(undefined) : fail(err.forbidden("Mandate subject is not active"));
 };
 
 const subjectAppAccess = async (
@@ -395,7 +400,8 @@ const createMandateInDb = async (
   if (expiresAt && (!Number.isFinite(expiresAt.getTime()) || expiresAt.getTime() <= Date.now())) {
     return fail(err.badInput("Mandate expiry must be in the future"));
   }
-  if (!(await validSubject(input.subject, db))) return fail(err.forbidden("Mandate subject is not active"));
+  const subject = await checkSubject(input.subject, db);
+  if (!subject.ok) return subject;
   if (input.subject.type === "service_account") {
     const [account] = await db<{ kind: string }[]>`SELECT kind FROM auth.service_accounts WHERE id = ${input.subject.id}::uuid`;
     if (account?.kind === "code" && !isCodeVersionWorkload(input)) return fail(err.forbidden("Code requires a Core version mandate"));
@@ -526,8 +532,15 @@ const confirmMandateInDb = async (
   if (!existing) return fail(err.notFound("Mandate"));
   if (existing.ownerAppId !== input.authority.ownerAppId) return fail(err.forbidden("Cannot confirm this mandate"));
   await lockWorkload(existing.ownerAppId, existing.workloadType, existing.workloadId, db);
-  existing = await load(input.mandateId, db);
-  if (!existing) return fail(err.notFound("Mandate"));
+  const [current] = await db<(MandateRow & { reserved_subject: boolean })[]>`
+    ${selectMandate(sql`, EXISTS (
+      SELECT 1 FROM auth.users u WHERE u.id=auth.mandates.subject_user_id
+        AND ${reservedEmergencyIdentitySql("u")}
+    ) AS reserved_subject`)} WHERE id=${input.mandateId}::uuid
+  `;
+  if (!current) return fail(err.notFound("Mandate"));
+  if (current.reserved_subject) return reservedSubjectDenied();
+  existing = mapMandate(current);
   if (existing.state === "revoked") return fail(err.conflict("Mandate is revoked"));
   if (existing.revision !== input.expectedRevision) return fail(err.conflict("Mandate revision changed"));
   if (existing.confirmedAt) return ok(existing);
@@ -622,7 +635,7 @@ const setMandateState = async (
   const db = options.db ?? sql;
   return changedRow(input.mandateId, input.expectedRevision, input.authority, db, async (current) => {
     if (state === "active" && input.authority.kind === "workload") return fail(err.forbidden("Workloads cannot resume mandates"));
-    if (state === "active" && !(await validSubject(current.subject, db))) return ok(null);
+    if (state === "active" && !(await checkSubject(current.subject, db)).ok) return ok(null);
     if (
       state === "active" &&
       !(await subjectAppAccess(
@@ -758,7 +771,7 @@ export const validateMandateIssueAuthority = async (
   `;
   if (!row || (row.owner_app_id === "core" && row.workload_type === "ai.chat-task"))
     return denyMandateIssue(err.forbidden("Mandate is unavailable"));
-  if (!row.subject_active || (row.subject_kind === "user" && !(await validSubject(subjectFromRow(row), db))))
+  if (!row.subject_active || (row.subject_kind === "user" && !(await checkSubject(subjectFromRow(row), db)).ok))
     return denyMandateIssue(err.forbidden("Mandate subject is unavailable"));
   if (row.owner_app_id !== owner.data) {
     return denyMandateIssue(err.forbidden("Mandate owner does not match"));

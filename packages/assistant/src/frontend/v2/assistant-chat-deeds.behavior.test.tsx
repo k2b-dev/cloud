@@ -7,7 +7,6 @@ import { createDomTestHarness } from "../../../../ui/test/dom";
 let answer: unknown;
 mock.module("../rare-dialogs", () => ({
   openAssistantChatSettingsV2: () => Promise.resolve(answer),
-  openAssistantPrefsModal: () => Promise.resolve(undefined),
 }));
 // The chat's resting alarms, as Core lists them.
 mock.module("../wakeups", () => ({ restingWakeups: async () => "Der Wecker „Montag 7:00“ ruht, solange der Chat archiviert ist." }));

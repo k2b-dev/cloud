@@ -4,6 +4,7 @@ import type { SQL } from "bun";
 import { AI_INFERENCE_SCOPE, type User } from "../contracts/shared";
 import { sql } from "../runtime/clients";
 import { accounts } from "./accounts";
+import { hasReservedEmergencyUid, reservedEmergencyIdentitySql } from "./accounts/identity";
 import { audit } from "./audit";
 import { isUniqueViolation, toPgTextArray } from "./postgres";
 import {
@@ -332,10 +333,14 @@ const insertApiToken = async (
   },
 ): Promise<Result<{ credential: ServiceAccountCredential; token: string }>> => {
   if (!UUID_PATTERN.test(params.serviceAccountId)) return fail(err.notFound("Service account"));
-  const [account] = await db<{ kind: string }[]>`
-    SELECT kind FROM auth.service_accounts WHERE id = ${params.serviceAccountId}::uuid FOR SHARE
+  const [account] = await db<{ kind: string; reserved_account: boolean | null }[]>`
+    SELECT sa.kind, ${reservedEmergencyIdentitySql("u")} AS reserved_account
+    FROM auth.service_accounts sa LEFT JOIN auth.users u ON u.id=sa.delegated_user_id
+    WHERE sa.id = ${params.serviceAccountId}::uuid FOR SHARE OF sa
   `;
   if (!account || !serviceAccountMayHoldCredentials(account.kind)) return fail(err.notFound("Service account"));
+  if (account.reserved_account)
+    return fail({ code: "SIGN_IN_METHOD_UNAVAILABLE", status: 403, message: "This sign-in method is unavailable for this account." });
   const name = normalizeName(params.name);
   if (!name) return fail(err.badInput("API key name is required"));
   if (name.length > 120) return fail(err.badInput("API key name must be 120 characters or fewer"));
@@ -405,9 +410,11 @@ export const createUserApiToken = async (params: {
   const confirmSignIn = async (db: SQL): Promise<ReturnType<typeof fail> | null> => {
     if (params.browserSignIn.userId !== params.user.id) return fail(err.forbidden("The browser sign-in belongs to another account."));
     try {
-      await requireConfirmedBrowserSignIn(db, params.browserSignIn, (code) => {
+      const account = await requireConfirmedBrowserSignIn(db, params.browserSignIn, (code) => {
         throw new ConfirmedBrowserSignInError(code);
       });
+      if (hasReservedEmergencyUid(account))
+        return fail({ code: "SIGN_IN_METHOD_UNAVAILABLE", status: 403, message: "This sign-in method is unavailable for this account." });
       return null;
     } catch (error) {
       if (error instanceof ConfirmedBrowserSignInError) return fail({ code: error.code, status: 403, message: error.message });
@@ -1013,6 +1020,7 @@ export const authenticateApiToken = async (token: string): Promise<Authenticated
   const serviceAccount = mapServiceAccount(row);
   if (!serviceAccountMayHoldCredentials(serviceAccount.kind)) return null;
   const delegatedUser = serviceAccount.delegatedUserId ? await accounts.users.get({ id: serviceAccount.delegatedUserId }) : null;
+  if (delegatedUser && hasReservedEmergencyUid(delegatedUser)) return null;
   if (delegatedUser && !(await isAccountAllowed(delegatedUser))) return null;
   if (serviceAccount.kind === "user_delegated" && !delegatedUser) {
     return recordDeniedAuthentication({

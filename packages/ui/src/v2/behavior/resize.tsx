@@ -7,7 +7,7 @@
 import { bindDrag } from "@ui-sdk/core";
 import { type Accessor, createSignal, onCleanup, onMount } from "solid-js";
 import { isServer } from "solid-js/web";
-import { useBehaviorMessages } from "./messages";
+import { useCoreBehaviorMessages } from "./core-messages";
 
 const STEP_PX = 8;
 const LARGE_STEP_PX = 64;
@@ -24,6 +24,11 @@ export type GripOptions = {
   min: Accessor<number>;
   /** The width Enter puts the column back to: its default. */
   reset: Accessor<number>;
+  /**
+   * Puts the column back to its default and forgets a width that was kept for it (Enter, a double click), so the next
+   * page starts from the default too. Without it, Enter and a double click call `onChange` with `reset`.
+   */
+  onReset?: () => void;
   /**
    * A column whose own width is no one number (a pane's `narrow`): whether it stands at it, and putting it back there,
    * in place of `reset` and of the width an Escape brings back.
@@ -70,7 +75,7 @@ export type GripOptions = {
  * stays the grip's.
  */
 export function useGrip(options: GripOptions) {
-  const t = useBehaviorMessages();
+  const t = useCoreBehaviorMessages();
   const [seen, setSeen] = createSignal<{ now: number; max: number }>();
   const [dragging, setDragging] = createSignal(false);
   let grip: HTMLElement | undefined;
@@ -102,7 +107,8 @@ export function useGrip(options: GripOptions) {
     onCleanup(() => stop?.());
   }
 
-  const reset = (most: number) => (options.rest ? options.rest.back() : options.onChange(clamp(options.reset(), most)));
+  const reset = (most: number) =>
+    options.rest ? options.rest.back() : options.onReset ? options.onReset() : options.onChange(clamp(options.reset(), most));
 
   const keydown = (event: KeyboardEvent) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;

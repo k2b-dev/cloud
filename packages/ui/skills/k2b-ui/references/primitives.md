@@ -240,6 +240,10 @@ before it), `onChange`, `min`, `reset` (the default) and `max(row)` (the
 most now, such as 55 % of the row). The grip of `Workspace` and
 `Pane.Split`: a drag, the arrows (8 px, Shift 64), Home and End, and Enter or
 a double click back to `reset`. Inside `Workspace` use `Pane width` instead.
+`after` gives the width to the column after the seam, such as a preview at
+the end of a `Dialog stage`: it grows as the grip moves to the start. Keep
+the width the person chose for the next time (a cookie the page reads before
+it draws the column), so the column never jumps when it appears.
 
 ### Bar
 
@@ -444,7 +448,11 @@ a way to content already visible ([content links](look.md#content-links)).
 A titled part: `icon`, `color` (icon on a tinted tile), `title`, `count`,
 `meta` (a quiet note after the count, such as the day of a day list:
 "Today 5 Mon 30 Nov"; cut with "…" before the deeds where the line has no
-room), `actions` (≤ 2 text buttons in the head), `summary` (one sentence),
+room), `actions` (≤ 2 text buttons in the head), `search` (a
+`SectionSearch` with `label`, `value`, `onInput`: a magnifier in the head
+whose field opens over the head's row, so nothing below moves; Escape,
+“Clear” or leaving it empty closes it and the focus returns to the
+magnifier; the app filters the rows with `value`), `summary` (one sentence),
 `measure` (its head, sentence and rows keep the reading measure of `Prose`,
 720 px of text, so a short list in a wide pane stays together; its line
 still reaches the column's edges), `more` (one link under the rows, its
@@ -510,7 +518,9 @@ link; this content rule deliberately uses only the row's link. A `Row`:
 - lead: `mark` (the thing's `Mark`: a base, a file with its thumbnail, a
   table; 24 px, 32 in a list that shows pictures of its things (a mark
   with `image` or `kind`, and the folders beside them); a row with a mark
-  is 44 px, on the phone 56 with a mark of 40), or `avatar`, or
+  is 44 px, on the phone 56 with a mark of 40; a row of two or three lines
+  among people, and in a `VirtualList` of two or three lines, leads with
+  32 at every width, its marks and people alike), or `avatar`, or
   `state: { status, label }` (a run or a job: the dot of its state, `app`
   for running, named by `label` for assistive technology), or a
   quiet `icon` for a plain place or deed (`iconColor` gives it the data
@@ -631,7 +641,7 @@ Row keys must be unique. For a repeated key, the first row wins and development 
 Unbounded rows use `VirtualList` for a list, or `Table virtual={{ restoreKey, lines? }}` for a table. Both use the same
 ui-sdk virtualizer. `VirtualList` replaces `List`/`For`: `items` is the app's flattened rows, including the server page, `rowKey` is stable,
 `label` names it, `restoreKey` is stable within the URL, `lines` matches the child `Row` (and `marked` reserves its
-one-line mark/avatar), `children(row, index)` makes only mounted rows. `group(row) => { key, label, count?, action? }` groups
+one-line mark/avatar; each row is exactly its slot, every line cut to one with "…"), `children(row, index)` makes only mounted rows. `group(row) => { key, label, count?, action? }` groups
 consecutive rows with sticky heads; `action` is one quiet text action at the end of the head's line, and a head follows a
 changed label, count or action. Every entry, a head too, is an item of the list and says where it stands among all of them. Ordinary `List` loads none of the virtualization code.
 
@@ -686,7 +696,8 @@ onOpen }` makes each row open its entry. A column's `mark(row)` leads its
 cell with the thing's `Mark` (a base's symbol 24 px; a file's thumbnail
 or type 32, and every mark of that table with it; the table's rows are
 then 44 px, as the mockup's lists), its
-`avatar(row)` with a person (the name in the cell names it); `phone(row)`
+`avatar(row)` with a person (where the cell's words hold the name, the avatar is
+decoration; where they say only when, it carries the name for screen readers); `phone(row)`
 takes a `mark` as well.
 
 A large table (Grids, a work list) adds, all optional: `rowKey(row)` (needed
@@ -1482,6 +1493,15 @@ For a button whose only deed is its menu, use `Menu` with words or an
   middle; `wide` makes it 720 px for a list, a table or settings in
   sections (all chats of a project). Below 768 px a sheet from the bottom
   that a swipe down closes, `wide` or not.
+  `stage` is a whole task in columns, such as choosing files (places, a
+  folder, the file in focus): 1120 × 720 px within the window, one fixed
+  size so nothing moves while a folder opens or a preview loads. A column
+  the person widens (a preview at the end) gets a `Seam` with `after`. Its children lay out their columns themselves in one
+  element that fills the body; each column scrolls on its own, and head and
+  foot carry their clear line. On the phone the sheet takes the window's
+  height. `status` is one quiet line at the start of the foot, beside the
+  buttons, announced when it changes: what the choice holds or why the
+  main action waits ("3 Dateien · 1,5 von 25 MB").
   The first field takes the focus (on the sheet the first control that is
   no text field), else the first action of the foot; focus stays inside,
   Escape and the close button close it, focus returns to what opened it.
@@ -1618,7 +1638,15 @@ For a button whose only deed is its menu, use `Menu` with words or an
   the words' contrast), and a pressed control is filled with the ink, as the
   filled action. With `k2-floatbar-dock` the bar docks where the app area is
   narrower than 75rem: the page's surface, words and a line above it, light
-  and dark, and the variables follow. `readFloatingBars(page, parts)` from
+  and dark, and the variables follow. Put it last in a `Pane` (a child of
+  its column, no position of its own): it sticks 22 px above the column's
+  bottom in the middle (16 px and the safe area on the phone), and scrolled
+  to the end the last row stands whole above it, as with the other bars.
+  @k2b/ui's own v1 floating controls carry the class too (the Lightbox's
+  actions, zoom and pages and its paging arrows, the PDF viewer's bar), so
+  on a v2 page they wear this look and their v1 buttons its colours; on a
+  v1 page they keep their glass.
+  `readFloatingBars(page, parts)` from
   `@k2b/ui/v2/testing` checks one look, contrast and concentric corners in a
   browser test.
 - `useToast()`: call it in the component, then
@@ -1658,7 +1686,11 @@ status row above it never move.
   zeigen"; the first stays the one a focus that comes to the state reaches),
   `tone` (`bad` or `warn` for a place empty because something went wrong or
   waits and cannot be retried there, such as an error page; data to load
-  again is `Failed`).
+  again is `Failed`). With `illustration` (an `Illustration`) in place of
+  `icon` and `tone`, it stands in the middle of its place: the picture, a
+  `title` of a few words, the sentence and the way out. `action.floats`
+  marks the way out that `Workspace primary` repeats: on the phone it
+  leaves the state, as `Button floats` leaves a head.
 - `Loading`: `rows` (3 when not set; give as many as usually come),
   `lines` (1, 2 or 3 text slots, as `Row.lines`), `lead` (`icon`, `mark` or
   `avatar`), `action` (`icon` for a button with a symbol), `time`, `marks` (reserve the result's corresponding
@@ -1682,7 +1714,29 @@ status row above it never move.
   loaded, in its place; beside content that stays, a `Notice` strip with a
   retry ([failed loads](data.md#failed-loads)). Never in a status row: a connection that
   retries on its own says so in the `StatusRow` without a button, and
-  something a person must fix is a `Notice` that names the deed.
+  something a person must fix is a `Notice` that names the deed. With
+  `illustration` (`<Illustration name="error" />`) and `title`, it stands
+  in the middle of its place like `Empty`.
+- `Illustration`: `name`, one motif of the set: `folder` (an empty folder
+  or collection), `inbox` (nothing new, all read or done), `search`
+  (nothing found), `error` (could not be loaded), `upload` (a place to drop
+  files), `calendar` (no dates), `lock` (no access), `welcome` (the first
+  start). 160 × 120 px, drawn at 1:1 and never stretched, in the app's
+  colour and the theme by itself, hidden from assistive technology (the
+  sentence says what it means). It goes only into `Empty` or `Failed`
+  through their `illustration`. Their `title` is an `h2`; `titleLevel={3}`
+  (or 4) where the state fills a column under a heading of level 2. The
+  strong element keeps 3:1 with any app colour, also yellow or pale grey (a
+  browser without relative colours draws it in `--k2-text`); in forced
+  colours the picture leaves and the words stay.
+
+The rule for illustrations: every empty state, failed state and first
+start of a main page (the page's whole place, such as an empty folder or an
+inbox without mail) takes one motif of the set. A dense list, a section
+inside a page, a table, a toolbar, a menu and a dialog keep the round sign
+of `Empty` and `Failed`, or no sign at all. An app never draws, colours or
+scales a picture of its own; a new motif is drawn in `@k2b/ui` by the UI
+lane and joins the set. Recipe: `illustrated-states.tsx`.
 
 ## Tools
 
@@ -1696,4 +1750,4 @@ status row above it never move.
 
 ### Retain pane and table widths
 
-Give `Pane.Split` and `Table` a `persist={{ key, widths, max }}`. Read `widths` on the server with `readWidthCookie(requestCookie, key)` from `@k2b/ui/v2` and hand the same decoded array to the island. The server renders it already; never read the browser cookie during hydration. Server-only workspaces write it through `attachWorkspaces()`. Keys are stable, app-prefixed, 1–64 letters, digits, underscores or hyphens; use a fixed set. Every persisted pane needs a unique, stable `persistIndex` from 0 to 63, even when siblings open, close or remount; a pane without one stays transient. Table columns use their array index, so keep their order stable. One `k2_widths_<key>` cookie keeps up to 64 widths as URI-encoded JSON, at most 2048 value bytes, for one year. Values clamp to the column minimum and required `max` in px; missing or malformed values use the defaults. Fixed and rest columns keep their own widths.
+Give `Pane.Split` and `Table` a `persist={{ key, widths, max }}`. Read `widths` on the server with `readWidthCookie(requestCookie, key)` from `@k2b/ui/v2` and hand the same decoded array to the island. The server renders it already; never read the browser cookie during hydration. Server-only workspaces write it through `attachWorkspaces()`. Keys are stable, app-prefixed, 1–64 letters, digits, underscores or hyphens; use a fixed set. Every persisted pane needs a unique, stable `persistIndex` from 0 to 63, even when siblings open, close or remount; a pane without one stays transient. Table columns use their array index, so keep their order stable. One `k2_widths_<key>` cookie keeps up to 64 widths as URI-encoded JSON, at most 2048 value bytes, for one year. Values clamp to the column minimum and required `max` in px; missing or malformed values use the defaults. Enter or a double click on a grip puts its width back to the default and forgets the kept one, so the next page starts from the default too. Fixed and rest columns keep their own widths.

@@ -142,6 +142,33 @@ const withMailbox = (handler: (request: Request) => Response | Promise<Response>
     },
   });
 
+test("calendar respond forwards an explicit destination Space and retry key", async () => {
+  const requests: unknown[] = [];
+  const server = withMailbox(async (request) => {
+    expect(new URL(request.url).pathname).toBe(`/api/mail/mailboxes/${MAILBOX_ID}/messages/${MESSAGE_ID}/calendar-invitation/respond`);
+    requests.push(await request.json());
+    return api({ id: DRAFT_ID });
+  });
+  servers.push(server);
+  const result = await runCli(server.url.toString(), [
+    "--json",
+    "mail",
+    "calendar",
+    "respond",
+    MESSAGE_ID,
+    "--mailbox",
+    MAILBOX_ID,
+    "--space",
+    "Space1",
+    "--status",
+    "accepted",
+    "--idempotency-key",
+    COMMAND_ID,
+  ]);
+  expect(result.exitCode).toBe(0);
+  expect(requests).toEqual([{ participationStatus: "accepted", idempotencyKey: COMMAND_ID, spaceId: "Space1" }]);
+});
+
 test("focus lists a cross-mailbox queue without resolving one mailbox", async () => {
   const requests: string[] = [];
   const page = {
@@ -3085,6 +3112,56 @@ const sourceMessageFixture = {
   forwardText: "Original text",
   attachments: [{ id: ATTACHMENT_ID, filename: "a.pdf", contentType: "application/pdf", sizeBytes: 3, contentId: null, checksum: null }],
 };
+
+test.each(["failed", "complete"])("cat distinguishes a text failure with hydration=%s from known empty text", async (hydrationStatus) => {
+  let state = "failed";
+  let recover = false;
+  const retries: unknown[] = [];
+  const server = withMailbox(async (request) => {
+    const path = `/api/mail/mailboxes/${MAILBOX_ID}/messages/${MESSAGE_ID}`;
+    const url = new URL(request.url);
+    if (request.method === "POST" && url.pathname === `${path}/body-request`) {
+      retries.push(await request.json());
+      if (recover) state = "loaded";
+      return api({ state: "loaded", waitedMs: 0 });
+    }
+    if (request.method === "GET" && url.pathname === path)
+      return api({
+        ...sourceMessageFixture,
+        hydrationStatus: state === "failed" ? hydrationStatus : "complete",
+        hydrationErrorCode: state === "failed" && hydrationStatus === "complete" ? "MIME_TEXT_REPAIR_FAILED" : null,
+        plainText: state === "loaded" ? "Recovered body" : null,
+      });
+    return api({ error: "Unexpected request" }, { status: 500 });
+  });
+  servers.push(server);
+  const base = `http://127.0.0.1:${server.port}`;
+  const args = ["mail", "cat", MESSAGE_ID, "--mailbox", MAILBOX_ID];
+  const failed = await runCli(base, args);
+  expect(failed.exitCode).toBe(1);
+  expect(failed.stdout).toContain("[Body could not be loaded]");
+  expect(failed.stdout).toContain(`cld mail cat ${MESSAGE_ID} --mailbox ${MAILBOX_ID} --retry`);
+  expect(failed.stdout).not.toContain("not loaded yet");
+  expect(retries).toEqual([]);
+  const structured = await runCli(base, ["--json", ...args]);
+  expect(structured.exitCode).toBe(1);
+  expect(JSON.parse(structured.stdout)).toMatchObject({ hydrationStatus, plainText: null });
+  const retryFailed = await runCli(base, [...args, "--retry"]);
+  expect(retryFailed.exitCode).toBe(1);
+  expect(retryFailed.stdout).toContain("[Body could not be loaded]");
+  expect(retryFailed.stdout).toContain("--retry");
+  recover = true;
+  const recovered = await runCli(base, [...args, "--retry"]);
+  expect(recovered.exitCode, recovered.stderr).toBe(0);
+  expect(recovered.stdout).toContain("Recovered body");
+  expect(retries).toEqual([{ retry: true }, { retry: true }]);
+  state = "empty";
+  const empty = await runCli(base, args);
+  expect(empty.exitCode, empty.stderr).toBe(0);
+  expect(empty.stdout).toContain("[No text body]");
+  const german = await runCli(base, ["--locale", "de", ...args]);
+  expect(german.stdout).toContain("[Kein Textinhalt]");
+});
 
 /** A mailbox with one conversation, its latest message, a default identity, and a send pipeline. */
 const composeServer = (bodies: Array<{ path: string; body: unknown }>, draftOverrides: Record<string, unknown> = {}) =>

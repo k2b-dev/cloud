@@ -4,6 +4,8 @@ import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { messageVisibleTo } from "./access";
 import { type MailRequestContext, personalPrincipal } from "./auth";
 import { resolveMailExecution } from "./execution";
+import { MESSAGE_TEXT_REPAIR_FAILED } from "./message-text-projection";
+import { repairMessageText } from "./message-text-repair";
 import { canHydrateMessage, enqueueMessageHydration } from "./sync-runtime";
 
 /**
@@ -63,13 +65,23 @@ export const requestMessageBody = async (params: {
   if (!access.ok) return access;
   const visibility = access.data.access;
   if (!visibility) return fail(err.forbidden("Access denied"));
-  const [message] = await sql<{ hydration_status: string; hydration_error_code: string | null }[]>`
-    SELECT mc.hydration_status, mc.hydration_error_code
+  const [message] = await sql<{ hydration_status: string; hydration_error_code: string | null; source_blob_id: string | null }[]>`
+    SELECT mc.hydration_status, mc.hydration_error_code, mc.source_blob_id
     FROM mail.message_contents mc
     WHERE mc.id = ${params.messageId}::uuid AND mc.mailbox_id = ${params.mailboxId}::uuid
       AND ${messageVisibleTo(visibility, sql`mc.id`)}
   `;
   if (!message) return fail(err.notFound("Message"));
+  // A local parse failure needs no provider copy. Explicit retries share the mailbox's
+  // reader rate limit, the repair lease and processing-memory admission.
+  if (message.hydration_error_code === MESSAGE_TEXT_REPAIR_FAILED && message.source_blob_id && params.retry) {
+    const principal = personalPrincipal(params.context);
+    const limit = await requestLimiter.check(`${principal.kind}:${principal.id}:${params.mailboxId}`);
+    if (limit.limited) return ok({ state: "limited", waitedMs: 0 });
+    // Repair persists its own visible error instead of turning a parse failure into an API error.
+    await repairMessageText({ messageId: params.messageId, retry: true, signal: params.context.signal });
+    return ok({ state: "loaded", waitedMs: 0 });
+  }
   if (message.hydration_status === "body" || message.hydration_status === "complete") return ok({ state: "loaded", waitedMs: 0 });
   if (message.hydration_error_code === "MESSAGE_TOO_LARGE") return ok({ state: "unavailable", waitedMs: 0 });
 

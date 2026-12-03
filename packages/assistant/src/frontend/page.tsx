@@ -5,6 +5,7 @@ import {
   assistantAiSettingsState,
   getAiChatQuotas,
   getLiveDictationStatus,
+  listPublicAiSkills,
   loadAiStreamState,
   peopleAiModels,
 } from "@k2b/cloud/ai";
@@ -123,6 +124,7 @@ export default ssr<AuthContext>(async (c) => {
       automations,
       placeState,
       prefsRead,
+      prefsSkills,
     ],
   ] = await Promise.all([
     // The panel names its place from the first paint, and knows whether that place could have Code at all.
@@ -157,12 +159,15 @@ export default ssr<AuthContext>(async (c) => {
       // and whether the OpenAI-compatible API is on; its models are the page's own read above (`settings`). Null:
       // unreadable now, so the page reads them itself and says so.
       prefsTab ? Promise.all([aiUserPrefs.get(user.id), coreSettings.get<boolean>("ai.openai_api_enabled")]).catch(() => null) : null,
+      // The Skills tab's first picture: the list its browser read would answer. Null: unreadable now, the tab reads it.
+      prefsTab === "skills" ? listPublicAiSkills(c).catch(() => null) : null,
     ]),
   ]);
   const initialPrefs = prefsRead
     ? {
         prefs: prefsRead[0],
         access: prefsRead[1] ? { baseUrl: `${publicCloudOrigin(appUrl)}/api/ai/openai/v1`, models: settings.options } : null,
+        ...(prefsSkills ? { skills: prefsSkills } : {}),
       }
     : null;
   // An app that does not answer right now leaves the place to the panel, which shows "Try again" in the bar.

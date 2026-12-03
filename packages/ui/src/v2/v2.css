@@ -2345,6 +2345,36 @@
   align-items: center;
   margin-right: -8px;
 }
+/* The search of a section's head (`SectionSearch`): its magnifier stands at the start of the head's end; open, its field
+   lies over the head's row from the head's text edge to its end, as high as a control, on the section's surface, so
+   the head keeps its height and nothing below moves. */
+.k2-ui .k2-sh {
+  position: relative;
+}
+.k2-ui .k2-sh-search {
+  display: flex;
+}
+.k2-ui .k2-sh-search-field {
+  position: absolute;
+  z-index: 1;
+  inset: 8px calc(var(--k2-edge) - 8px) 0 var(--k2-edge);
+  display: flex;
+  align-items: center;
+  background: var(--k2-surface);
+}
+.k2-ui .k2-sh-search-field > .k2-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* "Clear" is its own: the browser's second cross stays away */
+.k2-ui .k2-sh-search-field input::-webkit-search-cancel-button {
+  display: none;
+}
+/* what the open field covers is out of sight and out of the keyboard's way, in its place, so nothing moves: the
+   head's symbol, title, count and note, its deeds, the fold and the magnifier, never the field's own parts */
+.k2-ui .k2-sh:has(> .k2-sh-end > .k2-sh-search[data-open]) :is(h2, h3, .k2-icon, .k2-stile, .k2-sh-count, .k2-sh-meta, .k2-btn):not(.k2-sh-search-field *) {
+  visibility: hidden;
+}
 /* A section that can fold: its content stands in a body without a box of its own, so its rhythm and lines are those of
    any section; folded, the body is out of the page and the head stands alone above the section's line. The chevron
    points down while the section is open and turns while it is folded. */
@@ -2700,8 +2730,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Line 2 stays inside the row as the title does: words break where they may, and only a token wider than the line (a
+   code, an address without a break) breaks inside, so no text runs past the row's end. */
 .k2-ui .k2-row-l2 {
   grid-area: l2;
+  overflow-wrap: anywhere;
 }
 /* Line 2 reaches the end of the row while nothing stands beside it: only an end beside line 2 (a row with a time and
    two or three lines), or the marks of a row of two lines, keep it in its column. */
@@ -3300,11 +3333,23 @@
   height: 100%;
   min-height: 0;
 }
-/* Fixed-height slots keep one title line even when ordinary rows wrap; the full text still names the row. */
+/* A row of a VirtualList is exactly its slot: no rule for a row's own height (a mark's 56 px on the phone) grows it. */
+.k2-ui .k2-virtual > .k2-virtual-item > .k2-row[data-lines] {
+  height: 100%;
+  min-height: 0;
+}
+/* Fixed-height slots keep each line of a row to one line even when ordinary rows wrap: the title, the quiet second
+   line (a chat's last message) and the third, cut with "…" at their end, never inside a word; the full text still
+   names the row. */
 .k2-ui .k2-virtual-item > .k2-row > .k2-row-l1 > .k2-row-title {
   display: block;
   -webkit-line-clamp: 1;
   line-clamp: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.k2-ui .k2-virtual-item > .k2-row > :is(.k2-row-l2, .k2-row-l3) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -8554,6 +8599,42 @@
 .k2-ui .k2-dialog[data-wide]:not([data-presentation="sheet"]) {
   width: 720px;
 }
+/* A dialog that is a whole task in columns (choosing files: places, a folder, what is open beside it). One fixed size,
+   so a folder that opens or a preview that loads moves nothing; the content lays out its columns and fills the body,
+   and each column scrolls on its own. The head and the foot stand over and under columns, so each gets its clear line
+   (rule 9: a head from its content). On the phone the sheet takes the window's height. */
+.k2-ui .k2-dialog[data-stage]:not([data-presentation="sheet"]) {
+  width: min(1120px, calc(100vw - 64px));
+  max-width: none;
+  height: min(720px, calc(100dvh - 64px));
+}
+.k2-ui .k2-dialog[data-stage][data-presentation="sheet"] {
+  height: calc(100dvh - 48px);
+}
+.k2-ui .k2-dialog[data-stage] > .k2-dialog-body {
+  flex: 1 1 auto;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+.k2-ui .k2-dialog[data-stage] > .k2-dialog-body > * {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.k2-ui .k2-dialog[data-stage] > [data-slot="head"] {
+  border-bottom: var(--k2-hairline);
+}
+.k2-ui .k2-dialog[data-stage] > [data-slot="foot"] {
+  border-top: var(--k2-hairline);
+}
+/* The foot's status: one quiet line before the buttons, which give it the room they do not need. */
+.k2-ui .k2-dialog-status {
+  flex: 1 1 auto;
+  min-width: 0;
+  font: var(--k2-t-row);
+  color: var(--k2-muted);
+  overflow-wrap: anywhere;
+}
 .k2-ui .k2-dialog > .k2-slot > .k2-bar {
   border-bottom: 0;
   position: relative;
@@ -9369,6 +9450,26 @@
   }
   :scope .k2-btn.k2-btn.k2-btn[data-icon-only] {
     width: 32px;
+  }
+}
+/* An app's own floating toolbar placed last in a pane (`Pane` > its column) stands where the ActionBar stands: in the
+   column's flow at its end, sticking 22 px above the bottom in the middle (16 px and the safe area on the phone). While
+   the column is long it floats over the rows; scrolled to the end the last row stands whole above it, because its own
+   height and room are the column's end. It takes that room only while it is there, and its coming moves nothing in
+   sight (bar-room.browser.test). */
+.k2-ui .k2-scroll > .k2-floatbar {
+  position: sticky;
+  bottom: 22px;
+  z-index: 3;
+  flex: none;
+  align-self: center;
+  max-width: calc(100% - 24px);
+  margin: auto 0 22px;
+}
+@media not all and (min-width: 768px) {
+  .k2-ui .k2-scroll > .k2-floatbar {
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    margin-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   }
 }
 /* A floating toolbar that docks (`k2-floatbar-dock`): where the app area is narrower than 75rem it no longer floats over
@@ -10860,6 +10961,39 @@
     min-height: 40px;
   }
 }
+/* Dense rows: the face follows the density of the list, at every width. A list whose rows with a face all have two or
+   three lines, with a person among them (a list of conversations: people, groups, channels and places), and every row
+   of a VirtualList of two or three lines lead with a face of 32 px, a person's and a thing's alike, so every name
+   starts on one edge and the row keeps its 52 or 72 px on the phone and in a narrow panel (Chat mockup v7). A list of
+   things alone keeps its marks above, and a list with a row of one line keeps the person among things at the marks'
+   size: in one list a mark and a person are always the same size. */
+.k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row:is([data-mark], [data-avatar])[data-lines="2"] {
+  min-height: var(--k2-h-row2);
+}
+.k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row:is([data-mark], [data-avatar])[data-lines="3"] {
+  min-height: var(--k2-h-row3);
+}
+.k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row:is([data-mark], [data-avatar]):not([data-lines="1"]) > .k2-row-lead,
+.k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row:is([data-mark], [data-avatar]) > .k2-row-lead {
+  width: 32px;
+}
+.k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row:is([data-mark], [data-avatar]):not([data-lines="1"]) > .k2-row-lead > :is(.k2-mk, .k2-av),
+.k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row:is([data-mark], [data-avatar]) > .k2-row-lead > :is(.k2-mk, .k2-av) {
+  width: 32px;
+  height: 32px;
+}
+.k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row[data-mark]:not([data-lines="1"]) > .k2-row-lead > .k2-mk,
+.k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row[data-mark] > .k2-row-lead > .k2-mk {
+  border-radius: 8px;
+}
+.k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row[data-mark]:not([data-lines="1"]) > .k2-row-lead > .k2-mk > .k2-icon,
+.k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row[data-mark] > .k2-row-lead > .k2-mk > .k2-icon {
+  font-size: 18px;
+}
+.k2-ui :is(.k2-list, .k2-sec):has(> .k2-row[data-avatar]:not([data-lines="1"])):not(:has(> .k2-row:is([data-mark], [data-avatar])[data-lines="1"])) > .k2-row[data-avatar]:not([data-lines="1"]) > .k2-row-lead > .k2-av,
+.k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]) > .k2-virtual-item > .k2-row[data-avatar] > .k2-row-lead > .k2-av {
+  font-size: 12px;
+}
 
 
 /* ── Narrow column: below 480 px of its pane, by the pane's own width (a side panel on the desktop too) ─────────
@@ -11210,6 +11344,140 @@
 .k2-ui .k2-sign[data-tone="warn"] {
   background: var(--k2-warn-tint);
   color: var(--k2-warn-ink);
+}
+/* With an illustration (a main page that is empty, failed or opened for the first time, approved set "Spot-Illustrationen
+   v3"): the picture, a title, one sentence and the way out stand in the middle of the place, across and in the
+   height, as a control of full height; the place grows with taller content, so nothing is cut away above. */
+.k2-ui .k2-state:has(> .k2-ill) {
+  flex: 1 0 auto;
+  align-self: stretch;
+  align-items: center;
+  justify-content: center;
+  max-width: none;
+  padding: 32px var(--k2-edge) 48px;
+  text-align: center;
+}
+.k2-ui .k2-state:has(> .k2-ill) > .k2-ill {
+  margin-bottom: 4px;
+}
+.k2-ui .k2-state-title {
+  font: var(--k2-t-lead);
+  color: var(--k2-text);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.k2-ui .k2-state:has(> .k2-ill) > .k2-state-text {
+  max-width: 340px;
+  font: var(--k2-t-body);
+  color: var(--k2-muted);
+}
+.k2-ui .k2-state:has(> .k2-ill) > .k2-btn,
+.k2-ui .k2-state:has(> .k2-ill) > .k2-state-ways {
+  margin-top: 8px;
+}
+.k2-ui .k2-state:has(> .k2-ill) > .k2-btn,
+.k2-ui .k2-state:has(> .k2-ill) > .k2-state-ways > .k2-btn {
+  height: var(--k2-h-control);
+}
+.k2-ui .k2-state:has(> .k2-ill) > .k2-state-ways {
+  justify-content: center;
+}
+@media not all and (min-width: 768px) {
+  /* on the phone it stands a little above the middle, clear of a floating button */
+  .k2-ui .k2-state:has(> .k2-ill) {
+    padding-bottom: 80px;
+  }
+  /* the main action the floating button repeats (`Empty action floats`) leaves the state, as it leaves a head: one main
+     action per screen; ways with nothing else leave with it */
+  .k2-ui .k2-state-ways > [data-floats],
+  .k2-ui .k2-state-ways:not(:has(> :not([data-floats]))) {
+    display: none;
+  }
+}
+/* Spot illustration: 160 × 120 at 1:1, never stretched. Five roles, each mixed from the app's colour (the blue of v2
+   without one) in the theme's surface and line: tint (front shapes), back (back shapes and marks, stronger), paper
+   (sheets), line (every contour) and the accent, the app's ink as text, for the one strong element. */
+.k2-ui .k2-ill {
+  --k2-ill-hue: var(--k2-app, var(--k2-blue));
+  --k2-ill-tint: color-mix(in srgb, var(--k2-ill-hue) 8%, var(--k2-surface));
+  --k2-ill-back: color-mix(in srgb, var(--k2-ill-hue) 16%, var(--k2-surface));
+  --k2-ill-line: color-mix(in srgb, var(--k2-ill-hue) 25%, var(--k2-line));
+  /* the strong element: the strongest neutral ink, which keeps its contrast everywhere; with relative colours, the
+     app's ink held to 3:1 (below) */
+  --k2-ill-ink: var(--k2-text);
+  display: block;
+  flex: none;
+  width: 160px;
+  height: 120px;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+@media screen {
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-ill,
+  .k2-ui.dark .k2-ill,
+  .k2-ui[data-theme="dark"] .k2-ill {
+    --k2-ill-tint: color-mix(in srgb, var(--k2-ill-hue) 12%, var(--k2-surface));
+    --k2-ill-back: color-mix(in srgb, var(--k2-ill-hue) 24%, var(--k2-surface));
+    --k2-ill-line: color-mix(in srgb, var(--k2-ill-hue) 40%, var(--k2-line));
+  }
+}
+.k2-ui .k2-ill-back {
+  fill: var(--k2-ill-back);
+}
+.k2-ui .k2-ill-tint {
+  fill: var(--k2-ill-tint);
+}
+.k2-ui .k2-ill-front {
+  fill: var(--k2-ill-tint);
+  stroke: var(--k2-ill-line);
+  stroke-width: 2;
+}
+.k2-ui .k2-ill-paper {
+  fill: var(--k2-surface);
+  stroke: var(--k2-ill-line);
+  stroke-width: 2;
+}
+.k2-ui .k2-ill-edge {
+  stroke: var(--k2-ill-line);
+  stroke-width: 2;
+}
+.k2-ui .k2-ill-text {
+  stroke: var(--k2-ill-line);
+  stroke-width: 3;
+}
+.k2-ui .k2-ill-dot {
+  fill: var(--k2-ill-line);
+}
+.k2-ui .k2-ill-accent {
+  stroke: var(--k2-ill-ink);
+  stroke-width: 4;
+}
+.k2-ui .k2-ill-spark {
+  fill: var(--k2-ill-ink);
+}
+/* The one strong element keeps 3:1 against the surface and the tints it stands on with any app colour, also a yellow,
+   an ochre or a pale grey that an app sets alone, without the platform's readable ink: its lightness is held at most
+   0.55 in light and at least 0.72 in dark (OKLCH), hue and chroma stay the app's. Measured in illustration.browser.test.
+   A browser without relative colours draws it in the strongest neutral ink, --k2-text. */
+@supports (color: oklch(from red l c h)) {
+  .k2-ui .k2-ill {
+    --k2-ill-ink: oklch(from var(--k2-app-text) min(l, 0.55) c h);
+  }
+  @media screen {
+    .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-ill,
+    .k2-ui.dark .k2-ill,
+    .k2-ui[data-theme="dark"] .k2-ill {
+      --k2-ill-ink: oklch(from var(--k2-app-text) max(l, 0.72) c h);
+    }
+  }
+}
+/* Forced colours: the picture is decoration and its tones would merge into one system colour; it leaves, and the
+   title, the sentence and the way out stand alone in the system's colours. */
+@media (forced-colors: active) {
+  .k2-ui .k2-ill {
+    display: none;
+  }
 }
 /* Loading: square placeholders, each exactly one text line of its place high (20 in a row, 16 for a quiet line), so a
    placeholder row is as high as the row that replaces it; the bar of 12 px sits in the middle of that line */

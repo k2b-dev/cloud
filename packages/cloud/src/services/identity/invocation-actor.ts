@@ -4,6 +4,7 @@ import type { RequestActor } from "../../server/middleware/auth";
 import type { AccessSubject } from "../../server/services/access";
 import { isAccountAllowed } from "../account-category-policy";
 import { isAccountExpired } from "../account-model";
+import { hasReservedEmergencyUid } from "../accounts/identity";
 import { isServiceAccountOAuthAuthorityCurrent } from "../oauth-tokens";
 import type { ServiceAccount } from "../service-accounts";
 import { buildProjectedUser, loadCurrentUser, userProjectionJoin, userProjectionSql, withoutAdminRole } from "../session/user";
@@ -178,6 +179,7 @@ export const resolveInvocationAuthority = async (
     if (claims.access_subject_type !== "user" || claims.access_subject_id !== claims.sub) return null;
     const current = await loadCurrentUser({ userId: claims.sub }, query);
     if (!current || isAccountExpired(current.accountExpires)) return null;
+    if ((claims.credential_kind === "oauth" || claims.credential_kind === "mandate") && hasReservedEmergencyUid(current)) return null;
     if (!(await isAccountAllowed(current, query))) return null;
     // The mobile app's session never acts as an installation administrator, also not through another app.
     const app = claims.session_kind === "app";
@@ -226,6 +228,12 @@ export const resolveInvocationAuthority = async (
   }
 
   const delegatedUser = serviceAccount.delegatedUserId ? buildProjectedUser(row) : null;
+  if (
+    delegatedUser &&
+    hasReservedEmergencyUid(delegatedUser) &&
+    (claims.credential_kind === "api_key" || claims.credential_kind === "oauth" || claims.credential_kind === "mandate")
+  )
+    return null;
   if (serviceAccount.kind === "user_delegated" && (!delegatedUser || isAccountExpired(delegatedUser.accountExpires))) return null;
   if (delegatedUser && !(await isAccountAllowed(delegatedUser, query))) return null;
 
