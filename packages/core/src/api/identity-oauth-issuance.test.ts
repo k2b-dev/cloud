@@ -1231,6 +1231,8 @@ withDatabase("Core terminal approval issuance boundary", () => {
 
   test.each([
     "happy",
+    "reserved-local",
+    "reserved-ipa",
     "browser",
     "revoked",
     "epoch",
@@ -1275,6 +1277,8 @@ withDatabase("Core terminal approval issuance boundary", () => {
       for (const id of [userId, otherUser])
         await sql`INSERT INTO auth.users(id,uid,provider,profile)
           VALUES (${id}::uuid,${`terminal-issuance-${id}`},'local','user')`;
+      if (scenario.startsWith("reserved-"))
+        await sql`UPDATE auth.users SET uid='admin',provider=${scenario === "reserved-ipa" ? "ipa" : "local"} WHERE id=${userId}::uuid`;
       await sql`INSERT INTO oauth.clients(name,client_id,redirect_uris,scopes,audiences,allowed_profiles,access_mode,registration_kind,is_public,allow_device_grant)
           VALUES ('Issuance test',${clientId},'{}',ARRAY['openid','profile'],ARRAY['cloud'],ARRAY['user'],'profiles','managed',true,true)`;
       await sql`INSERT INTO oauth.device_authorizations(id,device_code_hash,user_code_hash,client_id,scopes,audiences,status,user_id,expires_at,authority_nonce,auth_epoch)
@@ -1311,7 +1315,7 @@ withDatabase("Core terminal approval issuance boundary", () => {
           tokens: [{ kind: "user_access", grant: { kind: "device_code", deviceAuthorizationId: authorizationId, nonce }, expiresIn: 3600 }],
         }),
       });
-      const allowed = ["happy", "browser", "expired-ui"].includes(scenario);
+      const allowed = ["happy", "browser", "expired-ui", "reserved-ipa"].includes(scenario);
       expect(response.status).toBe(allowed ? 200 : 403);
       const result = await response.json();
       if (allowed) expect(z.object({ tokens: z.array(z.string()).length(1) }).parse(result).tokens).toHaveLength(1);
@@ -1333,6 +1337,8 @@ withDatabase("Core terminal approval issuance boundary", () => {
   test.each([
     "changed",
     "current",
+    "reserved-local",
+    "reserved-ipa",
     "client",
     "scopes",
     "scopes-extra",
@@ -1351,6 +1357,8 @@ withDatabase("Core terminal approval issuance boundary", () => {
         loginId = crypto.randomUUID(),
         nonce = crypto.randomUUID();
       try {
+        if (epoch.startsWith("reserved-"))
+          await sql`UPDATE auth.users SET uid='admin',provider=${epoch === "reserved-ipa" ? "ipa" : "local"} WHERE id=${f.userId}::uuid`;
         await sql`UPDATE oauth.clients SET is_public=true,allow_device_grant=true WHERE client_id=${f.clientId}`;
         await sql`INSERT INTO oauth.device_authorizations(id,device_code_hash,user_code_hash,client_id,scopes,audiences,status,user_id,expires_at,authority_nonce,auth_epoch)
           SELECT ${authorizationId}::uuid,${authorizationId},${authorizationId},${f.clientId},ARRAY['openid','offline_access'],ARRAY['cloud',${f.clientId}],
@@ -1382,7 +1390,7 @@ withDatabase("Core terminal approval issuance boundary", () => {
         if (epoch === "changed") await sql`UPDATE auth.users SET auth_epoch=auth_epoch+1 WHERE id=${f.userId}::uuid`;
 
         const response = await f.issue({ kind: "device_code", deviceAuthorizationId: authorizationId, nonce, familyId: family.id });
-        const allowed = epoch === "current";
+        const allowed = epoch === "current" || epoch === "reserved-ipa";
         expect(response.status).toBe(allowed ? 200 : 403);
         const result = await response.json();
         if (allowed) {

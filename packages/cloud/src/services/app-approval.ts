@@ -672,7 +672,7 @@ export const createAppApprovalService = (
     ): Promise<z.infer<typeof AppDeviceRevokeResultSchema> | undefined> => {
       const cfg = await config(false);
       let wakeId: string | undefined;
-      const result = await db().begin(async (tx) => {
+      const run = async (tx: SQL) => {
         await tx`SELECT id FROM auth.users WHERE id=${actor.userId}::uuid FOR NO KEY UPDATE`;
         const user = await fresh(tx, actor);
         const [device] = await tx<DeviceRow[]>`SELECT * FROM auth.app_devices
@@ -684,6 +684,17 @@ export const createAppApprovalService = (
           return;
         }
         if (device.revoked_at) return { state: "revoked" as const };
+        if (hasReservedEmergencyUid(user)) {
+          // No device of this account can approve a removal. The token session removes it directly.
+          await tx`UPDATE auth.app_devices SET revoked_at=now() WHERE id=${id}::uuid`;
+          await tx`UPDATE auth.app_device_changes SET state='cancelled'
+            WHERE issuer=${cfg.issuer} AND user_id=${actor.userId}::uuid AND device_id=${id}::uuid AND state='pending'`;
+          if (endSessions)
+            await tx`UPDATE auth.session_families SET revoked_at=now(),revocation_reason='app_device_removed'
+              WHERE user_id=${actor.userId}::uuid AND app_device_id=${id}::uuid AND sid<>${actor.sid}::uuid AND revoked_at IS NULL`;
+          await record(tx, "device.revoke", actor.userId, id);
+          return { state: "revoked" as const };
+        }
         // Only a configured Cloud can ask its devices; without one, an administrator revokes.
         if (!cfg.enabled || !cfg.appOrigin) return reject("UNAVAILABLE", 503);
         // A retry after a lost answer gets the same request; a changed session choice replaces it.
@@ -695,7 +706,10 @@ export const createAppApprovalService = (
         const requested = await createChange(tx, cfg, actor, user.auth_epoch, "revoke", id, null, endSessions);
         wakeId = requested.id;
         return { state: "pending" as const, changeId: requested.id, expiresAt: iso(requested.expires_at) };
-      });
+      };
+      const result = name === undefined
+        ? await guardDeviceChange({ action: "auth.app.device.revoke", actor: { userId: actor.userId }, target: { type: "user", id: actor.userId } }, run, db())
+        : await db().begin(run);
       if (wakeId) void wake(cfg, actor.userId, wakeId, { accept: "device-changes" });
       return result;
     },

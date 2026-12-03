@@ -1,15 +1,17 @@
 import { afterAll, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import * as webAuthnServer from "@simplewebauthn/server";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { createDeviceActions } from "../../api/app-approval-actions";
 import meRoutes from "../../api/me";
-import { AppDevicePublicKeySchema, appDeviceProofMessage, appPairingProofMessage } from "../../contracts/app-approval";
+import { type AppDeviceRequest, AppDevicePublicKeySchema, appDeviceProofMessage, appPairingProofMessage } from "../../contracts/app-approval";
 import { sql } from "../../runtime/clients";
 import { createAppApprovalService } from "../app-approval";
+import { createPwaDeviceService } from "../pwa-devices";
+import { pairingSecret } from "../pairing-secret";
 import { SessionAppDeviceInactiveError, session } from "../session";
-import { createTestSession } from "../session/session.test-fixture";
+import { createTestAppSession, createTestSession } from "../session/session.test-fixture";
 import * as settings from "../settings";
 import * as webauthn from "../webauthn";
 import { listUsableAdmins } from "./admin-guard";
@@ -31,6 +33,18 @@ const service = createAppApprovalService(
 );
 const router = new Hono().route("/api/me", meRoutes);
 const deviceActions = createDeviceActions((id) => id);
+const phones = createPwaDeviceService({ publish: () => {}, wait: async () => {} });
+const inRequest = async <T>(run: (c: Context) => Promise<T>): Promise<T> => {
+  let result: T | undefined;
+  let failure: unknown;
+  const app = new Hono().post("/", async (c) => {
+    try { result = await run(c); } catch (error) { failure = error; }
+    return c.body(null, 204);
+  });
+  await app.request("/", { method: "POST" });
+  if (failure) throw failure;
+  return result!;
+};
 const unavailable = { ok: false, error: { code: "SIGN_IN_METHOD_UNAVAILABLE", status: 403 } };
 const registration = {
   id: "Zml4dHVyZQ",
@@ -58,7 +72,7 @@ const person = async (uid: string, provider = "local", marked = false) => {
     VALUES (${uid},${provider},'user',true,${marked}) RETURNING id`;
   const user = await users.get({ id: row!.id });
   if (!user) throw new Error("Missing fixture account");
-  const token = await createTestSession(user.id);
+  const token = await createTestSession(user.id, async () => {}, uid === "admin" && provider === "local" ? "admin_token" : "password");
   const [family] = await sql<{ sid: string }[]>`SELECT sid FROM auth.session_families WHERE user_id=${user.id}::uuid`;
   return { user, token, actor: { userId: user.id, sid: family!.sid, admin: true } };
 };
@@ -326,5 +340,115 @@ suiteFor(
     });
     const decoy = await service.startLogin("admin", "login");
     expect((await sql`SELECT user_id FROM auth.app_logins WHERE id=${decoy.requestId}::uuid`)[0]?.user_id).toBeNull();
+  });
+
+  for (const identityOnly of [false, true]) test.each(["passkey", "cloud_login", "password", "unknown"] as const)(`old reserved web sessions end (identityOnly=${identityOnly}, %s)`, async (method) => {
+    const owner = await person("ordinary");
+    const token = method === "unknown" ? owner.token : await inRequest((c) => session.create(c, owner.user.id, { method, notify: null }));
+    if (method === "unknown") await sql`UPDATE auth.session_families SET sign_in_method=NULL WHERE user_id=${owner.user.id}::uuid`;
+    await sql`UPDATE auth.users SET uid='admin' WHERE id=${owner.user.id}::uuid`;
+    expect(await (identityOnly ? session.authenticateUserId(token) : session.authenticate(token))).toBeNull();
+    expect(await sql`SELECT sid FROM auth.session_families WHERE user_id=${owner.user.id}::uuid AND revocation_reason='reserved_account_policy'`).toHaveLength(1);
+  });
+
+  test("token sessions survive validation and session-family copying", async () => {
+    const owner = await person("admin");
+    expect(await session.authenticateUserId(owner.token)).not.toBeNull();
+    expect((await session.authenticate(owner.token))?.user.id).toBe(owner.user.id);
+    const live = await session.authenticate(owner.token);
+    const { kept } = await session.endOtherSignIns(owner.user.id, { keep: { sid: owner.actor.sid, authEpoch: live!.data.authEpoch }, reason: "sign_out_others" });
+    expect(kept).not.toBeNull();
+    expect((await session.authenticate(kept!.token))?.user.id).toBe(owner.user.id);
+  });
+
+  test("reserved mobile pairing is blocked, but assisting an ordinary account remains available", async () => {
+    const owner = await person("admin");
+    const helper = await person("helper");
+    await expect(phones.startPairing(owner.actor)).rejects.toMatchObject({ code: "ACCOUNT_BLOCKED" });
+    await expect(phones.startUserPairing(helper.actor, owner.user.id)).rejects.toMatchObject({ code: "ACCOUNT_BLOCKED" });
+    expect((await phones.startUserPairing(owner.actor, helper.user.id)).id).toBeString();
+  });
+
+  test("a directory account with the reserved name retains mobile pairing and sessions", async () => {
+    const owner = await person("admin", "ipa");
+    const pairing = await phones.startPairing(owner.actor);
+    const claimed = await phones.claimPairing({ secret: pairing.secret, platform: "ios" });
+    await phones.confirmPairing(owner.actor, pairing.id, claimed.code);
+    const completed = await inRequest((c) => phones.completePairing(c, { completionSecret: claimed.completionSecret, deviceKey: null, appSession: null, webUserId: null, notify: async () => {} }));
+    expect(completed.state).toBe("paired");
+    if (completed.state !== "paired" || !completed.credentials) throw new Error("Missing app credentials");
+    expect((await session.authenticate(completed.credentials.sessionToken))?.user.id).toBe(owner.user.id);
+  });
+
+  test.each(["claim", "confirm", "complete", "waiting", "assisted", "decide"] as const)("old mobile pairings recheck the account (%s)", async (stage) => {
+    const owner = await person("ordinary");
+    const helper = await person("helper");
+    const assisted = stage === "assisted" || stage === "decide";
+    const actor = assisted ? helper.actor : owner.actor;
+    const pairing = assisted ? await phones.startUserPairing(actor, owner.user.id) : await phones.startPairing(actor);
+    const claim = () => phones.claimPairing({ secret: pairing.secret, platform: "ios" });
+    const claimed = stage === "claim" ? null : await claim();
+    if (stage === "complete" || assisted) await phones.confirmPairing(actor, pairing.id, claimed!.code);
+    const complete = () => inRequest((c) => phones.completePairing(c, { completionSecret: claimed!.completionSecret, deviceKey: null, appSession: null, webUserId: null, notify: async () => {} }));
+    const confirmation = stage === "decide" ? await complete() : null;
+    await sql`UPDATE auth.users SET uid='admin' WHERE id=${owner.user.id}::uuid`;
+    const attempt = stage === "claim" ? claim()
+      : stage === "confirm" ? phones.confirmPairing(actor, pairing.id, claimed!.code)
+      : stage === "decide" && confirmation?.state === "confirmation_required"
+        ? phones.decidePairing(claimed!.completionSecret, { confirmationToken: confirmation.confirmationToken, decision: "confirm" })
+        : complete();
+    await expect(attempt).rejects.toMatchObject({ code: "ACCOUNT_BLOCKED" });
+    expect(await sql`SELECT id FROM auth.pwa_devices`).toHaveLength(0);
+  });
+
+  test("an existing mobile device cannot renew or issue another reserved session", async () => {
+    const owner = await person("ordinary");
+    const phone = await createTestAppSession(owner.user.id);
+    const secret = pairingSecret.create();
+    await sql`UPDATE auth.pwa_devices SET secret_hash=${pairingSecret.hash(secret)} WHERE id=${phone.deviceId}::uuid`;
+    const appSession = await session.authenticate(phone.token);
+    await sql`UPDATE auth.users SET uid='admin' WHERE id=${owner.user.id}::uuid`;
+    for (const live of [appSession, null]) {
+      expect(await inRequest((c) => phones.renew(c, { deviceKey: `${phone.deviceId}.${secret}`, appSession: live }))).toEqual({ outcome: "blocked" });
+    }
+    await expect(inRequest((c) => session.issueInTransaction(c, async (_tx, issue) => {
+      await issue(owner.user.id, { ttlSeconds: 86400, pwaDeviceId: phone.deviceId });
+    }))).rejects.toBeInstanceOf(HTTPException);
+    expect(await session.authenticate(phone.token)).toBeNull();
+  });
+
+  test("reserved accounts revoke legacy Cloud Login devices directly, including pending requests", async () => {
+    const owner = await person("ordinary");
+    const key = await deviceKeys();
+    const [device] = await sql<{id: string}[]>`INSERT INTO auth.app_devices(id,issuer,user_id,name,public_key,assisted,enrolled_by)
+      VALUES (${crypto.randomUUID()}::uuid,${origin},${owner.user.id}::uuid,'Legacy device',${JSON.stringify(key.publicKey)}::text::jsonb,false,${owner.user.id}::uuid) RETURNING id`;
+    expect(await service.mutateDevice(owner.actor, device!.id)).toMatchObject({ state: "pending" });
+    await sql`UPDATE auth.users SET uid='admin' WHERE id=${owner.user.id}::uuid`;
+    const token = await createTestSession(owner.user.id, async () => {}, "admin_token");
+    const live = await session.authenticate(token);
+    expect(await service.mutateDevice({ ...owner.actor, sid: live!.data.sid }, device!.id)).toEqual({ state: "revoked" });
+    expect(await sql`SELECT id FROM auth.app_devices WHERE revoked_at IS NULL`).toHaveLength(0);
+    expect(await sql`SELECT id FROM auth.app_device_changes WHERE state='pending'`).toHaveLength(0);
+  });
+
+  test.each(["change", "action"] as const)("reserved device commands stop before changing state or loading actions (%s)", async (operation) => {
+    const owner = await person("ordinary");
+    const key = await deviceKeys();
+    const [device] = await sql<{id: string}[]>`INSERT INTO auth.app_devices(id,issuer,user_id,name,public_key,assisted,enrolled_by)
+      VALUES (${crypto.randomUUID()}::uuid,${origin},${owner.user.id}::uuid,'Legacy device',${JSON.stringify(key.publicKey)}::text::jsonb,false,${owner.user.id}::uuid) RETURNING id`;
+    const pending = await service.mutateDevice(owner.actor, device!.id);
+    if (pending?.state !== "pending") throw new Error("Missing change fixture");
+    await sql`UPDATE auth.users SET uid='admin' WHERE id=${owner.user.id}::uuid`;
+    const command: AppDeviceRequest["proof"]["command"] = operation === "action"
+      ? { operation, actionId: crypto.randomUUID() }
+      : { operation, changeId: pending.changeId, kind: "revoke", targetId: device!.id, endSessions: true, decision: "approve" };
+    const proof = { issuer: origin, deviceId: device!.id, jti: crypto.randomUUID(), issuedAt: Math.floor(Date.now()/1000), expiresAt: Math.floor(Date.now()/1000)+60, command };
+    const view = spyOn(deviceActions, "view");
+    try {
+      await expect(service.deviceCommand({ proof, signature: await sign(key.privateKey, appDeviceProofMessage(proof)) }, deviceActions)).rejects.toMatchObject({ code: "SIGN_IN_METHOD_UNAVAILABLE" });
+      expect(view).not.toHaveBeenCalled();
+      expect(await sql`SELECT id FROM auth.app_devices WHERE revoked_at IS NULL`).toHaveLength(1);
+      expect(await sql`SELECT id FROM auth.app_device_changes WHERE state='pending'`).toHaveLength(1);
+    } finally { view.mockRestore(); }
   });
 });

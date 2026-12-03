@@ -383,7 +383,7 @@ export const useAppDevices = (props: { userId: string; initial: PwaDeviceView[];
     return current.link ? "link" : "resumed";
   });
   const errorText = (code: string) =>
-    code === "LIMIT_REACHED" ? t().pwaLimit : code === "UNAVAILABLE" ? t().pwaUnavailable : t().pwaFailed;
+    code === "ACCOUNT_BLOCKED" ? t().signInMethodUnavailable : code === "LIMIT_REACHED" ? t().pwaLimit : code === "UNAVAILABLE" ? t().pwaUnavailable : t().pwaFailed;
   const outcome = (): { icon: string; tone: "ok" | "warn" | "bad"; text: string } | null => {
     const current = pairing();
     if (current.kind === "done") return { icon: "circle-check", tone: "ok", text: t().pwaPairedTitle({ name: current.name }) };

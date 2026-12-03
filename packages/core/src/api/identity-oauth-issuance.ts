@@ -11,6 +11,7 @@ import {
   toPgTextArray,
 } from "@k2b/cloud/services";
 import { recordLegacyAppUse } from "@k2b/cloud/services/app-migration-evidence";
+import { hasReservedEmergencyUid } from "@k2b/cloud/services/accounts/identity";
 import { isAppRequestProof, withActiveIdentitySigner } from "@k2b/cloud/services/identity";
 import * as settings from "@k2b/cloud/services/settings";
 import { publicCloudOrigin } from "@k2b/cloud/shared";
@@ -159,8 +160,8 @@ const resolveAuthorityState = async (params: { request: OAuthTokenRequest; db?: 
             JOIN oauth.refresh_token_families family ON family.id = token.family_id
             WHERE token.id = ${userGrant.tokenId}::uuid AND token.authority_nonce = ${userGrant.nonce}::uuid`;
     if (!owner?.user_id) return null;
-    const [user] = await db<{ auth_epoch: string | number | bigint }[]>`
-      SELECT auth_epoch FROM auth.users WHERE id = ${owner.user_id}::uuid FOR SHARE
+    const [user] = await db<{ auth_epoch: string | number | bigint; uid: string; provider: "local" | "ipa" }[]>`
+      SELECT auth_epoch,uid,provider FROM auth.users WHERE id = ${owner.user_id}::uuid FOR SHARE
     `;
     if (!user) return null;
     authEpoch = Number(user.auth_epoch);
@@ -210,6 +211,7 @@ const resolveAuthorityState = async (params: { request: OAuthTokenRequest; db?: 
           FROM auth.app_logins
           WHERE device_authorization_id=${params.request.grant.deviceAuthorizationId}::uuid AND kind='terminal' `;
         if (login) {
+          if (hasReservedEmergencyUid(user)) return null;
           if (!login.bound) return null;
           // Same rule as browser completion, read on this transaction: a second pool connection could starve the pool.
           let cfg: AppApprovalConfig;
