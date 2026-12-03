@@ -61,7 +61,8 @@ the upload bytes and calls these methods on its open `GridsBase`:
   Both maintenance methods default to 100 hashes and allow at most 1,000.
   Their selected files' actual block bytes must also fit `maxBytes`. A single
   next file exceeding the budget throws `FileMaintenanceBudgetError` with code
-  `file_budget` and `requiredBytes`, without deleting it. A maintenance service
+  `file_budget`, `requiredBytes` and `details.bytes`, without deleting it. Both
+  byte fields name the required maintenance budget. A maintenance service
   can retry that page with the required bytes, capped by its base storage budget.
   Each complete hash is removed
   atomically, and the budget applies across all selected hashes in that turn.
@@ -134,5 +135,7 @@ New databases initialize in transactions of at most 100 statements, RSQL's
 limit. Their format and schema marker is written last; a partial bootstrap
 cannot open as a usable Grids base.
 Older preview files install missing file tables and guards before opening. The
+upgrade tolerates another opener adding the same missing preview column;
+other storage failures remain errors and leave installation resumable. The
 upgrade replaces existing file triggers, rebuilds audit references in pages of 1,000 rows and records previously
 unstamped blocks with the upgrade time. It does not invent an earlier upload age.

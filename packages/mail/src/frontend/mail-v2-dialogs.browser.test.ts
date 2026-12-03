@@ -320,6 +320,7 @@ describe("Mail v2: the reader's dialogs are v2 dialogs", () => {
     const { page, errors, sent } = await open();
     try {
       await reader(page).locator(':scope > [data-slot="head"]').getByRole("button", { name: "Weitere Aktionen" }).click();
+      await page.getByRole("menuitem", { name: "Verknüpfen", exact: true }).click();
       await page.getByRole("menuitem", { name: "Vorhandenes verknüpfen …" }).click();
       await dialog(page).getByRole("heading", { name: "Space-Element verknüpfen" }).waitFor();
       const link = dialog(page).getByRole("button", { name: "Space-Element verknüpfen" });
@@ -380,6 +381,7 @@ describe("Mail v2: the reader's dialogs are v2 dialogs", () => {
         return route.fulfill({ status: 409, json: { message: "Die Aufgabe ist archiviert." } });
       });
       await reader(page).locator(':scope > [data-slot="head"]').getByRole("button", { name: "Weitere Aktionen" }).click();
+      await page.getByRole("menuitem", { name: "Verknüpfen", exact: true }).click();
       await page.getByRole("menuitem", { name: "Vorhandenes verknüpfen …" }).click();
       const option = dialog(page).getByRole("option", { name: /Lieferung Eichenplatten annehmen/ });
       await option.click();
@@ -525,6 +527,7 @@ describe("Mail v2: the reader's dialogs are v2 dialogs", () => {
       });
       const chooseLink = async () => {
         await reader(page).locator(':scope > [data-slot="head"]').getByRole("button", { name: "Weitere Aktionen" }).click();
+        await page.getByRole("menuitem", { name: "Verknüpfen", exact: true }).click();
         await page.getByRole("menuitem", { name: "Vorhandenes verknüpfen …" }).click();
       };
       await chooseLink();

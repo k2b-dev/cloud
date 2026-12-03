@@ -10,7 +10,7 @@ export const FILE_STAGING_IDLE_MS = 48 * 60 * 60 * 1000;
 /** A maintenance turn needs this many actual block bytes to make progress on its next file. */
 export class FileMaintenanceBudgetError extends GridsDbError {
   constructor(readonly requiredBytes: number) {
-    super(`the next file needs a maintenance byte budget of ${requiredBytes}`, "file_budget");
+    super(`the next file needs a maintenance byte budget of ${requiredBytes}`, "file_budget", undefined, { bytes: requiredBytes });
   }
 }
 export type FileInput = { sha256: string; type: string; size: number; chunks: number };
