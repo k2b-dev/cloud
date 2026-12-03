@@ -72,7 +72,8 @@ export type FileDropProps = {
   /**
    * The app's own way to choose files in place of the device's file dialog, such as Cloud's `chooseFiles` (this device
    * or another app). Its files pass `accept` and `maxSize` as picked ones do, and only the first with `single`; `[]`
-   * (the person cancelled) changes nothing. A rejection shows its message in place of the hint until the next choice.
+   * (the person cancelled) changes nothing. While it runs, a second press asks nothing. A rejection says "The files
+   * could not be loaded." in place of the hint until the next choice; an app that can say more says it itself.
    */
   choose?: () => Promise<readonly File[]>;
   disabled?: boolean;
@@ -98,20 +99,31 @@ export const FileDrop = (incoming: FileDropProps) => {
     multiple: !props.single,
     disabled: props.disabled,
   }));
-  // what the app's own chooser could not load, said in place of the hint until the next choice
+  // the app's own chooser could not load the files: said in place of the hint until the next choice, in the words of
+  // this catalog (a cause's message is no text for the person)
   const [failure, setFailure] = createSignal<string>();
+  // one choice at a time: a second press while the chooser runs asks nothing
+  let choosing = false;
   const chooseWith = (choose: () => Promise<readonly File[]>) => {
+    if (choosing) return;
+    choosing = true;
     setFailure();
-    choose().then(
-      (files) => {
-        const fit = (file: File) => accepts(file, props.accept) && (props.maxSize === undefined || file.size <= props.maxSize);
-        const taken = files.filter(fit).slice(0, props.single ? 1 : undefined);
-        const rejected = files.filter((file) => !fit(file));
-        if (taken.length) props.onFiles(taken);
-        if (rejected.length) props.onReject?.(rejected);
-      },
-      (cause: unknown) => setFailure(cause instanceof Error && cause.message ? cause.message : t().failed),
-    );
+    // a chooser that throws at once fails as one that rejects
+    Promise.resolve()
+      .then(choose)
+      .then(
+        (files) => {
+          const fit = (file: File) => accepts(file, props.accept) && (props.maxSize === undefined || file.size <= props.maxSize);
+          const taken = files.filter(fit).slice(0, props.single ? 1 : undefined);
+          const rejected = files.filter((file) => !fit(file));
+          if (taken.length) props.onFiles(taken);
+          if (rejected.length) props.onReject?.(rejected);
+        },
+        () => setFailure(t().failed),
+      )
+      .finally(() => {
+        choosing = false;
+      });
   };
   // over: the elements the drag entered and has not left, so crossing a child never flickers
   const [over, setOver] = createSignal(false);
