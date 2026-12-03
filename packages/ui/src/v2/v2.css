@@ -5633,14 +5633,30 @@
    button is as wide as the longest and a new value moves nothing beside it; the words start at the button's start */
 .k2-ui .k2-btn-label[data-reserve] {
   display: inline-grid;
+  /* the place of the longest value, but never more than the room there is: a very long value (a translation) cuts the
+     shown one with "…" only where the button has to give way, and a short one keeps its words whole */
+  grid-template-columns: minmax(0, max-content);
+  min-width: 0;
   justify-items: start;
   text-align: start;
 }
 .k2-ui .k2-btn-label[data-reserve] > :not(.k2-hidden-text) {
   grid-area: 1 / 1;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.k2-ui .k2-btn-label[data-reserve] > [aria-hidden] {
+/* a button named by a value gives way to its room rather than standing out of its place */
+.k2-ui .k2-btn:has(> .k2-btn-label[data-reserve]) {
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 100%;
+}
+.k2-ui .k2-btn-label[data-reserve] > [data-value] {
   visibility: hidden;
+}
+.k2-ui .k2-btn-label[data-reserve] > [data-value]::before {
+  content: attr(data-value);
 }
 /* the place picks the control height, so the air above and below is equal and at least 6 px:
    head 56 → 36, status row 52 → 36, bar 40 → 28, a row → 28. A control never turns square in a band. */
