@@ -1829,9 +1829,15 @@ change runs the checks in
 Run the full `bun run check` and `bun run test` only when you change the
 repository checks, the build or test system, or many packages.
 
-The Grids jobs run Gotenberg at debug log level, so the service log at the end
-of a failed job contains LibreOffice's own error message for a failed PDF/A
-conversion.
+The integration and Grids jobs run Gotenberg at debug log level and retain at
+most 1 MiB of service logs. On failure, a dedicated step inspects only that
+job's Gotenberg service container: status, OOM flag, exit code and restart
+count. It reads the last 1,000 Docker records, keeping at most 128 KiB from
+each stream, then prints at most 200 LibreOffice/unoconverter records of
+2 KiB each. Request metadata, process arguments and messages naming sensitive
+fields are omitted. Each diagnostic Docker command is bounded to ten seconds.
+No conversion is repeated, restarted or given more time. The trace gathers
+evidence for #926; its exit-1 PDF/A failure remains unexplained.
 
 An integration suite that starts its own container needs only Docker and its
 `CLOUD_TEST_*` targets, so it runs in the gate as well; the Files
