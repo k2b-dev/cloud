@@ -1,32 +1,38 @@
 import { startOfDay, text } from "@k2b/stdlib";
 import { query as queries } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Bar, type Column, FilterBar, HeadSearch, Icon, ListOrder, Notice, Pane, Path, Table, Text, Tiles, Workspace } from "@k2b/ui/v2";
+import { Bar, type Column, Failed, FilterBar, HeadSearch, Icon, ListOrder, Pane, Path, Table, Text, Tiles, Workspace } from "@k2b/ui/v2";
 import { createMemo, createSignal, Match, Switch } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { BaseSummary, FileEntry } from "../../contracts";
 import { baseLabel } from "../base-label";
 import { apiFailure } from "../file-preview";
 import { useStartMessages } from "../start/start-messages";
-import { filesUrl } from "../urls";
+import { activityUrl, filesUrl } from "../urls";
 import { entrySign, pictureOf } from "../v2/entry-sign";
 import { createAction, FilesNav } from "../v2/files-nav";
 import { useFolderMessages } from "./folder-messages";
 import type { FilesFolderProps, FolderLayout } from "./folder-model";
-import { type FolderListState, folderQuery } from "./folder-query";
+import { type FolderListState, folderQuery, folderSearchQuery, folderState, listState } from "./folder-query";
 
 const parentOf = (path: string) => path.split("/").slice(0, -1).join("/");
 
+/** One page of the folder's things or of a search's hits, as the API answers it. */
+type FolderPage = { items: FileEntry[]; next: string | null; total?: number | null };
+
 /**
- * A folder on v2 (cloud-dev/files-v2-mockup v4, image 01): its things grouped as folders and files, with who changed
- * them, whether they are shared and how large they are; as rows, tiles or levels. The address holds the storage, the
- * path, the kind filter, the search, the order and the layout, so reload and back show the same.
+ * A folder on v2 (cloud-dev/files-v2-mockup v4, images 01 and 10): its things grouped as folders and files, with who
+ * changed them, whether they are shared and how large they are; as rows, tiles or levels. With a search the hits below
+ * the folder stand in their place, each with the folder it lies in. The address holds the storage, the path, the kind
+ * filter, the search, the order and the layout, so reload and back show the same.
  */
 export default function FilesFolder(props: FilesFolderProps) {
   const t = useFolderMessages();
   const s = useStartMessages();
   const locale = useLocale();
-  const query = createMemo(() => folderQuery(locale()));
+  // the folder's list and a search below it read the same address; only a search orders by relevance
+  const listQuery = createMemo(() => folderQuery(locale()));
+  const searchQuery = createMemo(() => folderSearchQuery(locale()));
   const label = (base: BaseSummary) => baseLabel(base, { personal: s().personal }, locale());
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
   const bytes = (value: number) => text.pprintBytes(value, { mode: "si", locale: locale() });
@@ -39,41 +45,58 @@ export default function FilesFolder(props: FilesFolderProps) {
     return params;
   };
   const href = (state: FolderListState, layout: FolderLayout = props.layout, path = props.path) =>
-    `/app/filesv2?${query().serialize(state, pageParams(path, layout))}`;
+    `/app/filesv2?${
+      state.search ? searchQuery().serialize(state, pageParams(path, layout)) : listQuery().serialize(folderState(state), pageParams(path, layout))
+    }`;
+  /** The list's state without its search, in the folder's own order. */
+  const unsearched = () => listState(folderState({ ...props.state, search: undefined }));
   /** Another folder of the storage, in the same layout and order, without the search. */
-  const folderHref = (path: string) => href({ ...props.state, search: undefined }, props.layout, path);
+  const folderHref = (path: string) => href(unsearched(), props.layout, path);
   const go = (state: FolderListState) => window.location.assign(href(state));
 
+  // ── what the list asks for: the server read the same for its first page ──
+  const sort = () => props.state.sort;
+  const listing = () => {
+    const order = sort();
+    return {
+      sort: order.field === "relevance" ? ("name" as const) : order.field,
+      order: order.direction,
+      type: props.state.filters.type ?? ("all" as const),
+      groupFolders: "true" as const,
+      facts: "1" as const,
+    };
+  };
+  const readPage = async (path: string, cursor: string | undefined, signal: AbortSignal): Promise<FolderPage> => {
+    const after = cursor ? { after: cursor } : {};
+    const response = props.search
+      ? await apiClient.bases[":baseId"].search.$get(
+          {
+            param: { baseId: props.base.id },
+            query: { ...listing(), sort: sort().field, path, q: props.search.q, scope: "tree", ...after },
+          },
+          { init: { signal } },
+        )
+      : await apiClient.bases[":baseId"].entries.$get({ param: { baseId: props.base.id }, query: { ...listing(), path, ...after } }, { init: { signal } });
+    if (!response.ok) await apiFailure(response, t().more);
+    return response.json();
+  };
+
   // ── the first page came with the page; later ones load as the list reaches its end ──
+  const first = (): FolderPage | null => (props.search ? props.search.result : props.directory);
   const pages = queries.createInfinite({
     source: () => href(props.state),
-    initial: props.directory ? { source: href(props.state), pages: [props.directory] } : undefined,
-    loadPage: async (_source, { cursor, abortSignal }) => {
-      const sort = props.state.sort ?? { field: "name", direction: "asc" };
-      const response = await apiClient.bases[":baseId"].entries.$get(
-        {
-          param: { baseId: props.base.id },
-          query: {
-            path: props.path,
-            sort: sort.field,
-            order: sort.direction,
-            type: props.state.filters.type ?? "all",
-            groupFolders: "true",
-            facts: "1",
-            ...(cursor ? { after: cursor } : {}),
-          },
-        },
-        { init: { signal: abortSignal } },
-      );
-      if (!response.ok) await apiFailure(response, t().more);
-      return response.json();
-    },
-    getNextCursor: (page: { next: string | null }) => page.next,
+    initial: first() ? { source: href(props.state), pages: [first()!] } : undefined,
+    loadPage: (_source, { cursor, abortSignal }) => readPage(props.path, cursor ?? undefined, abortSignal),
+    getNextCursor: (page: FolderPage) => page.next,
   });
   const loaded = () => pages.pages().length > 0;
   const entries = createMemo(() => pages.pages().flatMap((page) => page.items));
   const results = () => {
     const count = pages.hasMore() ? `${number(entries().length)}+` : number(entries().length);
+    if (props.search) {
+      const total = pages.pages()[0]?.total;
+      return t().hitCount(total === null || total === undefined ? count : number(total));
+    }
     const size = entries().reduce((sum, entry) => sum + (entry.directory ? 0 : entry.size), 0);
     return size > 0 ? t().entriesSize({ count, size: bytes(size) }) : t().entries(count);
   };
@@ -98,12 +121,15 @@ export default function FilesFolder(props: FilesFolderProps) {
       </Text>
     );
   };
-  /** A folder opens as this page, in the same layout and order; a file beside its folder (its detail is the old page). */
+  /** Where a hit lies: its folder's name, or the storage's at the top. */
+  const place = (entry: FileEntry) => t().inFolder(parentOf(entry.path).split("/").at(-1) || label(props.base));
+  /** A folder opens as this page, in the same layout; a file beside its folder (its detail is the old page). */
   const openHref = (entry: FileEntry) =>
     entry.directory ? folderHref(entry.path) : filesUrl(props.base.id, parentOf(entry.path), null, entry.path);
   const mark = (entry: FileEntry) => ({ ...entrySign(entry), image: pictureOf(props.base.id, entry, "small") });
   const meta = (entry: FileEntry) =>
     [
+      props.search ? place(entry) : undefined,
       entry.facts?.author?.name.split(" ")[0],
       time(entry.modified),
       entry.directory ? undefined : bytes(entry.size),
@@ -113,7 +139,13 @@ export default function FilesFolder(props: FilesFolderProps) {
       .join(" · ");
 
   const columns: Column<FileEntry>[] = [
-    { title: t().name, rest: true, width: { min: 220, default: 320 }, mark, cell: (entry) => entry.name },
+    {
+      title: t().name,
+      rest: true,
+      width: { min: 220, default: 320 },
+      mark,
+      cell: (entry) => (props.search ? { lines: [entry.name, place(entry)] } : entry.name),
+    },
     {
       title: t().changed,
       width: { min: 150, default: 190 },
@@ -125,22 +157,26 @@ export default function FilesFolder(props: FilesFolderProps) {
     { title: t().size, width: { fixed: 100 }, align: "end", drop: true, cell: (entry) => (entry.directory ? "" : bytes(entry.size)) },
   ];
   const groupOf = (entry: FileEntry) => {
+    if (props.search) {
+      const total = pages.pages()[0]?.total;
+      return { key: "hits", head: () => t().hits, meta: total === null || total === undefined ? number(entries().length) : number(total) };
+    }
     const folders = entries().filter((item) => item.directory).length;
     return entry.directory
       ? { key: "folders", head: () => t().folders, meta: number(folders) }
       : { key: "files", head: () => t().files, meta: number(entries().length - folders) };
   };
 
-  // ── levels: a folder opens its things in place, loaded the first time ──
-  const [children, setChildren] = createSignal<ReadonlyMap<string, FileEntry[]>>(new Map());
-  const loadChildren = async (entry: FileEntry, signal: AbortSignal) => {
-    const response = await apiClient.bases[":baseId"].entries.$get(
-      { param: { baseId: props.base.id }, query: { path: entry.path, groupFolders: "true", facts: "1" } },
-      { init: { signal } },
+  // ── levels: a folder opens its things in place, page by page, in the list's own kind and order ──
+  const [children, setChildren] = createSignal<ReadonlyMap<string, FolderPage>>(new Map());
+  const loadChildren = async (entry: FileEntry, signal: AbortSignal, after?: string) => {
+    const page = await readPage(entry.path, after, signal);
+    setChildren((current) =>
+      new Map(current).set(entry.path, {
+        items: [...(after ? (current.get(entry.path)?.items ?? []) : []), ...page.items],
+        next: page.next,
+      }),
     );
-    if (!response.ok) await apiFailure(response, t().more);
-    const page = await response.json();
-    setChildren((current) => new Map(current).set(entry.path, page.items));
   };
 
   const pathItems = () => {
@@ -152,6 +188,32 @@ export default function FilesFolder(props: FilesFolderProps) {
   };
   const layouts: FolderLayout[] = ["list", "grid", "tree"];
   const layoutWord = (layout: FolderLayout) => (layout === "grid" ? t().grid : layout === "tree" ? t().tree : t().list);
+  // a search lists its hits; levels would only repeat the folders they lie in
+  const layout = () => (props.search && props.layout === "tree" ? "list" : props.layout);
+  const empty = () =>
+    props.search
+      ? {
+          icon: "search",
+          text: t().noHits(props.search.q),
+          // a name that was deleted, moved or renamed is still in the history
+          action: { label: t().inHistory, icon: "history", href: activityUrl({ baseId: props.base.id, q: props.search.q }) },
+        }
+      : { icon: "folder", text: t().empty };
+
+  /** How the folder lays out its things: one choice, kept in the address; a search lists its hits, or shows them as tiles. */
+  const display = () => [
+    {
+      title: t().layout,
+      items: layouts
+        .filter((item) => !(props.search && item === "tree"))
+        .map((item) => ({ label: layoutWord(item), value: item, icon: item === "grid" ? "layout-grid" : item === "tree" ? "list-tree" : "list" })),
+      choice: layout(),
+      onChoose: (value: string) => {
+        const chosen = layouts.find((item) => item === value);
+        if (chosen) window.location.assign(href(props.state, chosen));
+      },
+    },
+  ];
 
   return (
     <Workspace
@@ -173,54 +235,53 @@ export default function FilesFolder(props: FilesFolderProps) {
               <HeadSearch
                 name="q"
                 label={t().search}
-                value={props.state.search ?? ""}
+                value={props.search?.q ?? ""}
                 send={{
                   action: "/app/filesv2",
-                  params: query().serialize({ ...props.state, search: undefined }, pageParams(props.path, props.layout)),
-                  onSearch: (search) => go({ ...props.state, search: search || undefined }),
+                  params: listQuery().serialize(folderState(unsearched()), pageParams(props.path, props.layout)),
+                  // a new search starts with its best hits; leaving it returns to the folder's own order
+                  onSearch: (search) => go(search ? { ...unsearched(), search, sort: searchQuery().reset().sort } : unsearched()),
                 }}
               />
             }
           />
         }
         status={
-          <FilterBar
-            query={query()}
-            state={props.state}
-            onChange={go}
-            base={query().reset()}
-            icons={{ type: "category" }}
-            results={loaded() ? results() : undefined}
-            end={<ListOrder query={query()} state={props.state} onChange={go} />}
-            display={[
-              {
-                // how the folder lays out its things: one choice, kept in the address
-                title: t().layout,
-                items: layouts.map((layout) => ({
-                  label: layoutWord(layout),
-                  value: layout,
-                  icon: layout === "grid" ? "layout-grid" : layout === "tree" ? "list-tree" : "list",
-                })),
-                choice: props.layout,
-                onChoose: (value) => {
-                  const layout = layouts.find((item) => item === value);
-                  if (layout) window.location.assign(href(props.state, layout));
-                },
-              },
-            ]}
-          />
+          // the same bar for the folder and its search; each reads the address with its own orders
+          props.search ? (
+            <FilterBar
+              query={searchQuery()}
+              state={props.state}
+              onChange={go}
+              // the search is the page's own, no filter: it has no "Zurücksetzen"
+              base={{ ...searchQuery().reset(), search: props.state.search }}
+              icons={{ type: "category" }}
+              results={loaded() ? results() : undefined}
+              end={<ListOrder query={searchQuery()} state={props.state} onChange={go} />}
+              display={display()}
+            />
+          ) : (
+            <FilterBar
+              query={listQuery()}
+              state={folderState(props.state)}
+              onChange={(state) => go(listState(state))}
+              base={listQuery().reset()}
+              icons={{ type: "category" }}
+              results={loaded() ? results() : undefined}
+              end={<ListOrder query={listQuery()} state={folderState(props.state)} onChange={(state) => go(listState(state))} />}
+              display={display()}
+            />
+          )
         }
       >
         <Switch>
           <Match when={pages.error() && !loaded()}>
-            <Notice tone="bad" actions={[{ label: t().retry, onClick: () => void pages.refresh() }]}>
-              {t().failed}
-            </Notice>
+            <Failed text={props.search ? t().searchFailed : t().failed} onRetry={() => void pages.refresh()} />
           </Match>
-          <Match when={props.layout === "grid"}>
+          <Match when={layout() === "grid"}>
             <Tiles
               variant="media"
-              label={t().files}
+              label={props.search ? t().hits : t().files}
               items={entries().map((entry) => {
                 const sign = entrySign(entry);
                 return {
@@ -229,33 +290,48 @@ export default function FilesFolder(props: FilesFolderProps) {
                   color: sign.color,
                   kind: sign.kind,
                   title: entry.name,
-                  meta: entry.directory ? time(entry.modified) : bytes(entry.size),
+                  meta: props.search ? place(entry) : entry.directory ? time(entry.modified) : bytes(entry.size),
                   image: pictureOf(props.base.id, entry, "large"),
                   href: openHref(entry),
                   ...(entry.facts?.links ? { sign: { icon: "link", label: t().link } } : {}),
                 };
               })}
+              // the tiles have no window of their own: the next page loads on the person's press, and says when it failed
+              more={
+                pages.hasMore()
+                  ? {
+                      label: pages.error() ? t().moreFailed : t().loadMore,
+                      icon: pages.error() ? "refresh" : "arrow-down",
+                      busy: pages.loadingMore(),
+                      onClick: () => void pages.loadMore(),
+                    }
+                  : undefined
+              }
             />
           </Match>
           <Match when={true}>
             <Table
-              label={t().files}
+              label={props.search ? t().hits : t().files}
               rowKey={(entry) => entry.path}
               columns={columns}
               rows={entries()}
               loading={!loaded() && pages.loading()}
               paging={pages}
+              virtual={{ restoreKey: `filesv2.folder:${href(props.state)}`, lines: props.search ? 2 : 1 }}
               open={(entry) => ({ href: openHref(entry) })}
-              {...(props.layout === "tree"
+              {...(layout() === "tree"
                 ? {
                     tree: {
-                      children: (entry: FileEntry) => children().get(entry.path),
+                      children: (entry: FileEntry) => children().get(entry.path)?.items,
                       branch: (entry: FileEntry) => entry.directory,
                       load: (entry: FileEntry, context: { signal: AbortSignal }) => loadChildren(entry, context.signal),
+                      more: (entry: FileEntry) => (children().get(entry.path)?.next ? true : undefined),
+                      loadMore: (entry: FileEntry, context: { signal: AbortSignal }) =>
+                        loadChildren(entry, context.signal, children().get(entry.path)?.next ?? undefined),
                     },
                   }
                 : { group: groupOf })}
-              empty={{ icon: "folder", text: t().empty }}
+              empty={empty()}
               phone={(entry) => ({ lines: [entry.name, meta(entry)], mark: mark(entry) })}
             />
           </Match>

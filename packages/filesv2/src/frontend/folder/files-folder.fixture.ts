@@ -1,21 +1,23 @@
-import type { FileEntry } from "../../contracts";
+import type { FileEntry, SearchHit } from "../../contracts";
 import { bases, fixtureNow } from "../start/files-start.fixture";
-import type { FilesFolderProps, FolderLayout } from "./folder-model";
-import { folderQuery } from "./folder-query";
+import { type FilesFolderProps, type FolderLayout, TREE_RESTART } from "./folder-model";
+import { folderQuery, folderSearchQuery } from "./folder-query";
 
 // A folder on v2 with invented, dense data (cloud-dev/files-v2-mockup v4, image 01): the states the browser test draws.
 
 const werkstatt = bases.find((base) => base.id === "werkstatt")!;
 const folder = "Projekte/Küche Lindqvist";
+/** The open folder's path in its storage. */
+export const folderPath = folder;
 const people = { felix: "Felix Thal", jonas: "Jonas Kern", mira: "Mira Sommer", sami: "Sami Yilmaz" } as const;
 const entry = (
   name: string,
   modified: string,
   author: keyof typeof people,
-  options: { size?: number; directory?: boolean; links?: number } = {},
+  options: { size?: number; directory?: boolean; links?: number; in?: string } = {},
 ): FileEntry => ({
   name,
-  path: `${folder}/${name}`,
+  path: `${options.in ?? folder}/${name}`,
   directory: options.directory ?? false,
   size: options.size ?? 0,
   modified,
@@ -62,8 +64,48 @@ const props = (layout: FolderLayout, patch: Partial<FilesFolderProps> = {}): Fil
   ...patch,
 });
 
+/** The hits of "Angebot" below the folder (image 10), each in the folder it lies in. */
+export const searchHits: SearchHit[] = [
+  entry("Angebot 2026-118.pdf", "2026-12-02T07:31:00Z", "mira", { size: 312_000, links: 1 }),
+  entry("Angebot Arbeitsplatte Granit.pdf", "2026-11-22T10:00:00Z", "felix", { size: 1_100_000, in: `${folder}/Angebote` }),
+  entry("Angebot Elektro Nachtrag.pdf", "2026-11-19T10:00:00Z", "sami", { size: 204_000, in: `${folder}/Angebote` }),
+].map((hit): SearchHit => ({ ...hit, highlight: [[0, 7]] }));
+/** The second page of the hits, which the island loads at the list's end. */
+export const searchMore: SearchHit[] = [
+  { ...entry("Rückfragen zum Angebot.docx", "2026-11-10T10:00:00Z", "mira", { size: 22_000, in: `${folder}/Aufmaß` }), highlight: [] },
+];
+/** The second page of the folder, for the tiles' "Weitere laden". */
+export const folderMore: FileEntry[] = [entry("Zuschnitt Wange links.jpg", "2026-11-18T10:00:00Z", "felix", { size: 2_200_000 })];
+/** The things of "Aufmaß" in levels: a first page with more to come, and its second page. */
+export const levelFirst: FileEntry[] = [entry("Skizze Ecke.png", "2026-12-01T09:00:00Z", "felix", { size: 400_000, in: `${folder}/Aufmaß` })];
+export const levelMore: FileEntry[] = [entry("Skizze Wand.png", "2026-12-01T09:30:00Z", "felix", { size: 410_000, in: `${folder}/Aufmaß` })];
+
+const search = (q: string, items: SearchHit[] | null, next: string | null = null): FilesFolderProps["search"] => ({
+  q,
+  result: items && { base: werkstatt, path: folder, items, next, query: q, scope: "tree", total: items.length + (next ? searchMore.length : 0), truncated: false },
+});
+const searched = (q: string) => ({ ...folderSearchQuery("de").reset(), search: q });
+
 export const folderStates: Record<string, () => FilesFolderProps> = {
   ordner: () => props("list"),
   "ordner-raster": () => props("grid"),
   "ordner-baum": () => props("tree"),
+  // a grid whose folder has a second page
+  "ordner-raster-mehr": () =>
+    props("grid", { directory: { base: werkstatt, path: folder, items: folderEntries, next: "p2", actions: { create: true }, readme: null } }),
+  // levels in an order of the person's own: a folder's things load in the same order
+  "ordner-baum-geaendert": () =>
+    props("tree", { state: { ...folderQuery("de").reset(), sort: { field: "modified", direction: "desc" } } }),
+  // the way down to the folder stands alone where its folders were not read: they load beside it
+  "ordner-tief": () =>
+    props("list", {
+      tree: [
+        ["werkstatt\u0000", { items: directories("", ["Projekte", "Vorlagen", "Lager"]), next: null }],
+        ["werkstatt\u0000Projekte", { items: [{ name: "Küche Lindqvist", path: folder }], next: TREE_RESTART }],
+      ],
+    }),
+  suche: () => props("list", { directory: null, search: search("Angebot", searchHits, "s2"), state: searched("Angebot") }),
+  "suche-leer": () => props("list", { directory: null, search: search("Wendeltreppe", []), state: searched("Wendeltreppe") }),
+  // the search could not be read on the server: the island asks again
+  "suche-fehler": () => props("list", { directory: null, search: search("Angebot", null), state: searched("Angebot") }),
 };

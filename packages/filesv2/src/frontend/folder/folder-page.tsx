@@ -5,7 +5,15 @@ import { filesService } from "../../service";
 import { FilesError } from "../../service/errors";
 import { previewRevision } from "../preview-client";
 import { startOfYesterday, toNewsList } from "../start/start-page";
-import { type FilesFolderProps, FOLDER_LAYOUTS, type FolderLayout, type FolderTreePages, README_SHOWN, TREE_LEVELS } from "./folder-model";
+import {
+  type FilesFolderProps,
+  FOLDER_LAYOUTS,
+  type FolderLayout,
+  type FolderTreePages,
+  README_SHOWN,
+  TREE_LEVELS,
+  TREE_RESTART,
+} from "./folder-model";
 import type { FolderListState } from "./folder-query";
 
 type FolderService = Pick<typeof filesService, "bases" | "list" | "search" | "activity" | "activeShareCount" | "preview">;
@@ -43,34 +51,49 @@ export async function loadFolder(
   const base = bases.items.find((item) => item.id === options.baseId && item.status === "existing");
   if (!base) return null;
   const layout: FolderLayout = FOLDER_LAYOUTS.find((item) => item === options.layout) ?? "list";
-  const sort = options.state.sort ?? { field: "name", direction: "asc" };
-  const type = options.state.filters.type ?? "all";
   const q = options.state.search?.trim() ?? "";
+  const sort = options.state.sort;
+  const type = options.state.filters.type ?? "all";
+  // a folder or a search below it that does not exist or may not be read is no page of its own: the old page says so
+  const refuse = (error: unknown) => {
+    if ((error instanceof FilesError || error instanceof FilegateError) && [403, 404].includes(error.status)) throw error;
+    return null;
+  };
   const since = startOfYesterday(new Date(options.now), options.timeZone).toISOString();
-  // the folder's way down from its storage, for the tree: its storage and each folder above it (at most TREE_LEVELS)
+  // the folder's way down from its storage, for the tree: its storage and each folder above it, every level with the
+  // folder that leads on; the folders beside it are read for the first TREE_LEVELS levels, one page each
   const parts = options.path.split("/").filter(Boolean);
-  const levels = parts.slice(0, TREE_LEVELS).map((_, index) => parts.slice(0, index).join("/"));
-  const [directory, search, news, shareCount, tree] = await Promise.all([
-    service
-      .list(call, {
-        baseId: base.id,
-        path: options.path,
-        sort: sort.field,
-        order: sort.direction,
-        type,
-        groupFolders: true,
-        facts: true,
-      })
-      .catch((error: unknown): DirectoryResult | null => {
-        // a folder that does not exist or may not be read is no page of its own: the old page says so
-        if ((error instanceof FilesError || error instanceof FilegateError) && [403, 404].includes(error.status)) throw error;
-        return null;
-      }),
+  const levels = parts.map((_, index) => parts.slice(0, index).join("/"));
+  const [directory, search, news, shareCount, listed] = await Promise.all([
+    // a search shows its hits instead of the folder's things (image 10)
+    q || sort.field === "relevance"
+      ? null
+      : service
+          .list(call, {
+            baseId: base.id,
+            path: options.path,
+            sort: sort.field,
+            order: sort.direction,
+            type,
+            groupFolders: true,
+            facts: true,
+          })
+          .catch((error: unknown): DirectoryResult | null => refuse(error)),
     q
       ? service
-          .search(call, { baseId: base.id, path: options.path, q, scope: "tree", facts: true })
+          .search(call, {
+            baseId: base.id,
+            path: options.path,
+            q,
+            scope: "tree",
+            sort: sort.field,
+            order: sort.direction,
+            type,
+            groupFolders: true,
+            facts: true,
+          })
           .then((result) => ({ q, result }))
-          .catch(() => ({ q, result: null }))
+          .catch((error: unknown) => ({ q, result: refuse(error) }))
       : Promise.resolve(null),
     service
       .activity(call, { baseId: base.id, path: options.path, scope: "folder", from: since })
@@ -78,14 +101,22 @@ export async function loadFolder(
       .catch(() => null),
     service.activeShareCount(call).catch(() => null),
     Promise.all(
-      levels.map((level) =>
+      levels.slice(0, TREE_LEVELS).map((level) =>
         service
           .list(call, { baseId: base.id, path: level, type: "directories" })
-          .then((page): FolderTreePages[number] => [treeKey(base.id, level), { items: page.items, next: page.next }])
+          .then((page) => ({ items: page.items.filter((entry) => entry.directory), next: page.next }))
           .catch(() => null),
       ),
     ),
   ]);
+  // a level whose folders were not read, or lie deeper, holds the way down alone until the person opens its others
+  const tree = levels.map((level, index): FolderTreePages[number] => {
+    const leads = { name: parts[index]!, path: parts.slice(0, index + 1).join("/") };
+    const read = listed[index];
+    if (!read) return [treeKey(base.id, level), { items: [leads], next: TREE_RESTART }];
+    const items = read.items.map(({ name, path }) => ({ name, path }));
+    return [treeKey(base.id, level), { items: items.some((item) => item.path === leads.path) ? items : [...items, leads], next: read.next }];
+  });
   const readme =
     directory?.readme && !q
       ? await readmeText(call, service, base, directory.readme)
@@ -102,7 +133,7 @@ export async function loadFolder(
     search,
     news,
     readme,
-    tree: tree.flatMap((page) => (page ? [page] : [])),
+    tree,
     state: options.state,
     layout,
     now: options.now,

@@ -22,7 +22,7 @@ import { browseOptions, parsePreferences, viewFor } from "./browser-preferences"
 import { directoryPageCount, directoryPages } from "./directory-pages";
 import FilesFolder from "./folder/FilesFolder.island";
 import { loadFolder } from "./folder/folder-page";
-import { folderQuery } from "./folder/folder-query";
+import { folderQuery, folderSearchQuery, searchesFolder } from "./folder/folder-query";
 import { activityRequest, itemHistoryRequest, itemHistorySource, movedEntry } from "./history-requests";
 import { filesMessages } from "./messages";
 import { filesPageScope } from "./page-scope";
@@ -59,39 +59,75 @@ async function searchPage(c: Context, call: ReturnType<typeof requestCall>, base
 
 export default ssr<AuthContext>(async (c) => {
   const { t } = filesMessages.resolve([getLocale(c)]);
+  let url = new URL(c.req.url);
+  // A storage or one of its folders is a v2 page of its own, with its own address (`folderQuery`: kind, search, order,
+  // layout); it is read before the old page's options, which know none of it. An address it cannot serve falls back to
+  // the old page with only its storage and path, so the old page says why.
+  const requestedFolder = url.searchParams.get("base");
+  if (requestedFolder && showsFolder(url.searchParams)) {
+    const path = BrowseQuerySchema.shape.path.safeParse(url.searchParams.get("path") ?? undefined);
+    if (!path.success) return ssr.error(c, 400);
+    const folder = await loadFolder(requestCall(c), {
+      baseId: requestedFolder,
+      path: path.data,
+      state: searchesFolder(url.searchParams)
+        ? folderSearchQuery(getLocale(c)).parse(url.searchParams).state
+        : folderQuery(getLocale(c)).parse(url.searchParams).state,
+      layout: url.searchParams.get("layout") ?? undefined,
+      now: new Date().toISOString(),
+      timeZone: getTimeZone(c),
+    }).catch(() => null);
+    if (folder)
+      return () => (
+        <Layout
+          c={c}
+          fullWidth
+          fullPage
+          ui="v2"
+          headTitle="page"
+          title={[{ title: t.files }, { title: folder.path.split("/").filter(Boolean).at(-1) ?? folder.base.name }]}
+        >
+          <FilesFolder {...folder} />
+        </Layout>
+      );
+    url = new URL(filesUrl(requestedFolder, path.data), url);
+  }
+  /** One parameter of the address the old page reads (after a folder's fallback: only its storage and path). */
+  const param = (key: string) => url.searchParams.get(key) ?? undefined;
   // Activity reads its own `q`; only the folder views search files.
-  const search = c.req.query("view") === "activity" ? null : searchState(new URL(c.req.url).searchParams);
+  const search = param("view") === "activity" ? null : searchState(url.searchParams);
   // A search orders and filters itself; only a folder reads the browse options.
-  const query = (search ? BrowseQuerySchema.pick({ path: true, after: true }) : BrowseQuerySchema).safeParse(c.req.query());
+  const fields = Object.fromEntries([...new Set(url.searchParams.keys())].map((key) => [key, param(key)]));
+  const query = (search ? BrowseQuerySchema.pick({ path: true, after: true }) : BrowseQuerySchema).safeParse(fields);
   if (!query.success) return ssr.error(c, 400);
   let pages: number;
   try {
-    pages = directoryPageCount(new URL(c.req.url).searchParams);
+    pages = directoryPageCount(url.searchParams);
   } catch {
     return ssr.error(c, 400);
   }
-  const requestedFile = c.req.query("file");
+  const requestedFile = param("file");
   const searchQuery = search ? SearchQuerySchema.safeParse({ ...searchRequest(search), ...query.data }) : null;
   if (searchQuery && !searchQuery.success) return ssr.error(c, 400);
   if (requestedFile && !EntryQuerySchema.safeParse({ path: requestedFile }).success) return ssr.error(c, 400);
-  const requestedBase = c.req.query("base");
+  const requestedBase = param("base");
   const preferences = parsePreferences(c.req.header("cookie"));
-  let browse = browseOptions(new URL(c.req.url).searchParams, viewFor(preferences, requestedBase ?? ""));
-  const view = c.req.query("view");
+  let browse = browseOptions(url.searchParams, viewFor(preferences, requestedBase ?? ""));
+  const view = param("view");
   // Recent became Activity's "Me" (08.11.2026); old links and bookmarks keep working.
   if (view === "recent") return c.redirect(activityUrl({ actor: "me" }));
   // The favorites page became the first row of "Zuletzt" (02.12.2026), and an unknown view leads to the address
   // without it; the old overview is never drawn again.
-  const leap = startRedirect(new URL(c.req.url).searchParams);
+  const leap = startRedirect(url.searchParams);
   if (leap) return c.redirect(leap);
   // "Zuletzt" is the start of Files on @k2b/ui v2; a page that cannot read the storages falls back to the old one,
   // which says why.
-  if (showsStart(new URL(c.req.url).searchParams)) {
+  if (showsStart(url.searchParams)) {
     const start = await loadStart(requestCall(c), {
       now: new Date().toISOString(),
       timeZone: getTimeZone(c),
       self: getUserBackedActor(c)?.id ?? null,
-      allFavorites: c.req.query("favorites") === "all",
+      allFavorites: param("favorites") === "all",
     }).catch(() => null);
     if (start)
       return () => (
@@ -109,7 +145,7 @@ export default ssr<AuthContext>(async (c) => {
       );
   }
   // the trash and the shares are v2 pages of their own, with the same fallback
-  const v2Page = v2View(new URL(c.req.url).searchParams);
+  const v2Page = v2View(url.searchParams);
   if (v2Page === "trash") {
     const trashed = await loadTrash(requestCall(c), {
       baseId: requestedBase ?? null,
@@ -132,9 +168,9 @@ export default ssr<AuthContext>(async (c) => {
   }
   if (v2Page === "shares") {
     const shared = await loadShares(requestCall(c), {
-      tab: c.req.query("tab") === "ended" ? "ended" : "active",
-      open: c.req.query("share") ?? null,
-      q: c.req.query("q") ?? "",
+      tab: param("tab") === "ended" ? "ended" : "active",
+      open: param("share") ?? null,
+      q: param("q") ?? "",
       now: new Date().toISOString(),
       timeZone: getTimeZone(c),
     }).catch(() => null);
@@ -152,32 +188,7 @@ export default ssr<AuthContext>(async (c) => {
         </Layout>
       );
   }
-  // a storage or one of its folders is a v2 page of its own; an address it cannot serve falls back to the old page
-  if (showsFolder(new URL(c.req.url).searchParams) && requestedBase) {
-    const params = new URL(c.req.url).searchParams;
-    const folder = await loadFolder(requestCall(c), {
-      baseId: requestedBase,
-      path: c.req.query("path") ?? "",
-      state: folderQuery(getLocale(c)).parse(params).state,
-      layout: c.req.query("layout"),
-      now: new Date().toISOString(),
-      timeZone: getTimeZone(c),
-    }).catch(() => null);
-    if (folder)
-      return () => (
-        <Layout
-          c={c}
-          fullWidth
-          fullPage
-          ui="v2"
-          headTitle="page"
-          title={[{ title: t.files }, { title: folder.path.split("/").filter(Boolean).at(-1) ?? folder.base.name }]}
-        >
-          <FilesFolder {...folder} />
-        </Layout>
-      );
-  }
-  const activityFilters = view === "activity" ? parseActivityFilters(new URL(c.req.url).searchParams) : undefined;
+  const activityFilters = view === "activity" ? parseActivityFilters(url.searchParams) : undefined;
   if (activityFilters === null) return ssr.error(c, 400);
   const trashView = view === "trash";
   const editView = view === "edit" && !!requestedFile;
@@ -189,7 +200,7 @@ export default ssr<AuthContext>(async (c) => {
   );
   if (pages > 1) source.searchParams.set("pages", String(pages));
   if (view === "trash" || view === "shares" || view === "favorites" || editView) source.searchParams.set("view", view);
-  if (c.req.query("refreshed") === "true") source.searchParams.set("refreshed", "true");
+  if (param("refreshed") === "true") source.searchParams.set("refreshed", "true");
   const timeZone = getTimeZone(c);
   const now = new Date().toISOString();
   const initial: WorkspaceSnapshot = {
@@ -217,7 +228,7 @@ export default ssr<AuthContext>(async (c) => {
           : (initial.bases.items.find((base) => base.status === "existing") ?? initial.bases.items[0]);
     if (requestedBase && !selected && view !== "shares") throw new FilesError("not_found", 404);
     initial.selectedId = selected?.id ?? null;
-    browse = browseOptions(new URL(c.req.url).searchParams, viewFor(preferences, selected?.id ?? ""));
+    browse = browseOptions(url.searchParams, viewFor(preferences, selected?.id ?? ""));
     if (!activityFilters && !search) for (const [key, value] of Object.entries(browse)) source.searchParams.set(key, String(value));
     initial.source = `${source.pathname}${source.search}`;
     if (activityFilters) {

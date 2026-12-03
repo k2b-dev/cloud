@@ -6,8 +6,15 @@ import type { FolderListState } from "./folder-query";
 export const FOLDER_LAYOUTS = ["list", "grid", "tree"] as const;
 export type FolderLayout = (typeof FOLDER_LAYOUTS)[number];
 
-/** The folders the sidebar's tree starts with, by tree key: the open folder's way down from its storage. */
-export type FolderTreePages = [key: string, page: { items: FileEntry[]; next: string | null }][];
+/** A folder as the sidebar's tree shows it: its name and where it lies. */
+export type TreeFolder = Pick<FileEntry, "name" | "path">;
+/**
+ * The folders the sidebar's tree starts with, by tree key: the open folder's way down from its storage, each level
+ * holding the folder that leads on. `next` continues a level's folders; `TREE_RESTART` says that only the way down
+ * stands there yet, and its folders load from their start, joined with it.
+ */
+export type FolderTreePages = [key: string, page: { items: TreeFolder[]; next: string | null }][];
+export const TREE_RESTART = "\u2060restart";
 
 /** What the server loads for a folder on v2 (cloud-dev/files-v2-mockup v4, images 01, 10–13, 23); plain types. */
 export type FilesFolderProps = {
@@ -34,7 +41,10 @@ export type FilesFolderProps = {
   timeZone: string;
 };
 
-/** Levels of a folder's way down the server reads for the sidebar's tree; a deeper folder opens its last ones there. */
+/**
+ * Levels of a folder's way down whose folders the server reads for the sidebar's tree, one listing each; below them a
+ * level holds only the folder that leads on, and its other folders load when the person asks for them.
+ */
 export const TREE_LEVELS = 6;
 /** Characters of a README the folder's side shows; the whole file opens beside its folder. */
 export const README_SHOWN = 1_200;

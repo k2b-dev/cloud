@@ -105,6 +105,9 @@ const server = new Hono<Env>()
   );
 
 const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")));
+/** What the islands asked the API, and the requests that fail once (by `entries:<path>:<after>` or `search:<after>`). */
+const calls: string[] = [];
+const failing = new Set<string>();
 let browser: Browser;
 let css: string;
 let fonts: string;
@@ -177,10 +180,25 @@ const open = async (state: string, width: number, height: number) => {
       const asset = harness.get(path.slice("/harness/".length));
       return asset ? route.fulfill({ contentType: "application/javascript", body: Buffer.from(asset) }) : route.fulfill({ status: 404 });
     }
+    const json = (body: unknown) => route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
     const entries = path.match(/^\/api\/filesv2\/bases\/([^/]+)\/entries$/);
     if (entries) {
-      const items = fixtures.folders[`${decodeURIComponent(entries[1]!)}\u0000${url.searchParams.get("path") ?? ""}`] ?? [];
-      return route.fulfill({ contentType: "application/json", body: JSON.stringify({ items, next: null }) });
+      calls.push(`entries?${url.searchParams}`);
+      const at = url.searchParams.get("path") ?? "";
+      const after = url.searchParams.get("after");
+      if (failing.delete(`entries:${at}:${after ?? ""}`)) return route.fulfill({ status: 503, contentType: "application/json", body: "{}" });
+      if (at === folders.folderPath && after === "p2") return json({ items: folders.folderMore, next: null });
+      if (at === `${folders.folderPath}/Aufmaß`)
+        return json(after === "c2" ? { items: folders.levelMore, next: null } : { items: folders.levelFirst, next: "c2" });
+      const items = fixtures.folders[`${decodeURIComponent(entries[1]!)}\u0000${at}`] ?? [];
+      return json({ items, next: null });
+    }
+    if (/^\/api\/filesv2\/bases\/[^/]+\/search$/.test(path)) {
+      calls.push(`search?${url.searchParams}`);
+      const after = url.searchParams.get("after");
+      if (failing.delete(`search:${after ?? ""}`)) return route.fulfill({ status: 503, contentType: "application/json", body: "{}" });
+      const page = after === "s2" ? { items: folders.searchMore, next: null } : { items: folders.searchHits, next: "s2" };
+      return json({ ...page, path: folders.folderPath, query: url.searchParams.get("q"), scope: "tree", total: 4, truncated: false });
     }
     // the preview service draws stand-ins: a photo as a soft gradient, a page as lines on white
     const preview = path.match(/^\/api\/filesv2\/bases\/[^/]+\/preview$/);
@@ -296,8 +314,24 @@ const pageExpectations: Record<string, (page: Page, width: number) => Promise<vo
   "ordner-raster": async (page) => {
     await page.getByText("Ansicht Front Eiche.jpg").filter({ visible: true }).first().waitFor({ state: "visible" });
   },
-  "ordner-baum": async (page) => {
+  "ordner-baum": async (page, width) => {
     await page.getByText("Fotos Baustelle").filter({ visible: true }).first().waitFor({ state: "visible" });
+    // the levels lie in a window of rows, as every unbounded list does
+    if (width >= 600) await page.locator('[data-k2-part="Table"][data-virtual]:has([role="treegrid"])').waitFor({ state: "attached" });
+  },
+  suche: async (page, width) => {
+    await page.getByText("Angebot Arbeitsplatte Granit.pdf").filter({ visible: true }).first().waitFor({ state: "visible" });
+    // each hit says the folder it lies in
+    await page.getByText("in Angebote", { exact: false }).filter({ visible: true }).first().waitFor({ state: "visible" });
+    if (width >= 600) {
+      await page.getByText("4 Treffer").first().waitFor({ state: "visible" });
+      // the search is the page's own, not a filter to reset
+      expect(await page.getByRole("button", { name: "Zurücksetzen" }).count()).toBe(0);
+    }
+  },
+  "suche-leer": async (page) => {
+    await page.getByText("Keine Treffer für „Wendeltreppe“ in diesem Ordner.").first().waitFor({ state: "visible" });
+    await page.getByRole("link", { name: "Im Verlauf suchen" }).first().waitFor({ state: "visible" });
   },
   papierkorb: async (page, width) => {
     await page.getByText("Papierkorb von Werkstatt").first().waitFor({ state: "visible" });
@@ -368,6 +402,105 @@ test("a storage of the sidebar opens its folders, and a folder its own, with the
     await tree.getByRole("treeitem", { name: "Küche Lindqvist" }).waitFor({ state: "visible" });
     await settled(page);
     await shoot(page, "start-baum", 1440);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+/** A folder's page with its island running, as the browser has it after hydration. */
+const liveFolder = async (state: string, width = 1440) => {
+  calls.length = 0;
+  const opened = await open(state, width, 900);
+  await opened.page.addScriptTag({ url: "https://files.test/harness/entry.js", type: "module" });
+  await opened.page.waitForFunction(() => typeof window.mountFilesFolder === "function");
+  await opened.page.evaluate((name) => {
+    const workspace = document.querySelector<HTMLElement>("[data-k2-workspace]")!;
+    window.mountFilesFolder(workspace.parentElement!, name);
+  }, state);
+  await settled(opened.page);
+  return opened;
+};
+const shown = (page: Page, text: string) => page.getByText(text, { exact: true }).filter({ visible: true }).first().waitFor({ state: "visible" });
+
+test("a search the server could not read asks again, shows its hits with their folders and pages on in its own order", async () => {
+  failing.add("search:");
+  const { page, context, errors } = await liveFolder("suche-fehler");
+  try {
+    await shown(page, "Die Suche ließ sich nicht ausführen. Der Ordner bleibt, wie er ist.");
+    await page.getByRole("button", { name: "Erneut versuchen" }).click();
+    await shown(page, "Angebot Elektro Nachtrag.pdf");
+    // the list's end loads the next page of the same search
+    await shown(page, "Rückfragen zum Angebot.docx");
+    const asked = calls.filter((call) => call.startsWith("search?")).map((call) => new URLSearchParams(call.slice(7)));
+    expect(asked.map((params) => params.get("after"))).toEqual([null, null, "s2"]);
+    for (const params of asked)
+      expect(Object.fromEntries(["q", "sort", "order", "type", "scope", "facts"].map((key) => [key, params.get(key)]))).toEqual({
+        q: "Angebot",
+        sort: "relevance",
+        order: "desc",
+        type: "all",
+        scope: "tree",
+        facts: "1",
+      });
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("the tiles load the folder's next page on a press, say when it failed, and try again", async () => {
+  failing.add(`entries:${folders.folderPath}:p2`);
+  const { page, context, errors } = await liveFolder("ordner-raster-mehr");
+  try {
+    await page.getByRole("button", { name: "Weitere laden" }).click();
+    await page.getByRole("button", { name: "Laden fehlgeschlagen. Erneut versuchen" }).click();
+    await shown(page, "Zuschnitt Wange links.jpg");
+    await page.getByRole("button", { name: /Weitere laden|Erneut versuchen/ }).waitFor({ state: "detached" });
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("a level opens its things page by page, in the list's own kind and order", async () => {
+  const { page, context, errors } = await liveFolder("ordner-baum-geaendert");
+  try {
+    const grid = page.getByRole("treegrid");
+    await grid.locator("tr[data-tree-row]", { hasText: "Aufmaß" }).first().focus();
+    await page.keyboard.press("ArrowRight");
+    await shown(page, "Skizze Ecke.png");
+    const more = grid.locator("tr[data-more]");
+    if ((await more.count()) > 0) {
+      await more.focus();
+      await page.keyboard.press("Enter");
+    }
+    await shown(page, "Skizze Wand.png");
+    const asked = calls.filter((call) => call.includes("Aufm")).map((call) => new URLSearchParams(call.slice(8)));
+    expect(asked.map((params) => [params.get("after"), params.get("sort"), params.get("order"), params.get("type")])).toEqual([
+      [null, "modified", "desc", "all"],
+      ["c2", "modified", "desc", "all"],
+    ]);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("the sidebar's way down folds shut and open again, and a level that holds only the way down loads its others beside it", async () => {
+  const { page, context, errors } = await liveFolder("ordner-tief");
+  try {
+    const tree = page.getByRole("tree");
+    const projects = tree.getByRole("treeitem", { name: "Projekte" });
+    await tree.getByRole("treeitem", { name: "Küche Lindqvist" }).waitFor({ state: "visible" });
+    await projects.focus();
+    await page.keyboard.press("ArrowLeft");
+    await tree.getByRole("treeitem", { name: "Küche Lindqvist" }).waitFor({ state: "hidden" });
+    await page.keyboard.press("ArrowRight");
+    await tree.getByRole("treeitem", { name: "Küche Lindqvist" }).waitFor({ state: "visible" });
+    await tree.getByRole("treeitem", { name: /^Weitere .*laden$/ }).click();
+    await tree.getByRole("treeitem", { name: "Bad Oswald" }).waitFor({ state: "visible" });
+    expect(await tree.getByRole("treeitem", { name: "Küche Lindqvist" }).count()).toBe(1);
     expect(errors).toEqual([]);
   } finally {
     await context.close();
