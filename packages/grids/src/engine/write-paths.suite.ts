@@ -164,6 +164,73 @@ export function writePathsSuite(host: Host) {
       expect(await base.audit("entry", id)).toHaveLength(1);
     });
 
+    test("named checks carry their referenced fields on helper and SQL writes", async () => {
+      const base = await GridsBase.create(
+        host,
+        `wp${n++}`,
+        {
+          version: 1,
+          tables: [
+            {
+              name: "entry",
+              label: "Entry",
+              fields: [
+                { name: "title", type: "text", required: true, maxLength: 3 },
+                { name: "amount", type: "integer", min: 0 },
+                { name: "cap", type: "integer" },
+              ],
+              rules: {
+                checks: [
+                  {
+                    name: "within_cap",
+                    message: "Amount must fit the cap.",
+                    when: {
+                      op: "and",
+                      args: [
+                        { op: "lte", args: [{ ref: "amount" }, { ref: "cap" }] },
+                        { op: "not", arg: { op: "empty", ref: "title" } },
+                        { op: "gte", args: [{ ref: "amount" }, { const: "0" }] },
+                      ],
+                    },
+                  },
+                ],
+              },
+            },
+            {
+              name: "constant",
+              label: "Constant",
+              fields: [{ name: "title", type: "text" }],
+              rules: { checks: [{ name: "never", message: "Closed.", when: { op: "gt", args: [{ const: "0" }, { const: "1" }] } }] },
+            },
+          ],
+        },
+        frozenClock(),
+      );
+      await expect(base.insert(anna, "entry", { amount: 1, cap: 3 })).rejects.toMatchObject({
+        code: "required",
+        details: { field: "title" },
+      });
+      await expect(base.insert(anna, "entry", { title: "Long", amount: 1, cap: 3 })).rejects.toMatchObject({
+        code: "check",
+        details: { field: "title" },
+      });
+      const refusal = { code: "check", details: { rule: "within_cap", fields: ["amount", "cap", "title"] } };
+      await expect(base.insert(anna, "entry", { title: "One", amount: 5, cap: 3 })).rejects.toMatchObject(refusal);
+      const id = await base.insert(anna, "entry", { title: "One", amount: 1, cap: 3 });
+      await expect(base.update(anna, "entry", id, { amount: 5 })).rejects.toMatchObject(refusal);
+      await expect(
+        base.tx(anna, [
+          {
+            sql: "UPDATE entry SET amount = 5, revision = revision + 1, updated_at = (SELECT now FROM grids_context), updated_by = (SELECT actor FROM grids_context) WHERE id = ?",
+            params: [id],
+          },
+        ]),
+      ).rejects.toMatchObject(refusal);
+      expect((await base.get("entry", id))!.amount).toBe(1);
+      expect(await base.audit("entry", id)).toHaveLength(1);
+      await expect(base.insert(anna, "constant", {})).rejects.toMatchObject({ code: "check", details: { rule: "never" } });
+    });
+
     test("a reversal keeps negating its original when its lines change", async () => {
       const { base, invoice } = await fresh();
       await base.finalise(ben, "invoice", invoice, issued);

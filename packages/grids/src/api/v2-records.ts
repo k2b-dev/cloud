@@ -83,12 +83,19 @@ const PageAnswer = z.object({
 const TableParam = z.object({ id: z.string().uuid(), table: name });
 const RecordParam = TableParam.extend({ record: z.string().max(16) });
 const RecordErrorSchema = ErrorResponseSchema.extend({
-  details: z.object({ rule: name.optional(), field: name.optional(), row: z.number().int().min(1).max(10_000).optional() }).optional(),
+  details: z
+    .object({
+      rule: name.optional(),
+      field: name.optional(),
+      fields: z.array(name).min(1).max(64).optional(),
+      row: z.number().int().min(1).max(10_000).optional(),
+    })
+    .optional(),
 });
 const errors = {
   400: jsonResponse(
     RecordErrorSchema,
-    "A rule refused the values, with its configured message and available rule, field or list-row details",
+    "A rule refused the values, with its configured message and available rule, referenced fields, field or list-row details",
   ),
   403: jsonResponse(ErrorResponseSchema, "Needs Write"),
   404: jsonResponse(ErrorResponseSchema, "Not found, or Grids v2 is switched off"),

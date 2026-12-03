@@ -21,6 +21,10 @@ test("SQLite and rsql rule errors retain identifiers after the second colon", ()
     details: { rule: "positive2", field: "amount", row: 12 },
   });
   expect(gridsError("grids:locked")).toMatchObject({ code: "locked", details: undefined });
+  expect(gridsError("constraint failed: grids:check:rule_within_cap:fields_amount:fields_cap (1811)")).toMatchObject({
+    code: "check",
+    details: { rule: "within_cap", fields: ["amount", "cap"] },
+  });
 });
 
 describe("rules compile to SQL that Grids writes itself", () => {
