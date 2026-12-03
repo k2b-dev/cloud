@@ -349,7 +349,9 @@ export async function serveWerkstatt(
         );
         if (stored.ok) await claims.grant(claimOf(table, fileField, read.data.sha256, writer.id), 60);
         return route.fulfill(
-          stored.ok ? { json: stored.data } : { status: stored.error.status, json: { code: stored.error.code, message: stored.error.message } },
+          stored.ok
+            ? { json: stored.data }
+            : { status: stored.error.status, json: { code: stored.error.code, message: stored.error.message } },
         );
       }
       const read = await fileOfRecord(engine, { table, record: record ?? "", field: field ?? "" });
