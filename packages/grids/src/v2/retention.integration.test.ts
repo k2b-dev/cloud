@@ -2,8 +2,10 @@ import { afterAll, beforeAll, describe, expect, spyOn } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { ServiceAccountSchema, type User } from "@k2b/cloud/contracts";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
+import { audit } from "@k2b/cloud/services";
 import { RsqlTransportError } from "@k2b/cloud/services/rsql";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
+import { fail, ok } from "@k2b/stdlib";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
@@ -18,10 +20,12 @@ import { testUuid } from "../integration-test-utils";
 import { type BaseCaller, grantBaseAccess } from "./access";
 import { createBase, deleteBase, openBase, restoreBackup } from "./bases";
 import { GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
+import { createRecord, deleteRecord, getTrashedRecord, purgeRecord, recordHistory } from "./records";
 import { createHold, getRetentionPolicy, listHolds, listRetentionPolicies, releaseHold, setRetentionPolicy } from "./retention";
 import type { RetentionPolicyInput } from "./retention-contracts";
 import { defineRetentionSchema } from "./retention-schema";
 import { addTable, removeTable } from "./tables";
+import { installPurgeGuard } from "./trash-contracts";
 
 const retentionTest = testFor("database", "valkey", "rsql");
 const person = (name: string): User => ({
@@ -103,6 +107,114 @@ describe("Grids v2 retention foundations", () => {
   const getPolicy = (baseId: string, table: string, caller: BaseCaller) => getRetentionPolicy(baseId, identity(baseId, table), caller);
   const setPolicy = (baseId: string, table: string, input: Omit<RetentionPolicyInput, "tableId">, caller: BaseCaller) =>
     setRetentionPolicy(baseId, table, { ...input, tableId: identity(baseId, table) }, caller);
+
+  const recordHoldGuard = () =>
+    installPurgeGuard(async (target, { tx }) => {
+      if (target.kind !== "record") return ok();
+      const [held] = await tx`SELECT 1 FROM grids.v2_preservation_holds WHERE base_id=${target.baseId}::uuid
+      AND released_at IS NULL AND (table_id IS NULL OR table_id=${target.tableId}::uuid) LIMIT 1`;
+      return held ? fail({ code: "PURGE_HELD", message: "Held.", status: 409 }) : ok();
+    });
+  const deletedDraft = async (id: string) => {
+    const made = await createRecord(id, "entry", { body: "Preserved audit contents" }, caller);
+    if (!made.ok) throw new Error(made.error.message);
+    const record = String(made.data.record.id);
+    const deleted = await deleteRecord(id, "entry", record, { revision: 0 }, caller);
+    if (!deleted.ok) throw new Error(deleted.error.message);
+    return record;
+  };
+  const waitForBaseLock = async () => {
+    let blocked = false;
+    for (let turn = 0; turn < 100 && !blocked; turn++) {
+      const [state] = await sql`SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+        AND wait_event_type='Lock' AND query LIKE '%v2_bases%FOR UPDATE%') AS blocked`;
+      blocked = state!.blocked;
+      if (!blocked) await Bun.sleep(20);
+    }
+    expect(blocked).toBe(true);
+  };
+
+  retentionTest("a Hold that wins the base lock fences record purge before its intent", async () => {
+    const id = await fixture();
+    const record = await deletedDraft(id);
+    recordHoldGuard();
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const original = audit.record;
+    const writing = spyOn(audit, "record").mockImplementation(async (...args) => {
+      if (args[0].action === "grids.v2_retention.hold.create") {
+        entered.resolve();
+        await release.promise;
+      }
+      return original(...args);
+    });
+    const holding = createHold(id, holdInput(), caller);
+    let purging: ReturnType<typeof purgeRecord> | undefined;
+    try {
+      await entered.promise;
+      purging = purgeRecord(id, "entry", record, { revision: 1 }, caller);
+      await waitForBaseLock();
+      release.resolve();
+      expect((await holding).ok).toBe(true);
+      expect(await purging).toMatchObject({ ok: false, error: { code: "PURGE_HELD" } });
+      expect(await sql`SELECT 1 FROM grids.v2_record_purges WHERE base_id=${id}::uuid`).toHaveLength(0);
+      expect((await getTrashedRecord(id, "entry", record, caller)).ok).toBe(true);
+    } finally {
+      release.resolve();
+      await holding;
+      await purging;
+      writing.mockRestore();
+      installPurgeGuard();
+    }
+  });
+
+  retentionTest("an in-flight purge refuses affected new Holds until completion and retains audit images", async () => {
+    const id = await fixture();
+    const record = await deletedDraft(id);
+    recordHoldGuard();
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const removing = spyOn(GridsBase.prototype, "purge").mockImplementation(async () => {
+      entered.resolve();
+      await release.promise;
+      throw new GridsDbError("Storage offline", "unavailable");
+    });
+    const input = holdInput();
+    const purging = purgeRecord(id, "entry", record, { revision: 1 }, caller);
+    let holding: ReturnType<typeof createHold> | undefined;
+    try {
+      await entered.promise;
+      holding = createHold(id, input, caller);
+      await waitForBaseLock();
+      release.resolve();
+      expect(await purging).toMatchObject({ ok: false, error: { status: 503 } });
+      expect(await holding).toMatchObject({ ok: false, error: { code: "PURGE_IN_PROGRESS", status: 409 } });
+      expect(
+        await createHold(id, { ...holdInput(), scope: { type: "table", table: "entry", tableId: identity(id, "entry") } }, caller),
+      ).toMatchObject({ ok: false, error: { code: "PURGE_IN_PROGRESS" } });
+      expect(await sql`SELECT 1 FROM grids.v2_preservation_holds WHERE base_id=${id}::uuid`).toHaveLength(0);
+      expect(await sql`SELECT 1 FROM audit.events WHERE target_id=${id} AND action='grids.v2_retention.hold.create'`).toHaveLength(0);
+      expect(
+        (await createHold(id, { ...holdInput(), scope: { type: "table", table: "other", tableId: identity(id, "other") } }, caller)).ok,
+      ).toBe(true);
+    } finally {
+      release.resolve();
+      await purging;
+      await holding;
+      removing.mockRestore();
+    }
+    try {
+      expect((await purgeRecord(id, "entry", record, { revision: 1 }, caller)).ok).toBe(true);
+      expect(await getTrashedRecord(id, "entry", record, caller)).toMatchObject({ ok: false, error: { status: 404 } });
+      const history = await recordHistory(id, "entry", record, {}, caller);
+      expect(history.ok && history.data.entries.some((event) => event.before?.body === "Preserved audit contents")).toBe(true);
+      expect((await createHold(id, input, caller)).ok).toBe(true);
+      expect((await createHold(id, input, caller)).ok).toBe(true);
+      expect(await sql`SELECT 1 FROM grids.v2_preservation_holds WHERE id=${input.id}::uuid`).toHaveLength(1);
+    } finally {
+      installPurgeGuard();
+    }
+  });
 
   retentionTest(
     "remove and add with the same name inherits neither policy nor hold history, and restore selects its original policy",

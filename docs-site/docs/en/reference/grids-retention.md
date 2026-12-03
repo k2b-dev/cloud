@@ -67,6 +67,11 @@ a replacement or reactivates a released hold. Reusing the ID for a different
 request, including a different table UUID, returns 409. Table scopes contain
 both `tableId` and the table name; creating one verifies the active UUID under
 the base lock. Replaying a historical hold retains its original incarnation.
+A new Hold is refused with `PURGE_IN_PROGRESS` (409) while the base purge
+or an affected record-purge intent is pending. This check and the Hold write
+share the base lock. The refused Hold has not taken effect; finish the removal
+and then request the Hold again. A table Hold conservatively includes unresolved
+record-removal intents for an older incarnation with the same name.
 Release keeps the original actor, time and reason and
 adds its own. Its history survives physical removal of the base or actors.
 

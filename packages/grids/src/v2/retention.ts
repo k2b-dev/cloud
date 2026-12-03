@@ -11,6 +11,7 @@ import { activeTableIdentity } from "../engine/table-lifetimes";
 import { gridsLive, gridsLiveKey } from "../service/live";
 import { type BaseCaller, basePermission } from "./access";
 import { baseStore } from "./bases";
+import { checkHoldAdmission } from "./hold-admission";
 import { actorIdOf } from "./people";
 import {
   type Hold,
@@ -255,6 +256,8 @@ export async function createHold(baseId: string, input: HoldInput, caller: BaseC
       const matches = await tableMatches(tx, baseId, table, tableId);
       if (!matches.ok) return matches;
     }
+    const admission = await checkHoldAdmission(baseId, tx, table ?? undefined);
+    if (!admission.ok) return admission;
     const [row] = await tx<HoldRow[]>`INSERT INTO grids.v2_preservation_holds(id,base_id,table_id,table_name,reason,created_by)
       VALUES(${value.id}::uuid,${baseId}::uuid,${tableId}::uuid,${table},${value.reason},${actorIdOf(caller.actor)}) ON CONFLICT(id) DO NOTHING RETURNING *`;
     if (!row) return fail(err.conflict("That hold ID belongs to a different request."));
