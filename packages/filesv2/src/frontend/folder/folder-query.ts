@@ -1,4 +1,5 @@
 import { defineListQuery, field, type ListQueryStateOf } from "@k2b/ui/v2/list-query";
+import { SearchTextSchema } from "../../contracts";
 import { folderMessages } from "./folder-messages";
 
 /** What the folder's list and a search below it share: the kind filter, the search field, the page's own parameters. */
@@ -20,7 +21,7 @@ const shared = (locale: string) => {
         }),
       },
       search: { label: t.search },
-      pageParams: ["base", "path", "layout"],
+      pageParams: ["base", "path", "layout", "open"],
     },
     sorts: {
       name: { label: t.byName, directions: ["asc", "desc"] },
@@ -67,5 +68,26 @@ export const listState = (state: FolderState): FolderListState => ({
   ...state,
   sort: { field: state.sort.field, direction: state.sort.direction },
 });
-/** Whether an address searches below its folder: it is read with `folderSearchQuery` then. */
-export const searchesFolder = (params: URLSearchParams) => Boolean(params.get("q")?.trim());
+/** Characters of a refused search the folder shows back in its field, so the person can shorten it there. */
+const REFUSED_SHOWN = 300;
+
+/**
+ * A search's words checked as Files checks them everywhere (`SearchTextSchema`, the API's own rule): the words it
+ * takes, the start of words it refuses (too long, too many), or none.
+ */
+export const folderSearch = (raw: string | null | undefined): { q: string } | { refused: string } | null => {
+  const text = raw?.trim();
+  if (!text) return null;
+  const checked = SearchTextSchema.safeParse(text);
+  return checked.success ? { q: checked.data } : { refused: text.slice(0, REFUSED_SHOWN) };
+};
+
+/**
+ * The folder's address as the server and the browser read it alike: a search Files takes is read with its own orders;
+ * a refused one leaves the folder whole, in its own order, and says so.
+ */
+export const readFolderAddress = (locale: string, params: URLSearchParams): { state: FolderListState; refused: string | null } => {
+  const search = folderSearch(params.get("q"));
+  if (search && "q" in search) return { state: { ...folderSearchQuery(locale).parse(params).state, search: search.q }, refused: null };
+  return { state: listState({ ...folderQuery(locale).parse(params).state, search: undefined }), refused: search?.refused ?? null };
+};

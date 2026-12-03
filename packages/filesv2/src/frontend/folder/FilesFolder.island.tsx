@@ -1,24 +1,42 @@
 import { startOfDay, text } from "@k2b/stdlib";
 import { query as queries } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Bar, type Column, Failed, FilterBar, HeadSearch, Icon, ListOrder, Pane, Path, Table, Text, Tiles, Workspace } from "@k2b/ui/v2";
-import { createMemo, createSignal, Match, Switch } from "solid-js";
+import {
+  Bar,
+  type Column,
+  Failed,
+  FilterBar,
+  HeadSearch,
+  Icon,
+  ListOrder,
+  Notice,
+  Pane,
+  Path,
+  Table,
+  Text,
+  Tiles,
+  Workspace,
+} from "@k2b/ui/v2";
+import { createMemo, createSignal, Match, Show, Switch } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { BaseSummary, FileEntry } from "../../contracts";
 import { baseLabel } from "../base-label";
-import { apiFailure } from "../file-preview";
+import { apiFailure, FilesApiError } from "../file-preview";
 import { useStartMessages } from "../start/start-messages";
 import { activityUrl, filesUrl } from "../urls";
 import { entrySign, pictureOf } from "../v2/entry-sign";
 import { createAction, FilesNav } from "../v2/files-nav";
 import { useFolderMessages } from "./folder-messages";
 import type { FilesFolderProps, FolderLayout } from "./folder-model";
-import { type FolderListState, folderQuery, folderSearchQuery, folderState, listState } from "./folder-query";
+import { type FolderListState, folderQuery, folderSearch, folderSearchQuery, folderState, listState } from "./folder-query";
 
 const parentOf = (path: string) => path.split("/").slice(0, -1).join("/");
 
 /** One page of the folder's things or of a search's hits, as the API answers it. */
 type FolderPage = { items: FileEntry[]; next: string | null; total?: number | null };
+
+/** A continuation the server no longer takes (the folder changed below it): the list starts again from its start. */
+const staleCursor = (error: unknown) => error instanceof FilesApiError && error.code === "cursor_invalid";
 
 /**
  * A folder on v2 (cloud-dev/files-v2-mockup v4, images 01 and 10): its things grouped as folders and files, with who
@@ -38,10 +56,11 @@ export default function FilesFolder(props: FilesFolderProps) {
   const bytes = (value: number) => text.pprintBytes(value, { mode: "si", locale: locale() });
 
   // ── the address: everything of the list lives in it; a change loads the folder as the server reads it ──
-  const pageParams = (path: string, layout: FolderLayout) => {
+  const pageParams = (path: string, layout: FolderLayout, open: readonly string[] = []) => {
     const params = new URLSearchParams({ base: props.base.id });
     if (path) params.set("path", path);
     if (layout !== "list") params.set("layout", layout);
+    for (const level of open) params.append("open", level);
     return params;
   };
   const href = (state: FolderListState, layout: FolderLayout = props.layout, path = props.path) =>
@@ -94,6 +113,16 @@ export default function FilesFolder(props: FilesFolderProps) {
     loadPage: (_source, { cursor, abortSignal }) => readPage(props.path, cursor ?? undefined, abortSignal),
     getNextCursor: (page: FolderPage) => page.next,
   });
+  // a stale continuation starts the list again with a fresh first page, in the table, the tiles and their retry alike
+  const continuation = {
+    hasMore: pages.hasMore,
+    loadingMore: pages.loadingMore,
+    error: pages.error,
+    loadMore: async () => {
+      await pages.loadMore();
+      if (staleCursor(pages.error())) await pages.refresh();
+    },
+  };
   const loaded = () => pages.pages().length > 0;
   const entries = createMemo(() => pages.pages().flatMap((page) => page.items));
   const results = () => {
@@ -172,16 +201,42 @@ export default function FilesFolder(props: FilesFolderProps) {
       : { key: "files", head: () => t().files, meta: number(entries().length - folders) };
   };
 
-  // ── levels: a folder opens its things in place, page by page, in the list's own kind and order ──
-  const [children, setChildren] = createSignal<ReadonlyMap<string, FolderPage>>(new Map());
-  const loadChildren = async (entry: FileEntry, signal: AbortSignal, after?: string) => {
-    const page = await readPage(entry.path, after, signal);
+  // ── levels: a folder opens its things in place, page by page, in the list's own kind and order. The open levels
+  // stand in the address (`open`, below the folder), so a reload reads their first pages and shows them open again ──
+  const [children, setChildren] = createSignal<ReadonlyMap<string, FolderPage>>(new Map(props.open));
+  const [expanded, setExpanded] = createSignal<readonly string[]>(props.open.map(([path]) => path));
+  const below = (path: string) => (props.path ? path.slice(props.path.length + 1) : path);
+  const expand = (keys: string[]) => {
+    setExpanded(keys);
+    // the address keeps the open levels in place; Back still leads to the page before
+    const url = new URL(window.location.href);
+    url.searchParams.delete("open");
+    for (const key of keys) url.searchParams.append("open", below(key));
+    history.replaceState(history.state, "", url);
+  };
+  const loadChildren = async (entry: FileEntry, signal: AbortSignal, after?: string): Promise<void> => {
+    const page = await readPage(entry.path, after, signal).catch((error: unknown) => {
+      // a level whose continuation went stale starts again from its first page
+      if (after && staleCursor(error)) return null;
+      throw error;
+    });
+    if (!page) return loadChildren(entry, signal);
     setChildren((current) =>
       new Map(current).set(entry.path, {
         items: [...(after ? (current.get(entry.path)?.items ?? []) : []), ...page.items],
         next: page.next,
       }),
     );
+  };
+
+  // ── a search Files does not take stays in the field and says why; the folder stays whole ──
+  const [refused, setRefused] = createSignal(props.refused);
+  const search = (text: string) => {
+    const checked = folderSearch(text);
+    if (checked && "refused" in checked) return setRefused(checked.refused);
+    setRefused(null);
+    // a new search starts with its best hits; leaving it returns to the folder's own order
+    go(checked ? { ...unsearched(), search: checked.q, sort: searchQuery().reset().sort } : unsearched());
   };
 
   const pathItems = () => {
@@ -244,12 +299,11 @@ export default function FilesFolder(props: FilesFolderProps) {
               <HeadSearch
                 name="q"
                 label={t().search}
-                value={props.search?.q ?? ""}
+                value={props.search?.q ?? props.refused ?? ""}
                 send={{
                   action: "/app/filesv2",
                   params: listQuery().serialize(folderState(unsearched()), pageParams(props.path, props.layout)),
-                  // a new search starts with its best hits; leaving it returns to the folder's own order
-                  onSearch: (search) => go(search ? { ...unsearched(), search, sort: searchQuery().reset().sort } : unsearched()),
+                  onSearch: search,
                 }}
               />
             }
@@ -283,6 +337,9 @@ export default function FilesFolder(props: FilesFolderProps) {
           )
         }
       >
+        <Show when={refused()}>
+          <Notice tone="warn">{t().searchRefused}</Notice>
+        </Show>
         <Switch>
           <Match when={pages.error() && !loaded()}>
             <Failed text={props.search ? t().searchFailed : t().failed} onRetry={() => void pages.refresh()} />
@@ -312,7 +369,7 @@ export default function FilesFolder(props: FilesFolderProps) {
                       label: pages.error() ? t().moreFailed : t().loadMore,
                       icon: pages.error() ? "refresh" : "arrow-down",
                       busy: pages.loadingMore(),
-                      onClick: () => void pages.loadMore(),
+                      onClick: () => void continuation.loadMore(),
                     }
                   : undefined
               }
@@ -325,12 +382,14 @@ export default function FilesFolder(props: FilesFolderProps) {
               columns={columns}
               rows={entries()}
               loading={!loaded() && pages.loading()}
-              paging={pages}
+              paging={continuation}
               virtual={{ restoreKey: `filesv2.folder:${href(props.state)}`, lines: props.search ? 2 : 1 }}
               open={(entry) => ({ href: openHref(entry) })}
               {...(layout() === "tree"
                 ? {
                     tree: {
+                      expanded: expanded(),
+                      onExpandedChange: expand,
                       children: (entry: FileEntry) => children().get(entry.path)?.items,
                       branch: (entry: FileEntry) => entry.directory,
                       load: (entry: FileEntry, context: { signal: AbortSignal }) => loadChildren(entry, context.signal),

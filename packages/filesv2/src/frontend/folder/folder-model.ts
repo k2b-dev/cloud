@@ -28,6 +28,10 @@ export type FilesFolderProps = {
   directory: DirectoryResult | null;
   /** A search below the folder, from the address (`q`); null without one, and when it could not be read. */
   search: { q: string; result: SearchResult | null } | null;
+  /** The start of a search the address asked for that Files does not take (too long): the folder shows itself and says why. */
+  refused: string | null;
+  /** The levels open in the tree (`open` in the address), each with its first page, so a reload shows them open again. */
+  open: [path: string, page: { items: FileEntry[]; next: string | null }][];
   /** What others and the person changed in the folder since the start of yesterday; null when it could not be read. */
   news: StartNews[] | null;
   /** The text of the folder's README, at most its start; null without one or when it could not be read. */
@@ -46,5 +50,7 @@ export type FilesFolderProps = {
  * level holds only the folder that leads on, and its other folders load when the person asks for them.
  */
 export const TREE_LEVELS = 6;
+/** Open levels of the tree the server reads again on a reload, one listing each: the budget of the way down. */
+export const OPEN_LEVELS = TREE_LEVELS;
 /** Characters of a README the folder's side shows; the whole file opens beside its folder. */
 export const README_SHOWN = 1_200;

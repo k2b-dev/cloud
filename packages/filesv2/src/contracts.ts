@@ -388,14 +388,15 @@ export function checkSearch(value: SearchRuleInput, ctx: z.RefinementCtx) {
   if (value.modifiedAfter && value.modifiedBefore && Date.parse(value.modifiedAfter) >= Date.parse(value.modifiedBefore))
     ctx.addIssue({ code: "custom", message: "modifiedAfter must be before modifiedBefore", path: ["modifiedAfter"] });
 }
+/** The words of a search as Files takes them, wherever they come from (the API, an address, the field). */
+export const SearchTextSchema = z
+  .string()
+  .trim()
+  .max(256)
+  .refine((value) => value.split(/\s+/).filter(Boolean).length <= SEARCH_WORD_LIMIT, `At most ${SEARCH_WORD_LIMIT} words`);
 /** The fields of a search, before its cross-field checks; the browser's search adds its own to them. */
 const SearchQueryFields = BrowseQuerySchema.extend({
-  q: z
-    .string()
-    .trim()
-    .max(256)
-    .refine((value) => value.split(/\s+/).filter(Boolean).length <= SEARCH_WORD_LIMIT, `At most ${SEARCH_WORD_LIMIT} words`)
-    .default(""),
+  q: SearchTextSchema.default(""),
   /** Filegate always searches the subtree; "folder" keeps only direct children of the searched folder. */
   scope: z.enum(["folder", "tree"]).default("tree"),
   /** `fuzzy` also finds typos and abbreviations, after every exact hit when sorted by relevance. */

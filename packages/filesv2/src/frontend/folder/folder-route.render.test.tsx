@@ -44,7 +44,8 @@ const spies = [
   spyOn(filesService, "bases").mockResolvedValue({ items: bases, issues: [], editor: null }),
   spyOn(filesService, "list").mockImplementation(async (_call, input) => {
     listed.push(input);
-    return directory;
+    // a level of the tree, open in the address, has its own things
+    return input.path === `${folders.folderPath}/Aufmaß` ? { ...directory, path: input.path, items: folders.levelFirst } : directory;
   }),
   spyOn(filesService, "search").mockImplementation(async (_call, input) => {
     searched.push(input);
@@ -134,4 +135,36 @@ test("a storage the page cannot serve falls back to the old page with only its s
   expect(response.status).not.toBe(400);
   // the old page read no v2 option
   expect(listed.every((input) => input.sort !== "modified")).toBe(true);
+});
+
+test("a search Files does not take shows the whole folder in its own order and says why, never a 400", async () => {
+  for (const q of ["eins zwei drei vier fünf sechs sieben acht neun", "x".repeat(2_100)]) {
+    listed.length = 0;
+    searched.length = 0;
+    const params = own();
+    params.set("q", q);
+    params.set("sort", "relevance.desc");
+    const response = await request(params);
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain("Diese Suche ist zu lang");
+    expect(html).toContain("Ansicht Front Eiche.jpg");
+    expect(searched).toEqual([]);
+    expect(listed.filter((input) => input.path === folders.folderPath)).toEqual([expect.objectContaining({ sort: "name", order: "asc" })]);
+  }
+});
+
+test("levels open in the address are read again with the list's own order, so a reload shows them open", async () => {
+  const params = own("tree");
+  params.set("sort", "modified.desc");
+  params.append("open", "Aufmaß");
+  // a level outside the folder, or below no open level, is not read
+  params.append("open", "../Bad Oswald");
+  params.append("open", "Fotos Baustelle/Tag 1");
+  const response = await request(params);
+  expect(response.status).toBe(200);
+  expect(await response.text()).toContain("Skizze Ecke.png");
+  expect(listed.filter((input) => input.path !== folders.folderPath && input.type !== "directories")).toEqual([
+    expect.objectContaining({ path: `${folders.folderPath}/Aufmaß`, sort: "modified", order: "desc", facts: true }),
+  ]);
 });

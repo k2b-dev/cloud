@@ -22,7 +22,7 @@ import { browseOptions, parsePreferences, viewFor } from "./browser-preferences"
 import { directoryPageCount, directoryPages } from "./directory-pages";
 import FilesFolder from "./folder/FilesFolder.island";
 import { loadFolder } from "./folder/folder-page";
-import { folderQuery, folderSearchQuery, searchesFolder } from "./folder/folder-query";
+import { readFolderAddress } from "./folder/folder-query";
 import { activityRequest, itemHistoryRequest, itemHistorySource, movedEntry } from "./history-requests";
 import { filesMessages } from "./messages";
 import { filesPageScope } from "./page-scope";
@@ -67,13 +67,14 @@ export default ssr<AuthContext>(async (c) => {
   if (requestedFolder && showsFolder(url.searchParams)) {
     const path = BrowseQuerySchema.shape.path.safeParse(url.searchParams.get("path") ?? undefined);
     if (!path.success) return ssr.error(c, 400);
+    const address = readFolderAddress(getLocale(c), url.searchParams);
     const folder = await loadFolder(requestCall(c), {
       baseId: requestedFolder,
       path: path.data,
-      state: searchesFolder(url.searchParams)
-        ? folderSearchQuery(getLocale(c)).parse(url.searchParams).state
-        : folderQuery(getLocale(c)).parse(url.searchParams).state,
+      state: address.state,
+      refused: address.refused,
       layout: url.searchParams.get("layout") ?? undefined,
+      open: url.searchParams.getAll("open"),
       now: new Date().toISOString(),
       timeZone: getTimeZone(c),
     }).catch(() => null);

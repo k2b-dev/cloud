@@ -51,6 +51,8 @@ const props = (layout: FolderLayout, patch: Partial<FilesFolderProps> = {}): Fil
   path: folder,
   directory: { base: werkstatt, path: folder, items: folderEntries, next: null, actions: { create: true }, readme: null },
   search: null,
+  refused: null,
+  open: [],
   news: null,
   readme: null,
   tree: [
@@ -118,6 +120,13 @@ export const folderStates: Record<string, () => FilesFolderProps> = {
         ["werkstatt\u0000Projekte", { items: [{ name: "Küche Lindqvist", path: folder }], next: TREE_RESTART }],
       ],
     }),
+  // a folder whose next page the server no longer takes (409 cursor_invalid): it starts again from the first
+  "ordner-alter-cursor": () =>
+    props("list", { directory: { base: werkstatt, path: folder, items: folderEntries.slice(0, 3), next: "stale", actions: { create: true }, readme: null } }),
+  // levels open in the address: the server read their first pages, so a reload shows them open again
+  "ordner-baum-offen": () => props("tree", { open: [[`${folder}/Aufmaß`, { items: levelFirst, next: "c2" }]] }),
+  // a search Files does not take (more than eight words): the folder shows itself whole and says why
+  "suche-zu-lang": () => props("list", { refused: "eins zwei drei vier fünf sechs sieben acht neun" }),
   suche: () => props("list", { directory: null, search: search("Angebot", searchHits, "s2"), state: searched("Angebot") }),
   "suche-leer": () => props("list", { directory: null, search: search("Wendeltreppe", []), state: searched("Wendeltreppe") }),
   // the search could not be read on the server: the island asks again

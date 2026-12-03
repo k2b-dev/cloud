@@ -108,6 +108,8 @@ const uiDist = dirname(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.cs
 /** What the islands asked the API, and the requests that fail once (by `entries:<path>:<after>` or `search:<after>`). */
 const calls: string[] = [];
 const failing = new Set<string>();
+/** Continuations the server no longer takes, once each (`<path>:<after>`): it answers 409 cursor_invalid. */
+const stale = new Set<string>();
 let browser: Browser;
 let css: string;
 let fonts: string;
@@ -188,6 +190,13 @@ const open = async (state: string, width: number, height: number) => {
       const after = url.searchParams.get("after");
       if (failing.delete(`entries:${at}:${after ?? ""}`))
         return route.fulfill({ status: 503, contentType: "application/json", body: "{}" });
+      if (after === "stale" || stale.delete(`${at}:${after ?? ""}`))
+        return route.fulfill({
+          status: 409,
+          contentType: "application/json",
+          body: JSON.stringify({ code: "cursor_invalid", message: "The listing changed." }),
+        });
+      if (at === folders.folderPath && !after) return json({ items: folders.folderEntries, next: null });
       if (at === folders.folderPath && after === "p2") return json({ items: folders.folderMore, next: null });
       if (at === `${folders.folderPath}/Aufmaß`)
         return json(after === "c2" ? { items: folders.levelMore, next: null } : { items: folders.levelFirst, next: "c2" });
@@ -329,6 +338,15 @@ const pageExpectations: Record<string, (page: Page, width: number) => Promise<vo
       // the search is the page's own, not a filter to reset
       expect(await page.getByRole("button", { name: "Zurücksetzen" }).count()).toBe(0);
     }
+  },
+  "suche-zu-lang": async (page) => {
+    // the folder stands whole, the words stay in the field, and the page says why
+    await page.getByText("Ansicht Front Eiche.jpg").filter({ visible: true }).first().waitFor({ state: "visible" });
+    await page.getByText("Diese Suche ist zu lang", { exact: false }).first().waitFor({ state: "visible" });
+  },
+  "ordner-baum-offen": async (page, width) => {
+    // the level open in the address stands open at once, as the server read it
+    if (width >= 600) await page.getByText("Skizze Ecke.png").filter({ visible: true }).first().waitFor({ state: "visible" });
   },
   "suche-leer": async (page) => {
     await page.getByText("Keine Treffer für „Wendeltreppe“ in diesem Ordner.").first().waitFor({ state: "visible" });
@@ -472,11 +490,7 @@ test("a level opens its things page by page, in the list's own kind and order", 
     await grid.locator("tr[data-tree-row]", { hasText: "Aufmaß" }).first().focus();
     await page.keyboard.press("ArrowRight");
     await shown(page, "Skizze Ecke.png");
-    const more = grid.locator("tr[data-more]");
-    if ((await more.count()) > 0) {
-      await more.focus();
-      await page.keyboard.press("Enter");
-    }
+    // the level's end loads its next page by itself
     await shown(page, "Skizze Wand.png");
     const asked = calls.filter((call) => call.includes("Aufm")).map((call) => new URLSearchParams(call.slice(8)));
     expect(asked.map((params) => [params.get("after"), params.get("sort"), params.get("order"), params.get("type")])).toEqual([
@@ -508,3 +522,75 @@ test("the sidebar's way down folds shut and open again, and a level that holds o
     await context.close();
   }
 }, 60_000);
+
+test("a continuation the server no longer takes starts the list, and a level, again from their first page", async () => {
+  const { page, context, errors } = await liveFolder("ordner-alter-cursor");
+  try {
+    await shown(page, "Rundgang Aufmaß.mp4");
+    const asked = calls
+      .filter((call) => call.startsWith("entries?") && new URLSearchParams(call.slice(8)).get("path") === folders.folderPath)
+      .map((call) => new URLSearchParams(call.slice(8)).get("after"));
+    expect(asked).toEqual(["stale", null]);
+    expect(await page.getByText("Weitere Einträge ließen sich nicht laden.").count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+  stale.add(`${folders.folderPath}/Aufmaß:c2`);
+  const tree = await liveFolder("ordner-baum-geaendert");
+  try {
+    const grid = tree.page.getByRole("treegrid");
+    await grid.locator("tr[data-tree-row]", { hasText: "Aufmaß" }).first().focus();
+    await tree.page.keyboard.press("ArrowRight");
+    await shown(tree.page, "Skizze Ecke.png");
+    // the level's end loads its next page by itself
+    await shown(tree.page, "Skizze Wand.png");
+    const asked = calls.filter((call) => call.includes("Aufm")).map((call) => new URLSearchParams(call.slice(8)).get("after"));
+    expect(asked).toEqual([null, "c2", null, "c2"]);
+    expect(await grid.locator("tr[data-tree-row]", { hasText: "Skizze Ecke.png" }).count()).toBe(1);
+    expect(tree.errors).toEqual([]);
+  } finally {
+    await tree.context.close();
+  }
+}, 90_000);
+
+test("a search Files does not take stays in the field and says why, and the page stays", async () => {
+  const { page, context, errors } = await liveFolder("ordner");
+  try {
+    const field = page.getByRole("searchbox", { name: "In diesem Ordner suchen" });
+    await field.fill("eins zwei drei vier fünf sechs sieben acht neun");
+    await field.press("Enter");
+    await page.getByText("Diese Suche ist zu lang", { exact: false }).first().waitFor({ state: "visible" });
+    expect(await page.evaluate(() => location.search)).toBe("");
+    expect(calls.filter((call) => call.startsWith("search?"))).toEqual([]);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("a level the person opens stands in the address, so a reload reads it open again", async () => {
+  const { page, context, errors } = await liveFolder("ordner-baum");
+  try {
+    const grid = page.getByRole("treegrid");
+    await grid.locator("tr[data-tree-row]", { hasText: "Aufmaß" }).first().focus();
+    await page.keyboard.press("ArrowRight");
+    await shown(page, "Skizze Ecke.png");
+    expect(await page.evaluate(() => new URLSearchParams(location.search).getAll("open"))).toEqual(["Aufmaß"]);
+    await page.keyboard.press("ArrowLeft");
+    await page.waitForFunction(() => !new URLSearchParams(location.search).has("open"));
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+  // the page the server draws for that address holds the level open, without asking for it
+  const reloaded = await liveFolder("ordner-baum-offen");
+  try {
+    await shown(reloaded.page, "Skizze Ecke.png");
+    // its first page came with the page; only its continuation may follow
+    expect(calls.filter((call) => call.includes("Aufm") && !new URLSearchParams(call.slice(8)).has("after"))).toEqual([]);
+    expect(reloaded.errors).toEqual([]);
+  } finally {
+    await reloaded.context.close();
+  }
+}, 90_000);

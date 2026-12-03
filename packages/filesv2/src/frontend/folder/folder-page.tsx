@@ -10,6 +10,7 @@ import {
   FOLDER_LAYOUTS,
   type FolderLayout,
   type FolderTreePages,
+  OPEN_LEVELS,
   README_SHOWN,
   TREE_LEVELS,
   TREE_RESTART,
@@ -35,6 +36,24 @@ async function readmeText(call: ReturnType<typeof requestCall>, service: FolderS
  * and a search below it when the address asks for one (image 10). null when the address names no storage the person
  * reaches (the old page then says why). The folder is the one read that must succeed; every other part fails alone.
  */
+/**
+ * The levels the address names open below the folder (as paths below it), each below the folder itself or below
+ * another open level, at most OPEN_LEVELS of them, as full paths in the storage.
+ */
+export function openLevels(folder: string, open: readonly string[]): string[] {
+  const top = folder.split("/").filter(Boolean).join("/");
+  const full = new Set<string>();
+  for (const raw of open) {
+    const parts = raw.split("/").filter(Boolean);
+    if (!parts.length || parts.some((part) => part === "." || part === "..")) continue;
+    const path = [top, ...parts].filter(Boolean).join("/");
+    const parent = path.split("/").slice(0, -1).join("/");
+    if (parent === top || full.has(parent)) full.add(path);
+    if (full.size >= OPEN_LEVELS) break;
+  }
+  return [...full];
+}
+
 export async function loadFolder(
   call: ReturnType<typeof requestCall>,
   options: {
@@ -42,6 +61,10 @@ export async function loadFolder(
     path: string;
     state: FolderListState;
     layout?: string;
+    /** A search the address asked for that Files does not take (`readFolderAddress`). */
+    refused?: string | null;
+    /** The levels open in the tree, below the folder (`open` in the address). */
+    open?: readonly string[];
     now: string;
     timeZone: string;
   },
@@ -64,7 +87,8 @@ export async function loadFolder(
   // folder that leads on; the folders beside it are read for the first TREE_LEVELS levels, one page each
   const parts = options.path.split("/").filter(Boolean);
   const levels = parts.map((_, index) => parts.slice(0, index).join("/"));
-  const [directory, search, news, shareCount, listed] = await Promise.all([
+  const open = layout === "tree" && !q ? openLevels(options.path, options.open ?? []) : [];
+  const [directory, search, news, shareCount, listed, opened] = await Promise.all([
     // a search shows its hits instead of the folder's things (image 10)
     q || sort.field === "relevance"
       ? null
@@ -108,6 +132,15 @@ export async function loadFolder(
           .catch(() => null),
       ),
     ),
+    // a level that cannot be read now stays shut; it loads when the person opens it
+    Promise.all(
+      open.map((path) =>
+        service
+          .list(call, { baseId: base.id, path, sort: sort.field === "relevance" ? "name" : sort.field, order: sort.direction, type, groupFolders: true, facts: true })
+          .then((page): FilesFolderProps["open"][number] => [path, { items: page.items, next: page.next }])
+          .catch(() => null),
+      ),
+    ),
   ]);
   // a level whose folders were not read, or lie deeper, holds the way down alone until the person opens its others
   const tree = levels.map((level, index): FolderTreePages[number] => {
@@ -134,6 +167,8 @@ export async function loadFolder(
     path: options.path,
     directory,
     search,
+    refused: options.refused ?? null,
+    open: opened.flatMap((level) => (level ? [level] : [])),
     news,
     readme,
     tree,
