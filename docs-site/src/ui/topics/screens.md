@@ -86,6 +86,10 @@ Complete screens with invented data. Each one is a recipe of the skill `k2b-ui`:
 
 <Example recipe="states" height="440" default="Rows" />
 
+## Empty and failed main pages
+
+<Example recipe="illustrated-states" height="560" default="Empty" />
+
 ## A page to read
 
 <Example recipe="content" height="560" default="Text" />

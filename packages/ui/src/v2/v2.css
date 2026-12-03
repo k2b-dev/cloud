@@ -11323,6 +11323,140 @@
   background: var(--k2-warn-tint);
   color: var(--k2-warn-ink);
 }
+/* With an illustration (a main page that is empty, failed or opened for the first time, approved set "Spot-Illustrationen
+   v3"): the picture, a title, one sentence and the way out stand in the middle of the place, across and in the
+   height, as a control of full height; the place grows with taller content, so nothing is cut away above. */
+.k2-ui .k2-state:has(> .k2-ill) {
+  flex: 1 0 auto;
+  align-self: stretch;
+  align-items: center;
+  justify-content: center;
+  max-width: none;
+  padding: 32px var(--k2-edge) 48px;
+  text-align: center;
+}
+.k2-ui .k2-state:has(> .k2-ill) > .k2-ill {
+  margin-bottom: 4px;
+}
+.k2-ui .k2-state-title {
+  font: var(--k2-t-lead);
+  color: var(--k2-text);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.k2-ui .k2-state:has(> .k2-ill) > .k2-state-text {
+  max-width: 340px;
+  font: var(--k2-t-body);
+  color: var(--k2-muted);
+}
+.k2-ui .k2-state:has(> .k2-ill) > .k2-btn,
+.k2-ui .k2-state:has(> .k2-ill) > .k2-state-ways {
+  margin-top: 8px;
+}
+.k2-ui .k2-state:has(> .k2-ill) > .k2-btn,
+.k2-ui .k2-state:has(> .k2-ill) > .k2-state-ways > .k2-btn {
+  height: var(--k2-h-control);
+}
+.k2-ui .k2-state:has(> .k2-ill) > .k2-state-ways {
+  justify-content: center;
+}
+@media not all and (min-width: 768px) {
+  /* on the phone it stands a little above the middle, clear of a floating button */
+  .k2-ui .k2-state:has(> .k2-ill) {
+    padding-bottom: 80px;
+  }
+  /* the main action the floating button repeats (`Empty action floats`) leaves the state, as it leaves a head: one main
+     action per screen; ways with nothing else leave with it */
+  .k2-ui .k2-state-ways > [data-floats],
+  .k2-ui .k2-state-ways:not(:has(> :not([data-floats]))) {
+    display: none;
+  }
+}
+/* Spot illustration: 160 × 120 at 1:1, never stretched. Five roles, each mixed from the app's colour (the blue of v2
+   without one) in the theme's surface and line: tint (front shapes), back (back shapes and marks, stronger), paper
+   (sheets), line (every contour) and the accent, the app's ink as text, for the one strong element. */
+.k2-ui .k2-ill {
+  --k2-ill-hue: var(--k2-app, var(--k2-blue));
+  --k2-ill-tint: color-mix(in srgb, var(--k2-ill-hue) 8%, var(--k2-surface));
+  --k2-ill-back: color-mix(in srgb, var(--k2-ill-hue) 16%, var(--k2-surface));
+  --k2-ill-line: color-mix(in srgb, var(--k2-ill-hue) 25%, var(--k2-line));
+  /* the strong element: the strongest neutral ink, which keeps its contrast everywhere; with relative colours, the
+     app's ink held to 3:1 (below) */
+  --k2-ill-ink: var(--k2-text);
+  display: block;
+  flex: none;
+  width: 160px;
+  height: 120px;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+@media screen {
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-ill,
+  .k2-ui.dark .k2-ill,
+  .k2-ui[data-theme="dark"] .k2-ill {
+    --k2-ill-tint: color-mix(in srgb, var(--k2-ill-hue) 12%, var(--k2-surface));
+    --k2-ill-back: color-mix(in srgb, var(--k2-ill-hue) 24%, var(--k2-surface));
+    --k2-ill-line: color-mix(in srgb, var(--k2-ill-hue) 40%, var(--k2-line));
+  }
+}
+.k2-ui .k2-ill-back {
+  fill: var(--k2-ill-back);
+}
+.k2-ui .k2-ill-tint {
+  fill: var(--k2-ill-tint);
+}
+.k2-ui .k2-ill-front {
+  fill: var(--k2-ill-tint);
+  stroke: var(--k2-ill-line);
+  stroke-width: 2;
+}
+.k2-ui .k2-ill-paper {
+  fill: var(--k2-surface);
+  stroke: var(--k2-ill-line);
+  stroke-width: 2;
+}
+.k2-ui .k2-ill-edge {
+  stroke: var(--k2-ill-line);
+  stroke-width: 2;
+}
+.k2-ui .k2-ill-text {
+  stroke: var(--k2-ill-line);
+  stroke-width: 3;
+}
+.k2-ui .k2-ill-dot {
+  fill: var(--k2-ill-line);
+}
+.k2-ui .k2-ill-accent {
+  stroke: var(--k2-ill-ink);
+  stroke-width: 4;
+}
+.k2-ui .k2-ill-spark {
+  fill: var(--k2-ill-ink);
+}
+/* The one strong element keeps 3:1 against the surface and the tints it stands on with any app colour, also a yellow,
+   an ochre or a pale grey that an app sets alone, without the platform's readable ink: its lightness is held at most
+   0.55 in light and at least 0.72 in dark (OKLCH), hue and chroma stay the app's. Measured in illustration.browser.test.
+   A browser without relative colours draws it in the strongest neutral ink, --k2-text. */
+@supports (color: oklch(from red l c h)) {
+  .k2-ui .k2-ill {
+    --k2-ill-ink: oklch(from var(--k2-app-text) min(l, 0.55) c h);
+  }
+  @media screen {
+    .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-ill,
+    .k2-ui.dark .k2-ill,
+    .k2-ui[data-theme="dark"] .k2-ill {
+      --k2-ill-ink: oklch(from var(--k2-app-text) max(l, 0.72) c h);
+    }
+  }
+}
+/* Forced colours: the picture is decoration and its tones would merge into one system colour; it leaves, and the
+   title, the sentence and the way out stand alone in the system's colours. */
+@media (forced-colors: active) {
+  .k2-ui .k2-ill {
+    display: none;
+  }
+}
 /* Loading: square placeholders, each exactly one text line of its place high (20 in a row, 16 for a quiet line), so a
    placeholder row is as high as the row that replaces it; the bar of 12 px sits in the middle of that line */
 .k2-ui .k2-skel {

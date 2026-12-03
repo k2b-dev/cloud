@@ -144,6 +144,9 @@ export { FilterBar, type FilterBarProps, type FilterBarViews, ListOrder, type Li
 export { HeadSearch } from "./head-search";
 // A year of days as a picture: what happened per day, in tones of one colour.
 export { Heat, type HeatDay, type HeatProps } from "./heat";
+// spot illustrations above the sentence of a main page's Empty or Failed: a module of its own, so a page without one
+// loads none of them
+export { Illustration, type IllustrationName, type IllustrationProps } from "./illustration";
 export {
   Band,
   type BandProps,

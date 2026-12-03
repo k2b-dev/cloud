@@ -19,6 +19,16 @@ Every state keeps these rules:
 - **A way out.** `Empty` names the one next deed ("Einlieferung erfassen", "Filter zurücksetzen"); `Failed` loads again. A failed load has "Erneut versuchen" in two places: `Failed` where data never loaded, and a `Notice` beside content that stays.
 - **The right sentence.** "Heute ist noch nichts angekommen." is not "Keine Einlieferung an Tor 2.": say whether nothing exists or the filter found nothing.
 
+## A main page that is empty
+
+When the whole place of a main page is empty, failed or opened for the first time, `Empty` and `Failed` take an `Illustration` above a short title, the sentence and the way out, in the middle of the place. Switch the state: an empty folder, a failed load, nothing found, no access and a first start.
+
+<Example recipe="illustrated-states" height="560" default="Empty" />
+
+- **One motif of the set.** `folder`, `inbox`, `search`, `error`, `upload`, `calendar`, `lock` or `welcome`: pick the one that says what the place is. The picture takes the app's colour and the theme by itself; an app never draws, colours or scales one. A new motif is drawn in `@k2b/ui` and joins the set.
+- **Only the whole place.** A dense list, a section inside a page, a table, a toolbar, a menu and a dialog keep the round sign of `Empty` and `Failed`.
+- **Fixed size.** Every motif is 160 × 120 px, drawn at 1:1 and never stretched, also in a narrow column and on the phone.
+
 ## Empty, failed or notice?
 
 ### Empty
@@ -94,6 +104,12 @@ Data that never loaded, with "Erneut versuchen" in the language of the page.
 `Failed.onRetry` does not take an `Action` or a busy state. Replace that initial failure with `Loading` while retrying. For a retry beside content that stays, keep a `Notice` mounted and set its action's `busy` instead.
 
 <Props of="Failed" />
+
+### Illustration
+
+A spot illustration for `Empty` or `Failed` on a main page: one motif of a fixed set, 160 × 120 px, in the app's colour and the theme, hidden from assistive technology.
+
+<Props of="Illustration" />
 
 ### Notice
 
