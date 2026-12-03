@@ -350,6 +350,27 @@ describe("Grids v2 trash services", () => {
     });
   });
 
+  trashTest("restore uses the locked directory object with five statements even when the cached generation disappeared", async () => {
+    const { id } = await fresh();
+    const row = must(await createRecord(id, "entries", { title: "New generation" }, manager)).record;
+    const record = String(row.id);
+    must(await deleteRecord(id, "entries", record, { revision: 0 }, manager));
+    const object = `${id}:g1.pool`;
+    await host.copy(id, object);
+    await sql`UPDATE grids.v2_bases SET generation=1,object=${object} WHERE id=${id}::uuid`;
+    await host.remove(id, { backup: false });
+    const meter = await meterSql();
+    try {
+      const statements = await meter.during(async () => {
+        expect(must(await restoreRecord(id, "entries", record, { revision: 1 }, manager)).record.title).toBe("New generation");
+      });
+      expect(statements).toHaveLength(5);
+    } finally {
+      await meter.close();
+    }
+    expect(must(await getRecord(id, "entries", record, reader)).record.title).toBe("New generation");
+  });
+
   trashTest("record purge commits intent and audit before storage and retries each crash window once", async () => {
     const { id, engine } = await fresh();
     const row = must(await createRecord(id, "entries", { title: "Retained until audited" }, manager)).record;

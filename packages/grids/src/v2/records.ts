@@ -393,12 +393,12 @@ export const restoreRecord = async (
   if (!z.uuid().safeParse(baseId).success || !RECORD_ID.test(record)) return fail(err.notFound("Record"));
   // Restore and purge intent serialize on the same base lock, including the rsql restore.
   return sql.begin(async (tx) => {
-    const [directory] = await tx`SELECT generation FROM grids.v2_bases WHERE id = ${baseId}::uuid AND deleted_at IS NULL FOR UPDATE`;
+    const [directory] = await tx`SELECT generation,object FROM grids.v2_bases WHERE id = ${baseId}::uuid AND deleted_at IS NULL FOR UPDATE`;
     if (!directory) return fail(err.notFound("Base"));
     const permission = await basePermission(baseId, caller, tx);
     if (permission === "none") return fail(err.notFound("Base"));
     if (!hasPermission(permission, "write")) return fail(err.forbidden("Restoring a record needs Write."));
-    const opened = await openEngine(baseId);
+    const opened = await openEngine(baseId, directory!.object ?? baseId);
     if (!opened.ok) return opened;
     const t = tableOf(opened.data, table);
     if (!t) return fail(err.notFound("Table"));
@@ -430,7 +430,8 @@ export const purgeRecord = async (
   try {
     const prepared = await sql.begin(async (tx): Promise<Result<void, RecordRefusal>> => {
       if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
-      const [directory] = await tx`SELECT generation FROM grids.v2_bases WHERE id = ${baseId}::uuid AND deleted_at IS NULL FOR UPDATE`;
+      const [directory] =
+        await tx`SELECT generation,object FROM grids.v2_bases WHERE id = ${baseId}::uuid AND deleted_at IS NULL FOR UPDATE`;
       const permission = directory ? await basePermission(baseId, caller, tx) : "none";
       if (permission === "none") return fail(err.notFound("Base"));
       if (!hasPermission(permission, "admin")) return fail(err.forbidden("Removing a record from the trash needs Manage."));
@@ -438,7 +439,7 @@ export const purgeRecord = async (
         WHERE base_id=${baseId}::uuid AND generation=${directory!.generation}
           AND table_name=${table} AND row_id=${record}::bigint AND revision=${input.revision}`;
       if (intent) return ok(); // Continue this committed authorization; do not create a second audit.
-      const opened = await openEngine(baseId);
+      const opened = await openEngine(baseId, directory!.object ?? baseId);
       if (!opened.ok) return opened;
       const t = tableOf(opened.data, table);
       if (!t) return fail(err.notFound("Table"));
@@ -467,7 +468,7 @@ export const purgeRecord = async (
     if (!prepared.ok) return prepared;
     // Intent and audit are durable before SQLite changes. The lock prevents restore, generation switches and concurrent retries.
     const result = await sql.begin(async (tx): Promise<Result<void, RecordRefusal>> => {
-      const [directory] = await tx`SELECT generation FROM grids.v2_bases WHERE id=${baseId}::uuid AND deleted_at IS NULL FOR UPDATE`;
+      const [directory] = await tx`SELECT generation,object FROM grids.v2_bases WHERE id=${baseId}::uuid AND deleted_at IS NULL FOR UPDATE`;
       const permission = directory ? await basePermission(baseId, caller, tx) : "none";
       if (permission === "none") return fail(err.notFound("Base"));
       if (!hasPermission(permission, "admin")) return fail(err.forbidden("Removing a record from the trash needs Manage."));
@@ -476,7 +477,7 @@ export const purgeRecord = async (
           AND table_name=${table} AND row_id=${record}::bigint AND revision=${input.revision}`;
       if (!intent) return fail({ code: "RECORD_CHANGED", message: "The base changed meanwhile.", status: 409 });
       if (intent.completed_at) return ok();
-      const opened = await openEngine(baseId);
+      const opened = await openEngine(baseId, directory!.object ?? baseId);
       if (!opened.ok) return opened;
       targetTable = tableOf(opened.data, table);
       // Only identity is needed here. Completion also works if a post-SQLite crash was followed by table removal.
