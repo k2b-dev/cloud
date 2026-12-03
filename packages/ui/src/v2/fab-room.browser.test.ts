@@ -89,18 +89,24 @@ for (const shape of ["pane", "split", "reader"] as const)
     });
   }, 30_000);
 
-test("on the phone the floating main action stands above the UnsavedBar, and the layout check finds it on the bar (#5473)", async () => {
+test("on the phone the floating layers stand on each other: the UnsavedBar, the action above it, a toast above both (#5473)", async () => {
   await withPage({ width: 390, unsaved: true }, async (page) => {
     const box = (selector: string) => page.locator(selector).evaluate((element) => element.getBoundingClientRect().toJSON());
     const shoot = async (name: string) => {
       const shots = process.env.FAB_ROOM_SHOTS;
       if (shots) await page.screenshot({ path: `${shots}/${name}-390.png` });
     };
+    // a toast comes too: the layers stand on each other from the bottom up, the bar, the action, the toast
+    await page.evaluate(() => window.__k2FabToast?.());
+    await page.locator(".k2-toast").waitFor();
+    await settled(page);
     await shoot("fab-unsaved");
     const bar = await box(".k2-unsaved");
     const fab = await box(".k2-fab");
-    // above the bar's "Speichern", never on it
+    const toast = await box(".k2-toast");
+    // above the bar's "Speichern", never on it; the toast above the action
     expect(fab.bottom).toBeLessThanOrEqual(bar.top - 8);
+    expect(toast.bottom).toBeLessThanOrEqual(fab.top - 8);
     expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
     // the action where it stood before: on the bar, and the layout check says so
     await page.addStyleTag({ content: ".k2-ui .k2-ws > .k2-fab { bottom: 16px !important; }" });

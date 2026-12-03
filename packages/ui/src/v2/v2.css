@@ -11357,10 +11357,25 @@
     box-shadow: var(--k2-float);
     z-index: 4;
   }
-  /* while changes wait, the UnsavedBar stands at the bottom of its pane: the floating main action stands above it
-     (16 + 44 + 8 px), never on its "Speichern", as every floating layer stacks above the bar under it */
-  .k2-ui .k2-ws:has(.k2-scroll > .k2-unsaved) > .k2-fab {
-    bottom: calc(16px + 44px + 8px + env(safe-area-inset-bottom, 0px));
+  /* The floating layers at the bottom of a phone's page stand on each other in one order, from the bottom up: a bar of
+     a pane (the UnsavedBar, or the SelectionBar, which the floating main action gives way to), the floating main
+     action, then the toasts; each 8 px above the layer under it, never on its controls. The room each layer takes is
+     a variable of the workspace (`--k2-stack-bar`, `--k2-stack-fab`), so a layer that floats there reads the one
+     stack and stands where it belongs. A bar stands above the safe area; `--k2-stack-edge` carries it to what stands
+     on the bar. */
+  .k2-ui .k2-ws:has(.k2-scroll > .k2-unsaved) {
+    --k2-stack-bar: calc(44px + 8px);
+    --k2-stack-edge: env(safe-area-inset-bottom, 0px);
+  }
+  .k2-ui .k2-ws:has(.k2-selbar[data-on]) {
+    --k2-stack-bar: calc(56px + 8px);
+    --k2-stack-edge: env(safe-area-inset-bottom, 0px);
+  }
+  .k2-ui .k2-ws:has(> .k2-fab):not(:has(.k2-selbar[data-on])) {
+    --k2-stack-fab: calc(48px + 8px);
+  }
+  .k2-ui .k2-ws > .k2-fab {
+    bottom: calc(16px + var(--k2-stack-bar, 0px) + var(--k2-stack-edge, 0px));
   }
   /* the page leaves room under its end for the floating main action (16 + 48 + 16 px), so the last row stays readable
      when scrolled to the end: the outermost pane of a workspace with that action ends in a spacer, and so does the
@@ -11371,9 +11386,9 @@
     flex: none;
     height: 80px;
   }
-  /* a toast stands where the floating main action leaves room (16 + 48 + 8 px), never on it */
+  /* a toast stands on the stack of the floating layers (above), never on one of them */
   .k2-ui .k2-toasts {
-    --k2-toasts-bottom: 72px;
+    --k2-toasts-bottom: calc(16px + var(--k2-stack-bar, 0px) + var(--k2-stack-fab, 0px));
   }
   .k2-ui .k2-notice {
     grid-template-columns: 16px minmax(0, 1fr);
