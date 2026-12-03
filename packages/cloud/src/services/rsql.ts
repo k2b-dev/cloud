@@ -3,6 +3,7 @@ import { z } from "zod";
 import { sql } from "../runtime/clients";
 import { parseNetworkAllowlistEnv } from "../shared/network-address";
 import { createAllowedNetworkFetch } from "./allowed-network-fetch";
+import { RsqlImportLimitError, readRsqlImportResult, rsqlImportBody } from "./rsql-import";
 import { forgetRsqlNamespace, placedObjectsQuery, resolveRsqlNamespace, rsqlApplicationId, withinSignal } from "./rsql-namespace";
 import { bulkRead } from "./settings/store";
 
@@ -48,48 +49,47 @@ async function readConfig(): Promise<ConnectionConfig> {
 function createConnection(config: ConnectionConfig, budgets: RsqlBudgets, appId: string) {
   const request = createAllowedNetworkFetch(parseNetworkAllowlistEnv("rsql.allowed_targets", config.allowedTargets));
   const basePath = new URL(config.url).pathname.replace(/\/+$/, "");
-  const clientFor = (signal?: AbortSignal) =>
-    createRsqlClient({
-      url: config.url,
-      token: config.token,
-      fetch: Object.assign(
-        async (input: RequestInfo | URL, init?: RequestInit) => {
-          const path = new URL(String(input)).pathname.slice(basePath.length);
-          const exporting = /^\/v1\/namespaces\/[^/]+\/export$/.test(path) || /^\/v1\/[^/]+\/tables\/[^/]+\/export$/.test(path);
-          const timeout = AbortSignal.timeout(exporting ? budgets.exportMs : budgets.statementMs);
+  const fetchFor = (signal?: AbortSignal) =>
+    Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = new URL(String(input)).pathname.slice(basePath.length);
+        const exporting = /^\/v1\/namespaces\/[^/]+\/export$/.test(path) || /^\/v1\/[^/]+\/tables\/[^/]+\/export$/.test(path);
+        const importing = /^\/v1\/namespaces\/[^/]+\/import$/.test(path);
+        const timeout = AbortSignal.timeout(exporting || importing ? budgets.exportMs : budgets.statementMs);
+        try {
+          const response = await request(input, {
+            ...init,
+            redirect: "error",
+            signal: AbortSignal.any([timeout, ...[signal, init?.signal].filter((signal): signal is AbortSignal => !!signal)]),
+          });
+          if (!response.body || (response.ok && exporting)) return response;
+          const reader = response.body.getReader();
+          const chunks: Uint8Array[] = [];
+          let bytes = 0;
           try {
-            const response = await request(input, {
-              ...init,
-              redirect: "error",
-              signal: AbortSignal.any([timeout, ...[signal, init?.signal].filter((signal): signal is AbortSignal => !!signal)]),
-            });
-            if (!response.body || (response.ok && exporting)) return response;
-            const reader = response.body.getReader();
-            const chunks: Uint8Array[] = [];
-            let bytes = 0;
-            try {
-              while (true) {
-                const chunk = await reader.read();
-                if (chunk.done) break;
-                bytes += chunk.value.byteLength;
-                if (bytes > budgets.resultBytes) throw new RsqlTransportError("rsql_limit");
-                chunks.push(chunk.value);
-              }
-            } finally {
-              await reader.cancel().catch(() => {});
-              reader.releaseLock();
+            while (true) {
+              const chunk = await reader.read();
+              if (chunk.done) break;
+              bytes += chunk.value.byteLength;
+              if (bytes > budgets.resultBytes) throw new RsqlTransportError("rsql_limit");
+              chunks.push(chunk.value);
             }
-            return new Response(Buffer.concat(chunks), { status: response.status, headers: response.headers });
-          } catch (error) {
-            if (error instanceof RsqlTransportError) throw error;
-            const expired =
-              timeout.aborted || (signal?.aborted && signal.reason instanceof DOMException && signal.reason.name === "TimeoutError");
-            throw new RsqlTransportError(expired ? "rsql_timeout" : "rsql_unavailable");
+          } finally {
+            await reader.cancel().catch(() => {});
+            reader.releaseLock();
           }
-        },
-        { preconnect: () => {} },
-      ),
-    });
+          return new Response(Buffer.concat(chunks), { status: response.status, headers: response.headers });
+        } catch (error) {
+          if (error instanceof RsqlImportLimitError) throw new RsqlTransportError("rsql_limit");
+          if (error instanceof RsqlTransportError) throw error;
+          const expired =
+            timeout.aborted || (signal?.aborted && signal.reason instanceof DOMException && signal.reason.name === "TimeoutError");
+          throw new RsqlTransportError(expired ? "rsql_timeout" : "rsql_unavailable");
+        }
+      },
+      { preconnect: () => {} },
+    );
+  const clientFor = (signal?: AbortSignal) => createRsqlClient({ url: config.url, token: config.token, fetch: fetchFor(signal) });
   const sharedClient = clientFor();
   return {
     serverUrl: config.url,
@@ -155,6 +155,28 @@ function createConnection(config: ConnectionConfig, budgets: RsqlBudgets, appId:
         },
         configure: (bytes: number, timeoutMs: number) => client.namespaces.update(namespace, configuration(bytes, timeoutMs)),
         export: () => client.namespaces.exportDb(namespace),
+        /** Streams a replacement into this app's existing object, bounded by its storage quota and this handle's signal. */
+        async import(source: ReadableStream<Uint8Array>): Promise<RsqlResult<{ imported: boolean; type: string }>> {
+          try {
+            const current = await overview.get();
+            if (!current.ok) {
+              await source.cancel().catch(() => {});
+              return current;
+            }
+            const upload = rsqlImportBody(source, current.data.storage.quota_bytes);
+            const response = await fetchFor(options.signal)(`${config.url}/v1/namespaces/${encodeURIComponent(namespace)}/import`, {
+              method: "POST",
+              headers: { Authorization: `Bearer ${config.token}`, "Content-Type": upload.contentType },
+              body: upload.body,
+            });
+            const result = await readRsqlImportResult(response);
+            if (!result) throw new RsqlTransportError("rsql_unavailable");
+            return result;
+          } finally {
+            // Preflight can fail before the transport owns the stream (missing quota, settings, or cancellation).
+            if (!source.locked) await source.cancel().catch(() => {});
+          }
+        },
         async remove() {
           const result = await client.namespaces.delete(namespace);
           if (result.ok || result.status === 404) {

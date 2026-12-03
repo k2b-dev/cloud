@@ -5,7 +5,17 @@ import type { Context } from "hono";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
-import { createRecord, deleteRecord, getRecord, type RecordRefusal, recordPage, updateRecord } from "../v2/records";
+import {
+  createRecord,
+  deleteRecord,
+  getRecord,
+  nextRecordNumber,
+  type RecordRefusal,
+  recordHistory,
+  recordPage,
+  reverseRecord,
+  updateRecord,
+} from "../v2/records";
 import { v } from "./validator";
 
 const name = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/);
@@ -44,6 +54,24 @@ const PersonSchema = z.object({
 });
 const RecordAnswer = z.object({ record: RecordSchema, people: z.record(z.string(), PersonSchema) });
 const WrittenAnswer = z.object({ record: RecordSchema });
+const HistoryAnswer = z.object({
+  entries: z.array(
+    z.object({
+      id: z.number(),
+      at: z.string(),
+      by: PersonSchema,
+      op: z.enum(["insert", "update", "delete"]),
+      before: RecordSchema.nullable(),
+      after: RecordSchema.nullable(),
+    }),
+  ),
+  next: z.number().nullable(),
+});
+const Revision = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+const UpdateOptions = z
+  .object({ finalize: z.boolean().optional(), expectNumber: z.string().min(1).max(64).optional() })
+  .strict()
+  .refine((value) => value.expectNumber === undefined || value.finalize === true, "expectNumber requires finalize.");
 const PageAnswer = z.object({
   rows: z.array(RecordSchema),
   total: z.number(),
@@ -77,6 +105,58 @@ const caller = (c: Context<AuthContext>) => ({ actor: c.get("actor"), accessSubj
  * switch. Reading needs Read, changing records Write; a change names the revision it was made from.
  */
 const v2RecordsApi = new Hono<AuthContext>()
+  .get(
+    "/next-number",
+    describeRoute({
+      tags: ["Grids v2:Record"],
+      summary: "Preview the next finalisation number without reserving it (Write)",
+      responses: { 200: jsonResponse(z.object({ number: z.string() }), "The next number"), ...errors },
+    }),
+    v("param", TableParam),
+    async (c) => {
+      const { id, table } = c.req.valid("param");
+      return answer(c, await nextRecordNumber(id, table, caller(c)));
+    },
+  )
+  .get(
+    "/:record/history",
+    describeRoute({
+      tags: ["Grids v2:Record"],
+      summary: "Read one page of a record's stored history, also after deletion (Read)",
+      responses: {
+        200: jsonResponse(HistoryAnswer, "History, oldest first; next is the exclusive cursor for the following page"),
+        ...errors,
+      },
+    }),
+    v("param", RecordParam),
+    v(
+      "query",
+      z
+        .object({
+          after: z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+          limit: z.coerce.number().int().min(1).max(1000).optional(),
+        })
+        .strict(),
+    ),
+    async (c) => {
+      const { id, table, record } = c.req.valid("param");
+      return answer(c, await recordHistory(id, table, record, c.req.valid("query"), caller(c)));
+    },
+  )
+  .post(
+    "/:record/reversal",
+    describeRoute({
+      tags: ["Grids v2:Record"],
+      summary: "Create a reversal draft of a finalised record (Write)",
+      responses: { 200: jsonResponse(WrittenAnswer, "The new reversal draft"), ...errors },
+    }),
+    v("param", RecordParam),
+    v("json", z.object({ revision: Revision, values: Values.optional() }).strict()),
+    async (c) => {
+      const { id, table, record } = c.req.valid("param");
+      return answer(c, await reverseRecord(id, table, record, c.req.valid("json"), caller(c)));
+    },
+  )
   .post(
     "/query",
     // A query reads: a read-only credential may send it like a GET.
@@ -124,11 +204,11 @@ const v2RecordsApi = new Hono<AuthContext>()
     "/:record",
     describeRoute({
       tags: ["Grids v2:Record"],
-      summary: "Change fields of a record at the revision the caller saw (Write)",
+      summary: "Change fields and optionally finalise at the revision the caller saw (Write)",
       responses: { 200: jsonResponse(WrittenAnswer, "The record after the change"), ...errors },
     }),
     v("param", RecordParam),
-    v("json", z.object({ revision: z.number().int().min(0), values: Values }).strict()),
+    v("json", z.object({ revision: Revision, values: Values, options: UpdateOptions.optional() }).strict()),
     async (c) => {
       const { id, table, record } = c.req.valid("param");
       return answer(c, await updateRecord(id, table, record, c.req.valid("json"), caller(c)));

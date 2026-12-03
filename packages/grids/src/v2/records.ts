@@ -1,4 +1,5 @@
 import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
+import { z } from "zod";
 import type { GridsBase, Row } from "../engine/base";
 import type { Table } from "../engine/model";
 import { type Page, type PageQuery, tablePage } from "../engine/page";
@@ -22,6 +23,18 @@ export type V2Record = { record: Row; people: Record<string, V2Person> };
 export type V2Written = { record: Row };
 /** A refusal; a record someone changed meanwhile comes back as it is now. */
 export type RecordRefusal = ServiceError & { current?: Row };
+/** Options for the same atomic update that stores the fields; a number preview never reserves a number. */
+export type RecordUpdate = { revision: number; values: Row; options?: { finalize?: boolean; expectNumber?: string } };
+export type RecordHistoryEntry = {
+  id: number;
+  at: string;
+  by: V2Person;
+  op: "insert" | "update" | "delete";
+  /** Stored column values at that time, including fields removed since then. */
+  before: Row | null;
+  after: Row | null;
+};
+export type RecordHistory = { entries: RecordHistoryEntry[]; next: number | null };
 
 const RECORD_ID = /^[1-9][0-9]{0,15}$/;
 
@@ -54,6 +67,8 @@ function refused(error: unknown): Result<never, RecordRefusal> {
       return fail({ code: "SCHEMA_CHANGED", message: "The table's fields changed meanwhile. Reload and try again.", status: 409 });
     case "changed":
       return fail({ code: "RECORD_CHANGED", message: "The record changed meanwhile.", status: 409 });
+    case "number_changed":
+      return fail({ code: "NUMBER_CHANGED", message: "The next number changed. Read the next number and try again.", status: 409 });
     case "unavailable":
       return fail(err.unavailable("The base cannot be reached right now. Try again."));
     case "too_large":
@@ -117,7 +132,7 @@ export const createRecord = async (
   const opened = await open(baseId, table, caller, "write");
   if (!opened.ok) return opened;
   try {
-    const id = await opened.data.base.insert({ id: actorIdOf(caller.accessSubject) }, table, values);
+    const id = await opened.data.base.insert({ id: actorIdOf(caller.actor) }, table, values);
     const record = (await opened.data.base.get(table, id))!;
     notifyChanges(baseId);
     return ok({ record });
@@ -131,7 +146,7 @@ export const updateRecord = async (
   baseId: string,
   table: string,
   record: string,
-  input: { revision: number; values: Row },
+  input: RecordUpdate,
   caller: BaseCaller,
 ): Promise<Result<V2Written, RecordRefusal>> => {
   if (!RECORD_ID.test(record)) return fail(err.notFound("Record"));
@@ -139,7 +154,11 @@ export const updateRecord = async (
   if (!opened.ok) return opened;
   const { base } = opened.data;
   try {
-    await base.update({ id: actorIdOf(caller.accessSubject) }, table, Number(record), input.values, { expectRevision: input.revision });
+    if (input.options?.expectNumber !== undefined && !input.options.finalize) return fail(err.badInput("expectNumber requires finalize."));
+    await base.update({ id: actorIdOf(caller.actor) }, table, Number(record), input.values, {
+      ...input.options,
+      expectRevision: input.revision,
+    });
     const row = (await base.get(table, Number(record)))!;
     notifyChanges(baseId);
     return ok({ record: row });
@@ -150,6 +169,91 @@ export const updateRecord = async (
       return current ? fail({ ...answer.error, current }) : fail(err.notFound("Record"));
     }
     return answer;
+  }
+};
+
+/** Read the next finalisation number without consuming it. Write is required, as for finalising. */
+export const nextRecordNumber = async (
+  baseId: string,
+  table: string,
+  caller: BaseCaller,
+): Promise<Result<{ number: string }, RecordRefusal>> => {
+  const opened = await open(baseId, table, caller, "write");
+  if (!opened.ok) return opened;
+  try {
+    return ok({ number: await opened.data.base.nextNumber(table) });
+  } catch (error) {
+    return refused(error);
+  }
+};
+
+/** A new reversal draft of an immutable original. Every rule still runs in the engine's insert transaction. */
+export const reverseRecord = async (
+  baseId: string,
+  table: string,
+  record: string,
+  input: { revision: number; values?: Row },
+  caller: BaseCaller,
+): Promise<Result<V2Written, RecordRefusal>> => {
+  if (!RECORD_ID.test(record)) return fail(err.notFound("Record"));
+  const opened = await open(baseId, table, caller, "write");
+  if (!opened.ok) return opened;
+  const { base } = opened.data;
+  try {
+    const id = await base.reverse({ id: actorIdOf(caller.actor) }, table, Number(record), input.values, {
+      expectRevision: input.revision,
+    });
+    const row = (await base.get(table, id))!;
+    notifyChanges(baseId);
+    return ok({ record: row });
+  } catch (error) {
+    const answer = refused(error);
+    if (!answer.ok && answer.error.code === "RECORD_CHANGED") {
+      const current = await base.get(table, Number(record)).catch(() => null);
+      return current ? fail({ ...answer.error, current }) : fail(err.notFound("Record"));
+    }
+    return answer;
+  }
+};
+
+const Snapshot = z.record(z.string(), z.unknown());
+const AuditRow = z.object({
+  id: z.number(),
+  at: z.string(),
+  actor: z.string(),
+  op: z.enum(["insert", "update", "delete"]),
+  before: z.string().nullable(),
+  after: z.string().nullable(),
+});
+
+/** History stays readable after deletion. Read on the base is required; one name lookup covers the whole page. */
+export const recordHistory = async (
+  baseId: string,
+  table: string,
+  record: string,
+  query: { after?: number; limit?: number },
+  caller: BaseCaller,
+): Promise<Result<RecordHistory, RecordRefusal>> => {
+  if (!RECORD_ID.test(record)) return fail(err.notFound("Record"));
+  const opened = await open(baseId, table, caller, "read");
+  if (!opened.ok) return opened;
+  try {
+    const rows = z.array(AuditRow).parse(await opened.data.base.audit(table, Number(record), query));
+    const names = await people(rows.map((row) => row.actor));
+    const snapshot = (value: string | null) => (value === null ? null : Snapshot.parse(JSON.parse(value)));
+    return ok({
+      entries: rows.map((row) => ({
+        id: row.id,
+        at: row.at,
+        by: names.get(row.actor)!,
+        op: row.op,
+        before: snapshot(row.before),
+        after: snapshot(row.after),
+      })),
+      next: rows.length === (query.limit ?? 100) ? rows.at(-1)!.id : null,
+    });
+  } catch (error) {
+    return refused(error);
   }
 };
 
@@ -165,7 +269,7 @@ export const deleteRecord = async (
   if (!opened.ok) return opened;
   const { base } = opened.data;
   try {
-    await base.delete({ id: actorIdOf(caller.accessSubject) }, table, Number(record), { expectRevision: input.revision });
+    await base.delete({ id: actorIdOf(caller.actor) }, table, Number(record), { expectRevision: input.revision });
     notifyChanges(baseId);
     return ok();
   } catch (error) {
