@@ -124,9 +124,12 @@ export function AssistantSkillsSettings(props: {
     announced = true;
     props.onReady?.(skills());
   });
+  // A resource in error throws when read: the list reads its Skills only when the read did not fail.
   const filtered = createMemo(() => {
     const needle = query().trim().toLowerCase();
-    return (skills() ?? []).filter((skill) => !needle || skill.name.includes(needle) || skill.description.toLowerCase().includes(needle));
+    return ((skills.error ? undefined : skills()) ?? []).filter(
+      (skill) => !needle || skill.name.includes(needle) || skill.description.toLowerCase().includes(needle),
+    );
   });
 
   const importSkill = async () => {

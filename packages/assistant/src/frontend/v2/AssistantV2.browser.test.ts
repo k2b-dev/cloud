@@ -1490,9 +1490,10 @@ describe("Assistant on v2", () => {
         holdEditor = true;
         await page.locator('[data-skill="skill-0"]').click();
         await page.waitForTimeout(200);
-        await dialog.locator("button").first().focus();
-        await page.keyboard.press("Shift+Tab");
+        // The pressed row went away, so the focus rests on nothing; Tab puts it on the dialog's first stop.
+        await page.keyboard.press("Tab");
         const moved = await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 80) ?? null);
+        expect(moved).not.toContain("<body");
         holdEditor = false;
         releaseEditor();
         await page.waitForFunction(() =>
@@ -1514,6 +1515,36 @@ describe("Assistant on v2", () => {
         await dialog.getByRole("button", { name: "Schließen", exact: true }).click();
         await page.locator('[data-skill="skill-0"]').waitFor({ state: "detached" });
         await page.locator(".k2b-chat-composer").waitFor({ state: "visible" });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  // A list read that fails in the Skill link's dialog says so in place with its retry; after the retry the focus lands
+  // once on the Skill that was open.
+  for (const [view, path] of [
+    [wide, "/app/assistant"],
+    [panelViews[1]!, "/app/assistant/panel"],
+  ] as const)
+    test(`${view.name}: a Skill link's list that could not be read says so, and its retry leads to the Skill`, async () => {
+      const { context, page, errors } = await open(view, `${path}?skill=skill-0`, {});
+      try {
+        let failures = 1;
+        await page.route(`${ORIGIN}/api/ai/skills`, (route) => {
+          if (route.request().method() === "GET" && failures > 0) {
+            failures--;
+            return route.fulfill({ status: 503, json: { code: "BUSY", message: "busy" } });
+          }
+          return route.fallback();
+        });
+        const dialog = page.locator("dialog[open], [role=dialog]").last();
+        await page.waitForFunction(
+          () => document.activeElement?.tagName === "INPUT" && (document.activeElement as HTMLInputElement).value === "angebote-pruefen",
+        );
+        await dialog.getByRole("button", { name: "Abbrechen", exact: true }).click();
+        await dialog.getByText("Skills konnten nicht geladen werden").first().waitFor();
+        await dialog.getByRole("button", { name: "Erneut versuchen" }).click();
+        await page.waitForFunction(() => document.activeElement?.getAttribute("data-skill") === "skill-0");
         expect(errors).toEqual([]);
       } finally {
         await context.close();
