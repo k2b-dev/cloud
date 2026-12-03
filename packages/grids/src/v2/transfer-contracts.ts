@@ -7,7 +7,7 @@ export const IMPORT_PUBLISH_MS = 30_000;
 export const IMPORT_GC_GRACE_MS = 4 * IMPORT_PUBLISH_MS;
 /** Transfers keep their files for seven days, matching the job queue's recovery window. */
 export const TRANSFER_KEEP_MS = 7 * 24 * 60 * 60_000;
-/** One upload and one download slot, each reserving at most one base budget per owner. */
+/** Two open slots and a shared retained-artifact budget of two base budgets per owner. */
 export const TRANSFER_OWNER_SLOTS = 2;
 export const TRANSFER_MAX_RECOVERIES = 3;
 export const TransferSchema = z.object({

@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { bindProcessSync, getProcessSync, sql, unbindProcessSync } from "@k2b/cloud";
 import { ServiceAccountSchema, type User } from "@k2b/cloud/contracts";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
+import { connectRsql } from "@k2b/cloud/services/rsql";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
@@ -19,8 +20,8 @@ import { testUuid } from "../integration-test-utils";
 import { startGridsTestSync } from "../sync-test-utils";
 import { type BaseCaller, grantBaseAccess, revokeBaseAccess } from "./access";
 import { createBase, deleteBase, openBase } from "./bases";
-import { PlatformHost } from "./platform-store";
-import { TRANSFER_CHUNK_BYTES } from "./transfer-contracts";
+import { attemptObject, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
+import { TRANSFER_CHUNK_BYTES, TRANSFER_MAX_RECOVERIES } from "./transfer-contracts";
 import { checkTransferFile } from "./transfer-file";
 import { reconcileTransfers, runTransfer, startV2Transfers, stopV2Transfers, submitTransfer } from "./transfer-jobs";
 import {
@@ -378,6 +379,47 @@ describe("Grids v2 transfers", () => {
     expect((await openBase(ready.data.baseId, caller, "read")).ok).toBe(true);
   });
 
+  for (const change of ["published", "extended"] as const)
+    transferTest(`expiry recovery preserves an import ${change} after its candidate read`, async () => {
+      const source = await fixture();
+      const imported = await beginImport(await source.base.store.exportFile());
+      const cutoff = new Date("2020-06-01T10:00:00.000Z");
+      await sql`UPDATE grids.v2_transfers SET status='running',expires_at=${cutoff} WHERE id=${imported.id}::uuid`;
+      let recovery: Promise<void> | undefined;
+      try {
+        await sql.begin(async (tx) => {
+          const [lock] = await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid FROM grids.v2_transfers
+            WHERE id=${imported.id}::uuid FOR UPDATE`;
+          if (!lock) throw new Error("Missing expiry race fixture");
+          recovery = reconcileTransfers(new AbortController().signal, cutoff);
+          // Wait for the real expiry UPDATE to reach our lock, then commit the concurrent state change.
+          let blocked = false;
+          for (let turn = 0; turn < 150; turn++) {
+            const [waiting] = await sql<{ blocked: boolean }[]>`SELECT EXISTS(
+              SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+                AND ${lock.pid}=ANY(pg_blocking_pids(pid)) AND query LIKE '%UPDATE grids.v2_transfers%'
+            ) AS blocked`;
+            if (waiting?.blocked) {
+              blocked = true;
+              break;
+            }
+            await Bun.sleep(20);
+          }
+          expect(blocked).toBe(true);
+          if (change === "published") await tx`UPDATE grids.v2_transfers SET status='ready',stage='done' WHERE id=${imported.id}::uuid`;
+          else await tx`UPDATE grids.v2_transfers SET expires_at=${new Date("2100-06-01T10:00:00.000Z")} WHERE id=${imported.id}::uuid`;
+        });
+      } finally {
+        await recovery;
+      }
+      const row = await loadTransfer(imported.id);
+      expect(row?.status).toBe(change === "published" ? "ready" : "running");
+      expect(row?.error).toBeNull();
+      const [chunks] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM grids.v2_transfer_chunks
+        WHERE transfer_id=${imported.id}::uuid`;
+      expect(chunks?.n).toBeGreaterThan(0);
+    });
+
   transferTest(
     "a stale claim recovers into uniform export chunks, and revocation also stops an open download",
     async () => {
@@ -648,6 +690,47 @@ describe("Grids v2 transfers", () => {
     expect((await loadTransfer(other.data.id))?.dispatched_at).not.toBeNull();
     expect((await loadTransfer(b.data.id))?.dispatched_at).toBeNull();
   });
+
+  transferTest("small completed exports retain only their actual bytes and leave room for an import", async () => {
+    const source = await fixture();
+    for (let n = 0; n < 2; n++) {
+      const made = await createTransfer({ kind: "export", key: testUuid(), baseId: source.id }, caller);
+      if (!made.ok) throw new Error(made.error.message);
+      await runTransfer(made.data.id, 1, context());
+      const ready = await loadTransfer(made.data.id);
+      expect(ready?.status).toBe("ready");
+      expect(Number(ready?.reserved_bytes)).toBe(Math.max(TRANSFER_CHUNK_BYTES, Number(ready?.bytes)));
+    }
+    expect((await beginImport(await source.base.store.exportFile())).status).toBe("queued");
+  });
+
+  transferTest("a source quota above the entire owner budget is a size refusal rather than temporary overload", async () => {
+    const source = await fixture();
+    const db = await connectRsql(GRIDS_RSQL_BUDGETS).database(source.id);
+    expect((await db.configure(2 * 1024 ** 3 + 1, GRIDS_RSQL_BUDGETS.statementMs)).ok).toBe(true);
+    const made = await createTransfer({ kind: "export", key: testUuid(), baseId: source.id }, caller);
+    expect(!made.ok && made.error).toMatchObject({ status: 413, code: "TOO_LARGE" });
+  });
+
+  for (const extra of [0, 1])
+    transferTest(`import cleanup handles a full page with ${extra} further candidate`, async () => {
+      const source = await fixture();
+      const imported = await beginImport(await source.base.store.exportFile());
+      const row = await loadTransfer(imported.id);
+      if (!row?.target_base_id) throw new Error("Missing import target");
+      const host = new PlatformHost(async () => Number(row.max_bytes));
+      for (let n = 0; n < TRANSFER_MAX_RECOVERIES + 1 + extra; n++) await host.create(attemptObject(row.target_base_id, 0, testUuid()));
+      await runTransfer(imported.id, 1, context());
+      if (extra) {
+        expect((await loadTransfer(imported.id))?.error).toBe("import_cleanup_pending");
+        expect((await retryTransfer(imported.id, caller)).ok).toBe(true);
+        await runTransfer(imported.id, 2, context());
+      }
+      const ready = await getTransfer(imported.id, caller);
+      expect(ready.ok && ready.data.status).toBe("ready");
+      expect(await host.copies(row.target_base_id)).toHaveLength(1);
+      if (ready.ok && ready.data.baseId) created.push(ready.data.baseId);
+    });
 
   transferTest(
     "the lease stays alive throughout a slow install, and repeated stale takeovers stop visibly",

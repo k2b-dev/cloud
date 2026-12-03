@@ -1,4 +1,4 @@
-/** Bundles the server-side SQLite rebuild worker; invoked by the public Cloud build. */
+/** Bundles the server-side SQLite rebuild subprocess; invoked by the public Cloud build. */
 import { resolve } from "node:path";
 
 if (process.argv.includes("--help")) {

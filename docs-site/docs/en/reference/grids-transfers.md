@@ -87,9 +87,11 @@ machine codes; clients supply localized display text.
 
 Send `POST /api/grids/v2/transfers/:id/cancel` to cancel unfinished work.
 Cancellation fences publication immediately; processing stops at its next
-checkpoint. SQLite validation and rebuilding run in a separate Bun worker
-thread. HTTP requests and lease renewal remain responsive during this work;
-the next checkpoint terminates a cancelled worker. Cancellation does not
+checkpoint. SQLite validation and rebuilding run in a separate Bun subprocess.
+HTTP requests and lease renewal remain responsive during this work. On abort
+or the rebuild deadline, the parent sends `SIGKILL` and waits for process exit
+before releasing the job or removing files. This also stops a long individual
+SQLite statement. Cancellation does not
 undo an already published base.
 
 Send `POST /api/grids/v2/transfers/:id/retry` after a failure or cancellation.
@@ -119,10 +121,13 @@ publication removes its uploaded chunks immediately.
 
 Each requesting principal has two open transfer slots and retained artifact
 reservations totalling at most twice `grids.v2_base_bytes`. Imports reserve
-their announced input size; exports reserve the source namespace quota.
-Each reservation has a minimum of 1 MiB to bound small artifacts too. Ready,
-failed and cancelled files keep their reservation until expiry; successful
-imports release it immediately. Exceeding either budget returns 429 with
+their announced input size; running exports reserve the source namespace quota.
+Ready exports reduce their reservation to their actual stored bytes in the
+same update that marks them ready. Each reservation has a minimum of 1 MiB
+to bound small artifacts too. Failed and cancelled files keep their reservation
+until expiry; successful imports release it immediately. A source quota larger
+than the entire two-base budget returns 413. Exceeding the remaining storage
+or open-slot budget returns 429 with
 `TRANSFER_BUSY`. Finish or retry existing work, or wait for file expiry.
 
 ## Operate transfer jobs
@@ -138,7 +143,7 @@ other owners.
 A lease lasts 240 seconds, derived from the longest stage: the 120-second
 import request plus three 30-second RSQL operations and a 30-second margin.
 An independent heartbeat renews Postgres and NATS every 80 seconds. SQLite
-validation/rebuilding has a 120-second worker deadline; installation has a
+validation/rebuilding has a 120-second subprocess deadline; installation has a
 210-second deadline. Three stale takeovers leave a visible `failed` result
 with `stalled`. Jobs also have three automatic NATS delivery attempts before
 explicit retry is needed.
@@ -149,19 +154,25 @@ download buffers are at most 1 MiB per chunk. An import's input is bounded by
 namespace's actual quota. Oversized files return 413. The engine rebuilds
 SQLite from private temporary files, copying and checking rows individually.
 The main process writes input one chunk at a time and streams the rebuilt
-file into RSQL. Cancellation terminates the worker before deleting its input,
-output and SQLite sidecars; retry starts again from the Postgres chunks.
+file into RSQL. Cancellation kills and reaps the rebuild subprocess before
+deleting its input, output and SQLite sidecars; retry starts again from the
+Postgres chunks.
 
 Provide a writable disk-backed temporary directory with space for the input,
 rebuilt output and SQLite sorting files. A memory-backed temporary
-directory counts these files against container memory. An abrupt process kill
-can leave disposable scratch files; clean them during container recreation.
-Worker threads share the application's process memory limit. Memory still
+directory counts these files against container memory. At startup, a bounded
+sweep checks at most 1,000 temporary-directory entries and removes at most 100
+abandoned scratch files within a two-second work budget. It removes only
+regular mode-0600 files owned by the application user whose owner PID no longer
+exists. Active owners, symlinks and unrelated files remain untouched. Remaining
+leftovers are removed during container recreation. Use container-local scratch
+storage; do not share it between PID namespaces. The subprocess shares the
+container's memory limit with the application. Memory still
 depends on the largest row, schema and SQLite work, so measure representative
 data before increasing the base budget. Reproduce the measured memory peak with
 `bun packages/grids/scripts/transfer-memory.ts` (default 1 GiB fixture;
 `--bytes N` selects a smaller diagnostic budget). The benchmark reports
-process RSS for file-backed validation and rebuilding,
+the sum of parent and rebuild-subprocess RSS, sampled every 10 ms on Linux,
 plus elapsed time and main-thread sampler ticks. Postgres also needs space
 for each owner's two-base artifact budget.
 
@@ -196,17 +207,19 @@ storage failure retryable; it does not reserve disk space against other work.
 
 A Linux/Bun 1.4.4 measurement used a 1,073,655,808-byte SQLite input under the
 default 1 GiB budget, with 60 KiB text rows and no search index. The rebuilt
-file was 1,073,668,096 bytes. Peak process RSS was 152,256,512 bytes
-(145.2 MiB), including a 125,554,688-byte baseline; rebuilding took 5.51 seconds
-and the 10 ms main-thread sampler ran 538 times. This is a measured fixture,
+file was 1,073,668,096 bytes. Sampled combined parent and child RSS peaked at
+208,306,176 bytes (198.7 MiB), with a 130,396,160-byte parent baseline;
+rebuilding took 5.32 seconds and the main-thread sampler ran 503 times.
+Summed RSS can count shared pages more than once; it is not a container-memory
+measurement. This is a measured fixture,
 not an upper bound: row shape, formulas, history and search indexes change
 memory use and output size. RSS excludes filesystem cache accounting and
 the disk space occupied by scratch files. Provision headroom and measure
 representative data before increasing the default budget.
 
 The same row shape under a 32 MiB budget used a 33,468,416-byte input and
-peaked at 156,291,072 bytes RSS (149.1 MiB), taking 0.27 seconds. Both sizes
-therefore had a similar process memory peak for this fixture.
+peaked at 206,548,992 bytes combined RSS (197.0 MiB), taking 0.39 seconds.
+Both sizes therefore had a similar combined memory peak for this fixture.
 
 RSQL requests use the Grids budgets: 30 seconds per statement, 1 MiB per query
 response and 120 seconds per export/import request. The server may apply

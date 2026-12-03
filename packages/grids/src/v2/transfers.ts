@@ -144,6 +144,8 @@ export async function createTransfer(input: TransferInput, caller: BaseCaller): 
   }
   if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) return fail(err.unavailable("The base has no finite storage budget."));
   const reservation = Math.max(TRANSFER_CHUNK_BYTES, input.kind === "import" ? input.bytes : maxBytes);
+  if (reservation > TRANSFER_OWNER_SLOTS * bytes)
+    return fail({ code: "TOO_LARGE", message: "The source quota exceeds the transfer storage budget.", status: 413 });
   const sameRequest = (existing: TransferRow) =>
     existing.kind === input.kind &&
     (input.kind === "export"

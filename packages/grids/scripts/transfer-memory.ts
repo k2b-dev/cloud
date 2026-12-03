@@ -1,5 +1,6 @@
-/** Measure the file-based rebuild RSS in a fresh process. */
+/** Measure the combined parent and file-based rebuild subprocess RSS on Linux. */
 import { Database } from "bun:sqlite";
+import { readFileSync } from "node:fs";
 import { unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -49,9 +50,23 @@ if (mode === "--help") {
   const baseline = process.memoryUsage.rss();
   let peak = baseline;
   let ticks = 0;
+  const combinedRss = () => {
+    let bytes = process.memoryUsage.rss();
+    const children = readFileSync(`/proc/${process.pid}/task/${process.pid}/children`, "utf8").trim();
+    for (const pid of children.split(/\s+/).filter((value) => /^[0-9]+$/.test(value))) {
+      try {
+        const status = readFileSync(`/proc/${pid}/status`, "utf8");
+        bytes += Number(/^VmRSS:\s+(\d+) kB$/m.exec(status)?.[1] ?? 0) * 1024;
+      } catch (error) {
+        // A killed or completed child can disappear between the two /proc reads.
+        if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+      }
+    }
+    return bytes;
+  };
   // runtime-timer: Benchmark owns and clears the process sampler in finally.
   const timer = setInterval(() => {
-    peak = Math.max(peak, process.memoryUsage.rss());
+    peak = Math.max(peak, combinedRss());
     ticks++;
   }, 10);
   const started = performance.now();
@@ -68,7 +83,8 @@ if (mode === "--help") {
           outputBytes: Bun.file(output).size,
           baselineRss: baseline,
           sampledPeakRss: peak,
-          kernelPeakRss: process.resourceUsage().maxRSS * 1024,
+          memoryScope: "parent-and-rebuild-subprocess",
+          parentKernelPeakRss: process.resourceUsage().maxRSS * 1024,
           durationMs: Math.round(performance.now() - started),
           mainThreadTicks: ticks,
         }),

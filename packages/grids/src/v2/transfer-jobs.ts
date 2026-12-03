@@ -10,7 +10,7 @@ import { GridsDbError } from "../engine/store";
 import { GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { TRANSFER_CHUNK_BYTES, TRANSFER_MAX_RECOVERIES, type TransferCheck } from "./transfer-contracts";
 import { REBUILD_MS, rebuildTransferFile } from "./transfer-rebuild";
-import { withTransferFiles } from "./transfer-scratch";
+import { sweepTransferFiles, withTransferFiles } from "./transfer-scratch";
 import { loadTransfer, publishImportedBase, type TransferRow, transferReadPermission } from "./transfers";
 
 const log = logger("grids:v2-transfers");
@@ -197,7 +197,7 @@ async function exportTransfer(row: TransferRow, token: string, signal: AbortSign
   }
   await checkpoint();
   if (!hasPermission(await transferReadPermission(row), "read")) throw new GridsDbError("Source access was revoked.", "access_revoked");
-  await sql`UPDATE grids.v2_transfers SET status='ready',stage='done',updated_at=now()
+  await sql`UPDATE grids.v2_transfers SET status='ready',stage='done',reserved_bytes=greatest(${TRANSFER_CHUNK_BYTES},bytes),updated_at=now()
     WHERE id=${row.id}::uuid AND status='running' AND run_token=${token}::uuid`;
 }
 
@@ -212,14 +212,14 @@ async function importTransfer(row: TransferRow, token: string, signal: AbortSign
   }
   await checkpoint("validate", [{ code: "is-base", state: "running" }]);
   // A fresh build cannot retain older attempts indefinitely. One current candidate plus the bounded
-  // stale takeovers fits this page; a full page is drained before another explicit retry creates one.
+  // stale takeovers fits this page. One extra entry distinguishes a full page from more work.
   const cleanupLimit = TRANSFER_MAX_RECOVERIES + 1;
-  const previous = await connectRsql(GRIDS_RSQL_BUDGETS).objects(`${row.target_base_id}:g0.`, { limit: cleanupLimit, signal });
-  for (const candidate of previous) {
+  const previous = await connectRsql(GRIDS_RSQL_BUDGETS).objects(`${row.target_base_id}:g0.`, { limit: cleanupLimit + 1, signal });
+  for (const candidate of previous.slice(0, cleanupLimit)) {
     await checkpoint();
     await host.remove(candidate, { backup: false, signal });
   }
-  if (previous.length === cleanupLimit)
+  if (previous.length > cleanupLimit)
     throw new GridsDbError("Old import attempts were removed; retry to continue.", "import_cleanup_pending");
   await withTransferFiles(async ({ input, output }) => {
     // Only one Postgres chunk is resident; SQLite and the RSQL upload work from caller-owned files.
@@ -274,15 +274,17 @@ async function importTransfer(row: TransferRow, token: string, signal: AbortSign
 /** Recovery is bounded to one indexed page. Expired artifacts remain a visible expired result. */
 export async function reconcileTransfers(signal = new AbortController().signal, now = new Date(), leaseMs = CLAIM_MS): Promise<void> {
   signal.throwIfAborted();
-  const expired = await sql<{ id: string }[]>`SELECT id FROM grids.v2_transfers
+  const expired = await sql<{ id: string; status: TransferRow["status"] }[]>`SELECT id,status FROM grids.v2_transfers
     WHERE expires_at<=${now} AND status<>'expired' ORDER BY expires_at,id LIMIT 100`;
   for (const row of expired) {
     signal.throwIfAborted();
     if (backgroundWork.paused()) return;
     // Both changes commit together: a failed cleanup remains eligible for the next recovery tick.
     await sql.begin(async (tx) => {
-      await tx`UPDATE grids.v2_transfers SET status='expired',error='artifact_expired',reserved_bytes=0,updated_at=now() WHERE id=${row.id}::uuid`;
-      await tx`DELETE FROM grids.v2_transfer_chunks WHERE transfer_id=${row.id}::uuid`;
+      const [changed] = await tx<{ id: string }[]>`UPDATE grids.v2_transfers
+        SET status='expired',error='artifact_expired',reserved_bytes=0,updated_at=now()
+        WHERE id=${row.id}::uuid AND status=${row.status} AND expires_at<=${now} RETURNING id`;
+      if (changed) await tx`DELETE FROM grids.v2_transfer_chunks WHERE transfer_id=${changed.id}::uuid`;
     });
   }
   await sql`UPDATE grids.v2_transfers SET recoveries=recoveries+1,
@@ -299,6 +301,7 @@ let worker: SyncWorker | undefined;
 let interval: ReturnType<typeof startRuntimeInterval> | undefined;
 export async function startV2Transfers(): Promise<void> {
   if (worker) return;
+  await sweepTransferFiles();
   worker = await transferJob().process(
     {
       concurrency: 1,
