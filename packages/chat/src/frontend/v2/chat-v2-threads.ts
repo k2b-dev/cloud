@@ -32,6 +32,8 @@ export const threadMenu = (options: {
   creating: boolean;
   total: number | undefined;
   onSelect: (view: ThreadView) => OnNavigate;
+  /** Opens the chosen part: a choice's entries are options, which follow no link of their own. */
+  onChoose: (view: ThreadView) => void;
   onOverview: OnNavigate;
   onCreate: () => void;
 }): MenuEntry[] => {
@@ -56,9 +58,21 @@ export const threadMenu = (options: {
   ];
   const archived = options.system ? [] : archivedThreads(options.threads).map((thread) => entry(thread.id));
   return [
-    { title: t.threadsIn({ title: viewName(options.view, options.threads, t) }), items: open, choice: options.view },
+    {
+      title: t.threadsIn({ title: viewName(options.view, options.threads, t) }),
+      items: open,
+      choice: options.view,
+      onChoose: options.onChoose,
+    },
     ...(archived.length
-      ? [{ title: t.archivedThreads({ count: archived.length }), items: archived, choice: options.view } satisfies MenuEntry]
+      ? [
+          {
+            title: t.archivedThreads({ count: archived.length }),
+            items: archived,
+            choice: options.view,
+            onChoose: options.onChoose,
+          } satisfies MenuEntry,
+        ]
       : []),
     ...(options.system
       ? [
