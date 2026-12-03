@@ -89,9 +89,6 @@ export const usePhone = () => {
 const DialogRoot = (incoming: DialogProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
-  // made once and read from here: a `Show` that read the prop again would make it again, and a hydrating browser
-  // would look for nodes the server never sent
-  const status = resolveChildren(() => props.status);
   const t = useUiMessages();
   const phone = usePhone();
   const dialog = useDialog(() => ({
@@ -199,16 +196,28 @@ const DialogRoot = (incoming: DialogProps) => {
       </div>
       <div class="k2-slot" data-slot="foot" ref={foot}>
         <div class="k2-bar">
-          {/* rendered also when empty, so the first change of its words is announced */}
-          <Show when={status() !== undefined}>
-            <div class="k2-bar-start k2-dialog-status" role="status">
-              {status()}
-            </div>
-          </Show>
+          <DialogStatus>{props.status}</DialogStatus>
           <div class="k2-bar-end">{props.foot}</div>
         </div>
       </div>
     </dialog.Popup>
+  );
+};
+
+/**
+ * The dialog's status in its foot, made once and only inside the open dialog: a `Show` that read the slot again would
+ * make it again, and one made beside the popup would be made on the server while the dialog is closed (without its
+ * nodes, which a hydrating browser then looks for) and would outlive the dialog's closing.
+ */
+const DialogStatus = (props: { children: JSX.Element }) => {
+  const status = resolveChildren(() => props.children);
+  return (
+    // rendered also when empty, so the first change of its words is announced
+    <Show when={status() !== undefined}>
+      <div class="k2-bar-start k2-dialog-status" role="status">
+        {status()}
+      </div>
+    </Show>
   );
 };
 
