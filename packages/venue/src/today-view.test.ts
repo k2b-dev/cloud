@@ -77,12 +77,12 @@ test("open wins: the hours are the window that is open, and a closed venue says 
 test("with more than 100 shifts in two weeks the tile says so instead of a sum of some of them", () => {
   const { blocks } = draw({ freeSpots: null }, "medium");
   expect(blocks).toEqual([
+    { kind: "Status", items: [{ tone: "ok", text: "Geöffnet" }] },
     {
-      kind: "Status",
-      items: [
-        { tone: "ok", text: "Geöffnet" },
-        { tone: "neutral", text: "Mehr als 100 Schichten in zwei Wochen" },
-      ],
+      kind: "List",
+      items: [],
+      row: { id: ["id"], title: ["title"] },
+      empty: "Mehr als 100 Schichten in zwei Wochen.",
     },
   ]);
   expect(draw({ freeSpots: null }, "small").blocks).toEqual(draw({}, "small").blocks);

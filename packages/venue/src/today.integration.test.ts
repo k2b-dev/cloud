@@ -114,12 +114,12 @@ suite("the venue tile", () => {
     const { data, view } = await read("medium");
     expect(data).toMatchObject({ venueId: short, shifts: [], freeSpots: null });
     expect(view?.blocks).toEqual([
+      { kind: "Status", items: [{ tone: "ok", text: "Jetzt geöffnet" }] },
       {
-        kind: "Status",
-        items: [
-          { tone: "ok", text: "Jetzt geöffnet" },
-          { tone: "neutral", text: "Mehr als 100 Schichten in zwei Wochen" },
-        ],
+        kind: "List",
+        items: [],
+        row: { id: ["id"], title: ["title"] },
+        empty: "Mehr als 100 Schichten in zwei Wochen.",
       },
     ]);
   });

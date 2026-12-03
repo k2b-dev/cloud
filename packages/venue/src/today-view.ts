@@ -43,11 +43,7 @@ export const venueTodayAnswer = (
     );
   const status: Block = {
     kind: "Status",
-    items: [
-      { tone: venue.status?.open ? "ok" : "neutral", text: venue.status?.label ?? t.widgetStatusUnavailable },
-      // too many shifts to count: the tile says so, never a sum of some of them
-      ...(venue.freeSpots === null && size !== "small" ? [{ tone: "neutral" as const, text: t.widgetTooManyShifts }] : []),
-    ],
+    items: [{ tone: venue.status?.open ? "ok" : "neutral", text: venue.status?.label ?? t.widgetStatusUnavailable }],
   };
   const planned = size !== "small" && venue.shifts.length > 0;
   const blocks: Block[] = planned
@@ -65,8 +61,13 @@ export const venueTodayAnswer = (
         },
       ]
     : [status];
-  if (size !== "small" && !planned && venue.freeSpots !== null)
-    blocks.push({ kind: "Figure", value: String(venue.freeSpots), text: t.widgetFreeSpots({ count: venue.freeSpots }) });
+  if (size !== "small" && !planned)
+    blocks.push(
+      venue.freeSpots === null
+        ? // too many shifts to count: one quiet sentence under the hours, never a sum of some of them
+          { kind: "List", items: [], row: { id: ["id"], title: ["title"] }, empty: `${t.widgetTooManyShifts}.` }
+        : { kind: "Figure", value: String(venue.freeSpots), text: t.widgetFreeSpots({ count: venue.freeSpots }) },
+    );
   if (size === "large")
     blocks.push({
       kind: "List",
