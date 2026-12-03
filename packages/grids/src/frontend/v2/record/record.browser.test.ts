@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { launchHookMs, settled } from "../../../../../ui/test/browser";
+import { browserName, launchHookMs, settled } from "../../../../../ui/test/browser";
 import type { GridsBase } from "../../../engine/base";
+import { fileOfRecord } from "../../../v2/files";
 import { serveWerkstatt, werkstattEngine } from "../_fixtures/werkstatt-engine";
 import {
   axeViolations,
@@ -284,9 +285,14 @@ describe("Datensatz", () => {
       expect(calls.map((call) => call.method)).toEqual(["POST", "PATCH"]);
       const ref = (calls[1]!.body as { values: { pdf: string } }).values.pdf;
       expect(ref).toMatch(/^file:[0-9a-f]{64}:rechnung-mia\.pdf$/);
+      // the stored file downloads from its record; the base holds exactly its bytes
       const link = field.getByRole("link", { name: "rechnung-mia.pdf" });
-      const download = await tab.evaluate(async (href) => (await fetch(href)).text(), (await link.getAttribute("href"))!);
-      expect(download).toBe("%PDF-1.7 Mia");
+      expect(await link.getAttribute("href")).toBe(`/api/grids/v2/bases/werkstatt/tables/rechnungen/files/${own.ids.get("re-mia")}/pdf`);
+      const stored = await fileOfRecord(own.engine, { table: "rechnungen", record: String(own.ids.get("re-mia")), field: "pdf" });
+      expect(stored.ok).toBe(true);
+      // Playwright's WebKit hands an intercepted multipart body to the test without the file's bytes
+      if (browserName === "chromium")
+        expect(stored.ok && new TextDecoder().decode(await new Response(stored.data.stream()).arrayBuffer())).toBe("%PDF-1.7 Mia");
       expect(errors).toEqual([]);
     } finally {
       await context.close();

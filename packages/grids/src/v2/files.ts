@@ -85,7 +85,7 @@ export async function uploadFile(
     return fail({ code: "FILE_TOO_LARGE", message: `A file has at most ${Math.round(limit / 1024 / 1024)} MB.`, status: 413 });
   const opened = await openBase(baseId, caller, "write");
   if (!opened.ok) return opened;
-  return storeFile(opened.data, { ...input, name }, actorIdOf(caller.accessSubject));
+  return storeFile(opened.data, { ...input, name }, actorIdOf(caller.actor));
 }
 
 /** Stores a file in an open base, for a caller already checked (`uploadFile`, tests). */
