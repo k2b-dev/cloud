@@ -109,6 +109,11 @@ type SectionHead = {
    * enough by themselves (offered times, with the one set now ticked).
    */
   title: string;
+  /**
+   * A Tabler icon name without the `ti-` prefix: a small tile in the app's colour before the heading, which names the
+   * section at a glance in a menu of columns (`Menu columns`).
+   */
+  icon?: string;
 };
 
 /** Entries under a heading, such as "Ablage": each entry does its own deed. */
@@ -181,6 +186,12 @@ export type MenuProps = TriggerProps & {
    * head lets it go there, so the head's start keeps the room. Elsewhere it stays.
    */
   hosted?: boolean;
+  /**
+   * Lays the menu's sections side by side in up to this many columns, as a wide menu of a record's deeds (order,
+   * shipping and money, views): a line runs between rows of sections. On the phone the sections stand one under the
+   * other. Use it for three or more sections of a few entries each.
+   */
+  columns?: number;
   /**
    * The menu leaves the focus where it is, such as a text style in an editor's toolbar: a press on its button or an
    * entry takes no focus, so the caret stays in the text and a phone's keyboard stays open. It opens beside its
@@ -263,7 +274,7 @@ export const edgeRoom = 8;
 const hasLead = (entries: readonly MenuEntry[]): boolean =>
   entries.some((entry) => entry !== "separator" && (isSection(entry) ? hasLead(entry.items) : !!entry.icon || !!entry.color));
 
-const Entries = (props: { level: MenuLevelParts; entries: readonly MenuEntry[]; lead?: boolean }) => {
+const Entries = (props: { level: MenuLevelParts; entries: readonly MenuEntry[]; lead?: boolean; columns?: number }) => {
   const lead = () => props.lead ?? hasLead(props.entries);
   // Keyed by kind and by its `value` or its place among the entries of its kind, not by object or words: new data for
   // an open menu (a tick that flipped, an entry that turned disabled or got new words, "Favorit" to "Favorit
@@ -296,7 +307,14 @@ const Entries = (props: { level: MenuLevelParts; entries: readonly MenuEntry[]; 
             const now = entry();
             return now !== "separator" && isSection(now) ? now : first;
           };
-          return <Section level={props.level} section={section()} name={key} lead={lead()} />;
+          // in a menu of columns, the row of sections it stands in (`Menu columns`)
+          const row = () => {
+            const at = keyed()
+              .filter((each) => each.entry !== "separator" && isSection(each.entry))
+              .findIndex((each) => each.key === key);
+            return props.columns ? { row: Math.floor(Math.max(0, at) / props.columns), start: at % props.columns === 0 } : undefined;
+          };
+          return <Section level={props.level} section={section()} name={key} lead={lead()} place={row()} />;
         }
         return <Entry level={props.level} kind={kindOf(first)} item={itemOf(entry())} value={key} lead={lead()} />;
       }}
@@ -304,11 +322,71 @@ const Entries = (props: { level: MenuLevelParts; entries: readonly MenuEntry[]; 
   );
 };
 
+/** How many columns of sections a window of `width` px has room for: 196 px each, 8 apart, inside 8 px and its edge. */
+const columnsIn = (width: number) => Math.floor((width - 16 - 18 + 8) / 204);
+
+/**
+ * A menu in columns holds only sections: entries that stand on their own (a bar's folded buttons, deeds between
+ * lines) become a section without a heading, and the lines between sections give way to the rows' line.
+ */
+const inSections = (entries: readonly MenuEntry[]): MenuEntry[] => {
+  const out: MenuEntry[] = [];
+  let loose: MenuItem[] = [];
+  const close = () => {
+    if (loose.length) out.push({ title: "", items: loose });
+    loose = [];
+  };
+  for (const entry of entries) {
+    if (entry === "separator") close();
+    else if (isSection(entry)) {
+      close();
+      out.push(entry);
+    } else loose.push(entry);
+  }
+  close();
+  return out;
+};
+
+/**
+ * In a menu of columns, Left and Right move to the entry at the same place in the section beside (the nearest one
+ * where that section is shorter); an entry that opens a submenu keeps the arrow for its submenu. Right to left turns
+ * them round. Up and Down stay with core: they walk the entries in their order.
+ */
+const acrossColumns = (event: KeyboardEvent) => {
+  if ((event.key !== "ArrowLeft" && event.key !== "ArrowRight") || event.altKey || event.ctrlKey || event.metaKey) return;
+  const entry = event.target instanceof Element ? event.target.closest<HTMLElement>(".k2-mi") : null;
+  const group = entry?.closest<HTMLElement>(".k2-mgroup");
+  const menu = group?.parentElement;
+  if (!entry || !group || !menu || entry.getAttribute("aria-haspopup") === "menu") return;
+  const groups = [...menu.querySelectorAll<HTMLElement>(":scope > .k2-mgroup")];
+  const forward = (event.key === "ArrowRight") !== (getComputedStyle(menu).direction === "rtl");
+  const beside = groups[groups.indexOf(group) + (forward ? 1 : -1)];
+  if (!beside) return;
+  const entries = (of: HTMLElement) => [...of.querySelectorAll<HTMLElement>(".k2-mi")].filter((each) => each.closest(".k2-mgroup") === of);
+  // the place in the section beside, by every entry; a disabled one gives way to the next one that can be chosen, else
+  // the one before
+  const at = entries(group).indexOf(entry);
+  const there = entries(beside);
+  const open = (each: HTMLElement) => each.getAttribute("aria-disabled") !== "true";
+  const place = Math.min(at, there.length - 1);
+  const target = there.slice(place).find(open) ?? there.slice(0, place).reverse().find(open);
+  if (!target) return;
+  event.preventDefault();
+  target.focus();
+};
+
 /**
  * A section: its heading names the group for assistive technology too. A choice is a radio group of core: arrows walk
  * it, the chosen one is `aria-checked`, choosing closes the menu.
  */
-const Section = (props: { level: MenuLevelParts; section: MenuSection; name: string; lead: boolean }) => {
+const Section = (props: {
+  level: MenuLevelParts;
+  section: MenuSection;
+  name: string;
+  lead: boolean;
+  /** In a menu of columns: the row of sections it stands in, and whether it starts that row. */
+  place?: { row: number; start: boolean };
+}) => {
   // Core names a group by its heading once the heading is on the page. Its radio group listens to its value only and
   // misses that moment, so the heading's id is handed to it here, once the heading is there.
   const [headingId, setHeadingId] = createSignal<string>();
@@ -320,6 +398,13 @@ const Section = (props: { level: MenuLevelParts; section: MenuSection; name: str
           class="k2-mh"
           ref={(element: HTMLElement) => queueMicrotask(() => setHeadingId(element.id))}
         >
+          <Show when={props.section.icon}>
+            {(icon) => (
+              <span class="k2-mh-tile" aria-hidden="true">
+                <Icon name={icon()} />
+              </span>
+            )}
+          </Show>
           {title()}
         </props.level.GroupLabel>
       )}
@@ -327,7 +412,15 @@ const Section = (props: { level: MenuLevelParts; section: MenuSection; name: str
   );
   if (untrack(() => props.section.choice) === undefined) {
     return (
-      <props.level.Group id={props.name} class="k2-mgroup">
+      <props.level.Group
+        id={props.name}
+        // core names only the last group by its heading when several come at once; each names its own here, as a
+        // choice does below
+        aria-labelledby={headingId()}
+        class="k2-mgroup"
+        data-row={props.place?.row}
+        data-row-start={props.place?.start && props.place.row > 0 ? "" : undefined}
+      >
         {heading}
         <Entries level={props.level} entries={props.section.items} lead={props.lead} />
       </props.level.Group>
@@ -339,7 +432,14 @@ const Section = (props: { level: MenuLevelParts; section: MenuSection; name: str
   onCleanup(props.level.onChoice(props.name, (value) => props.section.onChoose?.(value)));
   const holds = useContext(HoldsFocus);
   return (
-    <props.level.RadioGroup name={props.name} value={props.section.choice} aria-labelledby={headingId()} class="k2-mgroup">
+    <props.level.RadioGroup
+      name={props.name}
+      value={props.section.choice}
+      aria-labelledby={headingId()}
+      class="k2-mgroup"
+      data-row={props.place?.row}
+      data-row-start={props.place?.start && props.place.row > 0 ? "" : undefined}
+    >
       {heading}
       <For each={props.section.items.map(valueOf)}>
         {(value) => {
@@ -585,11 +685,21 @@ const MenuRoot = (incoming: MenuRootProps) => {
   });
   const items = (): readonly MenuEntry[] => {
     const folded = fold && trigger && fold.host() === trigger ? fold.entries() : [];
-    return folded.length ? [...folded, "separator", ...props.items] : props.items;
+    const all: readonly MenuEntry[] = folded.length ? [...folded, "separator", ...props.items] : props.items;
+    // the menu's own `columns`, not the count the window has room for: a resize changes only the layout and the rows,
+    // so every entry keeps its element and the focus stays
+    return asked() === 0 ? all : inSections(all);
   };
   const [align, setAlign] = createSignal<"start" | "end">("end");
   // Where the popup opens, as plain reads: the behaviour reads these props from its key handlers, outside any owner,
   // and a condition written in the JSX would make a memo there on every read.
+  // sections side by side: 2 to 4 columns, as many as the window has room for when the menu opens, else one
+  const [room, setRoom] = createSignal(Number.POSITIVE_INFINITY);
+  const asked = () => (props.columns && props.columns >= 2 ? Math.min(4, Math.round(props.columns)) : 0);
+  const columns = () => {
+    const fit = Math.min(asked(), columnsIn(room()));
+    return fit >= 2 ? fit : undefined;
+  };
   const popup = () =>
     props.side
       ? { class: "k2-menu k2-nav-rail-menu", side: props.side, align: "start" as const, offset: 8 }
@@ -624,10 +734,22 @@ const MenuRoot = (incoming: MenuRootProps) => {
     ...(props.drop ? { open: opened() } : {}),
     onOpenChange: (open: boolean) => {
       setOpened(open);
-      if (open) setAlign(alignTo(trigger));
-      else setQuiet(false);
+      if (!open) {
+        setQuiet(false);
+        return;
+      }
+      setAlign(alignTo(trigger));
+      if (props.columns && typeof window !== "undefined") setRoom(window.innerWidth);
     },
   }));
+  // a window that narrows while the menu is open takes columns away; only a menu in columns listens, and only in the
+  // browser: a server's render never listens, also where a test gave it a `window` for a while
+  onMount(() => {
+    if (!props.columns) return;
+    const resized = () => setRoom(window.innerWidth);
+    window.addEventListener("resize", resized);
+    onCleanup(() => window.removeEventListener("resize", resized));
+  });
   return (
     <>
       <level.Trigger
@@ -672,16 +794,21 @@ const MenuRoot = (incoming: MenuRootProps) => {
       <level.Popup
         class={popup().class}
         data-k2-part="Menu"
+        data-columns={columns() === undefined ? undefined : String(columns())}
+        style={noMemo(() => (columns() === undefined ? undefined : { "--k2-menu-columns": String(columns()) }))}
         data-keep-focus={quiet() ? "" : undefined}
         {...quietPopup(quiet)}
-        onKeyDown={byKeys}
+        onKeyDown={(event: KeyboardEvent) => {
+          byKeys(event);
+          if (columns() !== undefined) acrossColumns(event);
+        }}
         side={popup().side}
         align={popup().align}
         sideOffset={popup().offset}
         collisionPadding={edgeRoom}
       >
         <HoldsFocus.Provider value={quiet}>
-          <Entries level={level} entries={items()} />
+          <Entries level={level} entries={items()} columns={columns()} />
         </HoldsFocus.Provider>
       </level.Popup>
     </>
