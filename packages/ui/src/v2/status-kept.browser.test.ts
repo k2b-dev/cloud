@@ -22,7 +22,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (width: number, run: (page: Page) => Promise<void>) => {
+const withPage = async (width: number, run: (page: Page) => Promise<void>, onlySelect = false) => {
   const page = await browser.newPage({ viewport: { width, height: 700 } });
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
@@ -30,6 +30,7 @@ const withPage = async (width: number, run: (page: Page) => Promise<void>) => {
     await page.setContent(
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
+    if (onlySelect) await page.evaluate(() => Object.assign(window, { __keptSelect: true }));
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
     await settled(page);
@@ -64,7 +65,7 @@ test("1440: a filter's own state and typed words stay through a selection and ba
   });
 });
 
-test("1440: the way out of a selection that had the focus hands it to the row's first filter", async () => {
+test("1440: the way out of a selection that had the focus hands it to the row's first filter in sight, past a hidden one", async () => {
   await withPage(1440, async (page) => {
     await select(page, true);
     const clear = page.getByRole("button", { name: "Auswahl aufheben" });
@@ -73,5 +74,37 @@ test("1440: the way out of a selection that had the focus hands it to the row's 
     await page.locator(".local-toggle").waitFor();
     await settled(page);
     expect(await page.evaluate(() => document.activeElement?.className)).toBe("local-toggle");
+  });
+});
+
+test("1440: with a native select as the only filter, the way out hands the focus to the select", async () => {
+  await withPage(
+    1440,
+    async (page) => {
+      await select(page, true);
+      await page.getByRole("button", { name: "Auswahl aufheben" }).focus();
+      await page.keyboard.press("Enter");
+      await page.locator(".local-select").waitFor();
+      await settled(page);
+      expect(await page.evaluate(() => document.activeElement?.className)).toBe("local-select");
+    },
+    true,
+  );
+});
+
+test("1440: Space on the row's box ends the selection and leaves the focus on the row's box", async () => {
+  await withPage(1440, async (page) => {
+    await select(page, true);
+    const box = page.locator('[data-k2-part="StatusRow"] .k2-bar-start input[type="checkbox"]');
+    await box.focus();
+    await page.keyboard.press("Space");
+    await page.locator(".local-toggle").waitFor();
+    await settled(page);
+    expect(
+      await page.evaluate(() => {
+        const active = document.activeElement;
+        return active instanceof HTMLInputElement && active.type === "checkbox" && !!active.closest('[data-k2-part="StatusRow"]');
+      }),
+    ).toBe(true);
   });
 });

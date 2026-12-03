@@ -4,12 +4,15 @@ import { Pane, StatusRow, Text, Workspace } from "../src/v2";
 
 // A status row whose filters hold state of their own (a toggle pressed in place, words typed into a field nobody
 // controls) and that shows a selection by turns: the filters stay what they were when the selection ends.
-// `window.__kept.select(on)` starts or ends the selection.
+// `window.__kept.select(on)` starts or ends the selection; its box ("all") does the same. `window.__keptSelect` makes
+// the row's only filter a native select.
 
 declare global {
   interface Window {
     __k2Mounted?: boolean;
     __kept: { select: (on: boolean) => void };
+    /** Set before the fixture mounts: the row's only filter is a native select. */
+    __keptSelect?: boolean;
   }
 }
 
@@ -35,11 +38,23 @@ render(() => {
         status={
           <StatusRow
             lead="12 Einträge"
+            select={{ label: "Alle Einträge", checked: chosen(), onChange: setChosen }}
             filters={
-              <>
-                <LocalToggle />
-                <input class="local-text" aria-label="Suche in der Liste" />
-              </>
+              window.__keptSelect ? (
+                <select class="local-select" aria-label="Lager">
+                  <option>Alle Lager</option>
+                  <option>Lager Süd</option>
+                </select>
+              ) : (
+                <>
+                  {/* a filter out of sight comes first: the focus passes over it */}
+                  <button type="button" class="local-hidden" hidden>
+                    Versteckt
+                  </button>
+                  <LocalToggle />
+                  <input class="local-text" aria-label="Suche in der Liste" />
+                </>
+              )
             }
             selection={
               chosen()

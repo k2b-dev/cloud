@@ -996,20 +996,29 @@ export const StatusRow = (props: StatusRowProps) => {
       setFolded([]);
     });
   });
-  // A deed of the selection that had the focus goes with the selection: the focus goes to the row's first filter, or
-  // to the row, never to the page.
-  let deedFocused = false;
+  // A part of the selection that had the focus goes with the selection: its box ("all") hands the focus to the row's
+  // box, a deed to the row's first filter in sight; without either the row takes it, never the page.
+  let focused: "box" | "deed" | undefined;
   createEffect(
     on(
       selecting,
       (now) => {
-        if (now || !bar || !deedFocused) return;
-        deedFocused = false;
+        const part = focused;
+        if (now || !bar || !part) return;
+        focused = undefined;
         if (document.activeElement && document.activeElement !== document.body) return;
-        const first = bar.querySelector<HTMLElement>(
-          ":scope > .k2-bar-end :is(button, a[href], input, [tabindex]):not([tabindex='-1'], :disabled)",
-        );
-        if (first) return first.focus();
+        const inSight = (element: HTMLElement) => element.getClientRects().length > 0 && !element.closest("[inert], [hidden]");
+        const takes = (element: HTMLElement) => {
+          element.focus();
+          return document.activeElement === element;
+        };
+        const boxes = part === "box" ? [...bar.querySelectorAll<HTMLElement>(":scope > .k2-bar-start input[type='checkbox']")] : [];
+        const filters = [
+          ...bar.querySelectorAll<HTMLElement>(
+            ":scope > .k2-bar-end :is(button, a[href], input, select, textarea, [tabindex]):not([tabindex='-1'], :disabled)",
+          ),
+        ];
+        if ([...boxes, ...filters].filter(inSight).some(takes)) return;
         bar.tabIndex = -1;
         bar.focus();
       },
@@ -1132,7 +1141,14 @@ export const StatusRow = (props: StatusRowProps) => {
       data-selecting={selection() ? "" : undefined}
       ref={bar}
       onFocusIn={(event) => {
-        deedFocused = event.target instanceof Element && !!event.target.closest(".k2-status-acts, .k2-status-clear, .k2-bar-fold");
+        const target = event.target instanceof Element && bar?.hasAttribute("data-selecting") ? event.target : null;
+        focused = !target
+          ? undefined
+          : target.matches(".k2-bar-start input[type='checkbox']")
+            ? "box"
+            : target.closest(".k2-status-acts, .k2-status-clear, .k2-bar-fold")
+              ? "deed"
+              : undefined;
       }}
     >
       <Show when={selection()} fallback={<Plain />}>

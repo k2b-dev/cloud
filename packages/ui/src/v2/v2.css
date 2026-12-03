@@ -7520,6 +7520,10 @@
 /* The actions stand in the end as its own parts (the fold reads them so). Before the bar's first fit (the server's
    picture, a page not yet alive) they are one line of their own, and the ones without room wrap out of sight: only
    whole actions show, and none lies over the way out. */
+/* the row's filters and marks while a selection stands: kept, out of sight and out of reach (`inert`) */
+.k2-ui .k2-bar[data-status-row] > .k2-status-held {
+  display: none;
+}
 .k2-ui .k2-bar[data-selecting] > .k2-bar-end > .k2-status-acts {
   display: contents;
   /* the fold reads the gap between parts of one line from their parent: the end's own */
