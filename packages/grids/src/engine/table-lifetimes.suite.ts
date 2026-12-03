@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { describe, expect, spyOn, test } from "bun:test";
 import { GridsBase, importBase } from "./base";
 import { anna, frozenClock } from "./engine.test-fixture";
 import type { Table } from "./model";
@@ -98,10 +99,57 @@ export function tableLifetimesSuite(host: Host) {
       expect(await auditTableIdentity(base.store, "entry", Number(audit!.id) + 1)).toBeNull();
       const empty = await tableLifetimes(base.store, { after: "ffffffff-ffff-4fff-8fff-ffffffffffff" });
       expect(empty).toEqual({ complete: true, entries: [], next: null });
-      const plan = await base.store.query(`EXPLAIN QUERY PLAN SELECT id, last_audit_id FROM grids_table_lifetimes
-        WHERE name = 'entry' AND first_audit_id <= 1 AND (last_audit_id IS NULL OR last_audit_id >= first_audit_id)
-        ORDER BY first_audit_id DESC LIMIT 1`);
-      expect(plan.map((row) => String(row.detail)).join(" ")).toContain("grids_table_lifetimes_audit");
+      // rsql only accepts SELECT on its read endpoint; pin the shared SQLite plan on the native host.
+      if (host.kind === "memory") {
+        const plan = await base.store.query(`EXPLAIN QUERY PLAN SELECT id, last_audit_id FROM grids_table_lifetimes
+          WHERE name = 'entry' AND first_audit_id <= 1 AND (last_audit_id IS NULL OR last_audit_id >= first_audit_id)
+          ORDER BY first_audit_id DESC LIMIT 1`);
+        expect(plan.map((row) => String(row.detail)).join(" ")).toContain("grids_table_lifetimes_audit");
+      }
+    });
+
+    test("bounded incarnation readers each use one store query", async () => {
+      const base = await fresh();
+      const record = await base.insert(anna, "entry", { title: "Measured" });
+      const [audit] = await base.audit("entry", record);
+      const queries = spyOn(base.store, "query");
+      try {
+        await tableLifetimes(base.store, { limit: 1 });
+        expect(queries).toHaveBeenCalledTimes(1);
+        await activeTableIdentity(base.store, "entry");
+        expect(queries).toHaveBeenCalledTimes(2);
+        await auditTableIdentity(base.store, "entry", Number(audit!.id));
+        expect(queries).toHaveBeenCalledTimes(3);
+      } finally {
+        queries.mockRestore();
+      }
+    });
+
+    test("import refuses incomplete, overlapping or mismatched declared provenance", async () => {
+      const base = await fresh();
+      await base.insert(anna, "entry", { title: "Attributed" });
+      const original = await base.store.exportFile();
+      const variants = [
+        "DROP TABLE grids_table_lifetimes",
+        "DELETE FROM grids_table_lifetimes",
+        "UPDATE grids_table_lifetimes SET first_audit_id = 2",
+        "INSERT INTO grids_table_lifetimes SELECT '00000000-0000-4000-8000-000000000001', name, first_audit_id, 1 FROM grids_table_lifetimes",
+      ];
+      for (const sql of variants) {
+        const db = Database.deserialize(original);
+        let file: Uint8Array;
+        try {
+          db.run("DROP TRIGGER grids_table_lifetimes_no_delete");
+          db.run("DROP TRIGGER grids_table_lifetimes_close");
+          db.run(sql);
+          file = db.serialize();
+        } finally {
+          db.close();
+        }
+        await expect(importBase(host, `identity_bad${serial++}`, file, frozenClock(), { bytes: 64 * 1024 * 1024 })).rejects.toMatchObject({
+          code: "import",
+        });
+      }
     });
 
     test("legacy provenance stays unknown while new writes have a stable incarnation", async () => {
@@ -124,6 +172,34 @@ export function tableLifetimesSuite(host: Host) {
         bytes: 64 * 1024 * 1024,
       });
       expect((await tableLifetimes(imported.store)).complete).toBe(false);
+    });
+
+    test("a preview upgrade uses the current schema after a stale opening read", async () => {
+      const base = await fresh();
+      const previous = structuredClone(base.schema);
+      await change(base, [table, { ...table, name: "later" }]);
+      await base.store.transaction([
+        { sql: "DROP TABLE grids_table_lifetimes" },
+        { sql: "DELETE FROM grids_meta WHERE key = 'table_lifetimes'" },
+      ]);
+      const query = base.store.query.bind(base.store);
+      let first = true;
+      const stale = spyOn(base.store, "query").mockImplementation(async (sql, params) => {
+        const rows = await query(sql, params);
+        if (first) {
+          first = false;
+          rows[0]!.value = JSON.stringify(previous);
+        }
+        return rows;
+      });
+      try {
+        const opened = await GridsBase.open(base.store, frozenClock());
+        expect(opened.schema.tables.map((entry) => entry.name)).toEqual(["entry", "later"]);
+        expect(await activeTableIdentity(opened.store, "later")).toMatch(/^[a-f0-9-]{36}$/);
+        expect((await tableLifetimes(opened.store)).complete).toBe(false);
+      } finally {
+        stale.mockRestore();
+      }
     });
 
     test("caller SQL cannot rewrite incarnations and metadata deletion cannot erase the catalog", async () => {

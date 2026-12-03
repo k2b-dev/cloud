@@ -10,6 +10,7 @@ Bases as SQLite files in rsql. Plan: `cloud-dev/grids-sqlite` (slice 1). No rout
 | `ddl.ts` | Tables, `grids_*` tables and generated triggers from metadata |
 | `base.ts` | `GridsBase`: write path, finalise, reversal, schema change, export and import |
 | `store.ts` | The seam: one base = atomic transactions plus export, import, duplicate |
+| `table-lifetimes.ts` | Stable table incarnation UUIDs and indexed historical attribution |
 | `memory-store.ts`, `rsql-store.ts` | SQLite in process (tests), rsql through `@k2b/rsql` |
 
 Rules that hold here:
@@ -23,6 +24,7 @@ Rules that hold here:
 - Exact numbers stay bounded (stdlib decimal review): formula and rule trees at most 8 levels and 64 nodes, cell numbers are safe integers, sums add stored rounded values, rounding only half-up, half-even and toward-zero.
 - A write based on an older read is refused (`revision`); conflicts that INSERT OR REPLACE would resolve by deleting are refused.
 - Record IDs outlive deletion, table recreation and restores. `insert` allocates above the live, audit and restore maxima in its one statement. A raw `tx` insert must also choose a fresh ID; `record_id` refuses a historical ID or SQLite's automatic choice when it would reuse one. The restore carries a base-wide high-water mark, so new record IDs may have gaps. Opening an older preview file installs the generated guard before it can accept writes.
+- Table names may return after removal, but incarnation UUIDs never do. Backup, restore and import preserve the lifetime catalog; older preview history remains explicitly partial. Retention uses base ID plus incarnation UUID, never a table name alone. Each catalog reader uses one query; pages contain at most 1000 entries. See the Grids table incarnations reference.
 
 Tests: `engine.test.ts` runs the suites (`*.suite.ts`) against SQLite in process; `engine.integration.test.ts` runs them against rsql when `CLOUD_TEST_RSQL_URL` is set. The suites need rsql 1.2.1 (triggers, FTS5, ALTER on STRICT tables, hardened import).
 

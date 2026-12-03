@@ -22,6 +22,14 @@ when opened. Installation blocks old writers until the generated guards are
 ready; an interrupted installation resumes on the next open. An ordinary
 open remains one storage read.
 
+New snapshots preserve the table-incarnation catalog and record their own
+creation time. Older preview history has explicitly incomplete attribution;
+older backup copies may have no creation stamp. Retention guards must preserve
+objects whose provenance or age cannot be established. See
+[table incarnations](../reference/grids-table-incarnations.md) for the paged
+inventory contract. Table removal and recreation never carry a previous
+incarnation's policy to the new table merely because its name matches.
+
 Orphan collection and backup cleanup preserve trashed bases. Keep them in
 capacity planning and backups. SQLite exports include record trash and the
 base's attachment chunks; rebuilding an import keeps those records deleted.

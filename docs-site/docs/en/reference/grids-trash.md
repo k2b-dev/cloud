@@ -100,9 +100,16 @@ already started.
 The retention module binds `installPurgeGuard` from `v2/trash-contracts.ts`
 during startup. Its `PurgeGuard` receives a target
 `{ kind: "base", baseId, operation? }` or
-`{ kind: "record", baseId, table, recordId }` and `{ tx, caller? }`, and
+`{ kind: "record", baseId, table, tableId, recordId, revision, deletion }`
+and `{ tx, caller? }`, and
 returns `Promise<Result<void, ServiceError>>`. Base operations distinguish
 `backup_restore` and `backup_cleanup`; an omitted operation means purge.
+Base purge also carries the checked deletion stamp. All base operations
+provide the paginated contents inventory described in
+[table incarnations](./grids-table-incarnations.md). A record's `tableId` is
+its engine incarnation UUID, not the route name. The guard consumes inventory
+readers while the same transaction holds the lock; incomplete provenance
+cannot authorize destruction.
 Background cleanup has no request caller and an installed guard still checks
 holds. A missing caller never bypasses an installed guard. When the retention
 module has not installed a guard, backup restoration and cleanup remain

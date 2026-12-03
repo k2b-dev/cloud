@@ -167,7 +167,7 @@ export class PlatformHost implements Host {
         object,
         // The original object was made with its directory. Copies need their own creation stamp.
         createdAt: object === id ? createdAt : typeof meta?.snapshot_at === "string" ? meta.snapshot_at : null,
-        complete: meta?.provenance === "1",
+        complete: meta?.provenance === "1" && Boolean(meta.catalog),
         tables: (page?: { after?: string; limit?: number }) =>
           meta?.catalog ? tableLifetimes(store, page) : Promise.resolve({ complete: false, entries: [], next: null }),
       });

@@ -34,7 +34,7 @@ import { compute, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, readTime, stored, type Table } from "./model";
 import { parseSchema } from "./schema";
 import { type BaseStore, GRIDS_QUERY_BYTES, GridsDbError, type Host, type Statement } from "./store";
-import { beginTableLifetime, tableLifetimeDdl } from "./table-lifetimes";
+import { backfillTableLifetimes, beginTableLifetime, tableLifetimeDdl } from "./table-lifetimes";
 import { decodeTrash, type TrashedRow, trashInstallGuard, trashTables } from "./trash";
 
 export type Actor = { id: string };
@@ -99,7 +99,7 @@ export class GridsBase {
     if (row.retired) throw new GridsDbError("the base moved to another generation", "moved");
     // A base made before the guards existed gets them before its first write.
     if (!row.guarded) await store.transaction([{ sql: schemaGuard("IF NOT EXISTS ") }, { sql: retiredGuard("IF NOT EXISTS ") }]);
-    const schema = parseSchema(JSON.parse(String(row.value)));
+    let schema = parseSchema(JSON.parse(String(row.value)));
     if (Number(row.identities) !== schema.tables.length) {
       // Older preview files get the same generated guard; the ordinary open remains one read.
       const guards = schema.tables.map((table) => ({ sql: recordIdGuard(table.name, "IF NOT EXISTS ") }));
@@ -146,12 +146,13 @@ export class GridsBase {
       await store.transaction(
         tableLifetimeDdl.map((sql) => ({ sql: sql.replace(/^CREATE (TABLE|INDEX|UNIQUE INDEX|TRIGGER) /, "CREATE $1 IF NOT EXISTS ") })),
       );
-      const statements = schema.tables.map((t) => beginTableLifetime(t.name, AUDIT_ID));
-      for (let at = 0; at < statements.length; at += 100) await store.transaction(statements.slice(at, at + 100));
       await store.transaction([
+        backfillTableLifetimes(AUDIT_ID),
         { sql: "INSERT INTO grids_meta (key, value) VALUES ('table_lifetimes', 'partial') ON CONFLICT (key) DO NOTHING" },
         { sql: "DELETE FROM grids_meta WHERE key = 'identity_install'" },
       ]);
+      const [current] = await store.query("SELECT value FROM grids_meta WHERE key = 'schema'");
+      schema = parseSchema(JSON.parse(String(current?.value)));
     }
     return new GridsBase(store, schema, clock);
   }
@@ -974,12 +975,12 @@ export async function rebuildImport(
           }
           out.run("INSERT INTO grids_meta (key, value) VALUES ('table_lifetimes', 'partial')");
         }
-        const activeNames = new Set(
-          out
-            .query<Row, []>("SELECT name FROM grids_table_lifetimes WHERE last_audit_id IS NULL")
-            .all()
-            .map((row) => String(row.name)),
-        );
+        const activeNames = new Set<string>();
+        for (const row of out.query<Row, []>("SELECT name FROM grids_table_lifetimes WHERE last_audit_id IS NULL").iterate()) {
+          activeNames.add(String(row.name));
+          if (activeNames.size > schema.tables.length)
+            throw new GridsDbError("imported active table incarnations do not match the schema", "import");
+        }
         if (activeNames.size !== schema.tables.length || schema.tables.some((table) => !activeNames.has(table.name)))
           throw new GridsDbError("imported active table incarnations do not match the schema", "import");
         if (src.query("SELECT name FROM sqlite_schema WHERE name = 'grids_trash'").get()) {

@@ -35,6 +35,14 @@ export const beginTableLifetime = (name: string, auditId: string): Statement => 
   params: [name, name],
 });
 
+/** Preview upgrades derive names in their closing transaction, including concurrent installers. */
+export const backfillTableLifetimes = (auditId: string): Statement => ({
+  sql: `INSERT INTO grids_table_lifetimes (id, name, first_audit_id)
+    SELECT ${uuid}, json_extract(t.value, '$.name'), ${auditId}
+    FROM json_each((SELECT value FROM grids_meta WHERE key = 'schema'), '$.tables') t
+    WHERE NOT EXISTS (SELECT 1 FROM grids_table_lifetimes WHERE name = json_extract(t.value, '$.name') AND last_audit_id IS NULL)`,
+});
+
 /** Read the engine incarnation, never the UI's route key, while the service holds its base lock. */
 export async function activeTableIdentity(store: BaseStore, name: string): Promise<string> {
   const [row] = await store.query("SELECT id FROM grids_table_lifetimes WHERE name = ? AND last_audit_id IS NULL", [name]);
