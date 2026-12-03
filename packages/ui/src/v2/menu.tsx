@@ -308,6 +308,59 @@ const Entries = (props: { level: MenuLevelParts; entries: readonly MenuEntry[]; 
   );
 };
 
+/** How many columns of sections a window of `width` px has room for: 196 px each, 8 apart, inside 8 px and its edge. */
+const columnsIn = (width: number) => Math.floor((width - 16 - 18 + 8) / 204);
+
+/**
+ * A menu in columns holds only sections: entries that stand on their own (a bar's folded buttons, deeds between
+ * lines) become a section without a heading, and the lines between sections give way to the rows' line.
+ */
+const inSections = (entries: readonly MenuEntry[]): MenuEntry[] => {
+  const out: MenuEntry[] = [];
+  let loose: MenuItem[] = [];
+  const close = () => {
+    if (loose.length) out.push({ title: "", items: loose });
+    loose = [];
+  };
+  for (const entry of entries) {
+    if (entry === "separator") close();
+    else if (isSection(entry)) {
+      close();
+      out.push(entry);
+    } else loose.push(entry);
+  }
+  close();
+  return out;
+};
+
+/**
+ * In a menu of columns, Left and Right move to the entry at the same place in the section beside (the nearest one
+ * where that section is shorter); an entry that opens a submenu keeps the arrow for its submenu. Right to left turns
+ * them round. Up and Down stay with core: they walk the entries in their order.
+ */
+const acrossColumns = (event: KeyboardEvent) => {
+  if ((event.key !== "ArrowLeft" && event.key !== "ArrowRight") || event.altKey || event.ctrlKey || event.metaKey) return;
+  const entry = event.target instanceof Element ? event.target.closest<HTMLElement>(".k2-mi") : null;
+  const group = entry?.closest<HTMLElement>(".k2-mgroup");
+  const menu = group?.parentElement;
+  if (!entry || !group || !menu || entry.getAttribute("aria-haspopup") === "menu") return;
+  const groups = [...menu.querySelectorAll<HTMLElement>(":scope > .k2-mgroup")];
+  const forward = (event.key === "ArrowRight") !== (getComputedStyle(menu).direction === "rtl");
+  const beside = groups[groups.indexOf(group) + (forward ? 1 : -1)];
+  if (!beside) return;
+  const entries = (of: HTMLElement) => [...of.querySelectorAll<HTMLElement>(".k2-mi")].filter((each) => each.closest(".k2-mgroup") === of);
+  // the place in the section beside, by every entry; a disabled one gives way to the next one that can be chosen, else
+  // the one before
+  const at = entries(group).indexOf(entry);
+  const there = entries(beside);
+  const open = (each: HTMLElement) => each.getAttribute("aria-disabled") !== "true";
+  const place = Math.min(at, there.length - 1);
+  const target = there.slice(place).find(open) ?? there.slice(0, place).reverse().find(open);
+  if (!target) return;
+  event.preventDefault();
+  target.focus();
+};
+
 /**
  * A section: its heading names the group for assistive technology too. A choice is a radio group of core: arrows walk
  * it, the chosen one is `aria-checked`, choosing closes the menu.
@@ -616,44 +669,21 @@ const MenuRoot = (incoming: MenuRootProps) => {
   onMount(() => {
     if (fold && trigger && iconOnly() && props.icon === undefined && !props.hosted) onCleanup(fold.offer(trigger));
   });
-  // a menu in columns loads what lays them out as it is made (`menu-columns.ts`); until then, or if it fails to load, it
-  // is one list. It follows the window's width from then on: a window that narrows takes columns away. Only in the
-  // browser: a server's render never listens, also where a test gave it a `window` for a while.
-  const [room, setRoom] = createSignal(Number.POSITIVE_INFINITY);
-  const [kit, setKit] = createSignal<typeof import("./menu-columns")>();
-  onMount(() => {
-    if (!props.columns) return;
-    let stop: (() => void) | undefined;
-    let gone = false;
-    onCleanup(() => {
-      gone = true;
-      stop?.();
-    });
-    void import("./menu-columns").then(
-      (loaded) => {
-        if (gone) return;
-        stop = loaded.followRoom(setRoom);
-        setKit(() => loaded);
-      },
-      () => {},
-    );
-  });
   const items = (): readonly MenuEntry[] => {
     const folded = fold && trigger && fold.host() === trigger ? fold.entries() : [];
     const all: readonly MenuEntry[] = folded.length ? [...folded, "separator", ...props.items] : props.items;
-    const laid = kit();
     // the menu's own `columns`, not the count the window has room for: a resize changes only the layout and the rows,
     // so every entry keeps its element and the focus stays
-    return asked() === 0 || !laid ? all : laid.inSections(all);
+    return asked() === 0 ? all : inSections(all);
   };
   const [align, setAlign] = createSignal<"start" | "end">("end");
   // Where the popup opens, as plain reads: the behaviour reads these props from its key handlers, outside any owner,
   // and a condition written in the JSX would make a memo there on every read.
-  // sections side by side: 2 to 4 columns, as many as the window has room for, else one
+  // sections side by side: 2 to 4 columns, as many as the window has room for when the menu opens, else one
+  const [room, setRoom] = createSignal(Number.POSITIVE_INFINITY);
   const asked = () => (props.columns && props.columns >= 2 ? Math.min(4, Math.round(props.columns)) : 0);
   const columns = () => {
-    const laid = kit();
-    const fit = laid ? Math.min(asked(), laid.columnsIn(room())) : 0;
+    const fit = Math.min(asked(), columnsIn(room()));
     return fit >= 2 ? fit : undefined;
   };
   const popup = () =>
@@ -680,10 +710,22 @@ const MenuRoot = (incoming: MenuRootProps) => {
     presentation: phone() && !props.keepFocus ? "sheet" : "popover",
     ...(props.keepFocus ? { modal: false } : {}),
     onOpenChange: (open: boolean) => {
-      if (open) setAlign(alignTo(trigger));
-      else setQuiet(false);
+      if (!open) {
+        setQuiet(false);
+        return;
+      }
+      setAlign(alignTo(trigger));
+      if (props.columns && typeof window !== "undefined") setRoom(window.innerWidth);
     },
   }));
+  // a window that narrows while the menu is open takes columns away; only a menu in columns listens, and only in the
+  // browser: a server's render never listens, also where a test gave it a `window` for a while
+  onMount(() => {
+    if (!props.columns) return;
+    const resized = () => setRoom(window.innerWidth);
+    window.addEventListener("resize", resized);
+    onCleanup(() => window.removeEventListener("resize", resized));
+  });
   return (
     <>
       <level.Trigger
@@ -732,7 +774,7 @@ const MenuRoot = (incoming: MenuRootProps) => {
         {...quietPopup(quiet)}
         onKeyDown={(event: KeyboardEvent) => {
           byKeys(event);
-          if (columns() !== undefined) kit()?.acrossColumns(event);
+          if (columns() !== undefined) acrossColumns(event);
         }}
         side={popup().side}
         align={popup().align}
