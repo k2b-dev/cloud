@@ -1651,26 +1651,37 @@ suite("Files service and durable bindings", () => {
     directory("freeipa", "users/alice");
     directory("freeipa", "users/alice/Projekte");
     directory("freeipa", "users/alice/Fremd-Geheim", 999, 999, "0700");
-    for (let index = 0; index < 50; index++) directory("freeipa", `users/alice/Projekte/d-${String(index).padStart(2, "0")}`);
-    directory("freeipa", "users/alice/Projekte/zz-Fremd-Spaeter", 999, 999, "0700");
+    // three pages of 50 folders: readable ones, then only unreadable ones, then one more readable one
+    const two = (index: number) => String(index).padStart(2, "0");
+    for (let index = 0; index < 50; index++) directory("freeipa", `users/alice/Projekte/d-${two(index)}`);
+    for (let index = 0; index < 50; index++) directory("freeipa", `users/alice/Projekte/x-Fremd-${two(index)}`, 999, 999, "0700");
+    directory("freeipa", "users/alice/Projekte/y-Lesbar");
+    const names = (items: { name: string }[]) => items.map((item) => item.name);
+    const readable = Array.from({ length: 50 }, (_, index) => `d-${two(index)}`);
     const baseId = (await service.bases(testCall(actor))).items[0]!.id;
-    expect((await service.list(testCall(actor), { baseId })).items.map((item) => item.name)).toEqual(["Projekte"]);
-    // the second page of the folders holds only the unreadable one: it stays empty and ends the folders
+    expect(names((await service.list(testCall(actor), { baseId })).items)).toEqual(["Projekte"]);
+    // the middle page is filtered out entirely and still goes on to the readable one after it
     const first = await service.list(testCall(actor), { baseId, path: "Projekte", type: "directories" });
-    expect(first.items).toHaveLength(50);
+    expect(names(first.items)).toEqual(readable);
     const second = await service.list(testCall(actor), { baseId, path: "Projekte", type: "directories", after: first.next! });
-    expect(second).toMatchObject({ items: [], next: null });
+    expect(second.items).toEqual([]);
+    expect(second.next).toBeString();
+    const third = await service.list(testCall(actor), { baseId, path: "Projekte", type: "directories", after: second.next! });
+    expect(third).toMatchObject({ items: [expect.objectContaining({ name: "y-Lesbar" })], next: null });
 
-    // The callers read through the same service: the old folder page, the browser's listing API and a capability.
+    // The callers read through the same service: the browser's listing API, a capability and the old folder page.
     const shared = (await import(".")).filesService;
     const spies: { mockRestore: () => void }[] = [
       spyOn(shared, "bases").mockImplementation((call) => service.bases(call)),
       spyOn(shared, "list").mockImplementation((call, input) => service.list(call, input)),
     ];
+    const hidden = (text: string) => {
+      expect(text).not.toContain("Fremd-Geheim");
+      expect(text).not.toContain("x-Fremd-");
+    };
     try {
       const call = testCall(actor);
-      const shown: string[] = [];
-      // the browser's listing API, a later page included (rate limit and role check stand aside here)
+      // the browser's listing API, page by page (rate limit and role check stand aside here)
       const cloudServer = await import("@k2b/cloud/server");
       const pass: MiddlewareHandler = async (_c, next) => next();
       mock.module("@k2b/cloud/server", () => ({
@@ -1687,31 +1698,44 @@ suite("Files service and durable bindings", () => {
           await next();
         })
         .route("/", routes);
-      const entries = async (query: Record<string, string>) =>
-        (await api.request(`/bases/${encodeURIComponent(baseId)}/entries?${new URLSearchParams(query)}`)).text();
-      shown.push(await entries({}));
-      const firstPage = z.object({ next: z.string() }).parse(JSON.parse(await entries({ path: "Projekte", type: "directories" })));
-      shown.push(await entries({ path: "Projekte", type: "directories", after: firstPage.next }));
+      const Page = z.object({ items: z.array(z.object({ name: z.string() })), next: z.string().nullable() });
+      const entries = async (query: Record<string, string>) => {
+        const response = await api.request(`/bases/${encodeURIComponent(baseId)}/entries?${new URLSearchParams(query)}`);
+        expect(response.status).toBe(200);
+        const text = await response.text();
+        hidden(text);
+        return Page.parse(JSON.parse(text));
+      };
+      expect(names((await entries({})).items)).toEqual(["Projekte"]);
+      const apiFirst = await entries({ path: "Projekte", type: "directories" });
+      expect(names(apiFirst.items)).toEqual(readable);
+      const apiSecond = await entries({ path: "Projekte", type: "directories", after: apiFirst.next! });
+      expect(apiSecond.items).toEqual([]);
+      expect(apiSecond.next).toBeString();
+      const apiThird = await entries({ path: "Projekte", type: "directories", after: apiSecond.next! });
+      expect(apiThird).toEqual({ items: [expect.objectContaining({ name: "y-Lesbar" })], next: null });
+
       // a capability that lists the top of each storage
       const { filesCapabilities } = await import("../capabilities");
       const user = actor.kind === "user" ? actor.user : null;
-      shown.push(
-        JSON.stringify(
-          await filesCapabilities.queries["entry.search"].run(
-            { query: "", tags: [], limit: 50 },
-            {
-              actor,
-              accessSubject: call.accessSubject,
-              user: user!,
-              locale: "en",
-              requestId: "test",
-              origin: "app",
-              signal: new AbortController().signal,
-            },
-          ),
+      const listed = JSON.stringify(
+        await filesCapabilities.queries["entry.search"].run(
+          { query: "", tags: [], limit: 50 },
+          {
+            actor,
+            accessSubject: call.accessSubject,
+            user: user!,
+            locale: "en",
+            requestId: "test",
+            origin: "app",
+            signal: new AbortController().signal,
+          },
         ),
       );
-      // the old folder page, as the server renders it
+      expect(listed).toContain("Projekte");
+      hidden(listed);
+
+      // the old folder page, as the server renders it, with all three pages of the folder
       const { resolve } = await import("node:path");
       const { registerSsrTestPlugin } = await import("../../../ui/test/ssr-test-plugin");
       registerSsrTestPlugin({ dev: true, rootDir: resolve(import.meta.dir, "../.."), componentRoots: [] });
@@ -1733,17 +1757,17 @@ suite("Files service and durable bindings", () => {
           await next();
         })
         .get("/app/filesv2", ...page);
-      for (const path of ["", "Projekte"]) {
-        const response = await pages.request(`/app/filesv2?${new URLSearchParams({ base: baseId, path })}`);
+      const render = async (query: Record<string, string>) => {
+        const response = await pages.request(`/app/filesv2?${new URLSearchParams({ base: baseId, ...query })}`);
         expect(response.status).toBe(200);
-        shown.push(await response.text());
-      }
-      expect(shown.join("\n")).toContain("Projekte");
-      expect(shown.join("\n")).toContain("d-01");
-      for (const text of shown) {
-        expect(text).not.toContain("Fremd-Geheim");
-        expect(text).not.toContain("zz-Fremd-Spaeter");
-      }
+        const html = await response.text();
+        hidden(html);
+        return html;
+      };
+      expect(await render({ path: "" })).toContain("Projekte");
+      const folder = await render({ path: "Projekte", pages: "3" });
+      expect(folder).toContain("d-01");
+      expect(folder).toContain("y-Lesbar");
     } finally {
       for (const spy of spies) spy.mockRestore();
     }
