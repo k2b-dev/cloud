@@ -27,12 +27,20 @@ const splitKey = (key: string) => {
  * The sidebar of Files on v2 (cloud-dev/files-v2-mockup v4): "+", Zuletzt, Aktivität, Freigaben with the count of the
  * person's active links, the storages as a tree that loads a storage's folders when it opens, and the trash at the foot.
  */
-export function FilesNav(props: { bases: readonly BaseSummary[]; shareCount: number | null; current: FilesPlace }) {
+export function FilesNav(props: {
+  bases: readonly BaseSummary[];
+  shareCount: number | null;
+  /** A page of its own, or the open folder: the tree then shows its way down, already loaded, with it current. */
+  current: FilesPlace | { baseId: string; path: string; pages: readonly (readonly [string, { items: FileEntry[]; next: string | null }])[] };
+}) {
   const t = useStartMessages();
   const locale = useLocale();
   const label = (base: BaseSummary) => baseLabel(base, { personal: t().personal }, locale());
   // loaded folders by tree key; a Map, so no name of a folder can reach an inherited property
-  const [children, setChildren] = createSignal<ReadonlyMap<string, { items: FileEntry[]; next: string | null }>>(new Map());
+  const folder = typeof props.current === "object" ? props.current : null;
+  const [children, setChildren] = createSignal<ReadonlyMap<string, { items: FileEntry[]; next: string | null }>>(
+    new Map(folder?.pages ?? []),
+  );
   const loadFolders = async (key: string, after?: string) => {
     const { baseId, path } = splitKey(key);
     const response = await apiClient.bases[":baseId"].entries.$get({ param: { baseId }, query: { path, after, type: "directories" } });
@@ -99,6 +107,9 @@ export function FilesNav(props: { bases: readonly BaseSummary[]; shareCount: num
           tree: navTree({
             label: t().folders,
             items: tree(),
+            ...(folder
+              ? { current: treeKey(folder.baseId, folder.path), expanded: (folder.pages ?? []).map(([key]) => key) }
+              : {}),
             load: (key) => loadFolders(key),
             loadMore: (key) => {
               const next = key ? children().get(key)?.next : null;
