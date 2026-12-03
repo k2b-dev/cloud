@@ -1,6 +1,6 @@
 import { PassThrough, Readable } from "node:stream";
 import { downloadJmapEmailSource } from "./connectors/jmap";
-import type { JmapSession } from "./connectors/jmap-client";
+import { JmapError, type JmapSession } from "./connectors/jmap-client";
 import { JmapHttpError } from "./connectors/jmap-http";
 import { type JmapTransportDependencies, JmapTransportError } from "./connectors/jmap-transport";
 import { MAX_IMAP_LITERAL_BYTES } from "./connectors/source-limits";
@@ -18,11 +18,12 @@ const interrupted = (): Error => Object.assign(new Error("JMAP body download was
  *   asks for an account delta;
  * - `rate_limited`: the batch ends without an attempt and runs again after the wait;
  * - `stop`: the batch ends without an attempt and runs again later: an authentication, network,
- *   timeout, abort or Session change failure concerns the account, not this message;
+ *   timeout, abort, Session change, invalid origin, download template or redirect concerns the
+ *   account, not this message;
  * - `attempt`: the message uses one attempt, so a message the provider always refuses cannot hold
  *   back the mailbox. A server failure (5xx) also ends the batch, so its storage costs at most one
- *   message an attempt per run; a refusal (403, another 4xx, a redirect, a bad template, a response
- *   too large) lets the batch go on with the next message.
+ *   message an attempt per run; a refusal (403, another 4xx, a response too large) lets the batch
+ *   go on with the next message.
  */
 export type JmapSourceFailure =
   | { kind: "missing" }
@@ -32,6 +33,11 @@ export type JmapSourceFailure =
 
 export function classifyJmapSourceFailure(error: unknown, now: number): JmapSourceFailure {
   if (error instanceof JmapTransportError && error.code === "JMAP_SOURCE_MISSING") return { kind: "missing" };
+  if (
+    (error instanceof JmapError || error instanceof JmapTransportError) &&
+    ["JMAP_DOWNLOAD_TEMPLATE", "JMAP_ORIGIN", "JMAP_REDIRECT"].includes(error.code)
+  )
+    return { kind: "stop" };
   const failure = classifyJmapFailure(error, now);
   if (failure?.kind === "rate_limited") return failure;
   if (failure?.kind === "access_denied" || failure?.kind === "invalid") return { kind: "attempt", endsBatch: false };

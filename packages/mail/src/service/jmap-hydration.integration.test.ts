@@ -431,6 +431,26 @@ suite("JMAP body hydration", () => {
     expect((await stateOf(id))?.hydration_status, "retry: complete").toBe("complete");
   }, 30_000);
 
+  test("account unavailable: a missing origin fails visibly without an attempt and recovers after repair", async () => {
+    const s = await setup("origin missing");
+    await s.arrive([s.email("origin-missing", rfc822(`origin-missing-${suffix}`))]);
+    const id = await s.messageOf("origin-missing");
+    const before = await stateOf(id);
+    const requests = s.f.requests.length;
+    await sql`UPDATE mail.provider_connections SET jmap_origin = NULL WHERE id = ${s.connectionId}::uuid`;
+    const failure = await s.hydrate({ messageId: id }).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(codeOf(failure), "unavailable: the job must fail and retry").toBe("JMAP_ACCOUNT_UNAVAILABLE");
+    expect(failure instanceof Error && Reflect.get(failure, "reason"), "unavailable: the reason survives").toBe("origin_missing");
+    expect(await stateOf(id), "unavailable: no message attempt or claim").toEqual(before);
+    expect(s.f.requests.length, "unavailable: no provider request").toBe(requests);
+    await sql`UPDATE mail.provider_connections SET jmap_origin = ${s.f.origin} WHERE id = ${s.connectionId}::uuid`;
+    expect(await s.hydrate({ messageId: id }), "repaired: the next attempt succeeds").toEqual({ hydrated: true });
+    expect((await stateOf(id))?.hydration_status, "repaired: the reader can finish loading").toBe("complete");
+  }, 30_000);
+
   test("rotation: credentials replaced between Session and download leave the message as it was", async () => {
     const s = await setup("rotation");
     await s.arrive([s.email("rotated", rfc822(`rotated-${suffix}`))]);

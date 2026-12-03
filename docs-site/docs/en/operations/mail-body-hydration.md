@@ -58,6 +58,11 @@ and a refused login or account stops both until the connection is checked again.
 When the server has no source for a message, Mail asks the account's sync to
 check whether the message is gone.
 
+An unavailable account fails with `JMAP_ACCOUNT_UNAVAILABLE`; its reason is
+logged and the requested message's job retries with its existing backoff. Invalid
+Session origins, download templates and redirects also end the batch without
+consuming message attempts.
+
 ## Text missing from a complete message
 
 `multipart/alternative` mail can contain HTML with an empty or absent plain-text
