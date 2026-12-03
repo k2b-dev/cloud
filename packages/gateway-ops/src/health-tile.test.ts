@@ -42,6 +42,11 @@ test("the state comes first, the gateway's run as a quiet line, then the last 24
   // medium adds routes, requests and the unmatched ones, which it leaves out when there are none
   expect(draw({}, "medium").answer.widget?.note).toMatch(/ · 312 Routen · 1\.284\.551 Anfragen · 17 nicht zugeordnet$/);
   expect(draw({ unmatched: 0 }, "medium").answer.widget?.note).not.toContain("nicht zugeordnet");
+  // with every app running, medium still says how many there are, in each language
+  expect(draw({}, "medium").answer.widget?.note).toMatch(/^Gateway läuft seit .* · 24 Apps registriert · 312 Routen/);
+  const english = healthTileAnswer(health(), { locale: "en", size: "medium" });
+  expect(english.widget?.note).toMatch(/^Gateway up .* · 24 apps registered · 312 routes · 1,284,551 requests · 17 unmatched$/);
+  expect(draw({}, "small").answer.widget?.note).not.toContain("Apps");
   expect(draw({}, undefined).blocks).toEqual(draw({}, "medium").blocks);
 });
 

@@ -46,14 +46,16 @@ export const healthTileAnswer = (
       : unhealthy === 0 || options.size === "small"
         ? t.needsAttention
         : t.appsNeedAttention({ unhealthy: number(unhealthy), total: number(total) });
-  const uptime = health.uptimeMs === null ? null : t.gatewayUptimeShort({ uptime: formatDurationMs(health.uptimeMs, { locale }) });
+  const since = health.uptimeMs === null ? null : formatDurationMs(health.uptimeMs, { locale });
+  const uptime = since === null ? null : t.gatewayUptimeShort({ uptime: since });
   const note =
     uptime === null
       ? t.widgetNoRouterSnapshot({ total: number(total) })
       : options.size === "small"
         ? uptime
         : [
-            uptime,
+            // medium names how many apps run; with apps that need attention the state names them already
+            unhealthy === 0 ? t.gatewayUptime({ uptime: since!, total: number(total) }) : uptime,
             t.widgetRoutesCount({ count: number(health.routes) }),
             t.widgetRequestsCount({ count: number(health.requests) }),
             ...(health.unmatched > 0 ? [t.widgetUnmatchedCount({ count: number(health.unmatched) })] : []),
