@@ -23,7 +23,10 @@ export type BoardTile = {
   size: BoardSize;
   /** Its name in the head, such as "Heute". */
   title: string;
-  /** Where it comes from, quiet after the name, such as the app "Spaces"; a small tile on the phone leaves it out. */
+  /**
+   * Where it comes from, quiet after the name, such as the app "Spaces"; a small tile on the phone leaves it out, and
+   * a source that only repeats the name ("Wetter" from the app "Wetter") is not shown.
+   */
   source?: string;
   /** The Tabler icon of its mark. */
   icon: string;
@@ -36,6 +39,15 @@ export type BoardTile = {
   /** It has settings: "Einstellen" among its tools while the board is arranged. */
   onSettings?: () => void;
 };
+
+/**
+ * A name as compared, the same on the server and in every browser: composed Unicode, one space between words, and
+ * lower case without a locale, so no runtime's language turns "INBOX" into something else.
+ */
+const sameName = (name: string) => name.normalize("NFC").replace(/\s+/gu, " ").trim().toLowerCase();
+/** The source a tile shows: none when it only repeats the tile's name. */
+const sourceOf = (tile: BoardTile): string | undefined =>
+  tile.source && sameName(tile.source) !== sameName(tile.title) ? tile.source : undefined;
 
 export type BoardArrange = {
   /** The new order of every tile's `id`, after a drag, a keyboard move, or ← →. */
@@ -147,7 +159,7 @@ export function Board<T extends BoardTile>(incoming: BoardProps<T>) {
             data-size={current().size}
             role="group"
             aria-roledescription={t().tile}
-            aria-label={current().source ? `${current().title}, ${current().source}` : current().title}
+            aria-label={sourceOf(current()) ? `${current().title}, ${sourceOf(current())}` : current().title}
             tabindex={props.arrange ? undefined : "-1"}
             onKeyDown={(event: KeyboardEvent) => {
               if (event.target !== event.currentTarget || order.lifted() !== undefined) return;
@@ -164,9 +176,7 @@ export function Board<T extends BoardTile>(incoming: BoardProps<T>) {
               </Show>
               <Mark icon={current().icon} color={current().color} />
               <span class="k2-board-title">{current().title}</span>
-              <Show when={current().source}>
-                <span class="k2-board-source">{current().source}</span>
-              </Show>
+              <Show when={sourceOf(current())}>{(source) => <span class="k2-board-source">{source()}</span>}</Show>
               <Show when={!props.arrange && current().href}>
                 {(href) => (
                   <Link class="k2-board-go" href={href()} aria-label={t().open({ name: name() })} onNavigate={props.onNavigate}>

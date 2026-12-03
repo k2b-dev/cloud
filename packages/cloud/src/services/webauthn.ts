@@ -15,6 +15,7 @@ import { redis, sql } from "../runtime/clients";
 import { isAccountLocked } from "./account-lock";
 import { accounts } from "./accounts";
 import { AdminGuardError, withAdminTransaction } from "./accounts/admin-guard";
+import { hasReservedEmergencyUid, reservedEmergencyIdentitySql } from "./accounts/identity";
 import { audit } from "./audit";
 import { logger } from "./logging";
 import { isUniqueViolation, toPgTextArray } from "./postgres";
@@ -26,6 +27,12 @@ const REGISTRATION_CHALLENGE_PREFIX = "webauthn:registration:";
 const AUTHENTICATION_CHALLENGE_PREFIX = "webauthn:authentication:";
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const log = logger("auth:webauthn");
+const unavailableMethod = () =>
+  fail({
+    code: "SIGN_IN_METHOD_UNAVAILABLE",
+    status: 403,
+    message: "This sign-in method is unavailable for this account.",
+  });
 
 type DbPasskeyRow = {
   id: string;
@@ -139,6 +146,7 @@ export const listForUser = async (params: { userId: string }): Promise<WebAuthnP
 };
 
 export const beginRegistration = async (params: { user: User }): Promise<Result<PublicKeyCredentialCreationOptionsJSON>> => {
+  if (hasReservedEmergencyUid(params.user)) return unavailableMethod();
   const rpResult = await loadRpResult();
   if (!rpResult.ok) return rpResult;
   const rp = rpResult.data;
@@ -170,6 +178,7 @@ export const finishRegistration = async (params: {
   name: string;
   response: RegistrationResponseJSON;
 }): Promise<Result<WebAuthnPasskey>> => {
+  if (hasReservedEmergencyUid(params.user)) return unavailableMethod();
   const name = params.name.trim();
   if (!name) return fail(err.badInput("Passkey name is required."));
   if (name.length > 120) return fail(err.badInput("Passkey name must be 120 characters or fewer."));
@@ -204,10 +213,12 @@ export const finishRegistration = async (params: {
   try {
     return sql.begin(async (tx) => {
       if (params.browserSignIn.userId !== params.user.id) return fail(err.forbidden("The browser sign-in belongs to another account."));
+      await tx`SELECT id FROM auth.users WHERE id=${params.user.id}::uuid FOR NO KEY UPDATE`;
       try {
-        await requireConfirmedBrowserSignIn(tx, params.browserSignIn, (code) => {
+        const account = await requireConfirmedBrowserSignIn(tx, params.browserSignIn, (code) => {
           throw new ConfirmedBrowserSignInError(code);
         });
+        if (hasReservedEmergencyUid(account)) return unavailableMethod();
       } catch (error) {
         if (error instanceof ConfirmedBrowserSignInError) return fail({ code: error.code, status: 403, message: error.message });
         throw error;
@@ -277,7 +288,7 @@ const findCredentialForAuthentication = async (credentialId: string): Promise<Db
       c.device_type, c.backed_up, c.created_at, c.last_used_at, u.account_expires AS user_account_expires
     FROM auth.webauthn_credentials c
     JOIN auth.users u ON u.id = c.user_id
-    WHERE c.credential_id = ${credentialId}
+    WHERE c.credential_id = ${credentialId} AND NOT ${reservedEmergencyIdentitySql("u")}
     LIMIT 1
   `;
   return row ?? null;
@@ -315,6 +326,7 @@ export const finishAuthentication = async (params: {
 
   const user = await accounts.users.get({ id: row.user_id });
   if (!user) return fail(err.unauthenticated("Passkey user not found."));
+  if (hasReservedEmergencyUid(user)) return fail(err.unauthenticated("Passkey could not be verified."));
   if (user.accountExpires && new Date(user.accountExpires).getTime() <= Date.now()) {
     return fail(err.forbidden("Your account has expired. Contact an administrator."));
   }

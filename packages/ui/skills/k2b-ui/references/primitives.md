@@ -240,6 +240,10 @@ before it), `onChange`, `min`, `reset` (the default) and `max(row)` (the
 most now, such as 55 % of the row). The grip of `Workspace` and
 `Pane.Split`: a drag, the arrows (8 px, Shift 64), Home and End, and Enter or
 a double click back to `reset`. Inside `Workspace` use `Pane width` instead.
+`after` gives the width to the column after the seam, such as a preview at
+the end of a `Dialog stage`: it grows as the grip moves to the start. Keep
+the width the person chose for the next time (a cookie the page reads before
+it draws the column), so the column never jumps when it appears.
 
 ### Bar
 
@@ -510,7 +514,9 @@ link; this content rule deliberately uses only the row's link. A `Row`:
 - lead: `mark` (the thing's `Mark`: a base, a file with its thumbnail, a
   table; 24 px, 32 in a list that shows pictures of its things (a mark
   with `image` or `kind`, and the folders beside them); a row with a mark
-  is 44 px, on the phone 56 with a mark of 40), or `avatar`, or
+  is 44 px, on the phone 56 with a mark of 40; a row of two or three lines
+  among people, and in a `VirtualList` of two or three lines, leads with
+  32 at every width, its marks and people alike), or `avatar`, or
   `state: { status, label }` (a run or a job: the dot of its state, `app`
   for running, named by `label` for assistive technology), or a
   quiet `icon` for a plain place or deed (`iconColor` gives it the data
@@ -631,7 +637,7 @@ Row keys must be unique. For a repeated key, the first row wins and development 
 Unbounded rows use `VirtualList` for a list, or `Table virtual={{ restoreKey, lines? }}` for a table. Both use the same
 ui-sdk virtualizer. `VirtualList` replaces `List`/`For`: `items` is the app's flattened rows, including the server page, `rowKey` is stable,
 `label` names it, `restoreKey` is stable within the URL, `lines` matches the child `Row` (and `marked` reserves its
-one-line mark/avatar), `children(row, index)` makes only mounted rows. `group(row) => { key, label, count?, action? }` groups
+one-line mark/avatar; each row is exactly its slot, every line cut to one with "…"), `children(row, index)` makes only mounted rows. `group(row) => { key, label, count?, action? }` groups
 consecutive rows with sticky heads; `action` is one quiet text action at the end of the head's line, and a head follows a
 changed label, count or action. Every entry, a head too, is an item of the list and says where it stands among all of them. Ordinary `List` loads none of the virtualization code.
 
@@ -1482,6 +1488,15 @@ For a button whose only deed is its menu, use `Menu` with words or an
   middle; `wide` makes it 720 px for a list, a table or settings in
   sections (all chats of a project). Below 768 px a sheet from the bottom
   that a swipe down closes, `wide` or not.
+  `stage` is a whole task in columns, such as choosing files (places, a
+  folder, the file in focus): 1120 × 720 px within the window, one fixed
+  size so nothing moves while a folder opens or a preview loads. A column
+  the person widens (a preview at the end) gets a `Seam` with `after`. Its children lay out their columns themselves in one
+  element that fills the body; each column scrolls on its own, and head and
+  foot carry their clear line. On the phone the sheet takes the window's
+  height. `status` is one quiet line at the start of the foot, beside the
+  buttons, announced when it changes: what the choice holds or why the
+  main action waits ("3 Dateien · 1,5 von 25 MB").
   The first field takes the focus (on the sheet the first control that is
   no text field), else the first action of the foot; focus stays inside,
   Escape and the close button close it, focus returns to what opened it.
@@ -1618,7 +1633,15 @@ For a button whose only deed is its menu, use `Menu` with words or an
   the words' contrast), and a pressed control is filled with the ink, as the
   filled action. With `k2-floatbar-dock` the bar docks where the app area is
   narrower than 75rem: the page's surface, words and a line above it, light
-  and dark, and the variables follow. `readFloatingBars(page, parts)` from
+  and dark, and the variables follow. Put it last in a `Pane` (a child of
+  its column, no position of its own): it sticks 22 px above the column's
+  bottom in the middle (16 px and the safe area on the phone), and scrolled
+  to the end the last row stands whole above it, as with the other bars.
+  @k2b/ui's own v1 floating controls carry the class too (the Lightbox's
+  actions, zoom and pages and its paging arrows, the PDF viewer's bar), so
+  on a v2 page they wear this look and their v1 buttons its colours; on a
+  v1 page they keep their glass.
+  `readFloatingBars(page, parts)` from
   `@k2b/ui/v2/testing` checks one look, contrast and concentric corners in a
   browser test.
 - `useToast()`: call it in the component, then

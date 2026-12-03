@@ -14,18 +14,12 @@ describe("Assistant frontend contracts", () => {
   });
 
   test("keeps one hydration boundary and viewport-safe dialogs", async () => {
-    const [chatSettings, rareDialogs, preferences] = await Promise.all([
-      read("./v2/AssistantChatSettingsV2.tsx"),
-      read("./rare-dialogs.ts"),
-      read("./AssistantPrefsModals.tsx"),
-    ]);
+    const [chatSettings, rareDialogs] = await Promise.all([read("./v2/AssistantChatSettingsV2.tsx"), read("./rare-dialogs.ts")]);
 
     // The chat's settings are a v2 dialog that loads with its first press.
     expect(chatSettings).not.toContain(".island");
     expect(chatSettings).toContain('title={text("Chat Settings")}');
     expect(rareDialogs).toContain('import("./v2/AssistantChatSettingsV2")');
-    expect(preferences).not.toContain("h-[86vh]");
-    expect(preferences).toContain("dialog-fixed-frame");
   });
 
   test("keeps Projects and chat context inside the Assistant workspace", async () => {
@@ -146,55 +140,32 @@ describe("Assistant frontend contracts", () => {
   });
 
   test("frames structured memories as personalization", async () => {
-    const [preferences, activity, client] = await Promise.all([
-      read("./AssistantPrefsModals.tsx"),
-      read("./AssistantMemoryLearningActivity.tsx"),
+    const [page, tabs, activity, client] = await Promise.all([
+      read("./v2/AssistantPrefsV2.tsx"),
+      read("./v2/assistant-prefs-tabs.port.tsx"),
+      read("./v2/AssistantLearningActivityV2.tsx"),
       read("../api/client.ts"),
     ]);
 
-    expect(preferences).toContain('title={text("Personalization")}');
-    expect(preferences).toContain("Facts, preferences, and workflow defaults Gustav may carry into future conversations.");
-    expect(preferences).toContain("Search personalization");
-    expect(preferences).toContain("Add personalization");
-    expect(preferences).toContain('variant="input"');
-    expect(preferences).not.toContain("suffix={");
-    expect(preferences).toContain("Use in Gustav chats");
-    expect(preferences).toContain("Learn from private chats");
-    expect(preferences).toContain('title={text("Saved personalization")}');
-    expect(preferences).toContain("hasSavedPersonalization");
-    expect(preferences).toContain('state="empty"');
-    expect(preferences).toContain('title={text("No personalization yet")}');
-    expect(preferences).toContain("SettingsPanelFooter");
-    expect(preferences).toContain("confirmDiscardIfDirty");
-    expect(preferences).toContain("SettingsCollection.Item.Actions");
-    expect(preferences).toContain('class="font-medium text-[var(--k2b-action)]">{text("Pinned")}</span>');
-    expect(preferences).toContain('memory.priority === "pinned" ? "ti ti-xbox-x" : "ti ti-pin"');
-    expect(preferences).toContain('label={text("Go to source")}');
-    expect(preferences).toContain('icon="ti ti-arrow-up-right"');
-    expect(preferences).not.toContain("<Link href={assistantConversationHref");
-    expect(preferences).toContain("openAssistantMemoryLearningActivity");
+    expect(page).toContain('label: text("Personalization")');
+    expect(page).toContain("createPersonalization()");
+    expect(page).toContain("openLearningActivity");
+    expect(page).toContain("<UnsavedBar");
+    expect(page).toContain("confirmDiscardIfDirty");
+    // Adding, editing and deleting an entry ask in v2 dialogs, never in v1's prompts.
+    expect(tabs).toContain('"Add personalization"');
+    expect(tabs).toContain('"Edit personalization"');
+    expect(tabs).toContain("<Dialog");
+    expect(tabs).toContain("danger: true");
+    expect(tabs).not.toContain("prompts.");
+    expect(tabs).toContain("maxLength={MEMORY_MAX_CHARS}");
     expect(activity).toContain("Personalization learning activity");
     expect(activity).toContain("Repeated workflow");
     expect(activity).toContain("Cloud resource");
-    expect(activity).toContain("View learning run details");
-    expect(activity).toContain("<DataTable");
+    expect(activity).toContain("Learning run details");
+    expect(activity).toContain("<List");
+    expect(activity).not.toContain("<Table");
     expect(client).toContain("listMemoryLearningRuns");
-    expect(preferences).not.toContain("Find personalization");
-    expect(preferences).toContain("System prompt");
-    expect(preferences).not.toContain("Custom instructions");
-    expect(preferences).not.toContain("PanelDialog");
-    expect(preferences).toContain('{ title: assistantBrowserText("Add personalization"), icon: "ti ti-user-cog", size: "large" }');
-    expect(preferences).toMatch(/title: text\("Edit personalization"\),\s+size: "large",\s+confirmText: text\("Save"\)/);
-    expect(preferences).toMatch(/default: memory\.content,\s+multiline: true,\s+lines: 8/);
-    expect(preferences).toContain('<Button variant="ghost" loading={busyId() === "new"}');
-    expect(preferences).toContain("lines={8}");
-    expect(preferences).toContain('class="grid gap-1"');
-    expect(preferences).toContain('if (kind === "workflow") return "ti ti-route"');
-    expect(preferences).toContain("<Dropdown.Root");
-    expect(preferences).toContain('label: text(memory.priority === "pinned" ? "Unpin" : "Pin")');
-    expect(preferences).toContain('{ label: text("Delete"), icon: "ti ti-trash", variant: "danger"');
-    expect(preferences).toContain("Pin");
-    expect(preferences).not.toContain("Forget personalization");
     expect(client).toContain("createMemory");
     expect(client).toContain("updateMemory");
     expect(client).toContain("deleteMemory");
@@ -203,14 +174,13 @@ describe("Assistant frontend contracts", () => {
 
   test("keeps shared Skills in Personalization with one replaceable editor frame", async () => {
     const [preferences, skills, files, client] = await Promise.all([
-      read("./AssistantPrefsModals.tsx"),
+      read("./v2/AssistantPrefsV2.tsx"),
       read("./AssistantSkillsSettings.tsx"),
       read("./assistant-skill-files.ts"),
       read("../api/client.ts"),
     ]);
 
-    expect(preferences).toContain('id="skills"');
-    expect(preferences).not.toContain("<SettingsModal.Group");
+    expect(preferences).toContain('id: "skills"');
     expect(preferences).toContain("skillEditor()");
     expect(preferences).toContain("<AssistantSkillEditor");
     expect(skills).toContain("<NoticeCard");
@@ -235,7 +205,6 @@ describe("Assistant frontend contracts", () => {
     expect(skills).toContain('class="min-h-[18rem] flex-1"');
     expect(skills).toContain("                fill\n");
     expect(skills).not.toContain('<PanelDialog surface="floating">');
-    expect(preferences).toContain("rounded-[var(--ui-radius-frame)]");
     expect(skills).toContain('title={text("No extra info yet")}');
     expect(skills).toContain('variant="panel"');
     expect(skills).toContain('variant="input"');

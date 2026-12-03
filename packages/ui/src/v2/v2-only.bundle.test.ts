@@ -115,6 +115,8 @@ test("an island with a Workspace, a Nav and a Menu loads no tree and no menu pan
       [
         "v2/nav-tree.tsx",
         "v2/menu-panel.tsx",
+        // the other behaviours' words (sorting, moving, lists, trees); this island says only `core-messages.ts`
+        "v2/behavior/messages.ts",
         "v2/head-search.tsx",
         "v2/nav-drop.ts",
         "v2/row-drag.ts",

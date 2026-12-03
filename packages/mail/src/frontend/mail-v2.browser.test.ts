@@ -1008,6 +1008,133 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
+  // "Groß schreiben" at the end of the reply's head (on the phone in "Mehr"): the same draft moves into the large
+  // window with its text, and "Verkleinern" (the phone sheet's close) hands it back to the conversation.
+  // `MAIL_V2_SCREENSHOTS=<dir>` keeps light pictures for review.
+  for (const width of [1440, 390])
+    test(`at ${width} px "Groß schreiben" moves the typed reply into the large window and back, as the same draft`, async () => {
+      const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, width);
+      const shots = process.env.MAIL_V2_SCREENSHOTS;
+      try {
+        const api = await answerReplyApi(page);
+        // the large window's conversation: the message being answered
+        const latest = {
+          id: "MsgHist",
+          subject: "Angebot Eichenplatten – Liefertermin",
+          preview: "die 14 Platten können wir in KW 49 liefern, wenn die Bestellung bis Freitag bei uns ist.",
+          hasAttachments: false,
+          messageId: "<MsgHist@example.test>",
+          internalDate: MAIL_V2_NOW,
+          sentAt: MAIL_V2_NOW,
+          from: [{ name: "Holzwerk Brandt", address: "einkauf@holzwerk-brandt.example" }],
+          to: [{ name: "Kontakt", address: "kontakt@solberg.example" }],
+          flags: ["\\Seen"],
+          keywords: [],
+          hydrationStatus: "complete",
+          remoteAvailable: true,
+          folderId: null,
+        };
+        await page.route("**/api/mail/mailboxes/Box001/conversations/Demo01/messages**", (route) =>
+          route.fulfill({ json: { items: [latest], nextCursor: null } }),
+        );
+        await page.route("**/api/mail/mailboxes/Box001/conversations/Demo01/comments**", (route) =>
+          route.fulfill({ json: { items: [], nextCursor: null } }),
+        );
+        await page.route("**/api/mail/mailboxes/Box001/messages/MsgHist", (route) =>
+          route.fulfill({
+            json: {
+              ...latest,
+              deletedOnServer: false,
+              contentType: "text/plain",
+              sizeBytes: 2048,
+              replyTo: [],
+              cc: [],
+              plainText: `Guten Tag Frau Solberg,\n\n${latest.preview}\n\nFreundliche Grüße\nHenrik Brandt`,
+              sanitizedHtml: null,
+              forwardText: "",
+              selectedHeaders: {},
+              sourceAvailable: false,
+              mailingList: null,
+              remoteContent: { imageIds: [], allowedByRule: false, allowRules: [], sender: null, domain: null },
+              delivery: null,
+              attachments: [],
+            },
+          }),
+        );
+        const phone = width < 768;
+        if (phone) {
+          await page.getByRole("toolbar", { name: "Antworten" }).getByRole("button", { name: "Antworten" }).click();
+          const editor = page.locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]').first();
+          await editor.waitFor();
+          await editor.click();
+          await page.keyboard.type("Danke, KW 49 passt uns.");
+        } else await openReply(page, "Danke, KW 49 passt uns.");
+        const reply = page.locator('[data-k2-part="Canvas"] [data-k2-part="Composer"]');
+        await reply.locator('[contenteditable="true"]').first().getByText("Danke, KW 49 passt uns.").waitFor();
+        if (shots) await page.screenshot({ path: `${shots}/reply-open-light-${width}.png` });
+        if (phone) {
+          // the phone's head keeps its room for the recipient: the deed waits in "Mehr"
+          expect(await reply.getByRole("button", { name: "Groß schreiben" }).count()).toBe(0);
+          await reply.getByRole("button", { name: "Mehr" }).click();
+          const entry = page.getByRole("menuitem", { name: "Groß schreiben" });
+          await entry.waitFor();
+          if (shots) {
+            await entry.scrollIntoViewIfNeeded();
+            await settled(page);
+            await page.screenshot({ path: `${shots}/reply-menu-light-${width}.png` });
+          }
+          await entry.click();
+        } else {
+          const large = reply.getByRole("button", { name: "Groß schreiben" });
+          // the hint under the pointer names the deed
+          expect(await large.getAttribute("title")).toBe("Groß schreiben");
+          await large.focus();
+          await page.keyboard.press("Enter");
+        }
+        // the window holds the draft the seed became, with the typed text; nothing was copied
+        const window = page.locator('[data-mail-compose-window="DrfNew"]');
+        await window.locator('[contenteditable="true"]').first().getByText("Danke, KW 49 passt uns.").waitFor();
+        expect(api.calls.filter((call) => call === "POST /draft-seeds/materialize")).toHaveLength(1);
+        expect(api.calls).toContain("DELETE /drafts/DrfNew/lease");
+        await page.waitForFunction(() => document.querySelector(".k2b-floating-window")?.getAttribute("data-state") === "maximized");
+        if (shots) {
+          await settled(page);
+          await page.screenshot({ path: `${shots}/large-light-${width}.png` });
+        }
+        // this tab remembers the large window and where it came from, so a reload opens it again
+        const remembered = await page.evaluate(() => JSON.parse(sessionStorage.getItem("cloud:mail:compose-windows:Box001") ?? "[]"));
+        expect(remembered).toHaveLength(1);
+        expect(remembered[0]).toMatchObject({ draftId: "DrfNew", state: "maximized", origin: "reply-box" });
+        // "Verkleinern" (the phone sheet's close) brings the draft back into the conversation's reply; the window goes
+        await page.getByRole("button", { name: phone ? "Fenster schließen" : "Verkleinern" }).click();
+        await window.waitFor({ state: "detached" });
+        expect(new URL(page.url()).searchParams.get("conversation")).toBe("Demo01");
+        await page
+          .locator('[data-k2-part="Canvas"] [data-mail-reply-box="mail"] [contenteditable="true"]')
+          .first()
+          .getByText("Danke, KW 49 passt uns.")
+          .waitFor();
+        expect(api.calls.filter((call) => call === "POST /draft-seeds/materialize")).toHaveLength(1);
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+  test(`"Groß schreiben" of the resting reply starts the reply straight in the large window`, async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
+    try {
+      const api = await answerReplyApi(page);
+      await page.locator('[data-k2-part="Composer"]').getByRole("button", { name: "Groß schreiben" }).click();
+      await page.locator('[data-mail-compose-window="DrfNew"] [contenteditable="true"]').first().waitFor();
+      await page.waitForFunction(() => document.querySelector(".k2b-floating-window")?.getAttribute("data-state") === "maximized");
+      expect(api.calls.filter((call) => call === "POST /draft-seeds/materialize")).toHaveLength(1);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   test("opening the reply moves nothing in its row: the mode, To, the recipient and the sender keep their place", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
     try {

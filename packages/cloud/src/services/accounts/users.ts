@@ -514,6 +514,8 @@ export const update = async (params: { actor?: AuditActor; id: string; data: Upd
   }
 
   if (params.data.ipa) {
+    if (hasReservedEmergencyUid(user) && params.data.ipa.sshPublicKeys !== undefined)
+      return { ok: false, code: "SIGN_IN_METHOD_UNAVAILABLE", error: "This sign-in method is unavailable for this account.", status: 403 };
     return { ok: false, error: "IPA-only fields can only be updated for IPA-backed users", status: 400 };
   }
 

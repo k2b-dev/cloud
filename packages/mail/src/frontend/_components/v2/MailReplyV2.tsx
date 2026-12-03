@@ -52,6 +52,13 @@ export function createMailV2Reply(props: {
   const [writing, setWriting] = createSignal(data().conversationDrafts.some((draft) => draft.intent !== "new"));
   createEffect(on(props.request, () => setWriting(true), { defer: true }));
   const start = () => setWriting(true);
+  // "Groß schreiben" at rest starts the reply and hands it to the large window as soon as the reply can write.
+  let startLarge = false;
+  const takeStartLarge = () => {
+    const asked = startLarge;
+    startLarge = false;
+    return asked;
+  };
   // Reply, Reply all and Forward of the menus reach Mail's reply box as v1's reader does (`MailReplyBoxApi.open`). The
   // box mounts when writing starts and registers at once; a request made before waits for it.
   let box: MailReplyBoxApi | null = null;
@@ -134,7 +141,7 @@ export function createMailV2Reply(props: {
     return more.length > 0 ? `${first} +${more.length}` : (first ?? "");
   };
   const frame: MailReplyFrame = {
-    render: (parts) => <MailReplyFrameV2 parts={parts} text={props.text()} />,
+    render: (parts) => <MailReplyFrameV2 parts={parts} text={props.text()} startLarge={takeStartLarge} />,
     placeholder: () => props.text().writeReply({ name: toLabel() }),
     pending: () => rest(),
     blocked,
@@ -170,6 +177,15 @@ export function createMailV2Reply(props: {
           <Button variant="text" onClick={start}>
             Bcc
           </Button>
+          <Button
+            variant="ghost"
+            icon="arrows-diagonal"
+            label={mailReplyBoxMessages.resolve([locale()]).t.writeLarge}
+            onClick={() => {
+              startLarge = true;
+              start();
+            }}
+          />
         </>
       }
       placeholder={props.text().writeReply({ name: toLabel() })}

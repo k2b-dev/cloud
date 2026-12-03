@@ -55,7 +55,7 @@ export const completeConsent = async (c: Context<AuthContext>, decisionInput: z.
     !oauth.clients.validateRedirectUri(client, request.redirectUri) ||
     !oauth.clients.validateResource(client, request.resource ?? undefined, issuer) ||
     request.scopes.some((scope) => !client.scopes.includes(scope)) ||
-    !(await oauth.clients.canAuthorizeUser({ client, userId: user.id, profile: user.profile }))
+    !(await oauth.clients.canAuthorizeUser({ client, user }))
   ) {
     return refused(c, "consent_expired");
   }

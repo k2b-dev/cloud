@@ -142,6 +142,33 @@ const withMailbox = (handler: (request: Request) => Response | Promise<Response>
     },
   });
 
+test("calendar respond forwards an explicit destination Space and retry key", async () => {
+  const requests: unknown[] = [];
+  const server = withMailbox(async (request) => {
+    expect(new URL(request.url).pathname).toBe(`/api/mail/mailboxes/${MAILBOX_ID}/messages/${MESSAGE_ID}/calendar-invitation/respond`);
+    requests.push(await request.json());
+    return api({ id: DRAFT_ID });
+  });
+  servers.push(server);
+  const result = await runCli(server.url.toString(), [
+    "--json",
+    "mail",
+    "calendar",
+    "respond",
+    MESSAGE_ID,
+    "--mailbox",
+    MAILBOX_ID,
+    "--space",
+    "Space1",
+    "--status",
+    "accepted",
+    "--idempotency-key",
+    COMMAND_ID,
+  ]);
+  expect(result.exitCode).toBe(0);
+  expect(requests).toEqual([{ participationStatus: "accepted", idempotencyKey: COMMAND_ID, spaceId: "Space1" }]);
+});
+
 test("focus lists a cross-mailbox queue without resolving one mailbox", async () => {
   const requests: string[] = [];
   const page = {
