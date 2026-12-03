@@ -1,13 +1,17 @@
+import { sql } from "@k2b/cloud";
+import { hasPermission, lockAccessMutationAuthority } from "@k2b/cloud/server";
 import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
 import { z } from "zod";
 import type { GridsBase, Row } from "../engine/base";
 import type { Table } from "../engine/model";
 import { type Page, type PageQuery, tablePage } from "../engine/page";
 import { GridsDbError, type GridsErrorDetails } from "../engine/store";
-import type { BaseCaller } from "./access";
-import { openBase } from "./bases";
+import type { TrashedRow } from "../engine/trash";
+import { type BaseCaller, basePermission } from "./access";
+import { openBase, openEngine } from "./bases";
 import { notifyChanges } from "./changes";
 import { actorIdOf, people, type V2Person } from "./people";
+import { checkPurge, type TrashPage, type TrashPageInput, trashCursor, trashPage } from "./trash-contracts";
 
 /**
  * Records of a Grids v2 table. A record write checks Read or Write once per request, without a lock: what must hold
@@ -21,6 +25,7 @@ export type V2RecordPage = Page & { people: Record<string, V2Person> };
 export type V2Record = { record: Row; people: Record<string, V2Person> };
 /** A record after a write: the names come with reads, so a write costs Postgres only its permission check. */
 export type V2Written = { record: Row };
+export type TrashRecord = TrashedRow & { people: Record<string, V2Person> };
 /** A refusal; a record someone changed meanwhile comes back as it is now. */
 export type RecordRefusal = ServiceError & { current?: Row; details?: GridsErrorDetails };
 /** Options for the same atomic update that stores the fields; a number preview never reserves a number. */
@@ -30,6 +35,7 @@ export type RecordHistoryEntry = {
   at: string;
   by: V2Person;
   op: "insert" | "update" | "delete";
+  action?: "trash" | "restore" | "purge";
   /** Stored column values at that time, including fields removed since then. */
   before: Row | null;
   after: Row | null;
@@ -44,7 +50,8 @@ const tableOf = (base: GridsBase, name: string): Table | undefined => base.schem
 const personIds = (t: Table, rows: Row[]) => {
   const ids = new Set<string>();
   const add = (value: unknown) => {
-    if (typeof value === "string" && (value.startsWith("account:") || value.startsWith("service_account:"))) ids.add(value);
+    if (typeof value === "string" && (value.startsWith("account:") || value.startsWith("service_account:") || value.startsWith("group:")))
+      ids.add(value);
   };
   for (const row of rows) {
     for (const name of ["created_by", "updated_by", "finalised_by"]) add(row[name]);
@@ -67,6 +74,14 @@ function refused(error: unknown, table: Table): Result<never, RecordRefusal> {
       return fail({ code: "SCHEMA_CHANGED", message: "The table's fields changed meanwhile. Reload and try again.", status: 409 });
     case "changed":
       return fail({ code: "RECORD_CHANGED", message: "The record changed meanwhile.", status: 409 });
+    case "final_record":
+      return fail({
+        code: "FINAL_RECORD",
+        message: "Finalised records cannot be deleted. Create a reversal or counter-entry instead.",
+        status: 409,
+      });
+    case "trashed":
+      return fail(err.notFound("Base"));
     case "number_changed":
       return fail({ code: "NUMBER_CHANGED", message: "The next number changed. Read the next number and try again.", status: 409 });
     case "unavailable":
@@ -247,14 +262,13 @@ export const recordHistory = async (
     const names = await people(rows.map((row) => row.actor));
     const snapshot = (value: string | null) => (value === null ? null : Snapshot.parse(JSON.parse(value)));
     return ok({
-      entries: rows.map((row) => ({
-        id: row.id,
-        at: row.at,
-        by: names.get(row.actor)!,
-        op: row.op,
-        before: snapshot(row.before),
-        after: snapshot(row.after),
-      })),
+      entries: rows.map((row) => {
+        const before = snapshot(row.before);
+        const after = snapshot(row.after);
+        const action: RecordHistoryEntry["action"] =
+          row.op === "delete" && after?._trash ? "trash" : before?._trash ? (row.op === "insert" ? "restore" : "purge") : undefined;
+        return { id: row.id, at: row.at, by: names.get(row.actor)!, op: row.op, ...(action ? { action } : {}), before, after };
+      }),
       next: rows.length === (query.limit ?? 100) ? rows.at(-1)!.id : null,
     });
   } catch (error) {
@@ -285,4 +299,110 @@ export const deleteRecord = async (
     }
     return answer;
   }
+};
+
+export const getTrashedRecord = async (
+  baseId: string,
+  table: string,
+  record: string,
+  caller: BaseCaller,
+): Promise<Result<TrashRecord, RecordRefusal>> => {
+  if (!RECORD_ID.test(record)) return fail(err.notFound("Record"));
+  const opened = await open(baseId, table, caller, "read");
+  if (!opened.ok) return opened;
+  try {
+    const saved = await opened.data.base.getTrashed(table, Number(record));
+    return saved
+      ? ok({ ...saved, people: await named(opened.data.table, [saved.record, { created_by: saved.deletion.deletedBy }]) })
+      : fail(err.notFound("Record"));
+  } catch (error) {
+    return refused(error, opened.data.table);
+  }
+};
+
+export const listTrashedRecords = async (
+  baseId: string,
+  table: string,
+  input: TrashPageInput,
+  caller: BaseCaller,
+): Promise<Result<TrashPage<TrashRecord>, RecordRefusal>> => {
+  const page = trashPage(input, `record:${baseId}:${table}`);
+  if (!page.ok) return page;
+  const { after, limit } = page.data;
+  if (after !== undefined && (typeof after !== "number" || !Number.isSafeInteger(after) || after < 1))
+    return fail(err.badInput("Invalid trash cursor."));
+  const opened = await open(baseId, table, caller, "read");
+  if (!opened.ok) return opened;
+  try {
+    const rows = await opened.data.base.listTrashed(table, { after, limit });
+    const names = await named(
+      opened.data.table,
+      rows.flatMap((row) => [row.record, { created_by: row.deletion.deletedBy }]),
+    );
+    return ok({
+      entries: rows.map((row) => {
+        const people: Record<string, V2Person> = {};
+        for (const id of personIds(opened.data.table, [row.record, { created_by: row.deletion.deletedBy }]))
+          if (names[id]) people[id] = names[id]!;
+        return { ...row, people };
+      }),
+      next: rows.length === limit ? trashCursor(`record:${baseId}:${table}`, Number(rows.at(-1)!.record.id)) : null,
+    });
+  } catch (error) {
+    return refused(error, opened.data.table);
+  }
+};
+
+export const restoreRecord = async (
+  baseId: string,
+  table: string,
+  record: string,
+  input: { revision: number },
+  caller: BaseCaller,
+): Promise<Result<V2Written, RecordRefusal>> => {
+  if (!RECORD_ID.test(record)) return fail(err.notFound("Record"));
+  const opened = await open(baseId, table, caller, "write");
+  if (!opened.ok) return opened;
+  try {
+    await opened.data.base.restore({ id: actorIdOf(caller.actor) }, table, Number(record), { expectRevision: input.revision });
+    notifyChanges(baseId);
+    return ok({ record: (await opened.data.base.get(table, Number(record)))! });
+  } catch (error) {
+    return refused(error, opened.data.table);
+  }
+};
+
+export const purgeRecord = async (
+  baseId: string,
+  table: string,
+  record: string,
+  input: { revision: number },
+  caller: BaseCaller,
+): Promise<Result<void, RecordRefusal>> => {
+  if (!z.uuid().safeParse(baseId).success || !RECORD_ID.test(record)) return fail(err.notFound("Record"));
+  const result = await sql.begin(async (tx): Promise<Result<void, RecordRefusal>> => {
+    if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
+    const [directory] = await tx`SELECT id FROM grids.v2_bases WHERE id = ${baseId}::uuid AND deleted_at IS NULL FOR UPDATE`;
+    const permission = directory ? await basePermission(baseId, caller, tx) : "none";
+    if (permission === "none") return fail(err.notFound("Base"));
+    if (!hasPermission(permission, "admin")) return fail(err.forbidden("Permanently deleting a record needs Manage."));
+    const opened = await openEngine(baseId);
+    if (!opened.ok) return opened;
+    const t = tableOf(opened.data, table);
+    if (!t) return fail(err.notFound("Table"));
+    try {
+      const saved = await opened.data.getTrashed(table, Number(record));
+      if (!saved) return fail(err.notFound("Record"));
+      if (saved.record.revision !== input.revision)
+        return fail({ code: "RECORD_CHANGED", message: "The record changed meanwhile.", status: 409 });
+      const allowed = await checkPurge({ kind: "record", baseId, table, recordId: Number(record) }, tx, caller);
+      if (!allowed.ok) return allowed;
+      await opened.data.purge({ id: actorIdOf(caller.actor) }, table, Number(record), { expectRevision: input.revision });
+      return ok();
+    } catch (error) {
+      return refused(error, t);
+    }
+  });
+  if (result.ok) notifyChanges(baseId);
+  return result;
 };

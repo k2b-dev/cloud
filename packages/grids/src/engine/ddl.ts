@@ -2,6 +2,7 @@ import { fileHashSql, fileIndexes, fileTables, fileTableTriggers } from "./files
 import { conditionSql, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, stored, type Table } from "./model";
 import type { Statement } from "./store";
+import { DELETION_ID, restoreAllowed, tombstone, trashTables } from "./trash";
 
 /** Running numbers are never deleted by a write; only a schema change removing their table drops them (trusted). */
 export const SEQUENCES_KEEP =
@@ -57,6 +58,7 @@ export const metaTables: string[] = [
   schemaGuard(),
   retiredGuard(),
   ...fileTables,
+  ...trashTables(AUDIT_ID),
 ];
 
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
@@ -74,8 +76,8 @@ export const recordIdFloor = (table: string) =>
 export function recordIdGuard(table: string, ifNotExists = "") {
   const live = `(SELECT coalesce(max(id), 0) FROM ${q(table)})`;
   return `CREATE TRIGGER ${ifNotExists}${q(`grids_${table}_record_id`)} BEFORE INSERT ON ${q(table)} WHEN
-    (NEW.id > 0 AND NEW.id <= ${recordIdFloor(table)} AND NOT EXISTS (SELECT 1 FROM ${q(table)} WHERE id = NEW.id)) OR
-    (NEW.id = -1 AND (${live} < ${recordIdFloor(table)} OR ${live} = 9223372036854775807))
+    ((NEW.id > 0 AND NEW.id <= ${recordIdFloor(table)} AND NOT EXISTS (SELECT 1 FROM ${q(table)} WHERE id = NEW.id)) OR
+    (NEW.id = -1 AND (${live} < ${recordIdFloor(table)} OR ${live} = 9223372036854775807))) AND NOT ${restoreAllowed(table)}
     BEGIN SELECT RAISE(ABORT, 'grids:record_id'); END`;
 }
 
@@ -308,7 +310,7 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
   // Who and when: every write path must declare its actor; stamps cannot be forged.
   add(
     "ins_stamp",
-    `CREATE TRIGGER $N BEFORE INSERT ON ${T} WHEN ${actor} IS NULL OR NEW.created_by IS NOT ${actor} OR NEW.updated_by IS NOT ${actor} OR NEW.created_at IS NOT ${now} OR NEW.updated_at IS NOT ${now} BEGIN SELECT RAISE(ABORT, 'grids:stamp'); END`,
+    `CREATE TRIGGER $N BEFORE INSERT ON ${T} WHEN ${actor} IS NULL OR NEW.updated_by IS NOT ${actor} OR NEW.updated_at IS NOT ${now} OR ((NEW.created_by IS NOT ${actor} OR NEW.created_at IS NOT ${now}) AND NOT ${restoreAllowed(t.name)}) BEGIN SELECT RAISE(ABORT, 'grids:stamp'); END`,
   );
   add(
     "upd_stamp",
@@ -386,7 +388,10 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
     const expected = `(SELECT prefix || printf('%0' || width || 'd', next) FROM grids_sequences WHERE name = ${seqName})`;
     // Finalised records are locked: no update, no delete, on every write path.
     add("lock_upd", `CREATE TRIGGER $N BEFORE UPDATE ON ${T} WHEN OLD.state = 'final' BEGIN SELECT RAISE(ABORT, 'grids:locked'); END`);
-    add("lock_del", `CREATE TRIGGER $N BEFORE DELETE ON ${T} WHEN OLD.state = 'final' BEGIN SELECT RAISE(ABORT, 'grids:locked'); END`);
+    add(
+      "lock_del",
+      `CREATE TRIGGER $N BEFORE DELETE ON ${T} WHEN OLD.state = 'final' BEGIN SELECT RAISE(ABORT, 'grids:final_record'); END`,
+    );
     add(
       "ins_draft",
       `CREATE TRIGGER $N BEFORE INSERT ON ${T} WHEN NEW.state IS NOT 'draft' OR NEW.${seq} IS NOT NULL BEGIN SELECT RAISE(ABORT, 'grids:insert_final'); END`,
@@ -428,11 +433,27 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
   // Append-only audit with full before/after images, in the same transaction.
   const cols = storedColumns(t);
   const image = (row: "NEW" | "OLD") => `json_object(${cols.map((c) => `${lit(c)}, ${row}.${q(c)}`).join(", ")})`;
+  // Trash values retain their logical type even if the current schema later changes that column's type.
+  const saved = `json_object(${cols
+    .map((c) => {
+      const f = t.fields.find((field) => field.name === c);
+      const value = `OLD.${q(c)}`;
+      return `${lit(c)}, ${f?.type === "list" || (f?.type === "person" && f.multiple) ? `json(${value})` : f?.type === "boolean" ? `CASE WHEN ${value} IS NULL THEN NULL WHEN ${value} = 1 THEN json('true') ELSE json('false') END` : value}`;
+    })
+    .join(", ")})`;
   const audit = (op: string, before: string, after: string, row: "NEW" | "OLD") =>
     `INSERT INTO grids_audit (id, at, actor, table_name, row_id, op, before, after) VALUES (${AUDIT_ID}, ${now}, ${actor}, ${lit(t.name)}, ${row}.id, '${op}', ${before}, ${after});`;
-  add("audit_ins", `CREATE TRIGGER $N AFTER INSERT ON ${T} BEGIN ${audit("insert", "NULL", image("NEW"), "NEW")} END`);
+  const restored = `(SELECT ${tombstone("d")} FROM grids_trash d WHERE d.table_name = ${lit(t.name)} AND d.row_id = NEW.id AND d.deletion_id = (SELECT value FROM grids_meta WHERE key = 'trash_restore'))`;
+  add("audit_ins", `CREATE TRIGGER $N AFTER INSERT ON ${T} BEGIN ${audit("insert", restored, image("NEW"), "NEW")} END`);
   add("audit_upd", `CREATE TRIGGER $N AFTER UPDATE ON ${T} BEGIN ${audit("update", image("OLD"), image("NEW"), "NEW")} END`);
-  add("audit_del", `CREATE TRIGGER $N AFTER DELETE ON ${T} BEGIN ${audit("delete", image("OLD"), "NULL", "OLD")} END`);
+  const deleted = `(SELECT ${tombstone("d")} FROM grids_trash d WHERE d.table_name = ${lit(t.name)} AND d.row_id = OLD.id)`;
+  add(
+    "audit_del",
+    `CREATE TRIGGER $N AFTER DELETE ON ${T} BEGIN
+    INSERT INTO grids_trash (table_name, row_id, deletion_id, deleted_at, deleted_by, revision, record)
+    VALUES (${lit(t.name)}, OLD.id, ${DELETION_ID}, ${now}, ${actor}, OLD.revision + 1, json_set(${saved}, '$.revision', OLD.revision + 1));
+    ${audit("delete", image("OLD"), deleted, "OLD")} END`,
+  );
 
   // Search: one contentless FTS5 index per table, fed by triggers, including list text.
   const search = searchExpr(t);
@@ -522,7 +543,7 @@ export function bootstrap(schema: BaseSchema): Statement[] {
     for (const tr of tableTriggers(t, schema)) s.push({ sql: tr.sql });
   }
   s.push({
-    sql: `INSERT INTO grids_meta (key, value) VALUES ('format', '1'), ('files', '1'), ('schema', ?)`,
+    sql: `INSERT INTO grids_meta (key, value) VALUES ('format', '1'), ('files', '1'), ('trash', '1'), ('schema', ?)`,
     params: [JSON.stringify(schema)],
   });
   return s;

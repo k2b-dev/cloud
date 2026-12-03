@@ -33,8 +33,8 @@ Send `POST /api/grids/v2/transfers` with a fresh UUID `key`:
 Keep the returned `id`. Read `GET /api/grids/v2/transfers/:id` until its
 `status` is `ready`, then download the SQLite file from
 `GET /api/grids/v2/transfers/:id/download`. This is a consistent database
-snapshot, including its schema, records and history. It contains file
-references; attachment bytes are separate.
+snapshot, including its schema, active records, record trash, history and
+the base's attachment chunks. Import preserves trashed records as deleted.
 
 Reusing a key with identical input returns the same transfer. A key with
 different input returns 409. A completed export stays downloadable until

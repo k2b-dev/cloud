@@ -131,6 +131,7 @@ const PreviewSchema = z.object({
       steps: z.array(z.object({ kind: StepKind, table: z.string(), field: z.string().optional() })),
       destructive: z.boolean(),
       blocked: z.array(z.object({ table: z.string(), field: z.string().optional(), finalised: z.number() })),
+      trashed: z.array(z.object({ table: z.string(), records: z.number() })),
       conversions: z.array(
         z.object({
           table: z.string(),

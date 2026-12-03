@@ -131,7 +131,7 @@ export function rulesSuite(host: Host) {
       ).toBe("number");
       // Locked: no edit, no delete, also not through raw SQL.
       expect(await code(base.update(anna, "invoice", a, { issue_date: "2026-12-01" }))).toBe("locked");
-      expect(await code(base.delete(anna, "invoice", a))).toBe("locked");
+      expect(await code(base.delete(anna, "invoice", a))).toBe("final_record");
       expect(await code(base.tx(anna, [{ sql: "UPDATE invoice SET order_ref = 'x' WHERE id = ?", params: [a] }]))).toBe("locked");
     });
 

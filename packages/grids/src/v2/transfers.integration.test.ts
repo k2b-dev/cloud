@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, setSystemTime, spyOn 
 import { resolve } from "node:path";
 import { bindProcessSync, getProcessSync, sql, unbindProcessSync } from "@k2b/cloud";
 import { ServiceAccountSchema, type User } from "@k2b/cloud/contracts";
+import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { connectRsql } from "@k2b/cloud/services/rsql";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
@@ -12,6 +13,7 @@ import { bindProcessApplicationId, clearProcessApplicationId } from "../../../..
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import v2TransfersApi from "../api/v2-transfers";
+import { gridsCapabilities } from "../capabilities";
 import { GridsBase } from "../engine/base";
 import { frozenClock } from "../engine/engine.test-fixture";
 import type { BaseSchema } from "../engine/model";
@@ -91,6 +93,7 @@ describe("Grids v2 transfers", () => {
     process.env.APP_DIR = resolve(import.meta.dir, "../..");
     clearProcessApplicationId();
     bindProcessApplicationId("grids");
+    createAppEventTestHarness("grids", gridsCapabilities);
     const url = new URL(requireInfraUrl("rsql"));
     await writeKey("rsql.url", url.toString().replace(/\/+$/, ""));
     await writeKey("rsql.api_token", process.env.RSQL_API_TOKEN ?? "cloud-code-test-token");
@@ -151,11 +154,11 @@ describe("Grids v2 transfers", () => {
     const host = new PlatformHost(async () => 1_048_576);
     await GridsBase.create(host, candidate, { version: 1, tables: [] }, frozenClock());
     await sql`INSERT INTO grids.v2_transfers
-      (id, owner, subject, actor_user_id, request_key, kind, target_base_id, name, file_name,
-       max_bytes, status, candidate, run_token, expires_at)
+      (id, owner, subject, actor_id, actor_user_id, request_key, kind, target_base_id, name, file_name,
+       max_bytes, reserved_bytes, status, candidate, run_token, expires_at)
       VALUES (${id}::uuid, ${"account:" + anna.id}, ${JSON.stringify(caller.accessSubject)}::text::jsonb,
-        ${anna.id}::uuid, ${testUuid()}::uuid, 'import', ${target}::uuid, 'Expired', 'fixture.sqlite',
-        1048576, 'running', ${candidate}, ${token}::uuid, now() + interval '1 hour')`;
+        ${"account:" + anna.id}, ${anna.id}::uuid, ${testUuid()}::uuid, 'import', ${target}::uuid, 'Expired', 'fixture.sqlite',
+        1048576, 1048576, 'running', ${candidate}, ${token}::uuid, now() + interval '1 hour')`;
     const row = (await loadTransfer(id))!;
     const [{ n: before }] = await sql`SELECT count(*)::int AS n FROM auth.access WHERE user_id = ${anna.id}::uuid`;
     try {

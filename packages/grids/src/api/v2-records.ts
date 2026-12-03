@@ -61,6 +61,7 @@ const HistoryAnswer = z.object({
       at: z.string(),
       by: PersonSchema,
       op: z.enum(["insert", "update", "delete"]),
+      action: z.enum(["trash", "restore", "purge"]).optional(),
       before: RecordSchema.nullable(),
       after: RecordSchema.nullable(),
     }),
@@ -101,7 +102,7 @@ const errors = {
   404: jsonResponse(ErrorResponseSchema, "Not found, or Grids v2 is switched off"),
   409: jsonResponse(
     RecordErrorSchema.extend({ current: RecordSchema.optional() }),
-    "The record changed (with the record as it is now), the fields changed, or the base is being restored",
+    "The record or schema changed, the base is being restored, or an immutable final record refused deletion (FINAL_RECORD)",
   ),
 };
 
@@ -239,8 +240,8 @@ const v2RecordsApi = new Hono<AuthContext>()
     "/:record",
     describeRoute({
       tags: ["Grids v2:Record"],
-      summary: "Delete a record at the revision the caller saw (Write)",
-      responses: { 200: jsonResponse(z.null(), "Deleted"), ...errors },
+      summary: "Move a draft to trash at the revision the caller saw (Write)",
+      responses: { 200: jsonResponse(z.null(), "Moved to trash"), ...errors },
     }),
     v("param", RecordParam),
     v("query", z.object({ revision: z.coerce.number().int().min(0) })),

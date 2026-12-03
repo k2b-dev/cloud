@@ -24,6 +24,7 @@ import {
   FILE_HASH,
   type FileInput,
   type FileMetadata,
+  fileHashSql,
   fileIndexes,
   fileTables,
   fileTableTriggers,
@@ -33,6 +34,7 @@ import { compute, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, readTime, stored, type Table } from "./model";
 import { parseSchema } from "./schema";
 import { type BaseStore, GRIDS_QUERY_BYTES, GridsDbError, type Host, type Statement } from "./store";
+import { decodeTrash, type TrashedRow, trashInstallGuard, trashTables } from "./trash";
 
 export type Actor = { id: string };
 /** Held only by this module: statements Grids writes itself (schema changes, generated DML). */
@@ -88,9 +90,10 @@ export class GridsBase {
   /** Open an existing base: its schema is read from the file and checked like any schema from outside. */
   static async open(store: BaseStore, clock: () => string) {
     const [row] = await store.query(
-      "SELECT value, (SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name IN ('grids_context_schema', 'grids_context_retired')) = 2 AS guarded, (SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name GLOB 'grids_*_record_id') AS identities, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'retired') AS retired, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'files' AND value = '1') AS files FROM grids_meta WHERE key = 'schema'",
+      "SELECT value, (SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name IN ('grids_context_schema', 'grids_context_retired')) = 2 AS guarded, (SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name GLOB 'grids_*_record_id') AS identities, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'retired') AS retired, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'files' AND value = '1') AS files, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'trash' AND value = '1') AS trash, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'trashed') AS trashed FROM grids_meta WHERE key = 'schema'",
     );
     if (!row) throw new GridsDbError("not a Grids base", "not_found");
+    if (row.trashed) throw new GridsDbError("the base is in the trash", "trashed");
     // A retired generation is a backup now, or a restore that stopped before the switch: the caller looks again.
     if (row.retired) throw new GridsDbError("the base moved to another generation", "moved");
     // A base made before the guards existed gets them before its first write.
@@ -111,6 +114,26 @@ export class GridsBase {
       for (let at = 0; at < statements.length; at += 100) await store.transaction(statements.slice(at, at + 100));
       await store.transaction([
         { sql: "INSERT INTO grids_meta (key, value) VALUES ('files', '1') ON CONFLICT (key) DO UPDATE SET value = '1'" },
+      ]);
+    }
+    if (!row.trash) {
+      // Fence older engine handles throughout the bounded, resumable trigger installation.
+      await store.transaction([
+        { sql: trashInstallGuard.replace("CREATE TRIGGER ", "CREATE TRIGGER IF NOT EXISTS ") },
+        { sql: "INSERT INTO grids_meta (key, value) VALUES ('trash_install', '1') ON CONFLICT (key) DO NOTHING" },
+      ]);
+      await store.transaction(
+        trashTables(AUDIT_ID).map((sql) => ({ sql: sql.replace(/^CREATE (TABLE|TRIGGER) /, "CREATE $1 IF NOT EXISTS ") })),
+      );
+      for (const t of schema.tables) {
+        const changed = tableTriggers(t, schema).filter((tr) =>
+          ["record_id", "ins_stamp", "lock_del", "audit_ins", "audit_del"].some((suffix) => tr.name === `grids_${t.name}_${suffix}`),
+        );
+        await store.transaction(changed.flatMap((tr) => [{ sql: `DROP TRIGGER IF EXISTS ${q(tr.name)}` }, { sql: tr.sql }]));
+      }
+      await store.transaction([
+        { sql: "INSERT INTO grids_meta (key, value) VALUES ('trash', '1') ON CONFLICT (key) DO UPDATE SET value = '1'" },
+        { sql: "DELETE FROM grids_meta WHERE key = 'trash_install'" },
       ]);
     }
     return new GridsBase(store, schema, clock);
@@ -370,6 +393,76 @@ export class GridsBase {
     if (r!.data!.length) return;
     const [now] = await this.store.query(`SELECT revision FROM ${q(table)} WHERE id = ?`, [id]);
     throw now ? new GridsDbError("the record changed since it was read", "changed") : new GridsDbError("not found", "not_found");
+  }
+
+  async getTrashed(table: string, id: number): Promise<TrashedRow | null> {
+    this.table(table);
+    const [row] = await this.store.query("SELECT * FROM grids_trash WHERE table_name = ? AND row_id = ?", [table, id]);
+    return row ? decodeTrash(row, this.schema) : null;
+  }
+
+  async listTrashed(table: string, opts: { after?: number; limit?: number } = {}): Promise<TrashedRow[]> {
+    this.table(table);
+    const after = opts.after ?? 0;
+    const limit = opts.limit ?? PAGE;
+    if (!Number.isSafeInteger(after) || after < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > PAGE_MAX)
+      throw new GridsDbError("invalid trash page", "range");
+    return (
+      await this.store.query("SELECT * FROM grids_trash WHERE table_name = ? AND row_id > ? ORDER BY row_id LIMIT ?", [table, after, limit])
+    ).map((row) => decodeTrash(row, this.schema));
+  }
+
+  /** Restore a draft through today's input/formula/rule guards, preserving its original identity and creation stamps. */
+  async restore(actor: Actor, table: string, id: number, opts: { expectRevision: number }): Promise<void> {
+    const saved = await this.getTrashed(table, id);
+    if (!saved) throw new GridsDbError("not found", "not_found");
+    if (saved.record.revision !== opts.expectRevision) throw new GridsDbError("the record changed since it was read", "changed");
+    const t = this.table(table);
+    const input: Row = {};
+    for (const f of t.fields)
+      if (
+        stored(t, f) &&
+        f.type !== "sequence" &&
+        f.type !== "sum" &&
+        !("formula" in f && f.formula) &&
+        Object.hasOwn(saved.record, f.name)
+      )
+        input[f.name] = saved.record[f.name];
+    const row = this.encode(t, this.computeRow(t, input));
+    const cols = Object.keys(row);
+    const results = await this.write(GRIDS, actor, [
+      {
+        sql: "INSERT INTO grids_meta (key, value) SELECT 'trash_restore', deletion_id FROM grids_trash WHERE table_name = ? AND row_id = ? AND revision = ?",
+        params: [table, id, opts.expectRevision],
+      },
+      {
+        sql: `INSERT INTO ${q(table)} (id, created_at, created_by, updated_at, updated_by, revision${cols.map((c) => `, ${q(c)}`).join("")}) SELECT row_id, json_extract(record, '$.created_at'), json_extract(record, '$.created_by'), ${NOW}, ${ACTOR}, revision + 1${cols.map(() => ", ?").join("")} FROM grids_trash WHERE table_name = ? AND row_id = ? AND revision = ? RETURNING id`,
+        params: [...cols.map((c) => row[c] as string | number | null), table, id, opts.expectRevision],
+        mode: "query",
+      },
+      { sql: "DELETE FROM grids_trash WHERE table_name = ? AND row_id = ? AND revision = ?", params: [table, id, opts.expectRevision] },
+      { sql: "DELETE FROM grids_meta WHERE key = 'trash_restore'" },
+    ]);
+    if (!results[1]!.data!.length) throw new GridsDbError("the trashed record changed meanwhile", "changed");
+  }
+
+  /** Internal engine seam; the service holds the base lock and has already checked Manage, Holds and retention. */
+  async purge(actor: Actor, table: string, id: number, opts: { expectRevision: number }): Promise<void> {
+    this.table(table);
+    const results = await this.write(GRIDS, actor, [
+      {
+        sql: "INSERT INTO grids_meta (key, value) SELECT 'trash_purge', deletion_id FROM grids_trash WHERE table_name = ? AND row_id = ? AND revision = ?",
+        params: [table, id, opts.expectRevision],
+      },
+      {
+        sql: "DELETE FROM grids_trash WHERE table_name = ? AND row_id = ? AND revision = ? RETURNING row_id",
+        params: [table, id, opts.expectRevision],
+        mode: "query",
+      },
+      { sql: "DELETE FROM grids_meta WHERE key = 'trash_purge'" },
+    ]);
+    if (results[1]!.data!.length) return;
+    throw new GridsDbError("the trashed record changed meanwhile", (await this.getTrashed(table, id)) ? "changed" : "not_found");
   }
 
   /** Shorthand for update(…, { finalize: true }). */
@@ -818,11 +911,37 @@ export async function rebuildImport(
           for (const r of sel.iterate()) ins.run(...cols.map((column) => plainValue(r[column])));
         };
         copy("grids_meta", ["key", "value"]);
+        // A file cannot bring a transaction capability, a retired fence or a delivery acknowledgement with it.
+        out.run(
+          "DELETE FROM grids_meta WHERE key IN ('expect','trash_restore','trash_purge','trash_install','retired','trashed','events_sent')",
+        );
         copy("grids_context", ["id"]);
         copy("grids_sequences", ["name", "prefix", "width", "next"]);
         copy("grids_migrations", ["version", "at", "actor", "steps", "report"]);
         copy("grids_views", ["id", "table_name", "name", "kind", "config"]);
         copy("grids_audit", ["id", "at", "actor", "table_name", "row_id", "op", "before", "after"]);
+        if (src.query("SELECT name FROM sqlite_schema WHERE name = 'grids_trash'").get()) {
+          copy("grids_trash", ["table_name", "row_id", "deletion_id", "deleted_at", "deleted_by", "revision", "record"]);
+          for (const row of out.query<Row, []>("SELECT * FROM grids_trash").iterate()) {
+            const snapshot = JSON.parse(String(row.record));
+            if (
+              !schema.tables.some((t) => t.name === row.table_name) ||
+              !Number.isSafeInteger(row.row_id) ||
+              !Number.isSafeInteger(row.revision) ||
+              !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(String(row.deletion_id)) ||
+              typeof snapshot.created_at !== "string" ||
+              typeof snapshot.created_by !== "string" ||
+              typeof snapshot.updated_at !== "string" ||
+              typeof snapshot.updated_by !== "string" ||
+              Object.hasOwn(snapshot, "_trash")
+            )
+              throw new GridsDbError("invalid trashed record", "import");
+          }
+          out.run(
+            "INSERT INTO grids_meta (key, value) SELECT 'record_floor', CAST(max(row_id) AS TEXT) FROM grids_trash HAVING count(*) > 0 ON CONFLICT (key) DO UPDATE SET value = CAST(max(CAST(grids_meta.value AS INTEGER), CAST(excluded.value AS INTEGER)) AS TEXT)",
+          );
+        }
+        out.run("INSERT INTO grids_meta (key, value) VALUES ('trash', '1') ON CONFLICT (key) DO UPDATE SET value = '1'");
         const hasFiles = src.query("SELECT name FROM sqlite_schema WHERE name IN ('grids_files', 'grids_file_chunks')").all().length;
         if (hasFiles) {
           if (!isTable("grids_files") || !isTable("grids_file_chunks"))
@@ -830,8 +949,25 @@ export async function rebuildImport(
           checkImportCells(src, "grids_files", ["sha256", "type", "size", "chunks", "created_at", "created_by", "locked_at", "locked_by"]);
           copyFiles(src, out);
         }
+        for (const t of schema.tables)
+          for (const f of t.fields)
+            if (f.type === "file") {
+              const hash = fileHashSql(`json_extract(d.record, '$.${f.name}')`);
+              if (
+                out
+                  .query(
+                    `SELECT 1 FROM grids_trash d WHERE d.table_name = ? AND (${hash}) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM grids_files WHERE sha256 = (${hash})) LIMIT 1`,
+                  )
+                  .get(t.name)
+              )
+                throw new GridsDbError(`trashed ${t.name}.${f.name} names a missing file`, "import");
+            }
         out.run("INSERT INTO grids_meta (key, value) VALUES ('files', '1') ON CONFLICT (key) DO UPDATE SET value = '1'");
         for (const t of schema.tables) copy(t.name, storedColumns(t));
+        for (const t of schema.tables) {
+          if (out.query(`SELECT 1 FROM grids_trash d JOIN ${q(t.name)} r ON r.id = d.row_id WHERE d.table_name = ? LIMIT 1`).get(t.name))
+            throw new GridsDbError("a record cannot be active and trashed", "import");
+        }
         // Values only Grids computes (no exact SQL check) are recomputed and must match.
         for (const t of schema.tables) {
           const own = t.fields.filter((f) => gridsOnly(t, f));

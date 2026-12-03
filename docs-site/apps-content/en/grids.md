@@ -415,7 +415,8 @@ With `grids.v2_preview` enabled, a table that has a finalization rule accepts
 
 The fields and finalization commit together. Required fields and table rules
 must pass; a refusal changes nothing and consumes no number. A final record
-cannot be changed or deleted. Changing records and finalizing require Write
+cannot be changed or deleted. A delete returns `FINAL_RECORD` (409), with a
+request to create a reversal or counter-entry. Changing records and finalizing require Write
 on the base. The request's identity supplies the audit attribution; its access
 subject supplies grants.
 
@@ -432,7 +433,8 @@ negates the configured amounts and points to the immutable original. Values
 may supply a title or a replacement document; they cannot change that link or
 break the reversal rule. Finalize the draft separately to assign its own
 number. A draft cannot be reversed, and an original can have only one reversal.
-Deleting a reversal draft frees the original for a new reversal.
+Moving a reversal draft to the trash frees the original for a new reversal.
+Restoring that draft fails if another active reversal has already taken its place.
 
 `GET …/records/:record/history` requires Read and remains available after
 deletion. It returns `{ "entries": [...], "next": 42 }`, oldest first, with
@@ -451,7 +453,9 @@ New records may therefore skip numbers; these IDs are independent of the
 gapless numbers assigned on finalization. Retained history stays attached to
 its original ID, and an old record link cannot identify a different new record.
 Removing a v2 table also removes its saved views and display settings. A new
-table with that name starts without those settings.
+table with that name starts without those settings. A table with records in
+its trash must first restore or explicitly purge those entries; removing it
+otherwise returns `SCHEMA_TRASH_SCHEMA` (409), and preview lists its trash count.
 SQL inserts that duplicate a live ID return `unique`; attempting to reuse a
 historical ID returns `record_id`, including after a preview file is reopened.
 

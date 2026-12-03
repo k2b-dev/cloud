@@ -1,0 +1,456 @@
+import { afterAll, beforeAll, describe, expect, setSystemTime, spyOn } from "bun:test";
+import { sql } from "@k2b/cloud";
+import { ServiceAccountSchema, type User } from "@k2b/cloud/contracts";
+import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
+import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
+import { fail, ok, type Result } from "@k2b/stdlib";
+import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
+import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { gridsCapabilities } from "../capabilities";
+import type { Row } from "../engine/base";
+import { applySchema } from "../engine/schema-change";
+import { GridsDbError } from "../engine/store";
+import { testUuid } from "../integration-test-utils";
+import { type BaseCaller, basePermission, basePermissions, grantBaseAccess } from "./access";
+import {
+  cleanBaseBackups,
+  createBase,
+  deleteBase,
+  getBase,
+  getTrashedBase,
+  listBases,
+  listTrashedBases,
+  openBase,
+  openEngine,
+  purgeBase,
+  restoreBackup,
+  restoreTrashedBase,
+  sweepOrphanObjects,
+  updateBase,
+} from "./bases";
+import { deliverChanges } from "./changes";
+import { PlatformHost } from "./platform-store";
+import {
+  createRecord,
+  deleteRecord,
+  getRecord,
+  getTrashedRecord,
+  listTrashedRecords,
+  purgeRecord,
+  recordHistory,
+  recordPage,
+  restoreRecord,
+  updateRecord,
+} from "./records";
+import { installPurgeGuard } from "./trash-contracts";
+
+const trashTest = testFor("database", "valkey", "rsql");
+const must = <T>(r: Result<T>): T => {
+  if (!r.ok) throw new Error(r.error.message);
+  return r.data;
+};
+const code = (r: Result<unknown>) => (r.ok ? "ok" : r.error.code);
+const status = (r: Result<unknown>) => (r.ok ? 200 : r.error.status);
+const person = (name: string): BaseCaller => {
+  const id = testUuid();
+  const user: User = {
+    id,
+    uid: `trash-${id}`,
+    roles: ["user"],
+    provider: "local",
+    profile: "user",
+    givenname: name,
+    sn: "Test",
+    displayName: `${name} Test`,
+    mail: null,
+    avatarHash: null,
+    accountExpires: null,
+    lastLoginLocal: null,
+    memberofGroup: [],
+    memberofGroupIds: [],
+    manages: [],
+    managesGroupIds: [],
+    ipa: null,
+  };
+  return { actor: { kind: "user", user }, accessSubject: { type: "user", userId: id } };
+};
+
+describe("Grids v2 trash services", () => {
+  const manager = person("Mia");
+  const reader = person("Ben");
+  const outsider = person("Lia");
+  const created: string[] = [];
+  const host = new PlatformHost(async () => 64 * 1024 * 1024);
+  let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
+  beforeAll(async () => {
+    if (!testInfra.database || !testInfra.rsql) return;
+    setSystemTime(new Date("2026-12-03T12:00:00Z"));
+    database = await useMigratedDatabase("grids_v2_trash");
+    clearProcessApplicationId();
+    bindProcessApplicationId("grids");
+    createAppEventTestHarness("grids", gridsCapabilities);
+    const url = new URL(requireInfraUrl("rsql"));
+    await writeKey("rsql.url", url.toString().replace(/\/+$/, ""));
+    await writeKey("rsql.api_token", process.env.RSQL_API_TOKEN ?? "cloud-code-test-token");
+    await writeKey("rsql.allowed_targets", [url.hostname]);
+    await invalidateSettingsCache(["rsql.url", "rsql.api_token", "rsql.allowed_targets"]);
+    for (const caller of [manager, reader, outsider]) {
+      if (caller.actor.kind !== "user") throw new Error("fixture");
+      const { user } = caller.actor;
+      await sql`INSERT INTO auth.users (id,uid,provider,profile,display_name,given_name,sn) VALUES (${user.id}::uuid,${user.uid},'local','user',${user.displayName},${user.givenname},${user.sn})`;
+    }
+    await sql`CREATE TABLE grids.test_trash_holds (base_id uuid PRIMARY KEY, held boolean NOT NULL)`;
+  }, 120_000);
+  afterAll(async () => {
+    if (!testInfra.database || !testInfra.rsql) return;
+    for (const id of created) await host.remove(id);
+    clearProcessApplicationId();
+    await database?.drop();
+    setSystemTime();
+  }, 120_000);
+
+  const fresh = async () => {
+    const made = must(await createBase({ name: "Trash contract" }, manager));
+    created.push(made.id);
+    const engine = must(await openEngine(made.id));
+    await applySchema(
+      engine,
+      { id: "account:fixture" },
+      {
+        version: 1,
+        tables: [
+          {
+            name: "entries",
+            label: "Entries",
+            fields: [
+              { name: "number", type: "sequence", prefix: "N-", width: 4 },
+              { name: "title", type: "text", required: true },
+            ],
+            rules: { finalise: { sequenceField: "number" }, search: ["title"] },
+          },
+        ],
+      },
+      { expectVersion: 1, backupName: "trash_fixture" },
+    );
+    if (reader.accessSubject.type !== "user") throw new Error("fixture");
+    must(
+      await grantBaseAccess({
+        baseId: made.id,
+        principal: { type: "user", userId: reader.accessSubject.userId },
+        permission: "read",
+        caller: manager,
+      }),
+    );
+    return { id: made.id, engine };
+  };
+
+  trashTest("draft trash is permission-aware, actor-stamped, revisioned and pinned to the existing read/write budgets", async () => {
+    const { id } = await fresh();
+    const original = must(await createRecord(id, "entries", { title: "Needle" }, manager)).record;
+    const record = String(original.id);
+    if (manager.actor.kind !== "user") throw new Error("fixture");
+    const delegated: BaseCaller = {
+      ...manager,
+      actor: {
+        kind: "service_account",
+        serviceAccount: ServiceAccountSchema.parse({
+          id: testUuid(),
+          name: "Draft writer",
+          kind: "user_delegated",
+          status: "active",
+          delegatedUserId: manager.actor.user.id,
+          appId: null,
+          resourceType: null,
+          resourceId: null,
+          createdBy: null,
+          createdAt: "2026-12-03T12:00:00Z",
+        }),
+        delegatedUser: manager.actor.user,
+        scopes: ["grids:write"],
+      },
+    };
+    expect(status(await deleteRecord(id, "entries", record, { revision: 0 }, reader))).toBe(403);
+    expect(status(await getTrashedRecord(id, "entries", record, outsider))).toBe(404);
+    const meter = await meterSql();
+    try {
+      expect(
+        (
+          await meter.during(async () => {
+            must(await deleteRecord(id, "entries", record, { revision: 0 }, delegated));
+          })
+        ).length,
+      ).toBe(1);
+      expect(status(await getRecord(id, "entries", record, manager))).toBe(404);
+      expect(must(await recordPage(id, "entries", {}, manager)).total).toBe(0);
+      const saved = must(await getTrashedRecord(id, "entries", record, reader));
+      expect(saved.record.revision).toBe(1);
+      expect(saved.deletion.deletedBy).toBe(
+        `service_account:${delegated.actor.kind === "service_account" ? delegated.actor.serviceAccount.id : ""}`,
+      );
+      expect(
+        (
+          await meter.during(async () => {
+            must(await getTrashedRecord(id, "entries", record, reader));
+          })
+        ).length,
+      ).toBe(2);
+      expect(
+        (
+          await meter.during(async () => {
+            must(await listTrashedRecords(id, "entries", {}, reader));
+          })
+        ).length,
+      ).toBe(2);
+      expect(status(await restoreRecord(id, "entries", record, { revision: 1 }, reader))).toBe(403);
+      expect(code(await restoreRecord(id, "entries", record, { revision: 0 }, manager))).toBe("RECORD_CHANGED");
+      expect(
+        (
+          await meter.during(async () => {
+            must(await restoreRecord(id, "entries", record, { revision: 1 }, manager));
+          })
+        ).length,
+      ).toBe(1);
+    } finally {
+      await meter.close();
+    }
+    expect(must(await getRecord(id, "entries", record, manager)).record).toMatchObject({
+      id: original.id,
+      revision: 2,
+      created_at: original.created_at,
+    });
+    expect(must(await recordHistory(id, "entries", record, {}, reader)).entries.map((entry) => entry.action)).toEqual([
+      undefined,
+      "trash",
+      "restore",
+    ]);
+    must(await deleteRecord(id, "entries", record, { revision: 2 }, manager));
+    const again = must(await getTrashedRecord(id, "entries", record, manager));
+    expect(again.record.revision).toBe(3);
+    expect(status(await purgeRecord(id, "entries", record, { revision: 3 }, reader))).toBe(403);
+    expect(code(await purgeRecord(id, "entries", record, { revision: 3 }, manager))).toBe("PURGE_GUARD_UNAVAILABLE");
+    for (const refusal of ["PURGE_HELD", "RETENTION_ACTIVE"] as const) {
+      installPurgeGuard(async () => fail({ code: refusal, status: 409, message: "Held or retained." }));
+      expect(code(await purgeRecord(id, "entries", record, { revision: 3 }, manager))).toBe(refusal);
+    }
+    installPurgeGuard(async () => {
+      throw new Error("offline");
+    });
+    expect(code(await purgeRecord(id, "entries", record, { revision: 3 }, manager))).toBe("PURGE_GUARD_UNAVAILABLE");
+    installPurgeGuard(async () => ok());
+    must(await purgeRecord(id, "entries", record, { revision: 3 }, manager));
+    expect(status(await getTrashedRecord(id, "entries", record, manager))).toBe(404);
+    expect(must(await recordHistory(id, "entries", record, {}, manager)).entries.at(-1)?.action).toBe("purge");
+    expect(Number(must(await createRecord(id, "entries", { title: "Next" }, manager)).record.id)).toBeGreaterThan(Number(record));
+    await deliverChanges(id);
+    const events = await sql<
+      { payload: { data: { action?: string } } }[]
+    >`SELECT payload FROM events.outbox WHERE app_id='grids' AND payload->'place'->>'id'=${id} AND payload->>'type'='grids.v2_record.deleted' ORDER BY created_at,id`;
+    expect(events.map((event) => event.payload.data.action).sort()).toEqual(["purge", "trash", "trash"]);
+  });
+
+  trashTest("whole-base trash includes finals, hides normal entry points and protects objects; restore preserves grants", async () => {
+    const { id, engine } = await fresh();
+    const row = must(await createRecord(id, "entries", { title: "Final" }, manager)).record;
+    must(await updateRecord(id, "entries", String(row.id), { revision: 0, values: {}, options: { finalize: true } }, manager));
+    expect(code(await deleteRecord(id, "entries", String(row.id), { revision: 1 }, manager))).toBe("FINAL_RECORD");
+    const before = await host.copies(id);
+    must(await deleteBase(id, manager));
+    const deleted = must(await getTrashedBase(id, reader));
+    expect(await basePermission(id, manager)).toBe("none");
+    expect(await basePermissions(id, [manager, reader])).toEqual(["none", "none"]);
+    for (const answer of [
+      await getBase(id, manager),
+      await openBase(id, manager, "read"),
+      await updateBase(id, { name: "Hidden" }, manager),
+      await restoreBackup(id, { version: 2, before: 2 }, manager),
+    ])
+      expect(status(answer)).toBe(404);
+    expect(must(await listBases(manager)).some((base) => base.id === id)).toBe(false);
+    expect(must(await listTrashedBases(reader)).entries.some((entry) => entry.base.id === id)).toBe(true);
+    expect(status(await getTrashedBase(id, outsider))).toBe(404);
+    await expect(engine.insert({ id: "account:fixture" }, "entries", { title: "Late" })).rejects.toMatchObject({ code: "trashed" });
+    await cleanBaseBackups(id);
+    for (let page = 0; page < 16; page++) await sweepOrphanObjects();
+    expect(await host.copies(id)).toEqual(before);
+    expect(status(await restoreTrashedBase(id, { deletionId: deleted.deletion.deletionId }, reader))).toBe(403);
+    must(await restoreTrashedBase(id, { deletionId: deleted.deletion.deletionId }, manager));
+    expect(must(await getRecord(id, "entries", String(row.id), reader)).record.state).toBe("final");
+    must(await deleteBase(id, manager));
+    expect(status(await restoreTrashedBase(id, { deletionId: deleted.deletion.deletionId }, manager))).toBe(409);
+  });
+
+  trashTest("base purge records a durable intent before storage; failures stay visible and retryable", async () => {
+    const { id } = await fresh();
+    const active = await purgeBase(id, { deletionId: testUuid() }, manager);
+    expect(status(active)).toBe(404);
+    must(await deleteBase(id, manager));
+    const { deletion } = must(await getTrashedBase(id, manager));
+    installPurgeGuard(async () => fail({ code: "PURGE_HELD", status: 409, message: "Hold." }));
+    expect(code(await purgeBase(id, { deletionId: deletion.deletionId }, manager))).toBe("PURGE_HELD");
+    expect(must(await getTrashedBase(id, manager)).purgeStartedAt).toBeNull();
+    installPurgeGuard(async () => ok());
+    const remove = spyOn(PlatformHost.prototype, "remove").mockImplementation(async () => {
+      throw new GridsDbError("storage offline", "unavailable");
+    });
+    try {
+      expect(status(await purgeBase(id, { deletionId: deletion.deletionId }, manager))).toBe(503);
+    } finally {
+      remove.mockRestore();
+    }
+    expect(must(await getTrashedBase(id, manager)).purgeStartedAt).not.toBeNull();
+    await sql.begin(async (tx) => {
+      const [row] = await tx`SELECT purge_started_at FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE`;
+      // The Hold writer's required gate: it cannot add a Hold after this durable intent.
+      expect(row!.purge_started_at).not.toBeNull();
+    });
+    expect(code(await restoreTrashedBase(id, { deletionId: deletion.deletionId }, manager))).toBe("BASE_PURGING");
+    installPurgeGuard(async () => {
+      throw new Error("A retry must continue the committed intent.");
+    });
+    must(await purgeBase(id, { deletionId: deletion.deletionId }, manager));
+    expect(status(await getTrashedBase(id, manager))).toBe(404);
+    expect(await host.copies(id)).toEqual([]);
+    const audit = await sql<
+      { action: string }[]
+    >`SELECT action FROM audit.events WHERE target_id=${id} AND action LIKE 'grids.v2_base.purge%' ORDER BY action`;
+    expect(audit.map((entry) => entry.action)).toEqual(["grids.v2_base.purge", "grids.v2_base.purge_started"]);
+  });
+
+  trashTest("purge serializes with a Hold mutation on the same base lock", async () => {
+    const { id } = await fresh();
+    const row: Row = must(await createRecord(id, "entries", { title: "Held" }, manager)).record;
+    must(await deleteRecord(id, "entries", String(row.id), { revision: 0 }, manager));
+    let release!: () => void;
+    let reached!: () => void;
+    const locked = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    const wait = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const holding = sql.begin(async (tx) => {
+      await tx`SELECT id FROM grids.v2_bases WHERE id=${id}::uuid FOR UPDATE`;
+      reached();
+      await wait;
+      await tx`INSERT INTO grids.test_trash_holds VALUES (${id}::uuid,true)`;
+    });
+    await locked;
+    let guardEntered = false;
+    installPurgeGuard(async (target, { tx }) => {
+      guardEntered = true;
+      const [hold] = await tx<{ held: boolean }[]>`SELECT held FROM grids.test_trash_holds WHERE base_id=${target.baseId}::uuid`;
+      return hold?.held ? fail({ code: "PURGE_HELD", status: 409, message: "Hold." }) : ok();
+    });
+    const purging = purgeRecord(id, "entries", String(row.id), { revision: 1 }, manager);
+    try {
+      // The base lock forces the guard to observe the Hold's committed state.
+      let waiting = 0;
+      for (let turn = 0; turn < 100 && !waiting && !guardEntered; turn++) {
+        const [row] = await sql<
+          { n: number }[]
+        >`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%v2_bases%FOR UPDATE%'`;
+        waiting = row!.n;
+        if (!waiting && !guardEntered) await Bun.sleep(20);
+      }
+      expect(guardEntered).toBe(false);
+      expect(waiting).toBeGreaterThan(0);
+      release();
+      await holding;
+      expect(code(await purging)).toBe("PURGE_HELD");
+      expect(must(await getTrashedRecord(id, "entries", String(row.id), manager)).record.id).toBe(row.id);
+    } finally {
+      release();
+      await holding;
+      await purging;
+    }
+  });
+
+  trashTest("a base purge removes one bounded page of storage and resumes the same intent", async () => {
+    const { id } = await fresh();
+    for (let at = 0; at < 21; at++) await host.create(`${id}:g1.${testUuid()}`);
+    must(await deleteBase(id, manager));
+    const { deletion } = must(await getTrashedBase(id, manager));
+    installPurgeGuard(async () => ok());
+    const removes = spyOn(PlatformHost.prototype, "remove");
+    try {
+      expect(code(await purgeBase(id, { deletionId: deletion.deletionId }, manager))).toBe("PURGE_PENDING");
+      expect(removes).toHaveBeenCalledTimes(20);
+    } finally {
+      removes.mockRestore();
+    }
+    expect(must(await getTrashedBase(id, manager)).purgeStartedAt).not.toBeNull();
+    must(await purgeBase(id, { deletionId: deletion.deletionId }, manager));
+    expect(await host.copies(id)).toEqual([]);
+  });
+
+  trashTest("trash cursors survive purging the previous base; scopes and lost grants still limit trash reads", async () => {
+    const { id } = await fresh();
+    const accountId = testUuid();
+    await sql`INSERT INTO auth.service_accounts (id,name,kind,app_id,resource_type,resource_id) VALUES (${accountId}::uuid,'Trash reader','resource_bound','grids','v2_base',${id})`;
+    const account = ServiceAccountSchema.parse({
+      id: accountId,
+      name: "Trash reader",
+      kind: "resource_bound",
+      status: "active",
+      delegatedUserId: null,
+      appId: "grids",
+      resourceType: "v2_base",
+      resourceId: id,
+      createdBy: null,
+      createdAt: "2026-12-03T12:00:00Z",
+    });
+    const bound: BaseCaller = {
+      actor: { kind: "service_account", serviceAccount: account, delegatedUser: null, scopes: ["grids:read"] },
+      accessSubject: { type: "service_account", serviceAccountId: accountId },
+    };
+    must(
+      await grantBaseAccess({
+        baseId: id,
+        principal: { type: "service_account", serviceAccountId: accountId },
+        permission: "read",
+        caller: manager,
+      }),
+    );
+    must(await deleteBase(id, manager));
+    expect(must(await getTrashedBase(id, bound)).permission).toBe("read");
+    expect(status(await listTrashedBases(bound))).toBe(403);
+    expect(
+      status(
+        await getTrashedBase(id, {
+          ...bound,
+          actor: {
+            kind: "service_account",
+            serviceAccount: { ...account, resourceId: testUuid() },
+            delegatedUser: null,
+            scopes: ["grids:read"],
+          },
+        }),
+      ),
+    ).toBe(404);
+    const all = must(await listTrashedBases(manager));
+    expect(all.entries.length).toBeGreaterThan(1);
+    const first = must(await listTrashedBases(manager, { limit: 1 }));
+    installPurgeGuard(async () => ok());
+    must(await purgeBase(first.entries[0]!.base.id, { deletionId: first.entries[0]!.deletion.deletionId }, manager));
+    const next = must(await listTrashedBases(manager, { limit: 1, after: first.next! }));
+    expect(next.entries[0]!.base.id).toBe(all.entries[1]!.base.id);
+    const remaining = next.entries[0]!.base.id;
+    if (reader.accessSubject.type !== "user") throw new Error("fixture");
+    await sql`UPDATE auth.access SET permission='none' WHERE id IN (SELECT access_id FROM grids.v2_base_access WHERE base_id=${remaining}::uuid) AND user_id=${reader.accessSubject.userId}::uuid`;
+    expect(status(await getTrashedBase(remaining, reader))).toBe(404);
+    expect(must(await listTrashedBases(reader)).entries.some((entry) => entry.base.id === remaining)).toBe(false);
+    const meter = await meterSql();
+    try {
+      expect(
+        (
+          await meter.during(async () => {
+            must(await listTrashedBases(manager));
+          })
+        ).length,
+      ).toBe(1);
+    } finally {
+      await meter.close();
+    }
+  });
+});
