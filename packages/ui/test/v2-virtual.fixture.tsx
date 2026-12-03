@@ -1,5 +1,5 @@
 import { query } from "@k2b/stdlib/solid";
-import { createMemo, createSignal, DEV, onMount, Show } from "solid-js";
+import { batch, createMemo, createSignal, DEV, onMount, Show } from "solid-js";
 import { Dialog, Menu, Pane, Row, Section, Table, VirtualList, type VirtualListRender, Workspace } from "../src/v2";
 
 export type VirtualScene = {
@@ -29,6 +29,8 @@ export type VirtualScene = {
   showIndex?: boolean;
   /** The page runs the page swap of `@k2b/ssr/nav`, installed before the list hydrates. */
   pageSwap?: boolean;
+  /** The list's `restoreKey` names the source of the pages it shows ("entries:0"), as an app derives it. */
+  sources?: boolean;
 };
 type Entry = { id: string; name: string; index: number };
 const entry = (index: number): Entry => ({ id: `row-${index}`, name: `Entry ${index}`, index });
@@ -62,6 +64,11 @@ declare global {
       show: (start: number, count: number) => void;
       /** The name of what the list shows (`restoreKey`, "entries" at first). */
       name: (key: string) => void;
+      /** A new name and the list's end in one batch, as a parent's `Show` ends the list while a search changes it. */
+      renameAndRemove: (key: string) => void;
+      /** Asks for another source (its first page from `start`); with `holdFirst` its first page waits for `release`. */
+      setSource: (start: number) => void;
+      holdFirst: boolean;
       /** A fresh response: the same rows with the same keys, each a new object. */
       refresh: () => void;
       /** Puts the first row a second time at the start: a repeated key. */
@@ -77,7 +84,7 @@ declare global {
   }
 }
 
-type Page = { items: readonly Entry[]; nextCursor: string | null };
+type Page = { items: readonly Entry[]; nextCursor: string | null; source: number };
 
 const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
   const [keyPrefix, setKeyPrefix] = createSignal("");
@@ -130,6 +137,16 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
     },
     show: (start: number, count: number) => setOverride(range(start, start + count)),
     name: setPlaceKey,
+    renameAndRemove: (key: string) =>
+      batch(() => {
+        setPlaceKey(key);
+        props.remove();
+      }),
+    setSource: (start: number) => {
+      setOverride(undefined);
+      setSource(start);
+    },
+    holdFirst: false,
     refresh: () => setOverride(rows().map((row) => ({ ...row }))),
     duplicate: () => setOverride([rows()[0]!, ...rows()]),
     update: (index: number, name: string) => setPatches((before) => new Map([...before, [index, name]])),
@@ -145,16 +162,23 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
   const initial = props.pastTree ? [entry(0), ...range(6000, 6200)] : range(0, props.initial);
   const q = query.createInfinite<number, Page, string>({
     source,
-    initial: { source: 0, pages: [{ items: initial, nextCursor: props.paging ? String(props.initial) : null }] },
+    initial: { source: 0, pages: [{ items: initial, nextCursor: props.paging ? String(props.initial) : null, source: 0 }] },
     getNextCursor: (page) => page.nextCursor,
     loadPage: async (start, { cursor, abortSignal: signal }) => {
-      if (cursor === undefined) return { items: state.emptySource ? [] : range(start, start + 50), nextCursor: String(start + 50) };
+      if (cursor === undefined) {
+        const first: Page = { items: state.emptySource ? [] : range(start, start + 50), nextCursor: String(start + 50), source: start };
+        if (!state.holdFirst) return first;
+        state.holdFirst = false;
+        return new Promise<Page>((resolve) => {
+          release = () => resolve(first);
+        });
+      }
       if (state.cache) window.__virtualCacheProbe?.start();
       state.calls++;
       state.cursors.push(cursor);
       if (state.cache) {
         state.cacheFrames.push(Number(Reflect.get(window, "__virtualFrame")));
-        return { items: [], nextCursor: String(Number(cursor) + 1) };
+        return { items: [], nextCursor: String(Number(cursor) + 1), source: start };
       }
       return new Promise<Page>((resolve, reject) => {
         signal.addEventListener(
@@ -174,7 +198,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
           const end = Math.min(Number(cursor) + 30, props.total);
           const items = state.emptyPage ? [] : range(Number(cursor), end);
           state.emptyPage = false;
-          resolve({ items, nextCursor: end < props.total ? String(end) : null });
+          resolve({ items, nextCursor: end < props.total ? String(end) : null, source: start });
         };
       });
     },
@@ -252,7 +276,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
             items={rows()}
             rowKey={rowKey()}
             label="Entries"
-            restoreKey={placeKey()}
+            restoreKey={props.sources ? `entries:${q.pages()[0]?.source ?? source()}` : placeKey()}
             lines={props.lines}
             marked={props.selectable}
             paging={paging()}

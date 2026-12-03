@@ -651,6 +651,59 @@ test("a list left by a Back that the page swap takes keeps its place under its o
   });
 });
 
+// A search can end the list (a parent's `Show`) in the same batch that gives it a new key; its cleanup then already reads
+// the new key, while its last look belongs to the old one.
+test("a new restoreKey and the list's end in one batch keep each place under its own key", async () => {
+  await withPage({ mode: "list", initial: 100, total: 100 }, async (page) => {
+    await page.evaluate(() => sessionStorage.setItem("k2-virtual:search-2", JSON.stringify({ offset: 600, count: 100 })));
+    await scroll(page, 1500);
+    await page.evaluate(() => window.__virtual.renameAndRemove("search-2"));
+    expect(await places(page)).toEqual({ entries: 1500, "search-2": 600 });
+  });
+});
+
+// The app names the list by the source of the pages it shows, not the one it asked for: while the next source's first
+// page is late, the list still shows the old rows under the old name, and the place of the old source, with more pages
+// than the first, comes back only when its rows do.
+test("a restoreKey from the source of the pages shown keeps each source's place, also while a first page is late", async () => {
+  await withPage({ mode: "list", initial: 50, total: 1000, paging: true, sources: true }, async (page) => {
+    await scroll(page, 1600);
+    await page.waitForFunction(() => window.__virtual.calls === 1);
+    await page.evaluate(() => window.__virtual.release());
+    await settled(page);
+    await scroll(page, 2400);
+    await page.getByRole("button", { name: "Entry 79", exact: true }).waitFor();
+    // another source, its first page late: the rows and the name stay the first source's
+    await page.evaluate(() => {
+      window.__virtual.holdFirst = true;
+      window.__virtual.setSource(200);
+    });
+    await settled(page);
+    await page.locator("body").click({ position: { x: 1, y: 1 } });
+    expect(await places(page)).toEqual({ "entries:0": 2400 });
+    // its first page comes: the list stands on its name
+    await page.evaluate(() => window.__virtual.release());
+    await settled(page);
+    await scroll(page, 400);
+    await page.getByRole("button", { name: "Entry 210", exact: true }).waitFor();
+    await page.locator("body").click({ position: { x: 1, y: 1 } });
+    expect(await places(page)).toEqual({ "entries:0": 2400, "entries:200": 400 });
+    // back to the first source, late again: nothing moves until its rows come, then the list replays its pages
+    await page.evaluate(() => {
+      window.__virtual.holdFirst = true;
+      window.__virtual.setSource(0);
+    });
+    await settled(page);
+    await page.locator("body").click({ position: { x: 1, y: 1 } });
+    expect(await places(page)).toEqual({ "entries:0": 2400, "entries:200": 400 });
+    const calls = await page.evaluate(() => window.__virtual.calls);
+    await page.evaluate(() => window.__virtual.release());
+    await page.waitForFunction((before) => window.__virtual.calls === before + 1, calls);
+    await page.evaluate(() => window.__virtual.release());
+    await page.waitForFunction(() => document.querySelector(".k2-pane > .k2-scroll")?.scrollTop === 2400);
+  });
+});
+
 test("session storage keeps the latest 50 places", async () => {
   await withPage({ mode: "list", initial: 100, total: 100 }, async (page) => {
     await page.evaluate(() => {
