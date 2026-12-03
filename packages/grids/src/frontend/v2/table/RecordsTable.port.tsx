@@ -1,12 +1,10 @@
-import { personColor } from "@k2b/ui";
-import { Check } from "@k2b/ui/v2";
+import { Avatar, Check } from "@k2b/ui/v2";
 import { createMemo, For, type JSX, Match, Show, Switch } from "solid-js";
 import type { Row } from "../../../engine/base";
 import type { Field } from "../../../engine/model";
 import type { PageGroup } from "../../../engine/page";
 import {
   computed,
-  initialsOf,
   labelOf,
   numberText,
   numeric,
@@ -159,9 +157,7 @@ export default function RecordsTable(props: RecordsTableProps) {
                 </>
               }
             >
-              <span class="gv-av gv-s22" style={{ "--h": personColor(label) }} aria-hidden="true">
-                {initialsOf(label)}
-              </span>
+              <Avatar name={label} decorative />
               <b>{label}</b>
             </Show>
             <span class="gv-grp-sums">
@@ -180,9 +176,7 @@ export default function RecordsTable(props: RecordsTableProps) {
       <Match when={cell.field === lead()}>
         <td class="gv-c-lead">
           <a class="gv-cust" href={props.recordHref(cell.row.id as number)}>
-            <span class="gv-av gv-s22" style={{ "--h": personColor(title(cell.row)) }} aria-hidden="true">
-              {initialsOf(text(cell.field, cell.row) || title(cell.row))}
-            </span>
+            <Avatar name={text(cell.field, cell.row) || title(cell.row)} decorative />
             <span class="gv-cust-main">
               <span class="gv-cust-nm">{text(cell.field, cell.row) || title(cell.row)}</span>
               {/* the phone's second line */}
@@ -222,13 +216,7 @@ export default function RecordsTable(props: RecordsTableProps) {
       <Match when={cell.field.type === "person" && personIdsOf(cell.row[cell.field.name]).length === 1}>
         <td>
           <span class="gv-cust">
-            <span
-              class="gv-av gv-s22"
-              style={{ "--h": personColor(personName(personIdsOf(cell.row[cell.field.name])[0]!, props.words)) }}
-              aria-hidden="true"
-            >
-              {initialsOf(personName(personIdsOf(cell.row[cell.field.name])[0]!, props.words))}
-            </span>
+            <Avatar name={personName(personIdsOf(cell.row[cell.field.name])[0]!, props.words)} decorative />
             {text(cell.field, cell.row)}
           </span>
         </td>
@@ -244,7 +232,7 @@ export default function RecordsTable(props: RecordsTableProps) {
   );
 
   return (
-    <table class="gv-tbl">
+    <table data-port class="gv-tbl">
       <thead>
         <tr>
           {/* the box column of the @k2b/ui table (Table select): its width, its box, no line after it */}

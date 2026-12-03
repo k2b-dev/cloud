@@ -12,7 +12,7 @@ import { recordsMessages } from "../records-messages";
 import KindSwitch from "../views/KindSwitch";
 import { viewMessages } from "../views/messages";
 import { nameOf, pageQueryOf, type TableListState, tableQuery } from "./query";
-import RecordsTable from "./RecordsTable";
+import RecordsTable from "./RecordsTable.port";
 
 export type TableScreenProps = {
   base: Base;
