@@ -1,3 +1,4 @@
+import { fileHashSql, fileIndexes, fileTables, fileTableTriggers } from "./files";
 import { conditionSql, formulaSql } from "./formula";
 import { type BaseSchema, type Field, type ListField, stored, type Table } from "./model";
 import type { Statement } from "./store";
@@ -55,11 +56,28 @@ export const metaTables: string[] = [
   `CREATE TRIGGER grids_audit_no_delete BEFORE DELETE ON grids_audit BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
   schemaGuard(),
   retiredGuard(),
+  ...fileTables,
 ];
 
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`;
 const lit = (text: string) => `'${text.replace(/'/g, "''")}'`;
 const ctx = (col: string) => `(SELECT ${col} FROM grids_context WHERE id = 1)`;
+
+/** A restore reserves every retired record ID, including tables absent from the restored file. */
+export const recordIdFloor = (table: string) =>
+  `max(coalesce((SELECT max(row_id) FROM grids_audit WHERE table_name = ${lit(table)}), 0), coalesce((SELECT CAST(value AS INTEGER) FROM grids_meta WHERE key = 'record_floor'), 0))`;
+
+/**
+ * Caller SQL may choose a new ID, but never a historical one. For an omitted ID SQLite exposes -1 here; its
+ * automatic choice is max(live IDs) + 1. Refuse when that would reuse a retired ID, before any insert side effect.
+ */
+export function recordIdGuard(table: string, ifNotExists = "") {
+  const live = `(SELECT coalesce(max(id), 0) FROM ${q(table)})`;
+  return `CREATE TRIGGER ${ifNotExists}${q(`grids_${table}_record_id`)} BEFORE INSERT ON ${q(table)} WHEN
+    (NEW.id > 0 AND NEW.id <= ${recordIdFloor(table)}) OR
+    (NEW.id = -1 AND (${live} < ${recordIdFloor(table)} OR ${live} = 9223372036854775807))
+    BEGIN SELECT RAISE(ABORT, 'grids:record_id'); END`;
+}
 
 /** Columns every table has. `revision` counts writes, so a write based on an older read is refused. */
 export const systemColumns = ["id", "created_at", "created_by", "updated_at", "updated_by", "revision"];
@@ -96,18 +114,19 @@ export function columnDef(f: Field, table: Table): string | null {
 }
 
 /** A JSON array in a column; anything else is no list. */
-const jsonArray = (x: string) => `(json_valid(${x}) AND json_type(${x}) = 'array')`;
+const jsonArray = (x: string) => `(CASE WHEN json_valid(${x}) THEN json_type(${x}) = 'array' ELSE 0 END)`;
 
 /**
  * Every rule of a row as `bad`, an expression true when the row breaks it, with the code the write is refused
  * with. Triggers raise them (`row` = NEW) and import counts them over stored rows (`row` = r), from the same text.
  * As with CHECK, a rule whose expression is NULL (an empty field) does not refuse the row.
  */
-export function rowRules(t: Table, row: string): { code: string; bad: string }[] {
-  const col = (name: string) => `${row}.${q(name)}`;
-  const out: { code: string; bad: string }[] = [];
+export function rowRules(t: Table, row: string, state?: "draft"): { code: string; bad: string; listRow?: string }[] {
+  const col = (name: string) => (name === "state" && state === "draft" ? "'draft'" : `${row}.${q(name)}`);
+  const out: { code: string; bad: string; listRow?: string }[] = [];
   for (const f of t.fields) {
     if (!stored(t, f)) continue;
+    const first = out.length;
     const c = col(f.name);
     if (f.required) out.push({ code: "required", bad: `${c} IS NULL` });
     switch (f.type) {
@@ -144,7 +163,8 @@ export function rowRules(t: Table, row: string): { code: string; bad: string }[]
       case "list":
         out.push({
           code: `list_${f.name}`,
-          bad: `CASE WHEN ${jsonArray(c)} AND json_array_length(${c}) <= ${f.maxItems} THEN (${listElementChecks(f, row).join(" OR ")}) ELSE 1 END`,
+          bad: `CASE WHEN ${jsonArray(c)} AND json_array_length(${c}) <= ${f.maxItems} THEN EXISTS (SELECT 1 FROM json_each(${c}) j WHERE ${listElementBad(f)}) ELSE 1 END`,
+          listRow: `CASE WHEN ${jsonArray(c)} AND json_array_length(${c}) <= ${f.maxItems} THEN (SELECT min(CAST(j.key AS INTEGER)) + 1 FROM json_each(${c}) j WHERE ${listElementBad(f)}) END`,
         });
         break;
     }
@@ -153,9 +173,16 @@ export function rowRules(t: Table, row: string): { code: string; bad: string }[]
       const expr = formulaSql(f, t.fields as (Field | ListField)[], col);
       if (expr) out.push({ code: "check", bad: `${c} IS NOT ${expr}` });
     }
+    for (let at = first; at < out.length; at++) out[at]!.code += `:field_${f.name}`;
   }
-  for (const rule of t.rules.checks ?? [])
-    out.push({ code: `check:rule_${rule.name}`, bad: `NOT ${conditionSql(rule.when, t.fields, col)}` });
+  for (const rule of t.rules.checks ?? []) {
+    const fields = new Set<string>();
+    const check = conditionSql(rule.when, t.fields, (name) => {
+      fields.add(name);
+      return col(name);
+    });
+    out.push({ code: `check:rule_${rule.name}${[...fields].map((name) => `:fields_${name}`).join("")}`, bad: `NOT ${check}` });
+  }
   const fin = t.rules.finalise;
   if (fin) {
     const seq = col(fin.sequenceField);
@@ -168,15 +195,15 @@ export function rowRules(t: Table, row: string): { code: string; bad: string }[]
   return out;
 }
 
-/** One JSON-list element check per declared sub-field, evaluated over json_each. */
-function listElementChecks(list: { name: string; fields: ListField[] }, row = "NEW"): string[] {
+/** One JSON-list element's violations, evaluated over json_each, shared by validation and its error position. */
+function listElementBad(list: { fields: ListField[] }): string {
   const at = (name: string) => `json_extract(j.value, ${lit(`$.${name}`)})`;
   // List-row formulas compiled to integer SQL: a wrong or overflowing value is refused.
   const formulas = list.fields.flatMap((f) => {
     const expr = formulaSql(f, list.fields, at);
-    return expr ? [`EXISTS (SELECT 1 FROM json_each(${row}.${q(list.name)}) j WHERE ${at(f.name)} IS NOT ${expr})`] : [];
+    return expr ? [`${at(f.name)} IS NOT ${expr}`] : [];
   });
-  return [
+  const bad = [
     ...formulas,
     ...list.fields.map((f) => {
       const v = `json_extract(j.value, ${lit(`$.${f.name}`)})`;
@@ -188,9 +215,10 @@ function listElementChecks(list: { name: string; fields: ListField[] }, row = "N
           : f.type === "select"
             ? `${v} NOT IN (${f.options.map(lit).join(", ")})`
             : `${t} IS NOT 'integer'`;
-      return `EXISTS (SELECT 1 FROM json_each(${row}.${q(list.name)}) j WHERE json_type(j.value) IS NOT 'object' OR ${req}(${typed}))`;
+      return `(${req}(${typed}))`;
     }),
   ];
+  return `CASE WHEN j.type IS NOT 'object' THEN 1 ELSE (${bad.join(" OR ") || "0"}) END`;
 }
 
 const personOk = (x: string) =>
@@ -206,7 +234,7 @@ export function scaled(text: string, scale: number): string {
 }
 
 /** A reversal must point at a finalised original that is not itself a reversal, and negate its declared totals. */
-function reversalBad(t: Table, row: string): string {
+export function reversalBad(t: Table, row: string): string {
   const T = q(t.name);
   const negated = t.rules
     .reversal!.negate.map((f) => `${row}.${q(f)} IS NOT -(SELECT ${q(f)} FROM ${T} WHERE id = ${row}.reverses_id)`)
@@ -240,6 +268,12 @@ export function importChecks(t: Table): { name: string; sql: string }[] {
       sql: `SELECT (SELECT count(*) FROM ${T} WHERE state = 'final') IS NOT (SELECT next - 1 FROM ${s}) OR EXISTS (SELECT 1 FROM ${T} r, ${s} g WHERE r.state = 'final' AND r.${seq} IS NOT g.prefix || printf('%0' || g.width || 'd', CAST(substr(r.${seq}, length(g.prefix) + 1) AS INTEGER)) OR CAST(substr(r.${seq}, length(g.prefix) + 1) AS INTEGER) NOT BETWEEN 1 AND g.next - 1) AS n`,
     });
   }
+  for (const f of t.fields.filter((f) => f.type === "file")) {
+    const hash = fileHashSql(`r.${q(f.name)}`);
+    out.push(
+      count(`${t.name}.${f.name} file`, `(${hash}) IS NOT NULL AND NOT EXISTS (SELECT 1 FROM grids_files WHERE sha256 = (${hash}))`),
+    );
+  }
   if (t.rules.reversal) out.push(count(`${t.name} reversals`, reversalBad(t, "r")));
   return out;
 }
@@ -269,6 +303,8 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
   const actor = ctx("actor");
   const now = ctx("now");
 
+  out.push({ name: `grids_${t.name}_record_id`, sql: recordIdGuard(t.name) });
+
   // Who and when: every write path must declare its actor; stamps cannot be forged.
   add(
     "ins_stamp",
@@ -297,7 +333,12 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
   // Every row rule in one insert and one update trigger: the first broken rule names the refusal.
   const rules = rowRules(t, "NEW");
   if (rules.length) {
-    const raise = `SELECT CASE ${rules.map((r) => `WHEN ${r.bad} THEN RAISE(ABORT, ${lit(`grids:${r.code}`)})`).join(" ")} END;`;
+    const raise = `SELECT CASE ${rules
+      .map(
+        (r) =>
+          `WHEN ${r.bad} THEN RAISE(ABORT, ${lit(`grids:${r.code}`)}${r.listRow ? ` || coalesce(':row_' || (${r.listRow}), '')` : ""})`,
+      )
+      .join(" ")} END;`;
     add("rules_ins", `CREATE TRIGGER $N BEFORE INSERT ON ${T} BEGIN ${raise} END`);
     add("rules_upd", `CREATE TRIGGER $N BEFORE UPDATE ON ${T} BEGIN ${raise} END`);
   }
@@ -358,7 +399,7 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
     if (fin.requires?.length)
       add(
         "fin_requires",
-        `CREATE TRIGGER $N BEFORE UPDATE OF state ON ${T} WHEN OLD.state = 'draft' AND NEW.state = 'final' AND (${fin.requires.map((r) => `NEW.${q(r)} IS NULL`).join(" OR ")}) BEGIN SELECT RAISE(ABORT, 'grids:required_before_finalise'); END`,
+        `CREATE TRIGGER $N BEFORE UPDATE OF state ON ${T} WHEN OLD.state = 'draft' AND NEW.state = 'final' BEGIN SELECT CASE ${fin.requires.map((r) => `WHEN NEW.${q(r)} IS NULL THEN RAISE(ABORT, ${lit(`grids:required_before_finalise:field_${r}`)})`).join(" ")} END; END`,
       );
     add(
       "fin_advance",
@@ -381,6 +422,8 @@ export function tableTriggers(t: Table, schema: BaseSchema): { name: string; sql
       `CREATE TRIGGER $N BEFORE UPDATE OF reverses_id ON ${T} WHEN NEW.reverses_id IS NOT OLD.reverses_id BEGIN SELECT RAISE(ABORT, 'grids:reversal'); END`,
     );
   }
+
+  out.push(...fileTableTriggers(t));
 
   // Append-only audit with full before/after images, in the same transaction.
   const cols = storedColumns(t);
@@ -436,6 +479,7 @@ export function storedColumns(t: Table): string[] {
  */
 export function tableIndexes(t: Table): string[] {
   return [
+    ...fileIndexes(t),
     `CREATE INDEX ${q(`grids_${t.name}_updated_at`)} ON ${q(t.name)} (updated_at)`,
     ...t.fields
       .filter((f) => f.type === "reference" && f.table !== t.name)
@@ -477,6 +521,9 @@ export function bootstrap(schema: BaseSchema): Statement[] {
     }
     for (const tr of tableTriggers(t, schema)) s.push({ sql: tr.sql });
   }
-  s.push({ sql: `INSERT INTO grids_meta (key, value) VALUES ('format', '1'), ('schema', ?)`, params: [JSON.stringify(schema)] });
+  s.push({
+    sql: `INSERT INTO grids_meta (key, value) VALUES ('format', '1'), ('files', '1'), ('schema', ?)`,
+    params: [JSON.stringify(schema)],
+  });
   return s;
 }

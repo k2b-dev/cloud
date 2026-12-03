@@ -24,6 +24,7 @@ import { type BaseCaller, basePermission, basePrincipalCondition, boundToOneBase
 import { acknowledgeChanges, type ChangeBatch, drainChanges, preDrainChanges, publishRestore, wakeChanges } from "./change-delivery";
 import { actorIdOf, people, type V2Person } from "./people";
 import { attemptObject, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
+import { IMPORT_GC_GRACE_MS } from "./transfer-contracts";
 
 export type V2Base = {
   id: string;
@@ -510,8 +511,10 @@ export const restoreBackup = async (
       await probes.delivering?.();
       drained = { store: current, batch: await drainChanges(tx, id, current) };
       const [head] = await current.query(`SELECT max(coalesce(max(id), 0),
-        coalesce((SELECT CAST(value AS INTEGER) FROM grids_meta WHERE key = 'audit_floor'), 0)) AS id FROM grids_audit`);
-      await continueAuditAfter(next, Number(head!.id));
+        coalesce((SELECT CAST(value AS INTEGER) FROM grids_meta WHERE key = 'audit_floor'), 0)) AS id,
+        max(coalesce(max(row_id), 0), coalesce((SELECT CAST(value AS INTEGER) FROM grids_meta WHERE key = 'record_floor'), 0)) AS record_id
+        FROM grids_audit`);
+      await continueAuditAfter(next, Number(head!.id), Number(head!.record_id));
       const switched = await tx`
         UPDATE grids.v2_bases SET generation = ${generation + 1}, object = ${attempt.next}
         WHERE id = ${id}::uuid AND generation = ${generation} RETURNING id`;
@@ -580,7 +583,15 @@ export async function sweepOrphanObjects(limit = 20): Promise<number> {
   const ids = [...new Set(page.map(baseOf).filter((id) => UUID.test(id)))];
   if (ids.length === 0) return 0;
   const known = new Set(
-    (await sql<{ id: string }[]>`SELECT id::text AS id FROM grids.v2_bases WHERE id IN ${sql(ids)}`).map((row) => row.id),
+    (
+      await sql<{ id: string }[]>`
+      SELECT id::text AS id FROM grids.v2_bases WHERE id IN ${sql(ids)}
+      UNION
+      SELECT target_base_id::text AS id FROM grids.v2_transfers
+      WHERE kind = 'import' AND target_base_id IN ${sql(ids)} AND expires_at > now() - ${IMPORT_GC_GRACE_MS} * interval '1 millisecond'
+        AND status IN ('uploading', 'queued', 'running', 'failed', 'cancelled')
+    `
+    ).map((row) => row.id),
   );
   const orphans = page.filter((name) => UUID.test(baseOf(name)) && !known.has(baseOf(name))).slice(0, limit);
   for (const name of orphans) await host.remove(name, { backup: false });
@@ -613,6 +624,11 @@ const letGo = async (id: string, attempt: { from: Placement; next: string }, tok
 
 /** The directory row with its grants; a rerun after a partial failure finds nothing left to do. */
 const removeDirectoryRows = async (id: string, caller: BaseCaller | undefined, tx: SQL) => {
+  // Lock and revoke workers first; a writer that was finishing a chunk must drain before its chunks go.
+  await tx`UPDATE grids.v2_transfers SET status = 'expired', error = 'source_deleted', run_token = NULL, updated_at = now()
+    WHERE kind = 'export' AND source_base_id = ${id}::uuid`;
+  await tx`DELETE FROM grids.v2_transfer_chunks c USING grids.v2_transfers t
+    WHERE c.transfer_id = t.id AND t.kind = 'export' AND t.source_base_id = ${id}::uuid`;
   for (const entry of await listBaseAccess(id, tx)) await deleteAccess({ id: entry.id }, tx);
   await tx`DELETE FROM grids.v2_bases WHERE id = ${id}::uuid`;
   await gridsLive.publish(tx, { key: gridsLiveKey.v2Base(id), access: true });
