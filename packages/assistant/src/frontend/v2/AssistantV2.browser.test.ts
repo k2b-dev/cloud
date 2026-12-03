@@ -281,6 +281,10 @@ type Scene = {
   panel?: { width: number; collapsed: boolean };
   /** Gustav works on a plan of five tasks, and two messages wait in the queue (mockup v2-assistant-panel-tabs, busy). */
   busy?: boolean;
+  /** The page's colour scheme; light by default. */
+  theme?: "light" | "dark";
+  /** The Code list's fixture state, such as a Code that writes to its own chat. */
+  apps?: import("../code-overview.fixture").AppsState;
 };
 
 /** The plan Gustav works on in the busy scene: two tasks done, one running, two open (mockup "Aufgaben 2 von 5"). */
@@ -546,7 +550,11 @@ const propsOf = (scene: Scene, url: URL) => {
     ...(url.searchParams.get("approvals") === "1" ? { initialAutomations: scene.waiting ? FIXTURE_AUTOMATIONS : [] } : {}),
     code:
       url.pathname === "/app/assistant/code" || url.searchParams.get("code") === "1"
-        ? { has: true, open: true, page: myAppsFixture(state === "worst" ? "schlimm" : state === "empty" ? "leer" : "normal").initial }
+        ? {
+            has: true,
+            open: true,
+            page: myAppsFixture(scene.apps ?? (state === "worst" ? "schlimm" : state === "empty" ? "leer" : "normal")).initial,
+          }
         : url.pathname.startsWith("/app/assistant/code/")
           ? { has: true, open: true, detail: codeProjectOf(url) }
           : { has: true, open: false },
@@ -622,7 +630,7 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
     isMobile: view.touch,
     hasTouch: view.touch,
     reducedMotion: "reduce",
-    colorScheme: "light",
+    colorScheme: scene.theme ?? "light",
     locale: "de",
     timezoneId: "Europe/Berlin",
   });
@@ -648,7 +656,7 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
       return route.fulfill({
         contentType: "text/html; charset=utf-8",
         body:
-          `<!doctype html><html lang="de" class="light"><head><meta charset="utf-8">` +
+          `<!doctype html><html lang="de" class="${scene.theme ?? "light"}"><head><meta charset="utf-8">` +
           `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/harness.css"></head>` +
           `<body class="k2b-ui app-accent-scope" data-k2b-primary="ai" style="margin:0;${colors}"><div id="root"></div>` +
           `<script>window.assistantV2Harness = ${JSON.stringify(harness).replace(/</g, "\\u003c")};</script>` +
@@ -1489,6 +1497,63 @@ describe("Assistant on v2", () => {
           await context.close();
         }
       }, 60_000);
+  // Automationen als Code v5, a-apps: a Code that writes to its own chat names it in its row, inside the row at every
+  // width; a missing chat says it needs the person. (Held by the v1 list's surface test until that list went.)
+  for (const view of [wide, phone])
+    for (const apps of ["chat", "chat-fehlt"] as const)
+      for (const theme of ["light", "dark"] as const)
+        test(`${view.name} ${theme}: a Code's row names its chat (${apps}) inside the row`, async () => {
+          const { context, page, errors } = await open(view, "/app/assistant/code", { open: false, now: APPS_NOW, apps, theme });
+          try {
+            const row = page.locator('a[href="/app/assistant/code/c_brief1"]:visible').first();
+            await row.waitFor();
+            await settled(page);
+            // The link stands over its row (a table row on wide screens, two lines on the phone); the row carries the words.
+            const line = await row.evaluate((link) => {
+              const element = link.closest("tr, [role=row], li") ?? link.parentElement!;
+              const words = [...element.querySelectorAll("*")].find(
+                (node) => node.children.length === 0 && /in\u00a0„Morgenbriefing“|Chat fehlt/.test(node.textContent ?? ""),
+              );
+              const rect = words?.getBoundingClientRect();
+              return rect ? { right: rect.right, row: element.getBoundingClientRect().right } : null;
+            });
+            expect(line).not.toBeNull();
+            expect(line!.right).toBeLessThanOrEqual(line!.row + 0.5);
+            // The state says it needs the person, visible at every width: the phone's row shows it under the name.
+            if (apps === "chat-fehlt") await page.locator(".cp-state:visible", { hasText: "Braucht dich" }).first().waitFor();
+            expect(await layoutProblems(page)).toEqual([]);
+            await shoot(page, `${view.name}-${theme}-code-list-${apps}`);
+            expect(errors).toEqual([]);
+          } finally {
+            await context.close();
+          }
+        }, 60_000);
+  // An automation that needs a chat offers its way out in its row: reachable by keyboard, named by its action and its
+  // automation, and inside the row at every width. (Held by the v1 page's surface test until that page went.)
+  for (const view of [wide, phone])
+    test(`${view.name}: Choose a chat is a keyboard stop named by its automation, inside its row`, async () => {
+      const { context, page, errors } = await open(view, "/app/assistant?approvals=1", { waiting: true });
+      try {
+        const choose = page.getByRole("link", { name: "Chat wählen … Wochenbericht Vertrieb" });
+        await choose.waitFor();
+        await choose.focus();
+        expect(await choose.evaluate((element) => document.activeElement === element)).toBe(true);
+        await settled(page);
+        const fits = await choose.evaluate((link) => {
+          const row = link.closest('[data-k2-part="Row"]')!.getBoundingClientRect();
+          const own = link.getBoundingClientRect();
+          return own.left >= row.left - 0.5 && own.right <= row.right + 0.5 && own.top >= row.top - 0.5 && own.bottom <= row.bottom + 0.5;
+        });
+        expect(fits).toBe(true);
+        // An archived chat is restored right in its row; choosing another is the row's own link to the Code.
+        const restore = page.getByRole("button", { name: "Chat wiederherstellen Mahnungen vorbereiten" });
+        await restore.waitFor();
+        expect(await page.locator('a[href="/app/assistant/code/c_mahn01"]').count()).toBeGreaterThan(0);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
   // The dialogs of a message's actions are Cloud's v2 dialogs on Gustav's v2 frames; the phone app keeps the v1 ones.
   for (const view of [wide, phone])
     test(`${view.name}: a message's dialogs are v2, keep a failed send open with a way to try again, and give the focus back`, async () => {
@@ -1943,12 +2008,95 @@ describe("Assistant on v2", () => {
     }
   }, 90_000);
 
-  test("a chat is renamed in its settings from its row's menu in the sidebar", async () => {
+  // The chat's settings are a v2 dialog: its name, description and pin, how search finds it. A failed save keeps the
+  // dialog with the reason; the saved chat says so, and the focus goes back to the chat's menu.
+  test("a chat is renamed in its v2 settings from its row's menu, a failed save stays with its reason", async () => {
     const { context, page, errors } = await open(wide, "/app/assistant");
     try {
+      let saves = 0;
+      await page.route(`${ORIGIN}/api/ai/conversations/*/enrichment`, (route) =>
+        route.fulfill({
+          json: {
+            status: { enrichedAt: FIXTURE_NOW, dirty: false, keywords: ["Rechnung", "Angebot", "Montage"] },
+            runs: [
+              {
+                id: "run1",
+                status: "ok",
+                trigger: "auto",
+                modelId: "m",
+                durationMs: 1840,
+                keywordsCount: 3,
+                titleUpdated: false,
+                error: null,
+                createdAt: FIXTURE_NOW,
+              },
+            ],
+          },
+        }),
+      );
+      await page.route(`${ORIGIN}/api/ai/conversations/${FIXTURE_OPEN_ID}`, (route) => {
+        if (route.request().method() !== "PATCH") return route.fallback();
+        saves++;
+        // An unknown code first, then a chat that is gone: the server's words are English and stay out.
+        if (saves === 1) return route.fulfill({ status: 503, json: { code: "BUSY", message: "busy" } });
+        if (saves === 2) return route.fulfill({ status: 404, json: { code: "NOT_FOUND", message: "Conversation not found" } });
+        const body = route.request().postDataJSON() as { title: string };
+        const chat = fixtureConversations("usual").find((each) => each.id === FIXTURE_OPEN_ID)!;
+        return route.fulfill({ json: { ...chat, title: body.title } });
+      });
       await openChatMenu(page);
       await page.getByRole("menuitem", { name: "Chat bearbeiten …" }).click();
-      await page.getByRole("textbox", { name: "Name" }).waitFor();
+      const dialog = page.locator('[data-k2-part="Dialog"]');
+      await dialog.getByRole("heading", { name: "Chat-Einstellungen" }).waitFor();
+      // The chat's menu closed as the settings opened; it does not wait open behind them.
+      await page.getByRole("menu").waitFor({ state: "detached" });
+      const name = dialog.getByRole("textbox", { name: "Name" });
+      await dialog.getByText("Rechnung", { exact: true }).waitFor();
+      await settled(page);
+      await shoot(page, "1440-chat-settings");
+      expect(await dialog.getByRole("button", { name: "Speichern" }).isDisabled()).toBe(true);
+      await name.fill("Rechnung 2026-118 geprüft");
+      await dialog.getByRole("button", { name: "Speichern" }).click();
+      // The notice says the failure in the page's words: alone for a code it does not know, with the reason for one it does.
+      const notice = dialog.locator('[data-k2-part="Notice"]');
+      await notice.getByText("Der Chat konnte nicht gespeichert werden.", { exact: false }).waitFor();
+      expect((await notice.textContent())?.trim()).toBe("Der Chat konnte nicht gespeichert werden. Deine Änderungen sind noch da.");
+      await dialog.getByRole("button", { name: "Speichern" }).click();
+      await notice.getByText("Diesen Chat gibt es nicht mehr.", { exact: false }).waitFor();
+      expect(await notice.textContent()).not.toContain("not found");
+      expect(await name.inputValue()).toBe("Rechnung 2026-118 geprüft");
+      await settled(page);
+      await shoot(page, "1440-chat-settings-failed");
+      await dialog.getByRole("button", { name: "Speichern" }).click();
+      await dialog.waitFor({ state: "detached" });
+      expect(saves).toBe(3);
+      await page.getByText("Chat gespeichert").first().waitFor();
+      await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label")?.startsWith("Aktionen für ") ?? false);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a Project's chat is archived from its settings after a red question that names the discarded queue", async () => {
+    const { context, page, errors, posted } = await open(wide, "/app/assistant?project=Prj03", { open: false });
+    try {
+      const pane = page.locator('[data-k2-part="Pane"][aria-label="Buchhaltung 2026"]');
+      await pane.getByRole("button", { name: "Aktionen für „Rechnung 2026-118 prüfen“" }).click();
+      await page.getByRole("menuitem", { name: "Rechnung 2026-118 prüfen bearbeiten" }).click();
+      const dialog = page.locator('[data-k2-part="Dialog"]');
+      await dialog.getByRole("heading", { name: "Chat-Einstellungen" }).waitFor();
+      await dialog.getByRole("button", { name: "Weitere Aktionen" }).click();
+      await page.getByRole("menuitem", { name: "Chat archivieren" }).click();
+      // Its queue is not known here, so the question says waiting messages go, and its button is red.
+      const question = page.getByRole("alertdialog");
+      await question.getByText("Wartende Nachrichten werden verworfen.", { exact: false }).waitFor();
+      const yes = question.getByRole("button", { name: "Chat archivieren" });
+      expect(await yes.getAttribute("data-danger")).toBe("");
+      await yes.click();
+      await question.waitFor({ state: "detached" });
+      await page.getByText("Chat archiviert").first().waitFor();
+      expect(posted.filter((entry) => /^\/api\/ai\/conversations\/[^/]+\/archive$/.test(entry.path))).toHaveLength(1);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

@@ -14,23 +14,18 @@ describe("Assistant frontend contracts", () => {
   });
 
   test("keeps one hydration boundary and viewport-safe dialogs", async () => {
-    const [allChats, allChatsList, conversationEditor, preferences] = await Promise.all([
-      read("./AssistantAllChatsDialog.tsx"),
-      read("./AssistantAllChatsList.tsx"),
-      read("./AssistantConversationEditor.tsx"),
+    const [chatSettings, rareDialogs, preferences] = await Promise.all([
+      read("./v2/AssistantChatSettingsV2.tsx"),
+      read("./rare-dialogs.ts"),
       read("./AssistantPrefsModals.tsx"),
     ]);
 
-    expect(allChats).not.toContain(".island");
-    expect(allChats).toContain("panelDialogFixedOptions");
-    expect(allChatsList).toContain("<Link");
-    expect(allChatsList).toContain("assistantConversationHref");
-    expect(conversationEditor).toContain('title={text("Chat Settings")}');
-    expect(conversationEditor).not.toContain('title={text("General")}');
-    for (const source of [conversationEditor, preferences]) {
-      expect(source).not.toContain("h-[86vh]");
-      expect(source).toContain("dialog-fixed-frame");
-    }
+    // The chat's settings are a v2 dialog that loads with its first press.
+    expect(chatSettings).not.toContain(".island");
+    expect(chatSettings).toContain('title={text("Chat Settings")}');
+    expect(rareDialogs).toContain('import("./v2/AssistantChatSettingsV2")');
+    expect(preferences).not.toContain("h-[86vh]");
+    expect(preferences).toContain("dialog-fixed-frame");
   });
 
   test("keeps Projects and chat context inside the Assistant workspace", async () => {

@@ -247,7 +247,7 @@ suiteFor(
       const { tokens } = await response.json();
       const keys = await issuance.request("/api/_internal/identity/v1/oauth/jwks");
       expect(keys.status).toBe(200);
-      const verification = { issuer, key: createLocalJWKSet(await keys.json()), groupsAdmin: [], query: sql };
+      const verification = { issuer, key: createLocalJWKSet(await keys.json()), query: sql };
       const verified = await verifyAccessToken(tokens[0], "cloud", verification);
       expect(verified).toMatchObject({
         kind: "service_account",

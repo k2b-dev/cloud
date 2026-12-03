@@ -300,7 +300,7 @@ export const createWidgetRoutes = (dependencies: WidgetRouteDependencies = {}) =
         signer,
         issuer: signer.issuer,
       },
-      { db, groupsAdmin: signer.groupsAdmin },
+      { db },
     );
 
   const stream = async (c: Context<AuthContext>, entries: WidgetEntry[], requestId: string | undefined) => {
@@ -326,7 +326,6 @@ export const createWidgetRoutes = (dependencies: WidgetRouteDependencies = {}) =
                 },
                 {
                   db,
-                  groupsAdmin: signer.groupsAdmin,
                   signal: signing,
                   registry: dependencies.listApps,
                   sign: dependencies.signInvocation,

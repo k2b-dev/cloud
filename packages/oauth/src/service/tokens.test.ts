@@ -2859,7 +2859,7 @@ suite("OAuth account epochs", () => {
         expect(await snapshot()).toEqual(first);
         // Use the common actor path directly so this assertion needs no separate signer.
         expect(
-          await oauthTokens.resolveOAuthTokenActor({ token_use: "access", client_id: f.client.clientId, id: f.userId, sub: f.userId }, []),
+          await oauthTokens.resolveOAuthTokenActor({ token_use: "access", client_id: f.client.clientId, id: f.userId, sub: f.userId }),
         ).toBeNull();
       } finally {
         await f.cleanup();

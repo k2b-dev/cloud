@@ -65,10 +65,14 @@ test("standalone production page serves localized SSR and local assets without c
       expect(html).toContain(`<body class="k2-ui">`);
       expect(html).toContain(`data-k2-part="Text" data-type="body" >${title}</span>`);
       expect(html).toContain(action!);
-      expect(html).toContain(`data-k2-part="Cells"`);
+      // the four figures stand in the server's markup, each with its unit, before a measurement
+      expect(html).toContain(`class="spd-figs"`);
+      expect(html.match(/<small>(Mbit\/s|ms)<\/small>/g)?.length).toBe(4);
       expect(html).not.toContain(`data-k2-part="Loading"`);
-      expect(html).toContain("node speedtest.mjs");
-      expect(html).not.toContain("cld tools speedtest --server");
+      // the command stands word by word (each word whole), so its text is read without the markup
+      const text = html.replace(/<!--[\s\S]*?-->|<[^>]+>/g, "");
+      expect(text).toContain("node speedtest.mjs");
+      expect(text).not.toContain("cld tools speedtest --server");
       expect(html).toContain(`rel="canonical" href="${origin}/${locale}"`);
       expect(html).toContain(origin);
       const stylesheet = html.match(/href="(\/assets\/site-[a-z0-9]+\.css)"/)?.[1];

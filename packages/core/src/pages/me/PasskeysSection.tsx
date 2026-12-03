@@ -1,5 +1,6 @@
 import { apiClient } from "@k2b/cloud/clients/core";
 import type { WebAuthnPasskey } from "@k2b/cloud/contracts";
+import { adminAuthorityErrorMessage } from "@k2b/cloud/shared";
 import { dates } from "@k2b/stdlib";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { Button, confirm, Dialog, Empty, Field, Input, Notice, Row, Section, useLocale } from "@k2b/ui/v2";
@@ -141,6 +142,8 @@ export default function PasskeysSection(props: {
           return;
         }
         const code = await safeErrorCode(res);
+        const adminMessage = adminAuthorityErrorMessage(code, locale());
+        if (adminMessage) throw new Error(adminMessage);
         // The delete is owner-scoped, so 404 means this account has no such passkey (any more).
         if (res.status === 404 && !(await reload())) dropLocally(passkey.id);
         throw new Error(`${deleteFailure(res.status)} ${t().errorCode({ code })}`);
