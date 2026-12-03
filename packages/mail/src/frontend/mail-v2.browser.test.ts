@@ -478,7 +478,7 @@ describe("Mail on the v2", () => {
         await menu.waitFor();
         await settled(page);
         // the parts keep their headings, each a named group with its sign
-        for (const name of ["Markieren", "Weitere"]) expect(await menu.getByRole("group", { name }).count()).toBe(1);
+        for (const name of ["Schreiben", "Markieren", "Weitere"]) expect(await menu.getByRole("group", { name }).count()).toBe(1);
         const heads = await menu.locator(".k2-mh").count();
         expect(await menu.locator(".k2-mh-tile").count()).toBe(heads);
         const tops = await menu
