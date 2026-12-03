@@ -926,8 +926,11 @@ Cancellation and the rebuild deadline kill and reap that process before
 releasing the transfer slot. Provide writable, container-local,
 disk-backed temporary storage for the input, rebuilt output and SQLite work
 files; a memory-backed temporary directory counts toward container memory.
-Startup sweeps a bounded number of private orphan files, preserving live owner
-PIDs. Do not share scratch storage between PID namespaces.
+Startup sweeps a bounded number of user-owned mode-0600 `grids-transfer-*`
+files whose modification time predates process start and is at least ten
+minutes old. The sweep tolerates container PID reuse and preserves fresh files
+and symlinks. `rebuild_timeout` and `rebuild_killed` leave a visible failure
+with retry; warning logs include the exit code, signal and final 4 KiB of stderr.
 Before enabling large imports, run the memory benchmark and provision its
 combined parent/child memory peak plus headroom for ordinary traffic and filesystem caching.
 Each requester can retain at most twice the

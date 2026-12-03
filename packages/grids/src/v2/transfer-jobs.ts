@@ -9,7 +9,7 @@ import { unwrap } from "../engine/rsql-store";
 import { GridsDbError } from "../engine/store";
 import { GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { TRANSFER_CHUNK_BYTES, TRANSFER_MAX_RECOVERIES, type TransferCheck } from "./transfer-contracts";
-import { REBUILD_MS, rebuildTransferFile } from "./transfer-rebuild";
+import { REBUILD_MS, rebuildTransferFile, TransferRebuildError } from "./transfer-rebuild";
 import { sweepTransferFiles, withTransferFiles } from "./transfer-scratch";
 import { loadTransfer, publishImportedBase, type TransferRow, transferReadPermission } from "./transfers";
 
@@ -113,11 +113,14 @@ export async function runTransfer(id: string, attempt: number, context: Context,
     }
     const code = error instanceof GridsDbError || error instanceof RsqlTransportError ? error.code : "transfer_failed";
     const retryable = ["unavailable", "rsql_unavailable", "rsql_timeout"].includes(code);
+    const interruptedRebuild = ["rebuild_timeout", "rebuild_killed"].includes(code);
     const failed = await sql`UPDATE grids.v2_transfers SET status=${retryable ? "queued" : "failed"},error=${code},updated_at=now(),
       dispatched_at=CASE WHEN ${retryable} THEN coalesce(dispatched_at,now()) ELSE NULL END,
       stage=CASE WHEN ${!retryable && row.stage === "publish"} THEN 'validate' ELSE stage END,
       candidate=CASE WHEN ${!retryable && row.stage === "publish"} THEN NULL ELSE candidate END,
-      checks=CASE WHEN ${retryable} THEN checks WHEN ${code}='foreign_triggers'
+      checks=CASE WHEN ${retryable} THEN checks WHEN ${interruptedRebuild}
+        THEN coalesce((SELECT jsonb_agg(c) FROM jsonb_array_elements(checks) c WHERE c->>'state'='done'),'[]'::jsonb)
+        WHEN ${code}='foreign_triggers'
         THEN '[{"code":"foreign-triggers","state":"failed"}]'::jsonb
         ELSE coalesce((SELECT jsonb_agg(CASE WHEN c->>'state'='running' THEN c || '{"state":"failed"}'::jsonb ELSE c END)
           FROM jsonb_array_elements(checks) c),'[]'::jsonb) END
@@ -128,6 +131,7 @@ export async function runTransfer(id: string, attempt: number, context: Context,
       id,
       code,
       error: error instanceof Error ? error.message : String(error),
+      ...(error instanceof TransferRebuildError ? error.diagnostics : {}),
     });
   } finally {
     clearInterval(timer);

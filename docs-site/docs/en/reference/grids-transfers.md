@@ -105,6 +105,13 @@ submission failure or an expired recovery deadline leaves `failed` with
 retry available. A broken publication candidate returns to validation so a
 retry rebuilds the retained upload.
 
+`rebuild_timeout` means the rebuild exceeded its two-minute deadline;
+`rebuild_killed` means its subprocess crashed, was killed (for example by the
+memory limit), or returned an unusable result. These failures do not mark the
+file validation as failed. Check the operator warning log for the exit code,
+signal and final 4 KiB of stderr, resolve the resource or runtime problem and
+retry the retained upload.
+
 A fresh rebuild first removes older private installation attempts in a
 bounded page. `import_cleanup_pending` means that page was removed; retry
 continues cleanup before building another candidate.
@@ -163,10 +170,13 @@ rebuilt output and SQLite sorting files. A memory-backed temporary
 directory counts these files against container memory. At startup, a bounded
 sweep checks at most 1,000 temporary-directory entries and removes at most 100
 abandoned scratch files within a two-second work budget. It removes only
-regular mode-0600 files owned by the application user whose owner PID no longer
-exists. Active owners, symlinks and unrelated files remain untouched. Remaining
-leftovers are removed during container recreation. Use container-local scratch
-storage; do not share it between PID namespaces. The subprocess shares the
+regular mode-0600 files named `grids-transfer-*`, owned by the application user,
+whose modification time predates the current process start and is at least ten
+minutes old. This works even when a restarted container reuses PID 1; the age
+threshold exceeds the rebuild deadline and protects fresh files on a shared
+volume. Symlinks and other files remain untouched. Remaining leftovers are
+removed during container recreation. Prefer container-local scratch storage.
+The subprocess shares the
 container's memory limit with the application. Memory still
 depends on the largest row, schema and SQLite work, so measure representative
 data before increasing the base budget. Reproduce the measured memory peak with
