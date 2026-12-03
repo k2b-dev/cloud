@@ -282,6 +282,12 @@ export type FilterBarProps<F extends Fields, S extends string, G extends string>
   variant?: "toolbar";
   /** The declaration from `defineListQuery`, the same one the server parses the address with. */
   query: ListQuery<F, S, G>;
+  /**
+   * Nothing to filter now: the list could not be loaded, or there is none to show (a folder the person may not read).
+   * The bar keeps its place, unseen and out of reach (`inert`), so the head does not move when the list comes and the
+   * bar shows again.
+   */
+  off?: boolean;
   /** The state the server parsed from the address; the bar is controlled. */
   state: ListQueryState<F, S, G>;
   /**
@@ -687,6 +693,8 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
       // one statement shortens in its place on a tight phone line instead of giving way to the count
       data-single={shown().length === 1 ? "" : undefined}
       data-view={props.display?.length ? "" : undefined}
+      data-off={props.off ? "" : undefined}
+      inert={props.off}
       role="group"
       aria-label={t().filters}
     >

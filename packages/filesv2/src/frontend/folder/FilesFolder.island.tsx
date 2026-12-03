@@ -306,6 +306,8 @@ export default function FilesFolder(props: FilesFolderProps) {
           action: { label: t().inHistory, icon: "history", href: activityUrl({ baseId: props.base.id, q: props.path.split("/").at(-1) }) },
           ...(props.path ? { secondary: { label: t().toStorage(label(props.base)), href: folderHref("") } } : {}),
         };
+  /** No list stands there: the folder may not be read, is not there, or could not be loaded. */
+  const nothing = () => Boolean(props.missing) || Boolean(pages.error() && !loaded());
   /** A storage that does not answer says so by its name; any other failure says what could not be loaded. */
   const failure = () => {
     const error = pages.error();
@@ -367,10 +369,12 @@ export default function FilesFolder(props: FilesFolderProps) {
         }
         status={
           // the same bar for the folder and its search; each reads the address with its own orders. A folder that may
-          // not be read or is not there has nothing to filter, order or lay out; an empty one never counts its nothing
-          props.missing ? undefined : props.search ? (
+          // not be read, is not there or could not be loaded has nothing to filter, order or lay out: the bar keeps its
+          // place without controls (`off`), so the head stays when the list comes; an empty one never counts its nothing
+          props.search ? (
             <FilterBar
               query={searchQuery()}
+              off={nothing()}
               state={props.state}
               onChange={go}
               // the search is the page's own, no filter: it has no "Zurücksetzen"
@@ -383,6 +387,7 @@ export default function FilesFolder(props: FilesFolderProps) {
           ) : (
             <FilterBar
               query={listQuery()}
+              off={nothing()}
               state={folderState(props.state)}
               onChange={(state) => go(listState(state))}
               base={listQuery().reset()}

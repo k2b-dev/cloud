@@ -372,8 +372,8 @@ const pageExpectations: Record<string, (page: Page, width: number) => Promise<vo
     await page.getByRole("heading", { name: "Kein Zugriff auf diesen Ordner" }).waitFor({ state: "visible" });
     await page.getByRole("link", { name: "Zu Werkstatt" }).waitFor({ state: "visible" });
     expect(await page.locator(".k2-ill[data-name=lock]").count()).toBe(1);
-    // nothing to filter, order or lay out
-    expect(await page.locator(".k2-fbar").count()).toBe(0);
+    // nothing to filter, order or lay out: the bar keeps its place without a control
+    expect(await page.locator(".k2-fbar :is(button, a, input)").filter({ visible: true }).count()).toBe(0);
   },
   "ordner-weg": async (page) => {
     await page.getByRole("heading", { name: "Diesen Ordner gibt es hier nicht" }).waitFor({ state: "visible" });
@@ -496,6 +496,36 @@ test("a search the server could not read asks again, shows its hits with their f
   }
 }, 60_000);
 
+/**
+ * Where the folder's head ends, without its line (a list draws the line with its own head, any other state with the
+ * head's), and where its path stands: every state of the place keeps both.
+ */
+const headBottom = (page: Page) =>
+  page.evaluate(() => {
+    const head = [...document.querySelectorAll<HTMLElement>('[data-slot="head"] > .k2-bar')].find(
+      (element) => element.getClientRects().length > 0,
+    );
+    if (!head) return null;
+    const path = head.querySelector(".k2-path")?.getBoundingClientRect().top ?? null;
+    return { bottom: Math.round((head.getBoundingClientRect().top + head.clientHeight) * 2) / 2, path };
+  });
+
+test("the head keeps its height in every state of the folder, so a change of state moves nothing", async () => {
+  for (const width of [1440, 390]) {
+    const bottoms: Record<string, Awaited<ReturnType<typeof headBottom>>> = {};
+    // without a filter set: a filter set brings its statements, with or without a list
+    for (const state of ["ordner", "ordner-leer", "ordner-gesperrt", "ordner-weg", "suche", "suche-leer"]) {
+      const { page, context } = await open(state, width, 900);
+      try {
+        bottoms[state] = await headBottom(page);
+      } finally {
+        await context.close();
+      }
+    }
+    expect({ width, bottoms }).toEqual({ width, bottoms: Object.fromEntries(Object.keys(bottoms).map((key) => [key, bottoms.ordner!])) });
+  }
+}, 120_000);
+
 test("a storage that does not answer says so by its name, with its picture, and tries again", async () => {
   failing.add(`entries:${folders.folderPath}:`);
   const { page, context, errors } = await liveFolder("ordner-fehler");
@@ -504,8 +534,13 @@ test("a storage that does not answer says so by its name, with its picture, and 
     await shown(page, "Der Dateiserver antwortet nicht. Deine Dateien sind nicht weg.");
     expect(await page.locator(".k2-ill[data-name=error]").count()).toBe(1);
     await shoot(page, "page-ordner-fehler", 1440);
+    // nothing to filter, order or lay out while no list stands there; the head keeps its height when the list comes
+    expect(await page.locator(".k2-fbar :is(button, a, input)").filter({ visible: true }).count()).toBe(0);
+    const failedHead = await headBottom(page);
     await page.getByRole("button", { name: "Erneut versuchen" }).click();
     await shown(page, "Ansicht Front Eiche.jpg");
+    await page.locator(".k2-fbar:not([data-off]) button").first().waitFor({ state: "attached" });
+    expect(await headBottom(page)).toEqual(failedHead);
     expect(errors).toEqual([]);
   } finally {
     await context.close();
