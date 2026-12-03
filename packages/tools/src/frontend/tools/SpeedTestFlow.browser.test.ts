@@ -48,7 +48,7 @@ const lead = (page: Page) => page.locator(".spd-lead").textContent();
 /** The reason of a failure, a limit or a switch, above the measurement. */
 const notice = (page: Page) => page.locator('[data-k2-part="Notice"]');
 const course = (page: Page) => page.locator(".spd-course");
-const terminal = (page: Page) => page.getByRole("group", { name: "Messfortschritt", exact: true }).locator("pre");
+const terminal = (page: Page) => page.getByRole("group", { name: "Messfortschritt", exact: true });
 const start = (page: Page) => page.getByRole("button", { name: /^(Test starten|Erneut testen|Stoppen)$/ });
 const figureValues = (page: Page) => page.locator(".spd-figs dd").allTextContents();
 
@@ -56,7 +56,7 @@ const figureValues = (page: Page) => page.locator(".spd-figs dd").allTextContent
 const geometry = async (page: Page) => {
   await settled(page);
   return page.evaluate(() =>
-    [".spd-line", ".spd-gauge", ".spd-figs", ".spd-course", ".spd-term"].flatMap((selector) =>
+    [".spd-line", ".spd-gauge", ".spd-figs", ".spd-course", ".k2-codeline[data-terminal]"].flatMap((selector) =>
       [...document.querySelectorAll(selector)].map((node) => {
         const rect = node.getBoundingClientRect();
         return { selector, x: rect.x, y: rect.y, width: rect.width, height: rect.height };

@@ -64,7 +64,7 @@ export const Code = (props: CodeProps) => {
       {/* the block scrolls by keyboard too: a word wider than the line, a terminal's earlier lines */}
       <pre ref={text} class="k2-codeline-text" role="group" aria-label={props.label} tabindex="0" onScroll={mark}>
         <For each={lines()}>
-          {(line) => (
+          {(line, index) => (
             <span class="k2-codeline-line">
               {/* each word whole in a span of its own: a browser would also break after a hyphen ("--json") */}
               <For each={line.split(/(\s+)/).filter((part) => part !== "")}>
@@ -72,6 +72,9 @@ export const Code = (props: CodeProps) => {
               </For>
               {/* an empty line keeps its height */}
               <Show when={line === ""}>{"​"}</Show>
+              {/* the line's end, as written: the text of the block (a selection, `textContent`) is the code; at the end
+                  of its line it draws nothing */}
+              {index() < lines().length - 1 ? "\n" : ""}
             </span>
           )}
         </For>
