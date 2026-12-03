@@ -39,7 +39,7 @@ render(
           <Code label="Konfiguration">{config}</Code>
         </Section>
         <Section title="Im Terminal">
-          <Code label="Messfortschritt" terminal={{ rows: 6 }} copy={{ text: long, label: "Befehl" }}>
+          <Code label="Messfortschritt" terminal={{ rows: 4 }} copy={{ text: long, label: "Befehl" }}>
             {output}
           </Code>
         </Section>

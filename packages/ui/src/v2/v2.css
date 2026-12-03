@@ -12936,12 +12936,14 @@
 }
 /* a terminal: dark in light and dark, its rows high, scrolling */
 .k2-ui .k2-codeline[data-terminal] {
+  /* its rows (Code terminal), set on the block */
+  --k2-codeline-rows: 8;
   background: var(--k2-terminal);
   box-shadow: none;
 }
 .k2-ui .k2-codeline[data-terminal] > .k2-codeline-text {
   box-sizing: border-box;
-  height: calc(var(--k2-codeline-rows, 8) * 20px + 16px);
+  height: calc(var(--k2-codeline-rows) * 20px + 16px);
   overflow: auto;
   color: var(--k2-terminal-ink);
 }
