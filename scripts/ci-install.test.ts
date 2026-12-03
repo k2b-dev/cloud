@@ -169,3 +169,63 @@ test("fails after exactly two stalls, including a process that ignores SIGTERM",
   expect(clean).toHaveBeenCalledTimes(1);
   expect(log.mock.calls.flat()).toContainEqual(expect.stringContaining("::error title=bun ci stalled::"));
 });
+
+test.skipIf(process.platform === "win32")(
+  "a descendant holding captured pipes cannot outlive an install deadline after its parent exits",
+  async () => {
+    const dir = await mkdtemp(join(tmpdir(), "cloud-install-descendant-"));
+    const controller = new AbortController();
+    const deadlines = new Map<number, () => void>();
+    const events = watch(dir, { signal: controller.signal });
+    const monitor = (async () => {
+      try {
+        for await (const event of events) {
+          const deadline = event.filename === "ready" ? 120_000 : event.filename === "term" ? 10_000 : 0;
+          if (deadline) deadlines.get(deadline)?.();
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) throw error;
+      }
+    })();
+    const stop = async () => {
+      controller.abort();
+      const pid = Number(await Bun.file(join(dir, "parent")).text());
+      try {
+        process.kill(-pid, "SIGKILL");
+      } catch (error) {
+        if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
+      }
+      const descendantPid = Number(await Bun.file(join(dir, "ready")).text());
+      try {
+        process.kill(descendantPid, "SIGKILL");
+      } catch (error) {
+        if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
+      }
+      await monitor;
+      await rm(dir, { recursive: true, force: true });
+    };
+    const { onTestFinished } = await import("bun:test");
+    onTestFinished(stop);
+    const descendant = `process.on("SIGTERM", () => { void Bun.write(${JSON.stringify(join(dir, "term"))}, "term"); });
+await Bun.write(${JSON.stringify(join(dir, "ready"))}, String(process.pid)); setInterval(() => {}, 1000);`;
+    const result = await install({
+      command: [
+        process.execPath,
+        "-e",
+        `await Bun.write(${JSON.stringify(join(dir, "parent"))}, String(process.pid));
+const child = Bun.spawn([process.execPath, "-e", ${JSON.stringify(descendant)}], {stdout:"inherit", stderr:"inherit"}); child.unref(); process.exit(0);`,
+      ],
+      captureOutput: true,
+      retryStall: false,
+      log: () => {},
+      schedule: (callback, ms) => {
+        deadlines.set(ms, callback);
+        return () => {
+          deadlines.delete(ms);
+        };
+      },
+    });
+    expect(result).toMatchObject({ code: 1, stalled: true });
+    expect(deadlines.size).toBe(0);
+  },
+);

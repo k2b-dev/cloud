@@ -1740,15 +1740,22 @@ retaining the tarballs, manifest, age policy and download cache. Ordinary
 failures, including age blocks, fail immediately. Eight recent green packed
 jobs measured p50 1.50 s and p95/max 5.60 s from the install label to the next
 step, including the intervening isolation checks. After exhausting the
-permitted attempts, the error names the install stall and preserves the
-captured Bun output.
+permitted attempts, `PACKED_CONSUMER_INSTALL_STALLED` names the install stall.
+The UI artifact stays outside `node_modules` until installation, including a
+retry, finishes; `PACKED_CONSUMER_ARTIFACT_MISSING` guards the staged package.
+On POSIX, stalled installs terminate the process group, including descendants
+holding captured output pipes open.
 
 UI pack, extraction and runtime-smoke commands have a 120-second native
 process timeout with forced termination. Recent green UI packed checks took
-about 10 seconds for the whole check, so this reuses the measured CI install
+about 12 seconds for the whole check, so this reuses the measured CI install
 bound with ample headroom. A timeout reports `PACKED_CONSUMER_COMMAND_TIMEOUT`,
-the command, working directory and captured output. Cloud commands keep their
-existing bounds.
+the command, working directory and the last 64 KiB of each output stream.
+This diagnostic limit applies per command, including an exhausted install;
+successful command output remains complete. POSIX timeout cleanup also kills
+the command's process group. The `packed-consumer-processes` check rejects raw
+`Bun.spawn` or `Bun.spawnSync` calls without an explicit timeout in consumer
+scripts and their command helper. Cloud commands keep their existing bounds.
 
 The release checks parse with the `release-please` root devDependency, which
 `bun install` provides, so they need no download. The `release-please-version`

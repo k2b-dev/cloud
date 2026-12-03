@@ -132,6 +132,7 @@ ${failure ? `console.error(${JSON.stringify(failure)}); process.exit(3);` : ""}
               expect(error).toBeInstanceOf(Error);
               if (!(error instanceof Error)) throw new Error("install did not fail");
               if (stalled) {
+                expect(error.message).toStartWith("PACKED_CONSUMER_INSTALL_STALLED:");
                 expect(error.message).toContain(
                   `stalled: ${ci ? "both CI attempts" : "the local attempt"} exceeded ${limit / 1000} seconds`,
                 );
@@ -170,6 +171,7 @@ describe("packed artifact command bounds", () => {
     const call = spyOn(Bun, "spawnSync").mockImplementation((options) => {
       expect("timeout" in options && options.timeout).toBe(100);
       expect("killSignal" in options && options.killSignal).toBe("SIGKILL");
+      expect("detached" in options && options.detached).toBe(process.platform !== "win32");
       return spawn(options);
     });
     const cmd = [process.execPath, "-e", 'process.on("SIGTERM", () => {}); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0)'];
@@ -178,6 +180,36 @@ describe("packed artifact command bounds", () => {
         `PACKED_CONSUMER_COMMAND_TIMEOUT: ${cmd.join(" ")} exceeded 100 ms`,
       );
     } finally {
+      call.mockRestore();
+    }
+  });
+
+  test("caps each diagnostic stream at its final 64 KiB", () => {
+    const error = packedConsumerCommandError({
+      cmd: ["bun", "check"],
+      code: 1,
+      stdout: "START" + "x".repeat(80_000) + "OUT_END",
+      stderr: "START" + "y".repeat(80_000) + "ERR_END",
+    });
+    expect(error.message).not.toContain("START");
+    expect(error.message).toContain("OUT_END");
+    expect(error.message).toEndWith("ERR_END");
+    expect(Buffer.byteLength(error.message)).toBeLessThan(2 * 64 * 1024 + 128);
+  });
+
+  test.skipIf(process.platform === "win32")("kills the timed-out command's process group", () => {
+    const spawn = Bun.spawnSync;
+    const call = spyOn(Bun, "spawnSync").mockImplementation(() => ({
+      ...spawn([process.execPath, "-e", "process.exit(0)"]),
+      pid: 12345,
+      exitedDueToTimeout: true,
+    }));
+    const kill = spyOn(process, "kill").mockImplementation(() => true);
+    try {
+      expect(() => runPackedConsumerCommand(["npm", "pack"], tmpdir())).toThrow("PACKED_CONSUMER_COMMAND_TIMEOUT");
+      expect(kill).toHaveBeenCalledWith(-12345, "SIGKILL");
+    } finally {
+      kill.mockRestore();
       call.mockRestore();
     }
   });

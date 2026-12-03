@@ -50,8 +50,44 @@ try {
     }
   }
 
+  const manifest = await Bun.file(join(extractedPackage, "package.json")).json();
+  await Bun.write(
+    join(consumer, "package.json"),
+    JSON.stringify({
+      private: true,
+      type: "module",
+      // Optional peers stay out: the package must work without them (Playwright serves only v2/testing).
+      dependencies: {
+        ...manifest.dependencies,
+        ...Object.fromEntries(
+          Object.entries(manifest.peerDependencies ?? {}).filter(([name]) => !manifest.peerDependenciesMeta?.[name]?.optional),
+        ),
+        "@k2b/ssr": ssrArchive,
+        "@k2b/stdlib": stdlibArchive,
+      },
+    }),
+  );
+  // The consumer lives outside the repository and does not inherit its bunfig.toml.
+  // A fresh resolve would otherwise pick versions published minutes ago, whose
+  // tarballs the registry may not serve yet.
+  const releaseAgePolicy = (await Bun.file(resolve(packageRoot, "../../bunfig.toml")).text()).match(/^minimumReleaseAge\w* = .+$/gm);
+  if (!releaseAgePolicy?.some((line) => line.startsWith("minimumReleaseAge ="))) {
+    throw new Error("bunfig.toml no longer sets install.minimumReleaseAge");
+  }
+  await Bun.write(join(consumer, "bunfig.toml"), `[install]\n${releaseAgePolicy.join("\n")}\n`);
+  await installPackedConsumer({
+    cmd: [process.execPath, "install", "--ignore-scripts", "--registry=https://registry.npmjs.org"],
+    cwd: consumer,
+    env: process.env,
+    label: "Install packed @k2b/ui consumer",
+  });
+
+  // Install retries may remove node_modules; keep the extracted artifact outside it until they finish.
   const installedUi = join(consumer, "node_modules", "@k2b", "ui");
+  mkdirSync(join(consumer, "node_modules", "@k2b"), { recursive: true });
   renameSync(extractedPackage, installedUi);
+  if (!existsSync(join(installedUi, "package.json")))
+    throw new Error("PACKED_CONSUMER_ARTIFACT_MISSING: @k2b/ui was not staged after installation");
   if (lstatSync(installedUi).isSymbolicLink()) {
     throw new Error("packed @k2b/ui must be a physical extracted package, not a workspace symlink");
   }
@@ -89,37 +125,6 @@ try {
       throw new Error(`glyph asset did not resolve inside the packed package: ${asset}`);
     }
   }
-  const manifest = await Bun.file(join(installedUi, "package.json")).json();
-  await Bun.write(
-    join(consumer, "package.json"),
-    JSON.stringify({
-      private: true,
-      type: "module",
-      // Optional peers stay out: the package must work without them (Playwright serves only v2/testing).
-      dependencies: {
-        ...manifest.dependencies,
-        ...Object.fromEntries(
-          Object.entries(manifest.peerDependencies ?? {}).filter(([name]) => !manifest.peerDependenciesMeta?.[name]?.optional),
-        ),
-        "@k2b/ssr": ssrArchive,
-        "@k2b/stdlib": stdlibArchive,
-      },
-    }),
-  );
-  // The consumer lives outside the repository and does not inherit its bunfig.toml.
-  // A fresh resolve would otherwise pick versions published minutes ago, whose
-  // tarballs the registry may not serve yet.
-  const releaseAgePolicy = (await Bun.file(resolve(packageRoot, "../../bunfig.toml")).text()).match(/^minimumReleaseAge\w* = .+$/gm);
-  if (!releaseAgePolicy?.some((line) => line.startsWith("minimumReleaseAge ="))) {
-    throw new Error("bunfig.toml no longer sets install.minimumReleaseAge");
-  }
-  await Bun.write(join(consumer, "bunfig.toml"), `[install]\n${releaseAgePolicy.join("\n")}\n`);
-  await installPackedConsumer({
-    cmd: [process.execPath, "install", "--ignore-scripts", "--registry=https://registry.npmjs.org"],
-    cwd: consumer,
-    env: process.env,
-    label: "Install packed @k2b/ui consumer",
-  });
 
   const serverSmoke = `
     const resolved = import.meta.resolve("@k2b/ui");

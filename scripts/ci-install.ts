@@ -93,18 +93,30 @@ export const install = async ({
       stdin: captureOutput ? "ignore" : "inherit",
       stdout: captureOutput ? "pipe" : "inherit",
       stderr: captureOutput ? "pipe" : "inherit",
+      detached: limitMs !== null && process.platform !== "win32",
     });
+    // A descendant can keep captured pipes open after the direct child exits.
+    const signalGroup = (signal: NodeJS.Signals) => {
+      if (process.platform === "win32") {
+        child.kill(signal);
+        return;
+      }
+      try {
+        process.kill(-child.pid, signal);
+      } catch (error) {
+        if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
+      }
+    };
     let stalled = false;
     let cancelKill: (() => void) | undefined;
     const cancelLimit =
       limitMs === null
         ? undefined
         : schedule(() => {
-            if (child.exitCode !== null || child.signalCode !== null) return;
             stalled = true;
-            child.kill("SIGTERM");
+            signalGroup("SIGTERM");
             cancelKill = schedule(() => {
-              if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+              signalGroup("SIGKILL");
             }, killAfterMs);
           }, limitMs);
 
