@@ -424,9 +424,9 @@ describe("Gruppen in the Cloud shell", () => {
    */
   const headsOnceThey = async (tab: Page, want: readonly string[]) => {
     const heads = tab.locator(".k2-list-group:visible");
-    const until = Date.now() + 5_000;
+    const until = performance.now() + 5_000;
     let said = await heads.allInnerTexts();
-    while (JSON.stringify(said) !== JSON.stringify(want) && Date.now() < until) {
+    while (JSON.stringify(said) !== JSON.stringify(want) && performance.now() < until) {
       await tab.evaluate(() => new Promise(requestAnimationFrame));
       said = await heads.allInnerTexts();
     }
