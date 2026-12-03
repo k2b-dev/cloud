@@ -5,13 +5,29 @@
    Thumbnails of photos and pages wait for the folder slice; until then a tile's face is its kind's sign.
    Scope: `.fz`, inside the screen's Canvas; it reads tokens and never names a v2 class. */
 
+/* the page: the list and, from 1000 px of the page, the column of what others changed beside it (384 px) */
+.fz-page {
+  container: fz-page / inline-size;
+  display: grid;
+  /* the column sizes itself, so it can give way: a container query reaches only what stands inside the container */
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-height: 100%;
+}
+.fz-page > .fz-side {
+  width: 384px;
+  border-left: var(--k2-hairline);
+}
+@container fz-page (max-width: 999px) {
+  .fz-page > .fz-side {
+    display: none;
+  }
+}
+
 .fz {
   --fz-app: var(--k2-app, var(--k2-blue));
   --fz-tint: color-mix(in srgb, var(--fz-app) 7%, var(--k2-surface));
   container: fz / inline-size;
-  height: 100%;
-  min-height: 0;
-  overflow: auto;
+  min-width: 0;
   font: var(--k2-t-row);
   color: var(--k2-text);
 }
@@ -99,7 +115,11 @@
   border-radius: 7px;
   background: color-mix(in srgb, var(--c) 10%, var(--k2-surface));
   color: color-mix(in srgb, var(--c) 88%, var(--k2-ink-mix, #000));
+}
+.fz-face > i {
   font-size: 34px;
+  width: auto;
+  height: auto;
 }
 .fz-kind {
   position: absolute;
@@ -131,6 +151,8 @@
   position: absolute;
   top: 12px;
   right: 12px;
+  border-radius: var(--k2-r-round);
+  background: color-mix(in srgb, var(--k2-surface) 92%, transparent);
   color: var(--k2-pressed);
 }
 
@@ -140,7 +162,7 @@
 }
 .fz-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr) 104px 44px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) 44px;
   align-items: center;
   column-gap: 12px;
   min-height: 44px;
@@ -163,8 +185,7 @@
   font-weight: 500;
   overflow-wrap: anywhere;
 }
-.fz-row .fz-place,
-.fz-row .fz-what {
+.fz-row .fz-place {
   color: var(--k2-subtle);
   white-space: nowrap;
   overflow: hidden;
@@ -225,14 +246,15 @@
     grid-template-columns: 1fr 1fr;
     gap: 8px;
   }
+  /* two tiles a row: the fifth of the first row would stand alone (look: never one tile alone on the phone) */
+  .fz-tiles > .fz-tile:nth-child(5):last-child {
+    display: none;
+  }
   .fz-row {
     grid-template-columns: minmax(0, 1fr) auto;
     min-height: 56px;
     row-gap: 2px;
     padding-block: 8px;
-  }
-  .fz-row .fz-what {
-    display: none;
   }
   .fz-row .fz-place {
     grid-row: 2;

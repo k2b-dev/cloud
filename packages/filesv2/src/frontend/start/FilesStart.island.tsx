@@ -1,9 +1,10 @@
+import { startOfDay } from "@k2b/stdlib";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Avatar, Button, Canvas, Icon, Mark, Nav, type NavTreeNode, navTree, Pane, useToast, Workspace } from "@k2b/ui/v2";
+import { Avatar, Button, Canvas, Icon, Mark, Nav, type NavTreeNode, Notice, navTree, Pane, useToast, Workspace } from "@k2b/ui/v2";
 import { createSignal, For, type JSX, Show } from "solid-js";
 import { apiClient } from "../../api/client";
-import type { BaseSummary, FileEntry, MarkedEntry } from "../../contracts";
+import type { BaseSummary, BasesResult, FileEntry, MarkedEntry } from "../../contracts";
 import { baseLabel } from "../base-label";
 import { activityUrl, filesUrl } from "../urls";
 import { type StartMessages, useStartMessages } from "./start-messages";
@@ -22,6 +23,8 @@ export type StartNews = {
 
 export type FilesStartProps = {
   bases: BaseSummary[];
+  /** Storage areas that could not be read: they say so above the lists, so a storage never vanishes silently. */
+  issues: BasesResult["issues"];
   favorites: MarkedEntry[];
   /** The address asked for every favorite (`?favorites=all`); otherwise the first row of them. */
   allFavorites: boolean;
@@ -88,7 +91,9 @@ export default function FilesStart(props: FilesStartProps) {
     new Intl.DateTimeFormat(locale(), { timeZone: props.timeZone, hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
   const dayName = (day: string) => {
     const today = dayOf(props.now, props.timeZone);
-    const yesterday = dayOf(new Date(Date.parse(props.now) - 86_400_000).toISOString(), props.timeZone);
+    // the calendar day before, also on days of 23 and 25 hours
+    const startOfToday = startOfDay(new Date(props.now), { timeZone: props.timeZone });
+    const yesterday = dayOf(new Date(startOfToday.getTime() - 1).toISOString(), props.timeZone);
     if (day === today) return t().today;
     if (day === yesterday) return t().yesterday;
     return new Intl.DateTimeFormat(locale(), { timeZone: "UTC", weekday: "long", day: "2-digit", month: "2-digit" }).format(
@@ -121,6 +126,8 @@ export default function FilesStart(props: FilesStartProps) {
   };
   const favorites = () => props.favorites.filter((item) => !removed().has(favoriteKey(item)));
   const shownFavorites = () => (props.allFavorites ? favorites() : favorites().slice(0, FAVORITES_ROW));
+  // the server sent one more than the row holds when more exist; removing one keeps the way to all of them
+  const moreFavorites = !props.allFavorites && props.favorites.length > FAVORITES_ROW;
 
   // ── recent: by day, newest first ──
   const recentDays = () => {
@@ -205,19 +212,23 @@ export default function FilesStart(props: FilesStartProps) {
 
   return (
     <Workspace sidebar={nav()}>
-      <Pane.Split>
-        <Pane label={t().recent}>
-          <Canvas label={t().recent} height="fill">
+      <Pane label={t().recent}>
+        <Canvas label={t().recent}>
+          {/* one drawing with its own column beside it: the column gives way below 1000 px of the page (mockup v4) */}
+          <div class="fz-page">
             <div class="fz">
+              <For each={props.issues}>
+                {(issue) => <Notice tone="warn">{issue.area === "freeipa" ? t().freeipaUnavailable : t().cloudUnavailable}</Notice>}
+              </For>
               <Favorites
                 t={t()}
                 items={shownFavorites()}
-                more={!props.allFavorites && favorites().length > FAVORITES_ROW}
+                more={moreFavorites}
                 all={props.allFavorites}
                 label={label}
                 onRemove={removeFavorite}
               />
-              <Show when={props.recent} fallback={<p class="fz-note">{t().noRecent}</p>}>
+              <Show when={props.recent} fallback={<p class="fz-note">{t().recentFailed}</p>}>
                 <Show when={recentDays().length > 0} fallback={<p class="fz-note">{t().noRecent}</p>}>
                   <For each={recentDays()}>
                     {(group) => (
@@ -234,7 +245,6 @@ export default function FilesStart(props: FilesStartProps) {
                                   <span class="fz-name">{item.entry.name}</span>
                                 </a>
                                 <span class="fz-place">{placeOf(label(item.base), item.entry.path)}</span>
-                                <span class="fz-what">{t().opened}</span>
                                 <time class="fz-time" datetime={item.markedAt}>
                                   {time(item.markedAt)}
                                 </time>
@@ -248,14 +258,10 @@ export default function FilesStart(props: FilesStartProps) {
                 </Show>
               </Show>
             </div>
-          </Canvas>
-        </Pane>
-        <Pane label={t().newFromOthers} width={{ fixed: 384 }}>
-          <Canvas label={t().newFromOthers} height="fill">
-            <div class="fz fz-side">
+            <aside class="fz fz-side" aria-label={t().newFromOthers}>
               <h2 class="fz-sh">
                 {t().newFromOthers} <em>{t().sinceYesterday}</em>
-                <a href={activityUrl({ actor: "all" })}>{t().allActivity} ›</a>
+                <a href={activityUrl({})}>{t().allActivity} ›</a>
               </h2>
               <Show when={props.news} fallback={<p class="fz-note">{t().newsFailed}</p>}>
                 {(news) => (
@@ -266,10 +272,10 @@ export default function FilesStart(props: FilesStartProps) {
                   </Show>
                 )}
               </Show>
-            </div>
-          </Canvas>
-        </Pane>
-      </Pane.Split>
+            </aside>
+          </div>
+        </Canvas>
+      </Pane>
     </Workspace>
   );
 }
@@ -314,7 +320,13 @@ function Favorites(props: {
                     <span class="fz-place">{placeOf(props.label(item.base), item.entry.path)}</span>
                   </a>
                   <span class="fz-star">
-                    <Button icon="star" pressed label={props.t.removeFavorite(item.entry.name)} onClick={() => props.onRemove(item)} />
+                    <Button
+                      icon="star"
+                      variant="ghost"
+                      pressed
+                      label={props.t.removeFavorite(item.entry.name)}
+                      onClick={() => props.onRemove(item)}
+                    />
                   </span>
                 </li>
               );

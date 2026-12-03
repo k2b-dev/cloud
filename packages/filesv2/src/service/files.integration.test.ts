@@ -6,6 +6,7 @@ import { type Principal, type RequestActor, resolveDisplayNames } from "@k2b/clo
 import { accountIdentities, previews, secrets } from "@k2b/cloud/services";
 import { type ExecutionIdentity, Filegate, FilegateError, type Node, type WriteOptions } from "@k2b/filegate";
 import { z } from "zod";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { migrate as migrateAudit } from "../../../core/src/migrate/core/audit";
 import { migratePosix } from "../../../core/src/migrate/core/posix";
@@ -25,6 +26,8 @@ import { connectFilegate } from "./filegate-facade";
 import { createTemplateService } from "./templates";
 
 const suite = suiteFor("database", "nats");
+/** The statements of the start page's favorites and recent entries (`startMarks`), pinned. */
+const START_MARKS_STATEMENTS = 15;
 suite("Files service and durable bindings", () => {
   let processSync: ProcessSync | undefined;
   const nodes = new Map<string, Node>();
@@ -2418,6 +2421,30 @@ suite("Files service and durable bindings", () => {
     await sql`UPDATE filesv2.bases SET lifecycle='archived' WHERE root='freeipa' AND path='users/alice'`;
     directory("freeipa", "users/alice", 999, 999, "0700");
     expect(await service.favorites(testCall(actor))).toEqual([]);
+  });
+  test("the start page reads each storage once, however many favorites and recent entries point at it", async () => {
+    const actor = await user("alice", "ipa");
+    directory("freeipa", "users/alice");
+    for (let index = 0; index < 8; index++) directory("freeipa", `users/alice/f${index}.txt`, 1001, 2001, "0640", false);
+    const baseId = (await service.bases(testCall(actor))).items[0]!.id;
+    const favorite = (index: number) => service.setFavorite(testCall(actor), { baseId, path: `f${index}.txt`, favorite: true });
+    await favorite(0);
+    await favorite(1);
+    const meter = await meterSql();
+    try {
+      const few = await meter.during(() => service.startMarks(testCall(actor)));
+      for (const index of [2, 3, 4, 5, 6, 7]) await favorite(index);
+      let marks: Awaited<ReturnType<typeof service.startMarks>> | undefined;
+      const many = await meter.during(async () => {
+        marks = await service.startMarks(testCall(actor));
+      });
+      expect(marks?.favorites.map((item) => item.entry.path)).toHaveLength(8);
+      // the statements do not grow with the entries: one read of the bindings per list, each storage checked once
+      expect(many).toEqual(few);
+      expect(many).toHaveLength(START_MARKS_STATEMENTS);
+    } finally {
+      await meter.close();
+    }
   });
   test("share scopes stop at the first differing folder and shares end with their binding", async () => {
     const actor = await user("alice", "ipa");

@@ -47,7 +47,7 @@ import { searchRequest, searchState } from "./search-state";
 import TrashView from "./TrashView";
 import { snapshotTitle } from "./trail";
 import { UploadSurface } from "./UploadPanel";
-import { activityUrl, editorUrl, filesUrl, parseActivityFilters, showsOverview, showsStart } from "./urls";
+import { activityUrl, editorUrl, filesUrl, leavesWorkspace, parseActivityFilters, showsOverview } from "./urls";
 import { createWorkspaceState, type MovedSnapshot, type WorkspaceSnapshot } from "./workspace-state";
 
 const ancestors = (path: string) => {
@@ -350,7 +350,7 @@ export default function Workspace(props: {
     if (editorGuard && !(await editorGuard())) return;
     setCursorNotice(false);
     // "Zuletzt" (the start) is a page of @k2b/ui v2 of its own; this workspace never draws it in place.
-    if (event.url.pathname !== "/app/filesv2" || showsStart(event.url.searchParams)) {
+    if (event.url.pathname !== "/app/filesv2" || leavesWorkspace(event.url.searchParams)) {
       event.fallback();
       return;
     }
@@ -366,7 +366,7 @@ export default function Workspace(props: {
     if (!signal) workspace.cancelNavigationActions();
     if (editorGuard && !(await editorGuard())) return;
     if (signal?.aborted) return;
-    if (showsStart(new URL(target, window.location.origin).searchParams)) return void window.location.assign(target);
+    if (leavesWorkspace(new URL(target, window.location.origin).searchParams)) return void window.location.assign(target);
     setCursorNotice(false);
     await workspace.navigate(target, () => commitHistory(target, { replace, scroll: "manual" }));
     await resetCursor(target);
@@ -428,7 +428,7 @@ export default function Workspace(props: {
         if (url.pathname !== "/app/filesv2") return;
         const target = `${url.pathname}${url.search}`;
         // Back to "Zuletzt": the page of its own loads again.
-        if (showsStart(url.searchParams)) return void window.location.assign(target);
+        if (leavesWorkspace(url.searchParams)) return void window.location.assign(target);
         if (target === workspace.committedSource() && !workspace.pending()) return;
         const previous = workspace.committedSource();
         if (editorGuard && !(await editorGuard())) {

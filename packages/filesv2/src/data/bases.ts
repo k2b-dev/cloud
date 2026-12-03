@@ -52,6 +52,13 @@ export const bindings = {
     >`SELECT id,lifecycle,area,kind,identity_id,identity_name,root,path,uid_number::double precision AS uid_number,gid_number::double precision AS gid_number FROM filesv2.bases WHERE id=${id}::uuid`;
     return row ?? null;
   },
+  /** Several bindings in one statement, for lists that point at many (favorites, recent entries). */
+  async byIds(ids: readonly string[]): Promise<Binding[]> {
+    if (ids.length === 0) return [];
+    return sql<
+      Binding[]
+    >`SELECT id,lifecycle,area,kind,identity_id,identity_name,root,path,uid_number::double precision AS uid_number,gid_number::double precision AS gid_number FROM filesv2.bases WHERE id = ANY(${[...ids]}::uuid[])`;
+  },
   async path(root: string, path: string): Promise<Binding | null> {
     const rows = await sql<
       Binding[]

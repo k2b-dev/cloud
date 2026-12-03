@@ -121,6 +121,7 @@ const files: Record<string, Classification> = {
   entryById: base(),
   recent: base(),
   favorites: base(),
+  startMarks: base(),
   setFavorite: base(),
   thumbnail: base(),
   // Reads the file like a download; a retry clears only the preview cache's remembered failure.
@@ -184,7 +185,7 @@ function dummyService() {
       provisioningIdentity: unused,
       groupMemberCounts: unused,
     },
-    bindings: { find: unused, claim: unused, byId: unused, path: unused },
+    bindings: { find: unused, claim: unused, byId: unused, byIds: unused, path: unused },
     displayNames: unused,
     readConfiguration: unused,
     writeConfiguration: unused,

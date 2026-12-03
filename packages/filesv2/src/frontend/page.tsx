@@ -28,7 +28,7 @@ import { searchRequest, searchState } from "./search-state";
 import FilesStart from "./start/FilesStart.island";
 import { loadStart } from "./start/start-page";
 import { snapshotTitle } from "./trail";
-import { activityUrl, filesUrl, parseActivityFilters, showsOverview, showsStart } from "./urls";
+import { activityUrl, filesUrl, parseActivityFilters, showsOverview, showsStart, startRedirect } from "./urls";
 import Workspace from "./Workspace.island";
 import type { DirectoryView, WorkspaceSnapshot } from "./workspace-state";
 
@@ -72,12 +72,15 @@ export default ssr<AuthContext>(async (c) => {
   const view = c.req.query("view");
   // Recent became Activity's "Me" (08.11.2026); old links and bookmarks keep working.
   if (view === "recent") return c.redirect(activityUrl({ actor: "me" }));
-  // The favorites page became the first row of "Zuletzt" (02.12.2026); its address shows every favorite there.
-  if (view === "favorites") return c.redirect("/app/filesv2?favorites=all");
+  // The favorites page became the first row of "Zuletzt" (02.12.2026), and an unknown view leads to the address
+  // without it; the old overview is never drawn again.
+  const leap = startRedirect(new URL(c.req.url).searchParams);
+  if (leap) return c.redirect(leap);
   // "Zuletzt" is the start of Files on @k2b/ui v2; a page that cannot read the storages falls back to the old one,
   // which says why.
   if (showsStart(new URL(c.req.url).searchParams)) {
     const start = await loadStart(requestCall(c), {
+      now: new Date().toISOString(),
       timeZone: getTimeZone(c),
       self: getUserBackedActor(c)?.id ?? null,
       allFavorites: c.req.query("favorites") === "all",

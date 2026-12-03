@@ -1169,22 +1169,47 @@ export function createFilesService(
     return { ...current, actor, call };
   }
   /** Pointers name a binding; only bases the user can still reach are returned, under their current name. */
+  /** What one request knows already about the storages its marks point at, so each is read and checked once. */
+  type MarkScope = {
+    state: Awaited<ReturnType<typeof context>>;
+    bases: Map<string, Promise<Awaited<ReturnType<typeof authorizedBase>> | null>>;
+  };
+  /** A storage or entry this person cannot reach (any more): its mark is left out, not an error. */
+  const unreachable = (error: unknown) =>
+    (error instanceof FilesError && [403, 404, 409].includes(error.status)) ||
+    (error instanceof FilegateError && [403, 404].includes(error.status));
   async function markedEntries(
     actor: RequestActor,
     rows: { base_id: string; path: string; name: string; directory: boolean; marked_at: Date }[],
     /** Stop once this many entries are authorized; a preview never checks the whole list. */
     limit = Number.POSITIVE_INFINITY,
+    scope?: MarkScope,
   ): Promise<MarkedEntry[]> {
-    const state = await context(actor);
+    const state = scope?.state ?? (await context(actor));
+    const bases = scope?.bases ?? new Map<string, Promise<Awaited<ReturnType<typeof authorizedBase>> | null>>();
+    // every binding of the list in one statement; each storage is checked once, then only its entries are read
+    const found = new Map(
+      (await deps.bindings.byIds([...new Set(rows.map((row) => row.base_id))])).map((binding) => [binding.id, binding]),
+    );
     const output: MarkedEntry[] = [];
     for (const row of rows) {
       if (output.length >= limit) break;
-      const binding = await deps.bindings.byId(row.base_id);
+      const binding = found.get(row.base_id);
       const item = binding && state.candidates.find((candidate) => sameBinding(binding, candidate));
       if (!item || !binding || binding.lifecycle !== "active") continue;
       const id = `${item.area}:${item.kind}:${item.identity_id}`;
+      let base = bases.get(id);
+      if (!base) {
+        base = authorizedBase(actor, id, state).catch((error: unknown) => {
+          if (unreachable(error)) return null;
+          throw error;
+        });
+        bases.set(id, base);
+      }
+      const reached = await base;
+      if (!reached) continue;
       try {
-        const current = await authorized(actor, id, row.path, undefined, state);
+        const current = await authorizedPath(reached, row.path);
         if (current.inspection.binding?.id !== row.base_id) continue;
         output.push({
           base: { id, name: item.owner?.name ?? item.name, kind: item.kind, area: item.area, ...(item.owner ? { owner: item.owner } : {}) },
@@ -1192,11 +1217,7 @@ export function createFilesService(
           markedAt: row.marked_at.toISOString(),
         });
       } catch (error) {
-        if (
-          (error instanceof FilesError && [403, 404, 409].includes(error.status)) ||
-          (error instanceof FilegateError && [403, 404].includes(error.status))
-        )
-          continue;
+        if (unreachable(error)) continue;
         throw error;
       }
     }
@@ -2893,6 +2914,21 @@ export function createFilesService(
       const actor = call.actor;
       const { self } = await context(actor);
       return markedEntries(actor, await recent.list(self.user.id));
+    },
+    /**
+     * The favorites and the recent entries of the start page in one pass: the person, their storages and each storage
+     * are read and checked once for both lists. With `favoritesLimit`, only that many favorites are authorized.
+     */
+    async startMarks(
+      call: UserFilesCall,
+      options: { favoritesLimit?: number } = {},
+    ): Promise<{ favorites: MarkedEntry[]; recent: MarkedEntry[] }> {
+      const actor = call.actor;
+      const state = await context(actor);
+      const scope: MarkScope = { state, bases: new Map() };
+      const [favoriteRows, recentRows] = await Promise.all([favorites.list(state.self.user.id), recent.list(state.self.user.id)]);
+      const found = await markedEntries(actor, favoriteRows, options.favoritesLimit, scope);
+      return { favorites: found, recent: await markedEntries(actor, recentRows, undefined, scope) };
     },
     /** Favorites by name; with `limit`, only that many are authorized, for a preview. */
     async favorites(call: UserFilesCall, options: { limit?: number } = {}): Promise<MarkedEntry[]> {
