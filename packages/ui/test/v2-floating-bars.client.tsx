@@ -55,6 +55,20 @@ render(
           >
             <Button icon="bold" label="Fett" />
             <Popover label="Mehr" content={<Button>Im Popover</Button>} />
+            {/* a bar inside a popover of the bar: it starts its own scope, its button keeps the bar's colours and size */}
+            <Popover
+              label="Werkzeugleiste"
+              content={
+                <div
+                  class="k2-floatbar"
+                  role="toolbar"
+                  aria-label="Innere Werkzeuge"
+                  style={{ display: "inline-flex", "align-items": "center", height: "44px", padding: "0 6px", "box-sizing": "border-box" }}
+                >
+                  <Button>Innen</Button>
+                </div>
+              }
+            />
           </div>
           {/* the same toolbar in a dialog: its own buttons keep the bar's colours, the popover in it keeps its own */}
           <div role="dialog" aria-label="Dialog" style={{ display: "flex", "flex-direction": "column" }}>

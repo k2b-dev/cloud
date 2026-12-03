@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import postcss, { type Rule } from "postcss";
 import selectorParser from "postcss-selector-parser";
+import { splitTopLevel } from "../styles/css-contract-test-helpers";
 import { heights, radii, textEdge, typeRoles } from "./tokens";
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
@@ -201,6 +202,24 @@ test("v2.css stays in its namespace below .k2-ui, beside v1", () => {
         if (rest !== selector && pageRules.has(rest)) continue;
         problems.push(...namespaceProblems(rest));
       }
+      return;
+    }
+    // In a donut scope (`@scope (root) to (limit)`) a rule names its root as `:scope`: it stands where its root stands.
+    let scope: postcss.Node | undefined = rule.parent;
+    while (scope && !(scope instanceof postcss.AtRule && scope.name === "scope")) scope = scope.parent;
+    if (scope instanceof postcss.AtRule) {
+      const params = scope.params;
+      let depth = 0;
+      let end = 0;
+      for (let index = 0; index < params.length; index++) {
+        if (params[index] === "(") depth += 1;
+        if (params[index] === ")" && --depth === 0) {
+          end = index;
+          break;
+        }
+      }
+      for (const root of splitTopLevel(params.slice(params.indexOf("(") + 1, end), ","))
+        for (const selector of rule.selectors) problems.push(...namespaceProblems(selector.replace(":scope", root.trim())));
       return;
     }
     problems.push(...namespaceProblems(rule.selector));

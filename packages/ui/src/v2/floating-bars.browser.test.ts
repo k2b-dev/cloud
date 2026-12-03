@@ -147,3 +147,24 @@ for (const theme of ["light", "dark"] as const)
         expect({ app, theme, hovered: (await read()) >= 4.5 }).toEqual({ app, theme, hovered: true });
       });
   }, 60_000);
+
+for (const theme of ["light", "dark"] as const)
+  test(`1440 ${theme}: a floating bar inside a popover of a floating bar keeps the bar's colours and size on its button`, async () => {
+    for (const app of theme === "dark" ? apps.slice(0, 3) : ["#0f766e", "#eab308", "#0079c9"])
+      await open(1440, theme, app, async (page) => {
+        await page.getByRole("button", { name: "Werkzeugleiste", exact: true }).first().click();
+        const inner = page.locator('.k2-pop [aria-label="Innere Werkzeuge"] .k2-btn', { hasText: "Innen" });
+        await inner.waitFor();
+        await settled(page);
+        const found = await inner.evaluate((button) => {
+          const bar = button.closest<HTMLElement>(".k2-floatbar")!;
+          const probe = document.createElement("span");
+          probe.style.color = "var(--k2-bar-ink)";
+          bar.append(probe);
+          const ink = getComputedStyle(probe).color;
+          probe.remove();
+          return { ink: getComputedStyle(button).color === ink, height: Math.round(button.getBoundingClientRect().height) };
+        });
+        expect({ app, theme, ...found }).toEqual({ app, theme, ink: true, height: 32 });
+      });
+  }, 60_000);
