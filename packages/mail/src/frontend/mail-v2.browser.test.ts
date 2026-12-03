@@ -512,7 +512,9 @@ describe("Mail on the v2", () => {
       const message = page.locator('[data-k2-part="Pane"][data-detail] article').first();
       await message.getByRole("button", { name: "Nachrichtenaktionen" }).click();
       await page.getByRole("menuitem", { name: "Technische Details" }).waitFor();
-      await page.getByRole("menuitem", { name: "Antworten" }).waitFor();
+      // the writing part keeps its heading, as in the conversation's "…"
+      const writing = page.getByRole("menu").getByRole("group", { name: "Schreiben" });
+      await writing.getByRole("menuitem", { name: "Antworten" }).waitFor();
       await page.getByRole("menuitem", { name: "Als neue Nachricht verwenden" }).waitFor();
       await page.keyboard.press("Escape");
       // The head's "…": the open mailbox's rare deeds, led by pinning and hiding it (v1's mailbox menu).
