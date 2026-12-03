@@ -10,12 +10,14 @@ const workspaceMessages = i18n.define({
   messages: {
     en: {
       controlsFailed: "This part of the page could not be loaded.",
+      width: ({ px }: { px: number }) => `${px} px`,
       reloadPage: "Reload page",
       retry: "Retry",
       close: "Close",
     },
     de: {
       controlsFailed: "Dieser Teil der Seite konnte nicht geladen werden.",
+      width: ({ px }: { px: number }) => `${px} px`,
       reloadPage: "Seite neu laden",
       retry: "Erneut versuchen",
       close: "Schließen",
