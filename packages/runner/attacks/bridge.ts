@@ -391,8 +391,8 @@ suiteFor("database", "valkey")("hostile bundles through the real image and Core 
     const fileEntry = { ...entry, manifest: compiled.manifest, endpoint: "http://example.test/api/_internal/capabilities/v1" };
     const fileDispatch: CapabilityDispatchDependencies = {
       getCapability: async (appId) => (appId === "example" ? fileEntry : null),
-      withActiveSigner: async (_, use) => sql.begin((db) => use({ ...signer, issuer, groupsAdmin: [] }, db)),
-      signInvocation: (params, opts) => issueInvocationToken(params, { ...opts, groupsAdmin: [] }),
+      withActiveSigner: async (_, use) => sql.begin((db) => use({ ...signer, issuer }, db)),
+      signInvocation: (params, opts) => issueInvocationToken(params, { ...opts }),
       fetch: async (url, init) => {
         providerCalls++;
         const request = new Request(url, init);
@@ -410,7 +410,7 @@ suiteFor("database", "valkey")("hostile bundles through the real image and Core 
           },
           { issuer, key, now },
         );
-        const authority = verified ? await resolveInvocationAuthority(verified, sql, []) : null;
+        const authority = verified ? await resolveInvocationAuthority(verified, sql) : null;
         if (!authority) throw new Error("Missing file fixture invocation authority");
         const context: CapabilityExecutionContext = {
           authority,

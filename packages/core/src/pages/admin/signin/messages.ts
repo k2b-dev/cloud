@@ -4,6 +4,7 @@ export const signinAreaMessages = i18n.define({
   baseLocale: "en",
   messages: {
     en: {
+      adminSourceManaged: "Managed through the administrator source.",
       area: "Sign-in & security",
       sections: "Sign-in & security sections",
       signin: "Sign-in",
@@ -26,6 +27,7 @@ export const signinAreaMessages = i18n.define({
       approvalState: "App sign-in now",
     },
     de: {
+      adminSourceManaged: "Wird über die Admin-Quelle verwaltet.",
       area: "Anmeldung & Sicherheit",
       sections: "Abschnitte von Anmeldung & Sicherheit",
       signin: "Anmeldung",

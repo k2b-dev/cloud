@@ -69,7 +69,7 @@ export const createSyncOpsProxyRoutes = (dependencies: Dependencies = {}) =>
                 signer,
                 issuer: signer.issuer,
               },
-              { db, groupsAdmin: signer.groupsAdmin },
+              { db },
             ),
           { signal, timeoutMs: 5_000 },
         );

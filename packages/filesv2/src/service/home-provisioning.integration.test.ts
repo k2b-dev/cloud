@@ -36,7 +36,7 @@ databaseSuite()("Files automatic home identity projection and durable progress",
     await sql`CREATE SCHEMA auth`.simple();
     await sql`CREATE SCHEMA settings`.simple();
     await sql`CREATE SCHEMA filesv2`.simple();
-    await sql`CREATE TABLE auth.users(id UUID PRIMARY KEY,uid TEXT,provider TEXT,profile TEXT,account_expires TIMESTAMPTZ)`.simple();
+    await sql`CREATE TABLE auth.users(id UUID PRIMARY KEY,uid TEXT,provider TEXT,profile TEXT,status TEXT NOT NULL DEFAULT 'active',is_admin BOOLEAN NOT NULL DEFAULT false,account_expires TIMESTAMPTZ)`.simple();
     await sql`CREATE TABLE auth.user_posix(user_id UUID PRIMARY KEY,managed_by TEXT,uid_number INTEGER,primary_gid_number INTEGER)`.simple();
     await sql`CREATE TABLE settings.entries(key TEXT PRIMARY KEY,value TEXT)`.simple();
     await migrateHomeProvisioning();

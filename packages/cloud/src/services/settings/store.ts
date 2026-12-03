@@ -19,8 +19,10 @@ import { sql } from "../../runtime/clients";
 import { connections } from "../../runtime/connections";
 import { claimCacheFill, completeCacheFill, MISSING_SETTING } from "../cache-fill";
 import { stripImageDataUrlMetadata } from "../image-metadata";
+import { withTableLock } from "../migration-ddl";
 import { toPgTextArray } from "../postgres";
 import { requestCacheRedis } from "../request-cache-redis";
+import { resolveWebAuthnRp } from "../webauthn-rp";
 import { bindSettingValue, resolveBoundSetting, settingOwners, unwrapSettingValue } from "./binding";
 import { decryptValue, encryptValue } from "./crypto";
 import { SETTINGS, SETTINGS_MAP, type SettingDef, validateSettingValue } from "./defaults";
@@ -280,7 +282,7 @@ export const deleteLegacyKeys = async (extraKnownKeys: readonly string[] = []): 
 export const lockSettingChanges = async (tx: SqlClient, key: string): Promise<void> => {
   const owners = SETTINGS.filter(
     (def) =>
-      (def.key === key && key === "user.session.shared_workstation_idle_minutes") ||
+      (def.key === key && ["app.url", "user.session.shared_workstation_idle_minutes"].includes(key)) ||
       (def.resetOnChange?.length && (def.key === key || def.resetOnChange.includes(key))),
   );
   for (const owner of owners.sort((a, b) => a.key.localeCompare(b.key)))
@@ -296,6 +298,33 @@ export const resetChangedSettings = async (
   prior?: SettingRead,
 ): Promise<void> => {
   const def = SETTINGS_MAP.get(key);
+  if (key === "app.url") {
+    const previous = prior ?? (await readKeyState(key, tx));
+    const host = (input: unknown) => {
+      try {
+        return typeof input === "string" ? resolveWebAuthnRp({ appUrl: input, appName: "" }).rpID : null;
+      } catch {
+        return null;
+      }
+    };
+    if (previous.stored === "unreadable" || host(previous.value) !== host(value)) {
+      const [column] = await tx`SELECT pg_get_expr(d.adbin,d.adrelid) AS default_value FROM pg_attribute a
+        LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum
+        WHERE a.attrelid=to_regclass('auth.webauthn_credentials') AND a.attname='rp_id' AND NOT a.attisdropped`;
+      if (column) {
+        // Old processes omit this column even after the host change. Their keys remain unknown too.
+        if (column.default_value !== "''::text") {
+          const [limit] = await tx`SELECT current_setting('lock_timeout') AS value`;
+          await tx`SELECT set_config('lock_timeout','2s',true)`;
+          await withTableLock(tx, "auth.webauthn_credentials", async (ddl) => {
+            await ddl`ALTER TABLE auth.webauthn_credentials ALTER COLUMN rp_id SET DEFAULT ''`;
+          });
+          await tx`SELECT set_config('lock_timeout',${limit!.value},true)`;
+        }
+        await tx`UPDATE auth.webauthn_credentials SET rp_id='' WHERE rp_id IS NULL`;
+      }
+    }
+  }
   if (key === "user.session.shared_workstation_idle_minutes" && typeof value === "number") {
     const previous = prior ?? (await readKeyState(key, tx));
     if (previous.value !== value) {
@@ -391,6 +420,9 @@ export const writeKey = async (key: string, value: unknown, db?: SqlClient, opti
 /** Delete the DB row and invalidate Redis. With `db`, the caller owns post-commit invalidation. */
 export const deleteKey = async (key: string, db?: SqlClient): Promise<void> => {
   const def = SETTINGS_MAP.get(key);
+  // Keep the new source mapping durable when an older release cleans up keys
+  // it does not know. A current reset writes the default instead of deleting it.
+  if (key === "freeipa.admin_groups") return writeKey(key, resolveFallback(def), db, { replaceUnreadable: true });
   const remove = async (tx: SqlClient) => {
     if (touchesLegalDocuments([key])) await lockLegalDocuments(tx);
     await lockSettingChanges(tx, key);

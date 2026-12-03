@@ -417,3 +417,23 @@ test("a passkey deletion starts only after its question is accepted", async () =
     await context.close();
   }
 });
+
+test("a last-administrator passkey refusal explains the safeguard and keeps the key", async () => {
+  const { context, tab, seen, errors } = await open("security", "/me/security", {
+    "DELETE /api/me/passkeys/00000000-0000-4000-8000-000000000201": [
+      { status: 409, json: { code: "LAST_ADMIN", message: "Raw service text" } },
+    ],
+  });
+  try {
+    await tab.getByRole("button", { name: "Delete Arbeitslaptop", exact: true }).click();
+    await tab.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
+    await tab
+      .getByText("Keep an active administrator without an expiry date and with a working sign-in method.", { exact: true })
+      .waitFor();
+    expect(await tab.getByRole("button", { name: "Delete Arbeitslaptop", exact: true }).count()).toBe(1);
+    expect(seen.filter((request) => request.method === "DELETE")).toHaveLength(1);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});

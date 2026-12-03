@@ -49,6 +49,17 @@ test("the sign-in and Linux sections keep the v2 rules at every width, with no l
   expect(errors).toEqual([]);
 }, 90_000);
 
+test("the source-owned mapping stays locked while other FreeIPA settings remain editable", async () => {
+  await goto("/admin/signin/freeipa?sourceManagedAdmins=true");
+  await page.getByText("Managed through the administrator source.", { exact: true }).waitFor();
+  const field = page.locator('[data-k2-part="Field"]').filter({ hasText: "Managed through the administrator source." });
+  expect(await field.locator('input:not([type="hidden"])').count()).toBeGreaterThan(0);
+  for (const input of await field.locator('input:not([type="hidden"])').all()) expect(await input.isDisabled()).toBe(true);
+  expect(await field.getByRole("button", { name: "Reset to default", exact: true }).count()).toBe(0);
+  expect(await page.getByRole("textbox", { name: /FreeIPA address/ }).isEnabled()).toBe(true);
+  expect(errors).toEqual([]);
+}, 30_000);
+
 test("a changed Linux setup saves only with the range confirmed as reserved", async () => {
   await goto("/admin/signin/linux");
   await page.getByRole("textbox", { name: /^Login shell/ }).fill("/bin/zsh");

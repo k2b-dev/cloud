@@ -200,7 +200,7 @@ const loginLinkBudget = async (administrator: string, account: string): Promise<
 
 const fromMutationResult = <T>(result: MutationResult<T>): Result<T> => {
   if (result.ok) return ok(result.data);
-  return fail(toServiceError(result.status, result.error));
+  return fail({ ...toServiceError(result.status, result.error), ...(result.code ? { code: result.code } : {}) });
 };
 
 const fromGroupMutation = async <T>(operation: () => Promise<MutationResult<T>>): Promise<Result<T>> => {
@@ -292,7 +292,14 @@ const recordCompletedMutation = <T>(params: {
   target?: AuditTarget | null;
   metadata?: Record<string, unknown> | null;
   result: Result<T>;
-}) => (params.result.ok ? audit.recordResultAfterSideEffect(params) : audit.recordResult(params));
+}) =>
+  !params.result.ok &&
+  (params.result.error.code === "LAST_ADMIN" ||
+    (params.action.startsWith("accounts.group.") && ["ADMIN_REMOVE_FIRST", "ADMIN_SCOPE_UNCERTAIN"].includes(params.result.error.code)))
+    ? Promise.resolve(params.result)
+    : params.result.ok
+      ? audit.recordResultAfterSideEffect(params)
+      : audit.recordResult(params);
 
 const requireAdminActor = async <T>(params: {
   actor: AccountsActor | null | undefined;
@@ -823,12 +830,22 @@ export const accountsAppService = {
         result,
       });
     },
+    setLocked: async (config: { actor: AccountsActor; id: string; locked: boolean }) => {
+      const target = userTarget(await users.getMinimal({ id: config.id }));
+      const denied = await requireAdminActor<void>({ actor: config.actor, action: "accounts.user.set_locked", target });
+      if (denied) return denied;
+      return fromMutationResult(
+        await users.setLocked({ id: config.id, locked: config.locked, actor: auditActor(config.actor) ?? undefined }),
+      );
+    },
     setAdmin: async (config: { actor: AccountsActor; id: string; admin: boolean }) => {
       const target = await users.getMinimal({ id: config.id });
       const targetInfo = userTarget(target);
       const adminError = await requireAdminActor<void>({ actor: config.actor, action: "accounts.user.set_admin", target: targetInfo });
       if (adminError) return adminError;
-      const result = fromMutationResult(await users.setAdmin(config));
+      const result = fromMutationResult(await users.setAdmin({ ...config, actor: auditActor(config.actor) ?? undefined }));
+      // Success shares the field's commit; LAST_ADMIN was audited after its rollback.
+      if (result.ok || result.error.code === "LAST_ADMIN") return result;
       return recordCompletedMutation({
         action: "accounts.user.set_admin",
         actor: auditActor(config.actor),
@@ -1180,6 +1197,7 @@ export const accountsAppService = {
         if (accessError) return accessError;
         const result = fromMutationResult(
           await groups.removeMember({
+            actor: config.actor,
             id: config.id,
             provider: config.provider,
             user: config.userId,
