@@ -136,7 +136,10 @@ export function ChatRowV2(props: { row: Conversation; context: ChatRowsContext }
  * lines, 52 px), and its end loads more, the chats first, then the discussions.
  */
 export default function ChatListV2(props: { list: Accessor<ChatListModel>; context: ChatRowsContext }): JSX.Element {
-  const items = (): readonly (Conversation | typeof LEAD)[] => [...(props.list().lead ? [LEAD] : []), ...props.list().rows];
+  const items = (): readonly (Conversation | typeof LEAD)[] => {
+    const lead: (typeof LEAD)[] = props.list().lead ? [LEAD] : [];
+    return [...lead, ...props.list().rows];
+  };
   // With no rows yet the list and its end stay, so the next source loads or says that it failed; "none" shows only
   // once every source is read to its end.
   const exhausted = () => {
