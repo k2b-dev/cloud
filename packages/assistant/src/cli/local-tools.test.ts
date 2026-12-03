@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, jest, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, jest, spyOn } from "bun:test";
 import * as fs from "node:fs/promises";
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -13,7 +13,11 @@ import {
   CloudAiLocalWriteOutputSchema,
 } from "@k2b/cloud/ai/browser";
 import type { CloudCliContext } from "@k2b/cloud/cli";
+import { traceLocalCliTests } from "./local-test-trace";
 import { createLocalSessionFolder, runLocalTool } from "./local-tools";
+
+const diagnostic = traceLocalCliTests("local-tools");
+const test = diagnostic.test;
 
 let root: string;
 let workspace: string;
@@ -47,7 +51,7 @@ const ctx: CloudCliContext = {
       uploadedContents.push(await file.text());
       return Response.json({ file: { path: `/returned/${file.name}`, mediaType: file.type, size: file.size, version: 1 } });
     }
-    return response();
+    return diagnostic.phase("download.fetch", () => response());
   },
   readJson: (response) => response.json(),
   print: () => {},
@@ -57,51 +61,57 @@ const ctx: CloudCliContext = {
   jsonLine: () => {},
   table: () => {},
 };
-beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "cld-tools-test-"));
-  workspace = join(root, "workspace");
-  await mkdir(workspace);
-  session = createLocalSessionFolder();
-  approve = true;
-  questions = [];
-  uploads = [];
-  uploadedContents = [];
-  beforeAnswer = undefined;
-  beforeEffect = undefined;
-  beforeUpload = undefined;
-  deadlineMs = undefined;
-  mode = "ask";
-  response = () => new Response("new content", { headers: { "content-length": "11" } });
-  previousConfig = process.env.CLD_CONFIG;
-  process.env.CLD_CONFIG = join(workspace, "cld.json");
-});
-afterEach(async () => {
-  await session.close();
-  await rm(root, { recursive: true, force: true });
-  if (previousConfig === undefined) delete process.env.CLD_CONFIG;
-  else process.env.CLD_CONFIG = previousConfig;
-});
+beforeEach(() =>
+  diagnostic.setup(async () => {
+    root = await mkdtemp(join(tmpdir(), "cld-tools-test-"));
+    workspace = join(root, "workspace");
+    await mkdir(workspace);
+    session = createLocalSessionFolder();
+    approve = true;
+    questions = [];
+    uploads = [];
+    uploadedContents = [];
+    beforeAnswer = undefined;
+    beforeEffect = undefined;
+    beforeUpload = undefined;
+    deadlineMs = undefined;
+    mode = "ask";
+    response = () => new Response("new content", { headers: { "content-length": "11" } });
+    previousConfig = process.env.CLD_CONFIG;
+    process.env.CLD_CONFIG = join(workspace, "cld.json");
+  }),
+);
+afterEach(() =>
+  diagnostic.cleanup(async () => {
+    await session.close();
+    await rm(root, { recursive: true, force: true });
+    if (previousConfig === undefined) delete process.env.CLD_CONFIG;
+    else process.env.CLD_CONFIG = previousConfig;
+  }),
+);
 const run = (name: string, args: unknown, freeReadRoots: string[] = [], signal = new AbortController().signal) =>
-  runLocalTool(
-    { name, args, callId: "call" },
-    {
-      ctx,
-      workspace,
-      conversationId: "chat",
-      freeReadRoots,
-      skills: [],
-      mode,
-      sessionFolder: session,
-      printBash: () => {},
-      beforeEffect,
-      ask: async (lines, question, kind) => {
-        questions.push({ lines, question, kind });
-        await beforeAnswer?.();
-        return approve;
+  diagnostic.phase(name, () =>
+    runLocalTool(
+      { name, args, callId: "call" },
+      {
+        ctx,
+        workspace,
+        conversationId: "chat",
+        freeReadRoots,
+        skills: [],
+        mode,
+        sessionFolder: session,
+        printBash: () => {},
+        beforeEffect,
+        ask: async (lines, question, kind) => {
+          questions.push({ lines, question, kind });
+          await beforeAnswer?.();
+          return approve;
+        },
       },
-    },
-    signal,
-    deadlineMs,
+      signal,
+      deadlineMs,
+    ),
   );
 
 test.each([

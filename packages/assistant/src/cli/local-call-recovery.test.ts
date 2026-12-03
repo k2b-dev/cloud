@@ -1,10 +1,14 @@
-import { afterEach, beforeEach, expect, jest, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, jest, spyOn } from "bun:test";
 import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CloudCliContext } from "@k2b/cloud/cli";
 import { createLocalCallRecovery, LOCAL_CALL_UNKNOWN, redeliveredLocalResult } from "./local-call-recovery";
+import { traceLocalCliTests } from "./local-test-trace";
 import { CLIENT_CALL_RECEIPTS_MAX, type ClientCallReceipts, keepClientCallReceipt, streamAssistantTurn } from "./stream";
+
+const diagnostic = traceLocalCliTests("local-call-recovery");
+const test = diagnostic.test;
 
 const NOW = Date.parse("2026-01-01T00:00:00Z");
 const call = { conversationId: "chat", turnId: "turn", callId: "call", name: "local_write" };
@@ -19,44 +23,48 @@ let isPending: boolean;
 let notices: string[];
 let ctx: CloudCliContext;
 const signal = () => new AbortController().signal;
-beforeEach(async () => {
-  root = await fs.mkdtemp(join(tmpdir(), "local-call-recovery-"));
-  directory = join(root, "claims");
-  clock = NOW;
-  timer = spyOn(Date, "now").mockImplementation(() => clock);
-  effects = 0;
-  queries = 0;
-  isPending = true;
-  notices = [];
-  ctx = {
-    args: [],
-    flags: {},
-    options: { server: "https://cloud.test", profile: "test", token: "fixture-token", output: "text" },
-    getDefault: async () => undefined,
-    setDefault: async () => {},
-    createApiClient: () => {
-      throw new Error("Unused");
-    },
-    fetch: async () => {
-      queries++;
-      return Response.json(isPending ? [{ type: "frontend_tool", name: call.name, callId: call.callId }] : []);
-    },
-    readJson: async (response) => {
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return response.json();
-    },
-    print: () => {},
-    write: async () => {},
-    error: () => {},
-    json: () => {},
-    jsonLine: () => {},
-    table: () => {},
-  };
-});
-afterEach(async () => {
-  timer.mockRestore();
-  await fs.rm(root, { recursive: true, force: true });
-});
+beforeEach(() =>
+  diagnostic.setup(async () => {
+    root = await fs.mkdtemp(join(tmpdir(), "local-call-recovery-"));
+    directory = join(root, "claims");
+    clock = NOW;
+    timer = spyOn(Date, "now").mockImplementation(() => clock);
+    effects = 0;
+    queries = 0;
+    isPending = true;
+    notices = [];
+    ctx = {
+      args: [],
+      flags: {},
+      options: { server: "https://cloud.test", profile: "test", token: "fixture-token", output: "text" },
+      getDefault: async () => undefined,
+      setDefault: async () => {},
+      createApiClient: () => {
+        throw new Error("Unused");
+      },
+      fetch: async () => {
+        queries++;
+        return Response.json(isPending ? [{ type: "frontend_tool", name: call.name, callId: call.callId }] : []);
+      },
+      readJson: async (response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return response.json();
+      },
+      print: () => {},
+      write: async () => {},
+      error: () => {},
+      json: () => {},
+      jsonLine: () => {},
+      table: () => {},
+    };
+  }),
+);
+afterEach(() =>
+  diagnostic.cleanup(async () => {
+    timer.mockRestore();
+    await fs.rm(root, { recursive: true, force: true });
+  }),
+);
 const recovery = () => createLocalCallRecovery(ctx.options, directory);
 const notice = async (value: string) => {
   notices.push(value);
