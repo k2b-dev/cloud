@@ -1,18 +1,18 @@
 import { startOfDay } from "@k2b/stdlib";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Avatar, Button, Canvas, Icon, Notice, Pane, useToast, Workspace } from "@k2b/ui/v2";
+import { Button, Canvas, Icon, Notice, Pane, useToast, Workspace } from "@k2b/ui/v2";
 import { createSignal, For, type JSX, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { BaseSummary, FileEntry, MarkedEntry } from "../../contracts";
 import { baseLabel } from "../base-label";
-import { previewSource } from "../preview-client";
 import { activityUrl, filesUrl } from "../urls";
 import { entrySign, pictureOf } from "../v2/entry-sign";
 import { createAction, FilesNav } from "../v2/files-nav";
 import { storageIcon } from "../v2/files-places";
+import { NewsRow } from "./news-row.port";
 import { type StartMessages, useStartMessages } from "./start-messages";
-import { FAVORITES_ROW, type FilesStartProps, type StartNews, type StartRow } from "./start-model";
+import { FAVORITES_ROW, type FilesStartProps, type StartRow } from "./start-model";
 
 const parentOf = (path: string) => path.split("/").slice(0, -1).join("/");
 /** A file opens beside its folder; a folder opens itself. */
@@ -254,79 +254,5 @@ function Thumb(props: { baseId: string; entry: FileEntry }) {
       <Icon name={sign.icon} />
       <Show when={picture}>{(src) => <img src={src()} alt="" loading="lazy" decoding="async" />}</Show>
     </span>
-  );
-}
-
-/** Pictures in the strip of an upload line; "+n" counts the rest. */
-const STRIP = 3;
-
-function NewsRow(props: { item: StartNews; t: StartMessages; time: string }) {
-  const who = () =>
-    props.item.actor.kind === "visitor"
-      ? props.t.visitor
-      : props.item.actor.kind === "user"
-        ? (props.item.actor.name ?? props.t.someone)
-        : props.t.system;
-  const upload = props.item.upload;
-  const words = upload
-    ? [
-        props.t.uploadedMany({ count: upload.files.length, photos: upload.files.every((file) => previewSource(file) === "image") }),
-        props.t.uploadedManyAfter,
-      ]
-    : [props.t.did(props.item.action), props.t.didAfter(props.item.action)];
-  const pictures = upload?.files.flatMap((file) => {
-    const src = pictureOf(upload.baseId, file, "small");
-    return src ? [{ file, src }] : [];
-  });
-  const rest = upload && pictures ? upload.files.length - Math.min(pictures.length, STRIP) : 0;
-  return (
-    <li class="fz-news" data-v2="Row">
-      <Show
-        when={props.item.actor.kind === "user"}
-        fallback={
-          <span class="fz-sys">
-            <Icon name={props.item.actor.kind === "visitor" ? "world" : "folders"} />
-          </span>
-        }
-      >
-        <Avatar name={who()} decorative />
-      </Show>
-      <span class="fz-say">
-        <b>{who()}</b> {words[0]}{" "}
-        <Show when={props.item.target} fallback={<span>{props.item.name}</span>}>
-          {(target) => (
-            <a class="fz-ref" href={entryHref(target().baseId, { path: target().path, directory: props.item.directory })}>
-              {props.item.name}
-            </a>
-          )}
-        </Show>
-        <Show when={words[1]}>{(after) => <> {after()}</>}</Show>
-        <Show when={pictures && pictures.length > 0}>
-          <span class="fz-strip">
-            <For each={pictures!.slice(0, STRIP)}>
-              {(picture) => (
-                <a
-                  class="fz-pic"
-                  href={entryHref(upload!.baseId, picture.file)}
-                  aria-label={picture.file.name}
-                  style={{ "--c": entrySign(picture.file).color }}
-                >
-                  <Icon name={entrySign(picture.file).icon} />
-                  <img src={picture.src} alt="" loading="lazy" decoding="async" />
-                </a>
-              )}
-            </For>
-            <Show when={rest > 0}>
-              <span class="fz-pic fz-rest" role="img" aria-label={props.t.morePictures(rest)}>
-                {`+${rest}`}
-              </span>
-            </Show>
-          </span>
-        </Show>
-      </span>
-      <time class="fz-time" datetime={props.item.time}>
-        {props.time}
-      </time>
-    </li>
   );
 }

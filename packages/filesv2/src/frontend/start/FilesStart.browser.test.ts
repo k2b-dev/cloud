@@ -323,9 +323,23 @@ const pageExpectations: Record<string, (page: Page, width: number) => Promise<vo
         .waitFor({ state: "visible" });
       await page.getByText("heute, 09:42").filter({ visible: true }).first().waitFor({ state: "visible" });
     }
+    // beside the list on a large screen (image 01): the description, what changed since yesterday, who reaches it
+    if (width >= 1400) {
+      for (const title of ["Beschreibung", "Neu seit gestern", "Zugriff"])
+        await page.getByRole("heading", { name: title, exact: true }).waitFor({ state: "visible" });
+      for (const words of ["Angebot 2026-118 kam unterschrieben zurück", "Gruppe Werkstatt", "2 öffentliche Links"])
+        await page.getByText(words, { exact: true }).first().waitFor({ state: "visible" });
+      await page.getByRole("link", { name: "Bearbeiten" }).waitFor({ state: "visible" });
+      await page
+        .locator("section", { has: page.getByRole("heading", { name: "Neu seit gestern" }) })
+        .getByRole("link", { name: "Aktivität" })
+        .waitFor({ state: "visible" });
+    }
   },
+  // the tiles stand alone, without the side column
   "ordner-raster": async (page) => {
     await page.getByText("Ansicht Front Eiche.jpg").filter({ visible: true }).first().waitFor({ state: "visible" });
+    expect(await page.getByRole("heading", { name: "Neu seit gestern" }).count()).toBe(0);
   },
   "ordner-baum": async (page, width) => {
     await page.getByText("Fotos Baustelle").filter({ visible: true }).first().waitFor({ state: "visible" });

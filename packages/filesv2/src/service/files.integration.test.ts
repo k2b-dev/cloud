@@ -35,9 +35,10 @@ const TRASH_PAGE_STATEMENTS = 14;
 /**
  * A folder page in levels with six open levels and six levels above it (`loadFolder`): four looks at the person (their
  * account, settings, groups and machine storage; 10 each), the storage reached once for all listings (2), one read of
- * listing facts per listing that carries them (the folder and its six open levels, 7), and the count of shares (1).
+ * listing facts per listing that carries them (the folder, its six open levels and its parent, whose facts say how many
+ * links share the folder; 8), and the count of shares (1).
  */
-const FOLDER_TREE_STATEMENTS = 52;
+const FOLDER_TREE_STATEMENTS = 53;
 /** The statements of one page of the person's shares (`listShares`), pinned: they do not grow with the shares. */
 const SHARE_PAGE_STATEMENTS = 13;
 suite("Files service and durable bindings", () => {

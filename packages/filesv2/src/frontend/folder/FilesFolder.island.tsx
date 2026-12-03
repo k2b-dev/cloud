@@ -3,6 +3,7 @@ import { query as queries } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
   Bar,
+  Canvas,
   type Column,
   Empty,
   type EmptyProps,
@@ -15,21 +16,26 @@ import {
   Notice,
   Pane,
   Path,
+  Prose,
+  Row,
+  Section,
   Table,
   Text,
   Tiles,
   Workspace,
 } from "@k2b/ui/v2";
-import { createMemo, createSignal, Match, Show, Switch } from "solid-js";
+import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { BaseSummary, FileEntry } from "../../contracts";
 import { baseLabel } from "../base-label";
 import { apiFailure, FilesApiError } from "../file-preview";
-import { useStartMessages } from "../start/start-messages";
-import { activityUrl, filesUrl } from "../urls";
+import { NewsRow } from "../start/news-row.port";
+import { type StartMessages, useStartMessages } from "../start/start-messages";
+import { activityUrl, editorUrl, filesUrl } from "../urls";
 import { entrySign, pictureOf } from "../v2/entry-sign";
 import { createAction, FilesNav } from "../v2/files-nav";
-import { useFolderMessages } from "./folder-messages";
+import { storageIcon } from "../v2/files-places";
+import { type FolderMessages, useFolderMessages } from "./folder-messages";
 import { type FilesFolderProps, type FolderLayout, keptLevels, TREE_RESTART } from "./folder-model";
 import { type FolderListState, folderQuery, folderSearch, folderSearchQuery, folderState, listState } from "./folder-query";
 
@@ -156,6 +162,15 @@ export default function FilesFolder(props: FilesFolderProps) {
     if (at >= today) return t().today(clock);
     if (at >= yesterday) return t().yesterday(clock);
     return new Intl.DateTimeFormat(locale(), { timeZone: props.timeZone, day: "2-digit", month: "2-digit", year: "numeric" }).format(at);
+  };
+  /** When something changed, in the side column's short words: the time today, "gestern", or the day. */
+  const newsTime = (iso: string) => {
+    const at = new Date(iso);
+    const today = startOfDay(new Date(props.now), { timeZone: props.timeZone });
+    const yesterday = startOfDay(new Date(today.getTime() - 1), { timeZone: props.timeZone });
+    if (at >= today) return new Intl.DateTimeFormat(locale(), { timeZone: props.timeZone, hour: "2-digit", minute: "2-digit" }).format(at);
+    if (at >= yesterday) return t().yesterdayShort;
+    return new Intl.DateTimeFormat(locale(), { timeZone: props.timeZone, day: "2-digit", month: "2-digit" }).format(at);
   };
   const shared = (entry: FileEntry) => {
     const links = entry.facts?.links ?? 0;
@@ -306,6 +321,12 @@ export default function FilesFolder(props: FilesFolderProps) {
           action: { label: t().inHistory, icon: "history", href: activityUrl({ baseId: props.base.id, q: props.path.split("/").at(-1) }) },
           ...(props.path ? { secondary: { label: t().toStorage(label(props.base)), href: folderHref("") } } : {}),
         };
+  // ── beside the folder on a large screen (image 01): its description, what changed since yesterday, who reaches it;
+  // not beside a search, the tiles or a folder without things to show ──
+  const side = () => !props.search && !props.missing && props.layout !== "grid";
+  /** Who the storage belongs to: the person alone, a group, or the machine that owns it. */
+  const holder = () =>
+    props.base.owner ? props.base.owner.name : props.base.kind === "groups" ? t().group(label(props.base)) : t().onlyYou;
   /** No list stands there: the folder may not be read, is not there, or could not be loaded. */
   const nothing = () => Boolean(props.missing) || Boolean(pages.error() && !loaded());
   /** A storage that does not answer says so by its name; any other failure says what could not be loaded. */
@@ -348,130 +369,202 @@ export default function FilesFolder(props: FilesFolderProps) {
       }
       primary={createAction(props.bases, s().create)}
     >
-      <Pane
-        label={pathItems().at(-1)!.label}
-        head={
-          <Bar
-            start={<Path label={t().folders} items={pathItems()} />}
-            end={
-              <HeadSearch
-                name="q"
-                label={t().search}
-                value={props.search?.q ?? props.refused ?? ""}
-                send={{
-                  action: "/app/filesv2",
-                  params: listQuery().serialize(folderState(unsearched()), pageParams(props.path, props.layout)),
-                  onSearch: search,
-                }}
-              />
-            }
-          />
-        }
-        status={
-          // the same bar for the folder and its search; each reads the address with its own orders. A folder that may
-          // not be read, is not there or could not be loaded has nothing to filter, order or lay out: the bar keeps its
-          // place without controls (`off`), so the head stays when the list comes; an empty one never counts its nothing
-          props.search ? (
-            <FilterBar
-              query={searchQuery()}
-              off={nothing()}
-              state={props.state}
-              onChange={go}
-              // the search is the page's own, no filter: it has no "Zurücksetzen"
-              base={{ ...searchQuery().reset(), search: props.state.search }}
-              icons={{ type: "category" }}
-              results={loaded() && entries().length > 0 ? results() : undefined}
-              end={<ListOrder query={searchQuery()} state={props.state} onChange={go} />}
-              display={display()}
-            />
-          ) : (
-            <FilterBar
-              query={listQuery()}
-              off={nothing()}
-              state={folderState(props.state)}
-              onChange={(state) => go(listState(state))}
-              base={listQuery().reset()}
-              icons={{ type: "category" }}
-              results={loaded() && entries().length > 0 ? results() : undefined}
-              end={<ListOrder query={listQuery()} state={folderState(props.state)} onChange={(state) => go(listState(state))} />}
-              display={display()}
-            />
-          )
-        }
-      >
-        <Show when={props.refused}>
-          <Notice tone="warn">{t().searchRefused}</Notice>
-        </Show>
-        <Switch>
-          <Match when={props.missing}>
-            <Empty {...missing()} />
-          </Match>
-          <Match when={pages.error() && !loaded()}>
-            <Failed illustration={<Illustration name="error" />} {...failure()} onRetry={() => void pages.refresh()} />
-          </Match>
-          <Match when={loaded() && entries().length === 0 && !pages.hasMore()}>
-            <Empty {...empty()} />
-          </Match>
-          <Match when={layout() === "grid"}>
-            <Tiles
-              variant="media"
-              label={props.search ? t().hits : t().files}
-              items={entries().map((entry) => {
-                const sign = entrySign(entry);
-                return {
-                  key: entry.path,
-                  icon: sign.icon,
-                  color: sign.color,
-                  kind: sign.kind,
-                  title: entry.name,
-                  meta: props.search ? place(entry) : entry.directory ? time(entry.modified) : bytes(entry.size),
-                  image: pictureOf(props.base.id, entry, "large"),
-                  href: openHref(entry),
-                  ...(entry.facts?.links ? { sign: { icon: "link", label: t().link } } : {}),
-                };
-              })}
-              // the tiles have no window of their own: the next page loads on the person's press, and says when it failed
-              more={
-                pages.hasMore()
-                  ? {
-                      label: pages.error() ? t().moreFailed : t().loadMore,
-                      icon: pages.error() ? "refresh" : "arrow-down",
-                      busy: pages.loadingMore(),
-                      onClick: () => void continuation.loadMore(),
-                    }
-                  : undefined
+      <Pane.Split>
+        <Pane
+          label={pathItems().at(-1)!.label}
+          head={
+            <Bar
+              start={<Path label={t().folders} items={pathItems()} />}
+              end={
+                <HeadSearch
+                  name="q"
+                  label={t().search}
+                  value={props.search?.q ?? props.refused ?? ""}
+                  send={{
+                    action: "/app/filesv2",
+                    params: listQuery().serialize(folderState(unsearched()), pageParams(props.path, props.layout)),
+                    onSearch: search,
+                  }}
+                />
               }
             />
-          </Match>
-          <Match when={true}>
-            <Table
-              label={props.search ? t().hits : t().files}
-              rowKey={(entry) => entry.path}
-              columns={columns}
-              rows={entries()}
-              loading={!loaded() && pages.loading()}
-              paging={continuation}
-              virtual={{ restoreKey: `filesv2.folder:${href(props.state)}`, lines: props.search ? 2 : 1 }}
-              open={(entry) => ({ href: openHref(entry) })}
-              {...(layout() === "tree"
-                ? {
-                    tree: {
-                      expanded: expanded(),
-                      onExpandedChange: expand,
-                      children: (entry: FileEntry) => children().get(entry.path)?.items,
-                      branch: (entry: FileEntry) => entry.directory,
-                      load: (entry: FileEntry, context: { signal: AbortSignal }) => loadChildren(entry, context.signal),
-                      more: (entry: FileEntry) => (children().get(entry.path)?.next ? true : undefined),
-                      loadMore: (entry: FileEntry, context: { signal: AbortSignal }) =>
-                        loadChildren(entry, context.signal, children().get(entry.path)?.next ?? undefined),
-                    },
-                  }
-                : { group: groupOf })}
-              phone={(entry) => ({ lines: [entry.name, meta(entry)], mark: mark(entry) })}
+          }
+          status={
+            // the same bar for the folder and its search; each reads the address with its own orders. A folder that may
+            // not be read, is not there or could not be loaded has nothing to filter, order or lay out: the bar keeps its
+            // place without controls (`off`), so the head stays when the list comes; an empty one never counts its nothing
+            props.search ? (
+              <FilterBar
+                query={searchQuery()}
+                off={nothing()}
+                state={props.state}
+                onChange={go}
+                // the search is the page's own, no filter: it has no "Zurücksetzen"
+                base={{ ...searchQuery().reset(), search: props.state.search }}
+                icons={{ type: "category" }}
+                results={loaded() && entries().length > 0 ? results() : undefined}
+                end={<ListOrder query={searchQuery()} state={props.state} onChange={go} />}
+                display={display()}
+              />
+            ) : (
+              <FilterBar
+                query={listQuery()}
+                off={nothing()}
+                state={folderState(props.state)}
+                onChange={(state) => go(listState(state))}
+                base={listQuery().reset()}
+                icons={{ type: "category" }}
+                results={loaded() && entries().length > 0 ? results() : undefined}
+                end={<ListOrder query={listQuery()} state={folderState(props.state)} onChange={(state) => go(listState(state))} />}
+                display={display()}
+              />
+            )
+          }
+        >
+          <Show when={props.refused}>
+            <Notice tone="warn">{t().searchRefused}</Notice>
+          </Show>
+          <Switch>
+            <Match when={props.missing}>
+              <Empty {...missing()} />
+            </Match>
+            <Match when={pages.error() && !loaded()}>
+              <Failed illustration={<Illustration name="error" />} {...failure()} onRetry={() => void pages.refresh()} />
+            </Match>
+            <Match when={loaded() && entries().length === 0 && !pages.hasMore()}>
+              <Empty {...empty()} />
+            </Match>
+            <Match when={layout() === "grid"}>
+              <Tiles
+                variant="media"
+                label={props.search ? t().hits : t().files}
+                items={entries().map((entry) => {
+                  const sign = entrySign(entry);
+                  return {
+                    key: entry.path,
+                    icon: sign.icon,
+                    color: sign.color,
+                    kind: sign.kind,
+                    title: entry.name,
+                    meta: props.search ? place(entry) : entry.directory ? time(entry.modified) : bytes(entry.size),
+                    image: pictureOf(props.base.id, entry, "large"),
+                    href: openHref(entry),
+                    ...(entry.facts?.links ? { sign: { icon: "link", label: t().link } } : {}),
+                  };
+                })}
+                // the tiles have no window of their own: the next page loads on the person's press, and says when it failed
+                more={
+                  pages.hasMore()
+                    ? {
+                        label: pages.error() ? t().moreFailed : t().loadMore,
+                        icon: pages.error() ? "refresh" : "arrow-down",
+                        busy: pages.loadingMore(),
+                        onClick: () => void continuation.loadMore(),
+                      }
+                    : undefined
+                }
+              />
+            </Match>
+            <Match when={true}>
+              <Table
+                label={props.search ? t().hits : t().files}
+                rowKey={(entry) => entry.path}
+                columns={columns}
+                rows={entries()}
+                loading={!loaded() && pages.loading()}
+                paging={continuation}
+                virtual={{ restoreKey: `filesv2.folder:${href(props.state)}`, lines: props.search ? 2 : 1 }}
+                open={(entry) => ({ href: openHref(entry) })}
+                {...(layout() === "tree"
+                  ? {
+                      tree: {
+                        expanded: expanded(),
+                        onExpandedChange: expand,
+                        children: (entry: FileEntry) => children().get(entry.path)?.items,
+                        branch: (entry: FileEntry) => entry.directory,
+                        load: (entry: FileEntry, context: { signal: AbortSignal }) => loadChildren(entry, context.signal),
+                        more: (entry: FileEntry) => (children().get(entry.path)?.next ? true : undefined),
+                        loadMore: (entry: FileEntry, context: { signal: AbortSignal }) =>
+                          loadChildren(entry, context.signal, children().get(entry.path)?.next ?? undefined),
+                      },
+                    }
+                  : { group: groupOf })}
+                phone={(entry) => ({ lines: [entry.name, meta(entry)], mark: mark(entry) })}
+              />
+            </Match>
+          </Switch>
+        </Pane>
+        <Show when={side()}>
+          <Pane side label={t().about} width={{ min: 300, default: 384 }}>
+            <FolderSide
+              props={props}
+              t={t()}
+              s={s()}
+              time={newsTime}
+              holder={holder()}
+              activity={activityUrl({ baseId: props.base.id, path: props.path, scope: "folder" })}
             />
-          </Match>
-        </Switch>
-      </Pane>
+          </Pane>
+        </Show>
+      </Pane.Split>
     </Workspace>
+  );
+}
+
+/** The side column of a folder: its README's start, what changed in it since yesterday, and who reaches it. */
+function FolderSide(props: {
+  props: FilesFolderProps;
+  t: FolderMessages;
+  s: StartMessages;
+  time: (iso: string) => string;
+  holder: string;
+  activity: string;
+}) {
+  const folder = () => props.props;
+  /** The person's own public links of the folder itself; nothing where the parent's facts were not read. */
+  const links = () => {
+    const count = folder().links;
+    return count === null ? undefined : count > 0 ? props.t.publicLinks(count) : props.t.noLinks;
+  };
+  return (
+    <>
+      <Show when={folder().readme}>
+        {(readme) => (
+          <Section
+            icon="file-description"
+            title={props.t.description}
+            actions={
+              readme().entry.actions?.write
+                ? [{ label: props.t.edit, icon: "pencil", href: editorUrl(folder().base.id, readme().entry.path) }]
+                : undefined
+            }
+          >
+            <Prose compact markdown={readme().text} />
+          </Section>
+        )}
+      </Show>
+      <Section
+        title={props.t.newSince}
+        count={folder().news?.length || undefined}
+        actions={[{ label: props.t.activity, icon: "chevron-right", href: props.activity }]}
+      >
+        <Show when={folder().news} fallback={<Text muted>{props.t.newsFailed}</Text>}>
+          {(news) => (
+            <Show when={news().length > 0} fallback={<Text muted>{props.t.noNews}</Text>}>
+              {/* the lines of what changed are the start page's own markup (a port), drawn as there */}
+              <Canvas label={props.t.newSince}>
+                <ul class="fz-feed">
+                  <For each={news()}>{(item) => <NewsRow item={item} t={props.s} time={props.time(item.time)} />}</For>
+                </ul>
+              </Canvas>
+            </Show>
+          )}
+        </Show>
+      </Section>
+      <Section title={props.t.access} actions={[{ label: props.t.manage, href: "/app/filesv2?view=shares" }]}>
+        <Row icon={storageIcon(folder().base)} lines={[props.holder]} />
+        <Show when={links()}>{(words) => <Row icon="link" lines={[words()]} />}</Show>
+      </Section>
+    </>
   );
 }

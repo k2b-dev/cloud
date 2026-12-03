@@ -111,7 +111,13 @@ export async function loadFolder(
   const [lists, search, news, shareCount] = await Promise.all([
     service.listMany(call, [
       ...(folderRead ? [{ baseId: base.id, path: options.path, ...listing }] : []),
-      ...sidebar.map((level) => ({ baseId: base.id, path: level, type: "directories" as const })),
+      // the parent's listing facts say how many links share the folder itself (the side column's access)
+      ...sidebar.map((level, index) => ({
+        baseId: base.id,
+        path: level,
+        type: "directories" as const,
+        facts: index === levels.length - 1,
+      })),
       ...open.map((path) => ({ baseId: base.id, path, ...listing })),
     ]),
     q
@@ -150,6 +156,8 @@ export async function loadFolder(
     const page = read(lists[(folderRead ? 1 : 0) + index]);
     return page && { items: page.items.filter((entry) => entry.directory), next: page.next };
   });
+  const parent = levels.length > 0 && levels.length - 1 < sidebar.length ? listed[levels.length - 1] : null;
+  const links = parent?.items.find((entry) => entry.path === options.path)?.facts?.links ?? null;
   // a level that cannot be read now stays open without its things: the browser loads its start (`TREE_RESTART`), and
   // a failure shows there with a retry, never as a level that silently closed
   const opened = open.map((path, index): FilesFolderProps["open"][number] => {
@@ -185,6 +193,7 @@ export async function loadFolder(
     refused: options.refused ?? null,
     open: opened,
     news,
+    links,
     readme,
     tree,
     state: options.state,

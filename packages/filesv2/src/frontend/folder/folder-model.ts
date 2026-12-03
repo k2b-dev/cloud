@@ -42,6 +42,11 @@ export type FilesFolderProps = {
   open: [path: string, page: { items: FileEntry[]; next: string | null }][];
   /** What others and the person changed in the folder since the start of yesterday; null when it could not be read. */
   news: StartNews[] | null;
+  /**
+   * How many of the person's own public links share the folder itself, from its parent's listing facts; null where the
+   * parent was not read (deeper than the tree's levels, or the storage's top).
+   */
+  links: number | null;
   /** The text of the folder's README, at most its start; null without one or when it could not be read. */
   readme: { entry: FileEntry; text: string } | null;
   tree: FolderTreePages;

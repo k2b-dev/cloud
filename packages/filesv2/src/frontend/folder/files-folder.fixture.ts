@@ -1,5 +1,5 @@
 import type { FileEntry, SearchHit } from "../../contracts";
-import { bases, fixtureNow } from "../start/files-start.fixture";
+import { bases, fixtureNow, others } from "../start/files-start.fixture";
 import { type FilesFolderProps, type FolderLayout, TREE_RESTART } from "./folder-model";
 import { folderQuery, folderSearchQuery } from "./folder-query";
 
@@ -51,11 +51,15 @@ const props = (layout: FolderLayout, patch: Partial<FilesFolderProps> = {}): Fil
   path: folder,
   directory: { base: werkstatt, path: folder, items: folderEntries, next: null, actions: { create: true }, readme: null },
   missing: null,
+  links: 2,
   search: null,
   refused: null,
   open: [],
-  news: null,
-  readme: null,
+  news: others.slice(0, 4),
+  readme: {
+    entry: { ...entry("README.md", "2026-11-20T09:00:00Z", "mira", { size: 3_000 }), actions: { write: true, move: true, share: true } },
+    text: "Einbauküche Eiche geölt, Montage in KW 51. Ansprechpartnerin vor Ort ist Petra Lindqvist.\n\n- Aufmaß ist final\n- Angebot 2026-118 kam unterschrieben zurück\n- Fronten 19 mm, Griffleisten schwarz\n",
+  },
   tree: [
     ["werkstatt\u0000", { items: directories("", ["Projekte", "Vorlagen", "Lager"]), next: null }],
     ["werkstatt\u0000Projekte", { items: directories("Projekte", ["Küche Lindqvist", "Bad Oswald", "Treppe Winter"]), next: null }],
@@ -177,7 +181,8 @@ export const folderStates: Record<string, () => FilesFolderProps> = {
     }),
   "ordner-gesperrt": () => props("list", { directory: null, missing: "denied" }),
   "ordner-weg": () => props("list", { directory: null, missing: "gone" }),
-  "ordner-fehler": () => props("list", { directory: null }),
+  // the server reads the README with the folder: without the folder, none; what changed and the links fail alone
+  "ordner-fehler": () => props("list", { directory: null, readme: null }),
   // a level open in the address that the server could not read: it stands open and loads its start in the browser
   "ordner-baum-offen-fehler": () => props("tree", { open: [[`${folder}/Aufmaß`, { items: [], next: TREE_RESTART }]] }),
   // a search Files does not take (more than eight words): the folder shows itself whole and says why
