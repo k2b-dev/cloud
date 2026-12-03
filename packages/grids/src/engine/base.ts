@@ -140,9 +140,9 @@ export class GridsBase {
     const cols = Object.keys(row);
     const [r] = await this.write(GRIDS, actor, [
       {
-        // A record may name no field at all: the system columns alone make the row.
-        sql: `INSERT INTO ${q(table)} (${[...cols.map(q), "created_at", "created_by", "updated_at", "updated_by"].join(", ")}) VALUES (${[...cols.map(() => "?"), NOW, ACTOR, NOW, ACTOR].join(", ")}) RETURNING id`,
-        params: cols.map((c) => row[c] as string | number | null),
+        // Audit survives deletion and table recreation. Allocate above both live and historical IDs atomically.
+        sql: `INSERT INTO ${q(table)} (${["id", ...cols.map(q), "created_at", "created_by", "updated_at", "updated_by"].join(", ")}) VALUES (${[`(SELECT max(coalesce(max(id), 0), coalesce((SELECT max(row_id) FROM grids_audit WHERE table_name = ?), 0)) + 1 FROM ${q(table)})`, ...cols.map(() => "?"), NOW, ACTOR, NOW, ACTOR].join(", ")}) RETURNING id`,
+        params: [table, ...cols.map((c) => row[c] as string | number | null)],
         mode: "query",
       },
     ]);
@@ -574,99 +574,111 @@ export async function importBase(
   let src: Database;
   try {
     src = Database.deserialize(file, { readonly: true, safeIntegers: true });
-    src.run("PRAGMA trusted_schema = OFF");
-    src.run("PRAGMA cell_size_check = ON");
-    const [check] = src.query("PRAGMA quick_check").values();
-    if (check?.[0] !== "ok") throw new Error(String(check?.[0]));
   } catch (e) {
     throw new GridsDbError(`not a sound SQLite file: ${(e as Error).message}`, "import");
   }
-  // Read rows only from ordinary tables without hidden or generated columns: a view, a virtual
-  // table or a generated column of the same name could run the file's own SQL.
-  const isTable = (name: string) =>
-    (src.query("SELECT type FROM pragma_table_list WHERE schema = 'main' AND name = ?").get(name) as { type: string } | null)?.type ===
-      "table" && !(src.query("SELECT count(*) AS n FROM pragma_table_xinfo(?) WHERE hidden <> 0").get(name) as { n: bigint }).n;
-  if (!isTable("grids_meta")) throw new GridsDbError("grids_meta is not a table", "import");
-  const meta = Object.fromEntries(
-    (src.query("SELECT key, value FROM grids_meta").all() as { key: string; value: string }[]).map((r) => [r.key, r.value]),
-  );
-  if (meta.format !== "1") throw new GridsDbError("unknown base format", "import");
-  const schema = parseSchema(JSON.parse(meta.schema ?? "null"));
-  const out = new Database(":memory:");
-  out.run("PRAGMA foreign_keys = OFF");
-  const tx = out.transaction(() => {
-    // Plain tables first, data second, triggers last: copied rows keep ids, stamps and final state.
-    for (const sql of metaTables.filter((s) => !s.startsWith("CREATE TRIGGER") && !s.startsWith("INSERT"))) out.run(sql);
-    for (const t of schema.tables) {
-      out.run(tableDdl(t));
-      for (const sql of tableSupport(t)) out.run(sql);
-    }
-    const copy = (table: string, cols: string[]) => {
-      if (!isTable(table)) throw new GridsDbError(`${table} is not a table`, "import");
-      const sel = src.query(`SELECT ${cols.map(q).join(", ")} FROM ${q(table)}`);
-      const ins = out.query(`INSERT INTO ${q(table)} (${cols.map(q).join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`);
-      for (const r of sel.values()) ins.run(...r.map(plainValue));
-    };
-    copy("grids_meta", ["key", "value"]);
-    copy("grids_context", ["id"]);
-    copy("grids_sequences", ["name", "prefix", "width", "next"]);
-    copy("grids_migrations", ["version", "at", "actor", "steps", "report"]);
-    copy("grids_views", ["id", "table_name", "name", "kind", "config"]);
-    copy("grids_audit", ["id", "at", "actor", "table_name", "row_id", "op", "before", "after"]);
-    for (const t of schema.tables) copy(t.name, storedColumns(t));
-    // Values only Grids computes (no exact SQL check) are recomputed and must match.
-    for (const t of schema.tables) {
-      const own = t.fields.filter((f) => gridsOnly(t, f));
-      if (!own.length) continue;
-      for (const stored of out.query(`SELECT * FROM ${q(t.name)}`).all() as Row[]) {
-        const input: Row = { ...stored };
-        for (const f of t.fields) if (jsonField(f)) input[f.name] = JSON.parse(stored[f.name] as string);
-        let again: Row;
-        try {
-          again = computeRow(t, input);
-        } catch {
-          throw new GridsDbError(`imported row ${t.name} ${stored.id} cannot be computed`, "import");
-        }
-        for (const f of own) {
-          const want = jsonField(f) ? JSON.stringify(again[f.name]) : again[f.name];
-          const have = jsonField(f) ? JSON.stringify(input[f.name]) : stored[f.name];
-          if (want !== have) throw new GridsDbError(`imported ${t.name}.${f.name} does not match its formula`, "import");
-        }
-      }
-    }
-    // The copied rows bypassed the insert and finalise triggers: check what those triggers enforce.
-    for (const t of schema.tables)
-      for (const c of importChecks(t))
-        if ((out.query(c.sql).get() as { n: number }).n) throw new GridsDbError(`imported rows break ${c.name}`, "import");
-    // Derived data is rebuilt, never copied: Summe über Verweis from the child rows.
-    for (const t of schema.tables) {
-      const refsums = t.fields.filter((f): f is Extract<Field, { type: "refsum" }> => f.type === "refsum");
-      if (!refsums.length) continue;
-      out.run(
-        `INSERT INTO ${q(`grids_sums_${t.name}`)} (id, ${refsums.map((f) => q(f.name)).join(", ")}) SELECT p.id, ${refsums.map((f) => `coalesce((SELECT sum(c.${q(f.of)}) FROM ${q(f.table)} c WHERE c.${q(f.ref)} = p.id), 0)`).join(", ")} FROM ${q(t.name)} p`,
-      );
-    }
-    for (const sql of metaTables.filter((s) => s.startsWith("CREATE TRIGGER"))) out.run(sql);
-    for (const t of schema.tables) {
-      const fts = searchDdl(t);
-      if (fts) out.run(fts);
-      for (const tr of tableTriggers(t, schema)) out.run(tr.sql);
-    }
-  });
   try {
-    tx();
-  } catch (e) {
-    if (e instanceof GridsDbError) throw e;
-    // A copied row that breaks a column rule (CHECK, NOT NULL, UNIQUE, type) refuses the whole file.
-    throw new GridsDbError(`imported rows break a rule: ${(e as Error).message}`, "import");
+    try {
+      src.run("PRAGMA trusted_schema = OFF");
+      src.run("PRAGMA cell_size_check = ON");
+      const [check] = src.query("PRAGMA quick_check").values();
+      if (check?.[0] !== "ok") throw new Error(String(check?.[0]));
+    } catch (e) {
+      throw new GridsDbError(`not a sound SQLite file: ${(e as Error).message}`, "import");
+    }
+    // Read rows only from ordinary tables without hidden or generated columns: a view, a virtual
+    // table or a generated column of the same name could run the file's own SQL.
+    const isTable = (name: string) =>
+      (src.query("SELECT type FROM pragma_table_list WHERE schema = 'main' AND name = ?").get(name) as { type: string } | null)?.type ===
+        "table" && !(src.query("SELECT count(*) AS n FROM pragma_table_xinfo(?) WHERE hidden <> 0").get(name) as { n: bigint }).n;
+    if (!isTable("grids_meta")) throw new GridsDbError("grids_meta is not a table", "import");
+    const meta = Object.fromEntries(
+      (src.query("SELECT key, value FROM grids_meta").all() as { key: string; value: string }[]).map((r) => [r.key, r.value]),
+    );
+    if (meta.format !== "1") throw new GridsDbError("unknown base format", "import");
+    const schema = parseSchema(JSON.parse(meta.schema ?? "null"));
+    const out = new Database(":memory:");
+    try {
+      out.run("PRAGMA foreign_keys = OFF");
+      const tx = out.transaction(() => {
+        // Plain tables first, data second, triggers last: copied rows keep ids, stamps and final state.
+        for (const sql of metaTables.filter((s) => !s.startsWith("CREATE TRIGGER") && !s.startsWith("INSERT"))) out.run(sql);
+        for (const t of schema.tables) {
+          out.run(tableDdl(t));
+          for (const sql of tableSupport(t)) out.run(sql);
+        }
+        const copy = (table: string, cols: string[]) => {
+          if (!isTable(table)) throw new GridsDbError(`${table} is not a table`, "import");
+          const sel = src.query(`SELECT ${cols.map(q).join(", ")} FROM ${q(table)}`);
+          const ins = out.query(`INSERT INTO ${q(table)} (${cols.map(q).join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`);
+          for (const r of sel.values()) ins.run(...r.map(plainValue));
+        };
+        copy("grids_meta", ["key", "value"]);
+        copy("grids_context", ["id"]);
+        copy("grids_sequences", ["name", "prefix", "width", "next"]);
+        copy("grids_migrations", ["version", "at", "actor", "steps", "report"]);
+        copy("grids_views", ["id", "table_name", "name", "kind", "config"]);
+        copy("grids_audit", ["id", "at", "actor", "table_name", "row_id", "op", "before", "after"]);
+        for (const t of schema.tables) copy(t.name, storedColumns(t));
+        // Values only Grids computes (no exact SQL check) are recomputed and must match.
+        for (const t of schema.tables) {
+          const own = t.fields.filter((f) => gridsOnly(t, f));
+          if (!own.length) continue;
+          for (const stored of out.query(`SELECT * FROM ${q(t.name)}`).all() as Row[]) {
+            const input: Row = { ...stored };
+            for (const f of t.fields) if (jsonField(f)) input[f.name] = JSON.parse(stored[f.name] as string);
+            let again: Row;
+            try {
+              again = computeRow(t, input);
+            } catch {
+              throw new GridsDbError(`imported row ${t.name} ${stored.id} cannot be computed`, "import");
+            }
+            for (const f of own) {
+              const want = jsonField(f) ? JSON.stringify(again[f.name]) : again[f.name];
+              const have = jsonField(f) ? JSON.stringify(input[f.name]) : stored[f.name];
+              if (want !== have) throw new GridsDbError(`imported ${t.name}.${f.name} does not match its formula`, "import");
+            }
+          }
+        }
+        // The copied rows bypassed the insert and finalise triggers: check what those triggers enforce.
+        for (const t of schema.tables)
+          for (const c of importChecks(t))
+            if ((out.query(c.sql).get() as { n: number }).n) throw new GridsDbError(`imported rows break ${c.name}`, "import");
+        // Derived data is rebuilt, never copied: Summe über Verweis from the child rows.
+        for (const t of schema.tables) {
+          const refsums = t.fields.filter((f): f is Extract<Field, { type: "refsum" }> => f.type === "refsum");
+          if (!refsums.length) continue;
+          out.run(
+            `INSERT INTO ${q(`grids_sums_${t.name}`)} (id, ${refsums.map((f) => q(f.name)).join(", ")}) SELECT p.id, ${refsums.map((f) => `coalesce((SELECT sum(c.${q(f.of)}) FROM ${q(f.table)} c WHERE c.${q(f.ref)} = p.id), 0)`).join(", ")} FROM ${q(t.name)} p`,
+          );
+        }
+        for (const sql of metaTables.filter((s) => s.startsWith("CREATE TRIGGER"))) out.run(sql);
+        for (const t of schema.tables) {
+          const fts = searchDdl(t);
+          if (fts) out.run(fts);
+          for (const tr of tableTriggers(t, schema)) out.run(tr.sql);
+        }
+      });
+      try {
+        tx();
+      } catch (e) {
+        if (e instanceof GridsDbError) throw e;
+        // A copied row that breaks a column rule (CHECK, NOT NULL, UNIQUE, type) refuses the whole file.
+        throw new GridsDbError(`imported rows break a rule: ${(e as Error).message}`, "import");
+      }
+      out.run("PRAGMA foreign_keys = ON");
+      const fk = out.query("PRAGMA foreign_key_check").all();
+      if (fk.length) throw new GridsDbError("broken references in import", "import");
+      const imported = new GridsBase(await host.importFile(name, new Uint8Array(out.serialize())), schema, clock);
+      await reindexSearch(imported);
+      await verify(imported);
+      return imported;
+    } finally {
+      out.close();
+    }
+  } finally {
+    src.close();
   }
-  out.run("PRAGMA foreign_keys = ON");
-  const fk = out.query("PRAGMA foreign_key_check").all();
-  if (fk.length) throw new GridsDbError("broken references in import", "import");
-  const imported = new GridsBase(await host.importFile(name, new Uint8Array(out.serialize())), schema, clock);
-  await reindexSearch(imported);
-  await verify(imported);
-  return imported;
 }
 
 /** A value read with safe integers: out-of-range integers are refused, never rounded. */

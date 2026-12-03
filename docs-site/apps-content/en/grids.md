@@ -368,6 +368,7 @@ negates the configured amounts and points to the immutable original. Values
 may supply a title or a replacement document; they cannot change that link or
 break the reversal rule. Finalize the draft separately to assign its own
 number. A draft cannot be reversed, and an original can have only one reversal.
+Deleting a reversal draft frees the original for a new reversal.
 
 `GET …/records/:record/history` requires Read and remains available after
 deletion. It returns `{ "entries": [...], "next": 42 }`, oldest first, with
@@ -378,6 +379,8 @@ text. Pass `after=42` for the next page. `limit` defaults to 100 and permits
 1–1000; `next: null` marks the end. A full final page may supply a cursor whose
 following page is empty. A request exceeding the base's response-size budget
 returns HTTP 413; retry with a smaller limit.
+Record IDs are not reused after deletion or after removing and recreating a
+table with the same name; retained history stays attached to its original ID.
 
 ### Control record changes
 
