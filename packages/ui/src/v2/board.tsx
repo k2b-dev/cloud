@@ -39,9 +39,14 @@ export type BoardTile = {
   onSettings?: () => void;
 };
 
+/**
+ * A name as compared, the same on the server and in every browser: composed Unicode, one space between words, and
+ * lower case without a locale, so no runtime's language turns "INBOX" into something else.
+ */
+const sameName = (name: string) => name.normalize("NFC").replace(/\s+/gu, " ").trim().toLowerCase();
 /** The source a tile shows: none when it only repeats the tile's name. */
 const sourceOf = (tile: BoardTile): string | undefined =>
-  tile.source && tile.source.trim().toLocaleLowerCase() !== tile.title.trim().toLocaleLowerCase() ? tile.source : undefined;
+  tile.source && sameName(tile.source) !== sameName(tile.title) ? tile.source : undefined;
 
 export type BoardArrange = {
   /** The new order of every tile's `id`, after a drag, a keyboard move, or ← →. */
