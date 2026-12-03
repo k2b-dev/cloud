@@ -1,28 +1,16 @@
-import type { Row as Values } from "../../../engine/base";
 import { labelOf, type ViewTable } from "../record-values";
 import type { RecordsWords } from "../records-messages";
-
-/** Columns every write changes: they say nothing about what a person changed. */
-const BOOKKEEPING = new Set(["id", "revision", "created_at", "created_by", "updated_at", "updated_by", "finalised_at", "finalised_by"]);
-
-/** The columns a write changed, from its stored values before and after (the dialog reads them whole). */
-export const changedColumns = (before: Values | null, after: Values | null) =>
-  !before || !after
-    ? []
-    : Object.keys(after).filter(
-        (name) => !BOOKKEEPING.has(name) && JSON.stringify(before[name] ?? null) !== JSON.stringify(after[name] ?? null),
-      );
 
 /**
  * What a write did, in one sentence after the person's name, the same beside the record and in its whole history:
  * "hat Rechnung angelegt", "hat Datum und Bestellnummer geändert" (the fields in the table's order; a column of a field
- * removed since keeps its name), "hat Rechnung finalisiert", "hat Rechnung gelöscht".
+ * removed since keeps its name; past `CHANGED_SHOWN` the rest is counted), "hat Rechnung finalisiert", "hat Rechnung gelöscht".
  */
 export const historyDeed = (
   t: RecordsWords,
   locale: string,
   table: ViewTable,
-  change: { op: "insert" | "update" | "delete"; changed: readonly string[] },
+  change: { op: "insert" | "update" | "delete"; changed: readonly string[]; more: number },
 ) => {
   if (change.op === "insert") return t.historyCreated({ record: table.recordName });
   if (change.op === "delete") return t.historyDeleted({ record: table.recordName });
@@ -38,7 +26,9 @@ export const historyDeed = (
       const field = table.fields.find((entry) => entry.name === name);
       return field ? labelOf(field) : name;
     });
-  return labels.length
-    ? t.historyChangedFields({ fields: new Intl.ListFormat(locale, { type: "conjunction" }).format(labels) })
+  // a write of many columns names the first and counts the others ("Datum, Bestellnummer und 12 weitere")
+  const named = change.more > 0 ? [...labels, t.moreFields({ count: change.more })] : labels;
+  return named.length
+    ? t.historyChangedFields({ fields: new Intl.ListFormat(locale, { type: "conjunction" }).format(named) })
     : t.historyChanged;
 };

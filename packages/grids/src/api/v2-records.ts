@@ -16,6 +16,7 @@ import {
   reverseRecord,
   updateRecord,
 } from "../v2/records";
+import { CHANGES_PAGE_MAX, recordChanges } from "../v2/record-views";
 import { v } from "./validator";
 
 const name = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/);
@@ -65,6 +66,20 @@ const HistoryAnswer = z.object({
       after: RecordSchema.nullable(),
     }),
   ),
+  next: z.number().nullable(),
+});
+const ChangesAnswer = z.object({
+  entries: z.array(
+    z.object({
+      id: z.number(),
+      at: z.string(),
+      by: z.string(),
+      op: z.enum(["insert", "update", "delete"]),
+      changed: z.array(z.string()),
+      more: z.number(),
+    }),
+  ),
+  people: z.record(z.string(), PersonSchema),
   next: z.number().nullable(),
 });
 const Revision = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
@@ -167,6 +182,31 @@ const v2RecordsApi = new Hono<AuthContext>()
     async (c) => {
       const { id, table, record } = c.req.valid("param");
       return answer(c, await recordHistory(id, table, record, c.req.valid("query"), caller(c)));
+    },
+  )
+  .get(
+    "/:record/changes",
+    describeRoute({
+      tags: ["Grids v2:Record"],
+      summary: "Read one page of a record's writes as summaries, newest first, also after deletion (Read)",
+      responses: {
+        200: jsonResponse(ChangesAnswer, "Summaries without stored values; next is the exclusive cursor (before) of the following page"),
+        ...errors,
+      },
+    }),
+    v("param", RecordParam),
+    v(
+      "query",
+      z
+        .object({
+          before: z.coerce.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional(),
+          limit: z.coerce.number().int().min(1).max(CHANGES_PAGE_MAX).optional(),
+        })
+        .strict(),
+    ),
+    async (c) => {
+      const { id, table, record } = c.req.valid("param");
+      return respond(c, await recordChanges(id, table, record, c.req.valid("query"), caller(c)));
     },
   )
   .post(

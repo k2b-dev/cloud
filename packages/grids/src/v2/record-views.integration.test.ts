@@ -9,7 +9,7 @@ import { testUuid } from "../integration-test-utils";
 import type { BaseCaller } from "./access";
 import { grantBaseAccess } from "./access";
 import { createBase, deleteBase } from "./bases";
-import { recordView, tableView } from "./record-views";
+import { CHANGED_SHOWN, CHANGES_PAGE_MAX, recordChanges, recordView, tableView } from "./record-views";
 import { createRecord, updateRecord } from "./records";
 import { addTable, changeFields } from "./tables";
 
@@ -163,6 +163,66 @@ describe("Grids v2 table and record pages", () => {
     try {
       expect(await meter.during(() => tableView(base.id, "auftraege", () => ({ group: "kunde" }), anna.caller))).toHaveLength(4);
       expect(await meter.during(() => recordView(base.id, "auftraege", String(ids[0]), anna.caller))).toHaveLength(4);
+    } finally {
+      await meter.close();
+    }
+  });
+
+  baseTest("a large record's whole Verlauf pages through as summaries, its changed columns capped", async () => {
+    const base = must(await createBase({ name: "Große Akten" }, anna.caller));
+    created.push(base.id);
+    const version = must(await addTable(base.id, { version: base.schemaVersion, name: "Akten" }, anna.caller)).schemaVersion;
+    const columns = Array.from({ length: CHANGED_SHOWN + 4 }, (_, at) => `feld_${at + 1}`);
+    must(
+      await changeFields(
+        base.id,
+        "akten",
+        { version, fields: [{ id: "text", name: "Text", type: "text" }, ...columns.map((id) => ({ id, name: id, type: "text" as const }))] },
+        anna.caller,
+      ),
+    );
+    // 200 KiB of text per write: each write's stored values before and after are 400 KiB, so seven writes hold far more
+    // than the 1 MiB a SQL response may carry; the summaries leave them in the base
+    const big = (letter: string) => letter.repeat(200 * 1024);
+    const id = String(must(await createRecord(base.id, "akten", { text: big("a") }, anna.caller)).record.id);
+    must(
+      await grantBaseAccess({ baseId: base.id, principal: { type: "user", userId: ben.user.id }, permission: "write", caller: anna.caller }),
+    );
+    let revision = 0;
+    for (const letter of ["b", "c", "d", "e", "f"])
+      revision = Number(must(await updateRecord(base.id, "akten", id, { revision, values: { text: big(letter) } }, ben.caller)).record.revision);
+    // one write of every column names the first `CHANGED_SHOWN` and counts the others
+    const every = Object.fromEntries([["text", big("g")], ...columns.map((name) => [name, "neu"])]);
+    must(await updateRecord(base.id, "akten", id, { revision, values: every }, anna.caller));
+
+    const all = must(await recordChanges(base.id, "akten", id, {}, anna.caller));
+    expect(all.entries.map((entry) => entry.op)).toEqual(["update", "update", "update", "update", "update", "update", "insert"]);
+    expect(all.next).toBeNull();
+    const [newest] = all.entries;
+    expect([newest?.changed.length, newest?.more]).toEqual([CHANGED_SHOWN, columns.length + 1 - CHANGED_SHOWN]);
+    expect(all.entries[1]).toMatchObject({ changed: ["text"], more: 0, by: `account:${ben.user.id}` });
+    expect(all.people[`account:${ben.user.id}`]?.name).toBe("Ben Test");
+    expect(JSON.stringify(all).length).toBeLessThan(16 * 1024);
+
+    // pages of three by the cursor `before`: every write once, newest first, the last page without a next one
+    const paged: number[] = [];
+    let before: number | undefined;
+    for (let page = 0; page < 5; page++) {
+      const next = must(await recordChanges(base.id, "akten", id, { limit: 3, ...(before ? { before } : {}) }, anna.caller));
+      paged.push(...next.entries.map((entry) => entry.id));
+      if (next.next === null) break;
+      before = next.next;
+    }
+    expect(paged).toEqual(all.entries.map((entry) => entry.id));
+    expect((await recordChanges(base.id, "akten", id, { limit: CHANGES_PAGE_MAX + 1 }, anna.caller)).ok).toBe(false);
+    // the record's page reads its latest writes as the same summaries
+    expect(must(await recordView(base.id, "akten", id, anna.caller)).history).toEqual(all.entries.slice(0, 5));
+
+    // Postgres per page (DATA-13): the base's frame and the names of who wrote, not growing with the page
+    const meter = await meterSql();
+    try {
+      expect(await meter.during(() => recordChanges(base.id, "akten", id, { limit: 1 }, anna.caller))).toHaveLength(4);
+      expect(await meter.during(() => recordChanges(base.id, "akten", id, {}, anna.caller))).toHaveLength(4);
     } finally {
       await meter.close();
     }

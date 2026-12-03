@@ -4,7 +4,8 @@ import { z } from "zod";
 import type v2RecordsApi from "../../api/v2-records";
 import type { Row } from "../../engine/base";
 import type { PageQuery } from "../../engine/page";
-import type { RecordHistory, V2RecordPage } from "../../v2/records";
+import type { V2RecordChanges } from "../../v2/record-views";
+import type { V2RecordPage } from "../../v2/records";
 
 /** A refusal of the records API as the screens word it: its code, and the record as it is now after a conflict. */
 export class RecordsApiError extends Error {
@@ -62,17 +63,17 @@ export const recordsApi = {
     return (await response.json()).record;
   },
   /** The number the next finalised record of the table takes, without taking it. */
-  /** A page of a record's history, newest first; `before` is the cursor of the page shown last. */
-  history: async (
+  /** A page of a record's writes as summaries, newest first; `before` is the cursor of the page shown last. */
+  changes: async (
     base: string,
     table: string,
     record: string,
     page: { before?: number; limit: number; signal?: AbortSignal },
-  ): Promise<RecordHistory> => {
-    const response = await client(base, table)[":record"].history.$get(
+  ): Promise<V2RecordChanges> => {
+    const response = await client(base, table)[":record"].changes.$get(
       {
         param: { id: base, table, record },
-        query: { order: "newest", limit: String(page.limit), ...(page.before === undefined ? {} : { before: String(page.before) }) },
+        query: { limit: String(page.limit), ...(page.before === undefined ? {} : { before: String(page.before) }) },
       },
       { init: { signal: page.signal } },
     );

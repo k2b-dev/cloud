@@ -6,7 +6,7 @@ import { type PageQuery, tablePage } from "../../../engine/page";
 import { applySchema, previewSchema } from "../../../engine/schema-change";
 import { GridsDbError } from "../../../engine/store";
 import type { V2Person } from "../../../v2/people";
-import { personIds, readRecord } from "../../../v2/record-views";
+import { personIds, readChanges, readRecord } from "../../../v2/record-views";
 import { fieldsOfTable } from "../../../v2/schema-map";
 import type { TableConfig } from "../model";
 import { viewTable } from "../record-values";
@@ -281,24 +281,15 @@ async function answer(engine: GridsBase, method: string, path: string, search: U
       const id = await engine.insert(writer, table, values);
       return { status: 200, json: { record: await engine.get(table, id) } };
     }
-    if (method === "GET" && deed === "history") {
-      // newest first from the exclusive cursor `before`, as the service reads it (`v2/records.ts`)
-      const before = Number(search.get("before") ?? 0);
-      const limit = Number(search.get("limit") ?? 100);
-      const rows = await engine.store.query(
-        `SELECT * FROM grids_audit WHERE table_name = ? AND row_id = ?${before ? " AND id < ?" : ""} ORDER BY id DESC LIMIT ?`,
-        [table, Number(record), ...(before ? [before] : []), limit],
-      );
-      const snapshot = (value: unknown) => (typeof value === "string" ? JSON.parse(value) : null);
-      const entries = rows.map((row) => ({
-        id: Number(row.id),
-        at: String(row.at),
-        by: PEOPLE[String(row.actor)] ?? { id: String(row.actor), name: String(row.actor), kind: "user" },
-        op: row.op,
-        before: snapshot(row.before),
-        after: snapshot(row.after),
-      }));
-      return { status: 200, json: { entries, next: rows.length === limit ? entries.at(-1)!.id : null } };
+    if (method === "GET" && deed === "changes") {
+      // the summaries of a page, newest first from the exclusive cursor `before`, as the service reads them
+      const before = search.get("before");
+      const page = await readChanges(engine, table, Number(record), {
+        limit: Number(search.get("limit") ?? 50),
+        ...(before ? { before: Number(before) } : {}),
+      });
+      const people = Object.fromEntries(page.entries.flatMap((entry) => (PEOPLE[entry.by] ? [[entry.by, PEOPLE[entry.by]]] : [])));
+      return { status: 200, json: { ...page, people } };
     }
     if (method === "GET" && record === "next-number") return { status: 200, json: { number: await engine.nextNumber(table) } };
     const revision = Number((body as { revision?: number })?.revision ?? search.get("revision"));
