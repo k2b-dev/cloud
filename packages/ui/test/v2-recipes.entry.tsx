@@ -17,6 +17,7 @@ import * as overview from "../skills/k2b-ui/recipes/overview";
 import * as publicPage from "../skills/k2b-ui/recipes/public-page";
 import * as record from "../skills/k2b-ui/recipes/record";
 import * as recordGroups from "../skills/k2b-ui/recipes/record-groups";
+import * as recordScroll from "../skills/k2b-ui/recipes/record-scroll";
 import * as rowBox from "../skills/k2b-ui/recipes/row-box";
 import * as settings from "../skills/k2b-ui/recipes/settings";
 import * as settingsPage from "../skills/k2b-ui/recipes/settings-page";
@@ -48,6 +49,7 @@ const recipes: Record<string, Recipe> = {
   "public-page.tsx": publicPage,
   "overview.tsx": overview,
   "record-groups.tsx": recordGroups,
+  "record-scroll.tsx": recordScroll,
   "row-box.tsx": rowBox,
   "settings.tsx": settings,
   "record.tsx": record,
