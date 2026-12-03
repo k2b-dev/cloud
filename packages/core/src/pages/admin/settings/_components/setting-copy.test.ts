@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { SettingFieldDef } from "./CoreSettingsForm.island";
 import { localizeSettingField } from "./setting-copy";
+import type { SettingFieldDef } from "./setting-field";
 
 const entry: SettingFieldDef = {
   key: "freeipa.account_transition_policy",

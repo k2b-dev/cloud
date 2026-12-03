@@ -232,7 +232,7 @@ export const createPosixRuntime = (injectedDb?: typeof sql, readRanges = readIpa
     const uidNumber = await allocate(tx, "uid", id, config);
     const groupId = crypto.randomUUID();
     const gidNumber = await allocate(tx, "gid", groupId, config);
-    await tx`INSERT INTO auth.groups(id, cn, provider, name, gid_number) VALUES (${groupId}::uuid, ${`local:${row.uid}`}, 'local', ${row.uid}, ${gidNumber})`;
+    await tx`INSERT INTO auth.groups(id, cn, source, name, gid_number) VALUES (${groupId}::uuid, ${`local:${row.uid}`}, 'core', ${row.uid}, ${gidNumber})`;
     await tx`INSERT INTO auth.user_groups_v2(user_id, group_id) VALUES (${id}::uuid, ${groupId}::uuid)`;
     await tx`INSERT INTO auth.user_posix(user_id, managed_by, uid_number, primary_gid_number, primary_group_id, home_directory, login_shell)
       VALUES (${id}::uuid, 'local', ${uidNumber}, ${gidNumber}, ${groupId}::uuid, ${paths.data.homeDirectory}, ${paths.data.loginShell})`;

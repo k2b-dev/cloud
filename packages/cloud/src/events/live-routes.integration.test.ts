@@ -469,7 +469,7 @@ suite("live routes", () => {
     try {
       for (const socket of sockets) socket.sub("s", "item", { key: "locked" });
       await until(() => sockets.every((socket) => socket.of("s")[0]?.t === "ready"));
-      await sql`INSERT INTO auth.user_ipa_data(user_id, locked_at) VALUES(${member.id}::uuid, now())`;
+      await sql`UPDATE auth.users SET status='locked' WHERE id=${member.id}::uuid`;
       wakeAppAccessChanged();
       await until(() => sockets.every((socket) => socket.state.closed !== null));
       for (const socket of sockets) expect(socket.state.closed).toEqual({ code: 1008, reason: "session_expired" });

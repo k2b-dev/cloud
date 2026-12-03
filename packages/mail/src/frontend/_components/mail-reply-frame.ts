@@ -14,6 +14,8 @@ export type MailReplyFrame = {
   placeholder: () => string;
   /** Stands in the box's place while its draft loads: the resting composer, so the thread below never moves. */
   pending?: () => JSX.Element;
+  /** Stands in the box's place when no verified sender can send: why, and who can change it. */
+  blocked?: () => JSX.Element;
 };
 
 /** A menu the frame opens from its own button; the entries are the composer's or the box's. */

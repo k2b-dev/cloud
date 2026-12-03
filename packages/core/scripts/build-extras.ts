@@ -2,8 +2,8 @@
  * Core ships the assets routed through `/public/<plain-name>`:
  *   global.css   workspace-wide Tailwind stylesheet
  *   v2.css       v2 and Cloud's v2 additions alone, for v2 pages without the shell (MinimalLayout ui="v2")
- *   fonts.css    IBM Plex @font-face declarations
- *   fonts/*      IBM Plex WOFF2 files
+ *   fonts.css    the @font-face declarations
+ *   fonts/*      the WOFF2 files
  *   tabler-icons.css / .woff2  icon font stylesheet + font
  *   logo.svg     default branding fallback
  *   code-kit/*   the kit of Code pages' frames (code-kit-assets.ts)

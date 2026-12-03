@@ -43,6 +43,7 @@ import { buildMailListHref, buildMailSearchHref, buildMailSelectionHref, mailRou
 import { ListHero } from "./MailboxPort";
 import { type MailDraftReaderData, MailDraftReaderV2 } from "./MailDraftReaderV2";
 import MailDraftsListV2 from "./MailDraftsListV2";
+import MailEventsListV2, { createMailEventsLead, MailEventsFiltersV2 } from "./MailEventsListV2";
 import MailListV2 from "./MailListV2";
 import MailReaderV2 from "./MailReaderV2";
 import type { MailV2Session } from "./MailReplyV2";
@@ -363,6 +364,17 @@ export default function MailWorkspaceV2(props: {
         : []),
     ];
   });
+  const eventsLead = createMailEventsLead({
+    get filter() {
+      return c().eventsFilter();
+    },
+    get page() {
+      return c().data.eventsPage;
+    },
+    get currentUserId() {
+      return props.session.currentUserId;
+    },
+  });
   /** Drafts and the Outbox: entries of their own, not conversations. */
   const composeHref = () => `/app/mail/compose?mailbox=${c().data.mailbox.id}&autostart=1`;
   // a new message starts in place, with the progress said for screen readers; the compose page is the way without script
@@ -534,7 +546,7 @@ export default function MailWorkspaceV2(props: {
             scrollKey={`mail-list-${c().data.mailbox.id}`}
             // the mockup's figure above a list of conversations: who needs the person today, who waits (PORT, mailbox screen)
             head={
-              c().data.listMode === "conversations" && !c().data.draftsMode && !c().data.scheduledMode ? (
+              c().data.listMode === "conversations" && !c().data.draftsMode && !c().data.scheduledMode && !c().data.eventsMode ? (
                 <Canvas label={text().needYouToday}>
                   <ListHero
                     figure={c().data.viewCountsPending ? "–" : formatCount(c().data.viewCounts.needs_action)}
@@ -551,7 +563,11 @@ export default function MailWorkspaceV2(props: {
             status={
               <StatusRow
                 select={
-                  c().canWrite() && !c().data.draftsMode && !c().data.scheduledMode && items().some((item) => item.conversationId)
+                  c().canWrite() &&
+                  !c().data.draftsMode &&
+                  !c().data.scheduledMode &&
+                  !c().data.eventsMode &&
+                  items().some((item) => item.conversationId)
                     ? {
                         label: c().t().selectAllConversations,
                         checked: selectionCount() === 0 ? false : selectionCount() >= items().length ? true : "mixed",
@@ -559,18 +575,33 @@ export default function MailWorkspaceV2(props: {
                       }
                     : undefined
                 }
+                loading={c().data.eventsMode ? c().eventsLoading() : undefined}
+                filters={
+                  c().data.eventsMode ? (
+                    <MailEventsFiltersV2
+                      requestPath={c().requestPath()}
+                      filter={c().eventsFilter()}
+                      page={c().data.eventsPage}
+                      currentUserId={props.session.currentUserId}
+                      onOpenHref={(href) => void c().openWorkspaceHref(href)}
+                    />
+                  ) : undefined
+                }
                 lead={
-                  // Drafts name their place and count once (mockup 05: "Entwürfe · 2"); the Outbox says what waits
-                  c().data.draftsMode
-                    ? `${c().data.listTitle} · ${formatCount(c().data.draftsPage?.total ?? 0)}`
-                    : c().data.scheduledMode
-                      ? c()
-                          .conversationText()
-                          .waitingForDelivery({ count: c().data.scheduledPage?.total ?? c().data.scheduledCount })
-                      : text().unread({ count: formatCount(unreadCount()) })
+                  // Drafts name their place and count once (mockup 05: "Entwürfe · 2"); the Outbox says what waits; Events
+                  // name themselves and the filter that is set
+                  c().data.eventsMode
+                    ? eventsLead(c().data.listTitle)
+                    : c().data.draftsMode
+                      ? `${c().data.listTitle} · ${formatCount(c().data.draftsPage?.total ?? 0)}`
+                      : c().data.scheduledMode
+                        ? c()
+                            .conversationText()
+                            .waitingForDelivery({ count: c().data.scheduledPage?.total ?? c().data.scheduledCount })
+                        : text().unread({ count: formatCount(unreadCount()) })
                 }
                 facts={
-                  c().data.listMode === "conversations" && !c().data.draftsMode && !c().data.scheduledMode
+                  c().data.listMode === "conversations" && !c().data.draftsMode && !c().data.scheduledMode && !c().data.eventsMode
                     ? [
                         {
                           before: text().today,
@@ -635,6 +666,25 @@ export default function MailWorkspaceV2(props: {
                   onRefresh={c().requireWorkspaceReconcile}
                   onRetry={() => void c().refreshList()}
                   onLoadMore={() => void c().loadMoreConversations(c().requestPath())}
+                />
+              </Match>
+              <Match when={c().data.eventsMode}>
+                <MailEventsListV2
+                  requestPath={c().requestPath()}
+                  feed={c().eventsFeed}
+                  page={c().data.eventsPage}
+                  filter={c().eventsFilter()}
+                  error={c().data.eventsError}
+                  loading={c().eventsLoading()}
+                  selectedConversationId={c().data.selectedConversationId}
+                  currentUserId={props.session.currentUserId}
+                  dateConfig={props.dateConfig}
+                  now={props.session.now}
+                  localTags={c().data.localTags}
+                  text={text()}
+                  onOpenHref={(href) => void c().openWorkspaceHref(href)}
+                  onOpenConversation={(href, conversationId, subject) => void c().openEventConversation(href, conversationId, subject)}
+                  onRetry={() => void c().reconcileWorkspace()}
                 />
               </Match>
               <Match when={c().data.scheduledMode}>

@@ -1,5 +1,6 @@
 import { clipboard } from "@k2b/stdlib/browser";
-import { announce, personColor, prompts, toast } from "@k2b/ui";
+import { announce, personColor, prompts } from "@k2b/ui";
+import type { ShowToast } from "@k2b/ui/v2";
 import { type Accessor, batch, createMemo, createSignal } from "solid-js";
 import type { Annotation } from "../../../../lib/annotation-contracts";
 import { type CommentDraft, CommentRequestError, type CommentsStore } from "./comments-store";
@@ -33,8 +34,10 @@ export const createCommentsUi = (options: {
   focusText: (pos: number) => void;
   /** Marks a passage's replacement green for a moment after its suggestion was accepted, before the reload moves it. */
   flash: (id: string, length: number) => void;
+  /** The v2 toast of the page, which stands above the comments' sheet, so its undo can be pressed there. */
+  toast: ShowToast;
 }) => {
-  const { store } = options;
+  const { store, toast } = options;
   const [active, setActive] = createSignal<string | null>(null);
   const [hover, setHover] = createSignal<string | null>(null);
   /** The suggestion previewed in the text: a thread's own, or one a reply carries. */
@@ -73,7 +76,8 @@ export const createCommentsUi = (options: {
       });
     }
   };
-  const failed = (error: unknown) => toast.error(error instanceof CommentRequestError ? error.message : options.t().actionFailed);
+  const failed = (error: unknown) =>
+    toast(error instanceof CommentRequestError ? error.message : options.t().actionFailed, { status: "bad" });
 
   const startDraft = (from: number, to: number) => {
     if (!options.canWrite() || to <= from) return false;
@@ -125,10 +129,7 @@ export const createCommentsUi = (options: {
       try {
         await store.resolve(item.id, resolved);
         await store.reload();
-        if (resolved)
-          toast(options.t().resolvedToast, {
-            action: { label: options.t().undo, variant: "ghost", onClick: () => void resolve(item, false) },
-          });
+        if (resolved) toast(options.t().resolvedToast, { undo: () => void resolve(item, false) });
         else setActive(item.id);
       } catch (error) {
         failed(error);
@@ -145,15 +146,11 @@ export const createCommentsUi = (options: {
         await store.remove(item.id);
         await store.reload();
         toast(options.t().deleted, {
-          action: {
-            label: options.t().undo,
-            variant: "ghost",
-            onClick: () =>
-              void store
-                .restore(item.id)
-                .then(() => store.reload())
-                .catch(failed),
-          },
+          undo: () =>
+            void store
+              .restore(item.id)
+              .then(() => store.reload())
+              .catch(failed),
         });
       } catch (error) {
         failed(error);
@@ -175,7 +172,7 @@ export const createCommentsUi = (options: {
     return id;
   };
   const uncertain = (error: unknown) => error instanceof CommentRequestError && error.status >= 500;
-  const retryToast = (retry: () => void) => toast.error(options.t().actionFailed, { action: { label: options.t().retry, onClick: retry } });
+  const retryToast = (retry: () => void) => toast(options.t().actionFailed, { status: "bad", retry });
 
   const undoAccept = (item: Annotation) =>
     working(item.id, async () => {
@@ -187,7 +184,7 @@ export const createCommentsUi = (options: {
       } catch (error) {
         if (uncertain(error)) return void retryToast(() => void undoAccept(item));
         operations.delete(key);
-        if (error instanceof CommentRequestError && error.status === 409) toast.error(options.t().undoFailed);
+        if (error instanceof CommentRequestError && error.status === 409) toast(options.t().undoFailed, { status: "bad" });
         else failed(error);
       }
     });
@@ -207,7 +204,7 @@ export const createCommentsUi = (options: {
         await store.reload();
         if (active() === item.id) setActive(null);
         announce(options.t().accepted);
-        toast(options.t().accepted, { action: { label: options.t().undo, variant: "ghost", onClick: () => void undoAccept(item) } });
+        toast(options.t().accepted, { undo: () => void undoAccept(item) });
       } catch (error) {
         if (uncertain(error)) return void retryToast(() => void accept(item, expectedText, replyId));
         operations.delete(key);
@@ -231,10 +228,7 @@ export const createCommentsUi = (options: {
       try {
         await store.reject(item.id, rejected, replyId);
         await store.reload();
-        if (rejected)
-          toast(options.t().rejected, {
-            action: { label: options.t().undo, variant: "ghost", onClick: () => void reject(item, replyId, false) },
-          });
+        if (rejected) toast(options.t().rejected, { undo: () => void reject(item, replyId, false) });
       } catch (error) {
         failed(error);
       }

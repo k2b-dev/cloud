@@ -23,7 +23,13 @@ export function Demo() {
             tone={item.tone}
             inset={item.inset}
             icon={item.bare ? false : undefined}
-            title={item.titled ? "Connection status" : undefined}
+            title={
+              item.titled
+                ? item.wrap
+                  ? "Whether the form arrived is not confirmed, and the connection status is not known yet"
+                  : "Connection status"
+                : undefined
+            }
             actions={item.deeds ? [{ label: "Erneut versuchen", onClick: () => undefined }] : undefined}
             primary={item.deeds === "primary" ? { label: "Neu laden", onClick: () => undefined } : undefined}
           >

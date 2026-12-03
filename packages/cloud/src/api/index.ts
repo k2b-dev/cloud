@@ -46,6 +46,7 @@ import { appDiscoveryRoutes } from "./apps";
 import { createAuthRoutes } from "./auth";
 import { createCapabilityRoutes } from "./capabilities";
 import geoRoutes from "./geo";
+import { identityRoutes } from "./identity";
 import { createIpCountryRoutes } from "./ip-country";
 import { createMcpRoutes } from "./mcp";
 import meRoutes from "./me";
@@ -91,6 +92,7 @@ const buildCoreApi = (options: CoreApiOptions) => {
     .route("/auth/pwa/v1", createPwaRoutes())
     .route("/auth", createAuthRoutes(options.notifications))
     .route("/me", meRoutes)
+    .route("/identity", identityRoutes)
     .route("/accounts", createAccountsEntitiesRoutes({ managesTarget: options.principalSearchTarget }))
     .route("/geo", geoRoutes)
     .route("/apps", appDiscoveryRoutes)

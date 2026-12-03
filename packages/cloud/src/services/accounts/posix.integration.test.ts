@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { SQL } from "bun";
 import { databaseSuite, initializeTestPlatform, useFreshDatabase } from "../../../../../scripts/fixtures/test-infra";
 
+import { migrateAccountSources } from "../../../../core/src/migrate/core/account-sources";
 import { migrate as migrateAudit } from "../../../../core/src/migrate/core/audit";
 import { migrate as migrateEvents } from "../../../../core/src/migrate/core/events";
 import { migratePosix } from "../../../../core/src/migrate/core/posix";
@@ -39,6 +40,8 @@ suite("isolated Linux identity migration and provisioning", () => {
     await db`CREATE TABLE IF NOT EXISTS auth.groups(id UUID PRIMARY KEY DEFAULT gen_random_uuid(), cn TEXT UNIQUE NOT NULL, name TEXT NOT NULL, provider TEXT NOT NULL, gid_number INTEGER, UNIQUE(provider,name))`.simple();
     await db`ALTER TABLE auth.groups ADD COLUMN IF NOT EXISTS description TEXT, ADD COLUMN IF NOT EXISTS synced_at TIMESTAMPTZ`.simple();
     await db`CREATE TABLE IF NOT EXISTS auth.user_groups_v2(user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE, group_id UUID REFERENCES auth.groups(id) ON DELETE CASCADE, PRIMARY KEY(user_id,group_id))`.simple();
+    await db`ALTER TABLE auth.user_ipa_data ADD COLUMN ipa_entry_id TEXT, ADD COLUMN locked_at TIMESTAMPTZ`.simple();
+    await migrateAccountSources(db);
     await db`CREATE TABLE IF NOT EXISTS settings.entries(key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TIMESTAMPTZ DEFAULT now())`.simple();
     await migratePosix(db);
     await migrateAudit();

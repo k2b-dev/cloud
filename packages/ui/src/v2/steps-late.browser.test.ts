@@ -31,7 +31,7 @@ for (const width of [1440, 390])
             ? route.fulfill({ path: resolve(import.meta.dir, "../../dist", `.${path}`) })
             : route.fulfill({
                 contentType: "text/html",
-                body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>html,body{margin:0;height:100%}.frame{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui" data-theme="${theme}"><div class="frame">${markup}</div></body></html>`,
+                body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>html,body{margin:0;height:100%}.frame{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui" data-theme="${theme}"><div class="frame">${markup}</div></body></html>`,
               });
         });
         await page.goto("http://steps-late.test/");

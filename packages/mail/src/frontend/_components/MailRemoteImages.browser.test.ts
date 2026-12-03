@@ -90,7 +90,7 @@ if (!iconFontAsset) throw new Error("@k2b/ui Tabler preset does not reference a 
 const iconFont = await Bun.file(fileURLToPath(new URL(iconFontAsset, iconsUrl))).arrayBuffer();
 const iconsCss = iconsSource.replace(/url\(\.\/[^)"']+\.woff2[^)]*\)/u, "url(/tabler.woff2)");
 // Cloud's reading font, so text widths and truncation match the product.
-const plexPath = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/plex.css"));
+const plexPath = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css"));
 const plexCss = (await Bun.file(plexPath).text()).replaceAll("./fonts/", "/fonts/");
 /** Soft colour fields in place of real newsletter photos. */
 const swatch = (from: string, to: string) =>
@@ -105,7 +105,7 @@ const server = Bun.serve({
     if (pathname === "/styles.css") return new Response(css, { headers: { "Content-Type": "text/css; charset=utf-8" } });
     if (pathname === "/tabler.css") return new Response(iconsCss, { headers: { "Content-Type": "text/css; charset=utf-8" } });
     if (pathname === "/tabler.woff2") return new Response(iconFont, { headers: { "Content-Type": "font/woff2" } });
-    if (pathname === "/plex.css") return new Response(plexCss, { headers: { "Content-Type": "text/css; charset=utf-8" } });
+    if (pathname === "/onest.css") return new Response(plexCss, { headers: { "Content-Type": "text/css; charset=utf-8" } });
     const font = /^\/fonts\/([\w.-]+\.woff2)$/u.exec(pathname)?.[1];
     if (font) return new Response(Bun.file(resolve(dirname(plexPath), "fonts", font)), { headers: { "Content-Type": "font/woff2" } });
     // A second message on the page always answers with small images.
@@ -138,7 +138,7 @@ const server = Bun.serve({
     }
     return new Response(
       '<!doctype html><html class="light" lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
-        '<link rel="stylesheet" href="/plex.css"><link rel="stylesheet" href="/tabler.css"><link rel="stylesheet" href="/styles.css">' +
+        '<link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><link rel="stylesheet" href="/styles.css">' +
         // The reading pane: 760px beside the list at 1440, the full phone width with a 16px inset at 390.
         "<style>#pane{box-sizing:border-box;width:min(760px,100%);padding:12px 24px 24px}@media (max-width:47.99rem){#pane{padding:4px 16px 16px}}</style>" +
         '</head><body class="k2b-ui" style="margin:0;background:#fff"><main id="pane">' +

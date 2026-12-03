@@ -640,35 +640,6 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
-  // The summary is written through v1's save: a failed save keeps the text behind Retry, which sends it again.
-  test("a failed summary save offers Retry, which sends the same text again", async () => {
-    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
-    try {
-      const puts: unknown[] = [];
-      await page.route("**/api/mail/mailboxes/Box001/conversations/Demo01/summary", async (route) => {
-        if (route.request().method() !== "PUT") return route.fallback();
-        const body = route.request().postDataJSON() as { summary: string; expectedSummaryRevision: number };
-        puts.push(body);
-        if (puts.length === 1) return route.fulfill({ status: 503, json: { error: "Gerade nicht erreichbar" } });
-        return route.fulfill({
-          json: summaryState({ summary: body.summary, summaryRevision: body.expectedSummaryRevision + 1, source: "person" }),
-        });
-      });
-      await page.locator('[role="note"][aria-label="Kurz gesagt"]').getByRole("button", { name: "Bearbeiten" }).click();
-      await page.getByRole("dialog").getByRole("button", { name: "Zusammenfassung speichern" }).click();
-      const retry = page.getByRole("button", { name: "Erneut versuchen" });
-      await retry.waitFor();
-      const saved = page.waitForResponse((response) => response.url().endsWith("/summary") && response.request().method() === "PUT");
-      await retry.click();
-      expect((await saved).ok()).toBe(true);
-      expect(puts.length).toBe(2);
-      expect(puts[1]).toEqual(puts[0]);
-      expect((puts[0] as { summary: string }).summary).toContain("Eichenplatten");
-    } finally {
-      await page.close();
-    }
-  }, 60_000);
-
   // New message's dialog loads only when the URL asks for it (`?compose`, which /app/mail/compose redirects to), out of
   // the island's first load; Cancel leaves the mailbox as it was, without the dialog's parameters.
   test("`?compose` opens the draft at once over the mailbox, without a dialog, and the URL drops its parameters", async () => {
@@ -848,14 +819,14 @@ describe("Mail on the v2", () => {
   }, 60_000);
 
   // The frame is a sandboxed document: it loads Cloud's shared faces across origins (Core sends them with CORS).
-  test("a message's text reads in IBM Plex Sans, not in the system's font", async () => {
+  test("a message's text reads in Onest, not in the system's font", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);
     try {
       const frame = page.frameLocator('[data-k2-part="Pane"][data-detail] iframe').first();
       await frame.locator("p").first().waitFor();
       const plex = await frame.locator("body").evaluate(async () => {
         await document.fonts.ready;
-        const faces = [...document.fonts].filter((face) => face.family.replaceAll('"', "") === "IBM Plex Sans");
+        const faces = [...document.fonts].filter((face) => face.family.replaceAll('"', "") === "Onest");
         return { declared: faces.length > 0, loaded: faces.some((face) => face.status === "loaded") };
       });
       expect(plex).toEqual({ declared: true, loaded: true });

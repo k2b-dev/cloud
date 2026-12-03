@@ -10,7 +10,7 @@ import { launchBrowser, settled } from "../../test/browser";
 const ui = resolve(import.meta.dir, "../..");
 const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8");
 const assets = "http://k2b-ui.test/";
-const fonts = ["plex.css", "tabler.css"]
+const fonts = ["onest.css", "tabler.css"]
   .map((file) => readFileSync(resolve(ui, "dist", file), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, `url($1${assets}`))
   .join("\n");
 const TEST_TIMEOUT = 30_000;
@@ -111,13 +111,11 @@ const open = async (width: number, context: BrowserContextOptions = {}): Promise
     #app{display:flex;flex-direction:column;height:100%;max-width:760px;margin:0 auto;box-sizing:border-box;padding:0 12px 12px}
     #before,#after{position:fixed;top:4px;height:24px}
     #before{left:4px}#after{right:4px}
-    .conv{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:12px;padding:40px 4px 16px;font:15px/1.6 'IBM Plex Sans',sans-serif}
+    .conv{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:12px;padding:40px 4px 16px;font:15px/1.6 'Onest',sans-serif}
     .conv p{margin:0}.conv .you{align-self:flex-end;max-width:80%;padding:8px 12px;border-radius:14px;background:var(--k2b-surface-muted)}</style></head>
     <body class="k2b-ui" style="background:var(--k2b-surface)"><div id="app"></div></body></html>`);
   await page.evaluate(async () => {
-    await Promise.all(
-      ["400 14px 'IBM Plex Sans'", "500 14px 'IBM Plex Sans'", "16px tabler-icons"].map((font) => document.fonts.load(font)),
-    );
+    await Promise.all(["400 14px 'Onest'", "500 14px 'Onest'", "16px tabler-icons"].map((font) => document.fonts.load(font)));
   });
   await page.addScriptTag({ content: script });
   await page.locator(FIELD).waitFor();
