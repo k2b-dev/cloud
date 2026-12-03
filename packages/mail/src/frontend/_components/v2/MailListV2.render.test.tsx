@@ -59,6 +59,16 @@ describe("Mail's empty list", () => {
     expect(html).toMatch(/<a[^>]*data-floats[^>]*href="\/app\/mail\/compose"|<a[^>]*href="\/app\/mail\/compose"[^>]*data-floats/);
   });
 
+  test("all mail without a folder is not the inbox: it says the mailbox holds nothing and offers the new message", () => {
+    const html = render({ kind: "all", compose: { label: "Neue Nachricht", icon: "pencil", href: "/app/mail/compose", floats: true } });
+    expect(motif(html)).toBe("inbox");
+    expect(title(html)).toBe("Keine Nachrichten");
+    expect(sentence(html)).toBe("Nachrichten dieses Postfachs erscheinen hier, sobald sie ankommen.");
+    expect(buttons(html)).toEqual(["Neue Nachricht"]);
+    expect(html).not.toContain("Posteingang");
+    expect(title(render({ kind: "all" }, { locale: "en" }))).toBe("No messages");
+  });
+
   test("an inbox the person may only read has no way out", () => {
     const html = render({ kind: "inbox" });
     expect(motif(html)).toBe("inbox");

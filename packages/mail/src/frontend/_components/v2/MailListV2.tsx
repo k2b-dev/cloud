@@ -28,11 +28,11 @@ import type { MailV2Text } from "./mail-v2-messages";
 import { mailV2RowTime } from "./mail-v2-time";
 
 /**
- * What the list is when it holds nothing: the inbox (with the new message the floating button repeats, when the person
- * may write), another folder, a view, or a search or filter without a match.
+ * What the list is when it holds nothing: all mail of the mailbox (no folder) or its inbox, both with the new message
+ * the floating button repeats when the person may write; another folder, a view, or a search or filter without a match.
  */
 export type MailListEmpty =
-  | { kind: "inbox"; compose?: Action & { floats?: boolean } }
+  | { kind: "all" | "inbox"; compose?: Action & { floats?: boolean } }
   | { kind: "folder"; role: string | null }
   | { kind: "view" }
   | { kind: "search"; query: string };
@@ -78,13 +78,13 @@ export default function MailListV2(props: {
   // The empty list fills its column: a picture of the place, a title and one way out (the spot illustrations' rule).
   const emptyList = () => (
     <Switch>
-      <Match when={props.empty.kind === "inbox" && props.empty}>
-        {(inbox) => (
+      <Match when={(props.empty.kind === "inbox" || props.empty.kind === "all") && props.empty}>
+        {(start) => (
           <Empty
             illustration={<Illustration name="inbox" />}
-            title={props.text.emptyInboxTitle}
-            text={props.text.emptyInbox}
-            action={inbox().compose}
+            title={start().kind === "inbox" ? props.text.emptyInboxTitle : props.text.emptyAllTitle}
+            text={start().kind === "inbox" ? props.text.emptyInbox : props.text.emptyAll}
+            action={start().compose}
           />
         )}
       </Match>

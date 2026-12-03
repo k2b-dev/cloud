@@ -623,6 +623,34 @@ describe("calendar of all Spaces and apps", () => {
     }
   }, 90_000);
 
+  test("an empty choice still names an app that did not answer, and its retry asks it again", async () => {
+    // Absences could not list its calendars; the person chose none. Its notice stands above the empty choice.
+    const data: Case = {
+      locale: "de",
+      sources: SOURCES.map((source) =>
+        source.appId === "absence"
+          ? { ...source, state: "failed" as const, error: { code: "UNAVAILABLE", retryable: true }, calendars: [] }
+          : source,
+      ),
+    };
+    const { page, errors, close } = await open(desktop, "/app/spaces/calendar?view=week&date=2026-10-27&cal=", data);
+    try {
+      const notice = page.locator(NOTICE, { hasText: "Absences antwortet nicht." });
+      await notice.waitFor();
+      expect(await illustration(page)).toEqual({ motif: "calendar", size: [160, 120], days: 0 });
+      // the app answers again: its retry lists its calendars, and the notice leaves; the choice stays empty
+      data.sources = undefined;
+      await notice.getByRole("button", { name: "Erneut versuchen" }).click();
+      await notice.waitFor({ state: "detached" });
+      expect((await illustration(page)).motif).toBe("calendar");
+      await page.getByRole("button", { name: "Standard-Kalender laden" }).click();
+      await page.getByText("Forklift inspection").first().waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 60_000);
+
   test("on a phone the list and the day fit, the title names the calendar, and an event opens in a sheet", async () => {
     const { page, errors, close } = await open(phone, "/app/spaces/calendar?view=list&date=2026-10-27", { locale: "de" });
     try {

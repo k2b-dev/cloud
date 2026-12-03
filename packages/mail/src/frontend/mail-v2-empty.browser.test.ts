@@ -47,8 +47,8 @@ const state = (page: Page) =>
   });
 
 describe("Mail's empty list", () => {
-  test("an empty inbox shows the inbox picture at 1:1 with the new message, which on the phone floats alone", async () => {
-    const desktop = await open("?inbox=empty", { width: 1440, height: 900 });
+  test("an empty inbox folder shows the inbox picture at 1:1 with the new message, which on the phone floats alone", async () => {
+    const desktop = await open("?folder=Inbox1&inbox=empty", { width: 1440, height: 900 });
     try {
       expect(await state(desktop.page)).toEqual({
         motif: "inbox",
@@ -62,7 +62,7 @@ describe("Mail's empty list", () => {
     } finally {
       await desktop.page.close();
     }
-    const phone = await open("?inbox=empty", { width: 390, height: 844 });
+    const phone = await open("?folder=Inbox1&inbox=empty", { width: 390, height: 844 });
     try {
       expect(await state(phone.page)).toEqual({
         motif: "inbox",
@@ -80,6 +80,8 @@ describe("Mail's empty list", () => {
 
   test("a folder, a search and a failed load each show their own picture", async () => {
     for (const [query, motif, title] of [
+      // without a folder the list is all mail of the mailbox, not its inbox
+      ["?inbox=empty", "inbox", "Keine Nachrichten"],
       ["?folder=Sent1&inbox=empty", "folder", "Dieser Ordner ist leer"],
       ["?q=Angebot%202027&inbox=empty", "search", "Nichts gefunden für „Angebot 2027“"],
       ["?listError=load_failed&inbox=empty", "error", "Konnte nicht geladen werden"],

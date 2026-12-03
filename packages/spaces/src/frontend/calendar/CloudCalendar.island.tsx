@@ -472,6 +472,17 @@ export default function CloudCalendar(props: CloudCalendarProps) {
             />
           }
         >
+          {/* Apps that did not answer are named above every state, also above an empty choice, with their retry. */}
+          <Show when={readProblem()}>
+            {(current) => (
+              <Notice
+                tone={current().kind === "failed" ? "bad" : "warn"}
+                actions={[{ label: t.retry, icon: "refresh", onClick: () => void retry() }]}
+              >
+                {problem(current())}
+              </Notice>
+            )}
+          </Show>
           {/* No calendar at all, or none chosen: nothing could stand in the days, so the picture takes their place. A
               free range keeps its days, which page on and say what lies around it; it gets the sign above them. */}
           <Switch>
@@ -488,16 +499,6 @@ export default function CloudCalendar(props: CloudCalendarProps) {
             </Match>
           </Switch>
           <Show when={empty() !== "sources" && empty() !== "selection"}>
-            <Show when={readProblem()}>
-              {(current) => (
-                <Notice
-                  tone={current().kind === "failed" ? "bad" : "warn"}
-                  actions={[{ label: t.retry, icon: "refresh", onClick: () => void retry() }]}
-                >
-                  {problem(current())}
-                </Notice>
-              )}
-            </Show>
             <Show when={empty() === "events"}>
               <Empty
                 icon="calendar"

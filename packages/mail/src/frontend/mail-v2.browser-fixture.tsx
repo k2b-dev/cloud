@@ -282,8 +282,8 @@ const answerWithDelivery = (url: URL, now: number): MailWorkspaceMessage[] => {
 
 const listErrors = ["invalid_search", "search_failed", "load_failed"] as const;
 const listError = (url: URL) => listErrors.find((code) => code === url.searchParams.get("listError")) ?? null;
-/** `?inbox=empty` without a folder: the inbox holds nothing, so it counts nothing unread or waiting either. */
-const emptyInbox = (url: URL) => url.searchParams.get("inbox") === "empty" && !url.searchParams.has("folder");
+/** `?inbox=empty` without a folder or in the inbox: nothing waits there, so nothing counts unread or waiting either. */
+const emptyInbox = (url: URL) => url.searchParams.get("inbox") === "empty" && (url.searchParams.get("folder") ?? "Inbox1") === "Inbox1";
 
 // the shared fixture's list names are English; the German page names them in German, as the server does
 const savedViewNames: Record<string, string> = {

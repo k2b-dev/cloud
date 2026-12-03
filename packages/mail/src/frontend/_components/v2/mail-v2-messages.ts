@@ -54,6 +54,8 @@ export const mailV2Messages = i18n.define({
       empty: "No messages here",
       emptyInboxTitle: "Your inbox is empty",
       emptyInbox: "New messages appear here as soon as they arrive.",
+      emptyAllTitle: "No messages",
+      emptyAll: "Messages of this mailbox appear here as soon as they arrive.",
       emptyFolderTitle: "This folder is empty",
       emptyFolder: ({ role }: { role: string }): string =>
         role === "sent"
@@ -169,6 +171,8 @@ export const mailV2Messages = i18n.define({
       empty: "Hier sind keine Nachrichten",
       emptyInboxTitle: "Dein Posteingang ist leer",
       emptyInbox: "Neue Nachrichten erscheinen hier, sobald sie ankommen.",
+      emptyAllTitle: "Keine Nachrichten",
+      emptyAll: "Nachrichten dieses Postfachs erscheinen hier, sobald sie ankommen.",
       emptyFolderTitle: "Dieser Ordner ist leer",
       emptyFolder: ({ role }: { role: string }): string =>
         role === "sent"

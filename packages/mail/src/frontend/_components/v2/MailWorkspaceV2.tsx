@@ -401,19 +401,21 @@ export default function MailWorkspaceV2(props: {
     const folder = folders.find((entry) => entry.id === data.folderId) ?? folders.find((entry) => entry.role === "inbox");
     return folder?.unread ?? 0;
   };
-  // What the empty list is: a search or filter without a match, a view, the inbox (no folder means the inbox) or a folder.
+  // What the empty list is: a search or filter without a match, a view, all mail (no folder: the mailbox's start), the
+  // inbox, or another folder.
   const emptyList = (): MailListEmpty => {
     const data = c().data;
     if (data.query || data.search.expression) return { kind: "search", query: data.query };
     if (data.activeView || data.savedViewId) return { kind: "view" };
-    const folder = c()
-      .listCounts()
-      .folders.find((entry) => entry.id === data.folderId);
-    const role = data.folderId ? (folder?.role ?? null) : "inbox";
-    if (role !== "inbox") return { kind: "folder", role };
+    const role = data.folderId
+      ? (c()
+          .listCounts()
+          .folders.find((entry) => entry.id === data.folderId)?.role ?? null)
+      : "all";
+    if (role !== "all" && role !== "inbox") return { kind: "folder", role };
     // the main action the sidebar and the floating button start; on the phone the floating one stands for it
     const compose = newMessage();
-    return { kind: "inbox", compose: compose && { ...compose, floats: true } };
+    return { kind: role, compose: compose && { ...compose, floats: true } };
   };
   // While no mail is open, the reader shows the mails of this mailbox per day over the last 53 weeks: the page or the
   // mailbox switch brings them when it opens no mail; after a deep link the reader loads them once it is empty.
