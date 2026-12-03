@@ -60,6 +60,7 @@ export function Demo() {
           <Check label="Benachrichtigen" />
           {/* the page holds the state and asks first: a press changes nothing until it agrees */}
           <Check switch label="Erst fragen" checked={false} onChange={(next) => did(`asked ${next}`)} />
+          <Check label="Einige gewählt" checked="mixed" onChange={(next) => did(`mixed asked ${next}`)} />
         </Section>
         <Band>
           <Field name="name" label="Name">

@@ -1838,7 +1838,10 @@ export const Check = (props: CheckProps) => {
             props.onChange?.(input.checked);
             // a holder that keeps its state (it asks first, or refuses) keeps the box with it, so the box, its mark and
             // what assistive technology reads agree; the box follows when the holder's state changes
-            if (props.onChange) input.checked = checked() === true;
+            if (props.onChange) {
+              input.checked = checked() === true;
+              input.indeterminate = checked() === "mixed";
+            }
           }}
         />
         <Show
