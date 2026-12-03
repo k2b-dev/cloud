@@ -14,7 +14,8 @@ declare global {
 const place = { icon: "map-pin", color: "#0f766e" };
 const channel = { icon: "speakerphone", color: "#0f766e" };
 const long = "Nora: Die Lieferung ist da, zwei Kisten sind beschädigt, und die Rechnung listet zwölf Stühle statt zehn.";
-const code = "Rechnung RE-2026-000000000000000000000000000000000000000000000000000000000000000000123456789";
+// longer than a desktop line too (about 1300 px of quiet 12 px figures)
+const code = `Rechnung RE-2026-${"0".repeat(240)}123456789`;
 const chats = [
   { id: "c1", title: "Nora Weber", line: long, avatar: { name: "Nora Weber" } },
   { id: "c2", title: "Frühlingsausstellung", line: code, mark: place },

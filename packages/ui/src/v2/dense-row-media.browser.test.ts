@@ -89,8 +89,10 @@ for (const place of places) {
         expect(row.lineInside).toBe(true);
         expect(row.cut).toBe(true);
       }
-      // a sentence and a code without a break are both longer than the line, and cut at its end
-      expect(found.map((row) => row.longer)).toEqual([true, true, false, false, true, true]);
+      // a code without a break is longer than the line, and so is the sentence beside a narrow column: both are cut at
+      // its end; on the desktop the sentence fits
+      const sentence = place.name !== "1440";
+      expect(found.map((row) => row.longer)).toEqual([sentence, true, false, false, sentence, true]);
       // every name starts on one edge, a person's and a place's
       expect(new Set(found.map((row) => row.title)).size).toBe(1);
     });
@@ -106,8 +108,9 @@ for (const place of places) {
         expect(row.faceInside).toBe(true);
       }
       expect(new Set(found.map((row) => row.title)).size).toBe(1);
-      // rows whose words fit keep the height of two lines: no place's mark grows them to the phone's 56
-      expect([found[2]!.height, found[3]!.height]).toEqual([52, 52]);
+      // rows whose words fit keep the height of two lines and their line (52 + 1, as a virtual slot): no place's mark
+      // grows them to the phone's 56
+      expect([found[2]!.height, found[3]!.height]).toEqual([53, 53]);
     });
   });
 
