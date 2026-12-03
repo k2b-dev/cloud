@@ -64,9 +64,14 @@ export function createListingFactsReader(deps: Dependencies) {
       return new Map(
         rows.map((row) => {
           const name = history && row.author_id ? byId.get(row.author_id) : undefined;
+          const end = row.links_end ? new Date(row.links_end) : null;
           return [
             row.path,
-            { author: row.author_id && name !== undefined ? { userId: row.author_id, name } : null, links: Number(row.links) },
+            {
+              author: row.author_id && name !== undefined ? { userId: row.author_id, name } : null,
+              links: Number(row.links),
+              ...(end && !Number.isNaN(end.getTime()) ? { linksEnd: { at: end.toISOString(), count: Number(row.links_ending ?? 0) } } : {}),
+            },
           ];
         }),
       );

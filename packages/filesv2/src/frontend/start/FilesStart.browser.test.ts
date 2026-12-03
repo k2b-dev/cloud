@@ -327,9 +327,11 @@ const pageExpectations: Record<string, (page: Page, width: number) => Promise<vo
     if (width >= 1400) {
       for (const title of ["Beschreibung", "Neu seit gestern", "Zugriff"])
         await page.getByRole("heading", { name: title, exact: true }).waitFor({ state: "visible" });
-      for (const words of ["Angebot 2026-118 kam unterschrieben zurück", "Gruppe Werkstatt", "2 öffentliche Links"])
+      for (const words of ["Angebot 2026-118 kam unterschrieben zurück", "Gruppe Werkstatt", "2 öffentliche Links", "1 läuft ab 05.12."])
         await page.getByText(words, { exact: true }).first().waitFor({ state: "visible" });
       await page.getByRole("link", { name: "Bearbeiten" }).waitFor({ state: "visible" });
+      // the group's first faces and how many more stand beside it, one picture with one name
+      await page.getByRole("img", { name: "Gruppe Werkstatt: 6 Personen" }).waitFor({ state: "visible" });
       await page
         .locator("section", { has: page.getByRole("heading", { name: "Neu seit gestern" }) })
         .getByRole("link", { name: "Aktivität" })

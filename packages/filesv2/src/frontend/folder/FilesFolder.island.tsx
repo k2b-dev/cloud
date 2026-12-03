@@ -2,6 +2,7 @@ import { startOfDay, text } from "@k2b/stdlib";
 import { query as queries } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
+  Avatar,
   Bar,
   Canvas,
   type Column,
@@ -501,6 +502,7 @@ export default function FilesFolder(props: FilesFolderProps) {
               t={t()}
               s={s()}
               time={newsTime}
+              locale={locale()}
               holder={holder()}
               activity={activityUrl({ baseId: props.base.id, path: props.path, scope: "folder" })}
             />
@@ -517,14 +519,24 @@ function FolderSide(props: {
   t: FolderMessages;
   s: StartMessages;
   time: (iso: string) => string;
+  locale: string;
   holder: string;
   activity: string;
 }) {
   const folder = () => props.props;
   /** The person's own public links of the folder itself; nothing where the parent's facts were not read. */
   const links = () => {
-    const count = folder().links;
-    return count === null ? undefined : count > 0 ? props.t.publicLinks(count) : props.t.noLinks;
+    const found = folder().links;
+    return found === null ? undefined : found.count > 0 ? props.t.publicLinks(found.count) : props.t.noLinks;
+  };
+  /** When the first of those links ends, in the folder's own days. */
+  const ending = () => {
+    const end = folder().links?.end;
+    if (!end) return undefined;
+    const day = new Intl.DateTimeFormat(props.locale, { timeZone: folder().timeZone, day: "2-digit", month: "2-digit" }).format(
+      new Date(end.at),
+    );
+    return props.t.linksEnding({ count: end.count, day: `${day}.`.replace("..", ".") });
   };
   return (
     <>
@@ -562,8 +574,25 @@ function FolderSide(props: {
         </Show>
       </Section>
       <Section title={props.t.access} actions={[{ label: props.t.manage, href: "/app/filesv2?view=shares" }]}>
-        <Row icon={storageIcon(folder().base)} lines={[props.holder]} />
-        <Show when={links()}>{(words) => <Row icon="link" lines={[words()]} />}</Show>
+        <Row
+          icon={storageIcon(folder().base)}
+          lines={[props.holder]}
+          end={
+            <Show when={folder().people}>
+              {(group) => (
+                <Avatar.Stack
+                  people={group().people.map((person) => ({ name: person.name }))}
+                  total={group().total}
+                  max={4}
+                  label={`${props.holder}: ${props.t.people(group().total)}`}
+                />
+              )}
+            </Show>
+          }
+        />
+        <Show when={links()}>
+          {(words) => <Row icon="link" lines={[words()]} end={<Show when={ending()}>{(end) => <Text muted>{end()}</Text>}</Show>} />}
+        </Show>
       </Section>
     </>
   );

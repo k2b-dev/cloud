@@ -69,6 +69,9 @@ export const folderMessages = i18n.define({
       group: (name: string) => `Group ${name}`,
       publicLinks: (count: number) => (count === 1 ? "1 public link" : `${count} public links`),
       noLinks: "No public link",
+      linksEnding: (end: { count: number; day: string }) =>
+        end.count === 1 ? `1 ends ${end.day}` : `${end.count} end, the first ${end.day}`,
+      people: (count: number) => (count === 1 ? "1 person" : `${count} people`),
       retry: "Try again",
       more: "More entries could not be loaded.",
     },
@@ -136,6 +139,9 @@ export const folderMessages = i18n.define({
       group: (name: string) => `Gruppe ${name}`,
       publicLinks: (count: number) => (count === 1 ? "1 öffentlicher Link" : `${count} öffentliche Links`),
       noLinks: "Kein öffentlicher Link",
+      linksEnding: (end: { count: number; day: string }) =>
+        end.count === 1 ? `1 läuft ab ${end.day}` : `${end.count} laufen ab, der erste ${end.day}`,
+      people: (count: number) => (count === 1 ? "1 Person" : `${count} Personen`),
       retry: "Erneut versuchen",
       more: "Weitere Einträge ließen sich nicht laden.",
     },

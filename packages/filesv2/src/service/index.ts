@@ -134,6 +134,8 @@ type Group = Awaited<ReturnType<typeof accountIdentities.groups>>["items"][numbe
 type Identity = { id: string; name: string; uid: number | null; gid: number | null };
 type Candidate = NewBinding & { name: string; storage?: Binding; owner?: MachineOwner };
 type Inspection = { summary: BaseSummary; candidate: Candidate; binding: Binding | null };
+/** Faces a group storage shows beside its folders before "+n" counts the rest. */
+const STORAGE_FACES = 4;
 const PAGE_SIZE = 50;
 const maintenanceLog = logger("filesv2:maintenance");
 /** Covers a tab left open overnight; every WOPI call re-checks permissions, the token only names user and file. */
@@ -2054,6 +2056,16 @@ export function createFilesService(
         kind: item.kind,
         ...(item.owner ? { owner: item.owner } : {}),
       }));
+    },
+    /**
+     * The first people of the group a group storage belongs to, by name, and how many people it holds, for the faces
+     * beside its folders (one statement however large the group); null for any other storage, and for a group the
+     * person is not in.
+     */
+    async storagePeople(call: UserFilesCall, baseId: string) {
+      const [, kind, identityId] = baseId.split(":");
+      if (kind !== "groups" || !identityId) return null;
+      return deps.identities.groupPeople(call.actor, identityId, STORAGE_FACES);
     },
     async list(
       call: UserFilesCall,

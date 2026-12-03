@@ -70,7 +70,12 @@ export type FileEntry = {
    * Listing facts, where a listing asks for them (`facts`): who last changed the content, where the history shows it to
    * this reader, and how many of the reader's own active download links share the entry.
    */
-  facts?: { author: { userId: string; name: string } | null; links: number };
+  facts?: {
+    author: { userId: string; name: string } | null;
+    links: number;
+    /** Of those links, how many end, and the first end among them; absent when none of them ends. */
+    linksEnd?: { at: string; count: number };
+  };
 };
 /** Present when an administrator configured Collabora; the browser then offers editing and new documents. */
 export type EditorInfo = { documentFormat: DocumentFormat };

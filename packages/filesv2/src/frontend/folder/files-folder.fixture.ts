@@ -51,7 +51,11 @@ const props = (layout: FolderLayout, patch: Partial<FilesFolderProps> = {}): Fil
   path: folder,
   directory: { base: werkstatt, path: folder, items: folderEntries, next: null, actions: { create: true }, readme: null },
   missing: null,
-  links: 2,
+  links: { count: 2, end: { at: "2026-12-05T12:00:00Z", count: 1 } },
+  people: {
+    people: ["Felix Thal", "Jonas Kern", "Sami Yilmaz", "Mira Sommer"].map((name, index) => ({ id: `u-${index}`, name })),
+    total: 6,
+  },
   search: null,
   refused: null,
   open: [],

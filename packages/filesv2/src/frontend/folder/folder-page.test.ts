@@ -51,6 +51,7 @@ test("every level of a deep folder's way down holds the folder that leads on; de
       searchLimitReached: false,
     }),
     activeShareCount: async () => 0,
+    storagePeople: async () => null,
     preview: async () => {
       throw new Error("no preview");
     },
@@ -120,6 +121,7 @@ test("an open level the server could not read stays open, without its things, so
       throw new Error("no activity");
     },
     activeShareCount: async () => 0,
+    storagePeople: async () => null,
     preview: async () => {
       throw new Error("no preview");
     },

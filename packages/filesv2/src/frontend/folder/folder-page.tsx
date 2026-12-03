@@ -18,7 +18,10 @@ import {
 } from "./folder-model";
 import type { FolderListState } from "./folder-query";
 
-type FolderService = Pick<typeof filesService, "bases" | "listMany" | "search" | "activity" | "activeShareCount" | "preview">;
+type FolderService = Pick<
+  typeof filesService,
+  "bases" | "listMany" | "search" | "activity" | "activeShareCount" | "preview" | "storagePeople"
+>;
 
 const treeKey = (baseId: string, path: string) => `${baseId}\u0000${path}`;
 
@@ -108,7 +111,7 @@ export async function loadFolder(
   };
   const folderRead = !q && sort.field !== "relevance";
   const sidebar = levels.slice(0, TREE_LEVELS);
-  const [lists, search, news, shareCount] = await Promise.all([
+  const [lists, search, news, shareCount, people] = await Promise.all([
     service.listMany(call, [
       ...(folderRead ? [{ baseId: base.id, path: options.path, ...listing }] : []),
       // the parent's listing facts say how many links share the folder itself (the side column's access)
@@ -141,6 +144,8 @@ export async function loadFolder(
       .then((page) => toNewsList(page.items.filter((entry) => entry.state === "done")).slice(0, 8))
       .catch(() => null),
     service.activeShareCount(call).catch(() => null),
+    // the faces of a group storage beside its folder fail alone
+    service.storagePeople(call, base.id).catch(() => null),
   ]);
   const read = (result: PromiseSettledResult<DirectoryResult> | undefined) => (result?.status === "fulfilled" ? result.value : null);
   const own = folderRead ? lists[0] : undefined;
@@ -157,7 +162,8 @@ export async function loadFolder(
     return page && { items: page.items.filter((entry) => entry.directory), next: page.next };
   });
   const parent = levels.length > 0 && levels.length - 1 < sidebar.length ? listed[levels.length - 1] : null;
-  const links = parent?.items.find((entry) => entry.path === options.path)?.facts?.links ?? null;
+  const facts = parent?.items.find((entry) => entry.path === options.path)?.facts;
+  const links = facts ? { count: facts.links, end: facts.linksEnd ?? null } : null;
   // a level that cannot be read now stays open without its things: the browser loads its start (`TREE_RESTART`), and
   // a failure shows there with a retry, never as a level that silently closed
   const opened = open.map((path, index): FilesFolderProps["open"][number] => {
@@ -194,6 +200,7 @@ export async function loadFolder(
     open: opened,
     news,
     links,
+    people,
     readme,
     tree,
     state: options.state,
