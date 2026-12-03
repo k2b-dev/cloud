@@ -17,7 +17,7 @@ import {
   VirtualList,
   type VirtualPaging,
 } from "@k2b/ui/v2";
-import { type Accessor, createMemo, For, type JSX, Match, Show, Switch } from "solid-js";
+import { type Accessor, For, type JSX, Match, Show, Switch } from "solid-js";
 import type { z } from "zod";
 import { chatMessages } from "../../messages";
 import type { ConversationSchema } from "../../service/contracts";
@@ -136,12 +136,7 @@ export function ChatRowV2(props: { row: Conversation; context: ChatRowsContext }
  * lines, 52 px), and its end loads more, the chats first, then the discussions.
  */
 export default function ChatListV2(props: { list: Accessor<ChatListModel>; context: ChatRowsContext }): JSX.Element {
-  // Rows stay by their ID while the live list replaces their data, so a row keeps its focus, its open menu and its
-  // place when its count or last message changes: the list holds the IDs, and each drawn row reads its chat by its ID.
-  const ids = createMemo(() => [...(props.list().lead ? [LEAD] : []), ...props.list().rows.map((row) => row.id)], undefined, {
-    equals: sameKeys,
-  });
-  const byId = createMemo(() => new Map(props.list().rows.map((row) => [row.id, row])));
+  const items = (): readonly (Conversation | typeof LEAD)[] => [...(props.list().lead ? [LEAD] : []), ...props.list().rows];
   // With no rows yet the list and its end stay, so the next source loads or says that it failed; "none" shows only
   // once every source is read to its end.
   const exhausted = () => {
@@ -150,7 +145,7 @@ export default function ChatListV2(props: { list: Accessor<ChatListModel>; conte
   };
   return (
     <Show
-      when={ids().some((id) => id !== LEAD) || !exhausted()}
+      when={props.list().rows.length > 0 || !exhausted()}
       fallback={
         <>
           <Show when={props.list().lead}>{(lead) => <LeadRow lead={lead()} />}</Show>
@@ -158,20 +153,27 @@ export default function ChatListV2(props: { list: Accessor<ChatListModel>; conte
         </>
       }
     >
+      {/* `row`: a chat's row stays by its ID while the live list brings its data anew, so it keeps its focus, its open
+          menu and its place when its count or last message changes */}
       <VirtualList
         label={props.context.label}
-        items={ids()}
-        rowKey={(id) => id}
+        items={items()}
+        rowKey={(item) => (item === LEAD ? LEAD : item.id)}
         restoreKey={props.list().restoreKey}
         lines={2}
         paging={props.list().paging}
-      >
-        {(id) => {
-          if (id === LEAD) return <Show when={props.list().lead}>{(lead) => <LeadRow lead={lead()} />}</Show>;
-          const row = createMemo<Conversation>((previous) => byId().get(id) ?? previous, byId().get(id)!);
-          return <ChatRowV2 row={row()} context={props.context} />;
+        row={(item) => {
+          const chat = () => {
+            const value = item();
+            return value === LEAD ? undefined : value;
+          };
+          return (
+            <Show when={chat()} fallback={<Show when={props.list().lead}>{(lead) => <LeadRow lead={lead()} />}</Show>}>
+              {(row) => <ChatRowV2 row={row()} context={props.context} />}
+            </Show>
+          );
         }}
-      </VirtualList>
+      />
     </Show>
   );
 }
@@ -185,8 +187,6 @@ const LeadRow = (props: { lead: NonNullable<ChatListModel["lead"]> }) => (
     onNavigate={props.lead.onNavigate}
   />
 );
-
-const sameKeys = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((key, index) => key === b[index]);
 
 /**
  * The one line about this device above the chats, as v1 draws it: do not disturb with "End", the offer to turn
