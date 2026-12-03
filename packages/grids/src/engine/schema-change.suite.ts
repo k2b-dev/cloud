@@ -81,7 +81,7 @@ export function schemaChangeSuite(host: Host) {
           { kind: "view.update", table: "customer", id: 1, name: "Changed", config: {} },
           { kind: "display.set", table: "missing", value: {} },
         ]),
-      ).rejects.toThrow("unknown table");
+      ).rejects.toMatchObject({ code: "not_found", message: "unknown table missing" });
       expect(await store.query("SELECT name FROM grids_views")).toEqual([{ name: "All" }]);
     });
 
@@ -95,6 +95,16 @@ export function schemaChangeSuite(host: Host) {
       await retire(base.store, "settings-restore");
       expect(await code(base.writeOwn(anna, write))).toBe("restoring");
       expect(await base.store.query("SELECT key FROM grids_meta WHERE key IN ('display:customer', 'expect')")).toEqual([]);
+      expect(await base.store.query("SELECT actor, now FROM grids_context")).toEqual([{ actor: null, now: null }]);
+    });
+
+    test("base trash markers refuse invalid deletion identities and retired generations", async () => {
+      const base = await empty();
+      await expect(base.markTrashed(anna, "not-a-uuid")).rejects.toMatchObject({ code: "trash" });
+      expect(await base.store.query("SELECT value FROM grids_meta WHERE key = 'trashed'")).toEqual([]);
+      await retire(base.store, "trash-restore");
+      await expect(base.markTrashed(anna, "00000000-0000-4000-8000-000000000001")).rejects.toMatchObject({ code: "restoring" });
+      expect(await base.store.query("SELECT value FROM grids_meta WHERE key IN ('trashed', 'expect')")).toEqual([]);
       expect(await base.store.query("SELECT actor, now FROM grids_context")).toEqual([{ actor: null, now: null }]);
     });
 

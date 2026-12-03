@@ -121,10 +121,21 @@ export class GridsBase {
         "SELECT name, sql FROM sqlite_master WHERE name IN ('grids_files', 'grids_file_uploads', 'grids_file_uploads_age')",
       );
       // These definitions are engine-generated. Keep the cold read on rsql's supported SELECT surface.
-      if (!installed.some((c) => c.name === "grids_files" && /\bclaimed_at\b/.test(String(c.sql))))
-        await store.transaction([{ sql: "ALTER TABLE grids_files ADD COLUMN claimed_at TEXT" }]);
-      if (!installed.some((c) => c.name === "grids_file_uploads" && /\bupload_id\b/.test(String(c.sql))))
-        await store.transaction([{ sql: "ALTER TABLE grids_file_uploads ADD COLUMN upload_id TEXT" }]);
+      for (const [table, column] of [
+        ["grids_files", "claimed_at"],
+        ["grids_file_uploads", "upload_id"],
+      ] as const) {
+        if (installed.some((c) => c.name === table && new RegExp(`\\b${column}\\b`).test(String(c.sql)))) continue;
+        try {
+          await store.transaction([{ sql: `ALTER TABLE ${table} ADD COLUMN ${column} TEXT` }]);
+        } catch (error) {
+          // Another cold opener may have added this exact column since the catalog read.
+          if (!(error instanceof GridsDbError) || error.code !== "sql") throw error;
+          // rsql redacts SQLite's duplicate-column message. Confirm the completed DDL instead.
+          const [current] = await store.query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", [table]);
+          if (!new RegExp(`\\b${column}\\s+TEXT\\b`).test(String(current?.sql))) throw error;
+        }
+      }
       const definitions = [
         ...fileTables.filter((sql) => !sql.startsWith("CREATE TABLE")),
         ...schema.tables.flatMap((t) => fileTableTriggers(t).map((tr) => tr.sql)),
@@ -185,8 +196,16 @@ export class GridsBase {
    */
   async writeOwn(actor: Actor, operations: OwnOperation[]) {
     if (!operations.length || operations.length > 96) throw new GridsDbError("invalid metadata operation batch", "statement");
-    for (const op of operations) this.table(op.table);
+    for (const op of operations)
+      if (!this.schema.tables.some((table) => table.name === op.table)) throw new GridsDbError(`unknown table ${op.table}`, "not_found");
     return this.write(GRIDS, actor, operations.map(ownStatement));
+  }
+
+  /** The permission-aware base service holds its directory lock and records the deletion in Postgres. */
+  async markTrashed(actor: Actor, deletionId: string): Promise<void> {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(deletionId))
+      throw new GridsDbError("invalid base deletion identity", "trash");
+    await this.write(GRIDS, actor, [{ sql: "INSERT INTO grids_meta (key, value) VALUES ('trashed', ?)", params: [deletionId] }]);
   }
 
   /**
@@ -377,8 +396,8 @@ export class GridsBase {
   }
 
   private fileCleanupBudget(result: Record<string, unknown> | undefined) {
-    if (Number(result?.requiredBytes ?? 0) > 0)
-      throw new GridsDbError(`the next file needs a maintenance byte budget of ${result?.requiredBytes}`, "file_budget");
+    const bytes = Number(result?.requiredBytes ?? 0);
+    if (bytes > 0) throw new GridsDbError(`the next file needs a maintenance byte budget of ${bytes}`, "file_budget", undefined, { bytes });
   }
 
   /** Cancelled/failed upload cleanup, one bounded batch for a hash coordinated by the service. Published files are untouched. */
