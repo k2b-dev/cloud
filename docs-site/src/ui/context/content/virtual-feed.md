@@ -127,7 +127,10 @@ a date when the day changes; return nothing for no separator. While `hasOlder`
 is set, the first loaded item has no known predecessor and gets no separator
 until the older page arrives. `markerKey` names the first item the reader has
 not seen yet and shows a "New" label above it; change the text with
-`markerLabel`. Both are part of their item's row. When one appears or goes
+`markerLabel`. In a conversation (a feed that opens at its end) both are a quiet
+line across the reading column with their word in the middle; in a list that
+starts at the top a separator is a group heading. Both are part of their item's
+row. When one appears or goes
 away, the content of the item at the top of the view stays where it is.
 
 Set `stickySeparators` to keep the separator of the group in view at the top

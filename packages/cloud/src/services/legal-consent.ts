@@ -5,7 +5,6 @@ import { isAccountAllowed } from "./account-category-policy";
 import { isAccountExpired } from "./account-model";
 import { audit } from "./audit";
 import { verifySessionToken } from "./identity";
-import { getIdentityRuntimeConfig } from "./identity/runtime-config";
 import { type LegalDocument, legalDocuments } from "./legal-documents";
 import { toPgTextArray } from "./postgres";
 import { session } from "./session";
@@ -72,12 +71,12 @@ export const legalConsent = {
     const token = session.getToken(c);
     const claims = token ? await verifySessionToken(token) : null;
     if (!claims) return null;
-    const { groupsAdmin } = await getIdentityRuntimeConfig();
+
     const user = await loadJwtSessionUser({
       userId: claims.sub,
       sid: claims.sid,
       authEpoch: claims.auth_epoch,
-      groupsAdmin,
+
       allowPendingLegalConsent: true,
     });
     if (!user || isAccountExpired(user.accountExpires)) return null;

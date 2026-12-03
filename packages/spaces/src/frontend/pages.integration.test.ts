@@ -246,8 +246,8 @@ const STATEMENTS = {
   "settings integrations": 34,
   calendar: 9,
   "calendar month": 9,
-  // main's v2 administration (#4839): the page, its summary and its Spaces' activity, also at the worst scale
-  admin: 17,
+  // The account admin field removes two group-mapping reads from the administration's first view (17 → 15).
+  admin: 15,
 };
 
 /** The source pages the Cloud calendar reads for the days its first picture draws, each one statement (#4637). */

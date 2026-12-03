@@ -482,7 +482,14 @@ draws real `@k2b/ui` surfaces once, so a fresh engine's one-time costs, such as
 WebKit's shader compile in a new Playwright container
 ([#2149](https://github.com/k2b-dev/cloud/issues/2149)), do not fall inside the
 first test's 5 s. It starts its own browser, shares only on-disk caches with the
-suites, and has its own bounded budget. When it fails, no suite runs. It also
+suites, and has its own bounded budget. The scenes include a real MapView tile
+and dialog on local GeoJSON: ordinary dialogs do not exercise WebGL, so warming
+them alone left the first map test paying the cold render cost (#5276). The map
+scene waits for both maps to be ready and for a list selection to complete.
+It uses the existing `packages/ui/dist` build, including the map worker, and
+requires WebGL 2, as the live-map browser tests do.
+Its cold duration is excluded from the ordinary scenes' runner-speed check.
+When the warm-up fails, no suite runs. It also
 fails when even its fastest scene after the first takes half of a test's 5 s,
 against about 1 s on a normal runner: such a runner makes the tests fail one by
 one at their limit, and they read as hangs in the code they cover

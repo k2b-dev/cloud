@@ -1,9 +1,9 @@
 import { expect, mock, spyOn, test } from "bun:test";
 import { SQL } from "bun";
 import { useUnitClients } from "../../../../../scripts/fixtures/unit-clients";
-import { sql } from "../../runtime/clients";
 import * as localUsers from "../providers/local/users";
 import * as settings from "../settings";
+import * as adminGuard from "./admin-guard";
 import { buildBaseUser } from "./base-user";
 import type { AccountsNotificationSender } from "./notification-sender";
 import * as users from "./users";
@@ -15,7 +15,7 @@ const row = {
   uid: "admin",
   provider: "local" as const,
   profile: "user" as const,
-  admin: true,
+  is_admin: true,
   emergency_admin: false,
   mail: "legacy-admin@example.test",
 };
@@ -64,17 +64,15 @@ test("an unmarked local admin retains the reserved-name email exemption", async 
       throw new Error(`Unexpected SQL: ${statement}`);
     },
   });
-  const begin = spyOn(sql, "begin").mockImplementation(async (run) => {
-    if (typeof run !== "function") throw new Error("Expected transaction callback");
-    return await run(tx);
-  });
+  // This unit tests the reserved-name email policy; integration suites exercise the administrator guard.
+  const mutation = spyOn(adminGuard, "adminMutation").mockImplementation(async (_change, write) => write(tx));
   const setting = spyOn(settings, "get").mockResolvedValue(false);
   try {
     expect(await localUsers.update({ id: row.id, data: { mail: null } })).toEqual({ ok: true, data: undefined });
     expect(updated).toBe(true);
     expect(setting).not.toHaveBeenCalled();
   } finally {
-    begin.mockRestore();
+    mutation.mockRestore();
     setting.mockRestore();
     await client.close();
   }

@@ -14,6 +14,7 @@ import type { User, WebAuthnPasskey } from "../contracts/shared";
 import { redis, sql } from "../runtime/clients";
 import { isAccountLocked } from "./account-lock";
 import { accounts } from "./accounts";
+import { AdminGuardError, withAdminTransaction } from "./accounts/admin-guard";
 import { audit } from "./audit";
 import { logger } from "./logging";
 import { isUniqueViolation, toPgTextArray } from "./postgres";
@@ -48,31 +49,9 @@ type StoredWebAuthnPasskey = WebAuthnPasskey & {
   credentialId: string;
 };
 
-export type WebAuthnRp = {
-  rpName: string;
-  rpID: string;
-  origin: string;
-};
+import { resolveWebAuthnRp, type WebAuthnRp } from "./webauthn-rp";
 
-export const resolveWebAuthnRp = (config: { appUrl: string; appName: string }): WebAuthnRp => {
-  const rawAppUrl = config.appUrl.trim();
-  const hasProtocol = /^https?:\/\//i.test(rawAppUrl);
-  const parseUrl = (value: string) => new URL(value);
-  const hostname = hasProtocol ? parseUrl(rawAppUrl).hostname : parseUrl(`https://${rawAppUrl}`).hostname;
-  const isBareLocalhost =
-    !hasProtocol && (hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1" || hostname === "[::1]");
-  const withProtocol = hasProtocol ? rawAppUrl : `${isBareLocalhost ? "http" : "https"}://${rawAppUrl}`;
-  const url = new URL(withProtocol);
-  const isLocalhost = url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "::1" || url.hostname === "[::1]";
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && isLocalhost)) {
-    throw new Error("WebAuthn requires an HTTPS app.url, except for localhost development.");
-  }
-  return {
-    rpName: config.appName.trim() || "Cloud",
-    rpID: url.hostname,
-    origin: url.origin,
-  };
-};
+export { resolveWebAuthnRp, type WebAuthnRp } from "./webauthn-rp";
 
 const loadRp = async (): Promise<WebAuthnRp> =>
   resolveWebAuthnRp({
@@ -243,7 +222,8 @@ export const finishRegistration = async (params: {
           counter,
           transports,
           device_type,
-          backed_up
+          backed_up,
+          rp_id
         )
         VALUES (
           ${params.user.id}::uuid,
@@ -253,7 +233,8 @@ export const finishRegistration = async (params: {
           ${credential.counter},
           ${toPgTextArray(transports)}::text[],
           ${credentialDeviceType},
-          ${credentialBackedUp}
+          ${credentialBackedUp},
+          ${rp.rpID}
         )
         RETURNING id, user_id, name, credential_id, public_key, counter, transports, device_type,
           backed_up, created_at, last_used_at
@@ -369,22 +350,30 @@ export const finishAuthentication = async (params: {
 export const deleteForUser = async (params: { user: User; id: string }): Promise<Result<void>> => {
   if (!UUID_PATTERN.test(params.id)) return fail(err.notFound("Passkey"));
 
-  return sql.begin(async (tx) => {
-    const [row] = await tx<Pick<DbPasskeyRow, "id" | "name">[]>`
+  try {
+    return await withAdminTransaction(
+      { action: "webauthn_credential.delete", actor: actorForUser(params.user), target: { type: "user", id: params.user.id } },
+      async (tx) => {
+        const [row] = await tx<Pick<DbPasskeyRow, "id" | "name">[]>`
       DELETE FROM auth.webauthn_credentials
       WHERE id = ${params.id}::uuid
         AND user_id = ${params.user.id}::uuid
       RETURNING id, name
     `;
-    const result = row ? ok() : fail(err.notFound("Passkey"));
-    return audit.recordResult({
-      action: "webauthn_credential.delete",
-      actor: actorForUser(params.user),
-      target: { type: "webauthn_credential", id: params.id, label: row?.name ?? null },
-      result,
-      db: tx,
-    });
-  });
+        const result = row ? ok() : fail(err.notFound("Passkey"));
+        return audit.recordResult({
+          action: "webauthn_credential.delete",
+          actor: actorForUser(params.user),
+          target: { type: "webauthn_credential", id: params.id, label: row?.name ?? null },
+          result,
+          db: tx,
+        });
+      },
+    );
+  } catch (error) {
+    if (error instanceof AdminGuardError) return fail({ code: error.code, message: error.message, status: error.status });
+    throw error;
+  }
 };
 
 export const webauthn = {

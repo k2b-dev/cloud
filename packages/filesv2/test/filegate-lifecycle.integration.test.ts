@@ -38,7 +38,7 @@ suite("real Filegate directory lifecycle", () => {
   const createUser = async (username: string, provider: "local" | "ipa", isAdmin = false): Promise<RequestActor> => {
     const [row] = await sql<
       { id: string }[]
-    >`INSERT INTO auth.users(uid,provider,profile,admin) VALUES(${username},${provider},'user',${isAdmin}) RETURNING id`;
+    >`INSERT INTO auth.users(uid,provider,profile,is_admin) VALUES(${username},${provider},'user',${isAdmin}) RETURNING id`;
     if (provider === "ipa") await sql`INSERT INTO auth.user_posix VALUES(${row!.id},'ipa',${uid},${gid})`;
     return {
       kind: "user",
@@ -84,7 +84,7 @@ suite("real Filegate directory lifecycle", () => {
     client = new Filegate({ baseUrl: testInfra.filegate!, token });
     await sql`CREATE SCHEMA IF NOT EXISTS auth`.simple();
     await sql`CREATE SCHEMA IF NOT EXISTS settings`.simple();
-    await sql`CREATE TABLE IF NOT EXISTS auth.users(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),uid text,provider text,profile text,admin boolean,account_expires timestamptz)`.simple();
+    await sql`CREATE TABLE IF NOT EXISTS auth.users(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),uid text,provider text,profile text,status text NOT NULL DEFAULT 'active',is_admin boolean,account_expires timestamptz)`.simple();
     await sql`CREATE TABLE IF NOT EXISTS auth.groups(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),name text,provider text,gid_number integer)`.simple();
     await migratePosix();
     await sql`CREATE TABLE IF NOT EXISTS auth.user_groups_v2(user_id uuid REFERENCES auth.users(id),group_id uuid REFERENCES auth.groups(id))`.simple();
@@ -118,7 +118,7 @@ suite("real Filegate directory lifecycle", () => {
         autoCreate: false,
         autoArchive: true,
       },
-      freeipa: { enabled: true, root: "freeipa", prefix, homes: "home", groups: "groups", archive: "archive" },
+      freeipa: { autoCreate: false, enabled: true, root: "freeipa", prefix, homes: "home", groups: "groups", archive: "archive" },
     };
     for (const area of ["cloud", "freeipa"] as const) await client.root(area).mkdir(prefix, { ownership: { dirMode: "0755" } });
     admin = await createUser("files-lifecycle-admin", "local", true);

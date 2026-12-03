@@ -5,10 +5,21 @@ section: Reference
 order: 1250
 description: Find removed or superseded APIs and the supported migration path.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-01
+updated: 2026-12-02
 ---
 
 # Deprecations and migrations
+
+## Assistant storage distinguishes person and account owners
+
+The platform-owned conversation store retains the existing person columns
+and adds separate service-account FKs and replay keys. Existing person owners,
+ownerless history and creation receipts keep their identities. This storage
+change alone does not enable agent-owned HTTP chats or change confirmations.
+
+Keep the added columns and keys on a rollback. Do not translate an account
+owner into a person's UUID or drop account-owned history. See
+[Store ownership](/en/docs/ai/chat-runtime-and-streaming#store-ownership).
 
 ## Mail interface pilot removed
 

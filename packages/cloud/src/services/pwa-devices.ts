@@ -5,6 +5,7 @@ import { lazySync } from "../_internal/process-sync";
 import { PWA_LIMITS as limits, type PwaDeviceView, type PwaErrorCode, type PwaPairingState, type PwaPlatform } from "../contracts/pwa";
 import { sql } from "../runtime/clients";
 import { isAccountAllowed } from "./account-category-policy";
+import { adminSql } from "./accounts/identity";
 import { audit } from "./audit";
 import { logger } from "./logging";
 import { pairingSecret } from "./pairing-secret";
@@ -170,7 +171,7 @@ const initiatorValid = async (tx: SQL, pairing: PairingRow): Promise<boolean> =>
     WHERE sf.sid = ${pairing.initiator_sid}::uuid AND sf.user_id = ${pairing.initiator_user_id ?? pairing.user_id}::uuid
       AND sf.revoked_at IS NULL AND sf.expires_at > now() AND sf.auth_epoch = u.auth_epoch AND sf.pwa_device_id IS NULL
       AND ${withinIdleLimit(sql`sf.last_input_at`, await sharedWorkstationIdleSeconds())}
-      AND (${pairing.initiator_user_id === null} OR u.admin = true)
+      AND (${pairing.initiator_user_id === null} OR ${adminSql("u")})
       AND (${pairing.initiator_user_id === null} OR u.account_expires IS NULL OR u.account_expires > now())
   `;
   if (!row) return false;
@@ -371,7 +372,7 @@ export const createPwaDeviceService = (hints: PwaPairingClaimHints = syncPairing
       await tx`SELECT id FROM auth.users WHERE id IN (${actor.userId}::uuid, ${userId}::uuid) ORDER BY id FOR UPDATE`;
       const account = await requireRecentWebSession(tx, actor, limits.recentSessionSeconds, (code) => fail(code, 403));
       if (targetUserId) {
-        const [admin] = await tx`SELECT admin FROM auth.users WHERE id = ${actor.userId}::uuid`;
+        const [admin] = await tx`SELECT ${adminSql("u")} AS admin FROM auth.users u WHERE id = ${actor.userId}::uuid`;
         if (!admin?.admin) fail("FORBIDDEN", 403);
       }
       const target = targetUserId ? await lockUser(tx, targetUserId) : account;

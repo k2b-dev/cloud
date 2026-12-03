@@ -259,7 +259,7 @@ export const createSearchRoutes = (dependencies: SearchRouteDependencies = {}) =
                   { authority: invocationAuthority, callingAppId: "core", entries: active },
                   {
                     db,
-                    groupsAdmin: signer.groupsAdmin,
+
                     signal: fanoutSignal,
                     registry: dependencies.listApps,
                     sign: dependencies.signInvocation,

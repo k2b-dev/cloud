@@ -155,6 +155,7 @@ export const fixtureEntries = (state: BaseFixtureState): SettingFieldDef[] => [
   entry("freeipa", "freeipa.url", "url", "https://ipa.example.org", { label: "FreeIPA address" }),
   entry("freeipa", "freeipa.service_user", "string", "cloud-sync", { label: "Service user" }),
   entry("freeipa", "freeipa.service_password", "secret", "", { label: "Service password" }),
+  entry("freeipa", "freeipa.admin_groups", "string_list", ["admins"], { label: "Administrator groups" }),
 ];
 
 const linuxUser = (id: string, uid: string): PosixCandidate => ({
@@ -319,6 +320,7 @@ export async function baseAreaBrowserFixture(options: { port?: number } = {}) {
     const screen = {
       nav: adminNavFixture("/admin/signin"),
       section,
+      sourceManagedAdmins: url.searchParams.get("sourceManagedAdmins") === "true",
       groups: [group],
       sections,
       entries,

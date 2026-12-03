@@ -148,8 +148,8 @@ suiteFor(
 
     expect((await session.authenticate(token))?.user.id).toBe(id);
     expect(await serviceAccountCredentials.authenticateApiToken(apiKey.data.token)).not.toBeNull();
-    expect(await resolveOAuthTokenActor(await oauth(), [])).not.toBeNull();
-    expect(await resolveInvocationAuthority(invocation(id), sql, [])).not.toBeNull();
+    expect(await resolveOAuthTokenActor(await oauth())).not.toBeNull();
+    expect(await resolveInvocationAuthority(invocation(id), sql)).not.toBeNull();
     expect((await mandates.validateIssueAuthority(mandate)).ok).toBe(true);
 
     remote.nsaccountlock = true;
@@ -159,8 +159,8 @@ suiteFor(
     expect(await session.authenticate(token)).toBeNull();
     await expect(createTestSession(id)).rejects.toThrow("403");
     expect(await serviceAccountCredentials.authenticateApiToken(apiKey.data.token)).toBeNull();
-    expect(await resolveOAuthTokenActor(await oauth(), [])).toBeNull();
-    expect(await resolveInvocationAuthority(invocation(id), sql, [])).toBeNull();
+    expect(await resolveOAuthTokenActor(await oauth())).toBeNull();
+    expect(await resolveInvocationAuthority(invocation(id), sql)).toBeNull();
     expect((await mandates.validateIssueAuthority(mandate)).ok).toBe(false);
     expect((await syncUser(uid)).status).toBe("locked");
 
@@ -170,8 +170,8 @@ suiteFor(
     expect(await session.authenticate(token)).toBeNull();
     expect((await session.authenticate(await createTestSession(id)))?.user.id).toBe(id);
     expect(await serviceAccountCredentials.authenticateApiToken(apiKey.data.token)).not.toBeNull();
-    expect(await resolveOAuthTokenActor(await oauth(), [])).not.toBeNull();
-    expect(await resolveInvocationAuthority(invocation(id), sql, [])).not.toBeNull();
+    expect(await resolveOAuthTokenActor(await oauth())).not.toBeNull();
+    expect(await resolveInvocationAuthority(invocation(id), sql)).not.toBeNull();
     expect((await mandates.validateIssueAuthority(mandate)).ok).toBe(true);
     expect((await syncUser(uid)).status).toBe("synced");
   });
@@ -447,10 +447,13 @@ suiteFor(
       expect({ sessionCheck: sessionCheck.length, signIn: signIn.length, refresh: refresh.length }).toEqual({
         sessionCheck: 1,
         signIn: 12,
-        refresh: 12,
+        // P4 checks the affected account's admin field before deciding whether the global guard is needed (main: 12).
+        refresh: 13,
       });
       const fullSync = await meter.during(() => syncFromIpa());
-      expect(fullSync.length).toBe(24);
+      console.info("P4 unchanged full-sync SQL statements", fullSync.length);
+      // Includes P4's source administrator observation and guard transaction.
+      expect(fullSync.length).toBe(44);
     } finally {
       await meter.close();
     }

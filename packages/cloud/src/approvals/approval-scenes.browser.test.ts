@@ -775,6 +775,24 @@ describe("Approval scenes", () => {
         const looks = await frames.evaluateAll((nodes) =>
           nodes.map((node) => ({
             height: node.getBoundingClientRect().height,
+            // The space between the text and the highest button.
+            space:
+              Math.min(
+                ...[...node.querySelectorAll(".k2b-notice-card__actions .k2b-button")].map((button) => button.getBoundingClientRect().top),
+              ) - node.querySelector(".k2b-notice-card__description")!.getBoundingClientRect().bottom,
+            // How far the lowest button stands above the card's end, and the lines of the tallest one.
+            inset:
+              node.getBoundingClientRect().bottom -
+              Math.max(
+                ...[...node.querySelectorAll(".k2b-notice-card__actions .k2b-button")].map(
+                  (button) => button.getBoundingClientRect().bottom,
+                ),
+              ),
+            stacked: new Set(
+              [...node.querySelectorAll(".k2b-notice-card__actions .k2b-button")].map((button) =>
+                Math.round(button.getBoundingClientRect().top),
+              ),
+            ).size,
             radius: getComputedStyle(node).borderTopLeftRadius,
             shadow: getComputedStyle(node).boxShadow,
             sentence: getComputedStyle(node.querySelector(".k2b-notice-card__title")!).fontSize,
@@ -783,7 +801,13 @@ describe("Approval scenes", () => {
           })),
         );
         for (const look of looks) {
-          expect(look).toMatchObject({ height: width === 390 ? 156 : 64, radius: "12px", shadow: "none", sentence: "14px", boxes: 0 });
+          expect(look).toMatchObject({ radius: "12px", shadow: "none", sentence: "14px", boxes: 0 });
+          // On the phone the card is as high as its content: the actions stand right below the text and are never cut.
+          if (width === 1440) expect(look.height).toBe(64);
+          else {
+            if (look.actions) expect(look.space).toBeCloseTo(12, 0);
+            if (look.actions) expect(look.inset).toBeCloseTo(11, 0);
+          }
           expect(look.actions).toBeLessThanOrEqual(2);
         }
         expect(await frames.first().getByRole("link", { name: "Alles ansehen" }).getAttribute("href")).toBe("/app/code/info");
