@@ -725,10 +725,10 @@
   left: -1px;
   width: 13px;
 }
-.k2-ui .k2-grip:hover::after,
-.k2-ui .k2-grip:focus-visible::after,
-.k2-ui .k2-grip[data-dragging]::after {
-  background: linear-gradient(90deg, transparent 6px, var(--k2-blue) 6px 7px, transparent 7px);
+/* the line itself turns blue: the seam's own 1 px, on whole pixels, rather than a stripe drawn over it on a tall layer,
+   which left half-pixel artefacts while dragging (#5387) */
+.k2-ui .k2-seam:has(> .k2-grip:is(:hover, :focus-visible, [data-dragging])) {
+  background: var(--k2-blue);
 }
 .k2-ui .k2-grip:hover,
 .k2-ui .k2-grip:focus-visible,
@@ -6798,6 +6798,15 @@
      workspace's grip or a head beside it */
   isolation: isolate;
 }
+/* `sticky`: cut the same, but no scroll box of its own, so a sticky part of the drawing holds on the pane's scroll */
+.k2-ui .k2-canvas[data-sticky] {
+  overflow: clip;
+}
+/* the end fade of a column gives way to a sticky drawing: a part held at its bottom would be washed out */
+.k2-ui .k2-split > .k2-pane > .k2-scroll:has(> .k2-canvas[data-sticky]) {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
 .k2-ui .k2-canvas[data-height] {
   height: var(--k2-canvas-h);
 }
@@ -8491,10 +8500,11 @@
 .k2-ui .k2-ohead-line > .k2-mk > .k2-icon {
   font-size: 16px;
 }
+/* the name wins over the facts: they take only the room it leaves and go whole first; the name is cut only when it is
+   longer than the line beside its deeds */
 .k2-ui .k2-ohead-line-name {
   flex: 0 1 auto;
   min-width: 6ch;
-  max-width: 60%;
   font: 600 15px/20px var(--k2-font);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -8521,9 +8531,22 @@
   column-gap: 20px;
   height: 20px;
   overflow: hidden;
-  margin-left: 4px;
+  /* 4 px after the name, less the gap after the empty first item (below); on the name's side in either direction */
+  margin-inline-start: -16px;
+}
+/* an empty first item, so the first fact too goes whole into the unseen second row when it has no room beside the
+   name, instead of being cut on the first (a flex row always keeps its first item); the row starts one gap earlier
+   (its `margin-inline-start`), so the facts stand where they stood */
+.k2-ui .k2-ohead-line-facts::before {
+  content: "";
+  flex: none;
+  width: 0;
+  /* as tall as the row, so the row it holds is the shown one */
+  height: 20px;
 }
 .k2-ui .k2-ohead-line-fact {
+  /* a fact never shrinks: it stands whole or goes whole */
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -9336,6 +9359,10 @@
 }
 /* the pointer, the keys and an open submenu mark the same entry with the same fill */
 .k2-ui .k2-mi:is([data-highlighted], [data-open]) {
+  background: var(--k2-n100);
+}
+/* a menu that leaves the focus where it is (Menu keepFocus): the pointer marks its entry by hovering, without a focus */
+.k2-ui .k2-menu[data-keep-focus] .k2-mi:not([data-disabled]):hover {
   background: var(--k2-n100);
 }
 .k2-ui .k2-mi[data-danger],

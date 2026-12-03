@@ -35,6 +35,8 @@ integration(
     const namespace = testSyncNamespace("nats-diagnostics");
     const name = `S6_QD_${crypto.randomUUID().replaceAll("-", "")}`;
     const subject = `${namespace}.work`;
+    // The nightly diagnostics target has three nodes; shared integration targets need only one.
+    const replicas = process.env.NATS_DIAGNOSTICS_TEST === "1" ? 3 : 1;
     const connection = await connectTestNats({ timeout: 1500, reconnect: false });
     const config = { admin: { servers: [] }, application: natsAccountDiagnosticsConfig().application };
     let created = false;
@@ -45,7 +47,7 @@ integration(
           name,
           subjects: [subject],
           storage: "file",
-          num_replicas: 3,
+          num_replicas: replicas,
           metadata: { "sync.namespace": namespace, "sync.owner": "diagnostics-test", "sync.kind": "queue", "sync.id": "work" },
         }),
       );
@@ -65,7 +67,7 @@ integration(
       expect(summary.streams.find((stream) => stream.name === name)).toMatchObject({
         messages: 1,
         consumers: 1,
-        replicas: 3,
+        replicas,
         deadLetter: true,
         sync: { namespace, owner: "diagnostics-test" },
       });

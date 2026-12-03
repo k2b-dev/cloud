@@ -17,12 +17,14 @@ it explicitly.
 Unit tests must also pass with no `CLOUD_TEST_*` targets. CI supplies Valkey,
 so its infrastructure preload initializes the platform clients; without a
 target, it deliberately leaves them uninitialized. Tests that construct SQL
-fragments or spy on native client methods must call `initializeTestPlatform()`
-from `scripts/fixtures/platform.ts` in their setup and close their clients in
-teardown. This creates native handles without requiring a server; database
-executions still need a stub or a gated integration suite. Partial module mocks
-must preserve the real module's other exports instead of relying on the preload
-having loaded them. `scripts/fixtures/platform-offline.test.ts` checks these
+fragments or spy on native client methods can use `useUnitClients()` from
+`scripts/fixtures/unit-clients.ts`. It binds fresh native clients to a closed
+loopback port for each test, then restores the previous handles and lifecycle
+state without replacing the runtime module. Tests that need platform startup
+use `initializeTestPlatform()` from `scripts/fixtures/platform.ts` and close
+their clients in teardown. Database executions still need a stub or a gated
+integration suite. Isolated partial module mocks must preserve the real
+module's other exports instead of relying on the preload having loaded them. `scripts/fixtures/platform-offline.test.ts` checks these
 fixtures with all infrastructure targets removed, including in CI.
 
 ## Run every check
@@ -940,12 +942,19 @@ frames a second. The links test keeps the full click checks.
 `mock.module` replaces a module for the whole Bun process. Without
 `--isolate`, `bun test` runs all files of a suite in one process in
 file-system order, so a module mock leaks into every file loaded after it and
-the result depends on the machine. A test file that calls `mock.module` at the
-top level therefore needs a package `test` script with `--isolate`, or it runs
-the mocked part in a child process, as
+the result depends on the machine. A test or an imported helper that calls
+`mock.module`, including inside a hook or function, therefore needs a package
+`test` script with `--isolate`, or it runs the mocked part in a child process, as
 `packages/notebooks/src/ws-lifecycle.test.ts` does. Prefer the child process
 when `--isolate` would make the package suite much slower. `bun run check`
-fails on a top-level `mock.module` in a suite that shares one process.
+fails on `mock.module` in shared test files and their relative imports,
+including `.test-fixture` helpers. It recognizes explicit `*_CHILD === "1"`
+branches (and the `else` of `*_CHILD !== "1"`) as child-only code. A standalone
+child fixture and helpers imported only by isolated behavior tests are outside
+the shared suite. The rule resolves named and namespace `bun:test` mock imports.
+Files configured as bunfig preloads and their relative imports intentionally
+own process-wide setup. The helper graph follows relative imports only;
+package specifiers such as `@k2b/cloud/...` are not followed.
 
 The same isolation rule applies when a test installs a top-level `spyOn`,
 imports a module, and restores the spy before running its tests. The imported
@@ -1303,10 +1312,11 @@ variables, so the test would only ever be skipped there.
 
 When a package has a `test:integration` script, `bun run test --integration`
 runs that script instead of the package's integration files, so the script
-must run every one of them. Assistant's runner, for example, gives its
-artifact service suite disposable PostgreSQL and rsql containers and runs
-every other Assistant integration file, such as the Code Mode PDF test against
-Gotenberg, against the `CLOUD_TEST_*` targets.
+must run every one of them through discovery rather than a hand-written file
+list. The `integration-discovery` check rejects package scripts that name
+individual `*.integration.test.*` files. Packages that need no special setup,
+including Gateway Ops, use the root runner directly with
+`bun run test --integration --filter packages/gateway-ops`.
 
 A package whose script also accepts one of its files can add a
 `test:integration:list` script that prints the files without starting
@@ -1864,9 +1874,18 @@ change runs the checks in
 Run the full `bun run check` and `bun run test` only when you change the
 repository checks, the build or test system, or many packages.
 
-The Grids jobs run Gotenberg at debug log level, so the service log at the end
-of a failed job contains LibreOffice's own error message for a failed PDF/A
-conversion.
+The integration and Grids jobs run Gotenberg at debug log level, so the
+service log at the end of a failed job contains LibreOffice's own error
+message for a failed PDF/A conversion. GitHub Actions prints that raw debug
+log under **Stop containers**, including after successful jobs; it is not
+filtered or redacted. Each service retains one to two MiB in two rotating
+one-MiB log files.
+
+After a failure, a best-effort step also prints only that job's Gotenberg
+container status, OOM flag, exit code and restart count. The step has a
+one-minute limit and cannot replace the original job failure. No conversion
+is repeated, restarted or given more time. The diagnostics gather evidence
+for #926; its exit-1 PDF/A failure remains unexplained.
 
 An integration suite that starts its own container needs only Docker and its
 `CLOUD_TEST_*` targets, so it runs in the gate as well; the Files

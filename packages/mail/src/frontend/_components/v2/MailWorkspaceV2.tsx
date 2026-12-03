@@ -44,7 +44,7 @@ import { ListHero } from "./MailboxPort";
 import { type MailDraftReaderData, MailDraftReaderV2 } from "./MailDraftReaderV2";
 import MailDraftsListV2 from "./MailDraftsListV2";
 import MailEventsListV2, { createMailEventsLead, MailEventsFiltersV2 } from "./MailEventsListV2";
-import MailListV2 from "./MailListV2";
+import MailListV2, { type MailListEmpty } from "./MailListV2";
 import MailReaderV2 from "./MailReaderV2";
 import type { MailV2Session } from "./MailReplyV2";
 import MailScheduledListV2 from "./MailScheduledListV2";
@@ -401,6 +401,22 @@ export default function MailWorkspaceV2(props: {
     const folder = folders.find((entry) => entry.id === data.folderId) ?? folders.find((entry) => entry.role === "inbox");
     return folder?.unread ?? 0;
   };
+  // What the empty list is: a search or filter without a match, a view, all mail (no folder: the mailbox's start), the
+  // inbox, or another folder.
+  const emptyList = (): MailListEmpty => {
+    const data = c().data;
+    if (data.query || data.search.expression) return { kind: "search", query: data.query };
+    if (data.activeView || data.savedViewId) return { kind: "view" };
+    const role = data.folderId
+      ? (c()
+          .listCounts()
+          .folders.find((entry) => entry.id === data.folderId)?.role ?? null)
+      : "all";
+    if (role !== "all" && role !== "inbox") return { kind: "folder", role };
+    // the main action the sidebar and the floating button start; on the phone the floating one stands for it
+    const compose = newMessage();
+    return { kind: role, compose: compose && { ...compose, floats: true } };
+  };
   // While no mail is open, the reader shows the mails of this mailbox per day over the last 53 weeks: the page or the
   // mailbox switch brings them when it opens no mail; after a deep link the reader loads them once it is empty.
   const number = createMemo(() => new Intl.NumberFormat(locale()));
@@ -632,6 +648,7 @@ export default function MailWorkspaceV2(props: {
                   selectedMessageId={c().data.selectedMessageId}
                   dateConfig={props.dateConfig}
                   error={c().data.listError}
+                  empty={emptyList()}
                   nextCursor={c().data.nextListCursor}
                   assigneeNames={c().assigneeNames}
                   text={text()}
