@@ -7,10 +7,10 @@ import { GridsDbError } from "../engine/store";
  * Foreign executable schema is refused before the engine rebuilds a file. Even a trigger with a familiar name
  * must have the generated definition. Nothing from this database is executed except fixed read statements.
  */
-export function checkTransferFile(file: Uint8Array): void {
+export function checkTransferFile(file: Uint8Array | string): void {
   let source: Database | undefined;
   try {
-    source = Database.deserialize(file, { readonly: true });
+    source = typeof file === "string" ? new Database(file, { readonly: true }) : Database.deserialize(file, { readonly: true });
     source.run("PRAGMA trusted_schema = OFF");
     const kind = source.query<{ type: string }, []>("SELECT type FROM pragma_table_list WHERE schema='main' AND name='grids_meta'").get();
     const generated = source.query<{ n: number }, []>("SELECT count(*) AS n FROM pragma_table_xinfo('grids_meta') WHERE hidden<>0").get();
@@ -25,7 +25,7 @@ export function checkTransferFile(file: Uint8Array): void {
     ];
     const canonical = (sql: string) => sql.trim().replace(/;$/, "");
     const expected = new Set(definitions.map(canonical));
-    const triggers = source.query<{ sql: string }, []>("SELECT sql FROM sqlite_schema WHERE type = 'trigger'").all();
+    const triggers = source.query<{ sql: string }, []>("SELECT sql FROM sqlite_schema WHERE type = 'trigger'").iterate();
     for (const trigger of triggers)
       if (!expected.has(canonical(trigger.sql))) throw new GridsDbError("The file contains foreign triggers.", "foreign_triggers");
   } catch (error) {

@@ -161,6 +161,8 @@ export const FilterHeadScreen = (props: { search: string }) => {
         status={
           <FilterBar
             query={query}
+            // `?_off`: nothing to filter now (the list could not be loaded): the bar keeps its place without controls
+            off={new URLSearchParams(props.search).has("_off")}
             state={state()}
             onChange={setState}
             results="41 offen"

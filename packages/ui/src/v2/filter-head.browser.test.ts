@@ -100,6 +100,38 @@ test("at 390 px a filter set stands as its statement with '+ Filter'; without ro
   });
 });
 
+for (const width of [1440, 390])
+  test(`at ${width} px a bar with nothing to filter keeps the head's place, unseen and out of reach, also with a filter set`, async () => {
+    // the head's area without its line, and where its path stands
+    const head = (page: Page) =>
+      page.evaluate(() => {
+        const bar = document.querySelector<HTMLElement>('[data-slot="head"] > .k2-bar')!;
+        return {
+          bottom: bar.getBoundingClientRect().top + bar.clientHeight,
+          path: bar.querySelector(".k2-path")?.getBoundingClientRect().top,
+        };
+      });
+    // the same address with and without `off`: the head stands the same
+    for (const search of ["", "?tag=a"]) {
+      let shown: Awaited<ReturnType<typeof head>> | undefined;
+      await withPage(search, width, async (page) => {
+        shown = await head(page);
+      });
+      const off = search ? `${search}&_off` : "?_off";
+      await withPage(off, width, async (page) => {
+        expect(`${off} ${JSON.stringify(await head(page))}`).toBe(`${off} ${JSON.stringify(shown)}`);
+        // unseen and out of reach: no control shows, and none takes the focus
+        expect(await page.locator(".k2-fbar :is(button, a, input)").filter({ visible: true }).count()).toBe(0);
+        expect(
+          await page
+            .locator(".k2-fbar")
+            .evaluate((bar) => bar instanceof HTMLElement && bar.inert && getComputedStyle(bar).visibility === "hidden"),
+        ).toBe(true);
+        expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+      });
+    }
+  });
+
 test("at 390 px a full filter tail hides overflow in its first frame and keeps the head still", async () => {
   const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
   const errors = pageErrors(page);
