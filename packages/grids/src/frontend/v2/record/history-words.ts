@@ -10,12 +10,12 @@ export const historyDeed = (
   t: RecordsWords,
   locale: string,
   table: ViewTable,
-  change: { op: "insert" | "update" | "delete"; changed: readonly string[]; more: number },
+  change: { op: "insert" | "update" | "delete"; finalised: boolean; changed: readonly string[]; more: number },
 ) => {
   if (change.op === "insert") return t.historyCreated({ record: table.recordName });
   if (change.op === "delete") return t.historyDeleted({ record: table.recordName });
-  // only finalising changes a record's state (draft to final): its number and its lock come with it
-  if (change.changed.includes("state")) return t.historyFinalised({ record: table.recordName });
+  // finalising (draft to final) brings its number and its lock: the write is named by that, not by its columns
+  if (change.finalised) return t.historyFinalised({ record: table.recordName });
   const order = (name: string) => {
     const at = table.fields.findIndex((field) => field.name === name);
     return at < 0 ? table.fields.length : at;

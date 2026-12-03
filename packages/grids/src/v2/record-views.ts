@@ -4,7 +4,7 @@ import type { Table } from "../engine/model";
 import { type PageQuery, tablePage, titleField } from "../engine/page";
 import { GridsDbError } from "../engine/store";
 import type { BaseCaller } from "./access";
-import { getBase, openEngine, type V2Base } from "./bases";
+import { getBase, openBase, openEngine, type V2Base } from "./bases";
 import { people, type V2Person } from "./people";
 import type { V2RecordPage } from "./records";
 
@@ -19,14 +19,16 @@ export type V2TableView = { base: V2Base; table: Table; tables: Table[]; schemaV
 
 /**
  * One write of a record as its Verlauf shows it, never with its stored values: its audit id (the cursor), when, by
- * whom, what kind, and for a change the columns it changed (at most `CHANGED_SHOWN` by name, `more` counts the rest).
- * Small and bounded whatever the record's size.
+ * whom, what kind, whether it finalised the record, and for a change the columns it changed (at most `CHANGED_SHOWN`
+ * by name, `more` counts the rest). What kind of write it was never depends on that cap. Small and bounded whatever
+ * the record's size.
  */
 export type V2RecordChange = {
   id: number;
   at: string;
   by: string;
   op: "insert" | "update" | "delete";
+  finalised: boolean;
   changed: string[];
   more: number;
 };
@@ -36,14 +38,15 @@ export const CHANGED_SHOWN = 8;
 /** How many writes one page of the whole Verlauf holds at most. */
 export const CHANGES_PAGE_MAX = 100;
 
-/** Columns every write changes: they say nothing about what a person changed. */
-const BOOKKEEPING = ["id", "revision", "created_at", "created_by", "updated_at", "updated_by", "finalised_at", "finalised_by"]
+/** Columns every write changes, and the state, which says `finalised`: they say nothing about what a person changed. */
+const BOOKKEEPING = ["id", "revision", "created_at", "created_by", "updated_at", "updated_by", "state", "finalised_at", "finalised_by"]
   .map((name) => `'${name}'`)
   .join(", ");
 /** The columns a write changed, as a JSON array, compared in the base from its stored values before and after. */
 const CHANGED = `(SELECT json_group_array(a.key) FROM json_each(after) a WHERE a.key NOT IN (${BOOKKEEPING}) AND a.value IS NOT (SELECT b.value FROM json_each(before) b WHERE b.key = a.key))`;
 /** A write as its summary: the values stay in the base, only names and a count leave it. */
 const SUMMARY = `json_object('id', id, 'at', at, 'by', actor, 'op', op,
+  'finalised', CASE WHEN op = 'update' AND json_extract(before, '$.state') IS NOT json_extract(after, '$.state') THEN json('true') ELSE json('false') END,
   'changed', CASE WHEN op = 'update' THEN json((SELECT json_group_array(value) FROM json_each(${CHANGED}) WHERE key < ${CHANGED_SHOWN})) ELSE json('[]') END,
   'more', CASE WHEN op = 'update' THEN max(0, json_array_length(${CHANGED}) - ${CHANGED_SHOWN}) ELSE 0 END)`;
 
@@ -173,7 +176,8 @@ export type V2RecordChanges = { entries: V2RecordChange[]; people: Record<string
 /**
  * A page of a record's whole Verlauf, newest first, before the exclusive cursor `before`: summaries only, never the
  * stored values, so a page stays small whatever the record holds. Read on the base is required; it stays readable
- * after the record is deleted. One name lookup covers the page.
+ * after the record is deleted. The base opens without its home (`getBase` reads the latest activity with its titles,
+ * which may be large); one name lookup covers the page.
  */
 export const recordChanges = async (
   baseId: string,
@@ -188,10 +192,11 @@ export const recordChanges = async (
     return fail(err.badInput(`limit is 1 to ${CHANGES_PAGE_MAX}.`));
   if (query.before !== undefined && (!Number.isSafeInteger(query.before) || query.before < 1))
     return fail(err.badInput("before is a write's id."));
-  const open = await opened(baseId, table, caller);
-  if (!open.ok) return open;
+  const engine = await openBase(baseId, caller, "read");
+  if (!engine.ok) return engine;
+  if (!engine.data.schema.tables.some((t) => t.name === table)) return fail(err.notFound("Table"));
   try {
-    const page = await readChanges(open.data.engine, table, Number(record), {
+    const page = await readChanges(engine.data, table, Number(record), {
       limit,
       ...(query.before === undefined ? {} : { before: query.before }),
     });

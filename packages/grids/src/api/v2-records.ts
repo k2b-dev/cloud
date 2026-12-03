@@ -75,6 +75,7 @@ const ChangesAnswer = z.object({
       at: z.string(),
       by: z.string(),
       op: z.enum(["insert", "update", "delete"]),
+      finalised: z.boolean(),
       changed: z.array(z.string()),
       more: z.number(),
     }),
