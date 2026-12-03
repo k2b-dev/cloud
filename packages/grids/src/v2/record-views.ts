@@ -184,8 +184,10 @@ export const recordChanges = async (
 ): Promise<Result<V2RecordChanges>> => {
   if (!RECORD_ID.test(record)) return fail(err.notFound("Record"));
   const limit = query.limit ?? 50;
-  if (!Number.isSafeInteger(limit) || limit < 1 || limit > CHANGES_PAGE_MAX) return fail(err.badInput(`limit is 1 to ${CHANGES_PAGE_MAX}.`));
-  if (query.before !== undefined && (!Number.isSafeInteger(query.before) || query.before < 1)) return fail(err.badInput("before is a write's id."));
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > CHANGES_PAGE_MAX)
+    return fail(err.badInput(`limit is 1 to ${CHANGES_PAGE_MAX}.`));
+  if (query.before !== undefined && (!Number.isSafeInteger(query.before) || query.before < 1))
+    return fail(err.badInput("before is a write's id."));
   const open = await opened(baseId, table, caller);
   if (!open.ok) return open;
   try {

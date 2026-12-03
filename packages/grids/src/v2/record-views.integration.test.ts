@@ -177,7 +177,10 @@ describe("Grids v2 table and record pages", () => {
       await changeFields(
         base.id,
         "akten",
-        { version, fields: [{ id: "text", name: "Text", type: "text" }, ...columns.map((id) => ({ id, name: id, type: "text" as const }))] },
+        {
+          version,
+          fields: [{ id: "text", name: "Text", type: "text" }, ...columns.map((id) => ({ id, name: id, type: "text" as const }))],
+        },
         anna.caller,
       ),
     );
@@ -186,11 +189,18 @@ describe("Grids v2 table and record pages", () => {
     const big = (letter: string) => letter.repeat(200 * 1024);
     const id = String(must(await createRecord(base.id, "akten", { text: big("a") }, anna.caller)).record.id);
     must(
-      await grantBaseAccess({ baseId: base.id, principal: { type: "user", userId: ben.user.id }, permission: "write", caller: anna.caller }),
+      await grantBaseAccess({
+        baseId: base.id,
+        principal: { type: "user", userId: ben.user.id },
+        permission: "write",
+        caller: anna.caller,
+      }),
     );
     let revision = 0;
     for (const letter of ["b", "c", "d", "e", "f"])
-      revision = Number(must(await updateRecord(base.id, "akten", id, { revision, values: { text: big(letter) } }, ben.caller)).record.revision);
+      revision = Number(
+        must(await updateRecord(base.id, "akten", id, { revision, values: { text: big(letter) } }, ben.caller)).record.revision,
+      );
     // one write of every column names the first `CHANGED_SHOWN` and counts the others
     const every = Object.fromEntries([["text", big("g")], ...columns.map((name) => [name, "neu"])]);
     must(await updateRecord(base.id, "akten", id, { revision, values: every }, anna.caller));

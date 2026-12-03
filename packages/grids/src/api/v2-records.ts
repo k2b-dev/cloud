@@ -5,6 +5,7 @@ import type { Context } from "hono";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
+import { CHANGES_PAGE_MAX, recordChanges } from "../v2/record-views";
 import {
   createRecord,
   deleteRecord,
@@ -16,7 +17,6 @@ import {
   reverseRecord,
   updateRecord,
 } from "../v2/records";
-import { CHANGES_PAGE_MAX, recordChanges } from "../v2/record-views";
 import { v } from "./validator";
 
 const name = z.string().regex(/^[a-z][a-z0-9_]{0,62}$/);
