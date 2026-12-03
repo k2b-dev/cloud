@@ -16,7 +16,6 @@ import {
   overlayParent,
   Row,
   Section,
-  Text,
 } from "@k2b/ui/v2";
 import { createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { render } from "solid-js/web";
