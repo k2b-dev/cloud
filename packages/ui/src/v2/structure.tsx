@@ -50,6 +50,11 @@ export type SectionProps = {
   meta?: string;
   /** At most two text buttons in the head; on the phone they keep only their symbol. */
   actions?: TwoActions;
+  /**
+   * A search of the section's rows in its head: a `SectionSearch`, a magnifier at the start of the head's end whose
+   * field opens in the head's row itself.
+   */
+  search?: JSX.Element;
   /** One sentence under the head that sums the section up. */
   summary?: JSX.Element;
   /**
@@ -127,8 +132,9 @@ export const Section = (incoming: SectionProps) => {
             {props.meta}
           </span>
         </Show>
-        <Show when={props.actions?.length || fold}>
+        <Show when={props.search || props.actions?.length || fold}>
           <span class="k2-sh-end">
+            {props.search}
             <HeadActions actions={props.actions} />
             {fold && (
               <fold.Trigger
