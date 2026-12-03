@@ -533,3 +533,30 @@ test("an import of a file that is no Skill says why, and offers no retry that co
   );
   expect(toast?.querySelector("button")?.textContent ?? "").not.toMatch(/try again|retry/i);
 });
+
+test("a change in the Skills tab stays after another tab and back: the server's list is the first picture only", async () => {
+  spyOn(assistantApi, "listMemories").mockResolvedValue([]);
+  let enabled = true;
+  const listSkills = spyOn(assistantApi, "listSkills").mockImplementation(async () => [skill("s1", "release-notes", { enabled })]);
+  const setSkillEnabled = spyOn(assistantApi, "setSkillEnabled").mockImplementation(async (_id, next) => {
+    enabled = next;
+  });
+  cleanups.push(() => {
+    listSkills.mockRestore();
+    setSkillEnabled.mockRestore();
+  });
+  const h = mount({ tab: "skills", skills: [skill("s1", "release-notes")] });
+  const row = () => [...h.root.querySelectorAll<HTMLElement>(".gs-r")].find((element) => element.textContent?.includes("release-notes"));
+  await waitFor(() => row() !== undefined);
+  row()!.querySelector<HTMLButtonElement>('button[aria-label^="Actions for"]')!.click();
+  await waitFor(() => h.document.querySelector('[role="menuitem"]') !== null);
+  [...h.document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent?.trim() === "Disable")!.click();
+  await waitFor(() => row()?.textContent?.includes("Disabled") === true);
+  h.setTab("chat");
+  await waitFor(() => row() === undefined);
+  h.setTab("skills");
+  await waitFor(() => row() !== undefined);
+  await waitFor(() => row()?.textContent?.includes("Disabled") === true);
+  await Bun.sleep(50);
+  expect(row()!.textContent).toContain("Disabled");
+});

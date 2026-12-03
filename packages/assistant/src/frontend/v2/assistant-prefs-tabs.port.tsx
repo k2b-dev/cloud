@@ -295,12 +295,14 @@ export function SkillsTab(props: {
   const [busyId, setBusyId] = createSignal<string | null>(null);
   // Each read is one number; `false` while the server's list stands, so the first picture reads nothing and shows no
   // loader. A changed Skill elsewhere (`refreshKey`) and each deed read again.
-  const [reads, setReads] = createSignal<number | false>(props.initial ? false : 0);
+  // The seed is read once: the page hands it to the first tab only.
+  const seed = props.initial;
+  const [reads, setReads] = createSignal<number | false>(seed ? false : 0);
   const reload = () => setReads((count) => (count === false ? 0 : count) + 1);
   createEffect(on(() => props.refreshKey, reload, { defer: true }));
   const [skills] = createResource(reads, () => assistantApi.listSkills());
   // A resource in error throws when read: every read asks for the error first. While a read runs, the last list stays.
-  const list = () => (reads() === false ? props.initial : skills.error ? undefined : (skills.latest ?? props.initial));
+  const list = () => (reads() === false ? seed : skills.error ? undefined : (skills.latest ?? seed));
   const filtered = createMemo(() => {
     const needle = query().trim().toLowerCase();
     return (list() ?? []).filter((skill) => !needle || skill.name.includes(needle) || skill.description.toLowerCase().includes(needle));

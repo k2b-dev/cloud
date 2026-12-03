@@ -107,6 +107,14 @@ export default function AssistantPrefsV2(props: {
   const [suggest, setSuggest] = createSignal<boolean>();
   const [skillEditor, setSkillEditor] = createSignal<AssistantSkillEditorRequest>();
   const [skillsRefresh, setSkillsRefresh] = createSignal(0);
+  // The server's list of Skills is the first picture of the first Skills tab only: a tab that opens again after a
+  // change reads the list, so a change made there never gives way to the older list.
+  let skillsSeed = props.initial?.skills;
+  const takeSkillsSeed = () => {
+    const seed = skillsSeed;
+    skillsSeed = undefined;
+    return seed;
+  };
   const choose = async (tab: AssistantPrefsTab) => {
     if (tab === props.tab) return;
     if (!(await confirmDiscardIfDirty(dirty))) return;
@@ -349,7 +357,7 @@ export default function AssistantPrefsV2(props: {
                     <Match when={props.tab === "skills"}>
                       <Show
                         when={skillEditor()}
-                        fallback={<SkillsTab refreshKey={skillsRefresh()} onOpenEditor={setSkillEditor} initial={loaded().skills} />}
+                        fallback={<SkillsTab refreshKey={skillsRefresh()} onOpenEditor={setSkillEditor} initial={takeSkillsSeed()} />}
                       >
                         {(request) => (
                           <AssistantSkillEditor
