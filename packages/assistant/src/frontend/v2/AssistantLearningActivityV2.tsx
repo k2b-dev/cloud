@@ -10,7 +10,7 @@ import { useAssistantCopy, useAssistantText } from "../ui-copy";
 /**
  * What Gustav learned for Personalization, run by run, as a v2 dialog: each run a row with its chat, what changed and
  * its state; its details one press away. Lists, not tables: the dialog loads with its first press, and a table would
- * load the table's code with the chat. Pages of twenty runs.
+ * load the table's code with the chat. Pages of twenty runs, newest first, by cursor.
  */
 const PAGE_SIZE = 20;
 
@@ -132,13 +132,23 @@ function LearningActivity(props: { close: () => void }) {
   const { text } = words;
   const copy = useAssistantCopy();
   const locale = useLocale();
-  const [page, setPage] = createSignal(1);
-  const [activity, { refetch }] = createResource(page, (current) =>
-    assistantApi.listMemoryLearningRuns({ page: current, perPage: PAGE_SIZE }),
+  // The cursor of each page so far (the first has none): Next adds the page's `nextCursor`, Previous goes back one. Runs
+  // that arrive meanwhile never shift the pages behind.
+  const [cursors, setCursors] = createSignal<(string | undefined)[]>([undefined]);
+  const page = () => cursors().length;
+  const [activity, { refetch }] = createResource(
+    () => ({ before: cursors().at(-1) }),
+    ({ before }) => assistantApi.listMemoryLearningRuns({ before, perPage: PAGE_SIZE }),
   );
   // A resource in error throws when read: every read asks for the error first.
   const runs = () => (activity.error ? undefined : activity());
-  const pages = createMemo(() => Math.max(1, Math.ceil((runs()?.total ?? 0) / PAGE_SIZE)));
+  // The count as the first page found it: runs that arrive later stand before that page, never in the pages after it.
+  // The last page (no `nextCursor`) is the last of the count.
+  const total = createMemo<number>((previous) => {
+    const loaded = runs();
+    return loaded && page() === 1 ? loaded.total : previous;
+  }, 0);
+  const pages = createMemo(() => (runs()?.nextCursor ? Math.max(page() + 1, Math.ceil(total() / PAGE_SIZE)) : page()));
   return (
     <Dialog
       title={text("Personalization learning activity")}
@@ -148,10 +158,16 @@ function LearningActivity(props: { close: () => void }) {
       onOpenChange={(open) => !open && props.close()}
       foot={
         <>
-          <Button disabled={page() <= 1 || activity.loading} onClick={() => setPage((value) => value - 1)}>
+          <Button disabled={page() <= 1 || activity.loading} onClick={() => setCursors((list) => list.slice(0, -1))}>
             {text("Previous")}
           </Button>
-          <Button disabled={page() >= pages() || activity.loading} onClick={() => setPage((value) => value + 1)}>
+          <Button
+            disabled={!runs()?.nextCursor || activity.loading}
+            onClick={() => {
+              const next = runs()?.nextCursor;
+              if (next) setCursors((list) => [...list, next]);
+            }}
+          >
             {text("Next")}
           </Button>
         </>
@@ -193,7 +209,7 @@ function LearningActivity(props: { close: () => void }) {
                 )}
               </For>
             </List>
-            <Text muted>{copy().learningRunsPage({ count: loaded().total, page: page(), pages: pages() })}</Text>
+            <Text muted>{copy().learningRunsPage({ count: total(), page: page(), pages: pages() })}</Text>
           </Show>
         )}
       </Show>

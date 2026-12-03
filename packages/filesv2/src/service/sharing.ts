@@ -4,7 +4,7 @@ import type { RequestActor, resolveDisplayNames } from "@k2b/cloud/server";
 import { AccountIdentityError, audit, serviceAccounts } from "@k2b/cloud/services";
 import { type ExecutionIdentity, FilegateError, type Node, type Ownership, type Session, type SessionCreated } from "@k2b/filegate";
 import type { TransactionSQL } from "bun";
-import type { z } from "zod";
+import { z } from "zod";
 import { uploadEventScope } from "../app-events";
 import type {
   ArchiveDownload,
@@ -25,6 +25,7 @@ import { type ShareRow, type ShareTarget, shares, shareTokenHash } from "../data
 import { normalizeExecution, sameUploadExecution, sameUploadOptions, type Upload, uploadSessionId, uploads } from "../data/uploads";
 import { type UserFilesCall, uploadAction, visitorCall } from "./activity";
 import type { readConfiguration } from "./configuration";
+import { openCursor, sealCursor } from "./cursor-seal";
 import { FilesError } from "./errors";
 import type { FilesFilegate, FilesRoot } from "./filegate-facade";
 import { filesAuditActor, filesScope, machineActor, machineOwner, principalMetadata } from "./machine-access";
@@ -605,14 +606,30 @@ export function createSharingService<T extends SharingAccess>(deps: SharingDepen
       };
       if (kind === "inbox") {
         if (row.show_upload_names) {
-          const page = await uploads.names(row.id, input.after);
+          // the names' continuation is sealed for this inbox (`cursor-seal.ts`): it names no upload
+          const listing = JSON.stringify(["inbox", row.id]);
+          let after: string | undefined;
+          if (input.after) {
+            const cursor = z.object({ after: z.string().max(512) }).safeParse(openCursor(input.after, listing));
+            if (!cursor.success) throw new FilesError("cursor_invalid", 409);
+            after = cursor.data.after;
+          }
+          const page = await uploads.names(row.id, after);
           result.uploadedNames = page.items;
-          result.next = page.next;
+          result.next = page.next ? sealCursor({ after: page.next }, listing) : null;
         }
       } else if (path) {
         if (!contains(row, path)) throw new FilesError("not_found", 404);
         const current = await deps.authorized(actor, baseId(binding), path, true);
-        const page = await current.root.list(current.target, { after: input.after, limit: 50 });
+        // the page's continuation is sealed for this share, its storage and this folder (`cursor-seal.ts`)
+        const listing = JSON.stringify(["share", row.id, binding.id, path]);
+        let after: string | undefined;
+        if (input.after) {
+          const cursor = z.object({ after: z.string().max(8192) }).safeParse(openCursor(input.after, listing));
+          if (!cursor.success) throw new FilesError("cursor_invalid", 409);
+          after = cursor.data.after;
+        }
+        const page = await current.root.list(current.target, { after, limit: 50 });
         for (const node of page.items) {
           const relative = joinPath(path, node.path.split("/").at(-1)!);
           try {
@@ -631,7 +648,7 @@ export function createSharingService<T extends SharingAccess>(deps: SharingDepen
               throw error;
           }
         }
-        result.next = page.next ?? null;
+        result.next = page.next ? sealCursor({ after: page.next }, listing) : null;
       } else {
         for (const relative of row.items) {
           try {

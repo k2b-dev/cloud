@@ -2,11 +2,10 @@ import { createHash } from "node:crypto";
 import type { ListingOptions } from "@k2b/filegate";
 import { z } from "zod";
 import { type BrowseOptions, BrowseOptionsSchema, SEARCH_SORTS, type SearchSort } from "../contracts";
+import { openCursor, sealCursor } from "./cursor-seal";
 import { FilesError } from "./errors";
 
 const cursorSchema = z.object({
-  version: z.literal(1),
-  key: z.string(),
   phase: z.enum(["all", "files", "directories"]),
   after: z.string().optional(),
   /** A search's total from its first page; Filegate keeps one observation for all pages of a query. */
@@ -40,8 +39,9 @@ export async function browsePage<T>(
   let truncated = false;
   if (input.after) {
     try {
-      const cursor = cursorSchema.parse(JSON.parse(Buffer.from(input.after, "base64url").toString("utf8")));
-      if (cursor.key !== key || (grouped ? cursor.phase === "all" : cursor.phase !== options.type)) throw new Error("query changed");
+      // sealed for this listing (`key`): one of another listing, or changed, does not open
+      const cursor = cursorSchema.parse(openCursor(input.after, key));
+      if (grouped ? cursor.phase === "all" : cursor.phase !== options.type) throw new Error("query changed");
       phase = cursor.phase;
       after = cursor.after;
       total = cursor.total ?? null;
@@ -65,11 +65,7 @@ export async function browsePage<T>(
   const nextPhase = page.next ? phase : grouped && phase === "directories" ? "files" : null;
   return {
     items: page.items,
-    next: nextPhase
-      ? Buffer.from(
-          JSON.stringify({ version: 1, key, phase: nextPhase, ...(page.next ? { after: page.next } : {}), total, truncated }),
-        ).toString("base64url")
-      : null,
+    next: nextPhase ? sealCursor({ phase: nextPhase, ...(page.next ? { after: page.next } : {}), total, truncated }, key) : null,
     total,
     truncated,
   };

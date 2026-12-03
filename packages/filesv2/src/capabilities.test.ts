@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
 import { bindView, validateBlocks } from "@k2b/cloud/blocks";
 import { capabilityCallFromTool, capabilityToolInputSchema, normalizeCapabilityCall } from "@k2b/cloud/capabilities/server";
 import { assertResourceOpenLink, assertResourceView, compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
@@ -20,6 +20,7 @@ import {
 } from "@k2b/cloud/contracts";
 import * as cloudServices from "@k2b/cloud/services";
 import { FilegateError } from "@k2b/filegate";
+import { stubConnections } from "../../../scripts/fixtures/platform";
 import { errorMessage } from "./api/messages";
 import type { DirectoryResult, FileEntry } from "./contracts";
 import { capabilityCall } from "./files-call";
@@ -1647,6 +1648,12 @@ test("every Query people see says in English and German what it did once it fini
 });
 
 describe("Files discussions contract", () => {
+  // continuations are sealed with a key of the platform's secret
+  let secret: ReturnType<typeof stubConnections> | undefined;
+  beforeAll(() => {
+    secret = stubConnections();
+  });
+  afterAll(() => secret?.mockRestore());
   test("the catalog declares a compatible role without recursive types or activity", async () => {
     const { compileCapabilityManifest } = await import("@k2b/cloud/capabilities/testing");
     const manifest = compileCapabilityManifest("filesv2", filesCapabilities);
@@ -1708,11 +1715,17 @@ describe("Files discussions contract", () => {
     expect(first.data.data.items).toEqual([]);
     expect(first.data.data.next).not.toBeNull();
     for (const cursor of ["invalid", Buffer.from(JSON.stringify({ v: 1, base: "a", offset: -1 })).toString("base64url")]) {
-      expect((await query.run(query.input.parse({ cursor }), context)).ok).toBe(false);
+      await expect(query.run(query.input.parse({ cursor }), context)).rejects.toMatchObject({ code: "cursor_invalid", status: 409 });
     }
-    expect((await query.run(query.input.parse({ cursor: first.data.data.next, query: "changed" }), context)).ok).toBe(false);
+    await expect(query.run(query.input.parse({ cursor: first.data.data.next, query: "changed" }), context)).rejects.toMatchObject({
+      code: "cursor_invalid",
+      status: 409,
+    });
     baseItems = [];
-    expect((await query.run(query.input.parse({ cursor: first.data.data.next, query: "absent" }), context)).ok).toBe(false);
+    await expect(query.run(query.input.parse({ cursor: first.data.data.next, query: "absent" }), context)).rejects.toMatchObject({
+      code: "cursor_invalid",
+      status: 409,
+    });
   });
 
   test("listing propagates access failures and storage outages with localized Files errors", async () => {

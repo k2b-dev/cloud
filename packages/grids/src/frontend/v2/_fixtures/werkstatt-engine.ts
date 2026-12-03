@@ -1,0 +1,256 @@
+import type { Page as Tab } from "playwright";
+import { GridsBase, type Row } from "../../../engine/base";
+import { MemoryHost } from "../../../engine/memory-store";
+import type { BaseSchema } from "../../../engine/model";
+import { type PageQuery, tablePage } from "../../../engine/page";
+import { GridsDbError } from "../../../engine/store";
+import type { V2Person } from "../../../v2/people";
+import { readRecord } from "../../../v2/record-views";
+import { viewTable } from "../record-values";
+import { pageQueryOf, tableQuery } from "../table/query";
+import { CUSTOMERS, INVOICES } from "./rechnungen";
+
+/**
+ * The invented base "Werkstatt" of the mockups in a real Grids engine on SQLite in process, for the browser tests of the
+ * table and record pages: the test stands in for the server, renders the pages' props with the same engine reads as
+ * `v2/record-views.ts` and answers the records API from the same base. No real person, company or address is in it.
+ */
+
+export const BASE = "werkstatt";
+
+export const werkstattSchema: BaseSchema = {
+  version: 1,
+  tables: [
+    {
+      name: "kunden",
+      label: "Kunden",
+      record: "Kunde",
+      fields: [
+        { name: "name", label: "Name", type: "text", required: true, maxLength: 200 },
+        { name: "e_mail", label: "E-Mail", type: "text", maxLength: 320 },
+        { name: "stammkunde", label: "Stammkunde", type: "boolean" },
+      ],
+      rules: { search: ["name"] },
+    },
+    {
+      name: "rechnungen",
+      label: "Rechnungen",
+      record: "Rechnung",
+      fields: [
+        { name: "nr", label: "Nr.", type: "sequence", prefix: "RE-2026-", width: 5 },
+        { name: "kunde", label: "Kunde", type: "reference", table: "kunden", required: true },
+        { name: "datum", label: "Datum", type: "date", required: true },
+        { name: "bestellnummer", label: "Bestellnummer", type: "text", maxLength: 100 },
+        { name: "zustaendig", label: "Zuständig", type: "person", multiple: true },
+        {
+          name: "positionen",
+          label: "Positionen",
+          type: "list",
+          maxItems: 500,
+          fields: [
+            { name: "bezeichnung", label: "Bezeichnung", type: "text", required: true, maxLength: 500 },
+            { name: "menge", label: "Menge", type: "decimal", scale: 3 },
+            { name: "einzelpreis", label: "Einzelpreis", type: "money", currency: "EUR", scale: 4 },
+            { name: "ust_satz", label: "USt-Satz", type: "decimal", scale: 2, unit: "%" },
+            {
+              name: "netto",
+              label: "Netto",
+              type: "money",
+              currency: "EUR",
+              rounding: "half-up",
+              formula: { op: "mul", args: [{ ref: "menge" }, { ref: "einzelpreis" }] },
+            },
+          ],
+        },
+        { name: "netto", label: "Netto", type: "sum", list: "positionen", of: "netto", currency: "EUR" },
+        { name: "ust", label: "USt", type: "money", currency: "EUR" },
+        { name: "brutto", label: "Brutto", type: "money", currency: "EUR" },
+        { name: "bezahlt", label: "Bezahlt", type: "refsum", table: "zahlungen", ref: "rechnung", of: "betrag", currency: "EUR" },
+        {
+          name: "offen",
+          label: "Offen",
+          type: "money",
+          currency: "EUR",
+          formula: { op: "sub", args: [{ ref: "brutto" }, { ref: "bezahlt" }] },
+        },
+        { name: "pdf", label: "PDF", type: "file" },
+      ],
+      rules: {
+        finalise: { sequenceField: "nr", requires: ["ust", "brutto"] },
+        checks: [
+          {
+            name: "brutto",
+            when: {
+              op: "or",
+              args: [{ op: "draft" }, { op: "eq", args: [{ ref: "brutto" }, { op: "add", args: [{ ref: "netto" }, { ref: "ust" }] }] }],
+            },
+            message: "Brutto ist Netto plus USt.",
+          },
+        ],
+        search: ["bestellnummer"],
+      },
+    },
+    {
+      // a table whose records may name nothing at all: its rows still link to their records
+      name: "notizen",
+      label: "Notizen",
+      record: "Notiz",
+      fields: [
+        { name: "titel", label: "Titel", type: "text" },
+        { name: "wichtig", label: "Wichtig", type: "boolean" },
+      ],
+      rules: {},
+    },
+    {
+      name: "zahlungen",
+      label: "Zahlungen",
+      record: "Zahlung",
+      fields: [
+        { name: "rechnung", label: "Rechnung", type: "reference", table: "rechnungen", required: true },
+        { name: "betrag", label: "Betrag", type: "money", currency: "EUR", required: true },
+      ],
+      rules: {},
+    },
+  ],
+};
+
+export const PEOPLE: Record<string, V2Person> = {
+  "account:anna": { id: "account:anna", name: "Anna Roth", kind: "user" },
+  "account:ben": { id: "account:ben", name: "Ben Roth", kind: "user" },
+  "group:buero": { id: "group:buero", name: "Büro", kind: "group" },
+};
+const anna = { id: "account:anna" };
+
+/** The lines of the records the mockup opens; every other invoice has one line of its net amount. */
+const LINES: Record<string, Row[]> = {
+  "re-mia": [
+    { bezeichnung: "Arbeitszeit Inspektion", menge: 2_500, einzelpreis: 840_336, ust_satz: 1_900 },
+    { bezeichnung: "Kabelbinder schwarz", menge: 3_000, einzelpreis: 3_333, ust_satz: 1_900 },
+    { bezeichnung: "Fahrradkarte Bodensee", menge: 1_000, einzelpreis: 62_400, ust_satz: 700 },
+  ],
+};
+
+/**
+ * A fresh base with the customers and the invoices of the fixtures, oldest first, so the newest has the highest id.
+ * `names` replaces the customers' names in turn (worst-case data, only in tests).
+ */
+export async function werkstattEngine(options: { names?: string[] } = {}): Promise<{ engine: GridsBase; ids: Map<string, number> }> {
+  let now = "2026-11-01T08:00:00.000Z";
+  const engine = await GridsBase.create(new MemoryHost(), BASE, werkstattSchema, () => now);
+  const customers = new Map<string, number>();
+  for (const [index, customer] of CUSTOMERS.entries())
+    customers.set(
+      customer.id,
+      await engine.insert(anna, "kunden", {
+        name: options.names?.[index % options.names.length] ?? customer.name,
+        stammkunde: index % 3 === 0,
+      }),
+    );
+  const ids = new Map<string, number>();
+  for (const invoice of [...INVOICES].reverse()) {
+    now = `${invoice.date}T09:00:00.000Z`;
+    const id = await engine.insert(anna, "rechnungen", {
+      kunde: customers.get(invoice.customer.id)!,
+      datum: invoice.date,
+      zustaendig: ["account:anna"],
+      positionen: LINES[invoice.id] ?? [
+        { bezeichnung: "Werkstattleistung", menge: 1_000, einzelpreis: invoice.net * 100, ust_satz: 1_900 },
+      ],
+    });
+    ids.set(invoice.id, id);
+    if (invoice.state === "draft" || invoice.gross === undefined) continue;
+    const net = Number((await engine.get("rechnungen", id))!.netto);
+    const vat = invoice.gross - net;
+    await engine.finalise(anna, "rechnungen", id, { ust: vat, brutto: invoice.gross });
+    const paid = invoice.gross - (invoice.open ?? 0);
+    if (paid) await engine.insert(anna, "zahlungen", { rechnung: id, betrag: paid });
+  }
+  for (let n = 0; n < 3; n++) await engine.insert(anna, "notizen", {});
+  return { engine, ids };
+}
+
+/** The props of the table page for an address, as `frontend/v2/table/page.tsx` renders them. */
+export async function tableProps(engine: GridsBase, path: string, search: string) {
+  const name = path.split("/")[5] ?? "";
+  const t = engine.schema.tables.find((x) => x.name === name);
+  if (!t) return undefined;
+  const table = viewTable(t, engine.schema.tables, engine.schema.version, true);
+  const { state } = tableQuery(BASE, table, "de").parse(new URLSearchParams(search));
+  const page = await tablePage(engine, name, pageQueryOf(table, state));
+  return { table, state, page: { ...page, people: PEOPLE }, today: "2026-12-01", timeZone: "Europe/Berlin" };
+}
+
+/** The props of the record page, as `frontend/v2/record/page.tsx` renders them; `neu` is a new record. */
+export async function recordProps(engine: GridsBase, path: string) {
+  const [, , , , , name = "", record = ""] = path.split("/");
+  const t = engine.schema.tables.find((x) => x.name === name);
+  if (!t) return undefined;
+  const table = viewTable(t, engine.schema.tables, engine.schema.version, true);
+  if (record === "neu") return { table, record: null, titles: {}, people: PEOPLE, neighbours: {}, history: [], changes: 0 };
+  const read = /^\d+$/.test(record) ? await readRecord(engine, t, Number(record)) : null;
+  return read ? { table, ...read, people: PEOPLE } : undefined;
+}
+
+/** What a request of the records API changes or answers, by the engine (the Read/Write checks are the service's). */
+async function answer(engine: GridsBase, method: string, path: string, search: URLSearchParams, body: unknown) {
+  const [table = "", , record] = path.split("/").slice(7);
+  const values = (body as { values?: Row })?.values ?? {};
+  try {
+    if (method === "POST" && record === "query")
+      return { status: 200, json: { ...(await tablePage(engine, table, body as PageQuery)), people: PEOPLE } };
+    if (method === "POST") {
+      const id = await engine.insert(anna, table, values);
+      return { status: 200, json: { record: await engine.get(table, id) } };
+    }
+    const revision = Number((body as { revision?: number })?.revision ?? search.get("revision"));
+    if (method === "PATCH") {
+      await engine.update(anna, table, Number(record), values, { expectRevision: revision });
+      return { status: 200, json: { record: await engine.get(table, Number(record)) } };
+    }
+    if (method === "DELETE") {
+      await engine.delete(anna, table, Number(record), { expectRevision: revision });
+      return { status: 200, json: null };
+    }
+  } catch (error) {
+    if (error instanceof GridsDbError)
+      return {
+        status: error.code === "changed" ? 409 : 400,
+        json: { code: error.code === "changed" ? "RECORD_CHANGED" : error.code.toUpperCase(), message: error.message },
+      };
+    throw error;
+  }
+  return { status: 404, json: { message: "Not found" } };
+}
+
+/**
+ * Serves the base to a page in the test: `/__grids-view/<address>` with the page's props for the harness, and the
+ * records API of the base. Every write the page sends is kept in `calls`.
+ */
+export async function serveWerkstatt(
+  tab: Tab,
+  engine: GridsBase,
+  calls: { method: string; path: string; body: unknown }[] = [],
+  /** Before the base answers a write: a test holds a save here to type while it runs. */
+  hold?: () => Promise<void>,
+  /** Hears every address whose page props the harness reads. */
+  onView?: (path: string) => void,
+) {
+  await tab.route("**/__grids-view/**", async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname.slice("/__grids-view".length);
+    const props = path.split("/").length > 6 ? await recordProps(engine, path) : await tableProps(engine, path, url.search);
+    onView?.(path);
+    // `?live=1`: the page follows the base, as Cloud's pages do with the cursor their server read took
+    const live = url.searchParams.has("live") ? { liveCursor: "0" } : {};
+    return props ? route.fulfill({ json: { ...props, ...live } }) : route.fulfill({ status: 404, json: { message: "Not found" } });
+  });
+  await tab.route("**/api/grids/v2/bases/werkstatt/tables/**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const body = request.postData() ? JSON.parse(request.postData()!) : null;
+    if (request.method() !== "POST" || !url.pathname.endsWith("/query")) calls.push({ method: request.method(), path: url.pathname, body });
+    if (request.method() !== "POST" || !url.pathname.endsWith("/query")) await hold?.();
+    const { status, json } = await answer(engine, request.method(), url.pathname, url.searchParams, body);
+    return route.fulfill({ status, json });
+  });
+}
