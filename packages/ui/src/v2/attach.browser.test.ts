@@ -976,51 +976,59 @@ for (const next of ["retry", "page"] as const)
     }
   });
 
-test("a focus the phone takes while the rail's module still loads is handed on once it is there", async () => {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 800 } });
-  page.setDefaultTimeout(4000);
-  const errors = pageErrors(page);
-  const built = await splitBuild("frame", "rail-base.ts");
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  try {
-    await page.route("https://k2.test/**", async (route) => {
-      const name = new URL(route.request().url()).pathname.slice(1);
-      if (name === "")
-        return route.fulfill({
-          contentType: "text/html",
-          body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body data-k2-host-navigation><button class="host" style="position:fixed;left:8px;top:8px;z-index:9">Auftrag</button>${rail}<span hidden data-k2-workspace-layout data-navigation=".host" data-cookie="ws"></span><script type="module" src="/${built.entry}"></script></body></html>`,
-        });
-      // the rail's module is slow: it arrives only after the phone took the rail
-      if (name === built.liveChunk) await held;
-      return route.fulfill({ contentType: "text/javascript", body: readFileSync(join(built.directory, name), "utf8") });
+for (const moved of [false, true])
+  test(`a focus the phone takes while the rail's module still loads is handed on once it is there${moved ? "; one the person moved away is not" : ""}`, async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 800 } });
+    page.setDefaultTimeout(4000);
+    const errors = pageErrors(page);
+    const built = await splitBuild("frame", "rail-base.ts");
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
     });
-    // WebKit counts a module still loading against the page's load
-    await page.goto("https://k2.test/", { waitUntil: "domcontentloaded" });
-    await page.waitForFunction(() => window.__mounted === true);
-    // no `settled` before the module arrives: WebKit holds the fonts' readiness until the page's load, which waits for it
-    const frames = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-    await frames();
-    await page.keyboard.press("Control+Alt+KeyS");
-    await becomes(page, ".k2-ws-side", 56);
-    await page.locator(".k2-ws-side a.k2-ni", { hasText: "Eingang" }).focus();
-    await page.setViewportSize({ width: 390, height: 800 });
-    await frames();
-    const loaded = page.waitForResponse((response) => response.url().endsWith(`/${built.liveChunk}`));
-    release();
-    await loaded;
-    await page.waitForFunction(() => document.activeElement?.matches(".host") === true);
-    // nothing failed, so nothing says so
-    expect(await page.getByText("Dieser Teil der Seite konnte nicht geladen werden.").count()).toBe(0);
-    expect(errors).toEqual([]);
-  } finally {
-    release();
-    await page.close();
-    rmSync(built.directory, { recursive: true, force: true });
-  }
-});
+    try {
+      await page.route("https://k2.test/**", async (route) => {
+        const name = new URL(route.request().url()).pathname.slice(1);
+        if (name === "")
+          return route.fulfill({
+            contentType: "text/html",
+            body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body data-k2-host-navigation><button class="host" style="position:fixed;left:8px;top:8px;z-index:9">Auftrag</button>${rail}<span hidden data-k2-workspace-layout data-navigation=".host" data-cookie="ws"></span><script type="module" src="/${built.entry}"></script></body></html>`,
+          });
+        // the rail's module is slow: it arrives only after the phone took the rail
+        if (name === built.liveChunk) await held;
+        return route.fulfill({ contentType: "text/javascript", body: readFileSync(join(built.directory, name), "utf8") });
+      });
+      // WebKit counts a module still loading against the page's load
+      await page.goto("https://k2.test/", { waitUntil: "domcontentloaded" });
+      await page.waitForFunction(() => window.__mounted === true);
+      // no `settled` before the module arrives: WebKit holds the fonts' readiness until the page's load, which waits for it
+      const frames = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      await frames();
+      await page.keyboard.press("Control+Alt+KeyS");
+      await becomes(page, ".k2-ws-side", 56);
+      await page.locator(".k2-ws-side a.k2-ni", { hasText: "Eingang" }).focus();
+      // the person goes on into the content: the focus leaves the sidebar while it still shows
+      if (moved) await page.getByText("Zeilen", { exact: true }).click();
+      await page.setViewportSize({ width: 390, height: 800 });
+      await frames();
+      const loaded = page.waitForResponse((response) => response.url().endsWith(`/${built.liveChunk}`));
+      release();
+      await loaded;
+      if (moved) {
+        // the module had its frames to hand a focus on; the person's place stays theirs
+        await frames();
+        await frames();
+        expect(await page.evaluate(() => document.activeElement?.matches(".host"))).toBe(false);
+      } else await page.waitForFunction(() => document.activeElement?.matches(".host") === true);
+      // nothing failed, so nothing says so
+      expect(await page.getByText("Dieser Teil der Seite konnte nicht geladen werden.").count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      release();
+      await page.close();
+      rmSync(built.directory, { recursive: true, force: true });
+    }
+  });
 
 test("an entry's title follows its name, and a new entry has its own, also without the chunk of the hints", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 800 } });

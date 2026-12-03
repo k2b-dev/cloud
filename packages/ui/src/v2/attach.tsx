@@ -360,11 +360,16 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
         () => (rail = undefined),
       ));
     void loadRail();
-    for (const part of [aside, seam])
+    for (const part of [aside, seam]) {
       listen(part, "focusin", (event) => {
         if (event.target instanceof Element) focus = event.target;
         void loadRail();
       });
+      // a focus the person moved away is not to be handed on; only one that hiding the sidebar took away is
+      listen(part, "focusout", (event) => {
+        if (event.target instanceof Element && event.target.getClientRects().length) focus = null;
+      });
+    }
     const settle = (held: Element | null) => {
       const entry: Waiting = {
         owner: element,
