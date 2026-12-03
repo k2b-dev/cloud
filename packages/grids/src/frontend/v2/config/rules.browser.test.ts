@@ -120,15 +120,17 @@ describe("Regeln", () => {
       // a field the finalised invoices lack: the dry run names them before anything is saved
       const bar = tab.getByRole("region", { name: "Ungespeicherte Änderungen" });
       const requires = tab.getByRole("combobox", { name: "Pflicht beim Finalisieren" });
+      // the row of the required fields (Storno names fields too)
+      const required = tab.locator(".gs-row", { hasText: "Pflicht beim Finalisieren" });
       await requires.fill("Bestellnummer");
       await requires.press("Enter");
       await bar.getByRole("button", { name: "Speichern" }).click();
       await tab.getByText("211 Rechnungen erfüllen diese Einstellungen nicht.").waitFor();
       expect(own.engine.schema.tables.find((t) => t.name === "rechnungen")!.rules.finalise?.requires).toEqual(["ust", "brutto"]);
-      await tab.getByRole("button", { name: "Bestellnummer entfernen" }).click();
+      await required.getByRole("button", { name: "Bestellnummer entfernen" }).click();
 
       // Brutto is no longer required to finalise
-      await tab.getByRole("button", { name: "Brutto entfernen" }).click();
+      await required.getByRole("button", { name: "Brutto entfernen" }).click();
       await bar.waitFor();
       await settled(tab);
       await shoot(tab, "rules-finalise-light-1440");
@@ -145,7 +147,7 @@ describe("Regeln", () => {
           ? route.fulfill({ status: 409, json: { code: "SCHEMA_SCHEMA_ROWS", message: "records would break the new rules" } })
           : route.fallback(),
       );
-      await tab.getByRole("button", { name: "USt entfernen" }).click();
+      await required.getByRole("button", { name: "USt entfernen" }).click();
       await bar.getByRole("button", { name: "Speichern" }).click();
       await tab.getByText("Gespeicherte Datensätze erfüllen diese Regeln nicht. Korrigiere sie zuerst.").waitFor();
       expect(await tab.getByText("inzwischen geändert", { exact: false }).filter({ visible: true }).count()).toBe(0);
