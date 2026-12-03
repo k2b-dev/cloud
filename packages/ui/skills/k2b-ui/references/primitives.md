@@ -194,8 +194,10 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   tabs with it, and no line comes: the way back (`back`) stays and
   carries the head's deeds at its end as their symbols, from the first
   render on (the head itself shows none there), so each deed is there
-  once; room for two and "…". A deed the phone does without is marked
-  `Button drop`, and the app keeps it in its "…" or its foot. Without a
+  once, as square symbols without a frame; room for two and "…". The app
+  marks any more `drop` (`Button`, `Menu`) and keeps them in its "…" or
+  its foot; nothing gives way on its own, and while developing the pane
+  warns of more. Without a
   way back the deeds go with the head. Nothing changes a height, so nothing jumps.
   The server draws the full head and the line unseen and `inert` (no Tab
   stop before any script). While the line shows, its deeds are there to
@@ -1017,7 +1019,8 @@ screens. Compact buttons keep 28 px.
   is off; not for links or the primary action), `type`, `keep`
   (deprecated: head actions stay on the phone by default), `floats` (the head's twin of `Workspace primary`:
   it leaves the head on the phone, where the floating button stands for it), `drop` (drops away on the phone, as a
-  table's column does: a head's deed that the app keeps elsewhere there, such as in its "…" or its foot), `title` (a hint under the pointer, for a button
+  table's column does: a head's deed that the app keeps elsewhere there, such as in its "…" or its foot; `Menu drop` and
+  `Popover drop` as well), `title` (a hint under the pointer, for a button
   whose words give way to its symbol in a narrow place). Without children
   it needs `label`. With children, `label` is its name only where the
   words alone do not say enough, and it begins with the words.

@@ -12,6 +12,8 @@
  * way back stay within reach.
  */
 
+import { DEV } from "solid-js";
+
 const watched = new WeakSet<HTMLElement>();
 /** The phone of v2: every width below 768 px (v2.css, `usePhone`). */
 const phoneQuery = "not all and (min-width: 768px)";
@@ -92,24 +94,75 @@ export const watchHeadScroll = (pane: HTMLElement): (() => void) => {
     };
   };
 
+  /** The sides of the deeds: the head's and the line's, the pane's way back and the line's. */
+  const sides = () =>
+    [
+      [
+        head?.querySelector<HTMLElement>(":scope > .k2-ohead-top > .k2-ohead-end") ?? null,
+        line?.querySelector<HTMLElement>(".k2-ohead-line-end") ?? null,
+      ],
+      [pane.querySelector<HTMLElement>(":scope > .k2-pane-back"), line?.querySelector<HTMLElement>(".k2-ohead-line-back") ?? null],
+    ] as const;
+  /** The same deed on the other side: the same place among its deeds. */
+  const twinOf = (deed: Element) => {
+    for (const [one, other] of sides()) {
+      if (!one || !other) continue;
+      for (const [from, to] of [
+        [one, other],
+        [other, one],
+      ] as const) {
+        const index = deeds(from).indexOf(deed as HTMLElement);
+        if (index >= 0) return deeds(to)[index];
+      }
+    }
+    return undefined;
+  };
+  /**
+   * The deed that has the focus, or whose overlay has it (its menu, its dialog). Where its place goes away while it
+   * holds it (the window turned between the phone and a wider one: the head's deeds give way at the way back, the
+   * line's without one), a browser drops the focus to the page, without a word; its twin takes it instead, at once or
+   * when the overlay gives it back. A focus or a press elsewhere lets it go.
+   */
+  let holder: HTMLElement | undefined;
+  /** Within reach: drawn (`visibility` too, as the line unseen) and in no `inert` part. */
+  const reachable = (deed: HTMLElement) => deed.checkVisibility({ visibilityProperty: true }) && !deed.closest("[inert]");
+  const handOn = () => {
+    const deed = holder;
+    if (!deed?.isConnected || reachable(deed)) return;
+    const focused = document.activeElement;
+    if (focused && focused !== document.body && focused !== deed) return;
+    const twin = twinOf(deed);
+    if (twin && reachable(twin)) twin.focus({ preventScroll: true });
+  };
+
   const settle = () => {
     if (!head || !line) return;
+    // an open overlay keeps every side within reach until it gives the focus back, or closes
+    const overlay = document.activeElement?.closest(overlays) ?? null;
+    const waiting = overlay !== null;
+    hold(overlay);
     if (phone.matches) {
-      // no line, and nothing that waits for one: the head's deeds (unseen there), the way back and the deeds at its end
-      // are all within reach
-      hold(null);
+      // no line, and nothing that waits for one: the head's deeds, the way back and the deeds at its end are all
+      // within reach (v2.css shows the head's or those at the way back's end)
       pane.removeAttribute("data-head-held");
       const end = head.querySelector<HTMLElement>(":scope > .k2-ohead-top > .k2-ohead-end");
       if (end) end.inert = false;
       const back = pane.querySelector<HTMLElement>(":scope > .k2-pane-back");
       if (back) back.inert = false;
       line.inert = back === null;
+      const lineEnd = line.querySelector<HTMLElement>(".k2-ohead-line-end");
+      if (lineEnd) lineEnd.inert = false;
+      if (!waiting) handOn();
+      // room for two deeds and "…" at the way back's end; the app marks more with `drop` and keeps them in its "…"
+      if (DEV && back && lineEnd) {
+        const shown = deeds(lineEnd).filter((deed) => deed.checkVisibility()).length;
+        if (shown > 3)
+          console.warn(
+            `Pane headScrolls: ${shown} deeds at the way back's end on the phone, room for two and "…". Mark the others \`drop\` and keep them in the "…".`,
+          );
+      }
       return;
     }
-    // an open overlay keeps every side within reach until it gives the focus back, or closes
-    const overlay = document.activeElement?.closest(overlays) ?? null;
-    const waiting = overlay !== null;
-    hold(overlay);
     const rolled = pane.hasAttribute("data-head-rolled");
     const back = line.querySelector<HTMLElement>(".k2-ohead-line-back");
     // the line comes within reach before a deed hands it the focus, and leaves it only after
@@ -125,6 +178,7 @@ export const watchHeadScroll = (pane: HTMLElement): (() => void) => {
     if (!rolled && !waiting) line.inert = true;
     // while it waits, a line within reach stays where it is, so an overlay can give the focus back to its deed
     pane.toggleAttribute("data-head-held", waiting && !line.inert);
+    if (!waiting) handOn();
   };
 
   /** Watches the head that stands now, against the part of the column its line covers. */
@@ -175,6 +229,8 @@ export const watchHeadScroll = (pane: HTMLElement): (() => void) => {
     head = null;
     observe();
     settle();
+    // a browser drops the focus of a deed whose place went away while it next draws, after this: look again then
+    requestAnimationFrame(() => requestAnimationFrame(settle));
   };
   phone.addEventListener("change", turned);
   const sizes = new ResizeObserver(observe);
@@ -198,12 +254,25 @@ export const watchHeadScroll = (pane: HTMLElement): (() => void) => {
   scroll.addEventListener("focusin", reveal);
   // the focus came back from an overlay to its deed, or went elsewhere: the change that waited follows, once the
   // overlay has seen its focus arrive (it checks at once, and looks elsewhere if the focus already moved on)
-  const arrived = () => queueMicrotask(settle);
+  const arrived = (event: FocusEvent) => {
+    const target = event.target;
+    if (target instanceof HTMLElement && twinOf(target)) holder = target;
+    else if (!(target instanceof Element && target.closest(overlays))) holder = undefined;
+    queueMicrotask(settle);
+  };
+  // a press elsewhere (on the page itself, which takes no focus event) lets the deed go
+  const pressed = (event: PointerEvent) => {
+    const target = event.target;
+    if (holder && target instanceof Node && !holder.contains(target) && !(target instanceof Element && target.closest(overlays)))
+      holder = undefined;
+  };
   document.addEventListener("focusin", arrived);
+  document.addEventListener("pointerdown", pressed, true);
   pane.setAttribute("data-head-watched", "");
   return () => {
     scroll.removeEventListener("focusin", reveal);
     document.removeEventListener("focusin", arrived);
+    document.removeEventListener("pointerdown", pressed, true);
     phone.removeEventListener("change", turned);
     observer?.disconnect();
     changes.disconnect();

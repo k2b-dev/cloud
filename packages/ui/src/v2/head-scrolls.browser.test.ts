@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
@@ -15,6 +15,16 @@ const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 // `HEAD_SCROLLS_SHOTS=<dir>` also saves pictures of the record at the top and scrolled, on the phone and wide
 const shots = process.env.HEAD_SCROLLS_SHOTS;
 const testCss = "html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}.ti{display:inline-block;width:1em;height:1em}";
+/** For the pictures only: the icon font, as `scripts/v2-preview.ts` draws the recipes (the checks never need it). */
+const icons = () => {
+  const dist = resolve(import.meta.dir, "../../node_modules/@tabler/icons-webfont/dist");
+  if (!shots || !existsSync(resolve(dist, "tabler-icons.min.css"))) return "";
+  const font = readFileSync(resolve(dist, "fonts/tabler-icons.woff2")).toString("base64");
+  return readFileSync(resolve(dist, "tabler-icons.min.css"), "utf8").replace(
+    /@font-face\{[^}]*\}/,
+    `@font-face{font-family:"tabler-icons";font-display:block;src:url(data:font/woff2;base64,${font}) format("woff2")}`,
+  );
+};
 let browser: Browser;
 let client: string;
 let server: { html: string; script: string };
@@ -33,14 +43,20 @@ afterAll(async () => {
   await browser?.close();
 });
 
-type Live = "server" | "render" | "attach" | "sheet" | "dialog" | "split";
+type Live = "server" | "render" | "attach" | "sheet" | "dialog" | "split" | "hydrate" | "room" | "crowded";
+/** What the last page warned of in the console, from its first line on. */
+let warnings: string[] = [];
 const withPage = async (width: number, live: Live, run: (page: Page) => Promise<void>, motion: "reduce" | "no-preference" = "reduce") => {
   const page = await browser.newPage({ viewport: { width, height: 700 }, reducedMotion: motion });
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
+  warnings = [];
+  page.on("console", (message) => {
+    if (message.type() === "warning") warnings.push(message.text());
+  });
   try {
     await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${server.script}<style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root">${server.html}</div></body></html>`,
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${server.script}<style>${css}</style><style>${testCss}${icons()}</style></head><body class="k2-ui"><div id="root">${server.html}</div></body></html>`,
     );
     if (live !== "server") {
       await page.evaluate((live) => {
@@ -451,7 +467,9 @@ const phoneLook = (page: Page) =>
       headDeeds: shown(".k2-ohead > .k2-ohead-top > .k2-ohead-end .k2-btn"),
       // how far the head is gone: its bottom under the column's top while in sight
       headGone: Math.round(scroll.getBoundingClientRect().top - root.querySelector(".k2-ohead")!.getBoundingClientRect().bottom),
-      tabsGone: Math.round(scroll.getBoundingClientRect().top - root.querySelector(".k2-ohead-tabs")!.getBoundingClientRect().bottom),
+      tabsGone: Math.round(
+        scroll.getBoundingClientRect().top - (root.querySelector(".k2-ohead-tabs")?.getBoundingClientRect().bottom ?? 0),
+      ),
       backName: back?.querySelector(".k2-btn")?.getBoundingClientRect().right ?? 0,
     };
   }, pane);
@@ -518,22 +536,27 @@ for (const width of [1440, 390])
           const parts = [
             ...document.querySelectorAll<HTMLElement>(`${pane} ${wide ? ".k2-ohead-line-name" : ".k2-ohead-line-end .k2-btn"}`),
           ].filter((part) => part.checkVisibility());
-          return (
-            parts.length > 0 &&
-            parts.every((part) => {
-              const rect = part.getBoundingClientRect();
-              return document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)?.closest(".k2-ohead-line") !== null;
-            })
-          );
+          const column = document.querySelector<HTMLElement>(`${pane} > .k2-scroll`)!;
+          return {
+            onTop:
+              parts.length > 0 &&
+              parts.every((part) => {
+                const rect = part.getBoundingClientRect();
+                const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+                return hit !== null && part.contains(hit);
+              }),
+            // on the phone the column does without its fade, which would cut them away above it
+            fade: getComputedStyle(column).maskImage !== "none",
+          };
         },
         { pane, wide: width >= 768 },
       );
-      expect(top).toBe(true);
+      expect(top).toEqual({ onTop: true, fade: width >= 768 });
     });
   });
 
 for (const width of [1440, 390])
-  test(`${width}: a deed and a fact that drop away on the phone are there on a wide screen only`, async () => {
+  test(`${width}: deeds (a button, a menu) and a fact that drop away on the phone are there on a wide screen only`, async () => {
     await withPage(width, "split", async (page) => {
       const names = () =>
         page.evaluate(
@@ -544,7 +567,9 @@ for (const width of [1440, 390])
           pane,
         );
       // at the top: the head's deeds; on the phone those at the way back's end, without the one that drops away
-      expect(await names()).toEqual(width < 768 ? ["Laufzettel", "Weitere Aktionen"] : ["Archivieren", "Laufzettel", "Weitere Aktionen"]);
+      expect(await names()).toEqual(
+        width < 768 ? ["Laufzettel", "Weitere Aktionen"] : ["Archivieren", "Später", "Laufzettel", "Weitere Aktionen"],
+      );
     });
     await withPage(width, "render", async (page) => {
       const facts = await page.evaluate(
@@ -573,6 +598,119 @@ test("between the phone and a wide window the line comes and goes as the head st
     await settled(page);
     const names = await reachable(page);
     expect([once(names, "Laufzettel"), once(names, "Weitere Aktionen")]).toEqual([1, 1]);
+  });
+});
+
+/** Waits until the focus stands in `place`; else says where it stands, and whether the head has turned. */
+const focusIn = (page: Page, place: ".k2-ohead" | ".k2-ohead-line") =>
+  page
+    .waitForFunction((place) => document.activeElement?.closest(place) != null, place)
+    .catch(async (error: unknown) => {
+      const now = await page.evaluate(() => ({
+        focus: `${document.activeElement?.tagName} ${(document.activeElement?.textContent ?? "").trim().slice(0, 20)}`,
+        rolled: document.querySelector(".k2-pane[data-head-scrolls]")?.hasAttribute("data-head-rolled"),
+        width: window.innerWidth,
+      }));
+      throw new Error(`the focus is not in ${place}: ${JSON.stringify(now)}`, { cause: error });
+    });
+
+/** The focused deed: its name and its place (the head, the line or its end at the way back, the pane's way back). */
+const focusPlace = (page: Page) =>
+  page.evaluate(() => {
+    const focused = document.activeElement;
+    return {
+      name: (focused?.getAttribute("aria-label") ?? focused?.textContent ?? "").trim(),
+      place: focused?.closest(".k2-ohead-line") ? "line" : focused?.closest(".k2-ohead") ? "head" : "elsewhere",
+    };
+  });
+
+test("narrowed at the top, the deeds at the way back's end are within reach and a deed keeps the focus, both ways", async () => {
+  await withPage(1440, "render", async (page) => {
+    await page.locator(`${pane} .k2-ohead .k2-ohead-end .k2-btn`, { hasText: "Laufzettel" }).focus();
+    await page.setViewportSize({ width: 390, height: 700 });
+    await focusIn(page, ".k2-ohead-line");
+    await settled(page);
+    const phone = await phoneLook(page);
+    expect({ deeds: phone.deeds.length, onTop: phone.onTop, inert: phone.inert }).toEqual({ deeds: 2, onTop: true, inert: false });
+    expect(await focusPlace(page)).toEqual({ name: "Laufzettel", place: "line" });
+    await page.setViewportSize({ width: 1440, height: 700 });
+    await focusIn(page, ".k2-ohead");
+    expect(await focusPlace(page)).toEqual({ name: "Laufzettel", place: "head" });
+  });
+});
+
+test("a deed's menu open while the window narrows stays open or closes; then the deed at the way back's end has the focus", async () => {
+  await withPage(1440, "render", async (page) => {
+    await page.locator(`${pane} .k2-ohead .k2-ohead-end .k2-btn[aria-label='Weitere Aktionen']`).focus();
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.activeElement?.closest("[role='menu']") !== null);
+    await page.setViewportSize({ width: 390, height: 700 });
+    await settled(page);
+    // its deed has gone from the head: the menu may stay open with its entry focused, or close on its own
+    if (await page.evaluate(() => document.activeElement?.getAttribute("role") === "menuitem")) await page.keyboard.press("Escape");
+    await focusIn(page, ".k2-ohead-line");
+    expect(await focusPlace(page)).toEqual({ name: "Weitere Aktionen", place: "line" });
+  });
+});
+
+test("without a way back, a deed of the line that has the focus hands it to the head's when the window narrows", async () => {
+  await withPage(1440, "dialog", async (page) => {
+    await scrollTo(page, 400);
+    await rolledNow(page, true);
+    await page.locator(`${pane} .k2-ohead-line-end .k2-btn`, { hasText: "Stornieren" }).focus();
+    await page.setViewportSize({ width: 390, height: 700 });
+    await focusIn(page, ".k2-ohead");
+    expect(await focusPlace(page)).toEqual({ name: "Stornieren", place: "head" });
+  });
+});
+
+test('390: two deeds with words and "…" fit the way back\'s end as square symbols, and a long way back ends before them', async () => {
+  await withPage(390, "room", async (page) => {
+    const found = await page.evaluate((pane) => {
+      const root = document.querySelector<HTMLElement>(pane)!;
+      const back = root.querySelector<HTMLElement>(":scope > .k2-pane-back")!;
+      const name = back.querySelector<HTMLElement>(".k2-btn")!.getBoundingClientRect();
+      const deeds = [...root.querySelectorAll<HTMLElement>(".k2-ohead-line-end .k2-btn")].filter((deed) => deed.checkVisibility());
+      const boxes = deeds.map((deed) => deed.getBoundingClientRect());
+      return {
+        count: deeds.length,
+        square: boxes.every((box) => Math.round(box.width) === Math.round(box.height)),
+        frameless: deeds.every((deed) => {
+          const style = getComputedStyle(deed);
+          return style.borderTopColor === "rgba(0, 0, 0, 0)" && style.backgroundColor === "rgba(0, 0, 0, 0)";
+        }),
+        nameEndsBefore: name.right <= Math.min(...boxes.map((box) => box.left)) + 0.5,
+        inRow: boxes.every((box) => box.right <= back.getBoundingClientRect().right + 0.5),
+      };
+    }, pane);
+    expect(found).toEqual({ count: 3, square: true, frameless: true, nameEndsBefore: true, inRow: true });
+  });
+});
+
+test("390: more deeds at the way back's end than its room is warned of while developing, and each still answers", async () => {
+  await withPage(390, "crowded", async (page) => {
+    await scrollTo(page, 10);
+    await settled(page);
+    expect((await phoneLook(page)).onTop).toBe(true);
+  });
+  expect(warnings.some((warning) => warning.startsWith("Pane headScrolls: 4 deeds"))).toBe(true);
+});
+
+// the recipe's facts hold a link (JSX): read twice, it was made twice on the server, and hydration broke
+test("390: the server's page hydrates with the deeds at the way back's end, and they come within reach", async () => {
+  await withPage(390, "hydrate", async (page) => {
+    const found = await phoneLook(page);
+    expect({ line: found.line, headDeeds: found.headDeeds, deeds: found.deeds.length, onTop: found.onTop, inert: found.inert }).toEqual({
+      line: 0,
+      headDeeds: 0,
+      deeds: 2,
+      onTop: true,
+      inert: false,
+    });
+    // the head is the page's heading once, and its deeds are there once
+    expect(await page.getByRole("heading", { level: 1 }).allTextContents()).toEqual(["Einlieferung EL-2611-00038"]);
+    const names = await reachable(page);
+    expect([once(names, "Laufzettel"), once(names, "Weitere Aktionen"), once(names, "Einlieferungen")]).toEqual([1, 1, 1]);
   });
 });
 

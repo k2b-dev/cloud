@@ -1624,10 +1624,12 @@ const RecordBlock = (props: RecordHeadProps) => {
   // own deeds, once.
   const problem = resolveChildren(() => props.problem);
   const tabs = resolveChildren(() => props.tabs);
+  // The facts are read once as well: a fact's value can be JSX (a link), which each read of the prop would make anew.
+  const facts = createMemo(() => props.facts);
   return (
     <>
-      <Show when={scrolls}>{(scrolls) => <RecordHeadLine {...props} problem={problem()} back={scrolls().back()} />}</Show>
-      <RecordHeadBlock {...props} problem={problem()} tabs={tabs()} tabsAfter={scrolls !== undefined} />
+      <Show when={scrolls}>{(scrolls) => <RecordHeadLine {...props} facts={facts()} problem={problem()} back={scrolls().back()} />}</Show>
+      <RecordHeadBlock {...props} facts={facts()} problem={problem()} tabs={tabs()} tabsAfter={scrolls !== undefined} />
       <Show when={scrolls && tabs()}>
         <div class="k2-ohead-tabs" data-sticks="">
           {tabs()}

@@ -1,4 +1,4 @@
-import { render } from "solid-js/web";
+import { hydrate, render } from "solid-js/web";
 import DeliveryRecord from "../skills/k2b-ui/recipes/record-scroll";
 import { attachWorkspaces, Button, Dialog, List, Menu, Pane, RecordHead, Row, Workspace } from "../src/v2";
 
@@ -8,16 +8,54 @@ declare global {
     /**
      * `render`: an island that Solid makes in the browser; `attach`: a server page that only attaches its workspace;
      * `sheet`: a phone's sheet that asks for a head that scrolls away, which it does not take; `dialog`: a record whose
-     * deed opens a dialog; `split`: a record beside its list, with its way back, as a list and its detail stand.
+     * deed opens a dialog; `split`: a record beside its list, with its way back, as a list and its detail stand;
+     * `hydrate`: the server's page hydrated; `room` and `crowded`: a long way back with two deeds with words and "…",
+     * or one more than its room.
      */
-    __headLive: "render" | "attach" | "sheet" | "dialog" | "split";
+    __headLive: "render" | "attach" | "sheet" | "dialog" | "split" | "hydrate" | "room" | "crowded";
   }
 }
 
 // The recipe of src/v2/head-scrolls.browser.test.ts made live: made anew by Solid in the browser, or the server's page attached.
 const root = document.getElementById("root");
 if (!root) throw new Error("head-scrolls: #root is missing");
-if (window.__headLive === "render") {
+/** A record with a long way back and deeds with words: two and "…", or `crowded` one more. */
+const Crowded = (props: { crowded: boolean }) => (
+  <Workspace>
+    <Pane
+      detail
+      headScrolls
+      label="Einlieferung EL-2611-00038"
+      back={{ label: "Einlieferungen der Kundin Erika Brandl aus dem Lager Nord", href: "#einlieferungen" }}
+      head={
+        <RecordHead
+          name="Einlieferung EL-2611-00038"
+          facts={[{ label: "Stand", value: "Teilweise im Verkauf" }]}
+          actions={
+            <>
+              <Button icon="printer">Laufzettel</Button>
+              <Button icon="tag">Etiketten</Button>
+              {props.crowded && <Button icon="mail">Kundin schreiben</Button>}
+              <Menu label="Weitere Aktionen" items={[{ label: "Stornieren", icon: "x" }]} />
+            </>
+          }
+        />
+      }
+    >
+      <List label="Listen">
+        {Array.from({ length: 30 }, (_, index) => (
+          <Row lines={[`BR4${index}`, "Fertig"]} />
+        ))}
+      </List>
+    </Pane>
+  </Workspace>
+);
+
+if (window.__headLive === "hydrate") hydrate(() => <DeliveryRecord />, root);
+else if (window.__headLive === "room" || window.__headLive === "crowded") {
+  root.replaceChildren();
+  render(() => <Crowded crowded={window.__headLive === "crowded"} />, root);
+} else if (window.__headLive === "render") {
   root.replaceChildren();
   render(() => <DeliveryRecord />, root);
 } else if (window.__headLive === "dialog") {
@@ -78,6 +116,7 @@ if (window.__headLive === "render") {
                     <Button icon="archive" drop>
                       Archivieren
                     </Button>
+                    <Menu icon="clock" label="Später" drop items={[{ label: "Morgen", icon: "sun" }]} />
                     <Button icon="printer">Laufzettel</Button>
                     <Menu label="Weitere Aktionen" items={[{ label: "Stornieren", icon: "x" }]} />
                   </>

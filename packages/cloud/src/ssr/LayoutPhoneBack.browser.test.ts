@@ -22,15 +22,32 @@ const rail = await import("../services/rail-snapshot");
 const settings = await import("../server/middleware/settings");
 const consent = await import("./panel-consent");
 const { defaultRailPreferences } = await import("../contracts/rail-preferences");
-const { Bar, Pane, Text, Workspace } = await import("@k2b/ui/v2");
+const { Bar, Button, Menu, Pane, RecordHead, Text, Workspace } = await import("@k2b/ui/v2");
 const spies = [
   spyOn(rail, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
   spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
   spyOn(consent, "preloadPanelConsent").mockResolvedValue(undefined),
 ];
 
+/**
+ * A record whose head scrolls away (`Pane headScrolls`), as a detail beside its list: on the phone its way back carries
+ * the head's deeds at its end; one deed drops away there (`drop`).
+ */
+const record = () =>
+  createComponent(RecordHead, {
+    name: "Angebot Eichenplatten",
+    facts: [{ label: "Stand", value: "offen" }],
+    get actions() {
+      return [
+        createComponent(Button, { icon: "archive", drop: true, children: "Archivieren" }),
+        createComponent(Button, { icon: "printer", children: "Laufzettel" }),
+        createComponent(Menu, { label: "Weitere Aktionen", items: [{ label: "Löschen", icon: "trash" }] }),
+      ];
+    },
+  });
+
 /** Mail's mailbox on v2: the list and, when `open`, a conversation with its way back to the list named `list`. */
-const workspace = (open: boolean, list: string) =>
+const workspace = (open: boolean, list: string, scrolls = false) =>
   createComponent(Workspace, {
     get head() {
       return createComponent(Bar, { start: "Alle · Handlungsbedarf" });
@@ -48,10 +65,11 @@ const workspace = (open: boolean, list: string) =>
             open &&
               createComponent(Pane, {
                 detail: true,
+                headScrolls: scrolls,
                 label: "Nachricht",
                 back: { label: list, href: "/app/phone" },
                 get head() {
-                  return createComponent(Bar, { start: "Angebot Eichenplatten" });
+                  return scrolls ? record() : createComponent(Bar, { start: "Angebot Eichenplatten" });
                 },
                 get children() {
                   return createComponent(Text, { children: "Guten Tag Frau Solberg" });
@@ -92,7 +110,7 @@ const server = new Hono<Env>()
               ? [{ title: "Projekte", href: "/app/phone/projects" }, { title: "Posteingang" }]
               : [{ title: "Start", href: "/" }, { title: "Mail", href: "/app/phone" }, { title: "Kontakt" }],
           get children() {
-            return workspace(c.req.query("open") === "1", c.req.query("list") ?? "Posteingang");
+            return workspace(c.req.query("open") === "1", c.req.query("list") ?? "Posteingang", c.req.query("record") === "1");
           },
         }),
     ),
@@ -111,11 +129,16 @@ afterAll(async () => {
   for (const spy of spies) spy.mockRestore();
 });
 
-type Shell = { open?: boolean; list?: string; trail?: "up"; banner?: boolean; width?: number };
+type Shell = { open?: boolean; list?: string; trail?: "up"; banner?: boolean; width?: number; record?: boolean };
 
 /** The real page from Layout's server HTML with the global stylesheet; `banner` adds one below the bar, as Layout's warnings stand. */
-const open = async ({ open = true, list, trail, banner = false, width = 390 }: Shell): Promise<Page> => {
-  const query = new URLSearchParams({ open: open ? "1" : "0", ...(list ? { list } : {}), ...(trail ? { trail } : {}) });
+const open = async ({ open = true, list, trail, banner = false, width = 390, record = false }: Shell): Promise<Page> => {
+  const query = new URLSearchParams({
+    open: open ? "1" : "0",
+    ...(list ? { list } : {}),
+    ...(trail ? { trail } : {}),
+    ...(record ? { record: "1" } : {}),
+  });
   const response = await server.request(`/app/phone?${query}`);
   expect(response.status).toBe(200);
   let html = await response.text();
@@ -263,6 +286,41 @@ test("a v2 list page shows the app's name, search and the app menu in the phone 
     expect(await page.locator(".layout-header-title").textContent()).toBe("Mail");
     expect(title && title.y + title.height <= 46).toBe(true);
     expect(await barRow(page)).toEqual(["Search at 314", "Open apps at 350"]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("a record whose head scrolls away keeps its way back, with the head's deeds at its end before the bar's controls", async () => {
+  const page = await open({ record: true });
+  try {
+    // alive, the page's watcher keeps those deeds within reach (pane-head-scroll.ts); this page runs no script
+    await page.evaluate(() => {
+      for (const line of document.querySelectorAll<HTMLElement>(".k2-ohead-line")) line.inert = false;
+    });
+    // one row: the way back, the deeds as symbols (not the one that drops away), then the bar's controls, each
+    // reached by a tap on it and none running into the next
+    expect(await barRow(page)).toEqual([
+      "Posteingang at 8",
+      "Laufzettel at 192",
+      "Weitere Aktionen at 234",
+      "Search at 314",
+      "Open apps at 350",
+    ]);
+    const room = await page.evaluate(() => {
+      const back = document.querySelector('[data-k2-part="Back"]')!;
+      const deeds = Array.from(document.querySelectorAll(".k2-ohead-line-end .k2-btn"), (deed) => deed.getBoundingClientRect()).filter(
+        (box) => box.width > 0,
+      );
+      const end = back.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(back).paddingRight);
+      const row = back.getBoundingClientRect();
+      return {
+        nameEndsBeforeDeeds: end <= Math.min(...deeds.map((box) => box.left)),
+        deedsInRow: deeds.every((box) => box.top >= row.top && box.bottom <= row.bottom),
+      };
+    });
+    expect(room).toEqual({ nameEndsBeforeDeeds: true, deedsInRow: true });
+    if (process.env.CLOUD_SHELL_SHOTS) await page.screenshot({ path: resolve(process.env.CLOUD_SHELL_SHOTS, "record-390.png") });
   } finally {
     await page.close();
   }

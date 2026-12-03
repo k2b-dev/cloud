@@ -155,6 +155,8 @@ export type TriggerProps = {
    * floating button stands for it, so the head lets it go there. As `Button floats`.
    */
   floats?: boolean;
+  /** Drops away on the phone, where the app keeps it elsewhere, such as in its foot. As `Button drop`. */
+  drop?: boolean;
 } & (
   | {
       /** The words on the button; a chevron follows them. */
@@ -573,6 +575,7 @@ const MenuRoot = (incoming: MenuRootProps) => {
         data-icon-only={iconOnly() ? "" : undefined}
         data-menu={iconOnly() ? undefined : ""}
         data-floats={props.floats ? "" : undefined}
+        data-drop={props.drop ? "" : undefined}
         data-hosted={props.hosted ? "" : undefined}
         aria-label={iconOnly() ? name() : undefined}
         title={iconOnly() ? name() : undefined}

@@ -8558,7 +8558,7 @@
   .k2-ui .k2-pane[data-head-scrolls] {
     --k2-head-line: var(--k2-h-tabs);
     --k2-head-stick: 0px;
-    /* the deeds at the way back's end: two symbols and "…" */
+    /* the deeds at the way back's end: two symbols and "…" (pane-head-scroll.ts warns of more while developing) */
     --k2-back-deeds: calc(3 * var(--k2-h-control) + 2 * 6px);
   }
   .k2-ui .k2-pane[data-head-scrolls] > .k2-scroll,
@@ -8593,6 +8593,24 @@
   }
   .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end {
     pointer-events: auto;
+  }
+  /* at the way back's end every deed is a symbol without a frame, as the "…" beside it: one look for one role */
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end .k2-btn {
+    background: transparent;
+  }
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end .k2-btn:not(:focus-visible) {
+    border-color: transparent;
+  }
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end .k2-btn:not([aria-pressed="true"]) {
+    color: var(--k2-muted);
+  }
+  /* and square, as an icon button: its words stay its name, a menu's chevron goes, so two deeds and "…" fit the room */
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end .k2-btn:has(> .k2-icon:first-child) {
+    width: var(--k2-h-control);
+    padding: 0;
+  }
+  .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead-line > .k2-ohead-line-end .k2-btn:has(> .k2-icon:first-child) > .k2-icon:not(:first-child) {
+    display: none;
   }
   .k2-ui .k2-pane[data-head-scrolls]:has(> .k2-pane-back) > .k2-scroll > [data-slot="head"] > .k2-ohead > .k2-ohead-top > .k2-ohead-end {
     display: none;
