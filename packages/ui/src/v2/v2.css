@@ -10908,6 +10908,16 @@
   .k2-ui .k2-ws-main:has(> .k2-split > .k2-pane[data-detail]) > [data-slot="top"] {
     display: none;
   }
+  /* ... and while a detail is the page, its own column scrolls again, as without a top: its way back stays, and its
+     head scrolls away with that column (`Pane headScrolls` watches it) */
+  .k2-ui .k2-ws-main:has(> .k2-slot:where([data-slot="top"])):has(> .k2-split > .k2-pane[data-detail]) {
+    overflow: hidden;
+  }
+  .k2-ui .k2-ws-main:has(> .k2-slot:where([data-slot="top"])):has(> .k2-split > .k2-pane[data-detail]) > .k2-split {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden auto;
+  }
   .k2-ui .k2-split > .k2-seam {
     width: auto;
     height: 1px;
