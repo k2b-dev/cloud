@@ -635,17 +635,18 @@ const MenuRoot = (incoming: MenuRootProps) => {
   const items = (): readonly MenuEntry[] => {
     const folded = fold && trigger && fold.host() === trigger ? fold.entries() : [];
     const all: readonly MenuEntry[] = folded.length ? [...folded, "separator", ...props.items] : props.items;
-    return columns() === undefined ? all : inSections(all);
+    // the menu's own `columns`, not the count the window has room for: a resize changes only the layout and the rows,
+    // so every entry keeps its element and the focus stays
+    return asked() === 0 ? all : inSections(all);
   };
   const [align, setAlign] = createSignal<"start" | "end">("end");
   // Where the popup opens, as plain reads: the behaviour reads these props from its key handlers, outside any owner,
   // and a condition written in the JSX would make a memo there on every read.
-  // sections side by side: 2 to 4 columns, else one
   // sections side by side: 2 to 4 columns, as many as the window has room for when the menu opens, else one
   const [room, setRoom] = createSignal(Number.POSITIVE_INFINITY);
+  const asked = () => (props.columns && props.columns >= 2 ? Math.min(4, Math.round(props.columns)) : 0);
   const columns = () => {
-    const asked = props.columns && props.columns >= 2 ? Math.min(4, Math.round(props.columns)) : 0;
-    const fit = Math.min(asked, columnsIn(room()));
+    const fit = Math.min(asked(), columnsIn(room()));
     return fit >= 2 ? fit : undefined;
   };
   const popup = () =>

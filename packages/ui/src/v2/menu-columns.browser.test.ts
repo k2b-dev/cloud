@@ -230,3 +230,32 @@ test("a bar's folded buttons stand in the columns as a section of their own, not
     expect((await groups(page)).map((group) => group.row)).toEqual(["0", "0", "1"]);
   });
 });
+
+test("a window that takes the columns away and gives them back keeps every entry's element and the focus", async () => {
+  await withPage(
+    async (page) => {
+      await open(page, "Mehr im Kasten");
+      const entry = page.getByRole("menuitem", { name: "Duplizieren" });
+      await entry.focus();
+      await entry.evaluate((element) => {
+        Reflect.set(window, "__entry", element);
+      });
+      const same = () =>
+        page.evaluate(() => {
+          const element: unknown = Reflect.get(window, "__entry");
+          return element instanceof HTMLElement && element.isConnected && document.activeElement === element;
+        });
+      for (const [width, columns] of [
+        [430, null],
+        [440, "2"],
+        [430, null],
+      ] as const) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.waitForFunction((want) => document.querySelector(".k2-menu")?.getAttribute("data-columns") === want, columns);
+        await settled(page);
+        expect(await same()).toBe(true);
+      }
+    },
+    { width: 440 },
+  );
+});
