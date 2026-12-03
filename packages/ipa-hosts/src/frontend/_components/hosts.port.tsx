@@ -437,67 +437,6 @@ export const EmptyMirror = (props: { ctx: PortContext; schedule: string; actions
   </div>
 );
 
-/** The head of an open record: its sign, name, line and deeds, its three figures and its one problem. */
-export const RecordHead = (props: {
-  ctx: PortContext;
-  icon: string;
-  group?: boolean;
-  name: JSX.Element;
-  copy?: JSX.Element;
-  meta: string;
-  /** The edit deed with its words, and the same as its symbol for a narrow record. */
-  edit: JSX.Element;
-  editIcon: JSX.Element;
-  deeds: JSX.Element;
-  close: JSX.Element;
-  figures: { label: string; value: number; warn?: boolean }[];
-  problem?: { title: string; text: string };
-}) => (
-  <div class="ih-bhead">
-    <div class="ih-top">
-      <span class="ih-sg" data-group={props.group ? "" : undefined}>
-        <I name={props.icon} />
-      </span>
-      <div class="ih-who">
-        <h1>
-          <span class="ih-t">{props.name}</span>
-          <Show when={props.copy}>
-            <span class="ih-cpy">{props.copy}</span>
-          </Show>
-        </h1>
-        <div class="ih-meta">{props.meta}</div>
-      </div>
-      <div class="ih-acts">
-        <span class="ih-ew">{props.edit}</span>
-        <span class="ih-en">{props.editIcon}</span>
-        {props.deeds}
-        <span class="ih-close">{props.close}</span>
-      </div>
-    </div>
-    <dl class="ih-bfig">
-      <For each={props.figures}>
-        {(figure) => (
-          <div>
-            <dt>{figure.label}</dt>
-            <dd data-warn={figure.warn ? "" : undefined}>{props.ctx.number(figure.value)}</dd>
-          </div>
-        )}
-      </For>
-    </dl>
-    <Show when={props.problem}>
-      {(problem) => (
-        <div class="ih-prob">
-          <I name="key-off" />
-          <div>
-            {problem().title}
-            <span>{problem().text}</span>
-          </div>
-        </div>
-      )}
-    </Show>
-  </div>
-);
-
 /** An open host's sections: its facts, its groups, its MAC addresses and keys, and where the mirror comes from. */
 export const HostBody = (props: {
   ctx: PortContext;
