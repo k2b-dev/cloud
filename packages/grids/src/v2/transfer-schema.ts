@@ -2,6 +2,9 @@ import { createIndexes } from "@k2b/cloud/services/migration-ddl";
 import type { SQL } from "bun";
 
 export async function defineTransferSchema(db: SQL): Promise<void> {
+  await db`CREATE TABLE IF NOT EXISTS grids.v2_transfer_owners (
+    owner text PRIMARY KEY, last_served_at timestamptz NOT NULL DEFAULT 'epoch'
+  )`.simple();
   await db`
     CREATE TABLE IF NOT EXISTS grids.v2_transfers (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -22,6 +25,10 @@ export async function defineTransferSchema(db: SQL): Promise<void> {
       status text NOT NULL CHECK (status IN ('uploading','queued','running','ready','failed','cancelled','expired')),
       stage text NOT NULL DEFAULT 'upload' CHECK (stage IN ('upload','snapshot','validate','install','publish','done')),
       attempt integer NOT NULL DEFAULT 1,
+      recoveries integer NOT NULL DEFAULT 0,
+      reserved_bytes bigint NOT NULL,
+      dispatched_at timestamptz,
+      queue_failed_at timestamptz,
       checks jsonb NOT NULL DEFAULT '[]',
       error text,
       candidate text,
@@ -32,6 +39,7 @@ export async function defineTransferSchema(db: SQL): Promise<void> {
       UNIQUE(owner,request_key)
     )
   `.simple();
+  await createIndexes(db, "grids.v2_transfer_owners", [{ name: "v2_transfer_owners_fair", definition: "(last_served_at,owner)" }]);
   await db`
     CREATE TABLE IF NOT EXISTS grids.v2_transfer_chunks (
       transfer_id uuid NOT NULL REFERENCES grids.v2_transfers(id) ON DELETE CASCADE,
@@ -45,5 +53,6 @@ export async function defineTransferSchema(db: SQL): Promise<void> {
     { name: "v2_transfers_pending", definition: "(updated_at,id) WHERE status IN ('queued','running')" },
     { name: "v2_transfers_owner", definition: "(owner,created_at DESC,id DESC)" },
     { name: "v2_transfers_expiry", definition: "(expires_at,id) WHERE status <> 'expired'" },
+    { name: "v2_transfers_owner_pending", definition: "(owner,created_at,id) WHERE status IN ('uploading','queued','running')" },
   ]);
 }

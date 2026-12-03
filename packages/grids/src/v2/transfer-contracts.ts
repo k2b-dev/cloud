@@ -4,6 +4,9 @@ import { z } from "zod";
 export const TRANSFER_CHUNK_BYTES = 1_048_576;
 /** Transfers keep their files for seven days, matching the job queue's recovery window. */
 export const TRANSFER_KEEP_MS = 7 * 24 * 60 * 60_000;
+/** One upload and one download slot, each reserving at most one base budget per owner. */
+export const TRANSFER_OWNER_SLOTS = 2;
+export const TRANSFER_MAX_RECOVERIES = 3;
 export const TransferSchema = z.object({
   id: z.string().uuid(),
   kind: z.enum(["export", "import"]),

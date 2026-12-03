@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
-import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { sql } from "@k2b/cloud";
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn } from "bun:test";
+import { resolve } from "node:path";
+import { bindProcessSync, getProcessSync, sql, unbindProcessSync } from "@k2b/cloud";
 import type { User } from "@k2b/cloud/contracts";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
@@ -18,6 +19,7 @@ import { testUuid } from "../integration-test-utils";
 import { startGridsTestSync } from "../sync-test-utils";
 import { type BaseCaller, grantBaseAccess, revokeBaseAccess } from "./access";
 import { createBase, deleteBase, openBase } from "./bases";
+import { PlatformHost } from "./platform-store";
 import { TRANSFER_CHUNK_BYTES } from "./transfer-contracts";
 import { checkTransferFile } from "./transfer-file";
 import { reconcileTransfers, runTransfer, startV2Transfers, stopV2Transfers, submitTransfer } from "./transfer-jobs";
@@ -78,10 +80,12 @@ describe("Grids v2 transfers", () => {
   const ben = person(testUuid(), "Ben");
   const caller = actor(anna);
   const created: string[] = [];
+  const previousAppDir = process.env.APP_DIR;
 
   beforeAll(async () => {
     if (!testInfra.database || !testInfra.rsql || !testInfra.valkey || !testInfra.nats) return;
     database = await useMigratedDatabase("grids_v2_transfers");
+    process.env.APP_DIR = resolve(import.meta.dir, "../..");
     clearProcessApplicationId();
     bindProcessApplicationId("grids");
     const url = new URL(requireInfraUrl("rsql"));
@@ -93,11 +97,19 @@ describe("Grids v2 transfers", () => {
     for (const user of [anna, ben])
       await sql`INSERT INTO auth.users(id,uid,provider,profile,display_name) VALUES(${user.id}::uuid,${user.uid},'local','user',${user.displayName})`;
   }, 120_000);
+  afterEach(async () => {
+    await stopV2Transfers();
+    if (!database) return;
+    await sql`DELETE FROM grids.v2_transfer_chunks`;
+    await sql`UPDATE grids.v2_transfers SET status='expired',reserved_bytes=0,dispatched_at=NULL`;
+  });
   afterAll(async () => {
     await stopV2Transfers();
     if (database) for (const id of created) await deleteBase(id, caller).catch(() => undefined);
     await stopSync?.();
     clearProcessApplicationId();
+    if (previousAppDir === undefined) delete process.env.APP_DIR;
+    else process.env.APP_DIR = previousAppDir;
     await database?.drop();
   });
 
@@ -152,6 +164,11 @@ describe("Grids v2 transfers", () => {
       const result = await getTransfer(imported.id, caller);
       if (!result.ok || !result.data.baseId) throw new Error(JSON.stringify(result));
       expect(result.data.status).toBe("ready");
+      const [input] = await sql<
+        { n: number }[]
+      >`SELECT count(*)::int AS n FROM grids.v2_transfer_chunks WHERE transfer_id=${imported.id}::uuid AND side='input'`;
+      expect(input?.n).toBe(0);
+      expect(Number((await loadTransfer(imported.id))?.reserved_bytes)).toBe(0);
       created.push(result.data.baseId);
       const opened = await openBase(result.data.baseId, caller, "read");
       if (!opened.ok) throw new Error(opened.error.message);
@@ -205,21 +222,27 @@ describe("Grids v2 transfers", () => {
 
   transferTest("expired files are cleaned atomically with a frozen cutoff, while a promoted base stays readable", async () => {
     const source = await fixture();
+    const exported = await createTransfer({ kind: "export", key: testUuid(), baseId: source.id }, caller);
+    if (!exported.ok) throw new Error(exported.error.message);
+    await runTransfer(exported.data.id, 1, context());
+    expect((await loadTransfer(exported.data.id))?.output_chunks).toBeGreaterThan(0);
     const imported = await beginImport(await source.base.store.exportFile());
     await runTransfer(imported.id, 1, context());
     const ready = await getTransfer(imported.id, caller);
     if (!ready.ok || !ready.data.baseId) throw new Error("Import did not publish");
     created.push(ready.data.baseId);
     const expires = new Date("2020-06-01T10:00:00.000Z");
-    await sql`UPDATE grids.v2_transfers SET expires_at=${expires} WHERE id=${imported.id}::uuid`;
+    await sql`UPDATE grids.v2_transfers SET expires_at=${expires} WHERE id IN (${imported.id}::uuid,${exported.data.id}::uuid)`;
     await reconcileTransfers(new AbortController().signal, new Date("2020-06-01T10:00:00.001Z"));
     const expired = await getTransfer(imported.id, caller);
     expect(expired.ok && expired.data.status).toBe("expired");
     expect(expired.ok && expired.data.baseId).toBe(ready.data.baseId);
     const [chunks] = await sql<
       { n: number }[]
-    >`SELECT count(*)::int AS n FROM grids.v2_transfer_chunks WHERE transfer_id=${imported.id}::uuid`;
+    >`SELECT count(*)::int AS n FROM grids.v2_transfer_chunks WHERE transfer_id IN (${imported.id}::uuid,${exported.data.id}::uuid)`;
     expect(chunks?.n).toBe(0);
+    expect((await loadTransfer(exported.data.id))?.status).toBe("expired");
+    expect(Number((await loadTransfer(exported.data.id))?.reserved_bytes)).toBe(0);
     expect((await retryTransfer(imported.id, caller)).ok).toBe(false);
     expect((await openBase(ready.data.baseId, caller, "read")).ok).toBe(true);
   });
@@ -246,7 +269,7 @@ describe("Grids v2 transfers", () => {
       try {
         expect((await reader.read()).value?.byteLength).toBe(TRANSFER_CHUNK_BYTES);
         await revokeBaseAccess({ baseId: source.id, accessId: grant.data.id, caller });
-        // One prefetched chunk may already be buffered; subsequent pulls must check current grants.
+        // Every demand-driven pull checks current grants.
         await expect(async () => {
           while (!(await reader.read()).done) {}
         }).toThrow("transfer_artifact_missing");
@@ -334,6 +357,34 @@ describe("Grids v2 transfers", () => {
     if (ready.ok && ready.data.baseId) created.push(ready.data.baseId);
   });
 
+  transferTest("a broken publication candidate resets to validation and retry rebuilds the retained upload", async () => {
+    const source = await fixture();
+    const imported = await beginImport(await source.base.store.exportFile());
+    await runTransfer(
+      imported.id,
+      1,
+      context(async () => {
+        if ((await loadTransfer(imported.id))?.stage === "publish") await cancelTransfer(imported.id, caller);
+      }),
+    );
+    const cancelled = await loadTransfer(imported.id);
+    if (!cancelled?.candidate) throw new Error("No private candidate");
+    // Break the candidate after a stopped publication; the original upload remains sound.
+    const host = new PlatformHost(async () => Number(cancelled.max_bytes));
+    await (await host.open(cancelled.candidate)).transaction([{ sql: "DELETE FROM grids_meta WHERE key='schema'" }]);
+    expect((await retryTransfer(imported.id, caller)).ok).toBe(true);
+    await runTransfer(imported.id, 2, context());
+    const failed = await loadTransfer(imported.id);
+    expect(failed?.status).toBe("failed");
+    expect(failed?.stage).toBe("validate");
+    expect(failed?.candidate).toBeNull();
+    expect((await retryTransfer(imported.id, caller)).ok).toBe(true);
+    await runTransfer(imported.id, 3, context());
+    const ready = await getTransfer(imported.id, caller);
+    expect(ready.ok && ready.data.status).toBe("ready");
+    if (ready.ok && ready.data.baseId) created.push(ready.data.baseId);
+  });
+
   transferTest("source revocation blocks export processing and downloads, while listing stays one SQL statement", async () => {
     const source = await fixture();
     const grant = await grantBaseAccess({ baseId: source.id, principal: { type: "user", userId: ben.id }, permission: "read", caller });
@@ -356,6 +407,158 @@ describe("Grids v2 transfers", () => {
       ).toBe(1);
     } finally {
       await meter.close();
+    }
+  });
+
+  transferTest("polling, upload chunks and demand-driven download pulls have pinned SQL costs", async () => {
+    const source = await fixture();
+    const file = await source.base.store.exportFile();
+    const upload = await createTransfer(
+      { kind: "import", key: testUuid(), name: "Meter", fileName: "meter.sqlite", bytes: file.byteLength },
+      caller,
+    );
+    const exported = await createTransfer({ kind: "export", key: testUuid(), baseId: source.id }, caller);
+    if (!upload.ok || !exported.ok) throw new Error("No metered transfers");
+    await runTransfer(exported.data.id, 1, context());
+    const meter = await meterSql();
+    try {
+      expect(
+        (
+          await meter.during(async () => {
+            expect((await getTransfer(exported.data.id, caller)).ok).toBe(true);
+          })
+        ).length,
+      ).toBe(2);
+      expect(
+        (
+          await meter.during(async () => {
+            expect((await uploadTransferChunk(upload.data.id, 0, file, caller)).ok).toBe(true);
+          })
+        ).length,
+      ).toBe(6);
+      const download = await downloadTransfer(exported.data.id, caller, new AbortController().signal);
+      if (!download.ok) throw new Error(download.error.message);
+      const reader = download.data.body.getReader();
+      try {
+        expect(
+          (
+            await meter.during(async () => {
+              expect((await reader.read()).done).toBe(false);
+            })
+          ).length,
+        ).toBe(1);
+      } finally {
+        await reader.cancel();
+        reader.releaseLock();
+      }
+    } finally {
+      await meter.close();
+    }
+  });
+
+  transferTest("an owner has two open slots and a two-base artifact budget; other owners keep their slots", async () => {
+    const create = (user: BaseCaller, bytes = 512) =>
+      createTransfer({ kind: "import", key: testUuid(), name: "Budget", fileName: "budget.sqlite", bytes }, user);
+    const results = await Promise.all([create(caller), create(caller), create(caller)]);
+    expect(results.filter((r) => r.ok)).toHaveLength(2);
+    expect(results.find((r) => !r.ok)?.error?.code).toBe("TRANSFER_BUSY");
+    const full = [await create(actor(ben), 1024 ** 3), await create(actor(ben), 1024 ** 3)];
+    expect(full.every((r) => r.ok)).toBe(true);
+    for (const result of results) if (result.ok) await cancelTransfer(result.data.id, caller);
+    for (const result of full) if (result.ok) await cancelTransfer(result.data.id, actor(ben));
+    // Cancelled files keep their reservation even though no open slot is occupied.
+    expect((await create(actor(ben))).ok).toBe(false);
+  });
+
+  transferTest("dispatch serves another owner before the first owner's second job", async () => {
+    const source = await fixture();
+    const grant = await grantBaseAccess({ baseId: source.id, principal: { type: "user", userId: ben.id }, permission: "read", caller });
+    if (!grant.ok) throw new Error(grant.error.message);
+    const a = await createTransfer({ kind: "export", key: testUuid(), baseId: source.id }, caller);
+    const b = await createTransfer({ kind: "export", key: testUuid(), baseId: source.id }, caller);
+    const other = await createTransfer({ kind: "export", key: testUuid(), baseId: source.id }, actor(ben));
+    if (!a.ok || !b.ok || !other.ok) throw new Error("No fair queue fixture");
+    // Both owners start this test with the same scheduler position.
+    await sql`UPDATE grids.v2_transfer_owners SET last_served_at='epoch'`;
+    await submitTransfer(a.data.id);
+    await submitTransfer(b.data.id);
+    expect((await loadTransfer(a.data.id))?.dispatched_at).not.toBeNull();
+    expect((await loadTransfer(b.data.id))?.dispatched_at).toBeNull();
+    await runTransfer(a.data.id, 1, context());
+    await submitTransfer(undefined, true);
+    expect((await loadTransfer(other.data.id))?.dispatched_at).not.toBeNull();
+    expect((await loadTransfer(b.data.id))?.dispatched_at).toBeNull();
+  });
+
+  transferTest(
+    "the lease stays alive throughout a slow install, and repeated stale takeovers stop visibly",
+    async () => {
+      const source = await fixture();
+      const imported = await beginImport(await source.base.store.exportFile());
+      const original = PlatformHost.prototype.importFile;
+      let begin: () => void = () => undefined;
+      const installing = new Promise<void>((resolve) => {
+        begin = resolve;
+      });
+      const install = spyOn(PlatformHost.prototype, "importFile").mockImplementation(async function (this: PlatformHost, id, file) {
+        begin();
+        await Bun.sleep(400);
+        return original.call(this, id, file);
+      });
+      let beats = 0;
+      const running = runTransfer(
+        imported.id,
+        1,
+        context(async () => {
+          beats++;
+        }),
+        90,
+      );
+      try {
+        await installing;
+        await Bun.sleep(180);
+        await reconcileTransfers(new AbortController().signal, new Date(), 90);
+        const alive = await loadTransfer(imported.id);
+        expect(alive?.status).toBe("running");
+        expect(alive?.recoveries).toBe(0);
+        await running;
+        expect((await loadTransfer(imported.id))?.status).toBe("ready");
+        expect(beats).toBeGreaterThan(5);
+      } finally {
+        install.mockRestore();
+        await running;
+      }
+      const stalled = await createTransfer({ kind: "export", key: testUuid(), baseId: source.id }, caller);
+      if (!stalled.ok) throw new Error(stalled.error.message);
+      for (let n = 0; n < 3; n++) {
+        await sql`UPDATE grids.v2_transfers SET status='running',updated_at='2000-01-01',dispatched_at=NULL WHERE id=${stalled.data.id}::uuid`;
+        await reconcileTransfers();
+      }
+      expect((await loadTransfer(stalled.data.id))?.status).toBe("failed");
+      expect((await loadTransfer(stalled.data.id))?.error).toBe("stalled");
+    },
+    30_000,
+  );
+
+  transferTest("background NATS failure stays queued until its deadline; explicit submission fails visibly", async () => {
+    const source = await fixture();
+    const made = await createTransfer({ kind: "export", key: testUuid(), baseId: source.id }, caller);
+    if (!made.ok) throw new Error(made.error.message);
+    const sync = getProcessSync();
+    unbindProcessSync();
+    try {
+      await submitTransfer(undefined, true);
+      expect((await loadTransfer(made.data.id))?.status).toBe("queued");
+      await sql`UPDATE grids.v2_transfers SET queue_failed_at='2000-01-01' WHERE id=${made.data.id}::uuid`;
+      await submitTransfer(undefined, true);
+      expect((await loadTransfer(made.data.id))?.status).toBe("failed");
+      const retried = await retryTransfer(made.data.id, caller);
+      expect(retried.ok).toBe(true);
+      await submitTransfer(made.data.id);
+      expect((await loadTransfer(made.data.id))?.error).toBe("queue_unavailable");
+      expect((await loadTransfer(made.data.id))?.status).toBe("failed");
+    } finally {
+      bindProcessSync(sync);
     }
   });
 

@@ -9,14 +9,18 @@ import {
   userFromActor,
 } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
+import { connectRsql } from "@k2b/cloud/services/rsql";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { app } from "../config";
+import { unwrap } from "../engine/rsql-store";
 import { type BaseCaller, basePermission, basePrincipalCondition, boundToOneBase, scopeCap, V2_BASE_RESOURCE } from "./access";
 import { actorIdOf } from "./people";
+import { GRIDS_RSQL_BUDGETS } from "./platform-store";
 import {
   TRANSFER_CHUNK_BYTES,
   TRANSFER_KEEP_MS,
+  TRANSFER_OWNER_SLOTS,
   type Transfer,
   type TransferCheck,
   type TransferInput,
@@ -41,6 +45,9 @@ export type TransferRow = {
   status: Transfer["status"];
   stage: Transfer["stage"];
   attempt: number;
+  recoveries: number;
+  reserved_bytes: string | number;
+  dispatched_at: Date | null;
   checks: TransferCheck[];
   error: string | null;
   candidate: string | null;
@@ -125,12 +132,23 @@ export async function createTransfer(input: TransferInput, caller: BaseCaller): 
   if (input.kind === "import" && input.bytes > bytes)
     return fail({ code: "TOO_LARGE", message: "The file exceeds the base storage budget.", status: 413 });
   if (input.kind === "export" && !hasPermission(await basePermission(input.baseId, caller), "read")) return fail(err.notFound("Base"));
+  let maxBytes = bytes;
+  if (input.kind === "export") {
+    const [base] = await sql<{ object: string | null }[]>`SELECT object FROM grids.v2_bases WHERE id=${input.baseId}::uuid`;
+    if (!base) return fail(err.notFound("Base"));
+    const database = await connectRsql(GRIDS_RSQL_BUDGETS).database(base.object ?? input.baseId);
+    maxBytes = unwrap(await database.overview.get(), "unavailable").storage.quota_bytes;
+  }
+  if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) return fail(err.unavailable("The base has no finite storage budget."));
+  const reservation = Math.max(TRANSFER_CHUNK_BYTES, input.kind === "import" ? input.bytes : maxBytes);
   const sameRequest = (existing: TransferRow) =>
     existing.kind === input.kind &&
     (input.kind === "export"
       ? existing.source_base_id === input.baseId
       : existing.name === input.name && Number(existing.expected_bytes) === input.bytes && existing.file_name === input.fileName);
   const stored = await sql.begin(async (tx): Promise<Result<TransferRow>> => {
+    await tx`INSERT INTO grids.v2_transfer_owners(owner) VALUES(${ownerOf(caller)}) ON CONFLICT DO NOTHING`;
+    await tx`SELECT owner FROM grids.v2_transfer_owners WHERE owner=${ownerOf(caller)} FOR UPDATE`;
     if (input.kind === "import" && !(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx)))
       return fail(err.forbidden("This account cannot create a base."));
     const [existing] = await tx<
@@ -139,6 +157,16 @@ export async function createTransfer(input: TransferInput, caller: BaseCaller): 
     if (existing) {
       return sameRequest(existing) ? ok(existing) : fail(err.conflict("This request key belongs to another transfer."));
     }
+    const [usage] = await tx<{ open: number; bytes: string }[]>`SELECT
+      count(*) FILTER(WHERE status IN ('uploading','queued','running'))::int AS open,
+      coalesce(sum(reserved_bytes),0)::text AS bytes FROM grids.v2_transfers
+      WHERE owner=${ownerOf(caller)} AND expires_at>now() AND status<>'expired'`;
+    if (!usage || usage.open >= TRANSFER_OWNER_SLOTS || Number(usage.bytes) + reservation > TRANSFER_OWNER_SLOTS * bytes)
+      return fail({
+        code: "TRANSFER_BUSY",
+        status: 429,
+        message: "Your transfer storage or open-job budget is full. Finish or retry an existing transfer first.",
+      });
     const source =
       input.kind === "export"
         ? (await tx<{ name: string }[]>`SELECT name FROM grids.v2_bases WHERE id=${input.baseId}::uuid`)[0]
@@ -146,11 +174,11 @@ export async function createTransfer(input: TransferInput, caller: BaseCaller): 
     if (input.kind === "export" && !source) return fail(err.notFound("Base"));
     const name = input.kind === "import" ? input.name : source!.name;
     const [row] = await tx<TransferRow[]>`INSERT INTO grids.v2_transfers
-      (owner,subject,actor_user_id,request_key,kind,source_base_id,target_base_id,name,file_name,max_bytes,expected_bytes,status,stage,expires_at)
+      (owner,subject,actor_user_id,request_key,kind,source_base_id,target_base_id,name,file_name,max_bytes,expected_bytes,reserved_bytes,status,stage,expires_at)
       VALUES(${ownerOf(caller)},${JSON.stringify(caller.accessSubject)}::text::jsonb,${userFromActor(caller.actor)?.id ?? null}::uuid,
         ${input.key}::uuid,${input.kind},${input.kind === "export" ? input.baseId : null}::uuid,
         ${input.kind === "import" ? crypto.randomUUID() : null}::uuid,${name},${input.kind === "import" ? input.fileName : `${name}.sqlite`},
-        ${bytes},${input.kind === "import" ? input.bytes : null},${input.kind === "import" ? "uploading" : "queued"},${input.kind === "import" ? "upload" : "snapshot"},
+        ${maxBytes},${input.kind === "import" ? input.bytes : null},${reservation},${input.kind === "import" ? "uploading" : "queued"},${input.kind === "import" ? "upload" : "snapshot"},
         now() + ${TRANSFER_KEEP_MS} * interval '1 millisecond')
       ON CONFLICT(owner,request_key) DO NOTHING RETURNING *`;
     if (!row) {
@@ -224,11 +252,18 @@ export async function retryTransfer(id: string, caller: BaseCaller): Promise<Res
   if (!authorized.ok) return authorized;
   if (authorized.data.kind === "import" && !hasPermission(scopeCap(caller.actor), "write"))
     return fail(err.forbidden("Import needs a credential that may write."));
-  const [row] = await sql<TransferRow[]>`UPDATE grids.v2_transfers
-    SET status=CASE WHEN kind='import' AND bytes<>expected_bytes THEN 'uploading' ELSE 'queued' END,
-      attempt=attempt+1,error=NULL,run_token=NULL,checks='[]',updated_at=now()
-    WHERE id=${id}::uuid AND status IN ('failed','cancelled') AND expires_at>now() RETURNING *`;
-  return row ? ok(transferView(row)) : fail(err.conflict("This transfer cannot be retried. Start a new transfer if its file expired."));
+  return sql.begin(async (tx) => {
+    await tx`SELECT owner FROM grids.v2_transfer_owners WHERE owner=${ownerOf(caller)} FOR UPDATE`;
+    const [usage] = await tx<{ open: number }[]>`SELECT count(*)::int AS open FROM grids.v2_transfers
+      WHERE owner=${ownerOf(caller)} AND expires_at>now() AND status IN ('uploading','queued','running')`;
+    if (usage && usage.open >= TRANSFER_OWNER_SLOTS)
+      return fail({ code: "TRANSFER_BUSY", status: 429, message: "Finish an open transfer before retrying another." });
+    const [row] = await tx<TransferRow[]>`UPDATE grids.v2_transfers
+      SET status=CASE WHEN kind='import' AND bytes<>expected_bytes THEN 'uploading' ELSE 'queued' END,
+        attempt=attempt+1,recoveries=0,error=NULL,run_token=NULL,dispatched_at=NULL,queue_failed_at=NULL,checks='[]',updated_at=now()
+      WHERE id=${id}::uuid AND status IN ('failed','cancelled') AND expires_at>now() RETURNING *`;
+    return row ? ok(transferView(row)) : fail(err.conflict("This transfer cannot be retried. Start a new transfer if its file expired."));
+  });
 }
 
 /** Download reads one bounded chunk per pull and stops when the browser cancels. No whole snapshot is buffered. */
@@ -244,40 +279,43 @@ export async function downloadTransfer(
     return fail(err.conflict("This export has no downloadable file. Retry it or start a new export."));
   let part = 0;
   let cancelled = false;
-  const body = new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      try {
-        signal.throwIfAborted();
-        if (cancelled) return;
-        if (part === row.output_chunks) {
-          controller.close();
-          return;
-        }
-        const [chunk] = await sql<{ body: Uint8Array }[]>`SELECT c.body FROM grids.v2_transfer_chunks c
+  const body = new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        try {
+          signal.throwIfAborted();
+          if (cancelled) return;
+          if (part === row.output_chunks) {
+            controller.close();
+            return;
+          }
+          const [chunk] = await sql<{ body: Uint8Array }[]>`SELECT c.body FROM grids.v2_transfer_chunks c
           JOIN grids.v2_transfers t ON t.id=c.transfer_id
           WHERE t.id=${id}::uuid AND t.status='ready' AND t.expires_at>now() AND c.side='output' AND c.part=${part}
             AND EXISTS (SELECT 1 FROM grids.v2_base_access ba JOIN auth.access a ON a.id=ba.access_id
               WHERE ba.base_id=t.source_base_id AND ${basePrincipalCondition(caller.accessSubject)} AND a.permission IN ('read','write','admin'))`;
-        signal.throwIfAborted();
-        if (cancelled) return;
-        if (!chunk) {
-          // A lost artifact becomes retryable state; revocation simply stops delivering bytes.
-          await sql`UPDATE grids.v2_transfers t SET status='failed',error='artifact_missing',updated_at=now()
+          signal.throwIfAborted();
+          if (cancelled) return;
+          if (!chunk) {
+            // A lost artifact becomes retryable state; revocation simply stops delivering bytes.
+            await sql`UPDATE grids.v2_transfers t SET status='failed',error='artifact_missing',updated_at=now()
             WHERE t.id=${id}::uuid AND t.status='ready' AND EXISTS (
               SELECT 1 FROM grids.v2_base_access ba JOIN auth.access a ON a.id=ba.access_id
               WHERE ba.base_id=t.source_base_id AND ${basePrincipalCondition(caller.accessSubject)} AND a.permission IN ('read','write','admin'))`;
-          throw new Error("transfer_artifact_missing");
+            throw new Error("transfer_artifact_missing");
+          }
+          part++;
+          controller.enqueue(chunk.body);
+        } catch (error) {
+          if (!cancelled) controller.error(error);
         }
-        part++;
-        controller.enqueue(chunk.body);
-      } catch (error) {
-        if (!cancelled) controller.error(error);
-      }
+      },
+      cancel() {
+        cancelled = true;
+      },
     },
-    cancel() {
-      cancelled = true;
-    },
-  });
+    { highWaterMark: 0 },
+  );
   return ok({ body, fileName: row.file_name, bytes: Number(row.bytes) });
 }
 
@@ -318,6 +356,7 @@ export async function publishImportedBase(row: TransferRow, token: string): Prom
       },
       tx,
     );
-    await tx`UPDATE grids.v2_transfers SET status='ready',stage='done',updated_at=now() WHERE id=${row.id}::uuid`;
+    await tx`DELETE FROM grids.v2_transfer_chunks WHERE transfer_id=${row.id}::uuid AND side='input'`;
+    await tx`UPDATE grids.v2_transfers SET status='ready',stage='done',reserved_bytes=0,updated_at=now() WHERE id=${row.id}::uuid`;
   });
 }
