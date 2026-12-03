@@ -590,7 +590,7 @@
 }
 /* The row stays in the flow but pulls itself up over the note by its own height, so it takes no room, and the
    keyboard lift (a bottom margin from @k2b/editor) still shrinks the scroller and keeps the caret line visible. Its
-   pills and the red pill that replaces them are @k2b/ui pills of small controls (`k2b-pill`). */
+   pills and the bar of a stopped sync that replaces them are @k2b/ui pills of small controls (`k2b-pill`). */
 .k2b-ui .notebooks-editor-toolbar {
   --notebook-pill-height: calc(var(--k2b-pill-control) + 2 * var(--k2b-pill-inset) + 2px);
   position: relative;
@@ -608,7 +608,7 @@
   overflow-x: clip;
   pointer-events: none;
 }
-/* When sync has ended, one red pill (@k2b/ui `Toolbar tone="danger"`) takes the pills' place and spans the row. Its
+/* When sync has ended, one bar (@k2b/ui `Toolbar tone="danger"`) takes the pills' place and spans the row. Its
    strip sits in the row like a ToolbarDock child, and it has the controls and inset of the pills it replaces, so it
    has their height: nothing moves when it appears. */
 .k2b-ui .notebooks-editor-toolbar[data-sync-ended] > .k2b-toolbar-float {

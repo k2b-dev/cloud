@@ -961,12 +961,18 @@ const originOf = (url: string): string | undefined => {
  * Ignores exactly one report: in WebKit, the refused load of a URL with the page's own origin while a goto, reload,
  * goBack, or goForward that the test started is running. A real CORS failure names another origin; it is reported,
  * as are unhandled rejections, refusals during navigations the page starts itself, and every other error.
- * The page must come from `launchBrowser()`, whose navigation calls this tracks.
+ * The page must come from `launchBrowser()`, whose navigation calls this tracks. One list per page: a harness that
+ * opens the page registers it at once (`openDemo`), and a later call returns that same list.
  */
+const errorsOf = new WeakMap<Page, string[]>();
+
 export const pageErrors = (page: Page): string[] => {
+  const known = errorsOf.get(page);
+  if (known) return known;
   const navigations = testNavigations.get(page);
   if (!navigations) throw new Error("pageErrors: open the page with launchBrowser(), whose goto, reload, goBack, and goForward it tracks.");
   const errors: string[] = [];
+  errorsOf.set(page, errors);
   page.on("pageerror", (error) => {
     // The split leaves the scheme in the name and drops one slash of the URL; joined again, it is WebKit's text.
     const joined = `${error.name}:/${error.message}`;

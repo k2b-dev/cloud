@@ -49,7 +49,8 @@ export const checkStore = async (options: CheckStoreOptions): Promise<StoreCheck
     checkedAt: (options.clock ?? (() => new Date()))().toISOString(),
     steps: { reach: "skipped", auth: "skipped", version: "skipped", rights: "skipped", profiles: "skipped" },
   };
-  const signal = AbortSignal.any([...(options.signal ? [options.signal] : []), AbortSignal.timeout(15_000)]);
+  const timeout = AbortSignal.timeout(15_000);
+  const signal = AbortSignal.any([...(options.signal ? [options.signal] : []), timeout]);
   const base = { url: options.url, user: options.user, password: options.password, timeoutMs: 5_000, signal, transport: options.transport };
   const run = (query: string, extra?: Partial<Pick<QueryOptions, "params" | "settings" | "user" | "password">>) =>
     clickhouseQuery({ ...base, ...extra, query });
@@ -197,11 +198,13 @@ export const checkStore = async (options: CheckStoreOptions): Promise<StoreCheck
     result.code =
       error instanceof CheckFailure
         ? error.code
-        : error instanceof StoreQueryError && error.code === AUTHENTICATION_FAILED
-          ? "AUTH_FAILED"
-          : error instanceof StoreQueryError && error.kind === "clickhouse" && error.code !== undefined
-            ? `CLICKHOUSE_ERROR:${error.code}`
-            : "UNREACHABLE";
+        : (error instanceof StoreQueryError && error.kind === "timeout") || (timeout.aborted && signal.reason === timeout.reason)
+          ? "TIMEOUT"
+          : error instanceof StoreQueryError && error.code === AUTHENTICATION_FAILED
+            ? "AUTH_FAILED"
+            : error instanceof StoreQueryError && error.kind === "clickhouse" && error.code !== undefined
+              ? `CLICKHOUSE_ERROR:${error.code}`
+              : "UNREACHABLE";
     if (step === "reach" && error instanceof StoreQueryError && error.kind === "clickhouse") {
       result.steps.reach = "ok";
       step = "auth";

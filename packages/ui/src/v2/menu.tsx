@@ -18,9 +18,11 @@ import { submenus } from "./bar-fold";
 import { type MenuLevelParts, useMenuLevels } from "./behavior/menu";
 import { safeColor } from "./colors";
 import { custom, Icon } from "./marks";
+import { noMemo } from "./no-memo";
 import { useOverlayMessages } from "./overlay-messages";
 import { usePhone } from "./overlays";
 import { PageLayer } from "./page-layer";
+import { safeProps } from "./safe-props";
 import type { OnNavigate } from "./types";
 
 /**
@@ -85,24 +87,53 @@ export type MenuItem = {
 };
 
 /**
- * Entries under a heading, such as "Antwortart". With `choice` the section is one choice: its entries are options,
- * the one whose `value` (or `label`) is `choice` carries the tick, and choosing one closes the menu and calls
- * `onChoose` with its value; choosing the ticked one only closes it. The menu draws a line between a section and what
- * stands around it.
+ * An option of a choice (`MenuChoiceSection`): its words, its look and its `value`. Choosing it calls the section's
+ * `onChoose`, so it has no deed, address, tick, submenu or panel of its own: the menu would drop them without a word,
+ * and the types refuse them, also on entries made elsewhere and handed over.
  */
-export type MenuSection = {
+export type MenuChoiceItem = Omit<MenuItem, "onClick" | "href" | "onNavigate" | "checked" | "page" | "items" | "panel"> & {
+  onClick?: never;
+  href?: never;
+  onNavigate?: never;
+  checked?: never;
+  page?: never;
+  items?: never;
+  panel?: never;
+};
+
+/** What a section of entries and a choice share. */
+type SectionHead = {
   /**
    * The quiet heading over the entries, such as "Sortieren nach". "" leaves it out, for a choice whose entries say
    * enough by themselves (offered times, with the one set now ticked).
    */
   title: string;
+};
+
+/** Entries under a heading, such as "Ablage": each entry does its own deed. */
+export type MenuGroupSection = SectionHead & {
   /** The entries under the heading. */
   items: readonly MenuItem[];
-  /** Makes the section one choice: the value of the chosen entry, which carries the tick. */
-  choice?: string;
-  /** Called with the value of the entry chosen in a section with `choice`; choosing closes the menu. */
-  onChoose?: (value: string) => void;
+  choice?: undefined;
+  onChoose?: never;
 };
+
+/**
+ * A section that is one choice, such as "Antwortart": its entries are options, the one whose `value` (or `label`) is
+ * `choice` carries the tick, and choosing one closes the menu and calls `onChoose` with its value; choosing the ticked
+ * one only closes it.
+ */
+export type MenuChoiceSection = SectionHead & {
+  /** The options. */
+  items: readonly MenuChoiceItem[];
+  /** The value of the chosen option, which carries the tick; "" when none is chosen yet. */
+  choice: string;
+  /** Called with the value of the option chosen; choosing closes the menu. */
+  onChoose: (value: string) => void;
+};
+
+/** Entries under a heading, or one choice. The menu draws a line between a section and what stands around it. */
+export type MenuSection = MenuGroupSection | MenuChoiceSection;
 
 /** An entry, a section of entries under a heading, or a line between groups of entries. */
 export type MenuEntry = MenuItem | MenuSection | "separator";
@@ -455,7 +486,7 @@ const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; 
       <Show
         when={props.item.onNavigate}
         fallback={
-          <props.level.LinkItem {...keyed} href={props.item.disabled ? undefined : props.item.href}>
+          <props.level.LinkItem {...keyed} href={noMemo(() => (props.item.disabled ? undefined : props.item.href))}>
             <EntryFace item={props.item} lead={props.lead} />
           </props.level.LinkItem>
         }
@@ -463,8 +494,8 @@ const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; 
         {(onNavigate) => (
           <props.level.NavLinkItem
             {...keyed}
-            href={props.item.disabled ? undefined : props.item.href}
-            onNavigate={props.item.disabled ? undefined : onNavigate()}
+            href={noMemo(() => (props.item.disabled ? undefined : props.item.href))}
+            onNavigate={noMemo(() => (props.item.disabled ? undefined : onNavigate()))}
           >
             <EntryFace item={props.item} lead={props.lead} />
           </props.level.NavLinkItem>
@@ -485,7 +516,9 @@ const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; 
  * head or a section; with words it is a framed button with a chevron. Keys, typeahead, focus and placement come from
  * the behaviour layer; the menu lines up with the end of a button on the right and the start of one on the left.
  */
-const MenuRoot = (props: MenuRootProps) => {
+const MenuRoot = (incoming: MenuRootProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const t = useOverlayMessages();
   const words = resolveChildren(() => props.children);
   const iconOnly = () => words() === undefined;
@@ -511,6 +544,8 @@ const MenuRoot = (props: MenuRootProps) => {
       ? { class: "k2-menu k2-nav-rail-menu", side: props.side, align: "start" as const, offset: 8 }
       : { class: "k2-menu", side: "bottom" as const, align: align(), offset: 4 };
   const phone = usePhone();
+  // the behaviour reads it from its key and pointer handlers, outside any owner: read here, in the menu's own scope
+  const disabled = createMemo(() => props.disabled);
   const level = useMenuLevels(() => ({
     presentation: phone() ? "sheet" : "popover",
     onOpenChange: (open: boolean) => {
@@ -527,7 +562,7 @@ const MenuRoot = (props: MenuRootProps) => {
           // measure would find no entries and fold this menu as a plain deed. The map lets go of them with the button.
           if (props.folds) submenus.set(element, () => props.items);
         }}
-        disabled={props.disabled}
+        disabled={disabled()}
         onPointerDown={(event: PointerEvent) => {
           // A sheet can cover its trigger before release; open on click so that release cannot dismiss it.
           if (phone() && event.button === 0 && event.pointerType !== "touch") event.preventDefault();

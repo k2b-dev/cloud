@@ -42,7 +42,11 @@ export const codeNav = (
             ...group,
             items: group.items.map((item) => {
               const count = item.nested && item.href ? counts.get(item.href) : undefined;
-              return count ? { ...item, count } : item;
+              if (!count) return item;
+              // a spoken name takes the count's place in the name, so it carries the count itself
+              return item.spokenLabel
+                ? { ...item, count, spokenLabel: `${item.spokenLabel} ${new Intl.NumberFormat(locale).format(count)}` }
+                : { ...item, count };
             }),
           },
     ),

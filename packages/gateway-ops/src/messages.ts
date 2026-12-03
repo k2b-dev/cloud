@@ -846,6 +846,10 @@ export const gatewayOpsMessages = i18n.define({
       routes: "Routes",
       unmatched: "Unmatched",
       platformHealth: "Platform health",
+      widgetAllOk: "All fine",
+      widgetRoutesCount: ({ count }: { count: string }) => `${count} routes`,
+      widgetRequestsCount: ({ count }: { count: string }) => `${count} requests`,
+      widgetUnmatchedCount: ({ count }: { count: string }) => `${count} unmatched`,
       errorsLast24h: "Errors · last 24h",
       allQuiet: "all quiet",
       syncDescription:
@@ -1804,6 +1808,10 @@ export const gatewayOpsMessages = i18n.define({
       routes: "Routen",
       unmatched: "Nicht zugeordnet",
       platformHealth: "Plattformzustand",
+      widgetAllOk: "Alles in Ordnung",
+      widgetRoutesCount: ({ count }) => `${count} Routen`,
+      widgetRequestsCount: ({ count }) => `${count} Anfragen`,
+      widgetUnmatchedCount: ({ count }) => `${count} nicht zugeordnet`,
       errorsLast24h: "Fehler · letzte 24 Std.",
       allQuiet: "keine Auffälligkeiten",
       syncDescription:

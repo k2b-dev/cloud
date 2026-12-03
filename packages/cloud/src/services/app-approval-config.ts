@@ -7,7 +7,15 @@ import { decryptValue } from "./settings/crypto";
 
 export class AppApprovalError extends Error {
   constructor(
-    public code: "UNAVAILABLE" | "FORBIDDEN" | "REAUTHENTICATE" | "INVALID_REQUEST" | "CONFLICT" | "LIMIT_REACHED" | "LAST_ADMIN",
+    public code:
+      | "UNAVAILABLE"
+      | "FORBIDDEN"
+      | "REAUTHENTICATE"
+      | "INVALID_REQUEST"
+      | "CONFLICT"
+      | "LIMIT_REACHED"
+      | "LAST_ADMIN"
+      | "SIGN_IN_METHOD_UNAVAILABLE",
     public status: 400 | 403 | 404 | 409 | 429 | 503,
   ) {
     super(code);

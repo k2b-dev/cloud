@@ -20,6 +20,9 @@ export const chatV2Messages = i18n.define({
       adminProviders: "Places that cannot notify",
       discussionState: "State",
       recentActivity: "Recent activity",
+      thisPage: "This page",
+      unreadElsewhere: "New in another thread",
+      noDiscussionYet: "No discussion yet",
     },
     de: {
       sidebarWidth: "Breite der Seitenleiste",
@@ -37,6 +40,9 @@ export const chatV2Messages = i18n.define({
       adminProviders: "Orte ohne Benachrichtigung",
       discussionState: "Stand",
       recentActivity: "Zuletzt aktiv",
+      thisPage: "Diese Seite",
+      unreadElsewhere: "Neues in einem anderen Thread",
+      noDiscussionYet: "Noch keine Diskussion",
     },
   },
 });

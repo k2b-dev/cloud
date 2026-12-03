@@ -91,10 +91,16 @@ const navigation = createNavigation({
 ```
 
 Items use stable, unique `id` values, a `label`, and either `href`, an `action`
-key, or `children`. Optional fields are `icon`, `iconLabel`, `badge` (string or
+key, or `children`. Optional fields are `icon`, `iconLabel`, `spokenLabel`, `badge` (string or
 number), `description`, `status`, `unread`, `active`, `context`, `disabled`, `color`, secondary
 `actions`, and `inlineActions`. Everything in the item tree is serializable;
 functions remain in the controller.
+
+`spokenLabel` is the row's whole name for screen readers where its words alone
+do not say what it is, such as "Gruppen, Code 3" for a row "Gruppen" of the
+area Code while another "Gruppen" stands in the same menu. It starts with the
+row's words and replaces the words and the badge as the row's name, so it names
+the badge itself. The row still shows only its `label`.
 
 `icon` is decorative unless `iconLabel` names it. Set `iconLabel` only when the
 icon carries meaning the label does not, such as a home icon on the note that

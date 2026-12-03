@@ -5,6 +5,7 @@ import { dates } from "../../shared";
 import { accountLockedSql } from "../account-lock";
 import { getConfiguredExpiryDays, parseIpaAccountTransitionPolicy } from "../account-model";
 import { listUsableAdmins, withAdminTransaction } from "../accounts/admin-guard";
+import { hasReservedEmergencyUid, reservedEmergencyIdentitySql } from "../accounts/identity";
 import { applyIpaAccountTransitionPolicy } from "../accounts/switching";
 import { audit } from "../audit";
 import { getFreeIpaConfig } from "../freeipa-config";
@@ -697,6 +698,7 @@ export const accountLifecycle = {
       const protectedIds = permanent.every((row) => row.source === "core") ? permanent.map((row) => row.id) : [];
       return tx<DbRow[]>`UPDATE auth.users SET account_expires=${target}
         WHERE provider=${"local"} AND profile=${"user"}
+          AND NOT ${reservedEmergencyIdentitySql("users")}
           AND NOT (id=ANY(${tx.array(protectedIds, "uuid")}))
           AND (account_expires IS NULL OR account_expires<${target}) RETURNING id`;
     });
@@ -724,6 +726,7 @@ export const accountLifecycle = {
       WHERE provider = 'local'
         AND profile = 'guest'
         AND (account_expires IS NULL OR account_expires < ${target})
+        AND NOT ${reservedEmergencyIdentitySql("users")}
       RETURNING id
     `;
 
@@ -751,7 +754,7 @@ export const accountLifecycle = {
     const recordCompletedMutation = (result: Result<{ message: string; newExpiry?: string }>) =>
       result.ok ? audit.recordResultAfterSideEffect(auditParams(result)) : audit.recordResult(auditParams(result));
 
-    if (config.user.accountExpires === null) {
+    if (hasReservedEmergencyUid(config.user) || config.user.accountExpires === null) {
       return recordResult(fail(err.badInput("Accounts without an expiration date cannot be extended.")));
     }
 
@@ -799,6 +802,7 @@ export const accountLifecycle = {
         UPDATE auth.users
         SET account_expires = ${expiresAt},account_expires_observed_at=${observation!.at}::timestamptz
         WHERE id = ${config.user.id}::uuid AND account_expires_observed_at<${observation!.at}::timestamptz
+          AND NOT ${reservedEmergencyIdentitySql("users")}
       `;
       await sql`
         INSERT INTO auth.user_ipa_data (user_id, synced_at)
@@ -830,6 +834,7 @@ export const accountLifecycle = {
         UPDATE auth.users
         SET account_expires = ${expiresAt}
         WHERE id = ${config.user.id}::uuid
+          AND NOT ${reservedEmergencyIdentitySql("users")}
       `;
 
       return recordCompletedMutation(
@@ -856,6 +861,7 @@ export const accountLifecycle = {
         UPDATE auth.users
         SET account_expires = ${expiresAt}
         WHERE id = ${config.user.id}::uuid
+          AND NOT ${reservedEmergencyIdentitySql("users")}
       `;
 
       return recordCompletedMutation(

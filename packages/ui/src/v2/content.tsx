@@ -33,7 +33,9 @@ import { MarkCheck } from "./controls";
 import { Failed } from "./failed";
 import { linkOr } from "./link";
 import { Avatar, custom, Dot, Icon, Mark, type MarkProps } from "./marks";
+import { noMemo } from "./no-memo";
 import { carry } from "./row-drag";
+import { safeProps } from "./safe-props";
 import { Empty, type EmptyProps, Loading, LoadingStatus, PlaceholderRows, PlaceholderValue } from "./states";
 import type { TypeRole } from "./tokens";
 import { useTreeMessages } from "./tree-messages";
@@ -553,7 +555,9 @@ export const RowOpen = (props: {
 export const chooseInRange = new WeakMap<Element, (range: boolean) => void>();
 
 /** One entry: from column edge to column edge, square, also when it opens something. */
-export const Row = (props: RowProps) => {
+export const Row = (incoming: RowProps) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const inList = useContext(ListContext);
   // Parts passed as JSX are made once and read from here: reading a prop again would make its JSX again.
   const text = createMemo(() => props.lines);
@@ -599,9 +603,12 @@ export const Row = (props: RowProps) => {
     chooseInRange.get(next)?.(true);
     next.querySelector<HTMLElement>(":scope > .k2-row-open, .k2-mark-input")?.focus();
   };
+  // read in the row's own scope: the handlers below read it outside any owner, where an app's `drag={on ? … : …}` would
+  // make a memo on every read that is never disposed
+  const dragOf = createMemo(() => props.drag);
   // a dragged row carries its data to the places that take it (`Nav` item `drop`) and stays quiet in the list meanwhile
   const dragStart = (event: DragEvent & { currentTarget: HTMLDivElement }) => {
-    const drag = props.drag;
+    const drag = dragOf();
     if (!drag) return;
     // a type of its own: a drop into a field (a reply) takes nothing, where text would paste the row's name
     event.dataTransfer?.setData("application/x-k2-row", drag.label);
@@ -649,7 +656,7 @@ export const Row = (props: RowProps) => {
       // a drag starts only from the mouse (a long press on a touch screen opens the row's menu), and only while the row
       // has `drag` now (it may come and go)
       onPointerDown={(event: PointerEvent & { currentTarget: HTMLDivElement }) => {
-        event.currentTarget.draggable = !!props.drag && event.pointerType === "mouse";
+        event.currentTarget.draggable = !!dragOf() && event.pointerType === "mouse";
       }}
       onDragStart={dragStart}
       onDragEnd={dragEnd}
@@ -1058,7 +1065,9 @@ const MORE_ROW = "\u2060more:";
  * `select` or `sticky` it is the large table of Grids: one scroller for head and rows, a sticky head and first column,
  * rows and cells under the pointer, groups as tinted rows.
  */
-export const Table = <T,>(props: TableProps<T>) => {
+export const Table = <T,>(incoming: TableProps<T>) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const virtualWords = useVirtualMessages();
   // Inline JSX configuration getters may create computations; evaluate them under this component’s owner.
   const continuation = createMemo(() => props.paging);
@@ -1915,7 +1924,7 @@ export const Table = <T,>(props: TableProps<T>) => {
                     <MarkCheck
                       label={select().all}
                       checked={all()}
-                      disabled={shownRows().length > 0 && eligibleKeys().size === 0 && select().selected.length === 0}
+                      disabled={noMemo(() => shownRows().length > 0 && eligibleKeys().size === 0 && select().selected.length === 0)}
                       onChange={toggleAll}
                     />
                   </th>
@@ -1963,7 +1972,7 @@ export const Table = <T,>(props: TableProps<T>) => {
                           component={linkOr(target().href, "button")}
                           type={target().href === undefined ? "button" : undefined}
                           href={target().href}
-                          onNavigate={target().href !== undefined ? target().onNavigate : undefined}
+                          onNavigate={noMemo(() => (target().href !== undefined ? target().onNavigate : undefined))}
                           onClick={() => target().onSort?.()}
                           class="k2-th-sort"
                         >

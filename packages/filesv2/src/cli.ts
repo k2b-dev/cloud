@@ -407,7 +407,10 @@ function filesCommands(locale?: string) {
           const path = requireEntry(target);
           const lease = async (signal: AbortSignal) =>
             ctx.readJson<DownloadLease>(
-              await api(ctx).bases[":baseId"].download.$post({ param: param(target), json: { path } }, { init: { signal } }),
+              await api(ctx).bases[":baseId"].download.$post(
+                { param: param(target), json: { path, intent: flags.out ? "download" : "open" } },
+                { init: { signal } },
+              ),
             );
           if (flags.out) return saved(ctx, await downloadFile(ctx, flags.out, lease));
           const bytes = await readFile(ctx, CONTENT_STREAM_LIMIT, lease);
@@ -464,7 +467,10 @@ function filesCommands(locale?: string) {
                   await api(ctx).bases[":baseId"].archive.$post({ param: param(target), json: { paths: [path] } }, { init: { signal } }),
                 )
               : ctx.readJson<DownloadLease>(
-                  await api(ctx).bases[":baseId"].download.$post({ param: param(target), json: { path } }, { init: { signal } }),
+                  await api(ctx).bases[":baseId"].download.$post(
+                    { param: param(target), json: { path, intent: "download" } },
+                    { init: { signal } },
+                  ),
                 ),
           );
           saved(ctx, result);

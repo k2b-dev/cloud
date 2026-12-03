@@ -274,6 +274,8 @@ const CALENDAR_PAGES = {
  * Until those exist, the compact snapshot restores the same complete drawn items before SSR and client mount.
  * The shell no longer serializes the removed Help prop: each page carries 21 B less.
  * The v2 frame entry takes no app id (the layout's mark names the cookie it kept): each page carries 20 B less (#5104).
+ * The admin bar gained its "Sign-in" group (People, Groups, and Settings in the place of "Sign-in & security"): the
+ * admin page carries 140 B more of plain JSON, 363 B (usual) and 367 B (worst) in Seroval's form; nothing else changed.
  */
 const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
   usual: {
@@ -294,7 +296,7 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     "settings integrations": 9_299,
     calendar: 9_643,
     "calendar month": 16_177,
-    admin: 6_640,
+    admin: 7_003,
   },
   worst: {
     home: 60_738,
@@ -314,7 +316,7 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     "settings integrations": 73_671,
     calendar: 179_023,
     "calendar month": 316_165,
-    admin: 73_746,
+    admin: 74_113,
   },
 };
 

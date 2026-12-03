@@ -63,7 +63,7 @@ import { activityRecoveryRecord } from "../data/activity-recovery";
 import { type Binding, bindings, type NewBinding } from "../data/bases";
 import { homeProvisioning } from "../data/home-provisioning";
 import { machineStorage } from "../data/machine-storage";
-import { favorites, recent } from "../data/marks";
+import { favorites, type RecentKind, recent } from "../data/marks";
 import { operations, rootLockWait, withRootLock, withUploadLock } from "../data/operations";
 import { entryRef, persistedEntryRefId, resolveEntryRefId } from "../data/references";
 import { maintainShareAccess } from "../data/share-access";
@@ -1168,46 +1168,77 @@ export function createFilesService(
     };
     return { ...current, actor, call };
   }
+  /** Stale favorites a preview of the start page may pass over before it stops checking (see `startMarks`). */
+  const STALE_FAVORITES = 4;
   /** Pointers name a binding; only bases the user can still reach are returned, under their current name. */
+  /** What one request knows already about the storages its marks point at, so each is read and checked once. */
+  type MarkScope = {
+    state: Awaited<ReturnType<typeof context>>;
+    bases: Map<string, Promise<Awaited<ReturnType<typeof authorizedBase>> | null>>;
+    /** The bindings the lists point at, read once for all of them. */
+    bindings?: Map<string, Binding>;
+  };
+  /** A storage or entry this person cannot reach (any more): its mark is left out, not an error. */
+  const unreachable = (error: unknown) =>
+    (error instanceof FilesError && [403, 404, 409].includes(error.status)) ||
+    (error instanceof FilegateError && [403, 404].includes(error.status));
   async function markedEntries(
     actor: RequestActor,
-    rows: { base_id: string; path: string; name: string; directory: boolean; marked_at: Date }[],
+    rows: { base_id: string; path: string; name: string; directory: boolean; marked_at: Date; kind?: RecentKind }[],
     /** Stop once this many entries are authorized; a preview never checks the whole list. */
     limit = Number.POSITIVE_INFINITY,
+    scope?: MarkScope,
+    /** Stop after checking this many marks, readable or not, so stale marks cannot stretch a preview. */
+    attempts = Number.POSITIVE_INFINITY,
   ): Promise<MarkedEntry[]> {
-    const state = await context(actor);
+    const state = scope?.state ?? (await context(actor));
+    const bases = scope?.bases ?? new Map<string, Promise<Awaited<ReturnType<typeof authorizedBase>> | null>>();
+    // every binding of the list in one statement; each storage is checked once, then only its entries are read
+    const found =
+      scope?.bindings ??
+      new Map((await deps.bindings.byIds([...new Set(rows.map((row) => row.base_id))])).map((binding) => [binding.id, binding]));
     const output: MarkedEntry[] = [];
+    let tried = 0;
     for (const row of rows) {
-      if (output.length >= limit) break;
-      const binding = await deps.bindings.byId(row.base_id);
+      if (output.length >= limit || tried >= attempts) break;
+      tried++;
+      const binding = found.get(row.base_id);
       const item = binding && state.candidates.find((candidate) => sameBinding(binding, candidate));
       if (!item || !binding || binding.lifecycle !== "active") continue;
       const id = `${item.area}:${item.kind}:${item.identity_id}`;
+      let base = bases.get(id);
+      if (!base) {
+        base = authorizedBase(actor, id, state).catch((error: unknown) => {
+          if (unreachable(error)) return null;
+          throw error;
+        });
+        bases.set(id, base);
+      }
+      const reached = await base;
+      if (!reached) continue;
       try {
-        const current = await authorized(actor, id, row.path, undefined, state);
+        const current = await authorizedPath(reached, row.path);
         if (current.inspection.binding?.id !== row.base_id) continue;
         output.push({
           base: { id, name: item.owner?.name ?? item.name, kind: item.kind, area: item.area, ...(item.owner ? { owner: item.owner } : {}) },
           entry: fileEntry(current.inspection.summary, current.relative, current.node),
           markedAt: row.marked_at.toISOString(),
+          ...(row.kind ? { kind: row.kind } : {}),
         });
       } catch (error) {
-        if (
-          (error instanceof FilesError && [403, 404, 409].includes(error.status)) ||
-          (error instanceof FilegateError && [403, 404].includes(error.status))
-        )
-          continue;
+        if (unreachable(error)) continue;
         throw error;
       }
     }
     return output;
   }
-  async function downloadLease(current: Awaited<ReturnType<typeof authorized>>, remember = true): Promise<DownloadLease> {
-    if (remember) void rememberOpened(current);
+  /** `remember` says what the person's recent entries keep of this lease: opened, downloaded, or nothing (false). */
+  async function downloadLease(current: Awaited<ReturnType<typeof authorized>>, remember: RecentKind | false): Promise<DownloadLease> {
+    if (remember) void rememberRecent(current, remember);
     const lease = await current.root.directDownload(current.target, { expiresIn: 60, fileName: current.relative.split("/").at(-1)! });
     return { url: lease.url, method: "GET", expires: lease.expires };
   }
-  const rememberOpened = (current: Awaited<ReturnType<typeof authorized>>) =>
+  const rememberRecent = (current: Awaited<ReturnType<typeof authorized>>, kind: RecentKind) =>
     recent
       .touch({
         user_id: current.state.self.user.id,
@@ -1215,6 +1246,7 @@ export function createFilesService(
         path: current.relative,
         name: current.relative.split("/").at(-1)!,
         directory: current.node.directory,
+        kind,
       })
       .catch(() => {});
   const forgetMarks = async (current: { state: { self: { user: { id: string } } }; inspection: Inspection }, relative: string) => {
@@ -1557,66 +1589,80 @@ export function createFilesService(
     connect: deps.connect,
     publicOrigin: deps.publicOrigin,
   });
-  const trashLifecycle = createTrashLifecycle(async (actor, baseId, path, access) => {
-    const current =
-      access === "move"
-        ? await movable(actor, baseId, path)
-        : access === "write-parent"
-          ? await writableParent(actor, baseId, path)
-          : path === ""
-            ? await (async () => {
-                const base = await authorizedBase(actor, baseId);
-                if (!base.item.storage) return authorizedPath(base, path);
-                const node = await base.service.stat(base.item.path);
-                return { ...base, target: base.item.path, relative: "", node };
-              })()
-            : await authorized(actor, baseId, path);
-    const { candidate, binding } = current.inspection;
-    const trashRoot = candidate.storage ? guardedRoot(current.root, actor, candidate, current.state.config, undefined, true) : current.root;
-    return {
-      root: trashRoot,
-      rootName: candidate.root,
-      serverUrl: current.state.config.url,
-      basePath: candidate.path,
-      bindingId: binding!.id,
-      userId: current.state.self.user.id,
-      base: current.inspection.summary,
-      relative: current.relative,
-      node: current.node,
-      check: async (target, rights) => {
-        if (candidate.storage) {
-          const relative = target === candidate.path ? "" : target.slice(candidate.path.length + 1);
-          if (!(rights & 2) && (relative === "" || relative === "trash")) {
-            const fresh = await context(actor);
-            if (!fresh.candidates.some((item) => item.storage?.id === candidate.storage!.id)) throw new FilesError("forbidden", 403);
-          } else {
-            const parentMetadata =
-              target === candidate.path ||
-              target === joinPath(candidate.path, "trash") ||
-              target === current.target ||
-              target === current.target.split("/").slice(0, -1).join("/");
-            const selected = rights & 2 && parentMetadata ? current.relative : await storageTrashPath(candidate.storage.id, relative);
-            await checkStorage(actor, candidate.storage, selected, rights & 2 ? "write" : "read");
+  const trashDeleters = async (userIds: string[]) =>
+    new Map(
+      (await deps.displayNames(userIds.map((userId) => ({ principal: { type: "user" as const, userId } })))).flatMap((row) =>
+        row.principal.type === "user" && row.displayName ? [[row.principal.userId, row.displayName] as const] : [],
+      ),
+    );
+  const trashLifecycle = createTrashLifecycle(
+    async (actor, baseId, path, access) => {
+      const current =
+        access === "move"
+          ? await movable(actor, baseId, path)
+          : access === "write-parent"
+            ? await writableParent(actor, baseId, path)
+            : path === ""
+              ? await (async () => {
+                  const base = await authorizedBase(actor, baseId);
+                  if (!base.item.storage) return authorizedPath(base, path);
+                  const node = await base.service.stat(base.item.path);
+                  return { ...base, target: base.item.path, relative: "", node };
+                })()
+              : await authorized(actor, baseId, path);
+      const { candidate, binding } = current.inspection;
+      const trashRoot = candidate.storage
+        ? guardedRoot(current.root, actor, candidate, current.state.config, undefined, true)
+        : current.root;
+      return {
+        root: trashRoot,
+        rootName: candidate.root,
+        serverUrl: current.state.config.url,
+        basePath: candidate.path,
+        bindingId: binding!.id,
+        userId: current.state.self.user.id,
+        base: current.inspection.summary,
+        relative: current.relative,
+        node: current.node,
+        check: async (target, rights) => {
+          if (candidate.storage) {
+            const relative = target === candidate.path ? "" : target.slice(candidate.path.length + 1);
+            if (!(rights & 2) && (relative === "" || relative === "trash")) {
+              const fresh = await context(actor);
+              if (!fresh.candidates.some((item) => item.storage?.id === candidate.storage!.id)) throw new FilesError("forbidden", 403);
+            } else {
+              const parentMetadata =
+                target === candidate.path ||
+                target === joinPath(candidate.path, "trash") ||
+                target === current.target ||
+                target === current.target.split("/").slice(0, -1).join("/");
+              const selected = rights & 2 && parentMetadata ? current.relative : await storageTrashPath(candidate.storage.id, relative);
+              await checkStorage(actor, candidate.storage, selected, rights & 2 ? "write" : "read");
+            }
           }
-        }
-        if (candidate.area === "freeipa") await checkUnix(current.root, target, current.state.unix, rights);
-      },
-      ensureTrash: async () => {
-        const target = joinPath(candidate.path, "trash");
-        const root = candidate.storage ? deps.connect(current.state.config).root(candidate.root) : current.root;
-        if (candidate.storage) await checkStorage(actor, candidate.storage, current.relative, "write");
-        try {
-          const node = await root.stat(candidate.path);
-          await root.mkdir(target, { ownership: ownershipFor({ ...current, node }, true) });
-        } catch (error) {
-          if (!(error instanceof FilegateError && error.status === 409)) throw error;
-          if (!(await root.stat(target)).directory) throw new FilesError("not_directory", 409);
-        }
-        if (candidate.area === "freeipa") await checkUnix(current.root, target, current.state.unix, 3);
-      },
-      forget: (relative) => forgetMarks(current, relative),
-    };
-  });
+          if (candidate.area === "freeipa") await checkUnix(current.root, target, current.state.unix, rights);
+        },
+        ensureTrash: async () => {
+          const target = joinPath(candidate.path, "trash");
+          const root = candidate.storage ? deps.connect(current.state.config).root(candidate.root) : current.root;
+          if (candidate.storage) await checkStorage(actor, candidate.storage, current.relative, "write");
+          try {
+            const node = await root.stat(candidate.path);
+            await root.mkdir(target, { ownership: ownershipFor({ ...current, node }, true) });
+          } catch (error) {
+            if (!(error instanceof FilegateError && error.status === 409)) throw error;
+            if (!(await root.stat(target)).directory) throw new FilesError("not_directory", 409);
+          }
+          if (candidate.area === "freeipa") await checkUnix(current.root, target, current.state.unix, 3);
+        },
+        forget: (relative) => forgetMarks(current, relative),
+      };
+    },
+    undefined,
+    undefined,
+    undefined,
+    trashDeleters,
+  );
   const activityActions = createActivityActions({
     entry: (call, input) => activityReader.activityEntry(call, input),
     chain: (call, input) => activityReader.movementChain(call, input),
@@ -2569,7 +2615,7 @@ export function createFilesService(
       );
       const id = await persistedEntryRefId(input.baseId, current.relative);
       if (!id) throw new FilesError("invalid_path");
-      void rememberOpened(current);
+      void rememberRecent(current, "opened");
       const wopiSrc = `${collabora.wopiOrigin || (await deps.publicOrigin())}/api/filesv2/wopi/files/${id}`;
       const expiresAt = Date.now() + EDITOR_TOKEN_TTL_MS;
       return {
@@ -2894,6 +2940,36 @@ export function createFilesService(
       const { self } = await context(actor);
       return markedEntries(actor, await recent.list(self.user.id));
     },
+    /**
+     * The favorites and the recent entries of the start page in one pass: the person, their storages and each storage
+     * are read and checked once for both lists. With `favoritesLimit`, only that many favorites are checked (the first
+     * row and one more, which says that more exist); their number is then unknown (`null`) unless all of them fit.
+     */
+    async startMarks(
+      call: UserFilesCall,
+      options: { favoritesLimit?: number } = {},
+    ): Promise<{ favorites: MarkedEntry[]; favoriteCount: number | null; recent: MarkedEntry[] }> {
+      const actor = call.actor;
+      const state = await context(actor);
+      const [favoriteRows, recentRows] = await Promise.all([favorites.list(state.self.user.id), recent.list(state.self.user.id)]);
+      const ids = [...new Set([...favoriteRows, ...recentRows].map((row) => row.base_id))];
+      const bindingsById = new Map((await deps.bindings.byIds(ids)).map((binding) => [binding.id, binding]));
+      const scope: MarkScope = { state, bases: new Map(), bindings: bindingsById };
+      // A preview checks its row, the one more that says more exist, and STALE_FAVORITES marks whose file is gone or
+      // unreadable now. Each check costs Filegate up to three requests (two stats and an ACL), so the start page asks it
+      // at most (row + 1 + 4) x 3 times however long the list; a list with more stale marks shows fewer tiles there.
+      const attempts = options.favoritesLimit === undefined ? undefined : options.favoritesLimit + STALE_FAVORITES;
+      const found = await markedEntries(actor, favoriteRows, options.favoritesLimit, scope, attempts);
+      // A count is only ever of favorites that passed the list's own checks, so it is exact or not given at all:
+      // exact when every mark was checked and fewer than the limit passed.
+      const complete =
+        options.favoritesLimit === undefined || (found.length < options.favoritesLimit && favoriteRows.length <= (attempts ?? 0));
+      return {
+        favorites: found,
+        favoriteCount: complete ? found.length : null,
+        recent: await markedEntries(actor, recentRows, undefined, scope),
+      };
+    },
     /** Favorites by name; with `limit`, only that many are authorized, for a preview. */
     async favorites(call: UserFilesCall, options: { limit?: number } = {}): Promise<MarkedEntry[]> {
       const actor = call.actor;
@@ -3049,10 +3125,11 @@ export function createFilesService(
         throw error;
       });
     },
-    async download(call: UserFilesCall, input: { baseId: string; path: string }): Promise<DownloadLease> {
+    /** A lease to read one file; `intent` `download` (saving it) is the only way a recent entry reads as downloaded. */
+    async download(call: UserFilesCall, input: { baseId: string; path: string; intent?: "open" | "download" }): Promise<DownloadLease> {
       const actor = call.actor;
       if (!input.path) throw new FilesError("not_file");
-      return downloadLease(await authorized(actor, input.baseId, input.path, false));
+      return downloadLease(await authorized(actor, input.baseId, input.path, false), input.intent === "download" ? "downloaded" : "opened");
     },
     /**
      * Leases stay path-based: the file ID was checked against the authorized path just before. `remember: false` keeps
@@ -3060,7 +3137,7 @@ export function createFilesService(
      */
     async downloadById(call: UserFilesCall, id: string, options: { remember?: boolean } = {}): Promise<DownloadLease> {
       const actor = call.actor;
-      return downloadLease(await located(actor, id, false), options.remember !== false);
+      return downloadLease(await located(actor, id, false), options.remember === false ? false : "downloaded");
     },
     /** A PDF for the browser's own viewer: the same read right as a download, and only for a PDF by name and content. */
     async inlinePdf(
