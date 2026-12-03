@@ -90,6 +90,13 @@ suiteFor("database", "valkey")("usable administrator invariant", () => {
     });
   });
 
+  test("an unmarked reserved-name account cannot supply an email sign-in method", async () => {
+    await person("admin", { emergency: false });
+    const id = await person("ordinary");
+    expect((await listUsableAdmins(sql)).map((row) => row.id)).toEqual([id]);
+    expect(await setAccountAdmin({ id, admin: false })).toMatchObject({ ok: false, code: "LAST_ADMIN" });
+  });
+
   test("forced directory loss commits and records that no administrator remains", async () => {
     const id = await person("forced");
     await withAdminTransaction(

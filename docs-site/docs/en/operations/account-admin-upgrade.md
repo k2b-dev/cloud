@@ -5,7 +5,7 @@ section: Operations
 order: 1261
 description: Preserve administrator access while rolling out account administrator fields.
 tags: [operations, accounts, migrations, freeipa]
-updated: 2026-12-02
+updated: 2026-12-03
 ---
 
 # Upgrade account administrator authority
@@ -47,6 +47,8 @@ Cloud refuses manual changes that would remove the last usable administrator
 or the last usable administrator with no expiry date. An administrator counts
 only while active, not expired and able to sign in through an enabled account
 category and a configured sign-in method. The emergency account does not count.
+The reserved local `admin` account cannot receive email sign-in links, so its
+address never counts as a sign-in method, even without the emergency marker.
 Directory locks and expiry, and signing out everywhere, still take effect; the
 audit records when no usable administrator remains.
 

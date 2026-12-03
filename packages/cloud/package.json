@@ -80,6 +80,7 @@
     "./geo/document": "./src/contracts/geo-document.ts",
     "./browser": "./src/server/api-client.ts",
     "./browser/session": "./src/browser/session.ts",
+    "./browser/user-storage": "./src/browser/user-storage.ts",
     "./browser/shared-text": "./src/browser/shared-text.ts",
     "./browser/app-approval": "./src/browser/app-approval.ts",
     "./browser/app-badges": "./src/browser/app-badges.ts",

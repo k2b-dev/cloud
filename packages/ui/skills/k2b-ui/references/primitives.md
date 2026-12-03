@@ -741,6 +741,9 @@ edges. A record whose sections each hold `Facts` gives them `fixedLabels`:
 one label column of 116 px (104 on the phone, a longer label wraps), so
 every value of the record stands on one edge. `quote` shows a person's own
 words (a customer's wish) with a quiet line at their start.
+`total: { label, value }` closes a calculation (net, VAT, gross): the sum
+stands strong under a line, and all values stand at the end of one column
+with their digits under each other. Give amounts only; not with `inline`.
 `copy` adds a copy button with that text; `mono` shows a value read sign by
 sign (a token, a key, an ID) in monospace, broken at any sign and selected
 whole by one click. `inline` puts all on one
@@ -994,8 +997,8 @@ screens. Compact buttons keep 28 px.
   edge, and every word in it (a value, a placeholder, a chip of
   `TagsInput`, a chosen entry, a date) stands in the row type, 13 px on a wide screen and 16 px below 768 px; a placeholder differs only by its quiet colour. Do not set type
   on a control's parts: the rule `v2-field-type` reports it.
-- `Field`: `label`, `name`, `hint`, `error` (replaces the hint, marks the
-  control), `optional` (one quiet word at the end of the label line: a unit
+- `Field`: `label`, `name`, `hint`, `error` (replaces the hint and keeps
+  its room, so nothing under the field moves; marks the control), `optional` (one quiet word at the end of the label line: a unit
   such as "Sekunden", or "optional"), `action` (one quiet deed at the end
   of the label line instead, such as "Auf Standard zurücksetzen"; the field
   keeps its height), one control as child. Place fields directly in a
@@ -1316,6 +1319,8 @@ screens. Compact buttons keep 28 px.
   head itself is hidden unless it holds a search, which stays as its symbol.
   In an `Inline` with a chip (a folder's sharing) the path behaves the same,
   and on the phone it gives way there too while the chip stays.
+  A head whose start holds only a quiet `Text` (a list's count, "12
+  Gruppen") beside its search gives way on the phone in the same way.
 - `Steps`: `label`, `items: { label, meta?, state: "done" | "now" | "next" | "late"
   }[]`; a way of a few steps, such as a delivery's way inside its `Group`.
   A `late` step requires `reason`: visible words such as “14 days overdue”,

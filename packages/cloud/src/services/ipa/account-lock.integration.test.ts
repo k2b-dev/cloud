@@ -447,6 +447,7 @@ suiteFor(
       expect({ sessionCheck: sessionCheck.length, signIn: signIn.length, refresh: refresh.length }).toEqual({
         sessionCheck: 1,
         signIn: 12,
+        // P4 checks the affected account's admin field before deciding whether the global guard is needed (main: 12).
         refresh: 13,
       });
       const fullSync = await meter.during(() => syncFromIpa());

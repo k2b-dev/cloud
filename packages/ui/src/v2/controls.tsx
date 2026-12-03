@@ -200,12 +200,19 @@ const FieldFrame = (frame: { field: FieldProps & { was?: string; action?: Action
   const messageLine = (
     <Show when={props.error ?? props.hint}>
       {(text) => (
-        <span class="k2-field-message" id={message} data-error={props.error ? "" : undefined} role={props.error ? "alert" : undefined}>
+        <span
+          class="k2-field-message"
+          id={message}
+          data-error={props.error ? "" : undefined}
+          // the hint an error replaces keeps its room, so nothing under the field moves when a save fails
+          data-hint={props.error ? props.hint : undefined}
+          role={props.error ? "alert" : undefined}
+        >
           {/* an error carries its sign before its words, never its colour alone */}
-          <Show when={props.error}>
+          <Show when={props.error} fallback={text()}>
             <Icon name="alert-circle" />
+            <span>{text()}</span>
           </Show>
-          {text()}
         </span>
       )}
     </Show>

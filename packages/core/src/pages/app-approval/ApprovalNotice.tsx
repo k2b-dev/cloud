@@ -2,7 +2,7 @@ import { Notice, useLocale } from "@k2b/ui/v2";
 import type { ApprovalAvailability } from "./availability";
 import { appApprovalMessages } from "./messages";
 
-/** The sign-in app's state as a v2 notice; `ApprovalStatus` is the same for v1 pages. */
+/** The sign-in app's state as a v2 notice. */
 export default function ApprovalNotice(props: { state: ApprovalAvailability; admin?: boolean; settingsLink?: boolean }) {
   const locale = useLocale();
   const t = () => appApprovalMessages.resolve([locale()]).t;

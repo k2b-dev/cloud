@@ -93,6 +93,8 @@ One statement that stands out in a column, in a tone; free height and one line b
 
 Labels with their values; `copy` for what people paste elsewhere, `mono` for keys and IDs, `inline` for one line. The sections of one record give their `Facts` `fixedLabels`, so all values stand on one edge; `quote` shows a person's own words, such as a customer's wish.
 
+`total` closes a calculation, such as net, VAT and gross: the sum stands strong under a line, and the amounts end on one edge.
+
 <Props of="Facts Fact" />
 
 ### Steps
