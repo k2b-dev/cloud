@@ -5,14 +5,16 @@ import { createRsqlClient } from "@k2b/rsql";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../scripts/fixtures/platform";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { app } from "../config";
 import { GridsBase } from "../engine/base";
+import { FILE_STAGING_IDLE_MS } from "../engine/files";
 import type { BaseSchema } from "../engine/model";
 import { RsqlHost } from "../engine/rsql-store";
 import type { BaseStore } from "../engine/store";
 import { getMaxFileSizeBytes } from "../service/file-limits";
 import { startGridsTestSync } from "../sync-test-utils";
-import { fileSweepBasePage } from "./bases";
-import { startV2FileSweep, stopV2FileSweep, sweepBaseFiles, sweepV2Files } from "./file-sweep";
+import { fileSweepBasePage, fileSweepStart } from "./bases";
+import { fileSweepScheduler, startV2FileSweep, stopV2FileSweep, sweepBaseFiles, sweepV2Files } from "./file-sweep";
 import { PlatformHost } from "./platform-store";
 
 const sweepTest = testFor("database", "valkey", "rsql", "nats");
@@ -65,6 +67,9 @@ describe("Grids scheduled attachment cleanup", () => {
       expect(first[0]).toEqual({ id: idOf(1), object: idOf(1) });
       expect(second).toEqual([{ id: idOf(101), object: "restored-generation" }]);
       expect(await fileSweepBasePage(second[0]!.id)).toEqual([]);
+      const slots = [0, 1, 100, 101].map((hour) => new Date(hour * 3_600_000));
+      expect(await Promise.all(slots.map((slot) => fileSweepStart(slot)))).toEqual([idOf(1), idOf(2), idOf(101), idOf(1)]);
+      expect(await fileSweepBasePage(idOf(99), undefined, idOf(100))).toEqual([{ id: idOf(100), object: idOf(100) }]);
     } finally {
       await sql`DELETE FROM grids.v2_bases`;
     }
@@ -98,7 +103,7 @@ describe("Grids scheduled attachment cleanup", () => {
     const history = await publish(4);
     const row = await base.insert(actor, "draft", { scan: `file:${history}:scan.txt` });
     await base.update(actor, "draft", row, { scan: null });
-    // Both sides of the grace boundary: < 48 h only, with a claim inside its 24 h save window.
+    // Both sides of the idle boundary; recent staging and a recent deduplicated claim stay.
     at = cutoff;
     const boundary = await stage(5);
     const publishedAtBoundary = await publish(6);
@@ -107,11 +112,12 @@ describe("Grids scheduled attachment cleanup", () => {
     const active = await stage(7);
 
     await getMaxFileSizeBytes(); // warm settings independently of the maintenance cost
+    await app.settings.get("grids.v2_base_bytes");
     const meter = await meterSql();
     try {
       const statements = await meter.during(() => sweepV2Files({ signal: new AbortController().signal, heartbeat: async () => {} }, now));
-      expect(statements.filter((statement) => statement.includes("FROM grids.v2_bases"))).toHaveLength(2);
-      expect(statements).toHaveLength(2); // one directory page + its empty successor; no per-file or per-base Postgres reads
+      expect(statements.filter((statement) => statement.includes("FROM grids.v2_bases"))).toHaveLength(3);
+      expect(statements).toHaveLength(3); // rotation anchor + empty upper range + wrapped page; no per-file/base reads
       let reads = 0;
       const turns: number[] = [];
       const measured: BaseStore = {
@@ -128,7 +134,11 @@ describe("Grids scheduled attachment cleanup", () => {
         duplicate: (id) => base.store.duplicate(id),
       };
       const perBase = await meter.during(() =>
-        sweepBaseFiles(measured, { signal: new AbortController().signal, heartbeat: async () => {} }, { olderThan: cutoff, maxBytes: 1 }),
+        sweepBaseFiles(
+          measured,
+          { signal: new AbortController().signal, heartbeat: async () => {} },
+          { olderThan: cutoff, maxBytes: 1, maxBaseBytes: 64 * 1024 * 1024 },
+        ),
       );
       expect(perBase).toEqual([]);
       expect({ reads, turns }).toEqual({ reads: 1, turns: [9, 8] }); // schema read, staging turn, header turn
@@ -184,18 +194,135 @@ describe("Grids scheduled attachment cleanup", () => {
       VALUES ('grids', ${object}, ${base.store.name}, ${requireInfraUrl("rsql").replace(/\/+$/, "")})`;
     await sql`INSERT INTO grids.v2_bases (id, name, object) VALUES (${idOf(3)}::uuid, 'Cold placement', ${object})`;
     await getMaxFileSizeBytes();
+    await app.settings.get("grids.v2_base_bytes");
     const meter = await meterSql();
     try {
       const context = { signal: new AbortController().signal, heartbeat: async () => {} };
       const cold = await meter.during(() => sweepV2Files(context, now));
-      expect(cold).toHaveLength(3);
+      expect(cold).toHaveLength(4);
       expect(cold.filter((s) => s.includes("FROM rsql.namespaces"))).toHaveLength(1);
-      expect(await meter.during(() => sweepV2Files(context, now))).toHaveLength(2);
+      expect(await meter.during(() => sweepV2Files(context, now))).toHaveLength(3);
     } finally {
       await meter.close();
       await sql`DELETE FROM grids.v2_bases`;
     }
   });
+  sweepTest("freshly resumed blocks survive the idle sweep and lowered limits still permit old-file cleanup", async () => {
+    let at = old;
+    const object = `files-sweep-resumed-${database!.name}`;
+    objects.push(object);
+    const base = await GridsBase.create(host, object, schema, () => at);
+    await sql`INSERT INTO grids.v2_bases (id, name, object) VALUES (${idOf(4)}::uuid, 'Resumed and lowered', ${object})`;
+    const block = async (sha256: string) => {
+      const bytes = sha256 === "a".repeat(64) ? new Uint8Array([1, 2, 3, 4, 5]) : new Uint8Array([1, 2, 3]);
+      await base.stageFileChunk(actor, { sha256, n: 0, bytes, maxBytes: bytes.length });
+    };
+    const resumed = "8".repeat(64);
+    const staged = "9".repeat(64);
+    const published = "a".repeat(64);
+    for (const hash of [resumed, staged, published]) await block(hash);
+    await base.publishFile(actor, {
+      sha256: published,
+      type: "text/plain",
+      size: 5,
+      chunks: 1,
+      uploadId: (await base.readFileUpload(published))!.uploadId,
+    });
+    const marker = await base.readFileUpload(resumed);
+    at = new Date(Date.parse(old) + FILE_STAGING_IDLE_MS - 60_000).toISOString();
+    await block(resumed); // identical block, another successful staging activity
+    const sweptAt = new Date(Date.parse(old) + FILE_STAGING_IDLE_MS + 60_000);
+    await writeKey("grids.max_file_size_mb", 1 / 1024 / 1024);
+    await invalidateSettingsCache(["grids.max_file_size_mb"]);
+    try {
+      expect(await getMaxFileSizeBytes()).toBe(1);
+      await sweepV2Files({ signal: new AbortController().signal, heartbeat: async () => {} }, sweptAt);
+      expect(await base.readFileUpload(resumed)).toMatchObject({ uploadId: marker!.uploadId, startedAt: at });
+      expect(await base.readStagedFileChunk(resumed, 0)).toEqual(new Uint8Array([1, 2, 3]));
+      expect(await base.readFileUpload(staged)).toBeNull();
+      expect(await base.readStagedFileChunk(staged, 0)).toBeNull();
+      expect(await base.readFile(published)).toBeNull();
+    } finally {
+      await writeKey("grids.max_file_size_mb", 10);
+      await invalidateSettingsCache(["grids.max_file_size_mb"]);
+      await sql`DELETE FROM grids.v2_bases`;
+    }
+  });
+  sweepTest("successive interrupted slots reach every base first, including the wraparound", async () => {
+    await sql`INSERT INTO grids.v2_bases (id, name)
+      SELECT ('00000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, 'Rotating' FROM generate_series(1, 3) n`;
+    let controller = new AbortController();
+    const first: string[] = [];
+    const original = PlatformHost.prototype.open;
+    const open = spyOn(PlatformHost.prototype, "open").mockImplementation(async function (this: PlatformHost, id, signal) {
+      const store = await original.call(this, id, signal);
+      first.push(id);
+      controller.abort(); // simulate shutdown as soon as the first base starts
+      return store;
+    });
+    try {
+      for (let hour = 0; hour < 3; hour++) {
+        controller = new AbortController();
+        await expect(
+          sweepV2Files({ signal: controller.signal, heartbeat: async () => {} }, now, new Date(hour * 3_600_000)),
+        ).rejects.toThrow();
+      }
+      expect(first).toEqual([idOf(2), idOf(3), idOf(1)]);
+    } finally {
+      open.mockRestore();
+      await sql`DELETE FROM grids.v2_bases`;
+    }
+  });
+  for (const phase of ["create", "process"] as const) {
+    sweepTest(
+      `a stop during scheduler ${phase} drains startup before a later restart`,
+      async () => {
+        const scheduler = fileSweepScheduler();
+        const entered = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const originalCreate = scheduler.create.bind(scheduler);
+        const originalProcess = scheduler.process.bind(scheduler);
+        // Separate typed spies keep each public signature intact.
+        const spy =
+          phase === "create"
+            ? spyOn(scheduler, "create").mockImplementation(async (definition) => {
+                entered.resolve();
+                await release.promise;
+                return originalCreate(definition);
+              })
+            : spyOn(scheduler, "process").mockImplementation(async (options) => {
+                entered.resolve();
+                await release.promise;
+                return originalProcess(options);
+              });
+        const started = startV2FileSweep();
+        await entered.promise;
+        let stopped = false;
+        const stop = stopV2FileSweep().then(() => {
+          stopped = true;
+        });
+        try {
+          await Promise.resolve();
+          await Promise.resolve();
+          expect(stopped).toBe(false);
+          release.resolve();
+          await Promise.all([started, stop]);
+          spy.mockRestore();
+          await startV2FileSweep();
+          const run = await scheduler.runNow({ id: "grids:v2-files:cleanup", requestId: `restart-after-${phase}` });
+          expect(await scheduler.awaitRun({ id: "grids:v2-files:cleanup", runId: run.runId, timeoutMs: 10_000 })).toEqual({
+            completed: true,
+          });
+        } finally {
+          release.resolve();
+          await Promise.allSettled([started, stop]);
+          spy.mockRestore();
+          await stopV2FileSweep();
+        }
+      },
+      30_000,
+    );
+  }
   sweepTest(
     "shutdown cancels an in-flight base read and never starts the next base",
     async () => {

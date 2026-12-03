@@ -1,4 +1,5 @@
-import { afterEach, expect, mock, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
+import { app } from "../config";
 import { GridsBase } from "../engine/base";
 import { MemoryHost } from "../engine/memory-store";
 import type { BaseStore } from "../engine/store";
@@ -9,10 +10,96 @@ import { PlatformHost } from "./platform-store";
 
 const now = new Date("2026-12-03T12:00:00Z");
 const old = "2026-11-30T12:00:00.000Z";
-const input = { olderThan: "2026-12-01T12:00:00.000Z", maxBytes: 1 };
+const input = { olderThan: "2026-12-01T12:00:00.000Z", maxBytes: 1, maxBaseBytes: 64 * 1024 * 1024 };
 const actor = { id: "account:fixture" };
 afterEach(() => {
   mock.restore();
+});
+beforeEach(() => {
+  spyOn(app.settings, "get").mockResolvedValue(64 * 1024 * 1024);
+  spyOn(directory, "fileSweepStart").mockResolvedValue(undefined);
+});
+
+test("resuming an old upload refreshes inactivity without changing its publication marker", async () => {
+  let at = old;
+  const base = await GridsBase.create(new MemoryHost(), "resumed", { version: 1, tables: [] }, () => at);
+  const block = { sha256: "a".repeat(64), n: 0, bytes: new Uint8Array([1]), maxBytes: 1 };
+  await base.stageFileChunk(actor, block);
+  const marker = await base.readFileUpload(block.sha256);
+  at = "2026-12-02T11:59:00.000Z";
+  await base.stageFileChunk({ id: "account:resuming" }, block);
+  await sweepBaseFiles(
+    base.store,
+    { signal: new AbortController().signal, heartbeat: async () => {} },
+    {
+      olderThan: "2026-11-30T12:01:00.000Z",
+      maxBytes: 1,
+      maxBaseBytes: 64 * 1024 * 1024,
+    },
+  );
+  expect(await base.readFileUpload(block.sha256)).toMatchObject({ uploadId: marker!.uploadId, startedAt: at });
+  expect(await base.readStagedFileChunk(block.sha256, 0)).toEqual(block.bytes);
+});
+
+test("lowering the upload limit does not strand previously stored staging or published files", async () => {
+  const base = await GridsBase.create(new MemoryHost(), "lowered", { version: 1, tables: [] }, () => old);
+  for (const sha256 of ["b".repeat(64), "c".repeat(64)]) {
+    await base.stageFileChunk(actor, { sha256, n: 0, bytes: new Uint8Array([1, 2, 3]), maxBytes: 3 });
+  }
+  const sha256 = "c".repeat(64);
+  await base.publishFile(actor, {
+    sha256,
+    type: "text/plain",
+    size: 3,
+    chunks: 1,
+    uploadId: (await base.readFileUpload(sha256))!.uploadId,
+  });
+  const lowered = { ...input, maxBytes: 1, maxBaseBytes: 3 };
+  await sweepBaseFiles(base.store, { signal: new AbortController().signal, heartbeat: async () => {} }, lowered);
+  expect(await base.store.query("SELECT sha256 FROM grids_file_uploads")).toEqual([]);
+  expect(await base.store.query("SELECT sha256 FROM grids_file_chunks")).toEqual([]);
+  expect(await base.store.query("SELECT sha256 FROM grids_files")).toEqual([]);
+});
+
+test("a required-byte retry never exceeds the base storage budget", async () => {
+  const base = await GridsBase.create(new MemoryHost(), "capped", { version: 1, tables: [] }, () => old);
+  await base.stageFileChunk(actor, { sha256: "d".repeat(64), n: 0, bytes: new Uint8Array([1, 2, 3]), maxBytes: 3 });
+  const write = spyOn(base.store, "transaction");
+  await expect(
+    sweepBaseFiles(
+      base.store,
+      { signal: new AbortController().signal, heartbeat: async () => {} },
+      {
+        ...input,
+        maxBaseBytes: 2,
+      },
+    ),
+  ).rejects.toMatchObject({ code: "file_budget", requiredBytes: 3 });
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(await base.readStagedFileChunk("d".repeat(64), 0)).toEqual(new Uint8Array([1, 2, 3]));
+});
+
+test("slot rotation wraps once around its anchor instead of restarting at the first base", async () => {
+  spyOn(limits, "getMaxFileSizeBytes").mockResolvedValue(1);
+  const anchor = spyOn(directory, "fileSweepStart").mockResolvedValue("second");
+  const page = spyOn(directory, "fileSweepBasePage")
+    .mockResolvedValueOnce([{ id: "third", object: "third" }])
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([
+      { id: "first", object: "first" },
+      { id: "second", object: "second" },
+    ]);
+  const base = await GridsBase.create(new MemoryHost(), "rotating", { version: 1, tables: [] }, () => old);
+  const open = spyOn(PlatformHost.prototype, "open").mockResolvedValue(base.store);
+  const signal = new AbortController().signal;
+  await sweepV2Files({ signal, heartbeat: async () => {} }, now, new Date("2026-12-03T13:41:00Z"));
+  expect(open.mock.calls.map(([id]) => id)).toEqual(["third", "first", "second"]);
+  expect(page.mock.calls).toEqual([
+    ["second", signal, undefined],
+    ["third", signal, undefined],
+    [undefined, signal, "second"],
+  ]);
+  expect(anchor.mock.calls[0]?.[0]).toEqual(new Date("2026-12-03T13:41:00Z"));
 });
 
 test("short byte-limited staging turns continue until empty, and collection follows its cursor", async () => {

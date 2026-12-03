@@ -22,22 +22,35 @@ attachment blocks, so plan temporary disk space and processing time for them.
 Grids schedules attachment cleanup hourly, at minute 41 UTC, through the Sync
 scheduler `grids:v2-file-sweep` (schedule `grids:v2-files:cleanup`). After downtime,
 only the latest missed slot runs. Each pass uses a cutoff of its start time
-minus 48 hours: the upload claim's 24-hour save window plus an extra day.
-Unfinished uploads exactly at the cutoff or newer stay. Published files stay
+minus the engine's `FILE_STAGING_IDLE_MS` (48 hours). The cutoff measures
+inactivity: every successful staging write, including an identical block retry,
+renews the upload's activity time. Resuming an old upload therefore protects its
+blocks. Unfinished uploads exactly at the cutoff or newer stay. Published files stay
 until both publication and their latest deduplicated claim are older than the
 cutoff.
 
 The job reads the base directory in pages of 100 and processes one base at a
-time. Each engine transaction considers at most 100 file hashes and deletes at
-most `grids.max_file_size_mb` MiB of actual block bytes. It continues through
+time. Its starting anchor advances by the schedule's UTC hour modulo the base
+count; it then walks to the end and wraps once through that anchor. Slot-based
+rotation needs no persistent cursor and moves later bases to the front even
+when deployments repeatedly interrupt a pass.
+
+Each engine transaction considers at most 100 file hashes. Its initial byte
+budget is the smaller of `grids.max_file_size_mb` MiB and `grids.v2_base_bytes`.
+If an old file exceeds a lowered upload limit, the engine reports its required
+bytes. The job retries that page once with the required bytes, never beyond
+`grids.v2_base_bytes`, and keeps that larger budget for the rest of the base.
+It continues through
 byte-limited staging batches and published-file pages with lease heartbeats.
 Locked files and references in records or retained audit images stay.
 Audit-referenced attachments follow audit-image retention.
 
 A failed base logs a warning with its base ID; the pass continues with the next
-base and tries the failed one at the next hourly slot. A file larger than a
-subsequently lowered size limit cannot fit the cleanup budget and also produces
-this warning. Maintenance quiesce and shutdown stop the worker and cancel its
+base and tries the failed one at the next hourly slot. A file larger than the
+configured base storage budget cannot fit the cleanup budget and produces this
+warning. Start and stop are serialized, so shutdown during scheduler provisioning
+finishes draining startup before a later restart. Maintenance quiesce and shutdown
+stop the worker and cancel its
 in-flight directory and rsql requests before dependencies close. Cleanup never
 walks backup objects; it follows the directory's current generation, whose
 engine fences refuse writes if a restore retires it concurrently.
