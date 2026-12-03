@@ -50,7 +50,6 @@ declare global {
       update: (index: number, name: string) => void;
     };
     __virtualHydrated: boolean;
-    __virtualCacheProbe?: { start: () => void; done: boolean; maxGap: number; tasks: number[] };
     __virtualSSRFirst?: Element;
     __virtualSSRBox?: { top: number; height: number };
   }
@@ -110,7 +109,6 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
     getNextCursor: (page) => page.nextCursor,
     loadPage: async (start, { cursor, abortSignal: signal }) => {
       if (cursor === undefined) return { items: state.emptySource ? [] : range(start, start + 50), nextCursor: String(start + 50) };
-      if (state.cache) window.__virtualCacheProbe?.start();
       state.calls++;
       state.cursors.push(cursor);
       if (state.cache) {
@@ -208,20 +206,23 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
                 : undefined
             }
           >
-            {(row) => (
-              <Row
-                lines={props.lines === 2 ? [row.name, "Second line"] : [row.name]}
-                onOpen={() => {}}
-                select={
-                  props.selectable
-                    ? {
-                        selected: selected().includes(row.id),
-                        onChange: (on) => setSelected((before) => [...before.filter((id) => id !== row.id), ...(on ? [row.id] : [])]),
-                      }
-                    : undefined
-                }
-              />
-            )}
+            {(row) => {
+              state.renderedCells++;
+              return (
+                <Row
+                  lines={props.lines === 2 ? [row.name, "Second line"] : [row.name]}
+                  onOpen={() => {}}
+                  select={
+                    props.selectable
+                      ? {
+                          selected: selected().includes(row.id),
+                          onChange: (on) => setSelected((before) => [...before.filter((id) => id !== row.id), ...(on ? [row.id] : [])]),
+                        }
+                      : undefined
+                  }
+                />
+              );
+            }}
           </VirtualList>
         }
       >
@@ -258,7 +259,10 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
           select={
             props.selectable ? { selected: selected(), onChange: setSelected, all: "All entries", row: (row) => row.name } : undefined
           }
-          phone={(row) => ({ lines: [row.name, "Second line"] })}
+          phone={(row) => {
+            state.renderedCells++;
+            return { lines: [row.name, "Second line"] };
+          }}
           tree={
             props.mode === "tree"
               ? {
