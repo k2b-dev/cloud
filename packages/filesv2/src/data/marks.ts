@@ -1,6 +1,8 @@
 import { sql } from "@k2b/cloud";
 import { FilesError } from "../service/errors";
 
+/** What the person last did with a recent entry: opened it (to view or edit) or downloaded it. */
+export type RecentKind = "opened" | "downloaded";
 /** Per-user pointers to entries: recently opened files and explicit favorites. Both name a binding, never a raw path alone. */
 export type MarkRow = {
   user_id: string;
@@ -9,13 +11,15 @@ export type MarkRow = {
   name: string;
   directory: boolean;
   marked_at: Date;
+  /** Recent entries only; favorites have none. */
+  kind?: RecentKind;
 };
 const RECENT_LIMIT = 30;
 const FAVORITE_LIMIT = 200;
 export const recent = {
-  async touch(input: Pick<MarkRow, "user_id" | "base_id" | "path" | "name" | "directory">): Promise<void> {
-    await sql`INSERT INTO filesv2.recent(user_id,base_id,path,name,directory,marked_at) VALUES(${input.user_id}::uuid,${input.base_id}::uuid,${input.path},${input.name},${input.directory},now())
-      ON CONFLICT(user_id,base_id,path) DO UPDATE SET name=EXCLUDED.name, directory=EXCLUDED.directory, marked_at=now()`;
+  async touch(input: Pick<MarkRow, "user_id" | "base_id" | "path" | "name" | "directory"> & { kind: RecentKind }): Promise<void> {
+    await sql`INSERT INTO filesv2.recent(user_id,base_id,path,name,directory,kind,marked_at) VALUES(${input.user_id}::uuid,${input.base_id}::uuid,${input.path},${input.name},${input.directory},${input.kind},now())
+      ON CONFLICT(user_id,base_id,path) DO UPDATE SET name=EXCLUDED.name, directory=EXCLUDED.directory, kind=EXCLUDED.kind, marked_at=now()`;
     // The list stays short per user; older pointers fall off instead of accumulating.
     await sql`DELETE FROM filesv2.recent WHERE user_id=${input.user_id}::uuid AND (base_id,path) NOT IN (
       SELECT base_id,path FROM filesv2.recent WHERE user_id=${input.user_id}::uuid ORDER BY marked_at DESC LIMIT ${RECENT_LIMIT})`;

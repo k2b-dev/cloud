@@ -63,7 +63,7 @@ import { activityRecoveryRecord } from "../data/activity-recovery";
 import { type Binding, bindings, type NewBinding } from "../data/bases";
 import { homeProvisioning } from "../data/home-provisioning";
 import { machineStorage } from "../data/machine-storage";
-import { favorites, recent } from "../data/marks";
+import { favorites, type RecentKind, recent } from "../data/marks";
 import { operations, rootLockWait, withRootLock, withUploadLock } from "../data/operations";
 import { entryRef, persistedEntryRefId, resolveEntryRefId } from "../data/references";
 import { maintainShareAccess } from "../data/share-access";
@@ -1184,7 +1184,7 @@ export function createFilesService(
     (error instanceof FilegateError && [403, 404].includes(error.status));
   async function markedEntries(
     actor: RequestActor,
-    rows: { base_id: string; path: string; name: string; directory: boolean; marked_at: Date }[],
+    rows: { base_id: string; path: string; name: string; directory: boolean; marked_at: Date; kind?: RecentKind }[],
     /** Stop once this many entries are authorized; a preview never checks the whole list. */
     limit = Number.POSITIVE_INFINITY,
     scope?: MarkScope,
@@ -1223,6 +1223,7 @@ export function createFilesService(
           base: { id, name: item.owner?.name ?? item.name, kind: item.kind, area: item.area, ...(item.owner ? { owner: item.owner } : {}) },
           entry: fileEntry(current.inspection.summary, current.relative, current.node),
           markedAt: row.marked_at.toISOString(),
+          ...(row.kind ? { kind: row.kind } : {}),
         });
       } catch (error) {
         if (unreachable(error)) continue;
@@ -1231,12 +1232,13 @@ export function createFilesService(
     }
     return output;
   }
-  async function downloadLease(current: Awaited<ReturnType<typeof authorized>>, remember = true): Promise<DownloadLease> {
-    if (remember) void rememberOpened(current);
+  /** `remember` says what the person's recent entries keep of this lease: opened, downloaded, or nothing (false). */
+  async function downloadLease(current: Awaited<ReturnType<typeof authorized>>, remember: RecentKind | false): Promise<DownloadLease> {
+    if (remember) void rememberRecent(current, remember);
     const lease = await current.root.directDownload(current.target, { expiresIn: 60, fileName: current.relative.split("/").at(-1)! });
     return { url: lease.url, method: "GET", expires: lease.expires };
   }
-  const rememberOpened = (current: Awaited<ReturnType<typeof authorized>>) =>
+  const rememberRecent = (current: Awaited<ReturnType<typeof authorized>>, kind: RecentKind) =>
     recent
       .touch({
         user_id: current.state.self.user.id,
@@ -1244,6 +1246,7 @@ export function createFilesService(
         path: current.relative,
         name: current.relative.split("/").at(-1)!,
         directory: current.node.directory,
+        kind,
       })
       .catch(() => {});
   const forgetMarks = async (current: { state: { self: { user: { id: string } } }; inspection: Inspection }, relative: string) => {
@@ -2598,7 +2601,7 @@ export function createFilesService(
       );
       const id = await persistedEntryRefId(input.baseId, current.relative);
       if (!id) throw new FilesError("invalid_path");
-      void rememberOpened(current);
+      void rememberRecent(current, "opened");
       const wopiSrc = `${collabora.wopiOrigin || (await deps.publicOrigin())}/api/filesv2/wopi/files/${id}`;
       const expiresAt = Date.now() + EDITOR_TOKEN_TTL_MS;
       return {
@@ -3108,10 +3111,14 @@ export function createFilesService(
         throw error;
       });
     },
-    async download(call: UserFilesCall, input: { baseId: string; path: string }): Promise<DownloadLease> {
+    /** A lease to read one file; `intent` `download` (saving it) is the only way a recent entry reads as downloaded. */
+    async download(
+      call: UserFilesCall,
+      input: { baseId: string; path: string; intent?: "open" | "download" },
+    ): Promise<DownloadLease> {
       const actor = call.actor;
       if (!input.path) throw new FilesError("not_file");
-      return downloadLease(await authorized(actor, input.baseId, input.path, false));
+      return downloadLease(await authorized(actor, input.baseId, input.path, false), input.intent === "download" ? "downloaded" : "opened");
     },
     /**
      * Leases stay path-based: the file ID was checked against the authorized path just before. `remember: false` keeps
@@ -3119,7 +3126,7 @@ export function createFilesService(
      */
     async downloadById(call: UserFilesCall, id: string, options: { remember?: boolean } = {}): Promise<DownloadLease> {
       const actor = call.actor;
-      return downloadLease(await located(actor, id, false), options.remember !== false);
+      return downloadLease(await located(actor, id, false), options.remember === false ? false : "downloaded");
     },
     /** A PDF for the browser's own viewer: the same read right as a download, and only for a PDF by name and content. */
     async inlinePdf(

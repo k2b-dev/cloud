@@ -122,6 +122,8 @@ export async function migrate(): Promise<void> {
       PRIMARY KEY (user_id, base_id, path)
     )`);
   }
+  // What the person last did with a recent entry; entries from before it read as opened.
+  await sql`ALTER TABLE filesv2.recent ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'opened' CHECK (kind IN ('opened','downloaded'))`.simple();
   await sql`ALTER TABLE filesv2.uploads ADD COLUMN IF NOT EXISTS expected_revision TEXT`.simple();
   await migrateTemplates();
   await migrateTrash();

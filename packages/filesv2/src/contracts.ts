@@ -88,6 +88,8 @@ export type MarkedEntry = {
   base: { id: string; name: string; kind: BaseKind; area: Area; owner?: MachineOwner };
   entry: FileEntry;
   markedAt: string;
+  /** Recent entries: whether the person last opened or downloaded it. */
+  kind?: "opened" | "downloaded";
 };
 export const FavoriteInputSchema = z.object({ path: z.string().min(1).max(4096), favorite: z.boolean() });
 /** A file ID: a stable `n:<baseId>:<fileId>` ref, an inline `filesv2.entry` ref, or a persisted `p:<sha256>` one. */
@@ -314,7 +316,11 @@ export const BrowseQuerySchema = BrowseOptionsSchema.extend({
   path: z.string().max(4096).default(""),
   after: z.string().max(16384).optional(),
 });
-export const DownloadInputSchema = z.object({ path: z.string().min(1).max(4096) });
+/**
+ * `intent` says why the lease is asked for: `open` to show the file (a preview, the browser's viewer, reading it), `download`
+ * to save it. The person's recent entries remember which; it changes nothing else.
+ */
+export const DownloadInputSchema = z.object({ path: z.string().min(1).max(4096), intent: z.enum(["open", "download"]).default("open") });
 export const SEARCH_SORTS = ["relevance", "name", "modified", "size"] as const;
 export type SearchSort = (typeof SEARCH_SORTS)[number];
 /** Filegate rejects queries with more than eight words. */

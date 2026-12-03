@@ -2384,12 +2384,40 @@ suite("Files service and durable bindings", () => {
       expect(lease.method).toBe("GET");
       expect(touch).not.toHaveBeenCalled();
       expect(await service.recent(testCall(actor))).toEqual([]);
-      // Without the option a download still counts as opening the file.
+      // Without the option the download link counts as a download.
       await service.downloadById(testCall(actor), entryRefId(baseId, "offer.pdf")!);
       expect(touch).toHaveBeenCalledTimes(1);
+      expect(touch.mock.calls[0]![0].kind).toBe("downloaded");
     } finally {
       touch.mockRestore();
     }
+  });
+  test("only saving a file marks it downloaded; showing or reading it marks it opened", async () => {
+    const actor = await user("alice", "ipa");
+    directory("freeipa", "users/alice");
+    directory("freeipa", "users/alice/offer.pdf", 1001, 2001, "0640", false);
+    const baseId = (await service.bases(testCall(actor))).items[0]!.id;
+    // first only what each lease asks the marks to keep, without writing them
+    const touch = spyOn(recent, "touch").mockResolvedValue();
+    try {
+      // a lease without an intent is the preview, the viewer, `cld filesv2 cat`: opened
+      await service.download(testCall(actor), { baseId, path: "offer.pdf" });
+      await service.download(testCall(actor), { baseId, path: "offer.pdf", intent: "open" });
+      await service.download(testCall(actor), { baseId, path: "offer.pdf", intent: "download" });
+      expect(touch.mock.calls.map(([input]) => input.kind)).toEqual(["opened", "opened", "downloaded"]);
+    } finally {
+      touch.mockRestore();
+    }
+    // then the marks themselves, one lease at a time: the mark keeps what was done last
+    await service.download(testCall(actor), { baseId, path: "offer.pdf", intent: "download" });
+    const kinds = async () => (await service.recent(testCall(actor))).map((item) => `${item.entry.path}:${item.kind}`);
+    for (const deadline = Date.now() + 5_000; (await kinds())[0] !== "offer.pdf:downloaded" && Date.now() < deadline; )
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await kinds()).toEqual(["offer.pdf:downloaded"]);
+    await service.download(testCall(actor), { baseId, path: "offer.pdf" });
+    for (const deadline = Date.now() + 5_000; (await kinds())[0] !== "offer.pdf:opened" && Date.now() < deadline; )
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await kinds()).toEqual(["offer.pdf:opened"]);
   });
   test("recent and favorites point at bindings the user can still reach", async () => {
     const actor = await user("alice", "ipa");
