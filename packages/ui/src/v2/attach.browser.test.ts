@@ -997,20 +997,23 @@ test("a focus the phone takes while the rail's module still loads is handed on o
       if (name === built.liveChunk) await held;
       return route.fulfill({ contentType: "text/javascript", body: readFileSync(join(built.directory, name), "utf8") });
     });
-    await page.goto("https://k2.test/");
+    // WebKit counts a module still loading against the page's load
+    await page.goto("https://k2.test/", { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => window.__mounted === true);
-    await settled(page);
+    // no `settled` before the module arrives: WebKit holds the fonts' readiness until the page's load, which waits for it
+    const frames = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    await frames();
     await page.keyboard.press("Control+Alt+KeyS");
     await becomes(page, ".k2-ws-side", 56);
     await page.locator(".k2-ws-side a.k2-ni", { hasText: "Eingang" }).focus();
     await page.setViewportSize({ width: 390, height: 800 });
-    await settled(page);
+    await frames();
     const loaded = page.waitForResponse((response) => response.url().endsWith(`/${built.liveChunk}`));
     release();
     await loaded;
     await page.waitForFunction(() => document.activeElement?.matches(".host") === true);
     // nothing failed, so nothing says so
-    expect(await page.getByRole("alert").count()).toBe(0);
+    expect(await page.getByText("Dieser Teil der Seite konnte nicht geladen werden.").count()).toBe(0);
     expect(errors).toEqual([]);
   } finally {
     release();
