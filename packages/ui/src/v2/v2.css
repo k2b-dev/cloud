@@ -9028,27 +9028,64 @@
 /* The one look of the floating bars (SelectionBar, UnsavedBar, ActionBar; approved mockup cloud-dev/selection-bar v8 and
    the maintainer's decision of 02.12.): light, the app's colour with a 1 px edge a step darker and the float shadow;
    dark, a light grey (n600) with the darkest ink (n50). Their words, symbols and keys take the ink that reads on the
-   surface, white or black by its lightness, so any app colour keeps 4.5:1; the filled action is that ink with the
+   surface, white or black by its luminance, so any app colour keeps 4.5:1; the filled action is that ink with the
    surface's colour as its words. Each bar is concentric: its radius is that of the button in its corner plus the room
    around it (16, 14 or 12 px). */
 .k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) {
-  --k2-float-bg: var(--k2-app, var(--k2-blue));
-  /* white below the lightness where black reads better, black above it (WCAG: both at 4.5:1 at the turn) */
-  --k2-float-ink: oklch(from var(--k2-float-bg) clamp(0, (0.6 - l) * 1000, 1) 0 0);
-  --k2-float-quiet: color-mix(in srgb, var(--k2-float-ink) 80%, var(--k2-float-bg));
-  --k2-float-bad: var(--k2-float-ink);
-  --k2-float-edge: color-mix(in srgb, var(--k2-float-bg) 80%, #000000);
-  background: var(--k2-float-bg);
-  color: var(--k2-float-ink);
-  box-shadow: 0 0 0 1px var(--k2-float-edge), var(--k2-float);
+  /* without relative colours (an older browser) the light bar is the neutral one of the mockup's variant C */
+  --k2-bar-bg: var(--k2-n800);
+  --k2-bar-ink: var(--k2-n50);
+  --k2-bar-quiet: color-mix(in srgb, var(--k2-bar-ink) 80%, var(--k2-bar-bg));
+  --k2-bar-bad: color-mix(in srgb, var(--k2-bad) 50%, var(--k2-n50));
+  --k2-bar-edge: var(--k2-n800);
+  background: var(--k2-bar-bg);
+  color: var(--k2-bar-ink);
+  box-shadow: 0 0 0 1px var(--k2-bar-edge), var(--k2-float);
+}
+/* The app's colour, and the ink that reads on it: white below the relative luminance (WCAG) where black reads better,
+   black above it, so both stand at 4.5:1 or more at the turn (Y 0.179). */
+@supports (color: color(from red srgb r g b)) {
+  .k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) {
+    --k2-bar-bg: var(--k2-app, var(--k2-blue));
+    /* shadow-tokens: allow a colour reckoned from the surface's channels, not a shadow */
+    --k2-bar-ink: color(
+      from var(--k2-bar-bg) srgb
+        clamp(
+          0,
+          (
+              0.1791 - 0.2126 * pow((r + 0.055) / 1.055, 2.4) - 0.7152 * pow((g + 0.055) / 1.055, 2.4) - 0.0722 *
+                pow((b + 0.055) / 1.055, 2.4)
+            ) * 100000,
+          1
+        )
+        clamp(
+          0,
+          (
+              0.1791 - 0.2126 * pow((r + 0.055) / 1.055, 2.4) - 0.7152 * pow((g + 0.055) / 1.055, 2.4) - 0.0722 *
+                pow((b + 0.055) / 1.055, 2.4)
+            ) * 100000,
+          1
+        )
+        clamp(
+          0,
+          (
+              0.1791 - 0.2126 * pow((r + 0.055) / 1.055, 2.4) - 0.7152 * pow((g + 0.055) / 1.055, 2.4) - 0.0722 *
+                pow((b + 0.055) / 1.055, 2.4)
+            ) * 100000,
+          1
+        )
+    );
+    --k2-bar-bad: var(--k2-bar-ink);
+    --k2-bar-edge: color-mix(in srgb, var(--k2-bar-bg) 80%, #000000);
+  }
 }
 @media screen {
   .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar),
   .k2-ui.dark :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar),
   .k2-ui[data-theme="dark"] :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) {
-    --k2-float-bg: var(--k2-n600);
-    --k2-float-ink: var(--k2-n50);
-    --k2-float-bad: color-mix(in srgb, var(--k2-bad) 25%, var(--k2-n50));
+    --k2-bar-bg: var(--k2-n600);
+    --k2-bar-ink: var(--k2-n50);
+    --k2-bar-bad: color-mix(in srgb, var(--k2-bad) 25%, var(--k2-n50));
     box-shadow: var(--k2-float);
   }
   /* in dark the filled action keeps the page's primary, as the mockup draws it */
@@ -9063,25 +9100,32 @@
 .k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) .k2-btn:not([data-variant="primary"]) {
   border-color: transparent;
   background: transparent;
-  color: var(--k2-float-ink);
+  color: var(--k2-bar-ink);
 }
 .k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) .k2-btn:not([data-variant="primary"]) > .k2-icon {
-  color: var(--k2-float-quiet);
+  color: var(--k2-bar-quiet);
 }
 .k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) .k2-btn:not([data-variant="primary"], :disabled):hover {
-  background: color-mix(in srgb, var(--k2-float-ink) 14%, transparent);
+  background: color-mix(in srgb, var(--k2-bar-ink) 14%, transparent);
 }
 .k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) .k2-btn[data-variant="primary"] {
-  border-color: var(--k2-float-ink);
-  background: var(--k2-float-ink);
-  color: var(--k2-float-bg);
+  border-color: var(--k2-bar-ink);
+  background: var(--k2-bar-ink);
+  color: var(--k2-bar-bg);
 }
 .k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) .k2-btn:focus-visible {
-  box-shadow: 0 0 0 2px var(--k2-float-bg), 0 0 0 4px var(--k2-float-ink);
+  box-shadow: 0 0 0 2px var(--k2-bar-bg), 0 0 0 4px var(--k2-bar-ink);
+}
+/* with forced colours the shadows are gone: the focus is an outline in the system's colour */
+@media (forced-colors: active) {
+  .k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar) .k2-btn:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
 }
 /* the dot of the save bar reads on the surface: the ink in light, the waiting colour mixed into it in dark */
 .k2-ui .k2-scroll > .k2-unsaved > .k2-dot {
-  background: var(--k2-float-ink);
+  background: var(--k2-bar-ink);
 }
 @media screen {
   .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-scroll > .k2-unsaved > .k2-dot,
@@ -9230,6 +9274,11 @@
   font: var(--k2-t-row);
   white-space: nowrap;
 }
+/* one floating bar at a time: while the pane's UnsavedBar shows, what is chosen stands in its status row (also in the
+   server's picture, whichever of the two bars comes first) */
+.k2-ui .k2-pane:has(> .k2-scroll > .k2-unsaved) > .k2-scroll > .k2-selbar {
+  visibility: hidden;
+}
 /* the bar is there while entries are chosen; its room at the end of the list always is (below) */
 .k2-ui .k2-selbar:not([data-on]) {
   visibility: hidden;
@@ -9286,9 +9335,9 @@
 .k2-ui .k2-selbar-clear kbd {
   font: 500 10.5px/1 var(--k2-font-mono);
   padding: 2px 4px;
-  border: 1px solid color-mix(in srgb, var(--k2-float-ink) 40%, var(--k2-float-bg));
+  border: 1px solid color-mix(in srgb, var(--k2-bar-ink) 40%, var(--k2-bar-bg));
   border-radius: 5px;
-  color: var(--k2-float-quiet);
+  color: var(--k2-bar-quiet);
 }
 .k2-ui .k2-selbar-fail {
   display: flex;
@@ -9296,7 +9345,7 @@
   gap: 6px;
   min-width: 0;
   margin-right: 8px;
-  color: var(--k2-float-bad);
+  color: var(--k2-bar-bad);
 }
 .k2-ui .k2-selbar-why {
   min-width: 0;
@@ -9317,6 +9366,26 @@
 }
 .k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar) > .k2-scroll > :is(.k2-table-scroll[data-virtual], .k2-table-scroll[data-grid]) {
   padding-bottom: var(--k2-selbar-room);
+}
+/* A list in a column of another pane (a split in a column with its filters, as Files) does not scroll by itself: the
+   column around it does. Its pane fills that column, and the bar stands in the list's flow at its end, sticking 22 px
+   above the bottom of what is in sight: at the column's foot while the list is short, over the rows while it is long,
+   and its own height is the room at the end. */
+.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll > .k2-split > .k2-pane):has(> .k2-scroll > .k2-selbar) {
+  flex: 1 0 auto;
+  position: static;
+}
+.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll > .k2-split > .k2-pane):has(> .k2-scroll > .k2-selbar) > .k2-scroll {
+  flex: 1 0 auto;
+  overflow: visible;
+  padding-bottom: 0;
+}
+.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll > .k2-split > .k2-pane) > .k2-scroll > .k2-selbar {
+  position: sticky;
+  left: auto;
+  translate: none;
+  align-self: center;
+  margin: auto 0 22px;
 }
 /* while entries are chosen the views and filters of the list rest: in place, at their height, quiet and out of reach */
 .k2-ui [data-k2-resting] :is(.k2-tab, .k2-btn, .k2-chip, .k2-fbar-item) {
@@ -9403,6 +9472,10 @@
   .k2-ui .k2-split > .k2-pane:not([data-detail]):has(> .k2-scroll > .k2-selbar) > .k2-scroll {
     padding-bottom: 0;
   }
+  .k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll > .k2-split > .k2-pane) > .k2-scroll > .k2-selbar {
+    align-self: stretch;
+    margin: auto 12px calc(16px + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 /* ActionBar: the actions on one thing as a floating pill (approved mockup cloud-dev/v2-global-search v9): the surface
@@ -9454,9 +9527,9 @@
 .k2-ui .k2-actionbar-keys {
   font: 500 10.5px/1 var(--k2-font-mono);
   padding: 1px 4px;
-  border: 1px solid color-mix(in srgb, var(--k2-float-ink) 40%, var(--k2-float-bg));
+  border: 1px solid color-mix(in srgb, var(--k2-bar-ink) 40%, var(--k2-bar-bg));
   border-radius: 5px;
-  color: var(--k2-float-quiet);
+  color: var(--k2-bar-quiet);
   background: transparent;
   white-space: nowrap;
 }

@@ -565,7 +565,7 @@ link; this content rule deliberately uses only the row's link. A `Row`:
   an entry "Jetzt, 10:40".
 - `select: { selected, mode: "tint" }`: the row currently chosen for pairing, with the selection tint and `aria-current`, without a checkbox, selection keys or `onChange`.
 - `select: { selected, onChange(selected, { range }), active?, unavailable? }`: the row
-  can be chosen (pair it with `StatusRow select` and `selection`). Give it
+  can be chosen (pair it with `StatusRow select` and a `SelectionBar`). Give it
   to every row that can be chosen, always. A box named by the title stands
   over the symbol, person or dot, in its place, so nothing moves when it
   shows: under the pointer and with the keyboard's focus, on a chosen row
@@ -686,7 +686,7 @@ takes a `mark` as well.
 
 A large table (Grids, a work list) adds, all optional: `rowKey(row)` (needed
 for the next three), `select: { selected, onChange, all, row, unavailable? }` (a box
-column; pair it with `StatusRow selection`), `current` (the open row's key,
+column; pair it with a `SelectionBar`), `current` (the open row's key,
 tinted), `sticky` (first column stays while scrolling sideways), `group(row)
 => { key, head: () => JSX, meta?, count?, action? }` (tinted group rows;
 `action` is one quiet text action after the head and figures, also on the phone), `sort: { column,
@@ -1365,8 +1365,8 @@ screens. Compact buttons keep 28 px.
   where the end has no room, sort, grouping and these sections fold into
   one menu "Ansicht" at the end of the bar. Give every choice that changes
   how the list shows to `display`, never to `end` alone, so the phone keeps
-  it. While entries are selected a
-  `StatusRow selection` takes its place at the same height. While no
+  it. While entries are selected the `SelectionBar` floats over the list,
+  and the bar keeps its place and rests. While no
   filter is set the bar has no row of its own: in a pane's head it stands
   in the head's row in one line that never wraps, one quiet block at the
   row's end: "+ Filter" (a text button), `results`, `quick`, then `end`

@@ -92,6 +92,18 @@ for (const width of [1440, 390])
       }
       await page.getByText("12 ausgewählt", { exact: true }).waitFor();
       expect((await measureV2Layout(page, { root: ".k2-ws" })).problems).toEqual([]);
+      // the bar may stand over the rows, but its own parts may not lie over each other
+      await page.evaluate(() => {
+        document.querySelectorAll<HTMLElement>(".k2-selbar-item")[1]!.style.marginLeft = "-40px";
+      });
+      await settled(page);
+      expect((await measureV2Layout(page, { root: ".k2-ws" })).problems.some((problem) => problem.includes("lie over each other"))).toBe(
+        true,
+      );
+      await page.evaluate(() => {
+        document.querySelectorAll<HTMLElement>(".k2-selbar-item")[1]!.style.marginLeft = "";
+      });
+      await settled(page);
       // its filled action stands beside the page's main action, and on the phone the floating one gives way: both on
       // purpose
       const outline = await describeV2Page(page);
@@ -137,6 +149,19 @@ test("1440: while rows are chosen the views and filters rest in place, and come 
       [false, false],
       [false, false],
     ]);
+    // A part another bar holds too (the shared head of panes side by side), or one that rested before, stays at rest
+    // when this bar lets go.
+    await page.evaluate(() => {
+      document.querySelector<HTMLElement>('[data-slot="head"] .k2-tabs')!.setAttribute("data-k2-resting", "1");
+      document.querySelector<HTMLElement>('[data-slot="head"] .k2-tabs')!.inert = true;
+      document.querySelector<HTMLElement>('[data-k2-part="StatusRow"] > .k2-bar-end')!.inert = true;
+    });
+    await act(page, "window.__sel.choose(2)");
+    await act(page, "window.__sel.choose(0)");
+    expect(await state()).toEqual([
+      [true, true],
+      [true, false],
+    ]);
   });
 }, 30_000);
 
@@ -148,6 +173,20 @@ test("1440: a list in a split inside a column rests the filters of that column t
       expect(await outer.evaluate((end) => (end as HTMLElement).inert)).toBe(false);
       await act(page, "window.__sel.choose(2)");
       expect(await outer.evaluate((end) => (end as HTMLElement).inert)).toBe(true);
+      // the list does not scroll by itself: the bar stands 22 px above the bottom of what is in sight, and scrolled
+      // to the end the last row stands above it
+      const gap = () => page.evaluate(() => Math.round(innerHeight - document.querySelector(".k2-selbar")!.getBoundingClientRect().bottom));
+      expect(Math.abs((await gap()) - 22)).toBeLessThanOrEqual(1);
+      await page.evaluate(() => {
+        for (const scroller of document.querySelectorAll(".k2-scroll, .k2-table-scroll")) scroller.scrollTop = 1e6;
+      });
+      await settled(page);
+      expect(Math.abs((await gap()) - 22)).toBeLessThanOrEqual(1);
+      const above = await page.evaluate(() => {
+        const last = [...document.querySelectorAll("tbody tr")].filter((row) => row.getClientRects().length).at(-1)!;
+        return document.querySelector(".k2-selbar")!.getBoundingClientRect().top - last.getBoundingClientRect().bottom;
+      });
+      expect(above).toBeGreaterThanOrEqual(12);
     },
     900,
     true,

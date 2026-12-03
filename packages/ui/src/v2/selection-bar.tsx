@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, untrack, useContext } from "solid-js";
+import { createComputed, createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, untrack, useContext } from "solid-js";
 import { useLocale } from "../intl/locale";
 import { Button } from "./button";
 import { Icon } from "./marks";
@@ -46,6 +46,27 @@ export type SelectionBarProps = {
 const ownedEscape = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [aria-expanded="true"]';
 /** The views and filters of a list, which rest while entries are chosen: another view would change what is chosen. */
 const resting = '.k2-tabs, .k2-fbar, .k2-order, [data-k2-part="StatusRow"]:not([data-selecting]) > .k2-bar-end';
+
+/**
+ * A part that rests while entries are chosen, held by every bar that rests it: the views of a workspace's head can be
+ * shared by the bars of panes side by side. The count stands on the part, so bars of other islands (their own copy of
+ * the library) share it, and the part's own `inert` from before comes back when the last bar lets go.
+ */
+const rest = (part: HTMLElement) => {
+  const held = Number(part.getAttribute("data-k2-resting") || "0");
+  if (held === 0) {
+    if (part.inert) part.setAttribute("data-k2-resting-inert", "");
+    part.inert = true;
+  }
+  part.setAttribute("data-k2-resting", String(held + 1));
+};
+const wake = (part: HTMLElement) => {
+  const held = Number(part.getAttribute("data-k2-resting") || "0");
+  if (held > 1) return part.setAttribute("data-k2-resting", String(held - 1));
+  part.inert = part.hasAttribute("data-k2-resting-inert");
+  part.removeAttribute("data-k2-resting");
+  part.removeAttribute("data-k2-resting-inert");
+};
 
 /**
  * The floating bar of what is chosen in a list or table (approved mockup cloud-dev/selection-bar): the count, the deeds
@@ -96,9 +117,10 @@ export const SelectionBar = (props: SelectionBarProps) => {
     if (held) queueMicrotask(() => before?.isConnected && before.focus());
   };
 
-  // While the UnsavedBar shows, what is chosen stands in the status row.
-  createEffect(() => {
-    if (!float || !yielded() || props.count === 0) return;
+  // What is chosen, for the status row to show while the pane's UnsavedBar shows (the row decides). Offered as the bar
+  // is made, also on the server, so the server's picture is the live one.
+  createComputed(() => {
+    if (!float || props.count === 0) return;
     onCleanup(
       float.offer(
         (): StatusSelection => ({
@@ -136,15 +158,9 @@ export const SelectionBar = (props: SelectionBarProps) => {
         column = up?.classList.contains("k2-scroll") ? up.parentElement : null;
       }
       const parts = scopes.flatMap((scope) => (scope ? [...scope.querySelectorAll<HTMLElement>(resting)] : []));
-      for (const part of parts) {
-        part.setAttribute("data-k2-resting", "");
-        part.inert = true;
-      }
+      for (const part of parts) rest(part);
       onCleanup(() => {
-        for (const part of parts) {
-          part.removeAttribute("data-k2-resting");
-          part.inert = false;
-        }
+        for (const part of parts) wake(part);
       });
     });
 

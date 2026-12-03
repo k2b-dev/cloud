@@ -108,8 +108,23 @@ const open = async (width: number, theme: "light" | "dark", app: string, run: (p
   }
 };
 
-// a blue, Mail's teal, Notebooks' yellow, the warm amber the maintainer named, a green, a violet, a red, a cyan
-const apps = ["#2563eb", "#0f766e", "#eab308", "#ca8a04", "#16a34a", "#7c3aed", "#dc2626", "#0891b2"];
+// a blue, Mail's teal, Notebooks' yellow, the warm amber the maintainer named, a green, a violet, a red, a cyan, and
+// colours near the turn between white and black ink, where a lightness instead of the luminance chose wrong (#009900)
+const apps = [
+  "#2563eb",
+  "#0f766e",
+  "#eab308",
+  "#ca8a04",
+  "#16a34a",
+  "#7c3aed",
+  "#dc2626",
+  "#0891b2",
+  "#009900",
+  "#d6336c",
+  "#1c7ed6",
+  "#e8590c",
+  "#868e96",
+];
 
 for (const width of [1440, 390])
   for (const theme of ["light", "dark"] as const)

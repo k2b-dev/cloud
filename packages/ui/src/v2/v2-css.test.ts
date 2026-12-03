@@ -292,3 +292,24 @@ test("an empty state's sign has a tone for wrong and for waiting, in the tints o
   expect(css).toMatch(/\.k2-sign\[data-tone="bad"\]\s*\{[^}]*--k2-bad-tint[^}]*--k2-bad\b/);
   expect(css).toMatch(/\.k2-sign\[data-tone="warn"\]\s*\{[^}]*--k2-warn-tint[^}]*--k2-warn-ink/);
 });
+
+test("the floating bars fall back to the neutral surface where a browser has no relative colours", () => {
+  const bars = ".k2-ui :is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar)";
+  const plain = declarations(bars);
+  // outside `@supports` the light bar is variant C's neutral one, with its own safe ink
+  expect([plain.get("--k2-bar-bg"), plain.get("--k2-bar-ink")]).toEqual(["var(--k2-n800)", "var(--k2-n50)"]);
+  // the app's colour and the ink chosen by its luminance come only where relative colours are understood
+  const supported: string[] = [];
+  root.walkAtRules("supports", (rule) => {
+    rule.walkRules((inner) => {
+      if (inner.selector === bars)
+        inner.walkDecls("--k2-bar-bg", (declaration) => void supported.push(`${rule.params} ${declaration.value}`));
+    });
+  });
+  expect(supported).toEqual(["(color: color(from red srgb r g b)) var(--k2-app, var(--k2-blue))"]);
+  let outside = 0;
+  root.walkDecls("--k2-bar-bg", (declaration) => {
+    if (declaration.value.includes("--k2-app") && declaration.parent?.parent?.type !== "atrule") outside += 1;
+  });
+  expect(outside).toBe(0);
+});

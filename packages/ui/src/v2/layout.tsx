@@ -741,6 +741,15 @@ export const Pane = (props: PaneProps) => {
   const [toolbars, setToolbars] = createSignal<readonly StatusToolbar[]>([]);
   // the pane's floating bars, never two at once (pane-float.ts): its head, status and content share them
   const float = createPaneFloat();
+  // The content is made first, also on the server: its floating bars tell the pane which of them shows before the
+  // status row (which may take what is chosen) is made, so the server's picture is the live one.
+  const content = resolveChildren(() => (
+    <ColumnsContext.Provider value={undefined}>
+      <PaneFloatContext.Provider value={float}>
+        <InnerContext.Provider value={registerInner}>{props.children}</InnerContext.Provider>
+      </PaneFloatContext.Provider>
+    </ColumnsContext.Provider>
+  ));
   const status = resolveChildren(() => (
     <PaneFloatContext.Provider value={float}>
       <StatusToolbarContext.Provider value={setToolbars}>{props.status}</StatusToolbarContext.Provider>
@@ -874,11 +883,7 @@ export const Pane = (props: PaneProps) => {
         </div>
       </Show>
       <div class="k2-scroll" data-scroll-preserve={props.scrollKey}>
-        <ColumnsContext.Provider value={undefined}>
-          <PaneFloatContext.Provider value={float}>
-            <InnerContext.Provider value={registerInner}>{props.children}</InnerContext.Provider>
-          </PaneFloatContext.Provider>
-        </ColumnsContext.Provider>
+        {content()}
       </div>
     </section>
   );

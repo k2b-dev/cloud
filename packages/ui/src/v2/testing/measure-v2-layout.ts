@@ -774,15 +774,18 @@ function measureInPage(options: InPage): DomResult {
         !element.closest(overlays) &&
         !element.closest("[inert]") &&
         !element.matches(".k2-fab") &&
-        !element.closest(".k2-selbar, .k2-scroll > .k2-unsaved") &&
         getComputedStyle(element).position !== "fixed" &&
         element.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
         element.getBoundingClientRect().width >= 1,
     );
     const seen = new Map(inSight.map((element) => [element, seenBox(element)] as const));
+    // A floating bar (SelectionBar, UnsavedBar) stands over the rows on purpose; what is inside one bar still may not
+    // lie over each other.
+    const floatingBar = (element: Element) => element.closest(".k2-selbar, .k2-scroll > .k2-unsaved");
     for (const [index, one] of inSight.entries())
       for (const other of inSight.slice(index + 1)) {
         if (one.contains(other) || other.contains(one)) continue;
+        if (floatingBar(one) !== floatingBar(other)) continue;
         const a = seen.get(one)!;
         const b = seen.get(other)!;
         const across = Math.min(a.right, b.right) - Math.max(a.left, b.left);
