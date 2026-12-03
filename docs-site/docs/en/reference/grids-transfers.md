@@ -110,6 +110,10 @@ download buffers are at most 1 MiB per chunk. An import's input is bounded by
 `grids.v2_base_bytes` at creation (default 1 GiB); an export uses its source
 namespace's actual quota. Oversized files return 413. The engine rebuilds
 SQLite between private local files, copying and recomputing one row at a time.
+The rebuilt database, including search indexes and derived tables, has the
+same byte budget as the input. If rebuilding exceeds it, validation fails
+with `import_too_large` before installation. The private output has no
+rollback journal; a failed output is discarded and a retry rebuilds it.
 Input and output databases and SQLite's temporary work need local disk space;
 the worker must stream files through storage rather than buffering them in
 memory. Postgres also needs space for retained upload and export files.

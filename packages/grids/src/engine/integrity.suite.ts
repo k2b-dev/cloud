@@ -79,6 +79,66 @@ export function integritySuite(host: Host) {
       }
     });
 
+    test("import bounds the rebuilt database when derived search data exceeds the input budget", async () => {
+      const schema: BaseSchema = {
+        version: 1,
+        tables: [
+          {
+            name: "document",
+            label: "Documents",
+            fields: [{ name: "body", type: "longtext" }],
+            rules: { search: ["body"] },
+          },
+        ],
+      };
+      const base = await GridsBase.create(host, `int${n++}`, schema, frozenClock());
+      await base.insert(anna, "document", {
+        body: Array.from({ length: 10_000 }, (_, i) => `word${i.toString().padStart(5, "0")}`).join(" "),
+      });
+      const source = Database.deserialize(await base.store.exportFile());
+      let file: Uint8Array;
+      try {
+        // An import never trusts derived indexes, so a valid input need not retain them.
+        source.run("DROP TABLE document_search");
+        source.run("VACUUM");
+        file = new Uint8Array(source.serialize());
+      } finally {
+        source.close();
+      }
+      const input = join(tmpdir(), `grids-bounded-import-${crypto.randomUUID()}.sqlite`);
+      const output = `${input}.rebuilt`;
+      const retry = `${input}.retry`;
+      await writeFile(input, file, { flag: "wx", mode: 0o600 });
+      const budget = file.byteLength + 32 * 1024 + 17; // Include a non-page-aligned remainder.
+      try {
+        const close = spyOn(Database.prototype, "close");
+        try {
+          await expect(rebuildImport({ input, output }, { bytes: budget })).rejects.toMatchObject({
+            code: "import_too_large",
+          });
+          expect(close).toHaveBeenCalledTimes(2);
+        } finally {
+          close.mockRestore();
+        }
+        expect(await Bun.file(output).size).toBeLessThanOrEqual(budget);
+        expect(await Bun.file(`${output}-journal`).exists()).toBe(false);
+        expect(await Bun.file(`${output}-wal`).exists()).toBe(false);
+        expect([...new Uint8Array(await Bun.file(input).arrayBuffer())]).toEqual([...file]);
+        // A failed private scratch is discarded; retry rebuilds from the untouched input.
+        await rebuildImport({ input, output: retry }, limits);
+        expect(await Bun.file(retry).size).toBeGreaterThan(budget);
+        const db = new Database(retry, { readonly: true });
+        try {
+          expect(db.query("SELECT count(*) AS n FROM document_search WHERE document_search MATCH 'word09999'").get()).toEqual({ n: 1 });
+          expect(db.query("PRAGMA integrity_check").values()).toEqual([["ok"]]);
+        } finally {
+          db.close();
+        }
+      } finally {
+        await Promise.all([input, output, retry].map((path) => unlink(path).catch(() => undefined)));
+      }
+    });
+
     test("import closes its temporary SQLite handles on success and each failure path", async () => {
       const { base, invoice } = await fresh();
       await base.finalise(ben, "invoice", invoice, issued);
