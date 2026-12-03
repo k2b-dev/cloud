@@ -462,6 +462,7 @@ export const deleteBase = async (id: string, caller: BaseCaller): Promise<Result
       await unretire(store);
       await store.transaction([{ sql: "DELETE FROM grids_meta WHERE key = ?", params: ["trashed"] }]);
       const base = await GridsBase.open(store, clock);
+      await preDrainChanges(id, store);
       await base.markTrashed({ id: actorIdOf(caller.actor) }, deletionId);
       drained = { store, batch: await drainChanges(tx, id, store) };
       await tx`UPDATE grids.v2_bases SET deletion_id = ${deletionId}::uuid, deleted_at = now(), deleted_by = ${actorIdOf(caller.actor)}, updated_at = now() WHERE id = ${id}::uuid`;
@@ -644,9 +645,21 @@ export const cleanBaseBackups = (id: string, paused?: () => Promise<void>, calle
     })
     .catch(() => undefined);
 
-/** A base's engine, for a caller already checked (a change checks under its own locks). */
-export const openEngine = async (id: string): Promise<Result<GridsBase>> => {
+/** Already authorized. A lock holder passes its directory object to avoid a second pool connection or stale placement. */
+export const openEngine = async (id: string, lockedObject?: string): Promise<Result<GridsBase>> => {
   try {
+    if (lockedObject !== undefined) {
+      const store = await host.open(lockedObject);
+      try {
+        return ok(await GridsBase.open(store, clock));
+      } catch (error) {
+        if (!(error instanceof GridsDbError) || (error.code !== "moved" && error.code !== "trashed")) throw error;
+        // The caller holds the active directory row; recover an uncommitted restore/delete fence without relocking it.
+        await unretire(store);
+        await store.transaction([{ sql: "DELETE FROM grids_meta WHERE key = ?", params: ["trashed"] }]);
+        return ok(await GridsBase.open(store, clock));
+      }
+    }
     return ok(await engineOf(id));
   } catch (error) {
     if (error instanceof GridsDbError && error.code === "restoring")
@@ -700,6 +713,9 @@ export const restoreBackup = async (
       const permission = row ? await basePermission(id, caller, tx) : "none";
       if (!row || permission === "none") return fail(err.notFound("Base"));
       if (!hasPermission(permission, "admin")) return fail(err.forbidden("This needs Manage."));
+      const [purging] = await tx`SELECT 1 FROM grids.v2_record_purges
+        WHERE base_id=${id}::uuid AND generation=${row.generation} AND completed_at IS NULL LIMIT 1`;
+      if (purging) return fail(err.conflict("A record deletion is in progress. Retry it before restoring a backup."));
       const allowed = await checkPurge(
         {
           kind: "base",

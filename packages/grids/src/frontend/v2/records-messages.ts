@@ -46,7 +46,7 @@ export const recordsMessages = i18n.define({
       deleteRecord: "Delete",
       deleteQuestion: ({ name }: { name: string }) => `Delete ${name}?`,
       deleteDetail:
-        "It goes to the trash. It can be restored until an administrator permanently deletes it after checking holds and retention.",
+        "It goes to the trash and can be restored until an administrator removes it. History keeps the previous values until they are erased separately after the retention period, hold checks and administrator confirmation.",
       deleted: ({ name }: { name: string }) => `${name} deleted`,
       deleteFailed: "The record could not be deleted",
       changedBeforeDelete: "Not deleted: someone changed it meanwhile",
@@ -83,6 +83,7 @@ export const recordsMessages = i18n.define({
       changedMeanwhile: "Someone changed this record meanwhile. Reload the page to see their change.",
       schemaChanged: "The table's fields changed meanwhile. Reload the page and try again.",
       lockedWords: "The record is finalised and can no longer be changed.",
+      finalDeleteRefused: "Finalised records cannot be deleted. Create a reversal or counter-entry instead.",
       restoring: "The base is being restored right now. Try again in a moment.",
       needsWrite: "Changing records needs Write on the base.",
       saveFailed: "The record could not be saved. Try again.",
@@ -143,7 +144,7 @@ export const recordsMessages = i18n.define({
       deleteRecord: "Löschen",
       deleteQuestion: ({ name }: { name: string }) => `${name} löschen?`,
       deleteDetail:
-        "Der Datensatz kommt in den Papierkorb. Er lässt sich zurückholen, bis ein Administrator ihn nach Prüfung von Aufbewahrung und Sperren endgültig löscht.",
+        "Der Datensatz kommt in den Papierkorb und lässt sich zurückholen, bis ein Administrator ihn daraus entfernt. Die Historie behält frühere Werte bis zur gesonderten Löschung nach Fristablauf, Sperrprüfung und Admin-Bestätigung.",
       deleted: ({ name }: { name: string }) => `${name} gelöscht`,
       deleteFailed: "Der Datensatz konnte nicht gelöscht werden",
       changedBeforeDelete: "Nicht gelöscht: inzwischen von jemandem geändert",
@@ -180,6 +181,7 @@ export const recordsMessages = i18n.define({
       changedMeanwhile: "Jemand hat diesen Datensatz inzwischen geändert. Lade die Seite neu, um die Änderung zu sehen.",
       schemaChanged: "Die Felder der Tabelle haben sich inzwischen geändert. Lade die Seite neu und versuche es noch einmal.",
       lockedWords: "Der Datensatz ist finalisiert und lässt sich nicht mehr ändern.",
+      finalDeleteRefused: "Finalisierte Datensätze lassen sich nicht löschen. Erstelle stattdessen einen Storno oder eine Gegenbuchung.",
       restoring: "Die Base wird gerade wiederhergestellt. Versuche es gleich noch einmal.",
       needsWrite: "Datensätze ändern braucht Bearbeiten-Rechte auf der Base.",
       saveFailed: "Der Datensatz konnte nicht gespeichert werden. Versuche es noch einmal.",
