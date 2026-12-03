@@ -1,5 +1,7 @@
 import { sql } from "@k2b/cloud";
+import type { User } from "@k2b/cloud/contracts";
 import { audit, serviceAccounts, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
+import { hasReservedEmergencyUid } from "@k2b/cloud/services/accounts/identity";
 import type {
   CreateOAuthClient,
   MutationResult,
@@ -687,15 +689,18 @@ export const isProfileAllowed = (client: OAuthClient, profile: OAuthAllowedProfi
   return client.allowedProfiles.includes(profile);
 };
 
-export const canAuthorizeUser = async (params: { client: OAuthClient; userId: string; profile: OAuthAllowedProfile }): Promise<boolean> => {
-  if (!isProfileAllowed(params.client, params.profile)) return false;
+export const canAuthorizeUser = async (params: {
+  client: OAuthClient;
+  user: Pick<User, "id" | "uid" | "provider" | "profile">;
+}): Promise<boolean> => {
+  if (hasReservedEmergencyUid(params.user) || !isProfileAllowed(params.client, params.user.profile)) return false;
   if (params.client.accessMode !== "specific") return true;
 
   const [row] = await sql<{ allowed: boolean }[]>`
     WITH RECURSIVE user_all_groups(group_id) AS (
       SELECT ug.group_id
       FROM auth.user_groups_v2 ug
-      WHERE ug.user_id = ${params.userId}::uuid
+      WHERE ug.user_id = ${params.user.id}::uuid
       UNION
       SELECT gg.parent_group_id
       FROM auth.group_groups_v2 gg
@@ -705,7 +710,7 @@ export const canAuthorizeUser = async (params: { client: OAuthClient; userId: st
       SELECT 1
       FROM oauth.client_access_users cau
       WHERE cau.client_id = ${params.client.id}::uuid
-        AND cau.user_id = ${params.userId}::uuid
+        AND cau.user_id = ${params.user.id}::uuid
       UNION
       SELECT 1
       FROM oauth.client_access_groups cag

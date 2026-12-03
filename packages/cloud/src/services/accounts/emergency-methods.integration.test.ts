@@ -2,6 +2,7 @@ import { afterAll, beforeEach, expect, setSystemTime, spyOn, test } from "bun:te
 import * as webAuthnServer from "@simplewebauthn/server";
 import { type Context, Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
+import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { createDeviceActions } from "../../api/app-approval-actions";
 import meRoutes from "../../api/me";
@@ -13,8 +14,11 @@ import {
 } from "../../contracts/app-approval";
 import { sql } from "../../runtime/clients";
 import { createAppApprovalService } from "../app-approval";
+import { resolveInvocationAuthority } from "../identity/invocation-actor";
+import { resolveOAuthTokenActor } from "../oauth-tokens";
 import { pairingSecret } from "../pairing-secret";
 import { createPwaDeviceService } from "../pwa-devices";
+import { serviceAccountCredentials } from "../service-account-credentials";
 import { SessionAppDeviceInactiveError, session } from "../session";
 import { requireConfirmedBrowserSignIn } from "../session/recent";
 import { createTestAppSession, createTestSession } from "../session/session.test-fixture";
@@ -32,7 +36,7 @@ await import("../../../../../scripts/fixtures/authorization-preload");
 const origin = "https://cloud.example.test";
 const cfg = { issuer: origin, appOrigin: "https://login.example.test", enabled: true, adminPairing: true };
 const service = createAppApprovalService(
-  sql,
+  undefined,
   async () => cfg,
   { publish: () => {}, wait: async () => {} },
   async () => 202,
@@ -115,12 +119,138 @@ suiteFor(
     const [clock] = await sql<{ now: Date }[]>`SELECT now() AS now`;
     setSystemTime(clock!.now);
     await sql`TRUNCATE auth.users CASCADE`.simple();
+    await sql`INSERT INTO oauth.clients(client_id,name,redirect_uris) VALUES('reserved-account-fixture','Fixture',ARRAY['https://client.example.test/callback'])
+      ON CONFLICT (client_id) DO NOTHING`;
     await settings.set("app.url", origin);
     await settings.set("user.app_approval.enabled", true);
     await settings.set("user.app_approval.origin", cfg.appOrigin);
     await settings.set("security.rate_limit_per_second", 1000);
   });
   afterAll(() => setSystemTime());
+
+  for (const kind of ["personal", "direct"] as const)
+    test.each(["local", "ipa"] as const)(`API key creation follows reserved policy (${kind}, %s)`, async (provider) => {
+      const owner = await person("admin", provider);
+      const createDirect = async () => {
+        const holder = await serviceAccountCredentials.getOrCreateUserDelegatedServiceAccount({ userId: owner.user.id });
+        if (!holder.ok) throw new Error(holder.error.message);
+        return serviceAccountCredentials.createApiToken({ serviceAccountId: holder.data.id, name: "Direct fixture" });
+      };
+      const result =
+        kind === "personal"
+          ? await serviceAccountCredentials.createUserApiToken({ user: owner.user, browserSignIn: owner.actor, name: "Fixture" })
+          : await createDirect();
+      expect(result.ok).toBe(provider === "ipa");
+      if (!result.ok) expect(result).toMatchObject(unavailable);
+    });
+
+  for (const access of ["full", "models"] as const)
+    test.each(["local", "ipa"] as const)(
+      `existing personal keys stay removable but follow live reserved policy (${access}, %s)`,
+      async (provider) => {
+        const owner = await person("ordinary", provider);
+        const created = await serviceAccountCredentials.createUserApiToken({
+          user: owner.user,
+          browserSignIn: owner.actor,
+          name: "Legacy",
+          access,
+        });
+        if (!created.ok) throw new Error(created.error.message);
+        await sql`UPDATE auth.users SET uid='admin' WHERE id=${owner.user.id}::uuid`;
+        const authenticated = await serviceAccountCredentials.authenticateApiToken(created.data.token);
+        expect(authenticated !== null).toBe(provider === "ipa");
+        expect(
+          (await resolveInvocationAuthority({
+            sub: created.data.credential.serviceAccountId,
+            principal_type: "service_account",
+            access_subject_type: "user",
+            access_subject_id: owner.user.id,
+            credential_kind: "api_key",
+            credential_id: created.data.credential.id,
+            scopes: [],
+            exp: Math.floor(Date.now() / 1000) + 60,
+            act: { sub: "app:core" },
+            jti: crypto.randomUUID(),
+          })) !== null,
+        ).toBe(provider === "ipa");
+        expect(await serviceAccountCredentials.listForDelegatedUser({ userId: owner.user.id })).toHaveLength(1);
+        const current = await users.get({ id: owner.user.id });
+        if (!current) throw new Error("Missing fixture account");
+        expect(
+          (await serviceAccountCredentials.revokeForDelegatedUser({ user: current, credentialId: created.data.credential.id })).ok,
+        ).toBe(true);
+        expect(await serviceAccountCredentials.authenticateApiToken(created.data.token)).toBeNull();
+      },
+    );
+
+  test.each(["local", "ipa"] as const)("existing OAuth access follows live reserved policy (%s)", async (provider) => {
+    const owner = await person("admin", provider);
+    const result = await resolveOAuthTokenActor({
+      client_id: "reserved-account-fixture",
+      id: owner.user.id,
+      auth_epoch: 0,
+      scope: "read admin",
+    });
+    expect(result !== null).toBe(provider === "ipa");
+    expect(
+      (await resolveInvocationAuthority({
+        sub: owner.user.id,
+        principal_type: "user",
+        access_subject_type: "user",
+        access_subject_id: owner.user.id,
+        credential_kind: "oauth",
+        scopes: ["read"],
+        exp: Math.floor(Date.now() / 1000) + 60,
+        act: { sub: "app:core" },
+        jti: crypto.randomUUID(),
+      })) !== null,
+    ).toBe(provider === "ipa");
+  });
+
+  test("reserved local SSH key edits are refused neutrally", async () => {
+    const owner = await person("admin");
+    const response = await router.request("/api/me", {
+      method: "PATCH",
+      headers: { Cookie: `session_token=${owner.token}`, "content-type": "application/json" },
+      body: JSON.stringify({ ipa: { sshPublicKeys: ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleKeyOnly fixture"] } }),
+    });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({
+      code: "SIGN_IN_METHOD_UNAVAILABLE",
+      message: "This sign-in method is unavailable for this account.",
+    });
+    expect(await users.update({ id: owner.user.id, data: { ipa: { sshPublicKeys: [] } } })).toMatchObject({
+      ok: false,
+      code: "SIGN_IN_METHOD_UNAVAILABLE",
+      status: 403,
+    });
+    expect(await sql`SELECT user_id FROM auth.user_ipa_data WHERE user_id=${owner.user.id}::uuid`).toHaveLength(0);
+  });
+
+  test.each(["local", "ipa"] as const)("ordinary credential authentication keeps its statement budget (%s)", async (provider) => {
+    const owner = await person("ordinary", provider);
+    const created = await serviceAccountCredentials.createUserApiToken({ user: owner.user, browserSignIn: owner.actor, name: "Budget" });
+    if (!created.ok) throw new Error(created.error.message);
+    const payload = { client_id: "reserved-account-fixture", id: owner.user.id, auth_epoch: 0, scope: "read" };
+    await serviceAccountCredentials.authenticateApiToken(created.data.token);
+    await resolveOAuthTokenActor(payload);
+    const meter = await meterSql();
+    try {
+      // Two credential reads, the live account projection, and account eligibility.
+      expect(
+        await meter.during(async () => {
+          expect(await serviceAccountCredentials.authenticateApiToken(created.data.token)).not.toBeNull();
+        }),
+      ).toHaveLength(4);
+      expect(
+        await meter.during(async () => {
+          expect(await resolveOAuthTokenActor(payload)).not.toBeNull();
+        }),
+      ).toHaveLength(2);
+    } finally {
+      await meter.close();
+    }
+  });
 
   test.each([false, true])("reserved passkey registration is refused at both boundaries (marker %s)", async (marked) => {
     const owner = await person("admin", "local", marked);

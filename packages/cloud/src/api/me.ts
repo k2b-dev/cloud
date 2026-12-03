@@ -55,6 +55,7 @@ import {
   serviceAccountCredentials,
   webauthn,
 } from "../services";
+import { hasReservedEmergencyUid } from "../services/accounts/identity";
 import { MandatePolicyV1Schema } from "../services/mandates";
 import { ConfirmedBrowserSignInError, requireConfirmedBrowserSignIn } from "../services/session/recent";
 import { coreSettings } from "../services/settings/api";
@@ -134,6 +135,11 @@ const lastingAccessMessage = (c: Context<AuthContext>, code: "REAUTHENTICATE" | 
  * The answer is null when allowed.
  */
 const sshKeyChangeDenied = async (c: Context<AuthContext>): Promise<Response | null> => {
+  if (hasReservedEmergencyUid(c.get("user")))
+    return c.json(
+      { code: "SIGN_IN_METHOD_UNAVAILABLE", message: lastingAccessApiMessages.resolve([getLocale(c)]).t.methodUnavailable },
+      403,
+    );
   if (auth.isAppSession(c)) return webOnly(c);
   const signIn = await auth.browserSignIn(c);
   if (!signIn)
