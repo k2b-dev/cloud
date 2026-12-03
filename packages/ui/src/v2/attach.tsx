@@ -1,4 +1,3 @@
-import { resolveUiMessages } from "../intl/messages";
 import { keyboardPlatform } from "../intl/shortcut";
 import type { GripHandle, Live } from "./attach-live";
 import type { ConfirmOptions } from "./overlays";
@@ -155,7 +154,6 @@ const closeNotice = () => {
 const showNotice = () => {
   if (notice?.dataset.retried === String(retried)) return;
   closeNotice();
-  const t = resolveUiMessages();
   const words = resolveWorkspaceMessages();
   // the v2 scope of the workspace, beside the page's other content
   const scope = document.createElement("div");
@@ -176,7 +174,7 @@ const showNotice = () => {
   text.textContent = words.controlsFailed;
   if (!retried)
     item.append(
-      button(t.retry, () => {
+      button(words.retry, () => {
         retried = true;
         closeNotice();
         const waiting = [...pending];
@@ -187,7 +185,7 @@ const showNotice = () => {
   else
     item.append(
       button(words.reloadPage, () => window.location.reload()),
-      button(t.close, () => {
+      button(words.close, () => {
         closeNotice();
         const waiting = [...pending];
         pending.clear();
@@ -350,7 +348,8 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
   // it comes alive then, so its name and values follow the sidebar
   let wakeSeam: (() => void) | undefined;
   if (element.hasAttribute("data-collapsible") && aside && seam) {
-    const focus = document.activeElement;
+    // the last focus in the sidebar or on its seam: the module hands it on, also one the phone took while it loaded
+    let focus = document.activeElement;
     let gone = false;
     // Without its module the rail hands no focus on and closes no menu. A load that fails is tried again by the next use;
     // a deed that needed it says so with the notice's "Retry", which hands the focus on once it is there.
@@ -361,7 +360,16 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
         () => (rail = undefined),
       ));
     void loadRail();
-    listen(aside, "focusin", () => void loadRail());
+    for (const part of [aside, seam]) {
+      listen(part, "focusin", (event) => {
+        if (event.target instanceof Element) focus = event.target;
+        void loadRail();
+      });
+      // a focus the person moved away is not to be handed on; only one that hiding the sidebar took away is
+      listen(part, "focusout", (event) => {
+        if (event.target instanceof Element && event.target.getClientRects().length) focus = null;
+      });
+    }
     const settle = (held: Element | null) => {
       const entry: Waiting = {
         owner: element,

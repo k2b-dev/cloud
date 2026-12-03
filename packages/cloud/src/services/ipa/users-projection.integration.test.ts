@@ -25,7 +25,7 @@ const config = {
   "freeipa.service_user": "fixture",
   "freeipa.service_password": "fictional",
   "freeipa.groups.base_sync": ["cloud"],
-  "freeipa.groups.admin": ["reviewers"],
+  "freeipa.admin_groups": ["reviewers"],
   "freeipa.groups.base_ipa_realm": ["people"],
 };
 
@@ -85,11 +85,12 @@ suiteFor(
   });
 
   test("the session-user read remains one statement", async () => {
+    await sql`UPDATE auth.users SET is_admin=true WHERE id=${userId}::uuid`;
     const meter = await meterSql();
     try {
       expect(
         await meter.during(async () => {
-          expect((await loadCurrentUser({ userId, groupsAdmin: ["reviewers"] }))?.roles).toContain("admin");
+          expect((await loadCurrentUser({ userId }))?.roles).toContain("admin");
         }),
       ).toHaveLength(1);
     } finally {

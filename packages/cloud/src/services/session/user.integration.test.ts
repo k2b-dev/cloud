@@ -41,9 +41,19 @@ suite("session family actor resolution", () => {
   });
 
   test("enforces family, epoch and signing-key revocation", async () => {
-    const input = { userId, sid, authEpoch: 2, groupsAdmin: ["admins"] };
+    const input = { userId, sid, authEpoch: 2 };
     expect((await loadJwtSessionUser(input))?.id).toBe(userId);
     expect((await loadJwtSessionIdentity(input))?.userId).toBe(userId);
+    // A FreeIPA person's role is independent of directory-group projections
+    // and changes on the very next request, without a settings refresh.
+    await sql`UPDATE auth.users SET source='freeipa' WHERE id=${userId}::uuid`;
+    expect((await loadJwtSessionUser(input))?.roles).not.toContain("admin");
+    await sql`UPDATE auth.users SET is_admin=true WHERE id=${userId}::uuid`;
+    expect((await loadJwtSessionUser(input))?.roles).toContain("admin");
+    await sql`UPDATE auth.users SET profile='guest' WHERE id=${userId}::uuid`;
+    expect((await loadJwtSessionUser(input))?.roles).not.toContain("admin");
+    await sql`UPDATE auth.users SET profile='user',is_admin=false WHERE id=${userId}::uuid`;
+    expect((await loadJwtSessionUser(input))?.roles).not.toContain("admin");
     const invalid = async () => {
       expect(await loadJwtSessionUser(input)).toBeNull();
       expect(await loadJwtSessionIdentity(input)).toBeNull();

@@ -694,7 +694,7 @@ suite("Files service and durable bindings", () => {
   ): Promise<RequestActor> => {
     const [row] = await sql<
       { id: string }[]
-    >`INSERT INTO auth.users(uid,provider,profile,admin) VALUES(${name},${provider},${profile},${admin}) RETURNING id`;
+    >`INSERT INTO auth.users(uid,provider,profile,is_admin) VALUES(${name},${provider},${profile},${admin}) RETURNING id`;
     if (provider === "ipa") await sql`INSERT INTO auth.user_posix VALUES(${row!.id},'ipa',1001,2001)`;
     const parsed = UserSchema.parse({
       id: row!.id,
@@ -739,7 +739,7 @@ suite("Files service and durable bindings", () => {
     await sql`CREATE SCHEMA IF NOT EXISTS auth`.simple();
     await sql`DO $$ BEGIN CREATE TYPE auth.permission_level AS ENUM ('none','read','write','admin'); EXCEPTION WHEN duplicate_object THEN NULL; END $$`.simple();
     await sql`CREATE TABLE IF NOT EXISTS auth.access(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, group_id uuid, service_account_id uuid, authenticated_only boolean NOT NULL DEFAULT false, permission auth.permission_level NOT NULL, created_at timestamptz NOT NULL DEFAULT now())`.simple();
-    await sql`CREATE TABLE IF NOT EXISTS auth.users(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),uid text,provider text,profile text,admin boolean,account_expires timestamptz)`.simple();
+    await sql`CREATE TABLE IF NOT EXISTS auth.users(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),uid text,provider text,profile text,status text NOT NULL DEFAULT 'active',is_admin boolean,account_expires timestamptz)`.simple();
     await migrate();
     await sql`CREATE SCHEMA IF NOT EXISTS auth`.simple();
     await sql`CREATE SCHEMA IF NOT EXISTS settings`.simple();
@@ -3078,9 +3078,9 @@ suite("Files service and durable bindings", () => {
   }, 10_000);
   test("filtered inventory finds identities beyond the first source page", async () => {
     const admin = await user("admin", "local", true);
-    await sql`INSERT INTO auth.users(id,uid,provider,profile,admin)
+    await sql`INSERT INTO auth.users(id,uid,provider,profile,is_admin)
       SELECT ('10000000-0000-4000-8000-' || lpad(i::text,12,'0'))::uuid,'other-'||i,'local','user',false FROM generate_series(1,60) AS i`;
-    await sql`INSERT INTO auth.users(id,uid,provider,profile,admin)
+    await sql`INSERT INTO auth.users(id,uid,provider,profile,is_admin)
       VALUES('ffffffff-ffff-4fff-bfff-fffffffffffe','needle','local','user',false)`;
     const result = await service.admin(testCall(admin), { area: "cloud", kind: "users", q: "needle", status: "missing" });
     expect(result.items.map((item) => item.name)).toEqual(["needle"]);

@@ -1,0 +1,6 @@
+### A draft move test depended on unrelated access events
+
+- **What happened:** The Mail draft socket test waited five seconds for an access-denied packet after joining an assigned conversation. A previous document's unload snapshot and another document's replay appeared nearby in the log.
+- **Root cause:** The test emitted a data invalidation, which the room's access subscription deliberately ignores. Its move hook ran only if an access event from fixture setup arrived after join. Draining those setup events reproduced the timeout twice: neither run reached the move. Ten ordinary runs did reach it, and their sockets closed within 11.5 ms of the move. Separately, the shared room's terminal close awaited unload persistence even after deciding to end the connection.
+- **Error class:** A fixture relies on an unrelated asynchronous event to trigger its own mutation; terminal transport cleanup waits for storage.
+- **Guard:** The Mail integration test drains fixture access events before join, publishes an explicit access invalidation and checks that its move hook ran once. The shared-room test holds an unload snapshot after an accepted edit, revokes access, and requires the transport to close before storage is released; cleanup must still finish after release. Both tests retain their existing deadlines.

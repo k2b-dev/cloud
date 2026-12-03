@@ -5,11 +5,11 @@ type SqlClient = typeof sql;
 
 const uniqueUserIds = (userIds: string[]): string[] => [...new Set(userIds)];
 
-const activeUsers = async (db: SqlClient, userIds: string[]): Promise<Array<{ id: string; admin: boolean }>> => {
+const activeUsers = async (db: SqlClient, userIds: string[]): Promise<Array<{ id: string }>> => {
   const ids = uniqueUserIds(userIds);
   if (ids.length === 0) return [];
-  return db<{ id: string; admin: boolean }[]>`
-    SELECT id, admin
+  return db<{ id: string }[]>`
+    SELECT id
     FROM auth.users
     WHERE id IN (SELECT value::uuid FROM jsonb_array_elements_text(${ids}::jsonb))
       AND (account_expires IS NULL OR account_expires > now())

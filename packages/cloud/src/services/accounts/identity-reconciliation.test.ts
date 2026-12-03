@@ -12,7 +12,8 @@ const config: FreeIpaConfig = {
   url: "ipa.test",
   serviceUser: "service",
   servicePassword: "test-only",
-  groupsAdmin: [],
+
+  adminGroups: [],
   groupsBaseSync: ["cloud"],
   groupsBaseIpaRealm: ["cloud"],
   groupsExcluded: ["external"],

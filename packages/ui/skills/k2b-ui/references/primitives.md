@@ -565,7 +565,7 @@ link; this content rule deliberately uses only the row's link. A `Row`:
   an entry "Jetzt, 10:40".
 - `select: { selected, mode: "tint" }`: the row currently chosen for pairing, with the selection tint and `aria-current`, without a checkbox, selection keys or `onChange`.
 - `select: { selected, onChange(selected, { range }), active?, unavailable? }`: the row
-  can be chosen (pair it with `StatusRow select` and `selection`). Give it
+  can be chosen (pair it with `StatusRow select` and a `SelectionBar`). Give it
   to every row that can be chosen, always. A box named by the title stands
   over the symbol, person or dot, in its place, so nothing moves when it
   shows: under the pointer and with the keyboard's focus, on a chosen row
@@ -687,7 +687,7 @@ takes a `mark` as well.
 
 A large table (Grids, a work list) adds, all optional: `rowKey(row)` (needed
 for the next three), `select: { selected, onChange, all, row, unavailable? }` (a box
-column; pair it with `StatusRow selection`), `current` (the open row's key,
+column; pair it with a `SelectionBar`), `current` (the open row's key,
 tinted), `sticky` (first column stays while scrolling sideways), `group(row)
 => { key, head: () => JSX, meta?, count?, action? }` (tinted group rows;
 `action` is one quiet text action after the head and figures, also on the phone), `sort: { column,
@@ -1019,7 +1019,7 @@ screens. Compact buttons keep 28 px.
   field changed back is no change), `discard()` and `saved(stored, sent)`
   (a field changed while the save ran keeps its change). `UnsavedBar draft
   onSave`, last in the form's `Pane`, shows "• **1 Änderung** nicht gespeichert ·
-  Verwerfen · Speichern" on a light card floating at the bottom of the pane (across it on the phone)
+  Verwerfen · Speichern" on a floating bar at the bottom of the pane (across it on the phone)
   only while something changed. While it shows, the pane keeps a room of its
   own at its bottom and the column ends above it, so it covers no field,
   scrolled or not, also over a form a `Canvas` draws; it moves nothing.
@@ -1371,8 +1371,8 @@ screens. Compact buttons keep 28 px.
   where the end has no room, sort, grouping and these sections fold into
   one menu "Ansicht" at the end of the bar. Give every choice that changes
   how the list shows to `display`, never to `end` alone, so the phone keeps
-  it. While entries are selected a
-  `StatusRow selection` takes its place at the same height. While no
+  it. While entries are selected the `SelectionBar` floats over the list,
+  and the bar keeps its place and rests. While no
   filter is set the bar has no row of its own: in a pane's head it stands
   in the head's row in one line that never wraps, one quiet block at the
   row's end: "+ Filter" (a text button), `results`, `quick`, then `end`
@@ -1570,6 +1570,28 @@ For a button whose only deed is its menu, use `Menu` with words or an
   `short` words replace the label there, and actions with `folds` move into
   its "…". Not for a page's own actions (head) or a form's save
   (`UnsavedBar`).
+- `SelectionBar`: `count`, `actions: { label, icon, primary?, onClick,
+  disabled?, busy? }[]`, `more?` (menu entries), `onClear`, `all?: {
+  total, selected, onSelect }`, `failure?: { title, reason, onRetry }`.
+  What is chosen in a list or table: the count, its deeds, "…" and
+  "Aufheben" (Escape) on a floating card at the bottom of the pane, in the
+  middle, in the shape of `UnsavedBar` (across the pane on the phone, where
+  the floating main action gives way). Put it last in the `Pane` of the list, also while
+  nothing is chosen: its room stays at the end of the list, so nothing
+  moves when it comes. Below 600 px of the pane the actions keep their
+  symbols; what has no room goes into "…" from the end, before `more`. A
+  deed that destroys stands only in `more`, `danger`, and asks first. While
+  entries are chosen the views and filters of the list rest in place. While
+  the pane's `UnsavedBar` shows, what is chosen stands in its `StatusRow`:
+  one floating bar at a time. Offer `all` only where the server knows the
+  number and runs the deed on the whole list. Use it in place of
+  `StatusRow selection` in a list.
+- The floating bars (`SelectionBar`, `UnsavedBar`, `ActionBar`) share one
+  look: in light the app's colour with an edge a step darker, in dark a
+  light grey; their words, symbols and keys take the ink that reads on that
+  surface (white or black, 4.5:1 for any app colour), and the filled action
+  is that ink with the surface's colour as its words. Each is concentric:
+  its radius is that of the button in its corner plus the room around it.
 - `useToast()`: call it in the component, then
   `toast("In „Lieferanten“ verschoben", { undo: moveBack, status: "ok" })`.
   The returned id goes to `toast.dismiss(id)` to close only that toast without running its action, even before the Workspace loads; gone or unknown ids do nothing.
