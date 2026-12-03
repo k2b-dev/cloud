@@ -197,14 +197,14 @@ export const SpeedtestView = (props: {
           </dl>
           <section class="spd-block">
             <h3>
-              {props.course.title}
+              <span class="spd-title">{props.course.title}</span>
               <em>{props.course.hint}</em>
             </h3>
             <Course {...props.course} />
           </section>
           <section class="spd-block">
             <h3>
-              {props.terminal.title}
+              <span class="spd-title">{props.terminal.title}</span>
               <em>{props.terminal.hint}</em>
               <span class="spd-end">{props.terminal.actions}</span>
             </h3>

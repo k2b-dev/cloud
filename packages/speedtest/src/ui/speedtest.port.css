@@ -220,13 +220,11 @@
   font-weight: 400;
   color: var(--k2-subtle);
 }
+/* what a figure means stands whole: it wraps under a narrow column instead of losing its end */
 .spd-figs p {
   margin-top: 2px;
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* ── the course and the terminal (mockup .colhead, .term) ── */
@@ -253,6 +251,11 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* the title stands whole on its line; the hint beside it gives way */
+.spd-title {
+  flex: none;
   white-space: nowrap;
 }
 .spd-end {
