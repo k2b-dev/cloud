@@ -32,6 +32,11 @@ export function createMailV2ReaderMenus(props: {
   dateConfig: DateContext;
   /** The open conversation's reply: Reply, Reply all and Forward of "…" answer in it. */
   reply?: () => { respond: (intent: MailRespondIntent) => void; canReplyAll: () => boolean } | null;
+  /**
+   * What the head shows as facts on a wide screen and drops on the phone (Zuständig, Verknüpft): on the phone "…"
+   * opens with them, each as the deed it is there.
+   */
+  phoneFacts?: () => MenuEntry[];
 }) {
   const locale = useLocale();
   const t = createMemo(() => mailConversationUiMessages.resolve([locale()]).t);
@@ -254,9 +259,12 @@ export function createMailV2ReaderMenus(props: {
 
   /**
    * "…" holds the rare deeds (design guide): what the head shows as a button (Done, Later, Assign, Archive, Delete)
-   * stays out of it. The head (`RecordHead`) keeps every one of them on the phone too, as its symbol.
+   * stays out of it. On the phone the head keeps only Erledigt and "…" at its way back (`Button drop`): Archive and
+   * Later stand in the reader's foot there, and Delete comes back into "…". Asked when the menu opens.
    */
-  const headActionLabels = () => new Set([mailActionLabel(t(), "archive"), mailActionLabel(t(), "trash")]);
+  const phone = () => typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches;
+  const headActionLabels = () =>
+    new Set(phone() ? [mailActionLabel(t(), "archive")] : [mailActionLabel(t(), "archive"), mailActionLabel(t(), "trash")]);
 
   const moreItems = (): DropdownItem[] => {
     const reply = props.reply?.();
@@ -345,7 +353,10 @@ export function createMailV2ReaderMenus(props: {
 
   return {
     later: laterItems,
-    more: (): MenuEntry[] => mailV2MenuEntries(moreItems()),
+    more: (): MenuEntry[] => {
+      const facts = phone() ? (props.phoneFacts?.() ?? []) : [];
+      return facts.length > 0 ? [...facts, "separator", ...mailV2MenuEntries(moreItems())] : mailV2MenuEntries(moreItems());
+    },
     /** What other apps linked to the open conversation, for the head's "n verknüpft". */
     linked: () => links.items(),
     /** Writing the open conversation's summary, also from the summary's own "Bearbeiten". */

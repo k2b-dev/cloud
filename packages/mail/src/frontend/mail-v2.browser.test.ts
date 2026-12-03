@@ -853,65 +853,120 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
-  // The conversation's head scrolls away with the thread (`Pane headScrolls`, cloud-dev/mail-composer-v4 v2): its line
-  // shows the whole subject, the facts only where they fit beside it, and the same deeds; nothing jumps.
-  // `MAIL_V2_SCREENSHOTS=<dir>` keeps light pictures for review.
-  for (const width of [1440, 390] as const)
-    test(`at ${width} px the reader's head scrolls away and its line keeps the whole subject`, async () => {
-      const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, width);
-      const shots = process.env.MAIL_V2_SCREENSHOTS;
-      try {
-        const pane = '[data-k2-part="Pane"][data-detail]';
-        await page.locator(`${pane}[data-head-scrolls] [data-k2-part="RecordHead"]`).waitFor();
-        await settled(page);
-        if (shots) await page.screenshot({ path: `${shots}/head-top-light-${width}.png` });
-        const scrolled = await page.evaluate(async (pane) => {
-          const root = document.querySelector<HTMLElement>(pane)!;
-          const scroll = root.querySelector<HTMLElement>(":scope > .k2-scroll")!;
-          const height = scroll.scrollHeight;
-          scroll.scrollTop = 600;
-          await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-          const line = root.querySelector<HTMLElement>(".k2-ohead-line")!;
-          const name = line.querySelector<HTMLElement>(".k2-ohead-line-name")!;
+  // The conversation's head scrolls away with the thread (`Pane headScrolls`, cloud-dev/mail-composer-v4 v2): on a wide
+  // screen its line shows the whole subject, the facts only where they fit beside it, and the same deeds; nothing
+  // jumps. `MAIL_V2_SCREENSHOTS=<dir>` keeps light pictures for review.
+  test("at 1440 px the reader's head scrolls away and its line keeps the whole subject", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 1440);
+    const shots = process.env.MAIL_V2_SCREENSHOTS;
+    try {
+      const pane = '[data-k2-part="Pane"][data-detail]';
+      await page.locator(`${pane}[data-head-scrolls] [data-k2-part="RecordHead"]`).waitFor();
+      await settled(page);
+      if (shots) await page.screenshot({ path: `${shots}/head-top-light-1440.png` });
+      const height = await page.evaluate((pane) => {
+        const scroll = document.querySelector<HTMLElement>(`${pane} > .k2-scroll`)!;
+        scroll.scrollTop = 600;
+        return scroll.scrollHeight;
+      }, pane);
+      await page.waitForFunction((pane) => document.querySelector(pane)?.hasAttribute("data-head-rolled"), pane);
+      await settled(page);
+      const line = await page.evaluate((pane) => {
+        const root = document.querySelector<HTMLElement>(pane)!;
+        const line = root.querySelector<HTMLElement>(".k2-ohead-line")!;
+        const name = line.querySelector<HTMLElement>(".k2-ohead-line-name")!;
+        const box = line.getBoundingClientRect();
+        const middle = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        return {
+          opacity: getComputedStyle(line).opacity,
+          line: Math.round(box.height),
+          name: name.textContent,
+          whole: name.scrollWidth <= name.clientWidth + 0.5,
+          onTop: Boolean(middle && line.contains(middle)),
+          scrollHeight: root.querySelector<HTMLElement>(":scope > .k2-scroll")!.scrollHeight,
+        };
+      }, pane);
+      // nothing changes a height while the head goes
+      expect(line).toEqual({
+        opacity: "1",
+        line: 56,
+        name: "Angebot Eichenplatten – Liefertermin",
+        whole: true,
+        onTop: true,
+        scrollHeight: height,
+      });
+      if (shots) await page.screenshot({ path: `${shots}/head-scrolled-light-1440.png` });
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  // The phone's head (cloud-dev/mail-reader-head-phone): slim, it scrolls away whole with no line. The way back stays
+  // and carries Erledigt and "…"; Archive and Later stand in the reader's foot, Delete, Zuständig and Verknüpft in "…".
+  test("at 390 px the reader's head is slim, scrolls away whole, and its way back keeps Erledigt and …", async () => {
+    const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 390);
+    const shots = process.env.MAIL_V2_SCREENSHOTS;
+    try {
+      const pane = '[data-k2-part="Pane"][data-detail]';
+      const head = page.locator(`${pane} [data-k2-part="RecordHead"]`);
+      await head.waitFor();
+      await settled(page);
+      if (shots) await page.screenshot({ path: `${shots}/head-top-light-390.png` });
+      const shown = (scope: string) =>
+        page.evaluate((scope) => {
+          const names = (selector: string) =>
+            [...document.querySelectorAll<HTMLElement>(selector)]
+              .filter((element) => element.checkVisibility() && element.getBoundingClientRect().width > 0)
+              .map((element) => element.getAttribute("aria-label") ?? element.textContent?.trim() ?? "");
           return {
-            rolled: root.hasAttribute("data-head-rolled"),
-            shown: getComputedStyle(line).visibility,
-            line: Math.round(line.getBoundingClientRect().height),
-            name: name.textContent,
-            whole: name.scrollWidth <= name.clientWidth + 0.5,
-            // nothing changes a height while the head goes
-            same: scroll.scrollHeight === height,
+            facts: names(`${scope} [data-k2-part="RecordHead"] .k2-ohead-fact > dt`),
+            // the head and its way back, not the reader's foot (where Later and Archive stand on purpose)
+            deeds: names(`${scope} > .k2-pane-back .k2-btn, ${scope} [data-slot="head"] .k2-btn`).filter((name) => name.length > 0),
           };
-        }, pane);
-        expect(scrolled).toEqual({
-          rolled: true,
-          shown: "visible",
-          line: width < 768 ? 44 : 56,
-          name: "Angebot Eichenplatten – Liefertermin",
-          whole: width >= 768,
-          same: true,
-        });
-        await settled(page);
-        // still shown once everything has settled, and over the top of the view
-        const settledLine = await page.evaluate((pane) => {
-          const root = document.querySelector<HTMLElement>(pane)!;
-          const line = root.querySelector<HTMLElement>(".k2-ohead-line")!;
-          const box = line.getBoundingClientRect();
-          const middle = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-          return {
-            rolled: root.hasAttribute("data-head-rolled"),
-            opacity: getComputedStyle(line).opacity,
-            onTop: Boolean(middle && line.contains(middle)),
-            scrolled: root.querySelector<HTMLElement>(":scope > .k2-scroll")!.scrollTop > 0,
-          };
-        }, pane);
-        expect(settledLine).toEqual({ rolled: true, opacity: "1", onTop: true, scrolled: true });
-        if (shots) await page.screenshot({ path: `${shots}/head-scrolled-light-${width}.png` });
-        expect(errorsOf.get(page)).toEqual([]);
-      } finally {
-        await page.close();
-      }
-    }, 60_000);
+        }, scope);
+      const top = await shown(pane);
+      // the head keeps where it stands and its tags; Zuständig and Verknüpft wait in "…"
+      expect(top.facts).toEqual(["Stand", "Tags"]);
+      // each deed once: Erledigt and "…" at the way back; Archive, Later and Delete not in the head or its bar
+      expect(top.deeds.filter((name) => ["Erledigt", "Weitere Aktionen"].includes(name))).toEqual(["Erledigt", "Weitere Aktionen"]);
+      expect(top.deeds.filter((name) => ["Archivieren", "Später", "Löschen"].includes(name))).toEqual([]);
+
+      // scrolled, the head is gone whole: no line, and the way back stays with its two deeds
+      await page.evaluate((pane) => {
+        document.querySelector<HTMLElement>(`${pane} > .k2-scroll`)!.scrollTop = 600;
+      }, pane);
+      await settled(page);
+      const scrolled = await page.evaluate((pane) => {
+        const root = document.querySelector<HTMLElement>(pane)!;
+        const back = root.querySelector<HTMLElement>(":scope > .k2-pane-back")!.getBoundingClientRect();
+        const line = root.querySelector<HTMLElement>(".k2-ohead-line");
+        return {
+          rolled: root.hasAttribute("data-head-rolled"),
+          line: line ? line.checkVisibility({ visibilityProperty: true, opacityProperty: true }) : false,
+          back: Math.round(back.top) === 0 && back.height > 0,
+          headGone: root.querySelector('[data-k2-part="RecordHead"]')!.getBoundingClientRect().bottom <= back.bottom,
+        };
+      }, pane);
+      expect(scrolled).toEqual({ rolled: false, line: false, back: true, headGone: true });
+      expect((await shown(pane)).deeds.filter((name) => ["Erledigt", "Weitere Aktionen"].includes(name))).toEqual([
+        "Erledigt",
+        "Weitere Aktionen",
+      ]);
+      if (shots) await page.screenshot({ path: `${shots}/head-scrolled-light-390.png` });
+
+      // "…" opens with Zuständig and Verknüpft, and holds Delete
+      await page.locator(`${pane} .k2-ohead-line-end`).getByRole("button", { name: "Weitere Aktionen" }).click();
+      await page.getByRole("menuitem", { name: "Angebot 4471 prüfen" }).waitFor();
+      await settled(page);
+      expect(await page.getByRole("menuitem", { name: "Mira Solberg" }).count()).toBe(1);
+      expect(await page.getByRole("menuitem", { name: "Löschen" }).count()).toBe(1);
+      if (shots) await page.screenshot({ path: `${shots}/head-more-light-390.png` });
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
 
   test("the reply rests as the mockup's composer and starts Mail's reply box on a click", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`);

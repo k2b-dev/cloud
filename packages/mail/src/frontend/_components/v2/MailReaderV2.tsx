@@ -394,6 +394,40 @@ export default function MailReaderV2(props: {
       const open = reply();
       return open?.shown() ? { respond: (intent) => open.respond(intent), canReplyAll: open.canReplyAll } : null;
     },
+    // the facts the phone's head drops (Zuständig, Verknüpft) open "…" there, as the deeds they are
+    phoneFacts: () => {
+      const first = assignees()[0];
+      const linked = menus.linked();
+      return [
+        ...(c().assignment() || first
+          ? [
+              {
+                title: props.text.factAssignee,
+                items: [
+                  {
+                    label: first
+                      ? assignees().length > 1
+                        ? `${first.displayName} +${assignees().length - 1}`
+                        : first.displayName
+                      : props.text.assign,
+                    icon: first ? "user" : "user-plus",
+                    disabled: !c().assignment(),
+                    onClick: () => void c().assignOpenConversation(),
+                  },
+                ],
+              },
+            ]
+          : []),
+        ...(linked.length > 0
+          ? [
+              {
+                title: props.text.factLinked,
+                items: linked.map((entry) => ({ label: entry.title, icon: entry.icon.replace(/^ti\s+ti-/, ""), href: entry.href })),
+              },
+            ]
+          : []),
+      ];
+    },
   });
   // The dialogs' code loads once the reader stands and the browser is idle, so a press opens them at once. Until the
   // summary's has come, its "Bearbeiten" says that the dialog is on its way; a second press does nothing meanwhile.
@@ -451,6 +485,8 @@ export default function MailReaderV2(props: {
         ? [
             {
               label: props.text.factAssignee,
+              // on the phone it waits in "…"; the head there holds where it stands and its tags
+              drop: true,
               value: (
                 <Show
                   when={assignees()[0]}
@@ -479,6 +515,7 @@ export default function MailReaderV2(props: {
         ? [
             {
               label: props.text.factLinked,
+              drop: true,
               value: (
                 // what other apps linked to the conversation: one item opens directly, several in a menu (v1's chip)
                 <Show
@@ -530,6 +567,7 @@ export default function MailReaderV2(props: {
         ? [
             {
               label: props.text.factReading,
+              drop: true,
               value: (
                 <>
                   <For each={readers().slice(0, 3)}>{(reader) => <Avatar name={reader.displayName} />}</For>
@@ -569,8 +607,9 @@ export default function MailReaderV2(props: {
                 </Button>
               </Show>
               <Show when={c().canWrite()}>
-                <Button variant="ghost" icon="archive" label={props.text.archive} onClick={() => run("archive")} />
-                <Button variant="ghost" icon="trash" label={props.text.delete} onClick={() => run("trash")} />
+                {/* the phone keeps Erledigt and "…" at its way back: Archive and Later stand in its foot, Delete in "…" */}
+                <Button variant="ghost" icon="archive" label={props.text.archive} onClick={() => run("archive")} drop />
+                <Button variant="ghost" icon="trash" label={props.text.delete} onClick={() => run("trash")} drop />
               </Show>
               <Menu icon="clock" label={props.text.later} items={menus.later()} />
               <Menu items={menus.more()} />
