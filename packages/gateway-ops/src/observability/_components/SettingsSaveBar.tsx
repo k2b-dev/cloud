@@ -78,6 +78,7 @@ const SaveDeeds = (props: { primary?: boolean; symbols?: boolean }) => {
       <Button
         variant={props.primary === false ? undefined : "primary"}
         icon="device-floppy"
+        keep={!props.symbols}
         busy={state() === "saving"}
         disabled={!pending() || state() === "invalid"}
         onClick={() => controls()?.save()}
