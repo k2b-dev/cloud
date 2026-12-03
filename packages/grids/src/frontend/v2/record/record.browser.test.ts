@@ -442,6 +442,8 @@ describe("Datensatz", () => {
         await large.setFiles({ name: "scan.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(1024 * 1024 + 1) });
         await tab.locator("#gv-e-pdf").getByText("Die Datei ist größer, als diese Cloud annimmt.").waitFor();
         expect(await bar(tab).count()).toBe(0);
+        // the picture shows the field with its sentence, also on the phone where it stands below the fold
+        await tab.locator("#gv-e-pdf").scrollIntoViewIfNeeded();
         await settled(tab);
         await shoot(tab, `file-too-large-light-${view.name}`);
       } finally {
