@@ -3327,8 +3327,8 @@ const requestedHydrationTarget = async (messageId: string): Promise<HydrationTar
  * One index probe per hydration status keeps this cheap for any backlog; the status condition
  * repeats the predicate of `message_contents_hydration_queue_idx` so Postgres can use it.
  */
-const newestPendingBody = async (mailboxId: string, retry: boolean): Promise<HydrationTarget | null> => {
-  const [target] = await sql<HydrationTarget[]>`
+export const pendingHydrationTargetsQuery = (db: typeof sql, mailboxId: string, retry: boolean) =>
+  db<HydrationTarget[]>`
     SELECT newest.id, newest.hydration_attempt, newest.mailbox_id, newest.folder_id, newest.remote_resource_id
     FROM mail.mailboxes mailbox
     CROSS JOIN unnest(ARRAY['envelope', 'headers', 'body', 'failed']::text[]) AS status(value)
@@ -3363,8 +3363,9 @@ const newestPendingBody = async (mailboxId: string, retry: boolean): Promise<Hyd
     ORDER BY newest.internal_date DESC, newest.id
     LIMIT 1
   `;
-  return target ?? null;
-};
+
+const newestPendingBody = async (mailboxId: string, retry: boolean): Promise<HydrationTarget | null> =>
+  (await pendingHydrationTargetsQuery(sql, mailboxId, retry))[0] ?? null;
 
 // Fresh bodies first, newest first. A body that was already tried comes only after every fresh
 // one, so a failing or vanished message cannot take the mailbox's turn again and again.
