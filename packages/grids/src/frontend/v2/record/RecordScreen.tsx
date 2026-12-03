@@ -181,6 +181,15 @@ export default function RecordScreen(props: RecordScreenProps) {
   const final = () => row()?.state === "final";
   const locked = () => final() || !props.table.canWrite;
   const preview = createMemo(() => previewRow(props.table, { ...(row() ?? {}), ...draft.value() }));
+  // the titles of the records the references point to, by field and id: those the server read beside the record, and
+  // those picked since, so a saved change of a reference names its new record (no request per field)
+  const [pickedTitles, setPickedTitles] = createSignal<Record<string, Record<string, string>>>({});
+  const referenceTitles = createMemo(() => {
+    const read: Record<string, Record<string, string>> = {};
+    for (const [field, title] of Object.entries(props.titles)) read[field] = { [String(props.record?.[field] ?? "")]: title };
+    for (const [field, picked] of Object.entries(pickedTitles())) read[field] = { ...read[field], ...picked };
+    return read;
+  });
   const words = (): ValueWords => ({
     locale: locale(),
     yes: t().yes,
@@ -189,7 +198,7 @@ export default function RecordScreen(props: RecordScreenProps) {
     deletedPerson: t().deletedPerson,
     deletedGroup: t().deletedGroup,
     timeZone: props.timeZone,
-    titles: Object.fromEntries(Object.entries(props.titles).map(([field, title]) => [field, { [String(row()?.[field] ?? "")]: title }])),
+    titles: referenceTitles(),
     people: named(),
   });
   // the head is the stored record's identity: its title follows the draft only while the record was never stored
@@ -691,7 +700,11 @@ export default function RecordScreen(props: RecordScreenProps) {
         }}
         onChange={([picked]) => {
           if (refusal()?.field === cell.field.name) setRefusal(undefined);
-          if (picked) setChosen({ id: Number(picked), title: found.get(picked) ?? `#${picked}` });
+          if (picked) {
+            const title = found.get(picked) ?? `#${picked}`;
+            setChosen({ id: Number(picked), title });
+            setPickedTitles((known) => ({ ...known, [cell.field.name]: { ...known[cell.field.name], [picked]: title } }));
+          }
           draft.set(cell.field.name, picked ? Number(picked) : null);
           setOpen(false);
         }}

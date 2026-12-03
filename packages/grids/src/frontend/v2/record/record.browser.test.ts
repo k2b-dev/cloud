@@ -448,6 +448,23 @@ describe("Datensatz", () => {
     }
   }, 60_000);
 
+  test("a saved change of a reference names its new record in the head", async () => {
+    const own = await werkstattEngine();
+    const { context, tab, errors } = await open(mia(own.ids), wide, own.engine);
+    try {
+      expect(await tab.getByRole("heading", { level: 1 }).innerText()).toBe("Mia Lindqvist");
+      await tab.getByRole("button", { name: "Kunde ändern" }).click();
+      await tab.getByRole("searchbox", { name: "Kunde" }).fill("Haus");
+      await tab.getByRole("option", { name: "Haus Bergmann" }).click();
+      await bar(tab).getByRole("button", { name: "Speichern" }).click();
+      await bar(tab).waitFor({ state: "hidden" });
+      await tab.getByRole("heading", { level: 1, name: "Haus Bergmann" }).waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("on the phone the rows are a list; a row opens to edit and Fertig applies it", async () => {
     const { context, tab, errors } = await open(mia(), phone);
     try {
