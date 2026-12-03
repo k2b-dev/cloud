@@ -327,7 +327,7 @@ jobs:
       # 43926823665, 43925976959 and 43925118899 total 70.9 min: 5 shards
       # need 14.2 min, 6 need 11.8 min and leave room for growth.
       matrix:
-        # The full set's 6 shards are fullShards.integration in scripts/affected-workspaces.ts.
+        # The full set's 7 shards are fullShards.integration in scripts/affected-workspaces.ts.
         shard: ${{ fromJSON(needs.changes.outputs.integrationshards) }}
     services:
       clickhouse:

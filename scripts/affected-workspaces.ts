@@ -42,7 +42,7 @@ export const fullSetWorkspaces = [
 ];
 
 /** Minimum full-set counts preserve the measured headroom; more files or heavier weights add shards automatically. */
-export const fullShards = { unit: 15, webkit: 30, integration: 6 } as const;
+export const fullShards = { unit: 15, webkit: 30, integration: 7 } as const;
 
 type Kind = keyof typeof fullShards;
 
