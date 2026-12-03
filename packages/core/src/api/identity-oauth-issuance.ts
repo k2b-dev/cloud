@@ -10,8 +10,8 @@ import {
   serviceAccountMayHoldCredentials,
   toPgTextArray,
 } from "@k2b/cloud/services";
-import { recordLegacyAppUse } from "@k2b/cloud/services/app-migration-evidence";
 import { hasReservedEmergencyUid } from "@k2b/cloud/services/accounts/identity";
+import { recordLegacyAppUse } from "@k2b/cloud/services/app-migration-evidence";
 import { isAppRequestProof, withActiveIdentitySigner } from "@k2b/cloud/services/identity";
 import * as settings from "@k2b/cloud/services/settings";
 import { publicCloudOrigin } from "@k2b/cloud/shared";

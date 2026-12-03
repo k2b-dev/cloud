@@ -14,7 +14,11 @@ const acceptCurrentDocuments = async (userId: string) => {
 };
 
 /** Integration fixture: run with an isolated Core authority and its public JWKS endpoint. */
-export const createTestSession = async (userId: string, notify: NewBrowserSignInNotifier = async () => {}, method: SignInMethod = "password"): Promise<string> => {
+export const createTestSession = async (
+  userId: string,
+  notify: NewBrowserSignInNotifier = async () => {},
+  method: SignInMethod = "password",
+): Promise<string> => {
   // Most session fixtures represent established users, not first-use onboarding.
   await acceptCurrentDocuments(userId);
   const app = new Hono().post("/login", async (c) => c.json({ token: await session.create(c, userId, { method, notify }) }));

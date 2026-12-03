@@ -4,10 +4,15 @@ import { toPgTextArray } from "@k2b/cloud/services";
 import * as settings from "@k2b/cloud/services/settings";
 import { decodeJwt, generateKeyPair, jwtVerify } from "jose";
 import { z } from "zod";
-import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
+import { databaseSuite, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import type { OAuthNewAccessNotice } from "../notifications";
 import { notifyPendingOAuthNewAccess } from "./identity-oauth-device-approval";
 import { createIdentityOAuthIssuanceRoutes } from "./identity-oauth-issuance";
+
+if (testInfra.database) {
+  const database = await useMigratedDatabase("identity_oauth_issuance");
+  afterAll(() => database.drop());
+}
 
 const USER_ID = "68df7d96-aaab-420a-ab1e-62a67e44d3be";
 const userAccess = {

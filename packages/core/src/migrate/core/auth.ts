@@ -315,6 +315,8 @@ export const migrate = async (): Promise<void> => {
   `.simple();
   // The documents version a browser sign-in requires, written by every sign-in since re-consent; null for a sign-in
   // from before, and for an app device's renewal, which needs a first acceptance only.
+  // The method stays null for legacy families and old-process writes: a reserved account must sign in with its
+  // token again unless the family records that provenance. Never infer it from an existing device or session.
   await addColumns(sql, "auth.session_families", { legal_version: "TEXT", sign_in_method: "TEXT" });
   // Acceptance now releases the waiting sign-ins itself, and the request gate reads only the flag. A waiting sign-in
   // without a required version was let through by any acceptance of its account under the earlier gate; release

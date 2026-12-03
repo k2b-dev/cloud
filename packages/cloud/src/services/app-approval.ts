@@ -707,9 +707,14 @@ export const createAppApprovalService = (
         wakeId = requested.id;
         return { state: "pending" as const, changeId: requested.id, expiresAt: iso(requested.expires_at) };
       };
-      const result = name === undefined
-        ? await guardDeviceChange({ action: "auth.app.device.revoke", actor: { userId: actor.userId }, target: { type: "user", id: actor.userId } }, run, db())
-        : await db().begin(run);
+      const result =
+        name === undefined
+          ? await guardDeviceChange(
+              { action: "auth.app.device.revoke", actor: { userId: actor.userId }, target: { type: "user", id: actor.userId } },
+              run,
+              db(),
+            )
+          : await db().begin(run);
       if (wakeId) void wake(cfg, actor.userId, wakeId, { accept: "device-changes" });
       return result;
     },

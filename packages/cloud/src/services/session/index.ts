@@ -247,7 +247,8 @@ const insertFamily = async (
   // Verification and issuance are separate transactions; identity may have changed between them.
   if (hasReservedEmergencyUid(user)) {
     if (options.appDeviceId || options.knownBrowser?.method === "cloud_login") throw new SessionAppDeviceInactiveError();
-    if (options.pwaDeviceId || options.knownBrowser?.method !== "admin_token") throw new HTTPException(401, { message: "Sign-in could not be completed." });
+    if (options.pwaDeviceId || options.knownBrowser?.method !== "admin_token")
+      throw new HTTPException(401, { message: "Sign-in could not be completed." });
   }
   const issuedAt = new Date();
   const expiresAt = new Date(issuedAt.getTime() + options.ttlSeconds * 1_000);
