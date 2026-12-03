@@ -149,7 +149,7 @@ export default function TableScreen(props: TableScreenProps) {
             }
             end={
               <>
-                {/* a table is set up on a computer: on the phone its settings are not offered */}
+                {/* a table is set up on a computer: on the phone its settings are not offered (k2b-ui gap: see DesktopOnly.port.tsx) */}
                 <Canvas label={t().configureTable}>
                   <span class="gv-desk-deed">
                     <Button
