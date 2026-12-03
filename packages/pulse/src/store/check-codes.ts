@@ -23,6 +23,7 @@ export const REQUIRED_RIGHTS = [
 ] as const;
 export type StoreCheckCode =
   | "UNREACHABLE"
+  | "TIMEOUT"
   | "AUTH_FAILED"
   | "VERSION_TOO_OLD"
   | "TOO_MANY_RIGHTS"
