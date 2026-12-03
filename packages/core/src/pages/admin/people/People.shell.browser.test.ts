@@ -261,6 +261,43 @@ describe("Personen in the Cloud shell", () => {
       }
   }, 600_000);
 
+  test("an account's head scrolls away with its page; wide, its line stays", async () => {
+    // a long account in a narrow and a wide pane, and the phone: at 1440 px an account like Milan's fits without
+    // scrolling, and its head stays
+    for (const [width, open] of [
+      [1440, worstPerson],
+      [1024, worstPerson],
+      [390, milan],
+    ] as const) {
+      const { context, tab, errors } = await openPeople("", { ...(width === 390 ? all : worst), open }, width);
+      try {
+        const pane = tab.locator(".k2-pane[data-detail]");
+        await pane.locator(".k2-ohead").waitFor();
+        if (shots) await tab.screenshot({ path: join(shots, `kopf-person-${width}.png`) });
+        await pane.locator(":scope > .k2-scroll").evaluate((column) => column.scrollTo(0, column.scrollHeight));
+        await tab.locator(".k2-pane[data-detail][data-head-rolled]").waitFor();
+        await settled(tab);
+        const where = await pane.evaluate((element) => {
+          const column = element.querySelector(":scope > .k2-scroll")!;
+          const name = element.querySelector(".k2-ohead-line-name")!.getBoundingClientRect();
+          return {
+            // the page itself scrolled, and its head went with it, out of the column's sight
+            scrolled: column.scrollTop > 0,
+            gone: element.querySelector(".k2-ohead")!.getBoundingClientRect().bottom <= column.getBoundingClientRect().top + 1,
+            // the line with the name is what stands on top at its name
+            line: Boolean(document.elementFromPoint(name.left + name.width / 2, name.top + name.height / 2)?.closest(".k2-ohead-line")),
+          };
+        });
+        // the phone's bar stays the way back; whether a line comes there belongs to @k2b/ui
+        expect(width === 390 ? { ...where, line: true } : where).toEqual({ scrolled: true, gone: true, line: true });
+        if (shots) await tab.screenshot({ path: join(shots, `gerollt-person-${width}.png`) });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
   test("just above the phone, 768 px, a name still has room", async () => {
     const { context, tab, errors } = await openPeople("", all, 768);
     try {
