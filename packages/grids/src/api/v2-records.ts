@@ -88,7 +88,7 @@ const RecordErrorSchema = ErrorResponseSchema.extend({
       rule: name.optional(),
       field: name.optional(),
       fields: z.array(name).min(1).max(64).optional(),
-      row: z.number().int().min(1).max(10_000).optional(),
+      row: z.number().int().min(1).max(1_000_000).optional(),
     })
     .optional(),
 });

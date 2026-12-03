@@ -50,6 +50,37 @@ export function schemaChangeSuite(host: Host) {
       return { base, mia, tom };
     };
 
+    test("schema rechecks read changed tables only in preview and commit", async () => {
+      const { base } = await seeded();
+      const statements: string[] = [];
+      const store: BaseStore = {
+        name: base.store.name,
+        query: (sql, params) => {
+          statements.push(sql);
+          return base.store.query(sql, params);
+        },
+        transaction: (batch) => {
+          statements.push(...batch.map((statement) => statement.sql));
+          return base.store.transaction(batch);
+        },
+        exportFile: () => base.store.exportFile(),
+        duplicate: (target) => base.store.duplicate(target),
+      };
+      const watched = new GridsBase(store, base.schema, frozenClock());
+      const changed = withFields(
+        customers,
+        customers.fields.map((field) => (field.name === "name" ? { ...field, maxLength: 99 } : field)),
+      );
+      const next = withTables(base.schema.version, changed, orders);
+      expect((await previewSchema(watched, next)).violations).toEqual([]);
+      expect(statements.some((sql) => sql.includes('FROM "customer" r WHERE'))).toBe(true);
+      expect(statements.some((sql) => sql.includes('FROM "orders" r WHERE'))).toBe(false);
+      statements.length = 0;
+      await apply(watched, next);
+      expect(statements.some((sql) => sql.includes('FROM "customer" r WHERE'))).toBe(true);
+      expect(statements.some((sql) => sql.includes('FROM "orders" r WHERE'))).toBe(false);
+    });
+
     test("tables come into an empty base and enforce their rules at once", async () => {
       const base = await empty();
       const result = await apply(base, withTables(1, customers));

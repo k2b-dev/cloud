@@ -267,6 +267,8 @@ describe("Grids v2 table rules", () => {
     const id = await base();
     const specification = await generateSpecs(router);
     expect(specification.paths?.["/api/grids/v2/bases/{id}/tables/{table}/rules"]?.put?.responses?.["200"]).toBeDefined();
+    const recordErrors = specification.paths?.["/api/grids/v2/bases/{id}/tables/{table}/records"]?.post?.responses?.["400"];
+    expect(JSON.stringify(recordErrors)).toMatch(/"row":\{[^}]*"maximum":1000000/);
     // The test authority owns signing; Grids owns every request and its RSQL placement.
     clearProcessApplicationId();
     bindProcessApplicationId("core");
