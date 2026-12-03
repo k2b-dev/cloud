@@ -725,10 +725,10 @@
   left: -1px;
   width: 13px;
 }
-.k2-ui .k2-grip:hover::after,
-.k2-ui .k2-grip:focus-visible::after,
-.k2-ui .k2-grip[data-dragging]::after {
-  background: linear-gradient(90deg, transparent 6px, var(--k2-blue) 6px 7px, transparent 7px);
+/* the line itself turns blue: the seam's own 1 px, on whole pixels, rather than a stripe drawn over it on a tall layer,
+   which left half-pixel artefacts while dragging (#5387) */
+.k2-ui .k2-seam:has(> .k2-grip:is(:hover, :focus-visible, [data-dragging])) {
+  background: var(--k2-blue);
 }
 .k2-ui .k2-grip:hover,
 .k2-ui .k2-grip:focus-visible,

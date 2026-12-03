@@ -71,7 +71,12 @@ const centerGrip = (grip: HTMLElement) => {
 };
 
 /** A grip on a seam: its name and the one column it moves. */
-type SeamGrip = Omit<GripOptions, "label" | "min" | "reset" | "observe"> & { label: string; width: Width };
+type SeamGrip = Omit<GripOptions, "label" | "min" | "reset" | "observe"> & {
+  label: string;
+  width: Width;
+  /** The least the column can take where a neighbour's limits ask more than its own `min`. */
+  min?: () => number;
+};
 
 /** The grip of a seam: a pointer drag or the keys move the width of its column (`useGrip`). */
 const SeamGrip = (props: { grip: SeamGrip }) => {
@@ -79,7 +84,7 @@ const SeamGrip = (props: { grip: SeamGrip }) => {
     label: () => props.grip.label,
     value: () => props.grip.value(),
     onChange: (px) => props.grip.onChange(px),
-    min: () => props.grip.width.min,
+    min: () => props.grip.min?.() ?? props.grip.width.min,
     reset: () => props.grip.width.default,
     get rest() {
       return props.grip.rest;
@@ -903,6 +908,7 @@ export const Pane = (incoming: PaneProps) => {
       data-k2-width-key={entry.persistence?.["data-k2-width-key"]}
       data-k2-width-index={entry.persistence?.["data-k2-width-index"]}
       data-k2-width-max={entry.persistence?.["data-k2-width-max"]}
+      data-k2-width-default={draggable(props.width) ? props.width.default : undefined}
       data-detail={props.detail ? "" : undefined}
       data-phone={sheet() ? "sheet" : undefined}
       data-sheet-head={sheet() && head() ? "" : undefined}
@@ -1029,12 +1035,55 @@ const SplitBody = (props: {
     if (pane === undefined) return undefined;
     return props.entries.find((entry) => entry.element !== undefined && entry.element === pane) ?? props.entries[index];
   };
+  // A column with a width the grip may move, and no `narrow` of its own.
+  const pairable = (entry: SplitEntry): boolean => draggable(entry.width) && entry.width?.narrow === undefined;
+  // `left` is the pane at `index`, the column after it; every pane but the first stands after a line
+  const pairGrip = (left: SplitEntry, right: SplitEntry, index: number): SeamGrip | undefined => {
+    const width = left.width;
+    const other = right.width;
+    if (!draggable(width) || !draggable(other)) return undefined;
+    const most = (entry: SplitEntry) => entry.persistence?.["data-k2-width-max"] ?? Number.POSITIVE_INFINITY;
+    // its minimum as the grip counts it: a column after a line stands at its `min` without the line (v2.css)
+    const least = { left: width.min + (index > 0 ? 1 : 0), right: other.min + 1 };
+    // what the two have together, from their widths: the same on the server and in the browser
+    const both = () => Math.max(left.size?.() ?? width.default, least.left) + Math.max(right.size?.() ?? other.default, least.right);
+    // the first goes down to its minimum, or as far as the second can grow
+    const min = () => Math.max(least.left, both() - most(right));
+    return {
+      label: left.label ?? "Column",
+      width,
+      min,
+      value: () => left.size?.() ?? width.default,
+      onChange: (px) => {
+        // the two share what they have now; each stays within its own limits, on whole pixels
+        const total = both();
+        const next = Math.round(Math.min(Math.max(px, min()), most(left), total - least.right));
+        left.resize?.(next);
+        right.resize?.(total - next);
+      },
+      // back to both defaults; kept widths are forgotten (`persist`)
+      onReset: () => {
+        left.resize?.(undefined);
+        right.resize?.(undefined);
+      },
+      direction: () => 1,
+      measure: () => {
+        const pane = left.element;
+        const rendered = pane?.getBoundingClientRect().width;
+        if (!pane || !rendered) return undefined;
+        return { now: rendered + (index > 0 ? 1 : 0), max: Math.min(both() - least.right, most(left)) };
+      },
+    };
+  };
   // The seam after pane `index`: the pane on its right moves it if it has a width, else the pane on its left. The place
   // of a detail that is not open counts as a pane without a width, so the grip stays where it is when it opens.
   const grip = (index: number): SeamGrip | undefined => {
     const left = entryOf(index);
     const right = entryOf(index + 1) ?? (props.empty && index === panes().length - 1 ? emptyDetail : undefined);
     if (!right) return undefined;
+    // Two columns with a width at the grip: the grip moves the line between them, one grows as the other gives way, and
+    // no other column changes (#5387).
+    if (left && pairable(left) && pairable(right)) return pairGrip(left, right, index);
     const moving = right.width ? right : left?.width ? left : undefined;
     const width = moving?.width;
     // a fixed width has no grip: it keeps its width
@@ -1043,7 +1092,8 @@ const SplitBody = (props: {
       label: moving.label ?? "Column",
       width,
       value: () => moving.size?.() ?? width.default,
-      onChange: (px) => moving.resize?.(px),
+      // whole pixels, so the line stands on one
+      onChange: (px) => moving.resize?.(Math.round(px)),
       // where the width is kept (`persist`): back to the default, and the kept width is forgotten; elsewhere Enter puts
       // the default back within the room there is
       onReset: moving.persistence ? () => moving.resize?.(undefined) : undefined,
