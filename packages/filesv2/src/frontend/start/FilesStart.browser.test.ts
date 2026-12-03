@@ -190,13 +190,15 @@ const open = async (state: string, width: number, height: number) => {
       const after = url.searchParams.get("after");
       if (failing.delete(`entries:${at}:${after ?? ""}`))
         return route.fulfill({ status: 503, contentType: "application/json", body: "{}" });
-      if (after === "stale" || stale.delete(`${at}:${after ?? ""}`))
+      if (after === "stale" || after === "stale-forever" || stale.delete(`${at}:${after ?? ""}`))
         return route.fulfill({
           status: 409,
           contentType: "application/json",
           body: JSON.stringify({ code: "cursor_invalid", message: "The listing changed." }),
         });
       if (at === folders.folderPath && !after) return json({ items: folders.folderEntries, next: null });
+      if (at === folders.staleFolder && !after) return json({ items: folders.staleEntries, next: "stale-forever" });
+      if (at === `${folders.folderPath}/Aufmaß/Pläne`) return json({ items: folders.plans, next: null });
       if (at === folders.folderPath && after === "p2") return json({ items: folders.folderMore, next: null });
       if (at === `${folders.folderPath}/Aufmaß`)
         return json(after === "c2" ? { items: folders.levelMore, next: null } : { items: folders.levelFirst, next: "c2" });
@@ -554,20 +556,96 @@ test("a continuation the server no longer takes starts the list, and a level, ag
   }
 }, 90_000);
 
-test("a search Files does not take stays in the field and says why, and the page stays", async () => {
-  const { page, context, errors } = await liveFolder("ordner");
+test("a search Files does not take, typed on a search page, goes through the address: the search leaves, the folder comes", async () => {
+  const { page, context, errors } = await liveFolder("suche");
   try {
+    const words = "eins zwei drei vier fünf sechs sieben acht neun";
     const field = page.getByRole("searchbox", { name: "In diesem Ordner suchen" });
-    await field.fill("eins zwei drei vier fünf sechs sieben acht neun");
+    await field.fill(words);
+    const leaving = page.waitForRequest((request) => new URL(request.url()).pathname === "/app/filesv2");
     await field.press("Enter");
-    await page.getByText("Diese Suche ist zu lang", { exact: false }).first().waitFor({ state: "visible" });
-    expect(await page.evaluate(() => location.search)).toBe("");
-    expect(calls.filter((call) => call.startsWith("search?"))).toEqual([]);
+    const address = new URL((await leaving).url()).searchParams;
+    // the folder's own address with the refused words, which the server shows whole with its note
+    expect(address.get("q")).toBe(words);
+    expect(address.get("path")).toBe(folders.folderPath);
+    expect(address.get("sort")).toBeNull();
+    // the search page may page on its own hits; the refused words never reach the API
+    expect(calls.filter((call) => call.startsWith("search?") && new URLSearchParams(call.slice(7)).get("q") === words)).toEqual([]);
     expect(errors).toEqual([]);
   } finally {
     await context.close();
   }
 }, 60_000);
+
+test("a continuation that stays stale starts the list again once, then stops and offers to try again", async () => {
+  const { page, context, errors } = await liveFolder("ordner-ewig-alter-cursor");
+  try {
+    await shown(page, "Weitere Einträge konnten nicht geladen werden.");
+    const asked = () =>
+      calls
+        .filter((call) => call.startsWith("entries?") && new URLSearchParams(call.slice(8)).get("path") === folders.staleFolder)
+        .map((call) => new URLSearchParams(call.slice(8)).get("after"));
+    expect(asked()).toEqual(["stale-forever", null, "stale-forever"]);
+    await settled(page);
+    expect(asked()).toHaveLength(3);
+    // the person's retry may start it again once
+    await page.getByRole("button", { name: "Erneut versuchen" }).click();
+    await page.waitForFunction(() => document.body.textContent?.includes("Weitere Einträge konnten nicht geladen werden."));
+    expect(asked().length).toBeGreaterThan(3);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("the address keeps open levels by path, the last six opened, a level after the one it lies in", async () => {
+  const { page, context, errors } = await liveFolder("ordner-baum");
+  try {
+    const grid = page.getByRole("treegrid");
+    const toggle = async (name: string, key: string) => {
+      await grid.locator("tr[data-tree-row]", { hasText: name }).first().focus();
+      await page.keyboard.press(key);
+    };
+    const open = () => page.evaluate(() => new URLSearchParams(location.search).getAll("open"));
+    await toggle("Aufmaß", "ArrowRight");
+    await shown(page, "Pläne");
+    await toggle("Pläne", "ArrowRight");
+    await shown(page, "Plan A.pdf");
+    // closed and opened again, the level below it stays in the address
+    await toggle("Aufmaß", "ArrowLeft");
+    await toggle("Aufmaß", "ArrowRight");
+    await page.waitForFunction(() => new URLSearchParams(location.search).getAll("open").length === 2);
+    expect(await open()).toEqual(["Aufmaß", "Aufmaß/Pläne"]);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+  const seven = await liveFolder("ordner-baum-sieben");
+  try {
+    const grid = seven.page.getByRole("treegrid");
+    for (let index = 1; index <= 7; index++) {
+      await grid
+        .locator("tr[data-tree-row]", { hasText: `Raum ${index}` })
+        .first()
+        .focus();
+      await seven.page.keyboard.press("ArrowRight");
+      await seven.page.waitForFunction((name) => new URLSearchParams(location.search).getAll("open").includes(name), `Raum ${index}`);
+    }
+    // the oldest leaves the address and stays open here
+    expect(await seven.page.evaluate(() => new URLSearchParams(location.search).getAll("open"))).toEqual([
+      "Raum 2",
+      "Raum 3",
+      "Raum 4",
+      "Raum 5",
+      "Raum 6",
+      "Raum 7",
+    ]);
+    expect(await grid.locator('tr[data-tree-row][aria-expanded="true"]', { hasText: "Raum 1" }).count()).toBe(1);
+    expect(seven.errors).toEqual([]);
+  } finally {
+    await seven.context.close();
+  }
+}, 90_000);
 
 test("a level the person opens stands in the address, so a reload reads it open again", async () => {
   const { page, context, errors } = await liveFolder("ordner-baum");

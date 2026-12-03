@@ -45,8 +45,14 @@ const spies = [
   spyOn(filesService, "list").mockImplementation(async (_call, input) => {
     listed.push(input);
     // a level of the tree, open in the address, has its own things
-    return input.path === `${folders.folderPath}/Aufmaß` ? { ...directory, path: input.path, items: folders.levelFirst } : directory;
+    if (input.path === `${folders.folderPath}/Aufmaß`) return { ...directory, path: input.path, items: folders.levelFirst };
+    if (input.path === `${folders.folderPath}/Aufmaß/Pläne`) return { ...directory, path: input.path, items: folders.plans };
+    return directory;
   }),
+  // the page reads its listings together; here each goes to the stub above
+  spyOn(filesService, "listMany").mockImplementation(async (call, inputs) =>
+    Promise.allSettled(inputs.map((input) => filesService.list(call, input))),
+  ),
   spyOn(filesService, "search").mockImplementation(async (_call, input) => {
     searched.push(input);
     return { ...directory, items: folders.searchHits, query: input.q ?? "", scope: "tree", total: 3, truncated: false };
@@ -167,4 +173,19 @@ test("levels open in the address are read again with the list's own order, so a 
   expect(listed.filter((input) => input.path !== folders.folderPath && input.type !== "directories")).toEqual([
     expect.objectContaining({ path: `${folders.folderPath}/Aufmaß`, sort: "modified", order: "desc", facts: true }),
   ]);
+});
+
+test("a level below an open level opens again on a reload; of more than six, six are read, whatever their order", async () => {
+  const params = own("tree");
+  params.append("open", "Aufmaß/Pläne");
+  params.append("open", "Aufmaß");
+  const response = await request(params);
+  expect(response.status).toBe(200);
+  expect(await response.text()).toContain("Plan A.pdf");
+  listed.length = 0;
+  const seven = own("tree");
+  for (const name of ["Raum 7", "Raum 1", "Raum 6", "Raum 2", "Raum 5", "Raum 3", "Raum 4"]) seven.append("open", name);
+  expect((await request(seven)).status).toBe(200);
+  const read = listed.filter((input) => input.path !== folders.folderPath && input.type !== "directories").map((input) => input.path);
+  expect(read).toEqual(["Raum 1", "Raum 2", "Raum 3", "Raum 4", "Raum 5", "Raum 6"].map((name) => `${folders.folderPath}/${name}`));
 });

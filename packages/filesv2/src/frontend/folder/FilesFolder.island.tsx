@@ -27,7 +27,7 @@ import { activityUrl, filesUrl } from "../urls";
 import { entrySign, pictureOf } from "../v2/entry-sign";
 import { createAction, FilesNav } from "../v2/files-nav";
 import { useFolderMessages } from "./folder-messages";
-import type { FilesFolderProps, FolderLayout } from "./folder-model";
+import { byPath, type FilesFolderProps, type FolderLayout, OPEN_LEVELS } from "./folder-model";
 import { type FolderListState, folderQuery, folderSearch, folderSearchQuery, folderState, listState } from "./folder-query";
 
 const parentOf = (path: string) => path.split("/").slice(0, -1).join("/");
@@ -114,13 +114,21 @@ export default function FilesFolder(props: FilesFolderProps) {
     getNextCursor: (page: FolderPage) => page.next,
   });
   // a stale continuation starts the list again with a fresh first page, in the table, the tiles and their retry alike
+  // ...once: a second stale continuation in a row stops and says so, and the person's retry may start again once
+  let restarted = false;
   const continuation = {
     hasMore: pages.hasMore,
     loadingMore: pages.loadingMore,
     error: pages.error,
     loadMore: async () => {
       await pages.loadMore();
-      if (staleCursor(pages.error())) await pages.refresh();
+      if (!staleCursor(pages.error())) return;
+      if (restarted) {
+        restarted = false;
+        return;
+      }
+      restarted = true;
+      await pages.refresh();
     },
   };
   const loaded = () => pages.pages().length > 0;
@@ -206,21 +214,30 @@ export default function FilesFolder(props: FilesFolderProps) {
   const [children, setChildren] = createSignal<ReadonlyMap<string, FolderPage>>(new Map(props.open));
   const [expanded, setExpanded] = createSignal<readonly string[]>(props.open.map(([path]) => path));
   const below = (path: string) => (props.path ? path.slice(props.path.length + 1) : path);
+  /** The open levels in the order they were opened: the address keeps the last OPEN_LEVELS of them. */
+  let opened = props.open.map(([path]) => path);
   const expand = (keys: string[]) => {
     setExpanded(keys);
-    // the address keeps the open levels in place; Back still leads to the page before
+    opened = [...opened.filter((key) => keys.includes(key)), ...keys.filter((key) => !opened.includes(key))];
+    // the address keeps them in place, by path; Back still leads to the page before
     const url = new URL(window.location.href);
     url.searchParams.delete("open");
-    for (const key of keys) url.searchParams.append("open", below(key));
+    for (const key of opened.slice(-OPEN_LEVELS).map(below).sort(byPath)) url.searchParams.append("open", key);
     history.replaceState(history.state, "", url);
   };
+  /** Levels that started again after a stale continuation; a second one in a row stops the level, until a retry. */
+  const restartedLevels = new Set<string>();
   const loadChildren = async (entry: FileEntry, signal: AbortSignal, after?: string): Promise<void> => {
     const page = await readPage(entry.path, after, signal).catch((error: unknown) => {
-      // a level whose continuation went stale starts again from its first page
-      if (after && staleCursor(error)) return null;
+      // a level whose continuation went stale starts again from its first page, once
+      if (after && staleCursor(error) && !restartedLevels.has(entry.path)) return null;
+      restartedLevels.delete(entry.path);
       throw error;
     });
-    if (!page) return loadChildren(entry, signal);
+    if (!page) {
+      restartedLevels.add(entry.path);
+      return loadChildren(entry, signal);
+    }
     setChildren((current) =>
       new Map(current).set(entry.path, {
         items: [...(after ? (current.get(entry.path)?.items ?? []) : []), ...page.items],
@@ -229,12 +246,15 @@ export default function FilesFolder(props: FilesFolderProps) {
     );
   };
 
-  // ── a search Files does not take stays in the field and says why; the folder stays whole ──
-  const [refused, setRefused] = createSignal(props.refused);
+  // ── a search goes through the address. One Files does not take shows the whole folder there, its words in the field
+  // and a note why (the server reads it so: `readFolderAddress`); a search that stood before leaves ──
   const search = (text: string) => {
     const checked = folderSearch(text);
-    if (checked && "refused" in checked) return setRefused(checked.refused);
-    setRefused(null);
+    if (checked && "refused" in checked) {
+      const address = new URL(href(unsearched()), window.location.origin);
+      address.searchParams.set("q", checked.refused);
+      return window.location.assign(`${address.pathname}${address.search}`);
+    }
     // a new search starts with its best hits; leaving it returns to the folder's own order
     go(checked ? { ...unsearched(), search: checked.q, sort: searchQuery().reset().sort } : unsearched());
   };
@@ -337,7 +357,7 @@ export default function FilesFolder(props: FilesFolderProps) {
           )
         }
       >
-        <Show when={refused()}>
+        <Show when={props.refused}>
           <Notice tone="warn">{t().searchRefused}</Notice>
         </Show>
         <Switch>

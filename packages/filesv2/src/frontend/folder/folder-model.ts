@@ -50,7 +50,12 @@ export type FilesFolderProps = {
  * level holds only the folder that leads on, and its other folders load when the person asks for them.
  */
 export const TREE_LEVELS = 6;
-/** Open levels of the tree the server reads again on a reload, one listing each: the budget of the way down. */
+/**
+ * Open levels of the tree the address holds and the server reads again on a reload, one listing each: the budget of
+ * the way down. The address keeps the last ones opened; one opened before them stays open until the page is left.
+ */
 export const OPEN_LEVELS = TREE_LEVELS;
+/** The address's order of open levels: by path, so a level always comes after the one it lies in. */
+export const byPath = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 /** Characters of a README the folder's side shows; the whole file opens beside its folder. */
 export const README_SHOWN = 1_200;

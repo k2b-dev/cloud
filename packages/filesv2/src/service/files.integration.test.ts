@@ -30,6 +30,12 @@ const suite = suiteFor("database", "nats");
 const START_MARKS_STATEMENTS = 15;
 /** The statements of one trash page (`trash`), pinned: they do not grow with the entries it lists. */
 const TRASH_PAGE_STATEMENTS = 14;
+/**
+ * A folder page in levels with six open levels and six levels above it (`loadFolder`): four looks at the person (their
+ * account, settings, groups and machine storage; 10 each), the storage reached once for all listings (2), one read of
+ * listing facts per listing that carries them (the folder and its six open levels, 7), and the count of shares (1).
+ */
+const FOLDER_TREE_STATEMENTS = 52;
 /** The statements of one page of the person's shares (`listShares`), pinned: they do not grow with the shares. */
 const SHARE_PAGE_STATEMENTS = 13;
 suite("Files service and durable bindings", () => {
@@ -1678,6 +1684,47 @@ suite("Files service and durable bindings", () => {
       expect(shown).toContain("d-01");
       expect(shown).not.toContain("Fremd-Geheim");
       expect(shown).not.toContain("zz-Fremd-Spaeter");
+    }
+  });
+  test("a folder in levels, six folders deep with six open levels, reads with a fixed number of statements", async () => {
+    const actor = await user("alice", "ipa");
+    directory("freeipa", "users/alice");
+    const way = ["a", "b", "c", "d", "e", "f"];
+    for (let depth = 1; depth <= way.length; depth++) directory("freeipa", `users/alice/${way.slice(0, depth).join("/")}`);
+    const folder = way.join("/");
+    const open = Array.from({ length: 6 }, (_, index) => `o${index + 1}`);
+    for (const name of open) {
+      directory("freeipa", `users/alice/${folder}/${name}`);
+      directory("freeipa", `users/alice/${folder}/${name}/inside.txt`, 1001, 2001, "0640", false);
+    }
+    const baseId = (await service.bases(testCall(actor))).items[0]!.id;
+    await import("../../test/solid-ssr-preload");
+    const { loadFolder } = await import("../frontend/folder/folder-page");
+    const { folderQuery } = await import("../frontend/folder/folder-query");
+    const meter = await meterSql();
+    try {
+      let props: Awaited<ReturnType<typeof loadFolder>> = null;
+      const statements = await meter.during(async () => {
+        props = await loadFolder(
+          testCall(actor),
+          {
+            baseId,
+            path: folder,
+            state: folderQuery("de").reset(),
+            layout: "tree",
+            open,
+            now: new Date().toISOString(),
+            timeZone: "Europe/Berlin",
+          },
+          service,
+        );
+      });
+      expect(props!.open.map(([path]) => path.split("/").at(-1))).toEqual(open);
+      expect(props!.tree).toHaveLength(6);
+      // the folder, its six open levels and the sidebar's six levels: the statements do not grow with the levels
+      expect(statements).toHaveLength(FOLDER_TREE_STATEMENTS);
+    } finally {
+      await meter.close();
     }
   });
   test("file chooser pages show readable children per base and path, and saves create once and conflict by name", async () => {

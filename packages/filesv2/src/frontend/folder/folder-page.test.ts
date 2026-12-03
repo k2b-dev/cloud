@@ -22,21 +22,22 @@ test("every level of a deep folder's way down holds the folder that leads on; de
   const parts = ["a", "b", "c", "d", "e", "f", "g", "h"];
   const path = parts.join("/");
   const listed: string[] = [];
+  const list = async (input: { path?: string; type?: string }): Promise<DirectoryResult> => {
+    const at = input.path ?? "";
+    if (input.type === "directories") listed.push(at);
+    // "a" holds "a/b" only on a later page; "a/b/c" cannot be read
+    if (at === "a/b/c" && input.type === "directories") throw new Error("unavailable");
+    const items =
+      at === "a"
+        ? [folder("a/aa"), folder("a/ab")]
+        : at === path
+          ? []
+          : [folder(`${at ? `${at}/` : ""}${parts[at.split("/").filter(Boolean).length]}`)];
+    return { base: werkstatt, path: at, items, next: at === "a" ? "cursor" : null, readme: null };
+  };
   const service: Parameters<typeof loadFolder>[2] = {
     bases: async () => ({ items: bases, issues: [], editor: null }),
-    list: async (_call, input): Promise<DirectoryResult> => {
-      const at = input.path ?? "";
-      if (input.type === "directories") listed.push(at);
-      // "a" holds "a/b" only on a later page; "a/b/c" cannot be read
-      if (at === "a/b/c" && input.type === "directories") throw new Error("unavailable");
-      const items =
-        at === "a"
-          ? [folder("a/aa"), folder("a/ab")]
-          : at === path
-            ? []
-            : [folder(`${at ? `${at}/` : ""}${parts[at.split("/").filter(Boolean).length]}`)];
-      return { base: werkstatt, path: at, items, next: at === "a" ? "cursor" : null, readme: null };
-    },
+    listMany: async (_call, inputs) => Promise.allSettled(inputs.map((input) => list(input))),
     search: async () => {
       throw new Error("no search");
     },

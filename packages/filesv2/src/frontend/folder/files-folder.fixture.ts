@@ -80,8 +80,21 @@ export const searchMore: SearchHit[] = [
 export const folderMore: FileEntry[] = [entry("Zuschnitt Wange links.jpg", "2026-11-18T10:00:00Z", "felix", { size: 2_200_000 })];
 /** The things of "Aufmaß" in levels: a first page with more to come, and its second page. */
 export const levelFirst: FileEntry[] = [
+  entry("Pläne", "2026-12-01T08:00:00Z", "felix", { directory: true, in: `${folder}/Aufmaß` }),
   entry("Skizze Ecke.png", "2026-12-01T09:00:00Z", "felix", { size: 400_000, in: `${folder}/Aufmaß` }),
 ];
+/** The things of "Aufmaß/Pläne", a level below a level. */
+export const plans: FileEntry[] = [entry("Plan A.pdf", "2026-12-01T10:00:00Z", "mira", { size: 90_000, in: `${folder}/Aufmaß/Pläne` })];
+/** A folder whose continuation the server never takes again (409 cursor_invalid on every try). */
+export const staleFolder = "Projekte/Bad Oswald";
+export const staleEntries: FileEntry[] = [
+  entry("Bad Ansicht.jpg", "2026-12-01T10:00:00Z", "jonas", { size: 300_000, in: staleFolder }),
+  entry("Fliesen.pdf", "2026-12-01T11:00:00Z", "mira", { size: 80_000, in: staleFolder }),
+];
+/** Seven folders side by side, more than the address keeps open. */
+export const sevenFolders: FileEntry[] = Array.from({ length: 7 }, (_, index) =>
+  entry(`Raum ${index + 1}`, "2026-12-01T10:00:00Z", "felix", { directory: true }),
+);
 export const levelMore: FileEntry[] = [
   entry("Skizze Wand.png", "2026-12-01T09:30:00Z", "felix", { size: 410_000, in: `${folder}/Aufmaß` }),
 ];
@@ -131,6 +144,22 @@ export const folderStates: Record<string, () => FilesFolderProps> = {
         actions: { create: true },
         readme: null,
       },
+    }),
+  "ordner-ewig-alter-cursor": () =>
+    props("list", {
+      path: staleFolder,
+      directory: {
+        base: werkstatt,
+        path: staleFolder,
+        items: staleEntries,
+        next: "stale-forever",
+        actions: { create: true },
+        readme: null,
+      },
+    }),
+  "ordner-baum-sieben": () =>
+    props("tree", {
+      directory: { base: werkstatt, path: folder, items: sevenFolders, next: null, actions: { create: true }, readme: null },
     }),
   // levels open in the address: the server read their first pages, so a reload shows them open again
   "ordner-baum-offen": () => props("tree", { open: [[`${folder}/Aufmaß`, { items: levelFirst, next: "c2" }]] }),

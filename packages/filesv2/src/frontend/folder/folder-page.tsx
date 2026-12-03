@@ -6,6 +6,7 @@ import { FilesError } from "../../service/errors";
 import { previewRevision } from "../preview-client";
 import { startOfYesterday, toNewsList } from "../start/start-page";
 import {
+  byPath,
   type FilesFolderProps,
   FOLDER_LAYOUTS,
   type FolderLayout,
@@ -17,7 +18,7 @@ import {
 } from "./folder-model";
 import type { FolderListState } from "./folder-query";
 
-type FolderService = Pick<typeof filesService, "bases" | "list" | "search" | "activity" | "activeShareCount" | "preview">;
+type FolderService = Pick<typeof filesService, "bases" | "listMany" | "search" | "activity" | "activeShareCount" | "preview">;
 
 const treeKey = (baseId: string, path: string) => `${baseId}\u0000${path}`;
 
@@ -42,14 +43,22 @@ async function readmeText(call: ReturnType<typeof requestCall>, service: FolderS
  */
 export function openLevels(folder: string, open: readonly string[]): string[] {
   const top = folder.split("/").filter(Boolean).join("/");
+  // whatever order the address has: by path, at most OPEN_LEVELS, each one below the folder or an open level
+  const named = [
+    ...new Set(
+      open.flatMap((raw) => {
+        const parts = raw.split("/").filter(Boolean);
+        return parts.length && !parts.some((part) => part === "." || part === "..") ? [parts.join("/")] : [];
+      }),
+    ),
+  ]
+    .sort(byPath)
+    .slice(0, OPEN_LEVELS);
   const full = new Set<string>();
-  for (const raw of open) {
-    const parts = raw.split("/").filter(Boolean);
-    if (!parts.length || parts.some((part) => part === "." || part === "..")) continue;
-    const path = [top, ...parts].filter(Boolean).join("/");
+  for (const below of named) {
+    const path = [top, below].filter(Boolean).join("/");
     const parent = path.split("/").slice(0, -1).join("/");
     if (parent === top || full.has(parent)) full.add(path);
-    if (full.size >= OPEN_LEVELS) break;
   }
   return [...full];
 }
@@ -76,7 +85,7 @@ export async function loadFolder(
   const layout: FolderLayout = FOLDER_LAYOUTS.find((item) => item === options.layout) ?? "list";
   const q = options.state.search?.trim() ?? "";
   const sort = options.state.sort;
-  const type = options.state.filters.type ?? "all";
+  const type: "all" | "directories" | "files" = options.state.filters.type ?? "all";
   // a folder or a search below it that does not exist or may not be read is no page of its own: the old page says so
   const refuse = (error: unknown) => {
     if ((error instanceof FilesError || error instanceof FilegateError) && [403, 404].includes(error.status)) throw error;
@@ -88,21 +97,23 @@ export async function loadFolder(
   const parts = options.path.split("/").filter(Boolean);
   const levels = parts.map((_, index) => parts.slice(0, index).join("/"));
   const open = layout === "tree" && !q ? openLevels(options.path, options.open ?? []) : [];
-  const [directory, search, news, shareCount, listed, opened] = await Promise.all([
-    // a search shows its hits instead of the folder's things (image 10)
-    q || sort.field === "relevance"
-      ? null
-      : service
-          .list(call, {
-            baseId: base.id,
-            path: options.path,
-            sort: sort.field,
-            order: sort.direction,
-            type,
-            groupFolders: true,
-            facts: true,
-          })
-          .catch((error: unknown): DirectoryResult | null => refuse(error)),
+  // The folder, the levels of its way down and its open levels are read together: one look at the person and their
+  // storages for all of them (`listMany`), each failing alone. A search shows its hits instead of the folder's things.
+  const listing = {
+    sort: sort.field === "relevance" ? ("name" as const) : sort.field,
+    order: sort.direction,
+    type,
+    groupFolders: true,
+    facts: true,
+  };
+  const folderRead = !q && sort.field !== "relevance";
+  const sidebar = levels.slice(0, TREE_LEVELS);
+  const [lists, search, news, shareCount] = await Promise.all([
+    service.listMany(call, [
+      ...(folderRead ? [{ baseId: base.id, path: options.path, ...listing }] : []),
+      ...sidebar.map((level) => ({ baseId: base.id, path: level, type: "directories" as const })),
+      ...open.map((path) => ({ baseId: base.id, path, ...listing })),
+    ]),
     q
       ? service
           .search(call, {
@@ -124,32 +135,20 @@ export async function loadFolder(
       .then((page) => toNewsList(page.items.filter((entry) => entry.state === "done")).slice(0, 8))
       .catch(() => null),
     service.activeShareCount(call).catch(() => null),
-    Promise.all(
-      levels.slice(0, TREE_LEVELS).map((level) =>
-        service
-          .list(call, { baseId: base.id, path: level, type: "directories" })
-          .then((page) => ({ items: page.items.filter((entry) => entry.directory), next: page.next }))
-          .catch(() => null),
-      ),
-    ),
-    // a level that cannot be read now stays shut; it loads when the person opens it
-    Promise.all(
-      open.map((path) =>
-        service
-          .list(call, {
-            baseId: base.id,
-            path,
-            sort: sort.field === "relevance" ? "name" : sort.field,
-            order: sort.direction,
-            type,
-            groupFolders: true,
-            facts: true,
-          })
-          .then((page): FilesFolderProps["open"][number] => [path, { items: page.items, next: page.next }])
-          .catch(() => null),
-      ),
-    ),
   ]);
+  const read = (result: PromiseSettledResult<DirectoryResult> | undefined) => (result?.status === "fulfilled" ? result.value : null);
+  const own = folderRead ? lists[0] : undefined;
+  // a folder that does not exist or may not be read is no page of its own: the old page says so
+  const directory = own?.status === "rejected" ? refuse(own.reason) : read(own);
+  const listed = sidebar.map((_, index) => {
+    const page = read(lists[(folderRead ? 1 : 0) + index]);
+    return page && { items: page.items.filter((entry) => entry.directory), next: page.next };
+  });
+  // a level that cannot be read now stays shut; it loads when the person opens it
+  const opened = open.map((path, index): FilesFolderProps["open"][number] | null => {
+    const page = read(lists[(folderRead ? 1 : 0) + sidebar.length + index]);
+    return page && [path, { items: page.items, next: page.next }];
+  });
   // a level whose folders were not read, or lie deeper, holds the way down alone until the person opens its others
   const tree = levels.map((level, index): FolderTreePages[number] => {
     const leads = { name: parts[index]!, path: parts.slice(0, index + 1).join("/") };

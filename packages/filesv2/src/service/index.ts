@@ -2046,9 +2046,13 @@ export function createFilesService(
     async list(
       call: UserFilesCall,
       input: { baseId: string; path?: string; facts?: "1" | boolean; signal?: AbortSignal } & BrowseInput,
+      /** The storage as reached once for several listings of a page (`listMany`); only the path is checked here. */
+      reached?: Awaited<ReturnType<typeof authorizedBase>>,
     ): Promise<DirectoryResult> {
       const actor = call.actor;
-      const current = await authorized(actor, input.baseId, input.path ?? "", true);
+      const current = reached
+        ? await authorizedPath(reached, input.path ?? "", true)
+        : await authorized(actor, input.baseId, input.path ?? "", true);
       const page = await browsePage(input, JSON.stringify([current.inspection.summary.locationKey, current.target]), (options) =>
         current.root.list(current.target, { ...options, maxEntries: SEARCH_SCAN_LIMIT }),
       );
@@ -2077,6 +2081,26 @@ export function createFilesService(
         actions: { create },
         readme: await folderReadme(current),
       };
+    },
+    /**
+     * Several listings for one page, such as a folder, the levels of its way down and its open levels: the person and
+     * their storages are looked at once, each storage is reached once, and each path is checked on its own (as
+     * `authorized` does for one). Each answers as `list` does, or with its own failure.
+     */
+    async listMany(
+      call: UserFilesCall,
+      inputs: readonly ({ baseId: string; path?: string; facts?: "1" | boolean; signal?: AbortSignal } & BrowseInput)[],
+    ): Promise<PromiseSettledResult<DirectoryResult>[]> {
+      const snapshot = await context(call.actor);
+      const reached = new Map<string, ReturnType<typeof authorizedBase>>();
+      const base = (baseId: string) => {
+        const known = reached.get(baseId);
+        if (known) return known;
+        const found = authorizedBase(call.actor, baseId, snapshot);
+        reached.set(baseId, found);
+        return found;
+      };
+      return Promise.allSettled(inputs.map(async (input) => this.list(call, input, await base(input.baseId))));
     },
     async search(
       call: UserFilesCall,
