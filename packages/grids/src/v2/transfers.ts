@@ -13,7 +13,6 @@ import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { app } from "../config";
 import { type BaseCaller, basePermission, basePrincipalCondition, boundToOneBase, scopeCap, V2_BASE_RESOURCE } from "./access";
-import { actorIdOf } from "./people";
 import {
   IMPORT_PUBLISH_MS,
   TRANSFER_CHUNK_BYTES,
@@ -51,7 +50,8 @@ export type TransferRow = {
   expires_at: Date;
 };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const ownerOf = (caller: BaseCaller) => actorIdOf(caller.accessSubject);
+const ownerOf = ({ accessSubject: subject }: BaseCaller) =>
+  subject.type === "user" ? `account:${subject.userId}` : `service_account:${subject.serviceAccountId}`;
 export const transferView = (row: TransferRow): Transfer => ({
   id: row.id,
   kind: row.kind,
