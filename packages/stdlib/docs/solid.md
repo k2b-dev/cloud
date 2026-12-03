@@ -95,8 +95,33 @@ Promise resolves `"dropped"`. `retry()` and `run.retry()` follow the same rule. 
 hotkeys, form submits, and code that call `mutate()` directly.
 
 One mutation shared by many rows drops a click on row B while row A saves. Give each row its
-own mutation (one component per row), or use `concurrency: "replace"` when the newest call must
+own mutation with `mutation.keyed`, or use `concurrency: "replace"` when the newest call must
 win.
+
+### Lifecycle and rows
+
+A mutation does not need a reactive owner and, by default, outlives the component it was
+created in: a running call finishes and its hooks run, so a failure still reaches the list or
+the parent that shows it.
+
+`abortOnCleanup: true` ends the mutation with its owner instead. When the owner is disposed,
+a running call is aborted, no signal changes, neither `onSuccess`, `onError` nor `onAbort` runs
+(`onFinally` does), and new calls, `retry()` and a held `run.retry()` resolve `"dropped"`. Use it
+for a deed whose follow-up only its own component shows, and put that follow-up in `onSuccess`.
+
+`mutation.keyed((key) => options)` gives each row its own mutation. Call it once in the list's
+component; `removals(row.id)` returns that key's mutation, created at its first use in a root
+that ends with the list. A row that is drawn again (a refresh brings new row objects) keeps its
+running call and state. A key whose rows are gone is let go once its call ended, so a long list
+keeps no mutation for every row it ever showed.
+
+```ts
+const removals = mutation.keyed((id: string) => ({
+  mutation: (_: void, { abortSignal }) => api.deleteItem(id, abortSignal),
+}));
+// in the row
+removals(row.id).mutate();
+```
 
 `abort()` is always a way out and ends the call in flight at once: `status()` is `aborted`
 and `settledAt()` moves synchronously, then `onAbort` and `onFinally` run. While `onBefore` is

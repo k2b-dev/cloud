@@ -43,6 +43,10 @@ export const getLocalConfigPaths = (home = homedir()) => {
 export const getAcpSessionStateDirectory = (home = homedir()): string =>
   resolve(process.env.XDG_STATE_HOME || join(home, ".local", "state"), "cloud", "cld", "acp-sessions");
 
+/** Local execution claims shared by terminal and editor sessions, independent of the selected profile. */
+export const getLocalCallStateDirectory = (home = homedir()): string =>
+  resolve(process.env.XDG_STATE_HOME || join(home, ".local", "state"), "cloud", "cld", "local-calls", "v1");
+
 /** Classify local access by the real target, including symlinks and future files. */
 export const classifyLocalPath = (path: string, options: { workspace: string; home?: string }): LocalPathAccess => {
   const home = realPath(resolve(options.home ?? homedir()));
@@ -50,7 +54,8 @@ export const classifyLocalPath = (path: string, options: { workspace: string; ho
   const given = resolveLocalPath(path, options.workspace, home);
   const target = realPath(given);
   const { configDirectory, configFile } = getLocalConfigPaths(home);
-  if (contains(configDirectory, target) || target === configFile) return { access: "blocked", reason: "cld-config" };
+  if (contains(configDirectory, target) || target === configFile || contains(realPath(getLocalCallStateDirectory(home)), target))
+    return { access: "blocked", reason: "cld-config" };
   if (contains(workspace, home)) return { access: "ask", reason: "home" };
   if (isProtectedLocalPath(given) || isProtectedLocalPath(target)) return { access: "ask", reason: "protected" };
   if (!contains(workspace, target)) return { access: "ask", reason: "outside" };
