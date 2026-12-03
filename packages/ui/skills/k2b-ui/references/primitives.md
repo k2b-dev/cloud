@@ -1685,7 +1685,11 @@ status row above it never move.
   zeigen"; the first stays the one a focus that comes to the state reaches),
   `tone` (`bad` or `warn` for a place empty because something went wrong or
   waits and cannot be retried there, such as an error page; data to load
-  again is `Failed`).
+  again is `Failed`). With `illustration` (an `Illustration`) in place of
+  `icon` and `tone`, it stands in the middle of its place: the picture, a
+  `title` of a few words, the sentence and the way out. `action.floats`
+  marks the way out that `Workspace primary` repeats: on the phone it
+  leaves the state, as `Button floats` leaves a head.
 - `Loading`: `rows` (3 when not set; give as many as usually come),
   `lines` (1, 2 or 3 text slots, as `Row.lines`), `lead` (`icon`, `mark` or
   `avatar`), `action` (`icon` for a button with a symbol), `time`, `marks` (reserve the result's corresponding
@@ -1709,7 +1713,29 @@ status row above it never move.
   loaded, in its place; beside content that stays, a `Notice` strip with a
   retry ([failed loads](data.md#failed-loads)). Never in a status row: a connection that
   retries on its own says so in the `StatusRow` without a button, and
-  something a person must fix is a `Notice` that names the deed.
+  something a person must fix is a `Notice` that names the deed. With
+  `illustration` (`<Illustration name="error" />`) and `title`, it stands
+  in the middle of its place like `Empty`.
+- `Illustration`: `name`, one motif of the set: `folder` (an empty folder
+  or collection), `inbox` (nothing new, all read or done), `search`
+  (nothing found), `error` (could not be loaded), `upload` (a place to drop
+  files), `calendar` (no dates), `lock` (no access), `welcome` (the first
+  start). 160 × 120 px, drawn at 1:1 and never stretched, in the app's
+  colour and the theme by itself, hidden from assistive technology (the
+  sentence says what it means). It goes only into `Empty` or `Failed`
+  through their `illustration`. Their `title` is an `h2`; `titleLevel={3}`
+  (or 4) where the state fills a column under a heading of level 2. The
+  strong element keeps 3:1 with any app colour, also yellow or pale grey (a
+  browser without relative colours draws it in `--k2-text`); in forced
+  colours the picture leaves and the words stay.
+
+The rule for illustrations: every empty state, failed state and first
+start of a main page (the page's whole place, such as an empty folder or an
+inbox without mail) takes one motif of the set. A dense list, a section
+inside a page, a table, a toolbar, a menu and a dialog keep the round sign
+of `Empty` and `Failed`, or no sign at all. An app never draws, colours or
+scales a picture of its own; a new motif is drawn in `@k2b/ui` by the UI
+lane and joins the set. Recipe: `illustrated-states.tsx`.
 
 ## Tools
 

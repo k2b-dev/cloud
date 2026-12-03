@@ -498,6 +498,33 @@ later loads and their exact shapes, use `mockup/starter.html` and
 
 - The head and the status row never move between the states.
 
+## illustrated-states.tsx: empty and failed with an illustration
+
+![illustrated-states at 1440 px](../images/illustrated-states-1440.png)
+![illustrated-states at 390 px](../images/illustrated-states-390.png)
+
+A main page whose whole place is empty: `Empty` with
+`illustration={<Illustration name="folder" />}`, a `title` ("Dieser Ordner
+ist leer"), one sentence and one way out, in the middle of the pane, under
+the head and a quiet `Facts inline` line with who shares the folder; both
+stay in every state. Its
+`states` are `failed` (`Failed` with `error` and "Erneut versuchen"),
+`no results` (`search`), `no access` (`lock`) and `first start`
+(`welcome`).
+
+- Pick the motif that says what the place is; the picture takes the app's
+  colour and the theme by itself. Never draw, colour or scale one.
+- Only for a main page's whole place. A dense list, a section, a table, a
+  toolbar, a menu or a dialog keeps the round sign (`states.tsx`).
+- The way out is a plain button: the one filled button stays the head's or
+  the floating one.
+- One main action per screen. When the way out is the action
+  `Workspace primary` repeats ("Hochladen"), mark it `floats`: on the
+  phone only the floating button offers it; on a large screen the state
+  keeps its button.
+- Nothing above the state repeats it: no "0 Dateien" above "Dieser
+  Ordner ist leer", and nothing there is louder than its title.
+
 ## content.tsx: a page to read
 
 ![content at 1440 px](../images/content-1440.png)
