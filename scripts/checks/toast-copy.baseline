@@ -4,8 +4,6 @@
 packages/assistant/src/frontend/AssistantChatSidebar.tsx | untitled | error instanceof Error ? error.message : String(error)
 packages/assistant/src/frontend/AssistantChatSidebar.tsx | untitled | error instanceof Error ? error.message : String(error)
 packages/assistant/src/frontend/AssistantChatSidebar.tsx | untitled | error instanceof Error ? error.message : String(error)
-packages/assistant/src/frontend/AssistantConversationEditor.tsx | untitled | text("Chat archived")
-packages/assistant/src/frontend/AssistantConversationEditor.tsx | untitled | text("Chat saved")
 packages/assistant/src/frontend/AssistantPrefsModals.tsx | untitled | copy().approvalAgain({ title: approval.title })
 packages/assistant/src/frontend/AssistantPrefsModals.tsx | untitled | error instanceof Error ? error.message : text("Failed to save AI preferences")
 packages/assistant/src/frontend/AssistantPrefsModals.tsx | untitled | text("Personalization added")

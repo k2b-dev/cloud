@@ -46,7 +46,7 @@ import { type AssistantLiveInvalidation, matchesAssistantInvalidation, useAssist
 import { assistantConversationHref } from "./assistant-navigation";
 import { assistantProjectSearchOptions } from "./assistant-search";
 import { lazyAction } from "./lazy-action";
-import { openAssistantConversationEditor } from "./rare-dialogs";
+import { openAssistantChatSettingsV2 } from "./rare-dialogs";
 import { useAssistantCopy, useAssistantText } from "./ui-copy";
 
 type Props = {
@@ -601,7 +601,8 @@ export default function AssistantProjectView(props: Props) {
     void projectSettings(locale(), ({ openAssistantProjectSettingsDialog }) => openAssistantProjectSettingsDialog(project, live));
   };
   // A chat of the Project opens its settings (name, Project) from its row, on v1 and v2.
-  const editChat = (chat: AiConversation) => void openAssistantConversationEditor(chat);
+  // Both of Gustav's frames draw v2, also where this view draws the Project in v1's form (the side panel).
+  const editChat = (chat: AiConversation) => void openAssistantChatSettingsV2(chat, locale());
   const parts = {
     props,
     editChat,

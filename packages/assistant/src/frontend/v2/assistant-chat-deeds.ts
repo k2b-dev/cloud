@@ -5,7 +5,7 @@ import type { AssistantSidebarChat } from "../../sidebar";
 import type { AssistantArchiveBlocker } from "../archive-blocker";
 import type { AssistantLiveHub } from "../assistant-live";
 import { assistantMessages } from "../messages";
-import { openAssistantAllChatsDialog, openAssistantConversationEditor } from "../rare-dialogs";
+import { openAssistantChatSettingsV2 } from "../rare-dialogs";
 import { assistantCopyFor } from "../ui-copy";
 import { assistantV2Messages } from "./assistant-v2-messages";
 
@@ -38,14 +38,15 @@ export const createAssistantChatDeeds = (options: AssistantChatDeedsOptions) => 
 
   const edit = async (conversation: AssistantSidebarChat) => {
     const blocker = options.archiveBlocker(conversation);
-    const result = await openAssistantConversationEditor(latest(conversation), {
+    const result = await openAssistantChatSettingsV2(latest(conversation), options.locale(), {
       archiveDisabled: blocker !== null,
-      queuedMessageCount: () => options.queuedMessageCount(conversation),
       archiveDisabledReason: blocker === "waiting" ? t().decideBeforeArchive : blocker === "running" ? t().stopBeforeArchive : undefined,
     });
     if (!result) return;
-    if (result.action === "save") options.onUpdated(result.conversation);
-    else options.onArchived(result.conversation);
+    if (result.action === "save") {
+      options.onUpdated(result.conversation);
+      toast(text("Chat saved"), { status: "ok" });
+    } else await archive(latest(conversation));
   };
 
   const archive = async (conversation: AssistantSidebarChat) => {
@@ -64,17 +65,5 @@ export const createAssistantChatDeeds = (options: AssistantChatDeedsOptions) => 
     }
   };
 
-  const openAll = () =>
-    void openAssistantAllChatsDialog(
-      async (conversation) => {
-        if (conversation.id === options.activeConversationId()) return "unchanged";
-        return (await options.openConversation(conversation.id)) ? "opened" : "stale";
-      },
-      options.live,
-      options.projects,
-      "all",
-      options.basePath,
-    ).catch(() => toast(v2().allChatsFailed, { status: "bad", retry: openAll }));
-
-  return { edit, archive, openAll };
+  return { edit, archive };
 };
