@@ -77,9 +77,11 @@ otherwise fail the readiness of the whole application.
 `log.id` identifies the resource. `log.topicConfig` exposes the exact readonly
 Sync declaration, passed through unchanged. `log.topic()` returns a fresh
 Sync handle per call. Use handles after Cloud has connected Sync at startup.
-`await log.ready()` prepares the topic and, when configured, lifecycle storage
-without reading or writing a document. Use it during application startup when
-lifecycle budget expansion must complete before the first edit or send.
+`await log.ready()` prepares the topic, snapshot-writer and admission locks,
+and, when configured, lifecycle storage without reading or writing a document.
+Await it before serving document operations so the first edit, snapshot or
+send does not have to provision these resources. A provisioning failure
+rejects `ready()`.
 
 ## Bind the application's store
 
