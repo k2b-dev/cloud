@@ -42,9 +42,10 @@ const initial: JmapSyncState = {
 };
 // Measured in the first gate: the statements of one mailbox batch with 1 and with 5 JMAP messages.
 // 46 per message: the unchanged parser, the transport fence before and after it (as in the IMAP
-// batch) and the message's live invalidation. 11 fixed: target, fence, the loader's two reads,
-// candidates, fence checks, the invalidation transaction and the follow-up check.
-const JMAP_HYDRATION_BUDGET: { one: number; five: number } = { one: 57, five: 241 };
+// batch) and the message's live invalidation. 10 fixed: bounded target, fence, the loader's two reads,
+// candidates, fence checks and the invalidation transaction. The durable cursor replaces the old
+// follow-up target query, saving one statement per batch.
+const JMAP_HYDRATION_BUDGET: { one: number; five: number } = { one: 56, five: 240 };
 const noHeartbeat = async (): Promise<void> => undefined;
 const codeOf = (error: unknown): unknown => (error instanceof Error ? Reflect.get(error, "code") : undefined);
 
@@ -490,7 +491,10 @@ suite("JMAP body hydration", () => {
       "rotation: no attempt, no claim, no source",
     ).toEqual({ status: "envelope", attempt: 0, code: null, claim: null, source: null });
     s.f.controls.handle = undefined;
-    expect(await s.hydrate({ mailboxId: s.mailboxId }), "rotation: nothing runnable until verified again").toEqual({ hydrated: false });
+    expect(await s.hydrate({ mailboxId: s.mailboxId }), "rotation: an empty pass can wait until verification requests new work").toEqual({
+      hydrated: false,
+      empty: true,
+    });
     expect((await stateOf(id))?.hydration_attempt, "rotation: still no attempt").toBe(0);
   }, 30_000);
 

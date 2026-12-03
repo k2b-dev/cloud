@@ -42,6 +42,13 @@ import { deleteAbandonedDraftAttachmentUploads } from "./draft-uploads";
 import { resolveMailExecution } from "./execution";
 import { isAllMailFolder, isInboxFolder, isSentFolder, isTrashOrJunkFolder } from "./follow-up-scope";
 import {
+  HYDRATION_BATCH_SIZE,
+  HYDRATION_PROBE_SIZE,
+  type HydrationProbe,
+  hydrationCandidatesQuery,
+  hydrationPosition,
+} from "./hydration-candidates";
+import {
   beginMailboxHydration,
   finishMailboxHydration,
   publishPendingHydrationWork,
@@ -104,7 +111,6 @@ const ENVELOPE_BATCH_SIZE = 200;
 const AUTOMATIC_CONVERSATION_CANDIDATES = 10;
 const FLAG_WINDOW_SIZE = 5_000;
 const RECONCILE_WINDOW_SIZE = 5_000;
-const HYDRATION_BATCH_SIZE = 20;
 export const SYNC_LEASE_MS = 2 * 60_000;
 /** How often a turn that holds the provider lease renews it and its job's lease. */
 export const SYNC_LEASE_HEARTBEAT_MS = 30_000;
@@ -3351,7 +3357,9 @@ const invalidateSettledConversations = async (mailboxId: string, messageIds: Rea
  * behind every other mailbox's job, so the worker's places take turns between mailboxes
  * instead of draining one mailbox's backlog first.
  */
-type HydrationInput = { mailboxId: string; generation?: string; retryBodies?: boolean; foregroundBodies?: boolean } | { messageId: string };
+type HydrationInput =
+  | { mailboxId: string; generation?: string; retryBodies?: boolean; foregroundBodies?: boolean; probe?: HydrationProbe }
+  | { messageId: string };
 
 type HydrationTarget = {
   id: string;
@@ -3376,7 +3384,8 @@ type HydrationBatch = {
 /**
  * Whether a JMAP reference in this folder can be fetched now: the folder is readable through the
  * resource's active binding (JMAP has no UIDVALIDITY). The one condition the request target, the
- * due mailboxes and, in its join form, `newestPendingBody` share. Callers keep IMAP references out
+ * due mailboxes share. The bounded candidate probe applies the same binding
+ * condition in its source join. Callers keep IMAP references out
  * of it, so it never runs for them.
  */
 const jmapReferenceReady = (folderId: Bun.SQL.Query<unknown>): Bun.SQL.Query<unknown> => sql`EXISTS (
@@ -3421,63 +3430,7 @@ const requestedHydrationTarget = async (messageId: string): Promise<HydrationTar
   };
 };
 
-/**
- * The newest body of the mailbox that a batch can fetch: a fresh one, or with `retry` one that
- * was already tried and failed or came back without a source. The folder must be readable
- * through the mailbox's binding at the reference's UIDVALIDITY, as the batch requires, so a
- * body no batch can fetch never becomes the mailbox's target. A JMAP reference has no
- * UIDVALIDITY; its folder must be readable through the resource's active binding.
- *
- * One index probe per hydration status keeps this cheap for any backlog; the status condition
- * repeats the predicate of `message_contents_hydration_queue_idx` so Postgres can use it.
- */
-const newestPendingBody = async (mailboxId: string, retry: boolean): Promise<HydrationTarget | null> => {
-  const [target] = await sql<HydrationTarget[]>`
-    SELECT newest.id, newest.hydration_attempt, newest.mailbox_id, newest.folder_id, newest.remote_resource_id, newest.jmap
-    FROM mail.mailboxes mailbox
-    CROSS JOIN unnest(ARRAY['envelope', 'headers', 'body', 'failed']::text[]) AS status(value)
-    CROSS JOIN LATERAL (
-      SELECT mc.id, mc.hydration_attempt, mc.internal_date, mc.mailbox_id, rmr.folder_id, f.remote_resource_id,
-        rmr.remote_id IS NOT NULL AS jmap
-      FROM mail.message_contents mc
-      JOIN mail.remote_message_refs rmr ON rmr.message_id = mc.id AND rmr.stale_at IS NULL
-      JOIN mail.folders f
-        ON f.id = rmr.folder_id
-       AND f.selected_for_sync = true
-       AND f.discovery_state = 'active'
-       AND f.sync_status <> 'excluded'
-      WHERE mc.mailbox_id = mailbox.id
-        AND mc.hydration_status = status.value
-        AND (mc.hydration_status IN ('envelope', 'headers', 'body') OR (mc.hydration_status = 'failed' AND mc.hydration_attempt < 5))
-        AND mc.hydration_attempt < 5
-        AND (mc.hydration_attempt > 0) = ${retry}
-        AND EXISTS (
-          SELECT 1
-          FROM mail.binding_folder_refs bfr
-          JOIN mail.provider_bindings binding ON binding.id = bfr.binding_id AND binding.state IN ('active', 'degraded')
-          WHERE bfr.folder_id = rmr.folder_id
-            AND (
-              bfr.uid_validity = rmr.uid_validity
-              OR (rmr.remote_id IS NOT NULL AND bfr.remote_folder_id IS NOT NULL AND binding.state = 'active')
-            )
-            AND 'read' = ANY(bfr.effective_rights)
-        )
-      ORDER BY mc.internal_date DESC, mc.id, f.role = 'inbox' DESC, rmr.last_seen_at DESC
-      LIMIT 1
-    ) newest
-    WHERE mailbox.id = ${mailboxId}::uuid
-      AND mailbox.sync_enabled = true
-      AND mailbox.deleted_at IS NULL
-    ORDER BY newest.internal_date DESC, newest.id
-    LIMIT 1
-  `;
-  return target ?? null;
-};
-
-// Fresh bodies first, newest first. A body that was already tried comes only after every fresh
-// one, so a failing or vanished message cannot take the mailbox's turn again and again.
-const nextMailboxHydrationTarget = async (mailboxId: string, retry = true): Promise<HydrationTarget | null> =>
-  (await newestPendingBody(mailboxId, false)) ?? (retry ? await newestPendingBody(mailboxId, true) : null);
+const HYDRATION_JOB_HEARTBEAT_MS = 60_000;
 
 const jmapRateLimited = (retryAfterMs: number): Error =>
   Object.assign(new Error("JMAP provider rate limited body downloads"), { code: "MAIL_RATE_LIMITED", retryAfterMs });
@@ -3504,8 +3457,8 @@ const stopJmapBatch = async (
 };
 
 /**
- * The pending bodies one JMAP batch takes, with the Email ID of one readable reference each. Like
- * `newestPendingBody`, each hydration status costs one probe along
+ * The pending bodies one JMAP batch takes, with the Email ID of one readable reference each.
+ * Each hydration status costs one probe along
  * `message_contents_hydration_queue_idx` (its status predicate repeated), newest first and at most
  * `limit` long. A readable prefix costs about one batch; unreadable bodies before it must also
  * be inspected, so that case can read the entire pending backlog. The target message joins on
@@ -3728,10 +3681,10 @@ export const hydrateMessageBatch = async (
   ctx: Pick<JobContext<HydrationInput>, "input" | "heartbeat" | "resubmit">,
   /** The JMAP fixture's transport in tests; production uses HTTPS. */
   options: { jmapTransport?: JmapTransportDependencies } = {},
-): Promise<{ hydrated: boolean; accountDeltaRequired?: true }> => {
+): Promise<{ hydrated: boolean; empty?: boolean; accountDeltaRequired?: true }> => {
   let activeClaim: { messageId: string; claimId: string } | null = null;
   return withLeaseHeartbeat({
-    intervalMs: 60_000,
+    intervalMs: HYDRATION_JOB_HEARTBEAT_MS,
     heartbeat: async () => {
       try {
         await ctx.heartbeat();
@@ -3748,9 +3701,46 @@ export const hydrateMessageBatch = async (
       `;
     },
     work: async (assertJobLeaseActive, jobSignal) => {
-      const message =
+      let probe: HydrationProbe = "mailboxId" in ctx.input ? (ctx.input.probe ?? { retry: false }) : { retry: false };
+      let window: Awaited<ReturnType<typeof hydrationCandidatesQuery>> = [];
+      if ("mailboxId" in ctx.input) {
+        // Scan at most one existing reconciliation window (5,000 rows) per delivery, in
+        // envelope-sized I/O windows. Half the job heartbeat interval (60 s) leaves room
+        // for its next heartbeat; cursor continuations yield to the other mailboxes.
+        const deadline = performance.now() + HYDRATION_JOB_HEARTBEAT_MS / 2;
+        let reservedRows = 0;
+        while (reservedRows < RECONCILE_WINDOW_SIZE && performance.now() < deadline) {
+          jobSignal.throwIfAborted();
+          window = await hydrationCandidatesQuery(sql, ctx.input.mailboxId, probe);
+          // Reserve the entire window, including a short window at the fresh/retry boundary.
+          reservedRows += HYDRATION_PROBE_SIZE;
+          if (window.some((row) => row.folder_id !== null && row.remote_resource_id !== null)) break;
+          const last = window.at(-1);
+          if (last) probe = { ...probe, after: hydrationPosition(last) };
+          // A short window also proves exhaustion, without a separate empty query.
+          if (window.length < HYDRATION_PROBE_SIZE) {
+            if (!probe.retry && ctx.input.retryBodies !== false) {
+              probe = { retry: true };
+            } else return { hydrated: false, ...(probe.retry ? { empty: true } : {}) };
+          }
+          window = [];
+        }
+        if (window.length === 0) {
+          ctx.resubmit({ delayMs: 0, input: { ...ctx.input, probe } });
+          return { hydrated: false };
+        }
+      }
+      const candidate = window.find((row) => row.folder_id !== null && row.remote_resource_id !== null);
+      const message: HydrationTarget | "unsupported" | null =
         "mailboxId" in ctx.input
-          ? await nextMailboxHydrationTarget(ctx.input.mailboxId, ctx.input.retryBodies !== false)
+          ? candidate?.folder_id && candidate.remote_resource_id
+            ? {
+                ...candidate,
+                folder_id: candidate.folder_id,
+                remote_resource_id: candidate.remote_resource_id,
+                jmap: candidate.jmap === true,
+              }
+            : null
           : await requestedHydrationTarget(ctx.input.messageId);
       if (message === "unsupported") {
         if ("messageId" in ctx.input) {
@@ -3859,6 +3849,7 @@ export const hydrateMessageBatch = async (
             OR mc.hydration_claimed_at < now() - interval '15 minutes'
           )
           AND (mc.hydration_attempt = 0 OR ${takesRetries})
+          ${"messageId" in ctx.input ? sql`` : sql`AND mc.id = ANY(${toPgUuidArray(window.filter((row) => row.folder_id === message.folder_id).map((row) => row.id))}::uuid[])`}
         ORDER BY (mc.id = ${message.id}::uuid) DESC, mc.hydration_attempt > 0, mc.internal_date DESC, mc.id DESC
         LIMIT ${HYDRATION_BATCH_SIZE}
       `;
@@ -3990,8 +3981,16 @@ export const hydrateMessageBatch = async (
       // A batch that settled nothing and was not cut short must not requeue itself. A batch that
       // ended early for a waiting folder sync or command requeues behind it. Bodies already tried
       // wait for the next `mail:sync-due` tick instead of being retried back to back.
-      if ("mailboxId" in ctx.input && (batch.settled > 0 || batch.stopped) && (await newestPendingBody(ctx.input.mailboxId, false))) {
-        ctx.resubmit({ delayMs: 0 });
+      if ("mailboxId" in ctx.input && !probe.retry && candidate && (batch.settled > 0 || batch.stopped)) {
+        ctx.resubmit({
+          delayMs: 0,
+          input: {
+            ...ctx.input,
+            retryBodies: false,
+            foregroundBodies: false,
+            probe: { retry: false, after: hydrationPosition(candidate) },
+          },
+        });
       }
       // The JMAP account job runs the delta that shows whether a missing Email is gone. A lost
       // submission only waits for the account's next turn: the missing source is recorded.
@@ -4017,16 +4016,21 @@ const startHydrationJob = async (): Promise<void> => {
     const begun = work ? await beginMailboxHydration(work, deliveryId) : null;
     if (work && !begun) return; // Retired generation redelivered after a crash.
     let more = false;
+    let continuation: { probe?: HydrationProbe; retryBodies?: boolean; foregroundBodies?: boolean } | undefined;
     let retrying = false;
+    let empty = false;
     try {
-      await hydrateMessageBatch({
+      const result = await hydrateMessageBatch({
         ...ctx,
         input: "mailboxId" in ctx.input && begun ? { ...ctx.input, ...begun } : ctx.input,
         resubmit: (options) => {
-          if (work) more = true;
-          else ctx.resubmit(options);
+          if (work) {
+            more = true;
+            if (options?.input && "mailboxId" in options.input) continuation = options.input;
+          } else ctx.resubmit(options);
         },
       });
+      empty = result.empty === true;
     } catch (error) {
       const code = normalizeSyncErrorCode(error);
       if (code === "SYNC_JOB_LEASE_LOST") {
@@ -4058,7 +4062,12 @@ const startHydrationJob = async (): Promise<void> => {
       throw error;
     } finally {
       if (work && !retrying) {
-        await finishMailboxHydration(work, more, deliveryId);
+        // Rights/selection changes do not request hydration themselves. Recheck empty
+        // mailboxes at the existing folder-data-error cadence, rather than every minute.
+        await finishMailboxHydration(work, more, deliveryId, {
+          ...continuation,
+          quietForMs: empty ? SYNC_FOLDER_DATA_ERROR_RECHECK_MS : undefined,
+        });
         await publishMailboxHydration(work.mailbox_id);
       }
     }
@@ -4304,10 +4313,10 @@ const submitSyncFolderJob = async (
   }) ?? Promise.resolve());
 };
 
-const submitHydrationJob = async (input: HydrationInput): Promise<void> => {
+const submitHydrationJob = async (input: HydrationInput, resume = false): Promise<void> => {
   await (syncTasks.run(async () => {
     if ("mailboxId" in input) {
-      await requestMailboxHydration(sql, input.mailboxId, { retry: true });
+      await requestMailboxHydration(sql, input.mailboxId, { retry: true, resume });
       await publishMailboxHydration(input.mailboxId);
     } else await hydrationJob().submit({ coalesce: true, key: hydrationJobKey(input), input });
   }) ?? Promise.resolve());
@@ -4335,6 +4344,10 @@ export const submitDueHydrationWork = async (): Promise<number> => {
     FROM mail.mailboxes mailbox
     WHERE mailbox.sync_enabled = true
       AND mailbox.deleted_at IS NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM mail.hydration_work work WHERE work.mailbox_id = mailbox.id
+          AND work.job_id IS NULL AND (work.probe->>'quietUntil')::timestamptz > clock_timestamp()
+      )
       AND EXISTS (
         SELECT 1
         FROM mail.message_contents mc
@@ -4356,7 +4369,8 @@ export const submitDueHydrationWork = async (): Promise<number> => {
     LIMIT 500
   `;
   for (const mailbox of mailboxes) {
-    await submitHydrationJob({ mailboxId: mailbox.id });
+    // Republish for recovery without restarting an active cursor or creating trailing work.
+    await submitHydrationJob({ mailboxId: mailbox.id }, true);
   }
   return mailboxes.length;
 };

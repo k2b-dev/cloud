@@ -81,7 +81,7 @@ export function schemaChangeSuite(host: Host) {
           { kind: "view.update", table: "customer", id: 1, name: "Changed", config: {} },
           { kind: "display.set", table: "missing", value: {} },
         ]),
-      ).rejects.toThrow("unknown table");
+      ).rejects.toMatchObject({ code: "not_found", message: "unknown table missing" });
       expect(await store.query("SELECT name FROM grids_views")).toEqual([{ name: "All" }]);
     });
 
