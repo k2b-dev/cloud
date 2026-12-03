@@ -31,7 +31,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-type Live = "server" | "render" | "attach" | "sheet";
+type Live = "server" | "render" | "attach" | "sheet" | "dialog";
 const withPage = async (width: number, live: Live, run: (page: Page) => Promise<void>, motion: "reduce" | "no-preference" = "reduce") => {
   const page = await browser.newPage({ viewport: { width, height: 700 }, reducedMotion: motion });
   page.setDefaultTimeout(3000);
@@ -330,36 +330,68 @@ for (const width of [1440, 390]) {
   });
 }
 
+/** Where the focus stands: the deed's name and side, and the overlays open now. */
+const focusNow = (page: Page) =>
+  page.evaluate(() => {
+    const focused = document.activeElement;
+    return {
+      name: (focused?.getAttribute("aria-label") ?? focused?.textContent ?? "").trim(),
+      place: focused?.closest(".k2-ohead-line") ? "line" : focused?.closest(".k2-ohead") ? "head" : "elsewhere",
+      open: [...document.querySelectorAll<HTMLElement>("[role='menu'], [role='alertdialog'], [role='dialog']")].filter((overlay) =>
+        overlay.checkVisibility(),
+      ).length,
+    };
+  });
+
 for (const width of [1440, 390])
-  test(`${width}: an open menu of a deed closes as the head turns, and its deed's twin takes the focus`, async () => {
+  test(`${width}: a deed's open menu stays open while the head turns; closed, its deed's twin takes the focus`, async () => {
     await withPage(width, "render", async (page) => {
-      const where = () =>
-        page.evaluate(() => {
-          const focused = document.activeElement;
-          return {
-            name: (focused?.getAttribute("aria-label") ?? focused?.textContent ?? "").trim(),
-            place: focused?.closest(".k2-ohead-line") ? "line" : focused?.closest(".k2-ohead") ? "head" : "elsewhere",
-            menus: [...document.querySelectorAll<HTMLElement>("[role='menu']")].filter((menu) => menu.checkVisibility()).length,
-          };
-        });
-      const open = async (side: string) => {
+      for (const [side, top, rolled, twin] of [
+        [".k2-ohead .k2-ohead-end", 400, true, "line"],
+        [".k2-ohead-line-end", 0, false, "head"],
+      ] as const) {
         await page.locator(`${pane} ${side} .k2-btn[aria-label='Weitere Aktionen']`).focus();
         await page.keyboard.press("Enter");
         await page.waitForFunction(() => document.activeElement?.closest("[role='menu']") !== null);
-      };
-      // a menu entry of the head has the focus; the head scrolls away
-      await open(".k2-ohead .k2-ohead-end");
-      await scrollTo(page, 400);
-      await rolledNow(page, true);
-      await settled(page);
-      expect(await where()).toEqual({ name: "Weitere Aktionen", place: "line", menus: 0 });
-      // and back: a menu entry of the line has the focus; the head comes back
-      await open(".k2-ohead-line-end");
-      await scrollTo(page, 0);
-      await rolledNow(page, false);
-      await settled(page);
-      expect(await where()).toEqual({ name: "Weitere Aktionen", place: "head", menus: 0 });
+        await scrollTo(page, top);
+        await rolledNow(page, rolled);
+        // the menu waits on the change: open, its entry keeps the focus and still answers the keys
+        expect((await focusNow(page)).open).toBe(1);
+        expect(await page.evaluate(() => document.activeElement?.getAttribute("role"))).toBe("menuitem");
+        await page.keyboard.press("Escape");
+        await page.waitForFunction(() => document.querySelector("[role='menu']:not([hidden])")?.checkVisibility() !== true);
+        await settled(page);
+        expect(await focusNow(page)).toEqual({ name: "Weitere Aktionen", place: twin, open: 0 });
+      }
     });
+  });
+
+for (const width of [1440, 390])
+  test(`${width}: a deed's dialog closes after the head turned, and gives the focus to its deed's twin`, async () => {
+    await withPage(
+      width,
+      "dialog",
+      async (page) => {
+        for (const [side, top, rolled, twin] of [
+          [".k2-ohead .k2-ohead-end", 400, true, "line"],
+          [".k2-ohead-line-end", 0, false, "head"],
+        ] as const) {
+          await page.locator(`${pane} ${side} .k2-btn`, { hasText: "Stornieren" }).focus();
+          await page.keyboard.press("Enter");
+          await page.getByRole("alertdialog").waitFor();
+          await scrollTo(page, top);
+          await rolledNow(page, rolled);
+          await page.keyboard.press("Escape");
+          await page.getByRole("alertdialog").waitFor({ state: "hidden" });
+          await page.waitForFunction(
+            (twin) => document.activeElement?.closest(twin === "line" ? ".k2-ohead-line" : ".k2-ohead") != null,
+            twin,
+          );
+          expect(await focusNow(page)).toEqual({ name: "Stornieren", place: twin, open: 0 });
+        }
+      },
+      "no-preference",
+    );
   });
 
 test("a phone's sheet takes no head that scrolls away, on the desktop and the phone, and when the window changes", async () => {

@@ -8299,6 +8299,11 @@
     opacity 140ms ease,
     visibility 0s;
 }
+/* a line that holds the focus of an open overlay (its menu, its dialog) stays within reach until the overlay gives it
+   back, also when the head has come back meanwhile (pane-head-scroll.ts) */
+.k2-ui .k2-pane[data-head-held] > .k2-scroll > [data-slot="head"] > .k2-ohead-line {
+  visibility: visible;
+}
 @media (prefers-reduced-motion: reduce) {
   .k2-ui .k2-ohead-line,
   .k2-ui .k2-pane[data-head-rolled] > .k2-scroll > [data-slot="head"] > .k2-ohead-line {

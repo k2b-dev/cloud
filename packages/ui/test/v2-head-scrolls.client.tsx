@@ -1,15 +1,16 @@
 import { render } from "solid-js/web";
 import DeliveryRecord from "../skills/k2b-ui/recipes/record-scroll";
-import { attachWorkspaces, List, Pane, RecordHead, Row, Workspace } from "../src/v2";
+import { attachWorkspaces, Button, Dialog, List, Pane, RecordHead, Row, Workspace } from "../src/v2";
 
 declare global {
   interface Window {
     __k2Live?: boolean;
     /**
      * `render`: an island that Solid makes in the browser; `attach`: a server page that only attaches its workspace;
-     * `sheet`: a phone's sheet that asks for a head that scrolls away, which it does not take.
+     * `sheet`: a phone's sheet that asks for a head that scrolls away, which it does not take; `dialog`: a record whose
+     * deed opens a dialog.
      */
-    __headLive: "render" | "attach" | "sheet";
+    __headLive: "render" | "attach" | "sheet" | "dialog";
   }
 }
 
@@ -19,6 +20,39 @@ if (!root) throw new Error("head-scrolls: #root is missing");
 if (window.__headLive === "render") {
   root.replaceChildren();
   render(() => <DeliveryRecord />, root);
+} else if (window.__headLive === "dialog") {
+  root.replaceChildren();
+  render(
+    () => (
+      <Workspace>
+        <Pane
+          headScrolls
+          label="Einlieferung EL-2611-00038"
+          head={
+            <RecordHead
+              name="Einlieferung EL-2611-00038"
+              facts={[
+                { label: "Stand", value: "Teilweise im Verkauf" },
+                { label: "Listen", value: "2 von 3 fertig" },
+              ]}
+              actions={
+                <Button onClick={() => void Dialog.confirm({ title: "Einlieferung stornieren?", confirm: "Stornieren" })}>
+                  Stornieren
+                </Button>
+              }
+            />
+          }
+        >
+          <List label="Listen">
+            {Array.from({ length: 30 }, (_, index) => (
+              <Row lines={[`BR4${index}`, "Fertig"]} />
+            ))}
+          </List>
+        </Pane>
+      </Workspace>
+    ),
+    root,
+  );
 } else if (window.__headLive === "sheet") {
   root.replaceChildren();
   render(
