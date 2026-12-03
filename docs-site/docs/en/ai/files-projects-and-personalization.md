@@ -705,7 +705,8 @@ Page with `before=<nextCursor>`: each page starts after the last run of the
 one before, and runs that arrive meanwhile never shift it. `page=<n>` remains
 for numbered pages, but a new run moves every later page by one entry. A
 request gives one of the two; both together answer 400. `nextCursor` is `null`
-on the last page.
+on the last page. A run that starts again after a failure moves to the top,
+because it runs again; a cursor at that run then continues from its new place.
 
 ## Organization instructions
 

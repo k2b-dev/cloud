@@ -132,9 +132,9 @@ export const aiMemoryLearningRuns = {
         ON CONFLICT (turn_id) WHERE turn_id IS NOT NULL AND run_kind = 'turn'
         DO UPDATE SET
           status = 'running', model_profile_id = EXCLUDED.model_profile_id, duration_ms = NULL,
-          accounted_tokens = EXCLUDED.accounted_tokens, error = NULL, completed_at = NULL, started_at = now()
+          accounted_tokens = EXCLUDED.accounted_tokens, error = NULL, completed_at = NULL, created_at = now()
         WHERE ai.memory_learning_runs.status = 'failed'
-          OR (ai.memory_learning_runs.status = 'running' AND ai.memory_learning_runs.started_at < now() - interval '30 minutes')
+          OR (ai.memory_learning_runs.status = 'running' AND ai.memory_learning_runs.created_at < now() - interval '30 minutes')
         RETURNING id
       `
         : sql<{ id: string }[]>`
@@ -149,9 +149,9 @@ export const aiMemoryLearningRuns = {
         ON CONFLICT (evidence_key) WHERE evidence_key IS NOT NULL AND run_kind = 'workflow'
         DO UPDATE SET
           status = 'running', model_profile_id = EXCLUDED.model_profile_id, duration_ms = NULL,
-          accounted_tokens = EXCLUDED.accounted_tokens, error = NULL, completed_at = NULL, started_at = now()
+          accounted_tokens = EXCLUDED.accounted_tokens, error = NULL, completed_at = NULL, created_at = now()
         WHERE ai.memory_learning_runs.status = 'failed'
-          OR (ai.memory_learning_runs.status = 'running' AND ai.memory_learning_runs.started_at < now() - interval '30 minutes')
+          OR (ai.memory_learning_runs.status = 'running' AND ai.memory_learning_runs.created_at < now() - interval '30 minutes')
         RETURNING id
       `,
     );
@@ -206,7 +206,8 @@ export const aiMemoryLearningRuns = {
    * The person's runs, newest first: the runs after `before` (a run's public id, the `nextCursor` of the page before),
    * or page `page` (1 by default). `before` is a keyset over `(created_at, id)` on the index
    * `idx_ai_memory_learning_runs_user_created`: a page costs the same at any depth, and new runs never shift it; a
-   * `before` that is not one of the person's runs gives an empty page. `page` counts from the newest run, so a new run
+   * `before` that is not one of the person's runs gives an empty page. A run that starts again takes `created_at = now()`
+   * and moves to the top, as it runs again. `page` counts from the newest run, so a new run
    * moves every later page by one entry. Give one of the two.
    */
   async list(input: { userId: string; before?: string; page?: number; perPage?: number }): Promise<AiMemoryLearningRunPage> {
