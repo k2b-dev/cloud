@@ -46,6 +46,7 @@ const directories = (path: string, names: string[]) =>
 const props = (layout: FolderLayout, patch: Partial<FilesFolderProps> = {}): FilesFolderProps => ({
   bases,
   issues: [],
+  editor: null,
   shareCount: 7,
   base: werkstatt,
   path: folder,

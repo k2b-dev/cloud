@@ -190,6 +190,7 @@ export async function loadFolder(
   return {
     bases: bases.items,
     issues: bases.issues,
+    editor: bases.editor,
     shareCount,
     base,
     path: options.path,

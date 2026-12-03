@@ -2,6 +2,7 @@ import { startOfDay, text } from "@k2b/stdlib";
 import { query as queries } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
+  type Action,
   Avatar,
   Bar,
   Canvas,
@@ -36,6 +37,7 @@ import { activityUrl, editorUrl, filesUrl } from "../urls";
 import { entrySign, pictureOf } from "../v2/entry-sign";
 import { createAction, FilesNav } from "../v2/files-nav";
 import { storageIcon } from "../v2/files-places";
+import { createFolderCreate } from "./folder-create";
 import { type FolderMessages, useFolderMessages } from "./folder-messages";
 import { type FilesFolderProps, type FolderLayout, keptLevels, TREE_RESTART } from "./folder-model";
 import { type FolderListState, folderQuery, folderSearch, folderSearchQuery, folderState, listState } from "./folder-query";
@@ -328,6 +330,15 @@ export default function FilesFolder(props: FilesFolderProps) {
   /** Who the storage belongs to: the person alone, a group, or the machine that owns it. */
   const holder = () =>
     props.base.owner ? props.base.owner.name : props.base.kind === "groups" ? t().group(label(props.base)) : t().onlyYou;
+  // ── "Neu" (image 05): what the person may create in this folder, here; elsewhere their own storage ──
+  const making = createFolderCreate(() => ({
+    baseId: props.base.id,
+    path: props.path,
+    name: pathItems().at(-1)!.label,
+    editor: props.editor,
+  }));
+  const create = (): Action | undefined =>
+    props.directory?.actions?.create && !props.search ? { label: s().create, icon: "plus", items: making.items() } : undefined;
   /** No list stands there: the folder may not be read, is not there, or could not be loaded. */
   const nothing = () => Boolean(props.missing) || Boolean(pages.error() && !loaded());
   /** A storage that does not answer says so by its name; any other failure says what could not be loaded. */
@@ -365,10 +376,11 @@ export default function FilesFolder(props: FilesFolderProps) {
         <FilesNav
           bases={props.bases}
           shareCount={props.shareCount}
+          create={create()}
           current={{ baseId: props.base.id, path: props.path, pages: props.tree }}
         />
       }
-      primary={createAction(props.bases, s().create)}
+      primary={create() ?? createAction(props.bases, s().create)}
     >
       <Pane.Split>
         <Pane
@@ -509,6 +521,7 @@ export default function FilesFolder(props: FilesFolderProps) {
           </Pane>
         </Show>
       </Pane.Split>
+      {making.dialogs()}
     </Workspace>
   );
 }

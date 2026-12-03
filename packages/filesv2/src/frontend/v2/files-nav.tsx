@@ -31,6 +31,8 @@ const splitKey = (key: string) => {
 export function FilesNav(props: {
   bases: readonly BaseSummary[];
   shareCount: number | null;
+  /** "+" of the sidebar: what a folder offers to create in itself; the person's own storage elsewhere. */
+  create?: Action;
   /** A page of its own, or the open folder: the tree then shows its way down, already loaded, with it current. */
   current:
     | FilesPlace
@@ -94,7 +96,7 @@ export function FilesNav(props: {
     <Nav
       title={t().files}
       icon="folders"
-      primary={createAction(props.bases, t().create)}
+      primary={props.create ?? createAction(props.bases, t().create)}
       // the trash of every storage the person reaches, one storage at a time
       foot={[{ label: t().trash, icon: "trash", href: "/app/filesv2?view=trash", current: props.current === "trash" }]}
       groups={[

@@ -1,4 +1,4 @@
-import type { BaseSummary, BasesResult, DirectoryResult, FileEntry, SearchResult } from "../../contracts";
+import type { BaseSummary, BasesResult, DirectoryResult, EditorInfo, FileEntry, SearchResult } from "../../contracts";
 import type { StartNews } from "../start/start-model";
 import type { FolderListState } from "./folder-query";
 
@@ -20,6 +20,8 @@ export const TREE_RESTART = "\u2060restart";
 export type FilesFolderProps = {
   bases: BaseSummary[];
   issues: BasesResult["issues"];
+  /** The office editor, where an administrator configured one: "Neu" offers documents, tables and presentations. */
+  editor: EditorInfo | null;
   shareCount: number | null;
   /** The storage the folder lies in, and its path in it ("" at the top). */
   base: BaseSummary;

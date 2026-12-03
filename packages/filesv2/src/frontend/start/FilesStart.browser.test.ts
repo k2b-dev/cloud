@@ -206,6 +206,26 @@ const open = async (state: string, width: number, height: number) => {
       const items = fixtures.folders[`${decodeURIComponent(entries[1]!)}\u0000${at}`] ?? [];
       return json({ items, next: null });
     }
+    // "Neu": the folders a name plans (a check, then the real thing), a Markdown document
+    if (/^\/api\/filesv2\/bases\/[^/]+\/directories\/batch$/.test(path)) {
+      const body = JSON.parse(route.request().postData() ?? "{}") as { paths: string[]; dryRun?: boolean };
+      calls.push(`batch?${body.dryRun ? "dry" : "do"}:${body.paths.join(",")}`);
+      const at = (folder: string) => folder.slice(folders.folderPath.length + 1);
+      return json({
+        base: { id: "werkstatt" },
+        results: body.paths.map((folder) => ({
+          path: folder,
+          state: at(folder) === "Fotos" ? "existing" : body.dryRun ? "planned" : "created",
+        })),
+      });
+    }
+    if (/^\/api\/filesv2\/bases\/[^/]+\/markdown$/.test(path)) {
+      const body = JSON.parse(route.request().postData() ?? "{}") as { path: string };
+      calls.push(`markdown:${body.path}`);
+      return json({
+        entry: { name: body.path.split("/").at(-1), path: body.path, directory: false, size: 0, modified: "2026-12-02T10:00:00Z" },
+      });
+    }
     if (/^\/api\/filesv2\/bases\/[^/]+\/search$/.test(path)) {
       calls.push(`search?${url.searchParams}`);
       const after = url.searchParams.get("after");
@@ -588,6 +608,55 @@ test("the head keeps its height in every state of the folder, so a change of sta
     expect({ width, bottoms }).toEqual({ width, bottoms: Object.fromEntries(Object.keys(bottoms).map((key) => [key, bottoms.ordner!])) });
   }
 }, 120_000);
+
+test("'Neu' in a folder offers what the person may create there, and a new folder or tree comes in its dialog", async () => {
+  const { page, context, errors } = await liveFolder("ordner");
+  try {
+    await page.getByRole("button", { name: "Neu" }).filter({ visible: true }).first().click();
+    const menu = page.getByRole("menu");
+    for (const entry of ["Neuer Ordner", "Markdown-Dokument", "Aus Vorlage …", "Leere Datei"])
+      await menu.getByRole("menuitem", { name: entry }).waitFor();
+    // without an office editor there are no documents, tables or presentations
+    expect(await menu.getByRole("menuitem", { name: "Textdokument" }).count()).toBe(0);
+    await shoot(page, "page-neu-menu", 1440);
+    await menu.getByRole("menuitem", { name: "Neuer Ordner" }).click();
+    const dialog = page.getByRole("dialog", { name: "Neuer Ordner" });
+    await dialog.waitFor();
+    await dialog.getByRole("textbox").fill("Fotos/Vorher, Nachher");
+    // what the name plans, checked against the storage while the person pauses: one is there, two come
+    await dialog.getByText("vorhanden", { exact: false }).first().waitFor();
+    const create = dialog.getByRole("button", { name: "2 Ordner anlegen" });
+    await create.waitFor();
+    await shoot(page, "page-neuer-ordner", 1440);
+    const reloaded = page.waitForEvent("load");
+    await create.click();
+    await reloaded;
+    expect(calls.filter((call) => call.startsWith("batch?do"))).toEqual([
+      `batch?do:${folders.folderPath}/Fotos,${folders.folderPath}/Fotos/Vorher,${folders.folderPath}/Fotos/Nachher`,
+    ]);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("a Markdown document asks for its name and opens in the editor", async () => {
+  const { page, context, errors } = await liveFolder("ordner");
+  try {
+    await page.getByRole("button", { name: "Neu" }).filter({ visible: true }).first().click();
+    await page.getByRole("menu").getByRole("menuitem", { name: "Markdown-Dokument" }).click();
+    const dialog = page.getByRole("dialog", { name: "Markdown-Dokument" });
+    await dialog.getByRole("textbox").fill("Aufmaß Notizen");
+    const leaving = page.waitForRequest((request) => new URL(request.url()).searchParams.get("view") === "edit");
+    await dialog.getByRole("button", { name: "Anlegen" }).click();
+    const editor = new URL((await leaving).url());
+    expect(editor.searchParams.get("file")).toBe(`${folders.folderPath}/Aufmaß Notizen.md`);
+    expect(calls).toContain(`markdown:${folders.folderPath}/Aufmaß Notizen.md`);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
 
 test("a storage that does not answer says so by its name, with its picture, and tries again", async () => {
   failing.add(`entries:${folders.folderPath}:`);
