@@ -29,6 +29,7 @@ export { Board, type BoardArrange, type BoardProps, type BoardSize, BoardSizes, 
 export { Button, type ButtonMutation, type ButtonProps } from "./button";
 // Layer 1: the primitives.
 export { Canvas, type CanvasProps } from "./canvas";
+export { Code, type CodeProps } from "./code";
 // Layer 2: components made of the primitives.
 export {
   type ActivityEntry,
@@ -138,6 +139,8 @@ export { ErrorScreen, type ErrorScreenInviteProps, type ErrorScreenProps } from 
 export { Failed, type FailedProps } from "./failed";
 // the head of a page that answers with a number: a module of its own, so a page without it loads none of it
 export { type Figure, type FigureListProps, Figures, type FiguresProps } from "./figures";
+// A place to drop or pick files, and the whole page as one: a module of its own
+export { FileDrop, type FileDropProps, FileDropTarget, type FileDropTargetProps } from "./file-drop";
 // Lists people filter, sort and group: the statements of a `defineListQuery` declaration, and values that load.
 export { FilterBar, type FilterBarProps, type FilterBarViews, ListOrder, type ListOrderProps, viewIcon } from "./filter-bar";
 export { HeadSearch } from "./head-search";
@@ -247,5 +250,5 @@ export { type ShowToast, type ToastOptions, useToast } from "./toast";
 export { fontWeights, gripTolerance, hairline, heights, radii, type TypeRole, textEdge, typeRoles } from "./tokens";
 export type { Action, OnNavigate, Person, State, Status, TwoActions, Width } from "./types";
 export { UnsavedBar, type UnsavedBarProps, type UnsavedChanges } from "./unsaved-bar";
-export { VirtualList, type VirtualListProps } from "./virtual-list";
+export { VirtualList, type VirtualListProps, type VirtualListRender } from "./virtual-list";
 export { readWidthCookie, type WidthPersistence } from "./width-cookie";

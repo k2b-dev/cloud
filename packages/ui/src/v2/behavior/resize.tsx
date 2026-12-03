@@ -212,6 +212,8 @@ export function useGrip(options: GripOptions) {
     "aria-orientation": "vertical" as const,
     // a column that narrows to a rail goes down to it; its own minimum stays for a grip the server rendered (`attachWorkspace`)
     get "aria-valuemin"() {
+      // read again with every measure: a neighbour's limits may move the least (two columns with widths, #5387)
+      seen();
       return options.collapse ? RAIL_PX : options.min();
     },
     get "data-min"() {

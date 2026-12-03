@@ -73,6 +73,29 @@ export const listPublicAiSkills = async <E extends AuthContext>(c: Context<E>): 
     publicSummary(c),
   );
 
+/**
+ * One Skill as `GET /api/ai/skills/:skillId` answers it, and for a person who manages it its grants and its Projects
+ * as `/access` and `/projects` answer them: for a page's first picture. Null when the person may not read it.
+ */
+export const loadPublicAiSkill = async <E extends AuthContext>(c: Context<E>, shortId: string) => {
+  const subject = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
+  const authority = appAccessAuthority(c);
+  const skill = await aiSkills.getByShortId(shortId, subject, "read", authority);
+  if (!skill) return null;
+  const manages = skill.permission === "admin";
+  const [access, projects] = manages
+    ? await Promise.all([
+        aiSkills.listAccess(skill.id, subject, authority, getLocale(c)),
+        aiSkills.linkedProjects(skill.id, subject, authority),
+      ])
+    : [null, null];
+  return {
+    skill: publicSkill(c, skill),
+    access,
+    projects: projects ? projects.map((project) => ({ id: project.shortId, name: project.name })) : null,
+  };
+};
+
 type AiSkillsRouteDependencies = {
   limit?: MiddlewareHandler<AuthContext>;
   authenticate?: MiddlewareHandler<AuthContext>;

@@ -126,6 +126,12 @@
   --k2-font: "Onest", "Onest Fallback", system-ui, sans-serif;
   --k2-font-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
   --k2-font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* a terminal (Code terminal) is dark in light and dark */
+  --k2-terminal: #0f1115;
+  --k2-terminal-ink: #d4d4d8;
+  --k2-terminal-hover: #2a2d33;
+  --k2-terminal-ok: #6ee7b7;
+  --k2-terminal-bad: #fca5a5;
   --k2-t-meta: 400 12px/16px var(--k2-font);
   --k2-t-row: 400 13px/20px var(--k2-font);
   --k2-t-body: 400 14px/20px var(--k2-font);
@@ -719,10 +725,10 @@
   left: -1px;
   width: 13px;
 }
-.k2-ui .k2-grip:hover::after,
-.k2-ui .k2-grip:focus-visible::after,
-.k2-ui .k2-grip[data-dragging]::after {
-  background: linear-gradient(90deg, transparent 6px, var(--k2-blue) 6px 7px, transparent 7px);
+/* the line itself turns blue: the seam's own 1 px, on whole pixels, rather than a stripe drawn over it on a tall layer,
+   which left half-pixel artefacts while dragging (#5387) */
+.k2-ui .k2-seam:has(> .k2-grip:is(:hover, :focus-visible, [data-dragging])) {
+  background: var(--k2-blue);
 }
 .k2-ui .k2-grip:hover,
 .k2-ui .k2-grip:focus-visible,
@@ -1375,6 +1381,9 @@
      of no width there would take the room of the menu from the parts before it */
   width: calc(var(--k2-h-control) + 4px);
   margin-right: calc(-1 * (var(--k2-h-control) + 4px));
+  /* nor the end's gap before it: where every part has room, it stays on their line even with no pixel left, so
+     "Ansicht" shows only once a part really left */
+  margin-left: -4px;
   background: var(--k2-surface);
 }
 .k2-ui [data-slot="head"][data-block="line"] .k2-fbar[data-quiet] > :is(.k2-fbar-order, .k2-fbar-view) {
@@ -2375,6 +2384,134 @@
 .k2-ui .k2-sh:has(> .k2-sh-end > .k2-sh-search[data-open]) :is(h2, h3, .k2-icon, .k2-stile, .k2-sh-count, .k2-sh-meta, .k2-btn):not(.k2-sh-search-field *) {
   visibility: hidden;
 }
+/* FileDrop (approved Notebooks proposal of 03.12.): a place to drop or pick files on the column's text edges, a thin
+   dashed edge rounded like a control, "Drag files here" and a quiet "or Choose files · hint", evenly apart. While
+   files are dragged over it its edge is whole in the app's colour over its tint and it says "Release to attach". Its
+   one button is a link in the note; on a touch screen, where nothing is dragged, the framed button above the hint. */
+.k2-ui .k2-file-drop {
+  margin: 0 var(--k2-edge);
+  min-width: 0;
+}
+.k2-ui .k2-file-drop-zone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 24px 16px;
+  border: 1px dashed color-mix(in srgb, var(--k2-text) 22%, var(--k2-surface));
+  border-radius: var(--k2-r-control);
+  text-align: center;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+.k2-ui .k2-file-drop-zone > .k2-icon {
+  width: 22px;
+  height: 22px;
+  font-size: 22px;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-file-drop-words {
+  font-weight: 500;
+}
+.k2-ui .k2-file-drop-note {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+/* the limit keeps its words together ("bis 50 MB je Datei") */
+.k2-ui .k2-file-drop-hint {
+  white-space: nowrap;
+}
+/* the button as a link in the note: no frame, no room of its own, so the note's gaps are even */
+.k2-ui .k2-file-drop-note > .k2-btn {
+  height: auto;
+  padding: 0;
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+  font: var(--k2-t-meta);
+  font-weight: 500;
+  color: var(--k2-text);
+}
+.k2-ui .k2-file-drop-note > .k2-btn:hover {
+  text-decoration: underline;
+}
+.k2-ui .k2-file-drop-note > .k2-btn > .k2-icon {
+  display: none;
+}
+.k2-ui .k2-file-drop-zone[data-over] {
+  border-style: solid;
+  border-color: var(--k2-app);
+  background: var(--k2-app-tint);
+}
+.k2-ui .k2-file-drop-zone[data-over] > .k2-icon {
+  color: var(--k2-app);
+}
+/* the way to pick keeps its place while the words change, so nothing moves */
+.k2-ui .k2-file-drop-zone[data-over] > .k2-file-drop-note {
+  visibility: hidden;
+}
+@media (hover: none) and (pointer: coarse) {
+  .k2-ui .k2-file-drop-zone > .k2-file-drop-words,
+  .k2-ui .k2-file-drop-note > :is(.k2-file-drop-or, .k2-file-drop-dot) {
+    display: none;
+  }
+  .k2-ui .k2-file-drop-note {
+    flex-direction: column;
+    gap: 6px;
+  }
+  /* the framed button of any v2 Button again */
+  .k2-ui .k2-file-drop-note > .k2-btn {
+    height: var(--k2-h-control);
+    padding: 0 12px;
+    border-color: var(--k2-line-control);
+    background: var(--k2-surface);
+    font: var(--k2-t-row);
+    font-weight: 500;
+  }
+  .k2-ui .k2-file-drop-note > .k2-btn:hover {
+    text-decoration: none;
+  }
+  .k2-ui .k2-file-drop-note > .k2-btn > .k2-icon {
+    display: inline-block;
+  }
+}
+/* FileDropTarget: the whole page takes files; only while they are dragged over the window (and it may take them), its
+   place shows a dashed edge in the app's colour over a light tint, 8 px inside, with what a drop does in a pill */
+.k2-ui .k2-file-target {
+  display: none;
+}
+.k2-ui .k2-file-target[data-dragging] {
+  position: absolute;
+  inset: 8px;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--k2-app);
+  border-radius: var(--k2-r-overlay);
+  background: color-mix(in srgb, var(--k2-app) 6%, transparent);
+  pointer-events: none;
+}
+.k2-ui .k2-file-target-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: var(--k2-surface);
+  box-shadow:
+    0 0 0 1px var(--k2-line),
+    var(--k2-float);
+  font: var(--k2-t-row);
+  font-weight: 500;
+}
+.k2-ui .k2-file-target-pill > .k2-icon {
+  color: var(--k2-app);
+}
 /* A section that can fold: its content stands in a body without a box of its own, so its rhythm and lines are those of
    any section; folded, the body is out of the page and the head stands alone above the section's line. The chevron
    points down while the section is open and turns while it is folded. */
@@ -2633,7 +2770,7 @@
 /* The same for the Facts, the Empty or Failed, the inset Notice and the Section a port places in its column, also as
    children of its root: a Section brings its head and all it holds to that edge. */
 .k2-ui :is([data-port], [data-port] :not(.k2-list, .k2-sec, .k2-sec-body, .k2-band, .k2-group, .k2-group-body, .k2-disc-body, .k2-digest, .k2-dialog *, .k2-pop *))
-  > :is(.k2-facts, .k2-facts-line, .k2-state, .k2-notice[data-inset], .k2-sec) {
+  > :is(.k2-facts, .k2-facts-line, .k2-state, .k2-notice[data-inset], .k2-sec, .k2-codeline) {
   --k2-edge: 0px;
 }
 /* a dialog opens in place, from a port too: it is a surface of its own and keeps its edge */
@@ -6664,6 +6801,15 @@
      workspace's grip or a head beside it */
   isolation: isolate;
 }
+/* `sticky`: cut the same, but no scroll box of its own, so a sticky part of the drawing holds on the pane's scroll */
+.k2-ui .k2-canvas[data-sticky] {
+  overflow: clip;
+}
+/* the end fade of a column gives way to a sticky drawing: a part held at its bottom would be washed out */
+.k2-ui .k2-split > .k2-pane > .k2-scroll:has(> .k2-canvas[data-sticky]) {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
 .k2-ui .k2-canvas[data-height] {
   height: var(--k2-canvas-h);
 }
@@ -8357,10 +8503,11 @@
 .k2-ui .k2-ohead-line > .k2-mk > .k2-icon {
   font-size: 16px;
 }
+/* the name wins over the facts: they take only the room it leaves and go whole first; the name is cut only when it is
+   longer than the line beside its deeds */
 .k2-ui .k2-ohead-line-name {
   flex: 0 1 auto;
   min-width: 6ch;
-  max-width: 60%;
   font: 600 15px/20px var(--k2-font);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -8387,9 +8534,22 @@
   column-gap: 20px;
   height: 20px;
   overflow: hidden;
-  margin-left: 4px;
+  /* 4 px after the name, less the gap after the empty first item (below); on the name's side in either direction */
+  margin-inline-start: -16px;
+}
+/* an empty first item, so the first fact too goes whole into the unseen second row when it has no room beside the
+   name, instead of being cut on the first (a flex row always keeps its first item); the row starts one gap earlier
+   (its `margin-inline-start`), so the facts stand where they stood */
+.k2-ui .k2-ohead-line-facts::before {
+  content: "";
+  flex: none;
+  width: 0;
+  /* as tall as the row, so the row it holds is the shown one */
+  height: 20px;
 }
 .k2-ui .k2-ohead-line-fact {
+  /* a fact never shrinks: it stands whole or goes whole */
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -9149,6 +9309,10 @@
 .k2-ui .k2-mi:is([data-highlighted], [data-open]) {
   background: var(--k2-n100);
 }
+/* a menu that leaves the focus where it is (Menu keepFocus): the pointer marks its entry by hovering, without a focus */
+.k2-ui .k2-menu[data-keep-focus] .k2-mi:not([data-disabled]):hover {
+  background: var(--k2-n100);
+}
 .k2-ui .k2-mi[data-danger],
 .k2-ui .k2-mi[data-danger] .k2-icon {
   color: var(--k2-bad);
@@ -9509,8 +9673,9 @@
 /* The one look of the floating bars (SelectionBar, UnsavedBar, ActionBar, and an app's own floating toolbar with the
    class `k2-floatbar`; approved mockup cloud-dev/selection-bar v8 and the maintainer's decision of 02.12.): light, the
    app's colour with a 1 px edge a step darker and the float shadow; dark, a light grey (n600) with the darkest ink
-   (n50). Their words, symbols and keys take the ink that reads on the surface, white or black by its luminance, so any
-   app colour keeps 4.5:1; the filled action is that ink with the surface's colour as its words. Each bar is
+   (n50). In light their words, count, dot, symbols and keys are white (rule bar-white-ink of 03.12.): the app's colour
+   is darkened until white reads on it at 4.5:1 or more, and a yellow, ochre or brown one gives way to C's neutral
+   surface (n800); the filled action is white with the surface's colour as its words. Each bar is
    concentric: its radius is that of the button in its corner plus the room around it (16, 14 or 12 px).
    Surface and ink come only together: the bar's colours stand in the donut scope below, with its controls' (`@scope`).
    A browser without it shows the bar as the page shows it, its surface, words, a line and the float shadow, so its
@@ -9542,24 +9707,31 @@
     --k2-bar-edge: var(--k2-n800);
     --k2-bar-hover: color-mix(in srgb, var(--k2-bar-ink) 14%, var(--k2-bar-bg));
   }
-  /* The app's colour, and the ink that reads on it: white below the relative luminance (WCAG) where black reads better,
-     black above it, so both stand at 4.5:1 or more at the turn (Y 0.179). Only black or white: `sign` picks one, never a
-     grey between them near the turn. */
-  @supports (color: color(from red srgb r g b)) {
+  /* The app's colour under white ink. A yellow, ochre or brown colour (OKLCH hue between 55° and 115°, chroma above 0.03) turns
+     dark only into olive, so it gives way to C's neutral surface: its alpha is 0 here, and the mix with n800 below keeps
+     n800 alone where the colour is transparent (premultiplied) and the colour alone where it is whole. Any other colour
+     is darkened in linear light, its hue kept, until its luminance (WCAG) is 0.17 at most: white then reads at 4.77:1
+     or more. The query asks for every part the colours use (relative OKLCH and linear sRGB, `sign()`): a browser that
+     has relative colours but not `sign()` would make the surface invalid, transparent under white words, and keeps C. */
+  @supports (color: oklch(from red l c h / sign(h))) and (color: color(from red srgb-linear r g b)) {
     :scope:is(.k2-selbar, .k2-scroll > .k2-unsaved, .k2-actionbar, .k2-floatbar) {
-      --k2-bar-bg: var(--k2-app, var(--k2-blue));
-      /* shadow-tokens: allow a colour reckoned from the surface's channels, not a shadow */
-      --k2-bar-ink: color(
-        from var(--k2-bar-bg) srgb
-          max(0, sign(0.1791 - 0.2126 * pow((r + 0.055) / 1.055, 2.4) - 0.7152 * pow((g + 0.055) / 1.055, 2.4) - 0.0722 * pow((b + 0.055) / 1.055, 2.4)))
-          max(0, sign(0.1791 - 0.2126 * pow((r + 0.055) / 1.055, 2.4) - 0.7152 * pow((g + 0.055) / 1.055, 2.4) - 0.0722 * pow((b + 0.055) / 1.055, 2.4)))
-          max(0, sign(0.1791 - 0.2126 * pow((r + 0.055) / 1.055, 2.4) - 0.7152 * pow((g + 0.055) / 1.055, 2.4) - 0.0722 * pow((b + 0.055) / 1.055, 2.4)))
+      /* shadow-tokens: allow a colour reckoned from the app colour's channels, not a shadow */
+      --k2-bar-tone: oklch(
+        from var(--k2-app, var(--k2-blue)) l c h / calc(1 - max(0, sign(h - 55)) * max(0, sign(115 - h)) * max(0, sign(c - 0.03)))
       );
+      /* shadow-tokens: allow a colour reckoned from the tone's channels, not a shadow */
+      --k2-bar-dark: color(
+        from var(--k2-bar-tone) srgb-linear calc(r * min(1, 0.17 / max(0.0001, 0.2126 * r + 0.7152 * g + 0.0722 * b)))
+          calc(g * min(1, 0.17 / max(0.0001, 0.2126 * r + 0.7152 * g + 0.0722 * b)))
+          calc(b * min(1, 0.17 / max(0.0001, 0.2126 * r + 0.7152 * g + 0.0722 * b))) / alpha
+      );
+      /* shadow-tokens: allow a colour reckoned from the mix's channels, not a shadow */
+      --k2-bar-bg: color(from color-mix(in srgb, var(--k2-bar-dark) 99.9%, var(--k2-n800)) srgb r g b / 1);
+      --k2-bar-ink: #ffffff;
       --k2-bar-bad: var(--k2-bar-ink);
       --k2-bar-edge: color-mix(in srgb, var(--k2-bar-bg) 80%, #000000);
-      /* away from the ink (darker under white words, lighter under black ones), so the words keep their contrast */
-      /* shadow-tokens: allow a colour reckoned from the ink's channels, not a shadow */
-      --k2-bar-hover: color-mix(in srgb, var(--k2-bar-bg) 82%, color(from var(--k2-bar-ink) srgb calc(1 - r) calc(1 - g) calc(1 - b)));
+      /* darker under the white words, so they keep their contrast */
+      --k2-bar-hover: color-mix(in srgb, var(--k2-bar-bg) 82%, #000000);
     }
   }
   :scope .k2-btn.k2-btn.k2-btn:not([data-variant="primary"]) {
@@ -9850,6 +10022,11 @@
   display: flex;
   gap: 2px;
   min-width: 0;
+}
+/* without an action in sight the line before the actions goes too, so no empty room stands between it and "…" (on the
+   phone the actions stand at the bar's end); it stays while the bar measures, which counts its width */
+.k2-ui .k2-selbar[data-k2-bare]:not([data-k2-measuring]) > .k2-selbar-sep:has(+ .k2-selbar-acts) {
+  display: none;
 }
 /* Before its first fit (the server's picture, a page not yet alive) the bar takes the room it would measure, and the
    actions without room wrap to a line of their own that stays out of sight: only whole actions show, beside "…" and
@@ -12701,6 +12878,57 @@
   .k2-ui .k2-stmt-x {
     display: none;
   }
+  /* While a filter is set its statements stand with their × and "+ Filter" after them; the filter count is the way into
+     the sheet only where they have no room (`data-crowded`, which the bar measures), never both (coordinator 03.12.) */
+  .k2-ui .k2-fbar:not([data-quiet]) .k2-fbar-flow > .k2-fbar-add {
+    display: inline-flex;
+  }
+  .k2-ui .k2-fbar:not([data-quiet]) .k2-stmt-x {
+    display: grid;
+  }
+  .k2-ui .k2-fbar:not([data-quiet], [data-crowded]) > .k2-btn {
+    display: none;
+  }
+  .k2-ui .k2-fbar[data-crowded] > .k2-fbar-flow {
+    display: none;
+  }
+  /* one statement in a tight line shortens in its place, with its × (the count would say less) */
+  .k2-ui .k2-fbar[data-tight][data-single] > .k2-fbar-flow,
+  .k2-ui .k2-fbar[data-tight][data-single] > .k2-fbar-flow > .k2-fbar-item {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .k2-ui .k2-fbar[data-tight] .k2-fbar-add .k2-btn > .k2-btn-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  /* so the line never scrolls: it needs no fade at its end and no room for one, and "Ansicht" stands in the line */
+  .k2-ui .k2-fbar:not([data-quiet], [data-variant="toolbar"]) {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .k2-ui .k2-fbar:not([data-quiet], [data-variant="toolbar"]) > .k2-fbar-order {
+    padding-right: 0;
+  }
+  .k2-ui .k2-fbar:not([data-quiet], [data-variant="toolbar"]) > .k2-fbar-view {
+    position: static;
+    padding-left: 0;
+  }
+  .k2-ui .k2-fbar:not([data-quiet], [data-variant="toolbar"]) > .k2-fbar-view::before {
+    content: none;
+  }
+  /* the grouping waits in "Ansicht" on the phone, beside the order; in a quiet line "Ansicht" then shows always, as it
+     holds what the line does not */
+  .k2-ui .k2-fbar-tail .k2-order > [data-grouping] {
+    display: none;
+  }
+  .k2-ui .k2-fbar[data-quiet] > .k2-fbar-tail:has(.k2-order > [data-grouping]) > .k2-fbar-gap {
+    display: none;
+  }
   /* of the bar's end only the quick filter stays: it is the short way to a state that matters now (a happy path); the
      sheet holds the order and the display */
   .k2-ui .k2-fbar-tail > :not(.k2-fbar-quick) {
@@ -12747,12 +12975,29 @@
     height: calc(var(--k2-h-control) + 8px);
     padding-bottom: 8px;
   }
+  /* in its own line the filter's symbol stands at its end, beside "Ansicht", as in the head's row beside the head's own
+     deeds (Valentin 03.12.); the end gives its parts to "Ansicht" first */
   .k2-ui [data-slot="head"][data-block="line"] > .k2-bar:has(> .k2-bar-start):has(> [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > :is(.k2-fbar-results, .k2-fbar-quick, .k2-order, .k2-fbar-display)) > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-btn {
-    margin-left: 0;
+    flex: none;
+    order: 1;
+    margin-left: auto;
   }
   /* its own line has room for the quick filter */
   .k2-ui [data-slot="head"][data-block="line"] > .k2-bar:has(> .k2-bar-start):has(> [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > :is(.k2-fbar-results, .k2-fbar-quick, .k2-order, .k2-fbar-display)) > [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > .k2-fbar-quick {
     display: inline-flex;
+  }
+  /* a head of only a path and a search gives way to the host's phone bar (above); with a quiet toolbar on its own line
+     that line is all that stays, at the head's height, with no empty row above it (a folder of Files) */
+  .k2-ui[data-k2-host-search] [data-slot="head"][data-block="line"] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))):has(> [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > :is(.k2-fbar-results, .k2-fbar-quick, .k2-order, .k2-fbar-display)) {
+    grid-template-rows: 0 auto;
+  }
+  .k2-ui[data-k2-host-search] [data-slot="head"][data-block="line"] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))):has(> [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > :is(.k2-fbar-results, .k2-fbar-quick, .k2-order, .k2-fbar-display)):not(:focus-within) > :is(.k2-bar-start, .k2-bar-end) {
+    min-height: 0;
+    overflow: hidden;
+  }
+  .k2-ui[data-k2-host-search] [data-slot="head"][data-block="line"] > .k2-bar:has(> .k2-bar-start > .k2-path):not(:has(> .k2-bar-end > [data-k2-part]:not(.k2-input[data-search], [data-floats]))):has(> [data-slot="status"] > .k2-fbar[data-quiet] > .k2-fbar-tail > :is(.k2-fbar-results, .k2-fbar-quick, .k2-order, .k2-fbar-display)) > [data-slot="status"] > .k2-fbar[data-quiet] {
+    height: var(--k2-h-block);
+    padding-bottom: 0;
   }
   .k2-ui .k2-stmt > .k2-stmt-b {
     padding-right: 12px;
@@ -13177,6 +13422,122 @@
   .k2-ui .k2-facts[data-total] > .k2-fact-pair > dd {
     padding-left: 24px;
   }
+}
+
+/* Code: a command, a line of code or a program's output in monospace, with its copy button at the top right. Words
+   break between words only (each word is a span that keeps whole); a word wider than the line scrolls the block
+   sideways; a wrapped line goes on 2ch further in. Where the text goes on beyond an edge (a long word to the right, a
+   terminal's further lines below), that edge fades out while there is more (`data-more`, code.tsx), over the copy
+   button's corner too, so no word scrolls under it unseen. The copy button tells its outcome in its own place (its
+   sign and its name). */
+.k2-ui .k2-codeline {
+  position: relative;
+  min-width: 0;
+  /* on the text edge of its column, as Facts (a port's column is its edge), across the column */
+  margin-inline: var(--k2-edge);
+  align-self: stretch;
+  border-radius: var(--k2-r-control);
+  background: var(--k2-canvas);
+  box-shadow: inset 0 0 0 1px var(--k2-line-subtle);
+}
+.k2-ui .k2-codeline-text {
+  margin: 0;
+  padding: 8px 12px;
+  overflow: auto hidden;
+  border-radius: inherit;
+  font: 400 13px/20px var(--k2-font-mono);
+  color: var(--k2-text);
+  white-space: pre-wrap;
+  overflow-wrap: normal;
+  word-break: normal;
+  tab-size: 2;
+}
+.k2-ui .k2-codeline:has(> .k2-codeline-copy) > .k2-codeline-text {
+  padding-right: calc(var(--k2-h-control-small) + 12px);
+}
+.k2-ui .k2-codeline-text[data-more="x"] {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - var(--k2-h-control-small) - 20px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - var(--k2-h-control-small) - 20px), transparent);
+}
+.k2-ui .k2-codeline-text[data-more="y"] {
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 32px), transparent);
+  mask-image: linear-gradient(#000 calc(100% - 32px), transparent);
+}
+.k2-ui .k2-codeline-text[data-more="xy"] {
+  -webkit-mask-image:
+    linear-gradient(to right, #000 calc(100% - var(--k2-h-control-small) - 20px), transparent),
+    linear-gradient(#000 calc(100% - 32px), transparent);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(to right, #000 calc(100% - var(--k2-h-control-small) - 20px), transparent),
+    linear-gradient(#000 calc(100% - 32px), transparent);
+  mask-composite: intersect;
+}
+/* the ring stands on the block: the text's fade would mask a ring of its own */
+.k2-ui .k2-codeline-text:focus-visible {
+  outline: none;
+}
+.k2-ui .k2-codeline:has(> .k2-codeline-text:focus-visible) {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+}
+/* a line keeps its height also when it is empty: its end is written in it, nothing else */
+.k2-ui .k2-codeline-line {
+  display: block;
+  min-height: 20px;
+  padding-left: 2ch;
+  text-indent: -2ch;
+}
+.k2-ui .k2-codeline-line[data-end] {
+  min-height: 0;
+}
+.k2-ui .k2-codeline-word {
+  white-space: nowrap;
+}
+.k2-ui .k2-codeline-copy {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: flex;
+  align-items: center;
+}
+.k2-ui .k2-codeline-copy > .k2-btn {
+  width: var(--k2-h-control-small);
+  height: var(--k2-h-control-small);
+}
+.k2-ui .k2-codeline-copy[data-said="copied"] > .k2-btn {
+  color: var(--k2-ok);
+}
+.k2-ui .k2-codeline-copy[data-said="failed"] > .k2-btn {
+  color: var(--k2-bad);
+}
+/* a terminal: dark in light and dark, its rows high, scrolling */
+.k2-ui .k2-codeline[data-terminal] {
+  /* its rows (Code terminal), set on the block */
+  --k2-codeline-rows: 8;
+  background: var(--k2-terminal);
+  box-shadow: none;
+}
+.k2-ui .k2-codeline[data-terminal] > .k2-codeline-text {
+  box-sizing: border-box;
+  height: calc(var(--k2-codeline-rows) * 20px + 16px);
+  overflow: auto;
+  color: var(--k2-terminal-ink);
+}
+/* on the terminal's dark ground its button keeps light ink in every state, light and dark: still, under the pointer,
+   with the keys' focus, and with what came of a copy */
+.k2-ui .k2-codeline[data-terminal] > .k2-codeline-copy > .k2-btn,
+.k2-ui .k2-codeline[data-terminal] > .k2-codeline-copy > .k2-btn:is(:hover, :focus-visible, :active) {
+  color: var(--k2-terminal-ink);
+}
+.k2-ui .k2-codeline[data-terminal] > .k2-codeline-copy > .k2-btn:is(:hover, :active) {
+  background: var(--k2-terminal-hover);
+}
+.k2-ui .k2-codeline[data-terminal] > .k2-codeline-copy[data-said="copied"] > .k2-btn {
+  color: var(--k2-terminal-ok);
+}
+.k2-ui .k2-codeline[data-terminal] > .k2-codeline-copy[data-said="failed"] > .k2-btn {
+  color: var(--k2-terminal-bad);
 }
 
 /* A code to compare at a glance (CodeFigure): large, monospaced, in groups, centred in its place. */
