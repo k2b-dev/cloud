@@ -5,7 +5,10 @@ such as messages, activity, or log events. It renders only the items near the
 visible area, loads more items at both ends, and keeps the reading position:
 while the reader is at the end, the feed stays there as items arrive and rows
 or the surrounding layout change size. A reader who scrolled up stays on the
-same item, to the pixel, whatever loads or grows around it.
+same item, to the pixel, whatever loads or grows around it. A feed shorter
+than its viewport stands at its end, so a short conversation sits right above
+its composer, on the server and in the browser alike; sticky separators show
+only once the feed scrolls. A list from the start keeps its sticky heading.
 
 With `anchor="start"`, the same feed is a work list such as an inbox: it opens
 at the first item, loads more below, and never follows the end (see
@@ -127,7 +130,10 @@ a date when the day changes; return nothing for no separator. While `hasOlder`
 is set, the first loaded item has no known predecessor and gets no separator
 until the older page arrives. `markerKey` names the first item the reader has
 not seen yet and shows a "New" label above it; change the text with
-`markerLabel`. Both are part of their item's row. When one appears or goes
+`markerLabel`. In a conversation (a feed that opens at its end) both are a quiet
+line across the reading column with their word in the middle; in a list that
+starts at the top a separator is a group heading. Both are part of their item's
+row. When one appears or goes
 away, the content of the item at the top of the view stays where it is.
 
 Set `stickySeparators` to keep the separator of the group in view at the top

@@ -104,7 +104,7 @@ if (!testInfra.database) {
       delete process.env.CLOUD_IDENTITY_PREVIOUS_KEY;
       delete process.env.CLOUD_IDENTITY_NEXT_KEY;
       await (await import("../../../packages/core/src/runtime-helpers")).runCoreSetup();
-      await pool`INSERT INTO settings.entries (key, value) VALUES ('app.url', ${JSON.stringify(issuer)}), ('freeipa.groups.admin', '[]')`;
+      await pool`INSERT INTO settings.entries (key, value) VALUES ('app.url', ${JSON.stringify(issuer)})`;
       const [user] = await pool<
         { id: string }[]
       >`INSERT INTO auth.users (uid, provider, profile) VALUES ('pool-owner', 'local', 'user') RETURNING id`;
@@ -134,7 +134,7 @@ if (!testInfra.database) {
     test("cold key/config and six concurrent mandates complete on pool max1", async () => {
       expect(pool.options.max).toBe(1);
       const results = await Promise.all(Array.from({ length: 6 }, (_, index) => issue(`cold-${index}`)));
-      expect(settingsReads).toBe(2);
+      expect(settingsReads).toBe(1);
       const key = createLocalJWKSet(await identity.listIdentityJwks("invocation"));
       for (const result of results) {
         expect(result.ok).toBeTrue();
@@ -586,6 +586,12 @@ if (!testInfra.database) {
             appName: `Widget app ${index}`,
             appIcon: "ti ti-box",
             widgetId: "summary",
+            title: "Summary",
+            description: "",
+            sizes: ["small" as const],
+            defaultSize: "small" as const,
+            suggest: false,
+            requiresRoles: [],
             url: `http://widget-app-${index}:3000/api/widget-app-${index}/widget/summary`,
           })),
         withActiveSigner: (purpose, callback, options) => {

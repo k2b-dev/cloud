@@ -267,10 +267,10 @@ suite("share authority, public privacy and durable inbox budgets", () => {
     await assertPrivateDatabase();
     await sql`CREATE SCHEMA IF NOT EXISTS auth`.simple();
     await sql`CREATE TABLE IF NOT EXISTS auth.access(id uuid PRIMARY KEY DEFAULT gen_random_uuid())`.simple();
-    await sql`CREATE TABLE IF NOT EXISTS auth.users(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),uid text,provider text,profile text,admin boolean,account_expires timestamptz)`.simple();
+    await sql`CREATE TABLE IF NOT EXISTS auth.users(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),uid text,provider text,profile text,status text NOT NULL DEFAULT 'active',is_admin boolean,account_expires timestamptz)`.simple();
     await migrate();
     await migrateAudit();
-    await sql`INSERT INTO auth.users(id,uid,provider,profile,admin) VALUES(${actor.user.id}::uuid,'alice','local','user',false) ON CONFLICT DO NOTHING`;
+    await sql`INSERT INTO auth.users(id,uid,provider,profile,is_admin) VALUES(${actor.user.id}::uuid,'alice','local','user',false) ON CONFLICT DO NOTHING`;
   });
   beforeEach(async () => {
     await sql`TRUNCATE filesv2.bases,filesv2.activity,filesv2.share_access,filesv2.share_access_daily,audit.events CASCADE`;
@@ -433,7 +433,7 @@ suite("share authority, public privacy and durable inbox budgets", () => {
   test("item administration is server-selected and every administrator revoke checks administration again", async () => {
     const link = await create({ kind: "download", paths: ["Docs/file.txt"], expiresIn: "unlimited" });
     const stranger: RequestActor = { ...actor, user: { ...actor.user, id: randomUUID() } };
-    await sql`INSERT INTO auth.users(id,uid,provider,profile,admin)
+    await sql`INSERT INTO auth.users(id,uid,provider,profile,is_admin)
       VALUES(${stranger.user.id}::uuid,'administrator','local','user',true)`;
     admin = true;
     const page = await service.listShares(testCall(stranger), { baseId: summary.id, path: "Docs/file.txt" });

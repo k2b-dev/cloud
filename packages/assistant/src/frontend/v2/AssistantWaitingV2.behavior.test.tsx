@@ -5,6 +5,7 @@ import { type AiOpenQuestionsCursor, aiOpenQuestionsPage, compareAiOpenQuestions
 import { createSignal } from "solid-js";
 import { delegateEvents, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../ui/test/dom";
+import type { WaitingAutomation } from "../../waiting-automations";
 
 // Waiting for you on v2 keeps the reader's place: the focus goes to the first new entry after "Load more", and a live
 // change neither moves a loaded row nor takes the focus from it.
@@ -48,6 +49,16 @@ const pageOf = (items: readonly AiOpenQuestion[], cursor?: AiOpenQuestionsCursor
   );
 
 const secret = question("secret", "secret-1", "Zugang eintragen", "2026-11-01T12:00:00.000Z");
+/** Core's answer when the page reads the person's automations. */
+const AUTOMATIONS: WaitingAutomation[] = [
+  {
+    id: "code:brief1",
+    kind: "code_attention",
+    short: "Kontostand braucht ein Secret",
+    reason: "secret",
+    href: "/app/assistant/code/c_konto",
+  },
+];
 /** A request the approvals list shows as a card. */
 const request = (id: string, offer: string): PendingApproval => ({
   id,
@@ -64,18 +75,23 @@ const request = (id: string, offer: string): PendingApproval => ({
 
 // The cards read the clock themselves (how long they still wait, how long ago they came).
 const NOW = new Date("2026-11-20T12:00:00.000Z");
-const mount = (start: { items?: AiOpenQuestion[]; cards?: PendingApproval[] } = {}) => {
+const mount = (start: { items?: AiOpenQuestion[]; cards?: PendingApproval[]; automations?: WaitingAutomation[] | null } = {}) => {
   setSystemTime(NOW);
   cleanups.push(() => setSystemTime());
   const dom = createDomTestHarness();
   cleanups.push(() => void dom.cleanup());
   const server = { items: start.items ?? everything, fails: false, gate: undefined as Promise<void> | undefined };
   const loads: AiOpenQuestionsCursor[] = [];
+  // Every read the page makes, by its path and, for Core's open questions, its kind.
+  const reads: string[] = [];
   const cards = { items: start.cards ?? [], nextCursor: null, count: start.cards?.length ?? 0, elsewhere: 0 };
   const originalFetch = globalThis.fetch;
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), "http://localhost");
+      const kind = (JSON.parse(String(init?.body ?? "{}")) as { input?: { kind?: string } }).input?.kind;
+      reads.push(kind ? `${url.pathname} ${kind}` : url.pathname);
+      if (kind === "code_attention") return Response.json({ data: { items: AUTOMATIONS } });
       if (url.pathname === "/api/approvals") return Response.json(cards);
       if (url.pathname === "/api/capabilities/v1/queries/core/ai.open_questions") {
         const { cursor } = (JSON.parse(String(init?.body)) as { input: { cursor: AiOpenQuestionsCursor } }).input;
@@ -98,7 +114,7 @@ const mount = (start: { items?: AiOpenQuestion[]; cards?: PendingApproval[] } = 
       <LocaleProvider locale="de">
         <AssistantWaitingV2
           initial={cards}
-          initialAutomations={[]}
+          initialAutomations={start.automations === undefined ? [] : start.automations}
           questions={() => page().items}
           questionsPage={page}
           onJump={() => {}}
@@ -119,6 +135,7 @@ const mount = (start: { items?: AiOpenQuestion[]; cards?: PendingApproval[] } = 
     ...dom,
     server,
     loads,
+    reads,
     row,
     /** Core's next snapshot of the first page arrives, as a live change brings it. */
     live: (items: AiOpenQuestion[]) => {
@@ -356,4 +373,20 @@ test("every row's button is named by its words and its entry", async () => {
       .join(" ");
   });
   expect(names).toEqual(["Ansehen Version 2 einschalten", "Ansehen Version 3 einschalten"]);
+});
+
+test("a first automations read that failed waits for the person: no read on its own, one with Erneut versuchen", async () => {
+  const h = mount({ automations: null });
+  const section = () => h.root.querySelector<HTMLElement>('[data-k2-part="Section"][aria-label="Automationen"]');
+  await waitFor(() => section()?.querySelector('[data-k2-part="Failed"]') != null);
+  // Mounting with the server's failed read starts no read of its own, not even a little later.
+  await Bun.sleep(100);
+  expect(h.reads).toEqual([]);
+  const retry = [...section()!.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+    button.textContent?.includes("Erneut versuchen"),
+  );
+  expect(retry).toBeDefined();
+  retry!.click();
+  await waitFor(() => section()?.textContent?.includes("Kontostand braucht ein Secret") === true);
+  expect(h.reads).toEqual(["/api/capabilities/v1/queries/core/ai.open_questions code_attention"]);
 });

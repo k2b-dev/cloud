@@ -12,10 +12,10 @@ import { describeRequest } from "../../server/request-context";
 import { isAccountCategoryAllowed } from "../account-category-policy";
 import { isAccountLocked } from "../account-lock";
 import { isAccountExpired } from "../account-model";
+import { withAccountAdminTransaction } from "../accounts/admin-guard";
 import { audit } from "../audit";
 import { IDENTITY_CLOCK_TOLERANCE_SECONDS, IDENTITY_ROLLOUT_MARGIN_MS } from "../identity/constants";
 import { invalidateIdentitySignerCache, type PreparedIdentitySigner, prepareIdentitySigner } from "../identity/key-ring";
-import { getIdentityRuntimeConfig } from "../identity/runtime-config";
 import { type CloudSessionClaims, isSessionJwtCandidate, signSessionToken, verifySessionToken } from "../identity/session-token";
 import {
   announceNewBrowser,
@@ -121,12 +121,10 @@ const endSessions = async (db: SQL, userId: string): Promise<number> => {
 };
 
 const authenticateVerified = async (credential: CloudSessionClaims): Promise<AuthenticatedSession | null> => {
-  const { groupsAdmin } = await getIdentityRuntimeConfig();
   const loaded = await loadJwtSession({
     userId: credential.sub,
     sid: credential.sid,
     authEpoch: credential.auth_epoch,
-    groupsAdmin,
   });
   if (!loaded) return null;
   const { user, pwaDeviceId, idle } = loaded;
@@ -807,7 +805,12 @@ export const session = {
 
   /** Signs the account out everywhere: every session, every paired sign-in device and every paired phone, audited per device.
    * Returns the new authentication epoch so a following sign-in can stay bound to this sign-out. */
-  revokeAllForUser: (userId: string): Promise<number> => sql.begin((tx) => session.revokeAllForUserInTransaction(tx, userId)),
+  revokeAllForUser: (userId: string): Promise<number> =>
+    withAccountAdminTransaction(
+      userId,
+      { action: "auth.session.sign_out_everywhere", target: { type: "user", id: userId }, forced: true },
+      (tx) => session.revokeAllForUserInTransaction(tx, userId),
+    ),
 
   /** `revokeAllForUser` inside the caller's transaction, so the sign-out commits together with the change that needs it. */
   revokeAllForUserInTransaction: async (tx: SQL, userId: string): Promise<number> => {

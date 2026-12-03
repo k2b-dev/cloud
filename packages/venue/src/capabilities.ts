@@ -1,5 +1,6 @@
 import {
   type CapabilityExecutionContext,
+  type CapabilityInvocationResult,
   CloudResourceReaderViewSchema,
   type CloudResourceView,
   capabilityPage,
@@ -33,12 +34,15 @@ import {
   VenueReadInputSchema,
   VenueStatusDataSchema,
   VenueTargetInputSchema,
+  VenueTodayDataSchema,
+  VenueTodayInputSchema,
 } from "./capability-contracts";
 import { venueCapabilityPresentation } from "./capability-presentation";
 import type { ShiftAssignment, Venue } from "./contracts";
 import { venueMessages } from "./messages";
 import { type UpcomingSlotSummary, venueService } from "./service";
 import { notifyShiftCancelled } from "./shift-notices";
+import { TODAY_SHIFTS_LIMIT, TODAY_SHIFTS_READ, todayHours, venueTodayAnswer } from "./today-view";
 
 const venueTargetId = (context: CapabilityExecutionContext) => (context.target?.type === "venue.venue" ? context.target.id : "");
 
@@ -222,6 +226,78 @@ const mapShift = (slot: UpcomingSlotSummary) => ({
   full: slot.full,
   currentUserAssignmentId: slot.currentUserAssignmentId,
 });
+
+/** The first venue by name the person can read, as it stands today; the dashboard draws it as a tile in the size it offers. */
+const runVenueToday = async (
+  _input: z.infer<typeof VenueTodayInputSchema>,
+  context: CapabilityExecutionContext,
+): Promise<CapabilityInvocationResult<z.infer<typeof VenueTodayDataSchema>>> => {
+  if (!context.user || context.accessSubject.type !== "user") return fail(err.forbidden("The venue of today belongs to a person"));
+  const scope = scopeFor(context);
+  if (!scope.ok) return scope;
+  const [venue] = await venueService.venues.discover(scope.data, { limit: 1 });
+  if (!venue) return ok({ data: null });
+  const size = context.widget?.size ?? "large";
+  const now = new Date();
+  const [[published], status, slots, mine] = await Promise.all([
+    venueService.publicResources.projectVenues([venue]),
+    venue.publicEnabled ? venueService.status(venue, now, false, context.locale) : null,
+    size === "small"
+      ? []
+      : // as Venue shift lists, the tile reads at most 100 configured shifts; with more it says so instead of a partial sum
+        venueService.templates
+          .listRange(venue, { days: 14, limit: TODAY_SHIFTS_READ + 1 })
+          .then((templates) =>
+            templates.length > TODAY_SHIFTS_READ ? null : venueService.shifts.listSummary(venue, { days: 14, templates }),
+          ),
+    size === "large"
+      ? venueService.assignments.mine(context.user.id, {
+          venueId: venue.id,
+          from: now,
+          to: new Date(now.getTime() + 30 * 86_400_000),
+          limit: 1,
+        })
+      : [],
+  ]);
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: venue.timezone }).format(now);
+  const shifts = (slots ?? [])
+    .filter((slot) => slot.date === today && slot.minPeople > 0)
+    .slice(0, TODAY_SHIFTS_LIMIT.large)
+    .map((slot) => ({
+      title: slot.template.title.slice(0, 160),
+      startsAt: slot.startsAt,
+      endsAt: slot.endsAt,
+      assigned: slot.assignedCount,
+      needed: slot.minPeople,
+    }));
+  const next = mine[0];
+  const facts = {
+    shifts,
+    freeSpots: slots ? slots.reduce((sum, slot) => sum + slot.missingPeople, 0) : null,
+    nextShift: next ? { startsAt: next.startsAt, endsAt: next.endsAt } : null,
+  };
+  const publicId = published!.id;
+  const current = status && {
+    open: status.open,
+    label: status.statusLabel,
+    todayLabel: status.todayLabel,
+    activeWindowLabel: status.activeWindowLabel,
+  };
+  return ok({
+    data: {
+      venueId: publicId,
+      name: venue.name.slice(0, 160),
+      open: current?.open ?? null,
+      hours: todayHours(current)?.slice(0, 500) ?? null,
+      ...facts,
+    },
+    refs: [{ type: "venue.venue", id: publicId }],
+    ...venueTodayAnswer(
+      { name: venue.name, icon: venue.icon, timezone: venue.timezone, href: venueHref(publicId), status: current, ...facts },
+      { locale: context.locale, size: context.widget?.size },
+    ),
+  });
+};
 
 const runShiftList = async (input: z.infer<typeof ShiftListInputSchema>, context: CapabilityExecutionContext) => {
   const cursor = decodeCursor(input.cursor);
@@ -525,6 +601,15 @@ export const venueCapabilities = defineCapabilities({
       data: VenueStatusDataSchema,
       openWorld: false,
       run: runVenueStatus,
+    },
+    today: {
+      title: "Venue today",
+      description: "Whether your venue is open, open shifts, and your next one.",
+      input: VenueTodayInputSchema,
+      data: VenueTodayDataSchema,
+      openWorld: false,
+      widget: { sizes: ["small", "medium", "large"], defaultSize: "medium" },
+      run: runVenueToday,
     },
     "shift.list": {
       title: "List Venue shifts",

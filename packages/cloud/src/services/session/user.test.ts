@@ -40,7 +40,6 @@ describe("JWT session actor query", () => {
         userId: "7bd9706e-6c70-4dd5-946f-0caac02bfc2a",
         sid: "1e9e8ee1-8295-4820-b46f-7655fea86c9f",
         authEpoch: 2,
-        groupsAdmin: ["admins"],
       },
       query,
     );

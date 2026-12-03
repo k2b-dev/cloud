@@ -25,7 +25,7 @@ const config = {
   "freeipa.service_user": "fixture",
   "freeipa.service_password": "fictional",
   "freeipa.groups.base_sync": ["cloud"],
-  "freeipa.groups.admin": ["reviewers"],
+  "freeipa.admin_groups": ["reviewers"],
   "freeipa.groups.base_ipa_realm": ["people"],
 };
 
@@ -71,7 +71,8 @@ suiteFor(
             : path === "account deletion"
               ? await deleteUser({ id: userId, ipaSession: "fixture-session", actor })
               : await sql.begin((tx) => transitionIpaUserToLocal({ userId, targetProfile: "guest", accountExpires: null, db: tx }));
-      if (result) expect(result.ok).toBe(true);
+      if (path === "lifecycle transition") expect(result).toEqual({ accountExpires: null });
+      else expect(result).toMatchObject({ ok: true });
       expect(await sql`SELECT group_name FROM auth.ipa_user_effective_groups WHERE user_id=${userId}::uuid`).toHaveLength(0);
     },
   );
@@ -85,11 +86,12 @@ suiteFor(
   });
 
   test("the session-user read remains one statement", async () => {
+    await sql`UPDATE auth.users SET is_admin=true WHERE id=${userId}::uuid`;
     const meter = await meterSql();
     try {
       expect(
         await meter.during(async () => {
-          expect((await loadCurrentUser({ userId, groupsAdmin: ["reviewers"] }))?.roles).toContain("admin");
+          expect((await loadCurrentUser({ userId }))?.roles).toContain("admin");
         }),
       ).toHaveLength(1);
     } finally {

@@ -1168,23 +1168,56 @@ export function createFilesService(
     };
     return { ...current, actor, call };
   }
+  /** Stale favorites a preview of the start page may pass over before it stops checking (see `startMarks`). */
+  const STALE_FAVORITES = 4;
   /** Pointers name a binding; only bases the user can still reach are returned, under their current name. */
+  /** What one request knows already about the storages its marks point at, so each is read and checked once. */
+  type MarkScope = {
+    state: Awaited<ReturnType<typeof context>>;
+    bases: Map<string, Promise<Awaited<ReturnType<typeof authorizedBase>> | null>>;
+    /** The bindings the lists point at, read once for all of them. */
+    bindings?: Map<string, Binding>;
+  };
+  /** A storage or entry this person cannot reach (any more): its mark is left out, not an error. */
+  const unreachable = (error: unknown) =>
+    (error instanceof FilesError && [403, 404, 409].includes(error.status)) ||
+    (error instanceof FilegateError && [403, 404].includes(error.status));
   async function markedEntries(
     actor: RequestActor,
     rows: { base_id: string; path: string; name: string; directory: boolean; marked_at: Date }[],
     /** Stop once this many entries are authorized; a preview never checks the whole list. */
     limit = Number.POSITIVE_INFINITY,
+    scope?: MarkScope,
+    /** Stop after checking this many marks, readable or not, so stale marks cannot stretch a preview. */
+    attempts = Number.POSITIVE_INFINITY,
   ): Promise<MarkedEntry[]> {
-    const state = await context(actor);
+    const state = scope?.state ?? (await context(actor));
+    const bases = scope?.bases ?? new Map<string, Promise<Awaited<ReturnType<typeof authorizedBase>> | null>>();
+    // every binding of the list in one statement; each storage is checked once, then only its entries are read
+    const found =
+      scope?.bindings ??
+      new Map((await deps.bindings.byIds([...new Set(rows.map((row) => row.base_id))])).map((binding) => [binding.id, binding]));
     const output: MarkedEntry[] = [];
+    let tried = 0;
     for (const row of rows) {
-      if (output.length >= limit) break;
-      const binding = await deps.bindings.byId(row.base_id);
+      if (output.length >= limit || tried >= attempts) break;
+      tried++;
+      const binding = found.get(row.base_id);
       const item = binding && state.candidates.find((candidate) => sameBinding(binding, candidate));
       if (!item || !binding || binding.lifecycle !== "active") continue;
       const id = `${item.area}:${item.kind}:${item.identity_id}`;
+      let base = bases.get(id);
+      if (!base) {
+        base = authorizedBase(actor, id, state).catch((error: unknown) => {
+          if (unreachable(error)) return null;
+          throw error;
+        });
+        bases.set(id, base);
+      }
+      const reached = await base;
+      if (!reached) continue;
       try {
-        const current = await authorized(actor, id, row.path, undefined, state);
+        const current = await authorizedPath(reached, row.path);
         if (current.inspection.binding?.id !== row.base_id) continue;
         output.push({
           base: { id, name: item.owner?.name ?? item.name, kind: item.kind, area: item.area, ...(item.owner ? { owner: item.owner } : {}) },
@@ -1192,11 +1225,7 @@ export function createFilesService(
           markedAt: row.marked_at.toISOString(),
         });
       } catch (error) {
-        if (
-          (error instanceof FilesError && [403, 404, 409].includes(error.status)) ||
-          (error instanceof FilegateError && [403, 404].includes(error.status))
-        )
-          continue;
+        if (unreachable(error)) continue;
         throw error;
       }
     }
@@ -2893,6 +2922,36 @@ export function createFilesService(
       const actor = call.actor;
       const { self } = await context(actor);
       return markedEntries(actor, await recent.list(self.user.id));
+    },
+    /**
+     * The favorites and the recent entries of the start page in one pass: the person, their storages and each storage
+     * are read and checked once for both lists. With `favoritesLimit`, only that many favorites are checked (the first
+     * row and one more, which says that more exist); their number is then unknown (`null`) unless all of them fit.
+     */
+    async startMarks(
+      call: UserFilesCall,
+      options: { favoritesLimit?: number } = {},
+    ): Promise<{ favorites: MarkedEntry[]; favoriteCount: number | null; recent: MarkedEntry[] }> {
+      const actor = call.actor;
+      const state = await context(actor);
+      const [favoriteRows, recentRows] = await Promise.all([favorites.list(state.self.user.id), recent.list(state.self.user.id)]);
+      const ids = [...new Set([...favoriteRows, ...recentRows].map((row) => row.base_id))];
+      const bindingsById = new Map((await deps.bindings.byIds(ids)).map((binding) => [binding.id, binding]));
+      const scope: MarkScope = { state, bases: new Map(), bindings: bindingsById };
+      // A preview checks its row, the one more that says more exist, and STALE_FAVORITES marks whose file is gone or
+      // unreadable now. Each check costs Filegate up to three requests (two stats and an ACL), so the start page asks it
+      // at most (row + 1 + 4) x 3 times however long the list; a list with more stale marks shows fewer tiles there.
+      const attempts = options.favoritesLimit === undefined ? undefined : options.favoritesLimit + STALE_FAVORITES;
+      const found = await markedEntries(actor, favoriteRows, options.favoritesLimit, scope, attempts);
+      // A count is only ever of favorites that passed the list's own checks, so it is exact or not given at all:
+      // exact when every mark was checked and fewer than the limit passed.
+      const complete =
+        options.favoritesLimit === undefined || (found.length < options.favoritesLimit && favoriteRows.length <= (attempts ?? 0));
+      return {
+        favorites: found,
+        favoriteCount: complete ? found.length : null,
+        recent: await markedEntries(actor, recentRows, undefined, scope),
+      };
     },
     /** Favorites by name; with `limit`, only that many are authorized, for a preview. */
     async favorites(call: UserFilesCall, options: { limit?: number } = {}): Promise<MarkedEntry[]> {

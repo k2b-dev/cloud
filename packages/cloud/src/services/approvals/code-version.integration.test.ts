@@ -153,8 +153,7 @@ databaseSuite()("independent Code-version approvals", () => {
       }
       await tx`UPDATE auth.users SET provider=${provider},admin=${provider === "local"},emergency_admin=true WHERE id=${admin}::uuid`;
       await tx`INSERT INTO auth.ipa_user_effective_groups(user_id,group_name) VALUES(${admin}::uuid,'code-review-admins')`;
-      await tx`INSERT INTO settings.entries(key,value) VALUES('freeipa.groups.admin',${await encryptValue(["code-review-admins"])})
-        ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value`;
+      await tx`UPDATE auth.users SET is_admin=true WHERE source='freeipa' AND id IN (${admin}::uuid,${outsider}::uuid,${otherAdmin}::uuid)`;
       expect(await hasOtherApprovalAdmin(tx, author)).toBe(true);
       expect(await selfDecide(pending.id, tx, await authorityFor(author, tx))).toEqual({ ok: false, code: "SELF_APPROVAL" });
       expect(await approvals.get(pending.id, tx)).toMatchObject({ status: "pending" });
@@ -196,8 +195,8 @@ databaseSuite()("independent Code-version approvals", () => {
       await tx`UPDATE auth.users SET provider='ipa',admin=false,profile='guest' WHERE id=${otherAdmin}::uuid`;
       await tx`UPDATE auth.users SET provider='ipa' WHERE id=${outsider}::uuid`;
       await tx`INSERT INTO auth.ipa_user_effective_groups VALUES(${outsider}::uuid,'code-review-admins'),(${otherAdmin}::uuid,'code-review-admins')`;
+      await tx`UPDATE auth.users SET is_admin=true WHERE id IN (${outsider}::uuid,${otherAdmin}::uuid)`;
       await tx`INSERT INTO settings.entries(key,value) VALUES
-        ('freeipa.groups.admin',${await encryptValue(["code-review-admins"])}),
         ('user.category.freeipa.enabled',${await encryptValue(false)})
         ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value`;
       expect(await hasOtherApprovalAdmin(tx, author)).toBe(false);
@@ -205,13 +204,12 @@ databaseSuite()("independent Code-version approvals", () => {
     });
   });
 
-  test("active FreeIPA persons count as admins through the configured effective groups", async () => {
+  test("active FreeIPA persons count through their stored administrator field", async () => {
     const { id } = await ask();
     await withSoleAdmin(async (tx) => {
       await tx`UPDATE auth.users SET provider='ipa' WHERE id=${outsider}::uuid`;
       await tx`INSERT INTO auth.ipa_user_effective_groups VALUES(${outsider}::uuid,'code-review-admins')`;
-      await tx`INSERT INTO settings.entries(key,value) VALUES('freeipa.groups.admin',${await encryptValue(["code-review-admins"])})
-        ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value`;
+      await tx`UPDATE auth.users SET is_admin=true WHERE source='freeipa' AND id IN (${admin}::uuid,${outsider}::uuid,${otherAdmin}::uuid)`;
       expect(await listApprovalAdminRecipients(tx, { userId: outsider })).toEqual([outsider]);
       await tx`INSERT INTO auth.user_ipa_data(user_id,locked_at) VALUES(${outsider}::uuid,now())`;
       expect(await listApprovalAdminRecipients(tx, { userId: outsider })).toEqual([]);
@@ -712,15 +710,14 @@ databaseSuite()("independent Code-version approvals", () => {
     expect(await readApprovalContent({ id, digest, approverUserId: admin, roleContext: await roleContext(admin) })).toBeNull();
   });
 
-  test("FreeIPA admin roles use current configured groups, not the local admin flag", async () => {
+  test("FreeIPA admin roles use the stored field independently of legacy flags", async () => {
     const { id } = await ask();
     const rollback = new Error("role fixture rollback");
     await expect(
       sql.begin(async (tx) => {
         await tx`UPDATE auth.users SET provider='ipa',admin=false WHERE id=${outsider}::uuid`;
         await tx`INSERT INTO auth.ipa_user_effective_groups VALUES(${outsider}::uuid,'code-review-admins')`;
-        await tx`INSERT INTO settings.entries(key,value) VALUES('freeipa.groups.admin',${await encryptValue(["code-review-admins"])})
-        ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value`;
+        await tx`UPDATE auth.users SET is_admin=true WHERE source='freeipa' AND id IN (${admin}::uuid,${outsider}::uuid,${otherAdmin}::uuid)`;
         expect(
           await approvals.decide(
             id,

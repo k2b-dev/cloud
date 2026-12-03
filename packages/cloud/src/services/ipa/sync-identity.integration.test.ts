@@ -1,7 +1,9 @@
 import { afterAll, afterEach, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
+import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
+import { lockAdmins, withAdminTransaction } from "../accounts/admin-guard";
 import * as settings from "../settings";
 import { preserveTestSettings } from "../settings/settings.test-fixture";
 import * as groups from "./groups";
@@ -20,6 +22,7 @@ const config = {
   "freeipa.url": "ipa.example.test",
   "freeipa.service_user": "example",
   "freeipa.service_password": "fictional",
+  "freeipa.admin_groups": ["admins"],
   "freeipa.groups.base_sync": ["cloud"],
   "freeipa.groups.base_ipa_realm": ["people"],
   "freeipa.user_match_mode": "ignore",
@@ -28,7 +31,7 @@ const config = {
   "freeipa.sync_guard.max_group_deletion_percent": 20,
 };
 
-type Entry = { uid: string; mail: string; entry: string | null; locked?: boolean };
+type Entry = { uid: string; mail: string; entry: string | null; locked?: boolean; expires?: string };
 
 suiteFor(
   "database",
@@ -48,6 +51,7 @@ suiteFor(
     sn: ["Person"],
     mail: [user.mail],
     nsaccountlock: user.locked === true,
+    ...(user.expires ? { krbprincipalexpiration: [user.expires] } : {}),
     ...(user.entry ? { ipauniqueid: [user.entry] } : {}),
   });
   const insertAccount = async (uid: string, provider: "ipa" | "local", mail: string) =>
@@ -75,10 +79,11 @@ suiteFor(
     )[0];
 
   beforeEach(async () => {
-    setSystemTime(new Date("2026-12-02T12:00:00Z"));
+    setSystemTime(new Date("2030-01-02T03:04:05Z"));
     directory = [];
     teams = {};
     teamEntries = {};
+    await sql`UPDATE auth.sources SET may_set_admin=false WHERE id='freeipa'`;
     for (const [key, value] of Object.entries(config)) await settings.set(key, value);
     ipaSession = spyOn(freeipa.session, "getServiceSession").mockResolvedValue("fictional-session");
     rpc = spyOn(freeipa.client, "call").mockImplementation(async ({ method, args }) => {
@@ -109,6 +114,239 @@ suiteFor(
     await sql`DELETE FROM auth.groups WHERE provider = 'ipa'`;
   });
 
+  test("the account-and-group full-sync transaction does not hold the global administrator lock", async () => {
+    directory = [{ uid: "sync-lock", mail: "sync-lock@example.test", entry: "entry-sync-lock" }];
+    let at = Date.now();
+    let checkpoints = 0;
+    const clock = spyOn(Date, "now").mockImplementation(() => {
+      at += 31000;
+      return at;
+    });
+    try {
+      await syncFromIpa({
+        heartbeat: async () => {
+          await sql.begin(async (tx) => {
+            const [row] = await tx<
+              { available: boolean }[]
+            >`SELECT pg_try_advisory_xact_lock(hashtextextended('core.auth.admins',0)) AS available`;
+            expect(row?.available).toBe(true);
+          });
+          checkpoints++;
+        },
+      });
+    } finally {
+      clock.mockRestore();
+    }
+    expect(checkpoints).toBeGreaterThan(3);
+  });
+  test("a successful full sync waits for its durable group freshness evidence", async () => {
+    directory = [{ uid: "freshness", mail: "freshness@example.test", entry: "entry-freshness" }];
+    await sql.unsafe(`CREATE FUNCTION logging.test_hold_completion() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN IF NEW.source='auth:ipa:sync' AND NEW.message='Sync complete' THEN PERFORM pg_advisory_xact_lock(48193,37); END IF; RETURN NEW; END $$;
+      CREATE TRIGGER test_hold_completion BEFORE INSERT ON logging.entries FOR EACH ROW EXECUTE FUNCTION logging.test_hold_completion()`);
+    const ready = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>();
+    const blocker = sql.begin(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock(48193,37)`;
+      ready.resolve();
+      await release.promise;
+    });
+    await ready.promise;
+    let completed = false;
+    const run = syncFromIpa().then(() => {
+      completed = true;
+    });
+    try {
+      let waiting = false;
+      for (let attempt = 0; attempt < 200; attempt++) {
+        const [row] = await sql<{ waiting: boolean }[]>`SELECT EXISTS (SELECT 1 FROM pg_locks
+          WHERE locktype='advisory' AND classid=48193 AND objid=37 AND NOT granted
+          AND database=(SELECT oid FROM pg_database WHERE datname=current_database())) AS waiting`;
+        if (row?.waiting) {
+          waiting = true;
+          break;
+        }
+        await Bun.sleep(10);
+      }
+      expect(waiting).toBe(true);
+      expect(completed).toBe(false);
+    } finally {
+      release.resolve();
+      await blocker;
+      await run;
+      await sql.unsafe("DROP TRIGGER test_hold_completion ON logging.entries; DROP FUNCTION logging.test_hold_completion()");
+    }
+    expect(
+      await sql`SELECT 1 FROM logging.entries WHERE source='auth:ipa:sync' AND message='Sync complete' AND metadata->>'groupSnapshotAt' IS NOT NULL`,
+    ).not.toHaveLength(0);
+  });
+  test("an ordinary login sync does not wait on the global administrator lock and has a fixed SQL budget", async () => {
+    directory = [{ uid: "sync-ordinary", mail: "ordinary@example.test", entry: "entry-ordinary" }];
+    await syncFromIpa();
+    // Full sync reads durable configuration directly; warm the separate sign-in settings cache explicitly.
+    expect(await syncUser("sync-ordinary")).toMatchObject({ status: "synced" });
+    const meter = await meterSql();
+    const ready = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>();
+    const blocker = sql.begin(async (tx) => {
+      await lockAdmins(tx);
+      ready.resolve();
+      await release.promise;
+    });
+    await ready.promise;
+    let result: unknown;
+    const operation = meter.during(async () => {
+      result = await syncUser("sync-ordinary");
+    });
+    let completed = false;
+    try {
+      completed = await Promise.race([
+        operation.then(
+          () => true,
+          () => true,
+        ),
+        Bun.sleep(200).then(() => false),
+      ]);
+    } finally {
+      release.resolve();
+      await blocker;
+    }
+    const statements = await operation.finally(() => meter.close());
+    expect(completed).toBe(true);
+    expect(result).toMatchObject({ status: "synced" });
+    expect(statements.filter((statement) => statement.includes("pg_advisory"))).toEqual([]);
+    console.info("P4 ordinary single-sync SQL statements", statements.length);
+    expect(statements).toHaveLength(13);
+  });
+  test("single-user sign-in cannot use the administrator compatibility row as directory scope", async () => {
+    directory = [{ uid: "compat-scope", mail: "compat@example.test", entry: "entry-compat" }];
+    await syncFromIpa();
+    const user = await account("compat-scope");
+    if (!user) throw new Error("Missing fixture account");
+    await sql`UPDATE auth.users SET is_admin=true WHERE id=${user.id}::uuid`;
+    await settings.set("freeipa.groups.base_sync", ["cloud:admin"]);
+    expect(await syncUser("compat-scope")).toEqual({ status: "out_of_scope", userId: user.id });
+    expect((await sql`SELECT is_admin FROM auth.users WHERE id=${user.id}::uuid`)[0]?.is_admin).toBe(true);
+  });
+  test("an expired single-sync response cannot remove an account renewed after that response began", async () => {
+    directory = [{ uid: "sync-renewed", mail: "renewed@example.test", entry: "entry-renewed" }];
+    await syncFromIpa();
+    const user = await account("sync-renewed");
+    await sql`UPDATE auth.users SET is_admin=true WHERE id=${user!.id}::uuid`;
+    rpc.mockImplementation(async () => {
+      await sql`UPDATE auth.users SET account_expires=NULL,account_expires_observed_at=clock_timestamp() WHERE id=${user!.id}::uuid`;
+      return { id: 0, error: null, result: { result: { ...record(directory[0]!), krbprincipalexpiration: ["20000101000000Z"] } } };
+    });
+    await syncUser("sync-renewed");
+    expect((await sql`SELECT source,is_admin,account_expires FROM auth.users WHERE id=${user!.id}::uuid`)[0]).toMatchObject({
+      source: "freeipa",
+      is_admin: true,
+      account_expires: null,
+    });
+  });
+  test("an expired directory response cannot overwrite a newer Core owner", async () => {
+    directory = [{ uid: "sync-returned", mail: "returned@example.test", entry: "entry-returned", expires: "20000101000000Z" }];
+    const id = await insertAccount("sync-returned", "ipa", "returned@example.test");
+    await sql`UPDATE auth.users SET is_admin=true WHERE id=${id}::uuid`;
+    const ready = Promise.withResolvers<number>(),
+      release = Promise.withResolvers<void>();
+    const returned = sql.begin(async (tx) => {
+      await lockAdmins(tx);
+      const [backend] = await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      ready.resolve(backend!.pid);
+      await release.promise;
+      await tx`UPDATE auth.users SET source='core' WHERE id=${id}::uuid`;
+      await tx`UPDATE auth.users SET is_admin=true WHERE id=${id}::uuid`;
+    });
+    const pid = await ready.promise;
+    const sync = syncUser("sync-returned");
+    try {
+      let waiting = false;
+      const deadline = performance.now() + 5000;
+      while (performance.now() < deadline && !waiting) {
+        const [row] = await sql`SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event='advisory'
+          AND ${pid}=ANY(pg_blocking_pids(pid))`;
+        waiting = !!row;
+        if (!waiting) await Bun.sleep(10);
+      }
+      expect(waiting).toBe(true);
+    } finally {
+      release.resolve();
+    }
+    await returned;
+    await sync;
+    expect((await sql`SELECT source,profile,is_admin FROM auth.users WHERE id=${id}::uuid`)[0]).toMatchObject({
+      source: "core",
+      profile: "user",
+      is_admin: true,
+    });
+    expect(await sql`SELECT 1 FROM audit.events WHERE action='accounts.admin.none_left' AND target_id=${id}`).toHaveLength(0);
+  });
+  test.each(["lock", "expire"] as const)("a real single sync applies forced %s once when no administrator survives", async (effect) => {
+    directory = [{ uid: "sync-loss", mail: "loss@example.test", entry: "entry-loss" }];
+    await syncFromIpa();
+    const user = await account("sync-loss");
+    await sql`UPDATE auth.users SET is_admin=true WHERE id=${user!.id}::uuid`;
+    await sql`TRUNCATE audit.events`;
+    if (effect === "lock") directory[0]!.locked = true;
+    else directory[0]!.expires = "20000101000000Z";
+    expect(await syncUser("sync-loss")).toMatchObject({ status: effect === "lock" ? "locked" : "expired" });
+    expect(await sql`SELECT 1 FROM audit.events WHERE action='accounts.admin.none_left' AND target_id=${user!.id}`).toHaveLength(1);
+    if (effect === "lock") {
+      await syncUser("sync-loss");
+      expect(await sql`SELECT 1 FROM audit.events WHERE action='accounts.admin.none_left' AND target_id=${user!.id}`).toHaveLength(1);
+    }
+  });
+  test("a withdrawal and a real directory lock serialize and record the forced loss", async () => {
+    directory = [{ uid: "sync-race", mail: "sync-race@example.test", entry: "entry-race" }];
+    await syncFromIpa();
+    const directoryUser = await account("sync-race");
+    const coreId = await insertAccount("core-race", "local", "core-race@example.test");
+    await sql`UPDATE auth.users SET is_admin=true WHERE id=ANY(${sql.array([coreId, directoryUser!.id], "uuid")})`;
+    directory[0]!.locked = true;
+    const ready = Promise.withResolvers<number>(),
+      release = Promise.withResolvers<void>();
+    const withdrawal = withAdminTransaction({ action: "test.withdraw" }, async (tx) => {
+      await tx`UPDATE auth.users SET is_admin=false WHERE id=${coreId}::uuid`;
+      const [backend] = await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      ready.resolve(backend!.pid);
+      await release.promise;
+    });
+    const pid = await ready.promise;
+    const sync = syncUser("sync-race");
+    try {
+      let waiting = false;
+      const deadline = performance.now() + 5000;
+      while (performance.now() < deadline && !waiting) {
+        waiting =
+          (
+            await sql`SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event='advisory'
+          AND ${pid}=ANY(pg_blocking_pids(pid))`
+          ).length > 0;
+        if (!waiting) await Bun.sleep(10);
+      }
+      expect(waiting).toBe(true);
+    } finally {
+      release.resolve();
+    }
+    await withdrawal;
+    expect(await sync).toMatchObject({ status: "locked" });
+    expect(await sql`SELECT 1 FROM audit.events WHERE action='accounts.admin.none_left' AND target_id=${directoryUser!.id}`).toHaveLength(
+      1,
+    );
+  });
+  test("a full sync records expiry that elapsed before its snapshot only on the transition", async () => {
+    directory = [{ uid: "sync-time-expiry", mail: "time-expiry@example.test", entry: "entry-time-expiry" }];
+    await syncFromIpa();
+    const user = await account("sync-time-expiry");
+    await sql`UPDATE auth.users SET is_admin=true,account_expires='2000-01-01T00:00:00Z' WHERE id=${user!.id}::uuid`;
+    directory[0]!.expires = "20000101000000Z";
+    await sql`TRUNCATE audit.events`;
+    await syncFromIpa();
+    await syncFromIpa();
+    expect(await sql`SELECT 1 FROM audit.events WHERE action='accounts.admin.none_left'`).toHaveLength(1);
+  });
+
   test("fills account and group source identities without changing compatibility values", async () => {
     directory = [{ uid: "ada", mail: "ada@example.test", entry: "entry-ada" }];
     await syncFromIpa();
@@ -126,6 +364,54 @@ suiteFor(
     });
     await syncFromIpa();
     expect((await sql`SELECT external_id FROM auth.groups WHERE name='cloud'`)[0]?.external_id).toBe("ipauniqueid:group-cloud");
+  });
+
+  test("full sync reports excluded administrator groups, while login sync never changes the claim or observation", async () => {
+    await sql`UPDATE auth.sources SET may_set_admin=true WHERE id='freeipa'`;
+    directory = [{ uid: "ada", mail: "ada@example.test", entry: "entry-ada" }];
+    teams = { admins: ["ada"] };
+    await syncFromIpa();
+    const [before] = await sql`SELECT admin_claim,is_admin,admin_observed_at::text AS observation FROM auth.users WHERE uid='ada'`;
+    expect(before).toMatchObject({ admin_claim: true, is_admin: true });
+    expect(await sql`SELECT 1 FROM auth.groups WHERE name='admins'`).toHaveLength(0);
+    rpc.mockResolvedValueOnce(list(directory.map(record))).mockResolvedValueOnce(
+      list([
+        { cn: ["cloud"], member_user: ["ada"] },
+        { cn: ["people"], member_user: ["ada"] },
+        { cn: ["admins"], member_group: ["nested-admins"] },
+        { cn: ["nested-admins"], member_user: ["ada"] },
+      ]),
+    );
+    await syncFromIpa();
+    expect((await sql`SELECT admin_claim,is_admin FROM auth.users WHERE uid='ada'`)[0]).toMatchObject({
+      admin_claim: true,
+      is_admin: true,
+    });
+    const [beforeLogin] = await sql`SELECT admin_claim,is_admin,admin_observed_at::text AS observation FROM auth.users WHERE uid='ada'`;
+    expect(await syncUser("ada")).toMatchObject({ status: "synced" });
+    expect((await sql`SELECT admin_claim,is_admin,admin_observed_at::text AS observation FROM auth.users WHERE uid='ada'`)[0]).toEqual(
+      beforeLogin,
+    );
+    // Keep an independent Core administrator so this directory withdrawal may take effect.
+    await sql`INSERT INTO auth.users(uid,source,profile,is_admin,mail) VALUES ('core-admin','core','user',true,'core@example.test')`;
+    teams = { admins: [], "nested-admins": [] };
+    await syncFromIpa();
+    expect((await sql`SELECT admin_claim,is_admin FROM auth.users WHERE uid='ada'`)[0]).toMatchObject({
+      admin_claim: false,
+      is_admin: false,
+    });
+  });
+
+  test("unreadable administrator mapping and reserved directory names fail before any local change", async () => {
+    directory = [{ uid: "ada", mail: "ada@example.test", entry: "entry-ada" }];
+    await sql`INSERT INTO settings.entries(key,value) VALUES ('freeipa.admin_groups','unreadable')
+      ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value`;
+    await expect(syncFromIpa()).rejects.toMatchObject({ key: "freeipa.admin_groups" });
+    expect(await sql`SELECT 1 FROM auth.users`).toHaveLength(0);
+    await settings.set("freeipa.admin_groups", ["admins"], undefined, { replaceUnreadable: true });
+    teams = { "cloud:admin": ["ada"] };
+    await expect(syncFromIpa()).rejects.toThrow("reserved Cloud administrator group");
+    expect(await sql`SELECT 1 FROM auth.users`).toHaveLength(0);
   });
 
   test("group external IDs follow the directory and survive an omitted ID", async () => {

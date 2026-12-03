@@ -1,5 +1,4 @@
 import { expect, mock, spyOn, test } from "bun:test";
-import { commandPath } from "@k2b/cloud/contracts";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../ui/test/dom";
 import { DEFAULT_MAIL_CONTACT_DIRECTORY } from "../../contact-directory-settings";
@@ -36,40 +35,35 @@ if (!isServer)
       },
       { preconnect: originalFetch.preconnect },
     );
-    const { default: MailComposeIntentPage } = await import("./MailComposeIntentPage.island");
-    delegateEvents(["click"]);
-    const dispose = render(
-      () => (
-        <MailComposeIntentPage
-          currentUserId="Usr001"
-          mailboxes={[{ id: "mail01", name: "Mailbox", description: null, canManage: false }]}
-          initialMailboxId=""
-          autoStart={false}
-          mailto={null}
-          returnHref={null}
-          contactDirectory={DEFAULT_MAIL_CONTACT_DIRECTORY}
-          currentUserEmail={null}
-        />
-      ),
-      dom.root,
-    );
+    const { createMailComposeIntent } = await import("./mail-compose-intent-state");
+    let intent!: ReturnType<typeof createMailComposeIntent>;
+    const dispose = render(() => {
+      intent = createMailComposeIntent({
+        currentUserId: "Usr001",
+        mailboxes: [{ id: "mail01", name: "Mailbox", description: null, canManage: false }],
+        initialMailboxId: "",
+        autoStart: false,
+        mailto: null,
+        returnHref: null,
+        contactDirectory: DEFAULT_MAIL_CONTACT_DIRECTORY,
+        currentUserEmail: null,
+      });
+      return null;
+    }, dom.root);
     const target = { command: "mail.compose", input: { contact: { type: "contacts.contact", id: "cont01" } } };
     try {
       await openCommand(target.command, target.input);
-      expect(dom.root.textContent).toContain("ada@example.test");
+      expect(intent.intentData()?.to.map((recipient) => recipient.address)).toEqual(["ada@example.test"]);
       expect(calls).toEqual(["/api/capabilities/v1/queries/contacts/contact.read"]);
       denied = true;
       await openCommand(target.command, target.input);
-      expect(dom.root.textContent).not.toContain("ada@example.test");
-      expect(dom.root.querySelector('[role="alert"]')?.textContent).toContain("unavailable");
+      expect(intent.intentData()?.to).toEqual([]);
+      expect(intent.commandError()).toContain("unavailable");
       denied = false;
-      const retry = Array.from(dom.root.querySelectorAll<HTMLButtonElement>("button")).find((button) =>
-        button.textContent?.includes("Retry"),
-      );
+      const retry = intent.retryCommand();
       expect(retry).toBeDefined();
-      retry!.click();
-      for (let i = 0; i < 100 && !dom.root.textContent?.includes("ada@example.test"); i++) await Bun.sleep(10);
-      expect(dom.root.textContent).toContain("ada@example.test");
+      await retry!();
+      expect(intent.intentData()?.to.map((recipient) => recipient.address)).toEqual(["ada@example.test"]);
       expect(calls).toHaveLength(3);
       expect(calls.every((url) => url.endsWith("/contacts/contact.read"))).toBe(true);
     } finally {
@@ -118,140 +112,6 @@ const unverifiedIdentity = (statusReason: SenderIdentity["statusReason"]): Sende
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-01T00:00:00.000Z",
 });
-
-if (!isServer)
-  test("a mailbox without a verified sender names the reason and leads admins to the sender settings", async () => {
-    const dom = createDomTestHarness();
-    const originalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
-    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: dom.window.localStorage });
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = Object.assign(
-      async (input: RequestInfo | URL) => {
-        const url = String(input);
-        if (url.endsWith("/sender-identities")) return Response.json([unverifiedIdentity("sent_folder_missing")]);
-        throw new Error(`Unexpected request: ${url}`);
-      },
-      { preconnect: originalFetch.preconnect },
-    );
-    const { default: MailComposeIntentPage } = await import("./MailComposeIntentPage.island");
-    const renderPage = (canManage: boolean) =>
-      render(
-        () => (
-          <MailComposeIntentPage
-            currentUserId="Usr001"
-            mailboxes={[{ id: "mail01", name: "Mailbox", description: null, canManage }]}
-            initialMailboxId="mail01"
-            autoStart={false}
-            mailto={null}
-            returnHref={null}
-            contactDirectory={DEFAULT_MAIL_CONTACT_DIRECTORY}
-            currentUserEmail={null}
-          />
-        ),
-        dom.root,
-      );
-    const notice = async () => {
-      for (let i = 0; i < 100 && !dom.root.querySelector("[data-mail-sender-unavailable]"); i++) await Bun.sleep(10);
-      return dom.root.querySelector<HTMLElement>("[data-mail-sender-unavailable]");
-    };
-    try {
-      let dispose = renderPage(true);
-      let shown = await notice();
-      expect(shown?.textContent).toContain("Support: Sent folder missing.");
-      expect(Array.from(shown?.querySelectorAll("button") ?? []).map((button) => button.textContent)).toEqual(["Open sender settings"]);
-      dispose();
-
-      dispose = renderPage(false);
-      shown = await notice();
-      expect(shown?.textContent).toContain("Sent folder missing");
-      expect(shown?.querySelector("button")).toBeNull();
-      expect(shown?.textContent).toContain("Manage access");
-      dispose();
-    } finally {
-      globalThis.fetch = originalFetch;
-      if (originalStorage) Object.defineProperty(globalThis, "localStorage", originalStorage);
-      else delete (globalThis as { localStorage?: unknown }).localStorage;
-      dom.cleanup();
-    }
-  });
-
-if (!isServer)
-  test("switching to another mailbox shows no sender notice while its senders load", async () => {
-    const dom = createDomTestHarness();
-    const originalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
-    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: dom.window.localStorage });
-    const originalFetch = globalThis.fetch;
-    const verified = (mailboxId: string): SenderIdentity => ({
-      ...unverifiedIdentity(null),
-      id: `Send-${mailboxId}`,
-      mailboxId,
-      status: "verified",
-    });
-    let releaseSecond!: () => void;
-    globalThis.fetch = Object.assign(
-      async (input: RequestInfo | URL) => {
-        const url = String(input);
-        if (url.includes("/mail01/sender-identities")) return Response.json([verified("mail01")]);
-        if (url.includes("/mail02/sender-identities")) {
-          await new Promise<void>((resolve) => {
-            releaseSecond = resolve;
-          });
-          return Response.json([verified("mail02")]);
-        }
-        throw new Error(`Unexpected request: ${url}`);
-      },
-      { preconnect: originalFetch.preconnect },
-    );
-    const { default: MailComposeIntentPage } = await import("./MailComposeIntentPage.island");
-    delegateEvents(["click"]);
-    const dispose = render(
-      () => (
-        <MailComposeIntentPage
-          currentUserId="Usr001"
-          mailboxes={[
-            { id: "mail01", name: "First", description: null, canManage: true },
-            { id: "mail02", name: "Second", description: null, canManage: true },
-          ]}
-          initialMailboxId="mail01"
-          autoStart={false}
-          mailto={null}
-          returnHref={null}
-          contactDirectory={DEFAULT_MAIL_CONTACT_DIRECTORY}
-          currentUserEmail={null}
-        />
-      ),
-      dom.root,
-    );
-    const waitFor = async (condition: () => boolean) => {
-      for (let i = 0; i < 200 && !condition(); i++) await Bun.sleep(5);
-      expect(condition()).toBe(true);
-    };
-    const notice = () => dom.root.querySelector("[data-mail-sender-unavailable]");
-    try {
-      await waitFor(() => dom.root.textContent?.includes("Support") ?? false);
-      expect(notice()).toBeNull();
-
-      const mailboxLabel = Array.from(dom.document.querySelectorAll("label")).find((label) => label.textContent === "Mailbox")!;
-      (dom.document.getElementById(mailboxLabel.htmlFor) as HTMLElement).click();
-      await waitFor(() => dom.document.querySelector('[role="option"]') !== null);
-      Array.from(dom.document.querySelectorAll<HTMLElement>('[role="option"]'))
-        .find((option) => option.textContent?.includes("Second"))!
-        .click();
-      await waitFor(() => typeof releaseSecond === "function");
-      await Bun.sleep(20);
-      expect(notice()).toBeNull();
-
-      releaseSecond();
-      await Bun.sleep(20);
-      expect(notice()).toBeNull();
-    } finally {
-      dispose();
-      globalThis.fetch = originalFetch;
-      if (originalStorage) Object.defineProperty(globalThis, "localStorage", originalStorage);
-      else delete (globalThis as { localStorage?: unknown }).localStorage;
-      dom.cleanup();
-    }
-  });
 
 const verifiedIdentity = (id: string, label: string): SenderIdentity => ({
   ...unverifiedIdentity(null),
@@ -332,8 +192,6 @@ const renderIntentPage = async (
     mailto?: string | null;
     /** A Command link the page opens with, as another app builds it. */
     commandLink?: string;
-    /** UI v2: the same choice and start as a dialog over the mailbox, which opens the draft in place. */
-    v2?: boolean;
   },
   api: { identities?: SenderIdentity[]; seedStatus?: number } = {},
 ) => {
@@ -384,12 +242,10 @@ const renderIntentPage = async (
     },
     { preconnect: originalFetch.preconnect },
   );
-  const { default: MailComposeIntentPage } = await import("./MailComposeIntentPage.island");
   const { MailComposeDialogV2 } = await import("./v2/MailComposeDialogV2");
   const opened = mock((_draft: MailDraft) => {});
   const closed = mock(() => {});
-  const View = (view: MailComposeIntentProps) =>
-    props.v2 ? <MailComposeDialogV2 {...view} open={opened} onClose={closed} /> : <MailComposeIntentPage {...view} />;
+  const View = (view: MailComposeIntentProps) => <MailComposeDialogV2 {...view} open={opened} onClose={closed} />;
   delegateEvents(["click"]);
   const dispose = render(
     () => (
@@ -399,7 +255,7 @@ const renderIntentPage = async (
         initialMailboxId={props.initialMailboxId}
         directIdentityId={props.directIdentityId}
         commandPending={Boolean(props.commandLink)}
-        autoStart={Boolean(props.v2)}
+        autoStart={true}
         mailto={props.mailto === undefined ? "mailto:ada@example.test?subject=Hello" : props.mailto}
         returnHref={props.returnHref ?? null}
         contactDirectory={DEFAULT_MAIL_CONTACT_DIRECTORY}
@@ -441,124 +297,9 @@ const renderIntentPage = async (
 };
 
 if (!isServer)
-  test("one mailbox with one sender opens its composer once, without a chooser, and Back returns to the origin", async () => {
-    const page = await renderIntentPage({
-      mailboxIds: ["mail01"],
-      initialMailboxId: "mail01",
-      directIdentityId: "Send01",
-      returnHref: "/app/contacts?contact=cont01",
-    });
-    try {
-      await page.waitFor(() => page.seedPosts().length === 1);
-      expect(page.dom.root.textContent).toContain("Preparing message");
-      expect(page.dom.root.querySelector("section")?.classList.contains("hidden")).toBe(true);
-      // The server already chose the sender: the page asks for no sender list.
-      expect(page.requests.map((request) => request.url)).toEqual(["/api/mail/mailboxes/mail01/draft-seeds"]);
-      expect(page.seedPosts()[0]!.body).toMatchObject({
-        origin: { input: { senderIdentityId: "Send01", to: [{ address: "ada@example.test" }], subject: "Hello" } },
-      });
-
-      page.releaseSeed();
-      await page.waitFor(() => page.replace.mock.calls.length === 1);
-      // The draft exists before Mail opens it as a window (`?draft=`). Replacing the history entry keeps the intent page
-      // out of Back, so Back from Mail returns to the origin.
-      expect(page.materializePosts()).toHaveLength(1);
-      expect(page.materializePosts()[0]!.body).toMatchObject({ idempotencyKey: "20000000-0000-4000-8000-000000000002" });
-      expect(String(page.replace.mock.calls[0]![0])).toBe("/app/mail/mail01?draft=Drf0New1");
-      expect(localStorage.getItem("cloud:mail:last-sender:mail01")).toBe("Send01");
-      await Bun.sleep(20);
-      expect(page.seedPosts()).toHaveLength(1);
-      expect(page.materializePosts()).toHaveLength(1);
-    } finally {
-      await page.cleanup();
-    }
-  });
-
-if (!isServer)
-  test("a failed direct start shows the choosers with the sender and does not start again on its own", async () => {
-    const page = await renderIntentPage(
-      { mailboxIds: ["mail01"], initialMailboxId: "mail01", directIdentityId: "Send01" },
-      { identities: [verifiedIdentity("Send01", "Support")], seedStatus: 500 },
-    );
-    try {
-      page.releaseSeed();
-      await page.waitFor(() => page.dom.root.querySelector("section")?.classList.contains("hidden") === false);
-      await page.waitFor(() => page.button("Continue")?.disabled === false);
-      expect(page.dom.root.textContent).toContain("Support");
-      await Bun.sleep(20);
-      expect(page.seedPosts()).toHaveLength(1);
-      expect(page.replace).not.toHaveBeenCalled();
-    } finally {
-      await page.cleanup();
-    }
-  });
-
-if (!isServer)
-  test("one mailbox with two senders asks for the sender, starting from the remembered one, and a double click makes one draft", async () => {
-    const page = await renderIntentPage(
-      { mailboxIds: ["mail01"], initialMailboxId: "mail01", directIdentityId: null },
-      { identities: [verifiedIdentity("Send01", "Support"), verifiedIdentity("Send02", "Sales")] },
-    );
-    localStorage.setItem("cloud:mail:last-sender:mail01", "Send02");
-    try {
-      await page.waitFor(() => page.button("Continue")?.disabled === false);
-      expect(page.labels()).toEqual(["Mailbox", "from"]);
-      expect(page.dom.root.textContent).toContain("Sales");
-      expect(page.seedPosts()).toHaveLength(0);
-
-      page.button("Continue")!.click();
-      page.button("Continue")!.click();
-      page.releaseSeed();
-      await page.waitFor(() => page.replace.mock.calls.length === 1);
-      expect(page.seedPosts()).toHaveLength(1);
-      expect(page.materializePosts()).toHaveLength(1);
-      expect(page.seedPosts()[0]!.body).toMatchObject({ origin: { input: { senderIdentityId: "Send02" } } });
-      expect(page.materializePosts()[0]!.body).toMatchObject({ draft: { senderIdentityId: "Send02" } });
-      expect(String(page.replace.mock.calls[0]![0])).toBe("/app/mail/mail01?draft=Drf0New1");
-    } finally {
-      await page.cleanup();
-    }
-  });
-
-if (!isServer)
-  test("two mailboxes ask for the mailbox and start nothing on their own", async () => {
-    const page = await renderIntentPage({ mailboxIds: ["mail01", "mail02"], initialMailboxId: "" });
-    try {
-      await page.waitFor(() => page.labels().includes("Mailbox"));
-      await Bun.sleep(20);
-      expect(page.dom.root.textContent).toContain("Mailbox mail01Mailbox mail02");
-      expect(page.button("Continue")?.disabled).toBe(true);
-      expect(page.requests).toHaveLength(0);
-    } finally {
-      await page.cleanup();
-    }
-  });
-
-if (!isServer)
-  test("a contact Command link with one mailbox and one sender opens the composer for the contact's address", async () => {
-    const page = await renderIntentPage({
-      mailboxIds: ["mail01"],
-      initialMailboxId: "mail01",
-      directIdentityId: "Send01",
-      mailto: null,
-      commandLink: commandPath("/app/mail/compose", "mail.compose", { contact: { type: "contacts.contact", id: "cont01" } }),
-    });
-    try {
-      expect(page.dom.root.textContent).toContain("Preparing message");
-      await page.waitFor(() => page.seedPosts().length === 1);
-      expect(page.seedPosts()[0]!.body).toMatchObject({
-        origin: { input: { senderIdentityId: "Send01", to: [{ address: "ada@example.test" }] } },
-      });
-      expect(page.requests.some((request) => request.url.endsWith("/sender-identities"))).toBe(false);
-    } finally {
-      await page.cleanup();
-    }
-  });
-
-if (!isServer)
   test("on UI v2 New message opens the draft at once from the remembered sender, with what the email link brings", async () => {
     const page = await renderIntentPage(
-      { mailboxIds: ["mail01"], initialMailboxId: "mail01", directIdentityId: null, v2: true },
+      { mailboxIds: ["mail01"], initialMailboxId: "mail01", directIdentityId: null },
       { identities: [verifiedIdentity("Send01", "Support"), verifiedIdentity("Send02", "Sales")] },
     );
     // remembered before the senders arrive (their request answers later)
@@ -581,10 +322,7 @@ if (!isServer)
 
 if (!isServer)
   test("on UI v2 a mailbox without a verified sender says so with the way to its settings, and opens nothing", async () => {
-    const page = await renderIntentPage(
-      { mailboxIds: ["mail01"], initialMailboxId: "mail01", directIdentityId: null, v2: true },
-      { identities: [] },
-    );
+    const page = await renderIntentPage({ mailboxIds: ["mail01"], initialMailboxId: "mail01", directIdentityId: null }, { identities: [] });
     try {
       await page.waitFor(() => Boolean(page.notice("warn")));
       expect(page.seedPosts()).toHaveLength(0);
@@ -597,7 +335,7 @@ if (!isServer)
 
 if (!isServer)
   test("on UI v2 an email link that is not valid says why and starts nothing", async () => {
-    const page = await renderIntentPage({ mailboxIds: ["mail01"], initialMailboxId: "mail01", mailto: "mailto:not an address", v2: true });
+    const page = await renderIntentPage({ mailboxIds: ["mail01"], initialMailboxId: "mail01", mailto: "mailto:not an address" });
     try {
       await page.waitFor(() => Boolean(page.notice("bad")));
       await Bun.sleep(20);

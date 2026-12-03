@@ -15,3 +15,14 @@ test("runtime account writers use source; provider is a compatibility read colum
   }
   expect(violations).toEqual([]);
 });
+
+test("foreign administrator reports have one claim writer", async () => {
+  const root = fileURLToPath(new URL("../../../../../", import.meta.url));
+  const violations: string[] = [];
+  for await (const path of new Bun.Glob("packages/*/src/**/*.{ts,tsx}").scan(root)) {
+    if (/\.(?:test|integration|browser|behavior)\.|(?:test-)?fixture|\/migrate\//.test(path)) continue;
+    const source = await Bun.file(`${root}/${path}`).text();
+    if (/\badmin_claim\s*=/i.test(source) && !path.endsWith("/accounts/source-admins.ts")) violations.push(path);
+  }
+  expect(violations).toEqual([]);
+});

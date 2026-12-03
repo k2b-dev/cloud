@@ -1,7 +1,10 @@
 import type { BaseGroup, GroupMember, MutationResult } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
+import { adminMutation } from "../accounts/admin-guard";
+import type { AuditActor } from "../audit";
 import { toPgUuidArray } from "../postgres";
+import { guardIpaAdminGroupChange } from "./admin-scope";
 import { ensureFreeIpaMutationAvailable, getIpaUrl } from "./guard";
 import { updateProfileForAffectedUsers, updateUserIpaProfile } from "./profile";
 import { ipaEntryId } from "./reactivation";
@@ -412,11 +415,17 @@ export const update = async (params: { ipaSession: string; id: string; descripti
   return { ok: true, data: undefined };
 };
 
-export const del = async (params: { ipaSession: string; id: string }): Promise<MutationResult<void>> => {
+export const del = async (params: { actor?: AuditActor; ipaSession: string; id: string }): Promise<MutationResult<void>> => {
   const unavailable = await ensureFreeIpaMutationAvailable();
   if (unavailable) return unavailable;
   const group = await getIpaGroupById(params.id);
   if (!group) return { ok: false, error: "IPA group not found", status: 404 };
+
+  const allowed = await adminMutation(
+    { action: "accounts.group.remove", actor: params.actor, target: { type: "group", id: group.id } },
+    (tx) => guardIpaAdminGroupChange(tx, { groupId: group.id, deleting: true, actor: params.actor }),
+  );
+  if (!allowed.ok) return allowed;
 
   const response = await freeipa.client.call({
     url: await getIpaUrl(),
@@ -506,6 +515,7 @@ export const addMember = async (params: {
 };
 
 export const removeMember = async (params: {
+  actor?: AuditActor;
   ipaSession: string;
   id: string;
   user?: string;
@@ -532,6 +542,12 @@ export const removeMember = async (params: {
   const options: Record<string, unknown> = {};
   if (userUid) options.user = userUid;
   if (childGroup) options.group = childGroup.cn;
+
+  const allowed = await adminMutation(
+    { action: "accounts.group.member.remove", actor: params.actor, target: { type: "group", id: group.id } },
+    (tx) => guardIpaAdminGroupChange(tx, { groupId: group.id, userId: params.user, childGroupId: childGroup?.id, actor: params.actor }),
+  );
+  if (!allowed.ok) return allowed;
 
   const response = await freeipa.client.call({
     url: await getIpaUrl(),

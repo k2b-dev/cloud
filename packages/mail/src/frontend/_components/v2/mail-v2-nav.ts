@@ -1,7 +1,7 @@
 import type { MenuEntry, NavItem, OnNavigate } from "@k2b/ui/v2";
 import { mailFolderNames } from "../../../folder-names";
 import type { MailFolderView } from "../../../service/messages";
-import type { MailSidebarMailbox } from "../MailSidebar";
+import type { MailSidebarMailbox } from "../../mail-sidebar-types";
 import type { MailboxPreferences } from "../mail-mailbox-preferences";
 import { orderMailboxes } from "../mail-mailbox-preferences";
 
