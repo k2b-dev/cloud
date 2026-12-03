@@ -10023,6 +10023,11 @@
   gap: 2px;
   min-width: 0;
 }
+/* without an action in sight the line before the actions goes too, so no empty room stands between it and "…" (on the
+   phone the actions stand at the bar's end); it stays while the bar measures, which counts its width */
+.k2-ui .k2-selbar[data-k2-bare]:not([data-k2-measuring]) > .k2-selbar-sep:has(+ .k2-selbar-acts) {
+  display: none;
+}
 /* Before its first fit (the server's picture, a page not yet alive) the bar takes the room it would measure, and the
    actions without room wrap to a line of their own that stays out of sight: only whole actions show, beside "…" and
    the way out, never over them. */
