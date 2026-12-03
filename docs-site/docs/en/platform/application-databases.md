@@ -74,6 +74,28 @@ statement deadline. Namespaces use WAL, foreign keys and a busy timeout of at
 most five seconds. Removing an absent database returns RSQL's 404 result and
 also clears its placement; other failures retain placement for recovery.
 
+`database.import(readableStream)` replaces an existing database of the calling
+application with a SQLite file. The application authorizes the operation and
+validates its file before importing into a private candidate object. Publish
+that candidate only after all domain checks pass. Import never accepts a
+physical namespace or creates a missing database.
+
+The upload streams with backpressure and stops when the SQLite bytes exceed
+the target's current storage quota. A zero or unlimited quota is refused.
+Import uses the connection's `exportMs` deadline and the signal passed to
+`database()`. Cancellation stops the upload; after an uncertain response, read
+the candidate before retrying. Successful imports retain the target's RSQL
+configuration. Check `rsqlFailure()` before retrying upstream lifecycle errors.
+
+Transport failures throw `RsqlTransportError`: `rsql_limit` when the upload
+exceeds the target quota or a response exceeds `resultBytes`, `rsql_timeout`
+when the deadline expires, and `rsql_unavailable` for an unreachable server,
+cancellation or an invalid success response. A zero or unlimited target quota
+throws `TypeError`. Ordinary upstream failures return `{ ok: false, status,
+error }`, including `413 import_too_large` when RSQL's `max-import-bytes`
+server limit is lower than the target quota. A non-JSON upstream error uses
+`error: "unknown_error"` in that result.
+
 `connection.objects(prefix, { after, limit })` lists this application's object
 keys that start with `prefix`, one page at a time. The listing reads placement,
 not RSQL, so it costs one Postgres statement and contacts no RSQL server.

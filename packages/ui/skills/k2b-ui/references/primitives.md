@@ -448,7 +448,11 @@ a way to content already visible ([content links](look.md#content-links)).
 A titled part: `icon`, `color` (icon on a tinted tile), `title`, `count`,
 `meta` (a quiet note after the count, such as the day of a day list:
 "Today 5 Mon 30 Nov"; cut with "…" before the deeds where the line has no
-room), `actions` (≤ 2 text buttons in the head), `summary` (one sentence),
+room), `actions` (≤ 2 text buttons in the head), `search` (a
+`SectionSearch` with `label`, `value`, `onInput`: a magnifier in the head
+whose field opens over the head's row, so nothing below moves; Escape,
+“Clear” or leaving it empty closes it and the focus returns to the
+magnifier; the app filters the rows with `value`), `summary` (one sentence),
 `measure` (its head, sentence and rows keep the reading measure of `Prose`,
 720 px of text, so a short list in a wide pane stays together; its line
 still reaches the column's edges), `more` (one link under the rows, its
