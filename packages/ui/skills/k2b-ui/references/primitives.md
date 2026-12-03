@@ -840,7 +840,9 @@ entry (a row's line, a comment drawn in a `Canvas`) it takes none of its
 own and starts on the entry's text edge. Opening a pane under its head (a
 page of Markdown), it keeps the edge's air above its first words; in a
 dialog or a sheet it stands on the title's edge. Put it there directly, no
-wrapper and no `Section`.
+wrapper and no `Section`. Markdown a person may edit in a form, such as
+instructions in a settings dialog, is a `MarkdownField` from
+`@k2b/editor/field`: it reads as `Prose` and loads the editor only to edit.
 
 ### Inline
 
@@ -1605,7 +1607,14 @@ For a button whose only deed is its menu, use `Menu` with words or an
 - `Menu`: `items`, the button's look like `Button` (`label`, `icon`,
   `variant`, `disabled`; children are the words). Without words it is the
   quiet "…" (`dots`) named by `label` ("Weitere Aktionen" by default); in a
-  head it stays on the phone. An entry: `label`, `icon` or `color` (a data
+  head it stays on the phone. `keepFocus`: the menu leaves the focus where
+  it is, such as a text style in an editor's toolbar: a press on its button
+  or an entry takes no focus, so the caret stays in the text and a phone's
+  keyboard stays open; it opens beside its button also on the phone (no
+  sheet). Only the pointer's way holds the focus: keys open and walk it as
+  any menu's, also keys used after the pointer opened it. It holds flat
+  menus and choices; a submenu or a panel takes the focus (a warning while
+  building). An entry: `label`, `icon` or `color` (a data
   colour as a dot before the words, such as an area; it goes through the
   colour guard and adds nothing to the name), `onClick` (a
   Promise keeps the menu open and the entry busy), `href`, `danger`,

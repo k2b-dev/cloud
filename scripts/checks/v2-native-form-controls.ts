@@ -18,7 +18,9 @@ import { usesV2Source } from "./v2-app-layout-css";
  * A v2 screen is an application's frontend `.tsx` file that uses `@k2b/ui/v2` as `v2-app-layout-css` reads it (a value
  * import, also through a local barrel one level deep; a type-only import does not count), or that lives in a `v2/`
  * folder, where a ported screen draws its parts through local wrappers. `packages/ui` itself, tests, browser harnesses
- * and fixtures are left out. Screens that still draw a v1 control are counted in the baseline, which only shrinks.
+ * and fixtures are left out, and this rule's controls leave out the component library `packages/editor` too, whose
+ * `MarkdownField` writes in a plain textarea only while its editor loads, never on the server (its screens still count
+ * for `v2-data-pattern`). Screens that still draw a v1 control are counted in the baseline, which only shrinks.
  */
 const RAW_CONTROL = /<(textarea|select)\b/g;
 const SKIP = /\.(?:test|spec)\.tsx$|harness|fixture/;
@@ -126,6 +128,7 @@ export const collectV2FormControlFindings = (workspaceRoot: string): Map<string,
   const byFile = new Map<string, Finding[]>();
   const v2Parts = cloudV2Parts(workspaceRoot);
   for (const { file, source } of v2Screens(workspaceRoot)) {
+    if (file.startsWith("packages/editor/")) continue;
     const controls: Control[] = [
       ...rawFormControls(source).map(({ line, tag }) => ({
         line,

@@ -14,6 +14,7 @@ import { shares, shareTokenHash } from "../data/shares";
 import { migrateSharing } from "../data/sharing-migration";
 import { sameUploadExecution, sameUploadOptions, uploads } from "../data/uploads";
 import { migrate } from "../migrate";
+import { sealCursor } from "./cursor-seal";
 import { FilesError } from "./errors";
 import { connectFilegate } from "./filegate-facade";
 import { createSharingService, type SharingAccess } from "./sharing";
@@ -527,14 +528,29 @@ suite("share authority, public privacy and durable inbox budgets", () => {
     await service.publicInboxCommit(token(first), opened.id);
     expect((await service.publicShare(token(first), "inbox")).uploadedNames).toEqual(["received.txt"]);
     expect((await service.publicShare(token(second), "inbox")).uploadedNames).toEqual([]);
+    // a continuation names no upload: it is sealed for its inbox, and an upload's ID or another inbox's cursor does not open
+    const own = sealCursor({ after: opened.id }, JSON.stringify(["inbox", first.id]));
+    expect((await service.publicShare(token(first), "inbox", { after: own })).uploadedNames).toEqual([]);
+    for (const after of [opened.id, sealCursor({ after: opened.id }, JSON.stringify(["inbox", second.id]))])
+      await expect(service.publicShare(token(first), "inbox", { after })).rejects.toMatchObject({ code: "cursor_invalid" });
   });
   test("shared folder pages filter unreadable children and reject paths outside the selection", async () => {
     const share = await create({ kind: "download", paths: ["Docs"] });
     deniedPaths.add("Docs/private.txt");
-    const page = await service.publicShare(token(share), "download", { path: "Docs", after: "old-page" });
+    const page = await service.publicShare(token(share), "download", { path: "Docs" });
     expect(page.items.map((item) => item.name)).toEqual(["public.txt"]);
-    expect(page.next).toBe("next-page");
-    expect(listCalls[0]).toEqual({ path: "home/alice/Docs", after: "old-page" });
+    // the continuation is sealed: it shows nothing of the storage's own, and continues only this share's folder
+    expect(page.next).toStartWith("c1.");
+    expect(page.next).not.toContain("next-page");
+    await service.publicShare(token(share), "download", { path: "Docs", after: page.next! });
+    expect(listCalls.at(-1)).toEqual({ path: "home/alice/Docs", after: "next-page" });
+    await expect(service.publicShare(token(share), "download", { path: "Docs", after: "old-page" })).rejects.toMatchObject({
+      code: "cursor_invalid",
+    });
+    const other = await create({ kind: "download", paths: ["Docs"] });
+    await expect(service.publicShare(token(other), "download", { path: "Docs", after: page.next! })).rejects.toMatchObject({
+      code: "cursor_invalid",
+    });
     expect((await service.publicShareDownload(token(share), "Docs/public.txt")).method).toBe("GET");
     await expect(service.publicShareDownload(token(share), "Docs/private.txt")).rejects.toMatchObject({ code: "forbidden" });
     await expect(service.publicShare(token(share), "download", { path: "Other" })).rejects.toMatchObject({ code: "not_found" });

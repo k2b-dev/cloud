@@ -243,7 +243,8 @@ export const SharePageQuerySchema = z
     path: z.string().max(4096).optional(),
   })
   .refine((input) => (input.baseId === undefined) === (input.path === undefined), "Expected both baseId and path");
-export const PublicBrowseQuerySchema = z.object({ path: z.string().max(4096).default(""), after: z.string().max(8192).optional() });
+/** A public share's folder page; its `after` is the sealed continuation the previous page returned (`cursor-seal.ts`). */
+export const PublicBrowseQuerySchema = z.object({ path: z.string().max(4096).default(""), after: z.string().max(16384).optional() });
 export const PublicUploadInputSchema = z.object({
   idempotencyKey: z.string().uuid(),
   name: z.string().min(1).max(255),
