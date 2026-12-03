@@ -1,4 +1,4 @@
-import { createSignal, For, type JSX, Show } from "solid-js";
+import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { personColor } from "../surfaces/person-color";
 import { colorStyle, safeColor, safeValue } from "./colors";
@@ -447,6 +447,10 @@ export type ChipProps = {
 /** A round mark that shows a state, a tag, an amount or a count. Never a colour without a word. */
 export const Chip = (props: ChipProps) => {
   const t = useControlMessages();
+  // read in the chip's own scope: a press and the link read them outside any owner (see `Button`)
+  const href = createMemo(() => props.href);
+  const onNavigate = createMemo(() => props.onNavigate);
+  const onClick = createMemo(() => props.onClick);
   const pressable = () => props.href !== undefined || props.onClick !== undefined;
   const kind = () =>
     props.yours
@@ -465,10 +469,10 @@ export const Chip = (props: ChipProps) => {
   return (
     <Dynamic
       component={linkOr(props.href, props.onClick ? "button" : "span")}
-      href={props.href}
-      onNavigate={noMemo(() => (props.href !== undefined ? props.onNavigate : undefined))}
+      href={href()}
+      onNavigate={noMemo(() => (href() !== undefined ? onNavigate() : undefined))}
       type={props.onClick && props.href === undefined ? "button" : undefined}
-      onClick={() => props.onClick?.()}
+      onClick={() => onClick()?.()}
       class="k2-chip"
       data-k2-part="Chip"
       data-status={props.status}

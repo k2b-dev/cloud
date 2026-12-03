@@ -5,7 +5,7 @@ import type { Pattern } from "@ui-sdk/core/testing";
 import type { Browser, Page } from "playwright";
 import { type Component, createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import { settled } from "../browser";
+import { pageErrors, settled } from "../browser";
 import { ownerlessGuard } from "../ownerless-guard";
 import { registerSsrTestPlugin } from "../ssr-test-plugin";
 import type {} from "./mount";
@@ -83,10 +83,13 @@ export type OpenOptions = {
   lang?: "de" | "en";
 };
 
-/** A page with the contract CSS, the server markup and the mounted demo, settled. */
+/** A page with the contract CSS, the server markup and the mounted demo, settled; its errors count from its start. */
 export const openDemo = async (browser: Browser, bundle: string, css: string, options: OpenOptions = {}): Promise<Page> => {
   const { width = 1440, height = 900, theme = "light", touch = false, markup = "", before = "", lang = "de" } = options;
   const page = await browser.newPage({ viewport: { width, height }, colorScheme: theme, hasTouch: touch });
+  // errors are collected from the start, so one at the bundle's start, its mount or the first observer counts too;
+  // the test's `pageErrors(page)` returns this same list
+  pageErrors(page);
   // A missed condition fails at its own step, inside the test's 5 s, instead of timing the whole test out.
   page.setDefaultTimeout(2000);
   await page.setContent(
